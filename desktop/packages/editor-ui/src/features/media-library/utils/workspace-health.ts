@@ -2,7 +2,7 @@ import type { MediaHandleValidation } from '@/infrastructure/storage'
 import type { MediaMetadata } from '@/types/storage'
 import type { BrokenMediaInfo } from '../types'
 
-export interface MediaHealthScanResult {
+interface MediaHealthScanResult {
   media: MediaMetadata
   validation: MediaHandleValidation
 }
@@ -15,7 +15,7 @@ export interface WorkspaceHealthScanSummary {
 type ValidateMediaHandle = (mediaId: string) => Promise<MediaHandleValidation>
 type HasMediaSource = (mediaId: string) => Promise<boolean>
 
-export function buildBrokenMediaInfoFromValidation(
+function buildBrokenMediaInfoFromValidation(
   media: MediaMetadata,
   validation: MediaHandleValidation,
 ): BrokenMediaInfo | null {
@@ -38,7 +38,7 @@ export function buildBrokenMediaInfoFromValidation(
   return null
 }
 
-export function summarizeWorkspaceHealthScan(
+function summarizeWorkspaceHealthScan(
   results: MediaHealthScanResult[],
 ): WorkspaceHealthScanSummary {
   const healthyIds: string[] = []

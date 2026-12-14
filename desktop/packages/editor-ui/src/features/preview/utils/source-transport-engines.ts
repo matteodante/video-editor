@@ -74,7 +74,7 @@ export function createClockTransportEngine(clock: SourceClockController): Source
   }
 }
 
-export interface SourceViewerTarget {
+interface SourceViewerTarget {
   /** The viewer's frame count (`MediaViewerInfo.frames`). */
   readonly frames: number
   /** Switches the viewport's presenter between paced playback (`true`) and showing each frame on arrival. */

@@ -29,7 +29,7 @@ export interface AiOutput<K extends AiOutputKind> {
   data: AiOutputPayloads[K]
 }
 
-export interface TranscriptPayload {
+interface TranscriptPayload {
   language?: string
   quantization?: MediaTranscriptQuantization
   modelVariant: MediaTranscriptModel
@@ -38,7 +38,7 @@ export interface TranscriptPayload {
   silences?: MediaTranscriptSpan[]
 }
 
-export type CaptionsPayload = {
+type CaptionsPayload = {
   sampleIntervalSec?: number
   embeddingModel?: string
   embeddingDim?: number

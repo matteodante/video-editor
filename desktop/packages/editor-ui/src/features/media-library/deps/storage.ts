@@ -15,20 +15,14 @@ export {
   getThumbnailByMediaId,
   getThumbnailsByMediaIds,
   hasMediaSource,
-  proxyDir,
-  proxyFilePath,
-  proxyMetaPath,
   readAiOutput,
   readMediaSource,
-  readWorkspaceBlob,
   removeMediaBatchFromProject,
   removeMediaFromProject,
-  removeWorkspaceCacheEntry,
   saveCaptions,
   saveThumbnail,
   updateMedia,
   writeMediaSource,
-  writeWorkspaceBlob,
 } from '@/infrastructure/storage'
 
 export {

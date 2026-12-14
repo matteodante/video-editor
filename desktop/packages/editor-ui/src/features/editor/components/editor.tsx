@@ -504,7 +504,7 @@ const TimelineShortcutsController = memo(function TimelineShortcutsController() 
   return null
 })
 
-export const LoadedEditor = memo(function LoadedEditor({
+const LoadedEditor = memo(function LoadedEditor({
   projectId,
   project,
   migration,

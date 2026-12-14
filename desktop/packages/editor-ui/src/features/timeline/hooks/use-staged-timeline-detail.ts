@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-export const TIMELINE_DETAIL_PROMOTION_BATCH_SIZE = 4
-export const MIN_TIMELINE_DETAIL_PROMOTION_BATCH_SIZE = 1
+const TIMELINE_DETAIL_PROMOTION_BATCH_SIZE = 4
+const MIN_TIMELINE_DETAIL_PROMOTION_BATCH_SIZE = 1
 const DETAIL_PROMOTION_SLOW_FRAME_MS = 24
 const DETAIL_PROMOTION_STABLE_FRAME_MS = 19
 const DETAIL_PROMOTION_STABLE_FRAMES_TO_GROW = 3
@@ -99,16 +99,6 @@ function registerDetailPromoter(promoter: TimelineDetailPromoter): () => void {
     detailPromotionFrame = requestAnimationFrame(runDetailPromotionFrame)
   }
   return () => unregisterDetailPromoter(promoter)
-}
-
-export function _resetTimelineDetailPromotionForTest() {
-  activeDetailPromoters.clear()
-  if (detailPromotionFrame !== null) cancelAnimationFrame(detailPromotionFrame)
-  detailPromotionFrame = null
-  detailPromotionCursor = 0
-  detailPromotionBudget = MIN_TIMELINE_DETAIL_PROMOTION_BATCH_SIZE
-  lastDetailPromotionFrameTimestamp = null
-  stableDetailPromotionFrameCount = 0
 }
 
 export function useStagedTimelineDetailIds(

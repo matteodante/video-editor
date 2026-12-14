@@ -168,7 +168,7 @@ function asLottieObject(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-export function extractLottieAnimation(
+function extractLottieAnimation(
   bytes: Uint8Array,
   inlineImages = false,
   animationId?: string,
@@ -237,7 +237,7 @@ function readArchiveFiles(bytes: Uint8Array): Record<string, Uint8Array> | null 
   }
 }
 
-export function extractLottieManifest(bytes: Uint8Array): LottieManifestInfo | null {
+function extractLottieManifest(bytes: Uint8Array): LottieManifestInfo | null {
   const files = readArchiveFiles(bytes)
   if (!files) return null
   const manifestKey = Object.keys(files).find((p) => /(^|\/)manifest\.json$/i.test(p))
@@ -266,22 +266,6 @@ export function extractLottieManifest(bytes: Uint8Array): LottieManifestInfo | n
   }
 }
 
-export function extractLottieThemeData(bytes: Uint8Array, themeId: string): string | null {
-  const files = readArchiveFiles(bytes)
-  if (!files) return null
-  const suffix = `themes/${themeId}.json`.toLowerCase()
-  const key = Object.keys(files).find((p) => {
-    const lower = p.toLowerCase()
-    return lower === suffix || lower.endsWith(`/${suffix}`)
-  })
-  if (!key) return null
-  try {
-    return new TextDecoder().decode(files[key]!)
-  } catch {
-    return null
-  }
-}
-
 export function readLottieMarkers(animation: unknown): LottieMarker[] {
   const markers = (animation as { markers?: unknown } | null)?.markers
   if (!Array.isArray(markers)) return []
@@ -301,15 +285,6 @@ export async function fetchLottieManifest(src: string): Promise<LottieManifestIn
   try {
     const buffer = await (await fetch(src)).arrayBuffer()
     return extractLottieManifest(new Uint8Array(buffer))
-  } catch {
-    return null
-  }
-}
-
-export async function fetchLottieThemeData(src: string, themeId: string): Promise<string | null> {
-  try {
-    const buffer = await (await fetch(src)).arrayBuffer()
-    return extractLottieThemeData(new Uint8Array(buffer), themeId)
   } catch {
     return null
   }

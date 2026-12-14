@@ -1,4 +1,4 @@
-export interface ToneLayer {
+interface ToneLayer {
   type: OscillatorType
   freq: number
   freqEnd?: number

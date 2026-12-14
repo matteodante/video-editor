@@ -17,6 +17,7 @@ import { useColorMatchReferenceStore } from '@/features/effects/stores/color-mat
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { cn } from '@/shared/ui/cn'
 import { getEffectDefinitionName, getEffectParamLabel } from '@/features/effects/utils/effect-i18n'
+import { readNumberParam } from '@/features/effects/utils/secondary-color-definitions'
 import {
   fromLayerSelectValue,
   getLayerPickerOptions,
@@ -44,15 +45,6 @@ export interface GpuColorMatchPanelProps extends GpuKeyframePanelProps {
 }
 
 const FINE_TUNE_KEYS = ['strength', 'saturation', 'lift', 'gamma', 'gain'] as const
-
-function readNumberParam(
-  params: Record<string, number | boolean | string>,
-  key: string,
-  fallback: number,
-): number {
-  const value = params[key]
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
 
 function formatTriple(a: number, b: number, c: number): string {
   return `${a.toFixed(2)} / ${b.toFixed(2)} / ${c.toFixed(2)}`

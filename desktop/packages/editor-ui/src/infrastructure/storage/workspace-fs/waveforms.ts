@@ -3,26 +3,11 @@ import { createLogger } from '@/shared/logging/logger'
 
 import { requireWorkspaceRoot, type WorkspaceRoot } from './root'
 import { readArrayBuffer, readJson, removeEntry, writeBlob, writeJsonAtomic } from './fs-primitives'
-import { waveformDir, waveformBinPath } from './paths'
+import { parseBinKey, waveformDir, waveformBinPath } from './paths'
 
 const logger = createLogger('WorkspaceFS:Waveforms')
 
-const BIN_KEY_PREFIX = ':bin:'
 const META_FILENAME = 'meta.json'
-
-interface ParsedBinKey {
-  mediaId: string
-  binIndex: number
-}
-
-function parseBinKey(id: string): ParsedBinKey | null {
-  const idx = id.indexOf(BIN_KEY_PREFIX)
-  if (idx < 0) return null
-  const mediaId = id.slice(0, idx)
-  const binIndex = Number(id.slice(idx + BIN_KEY_PREFIX.length))
-  if (!Number.isFinite(binIndex) || binIndex < 0) return null
-  return { mediaId, binIndex }
-}
 
 function waveformMetaPath(mediaId: string): string[] {
   return [...waveformDir(mediaId), META_FILENAME]
@@ -74,7 +59,7 @@ export async function getWaveformMeta(mediaId: string): Promise<WaveformMeta | u
   return record?.kind === 'meta' ? record : undefined
 }
 
-export async function saveWaveformRecord(data: WaveformRecord): Promise<void> {
+async function saveWaveformRecord(data: WaveformRecord): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
     if (data.kind === 'meta') {

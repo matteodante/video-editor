@@ -68,26 +68,3 @@ export function getTimelineCompactCohortSignal(
   return `${phase}:mixed:${zoomBucket}`
 }
 
-export function countCompactTimelineItemsAtZoom(
-  sortedDurationsInFrames: ReadonlyArray<number>,
-  fps: number,
-  pixelsPerSecond: number,
-): number {
-  let low = 0
-  let high = sortedDurationsInFrames.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (
-      isTimelineItemCompactAtZoom(
-        sortedDurationsInFrames[middle]!,
-        fps,
-        pixelsPerSecond,
-      )
-    ) {
-      low = middle + 1
-    } else {
-      high = middle
-    }
-  }
-  return low
-}

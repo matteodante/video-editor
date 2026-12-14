@@ -63,14 +63,14 @@ type SeekState = { readonly kind: 'idle' } | { readonly kind: 'scheduled' | 'inF
 const NO_SEEK: SeekState = { kind: 'idle' }
 
 /** Frames each side of the shown frame one warm caches, sized so the window fits the viewer's cache. */
-export function warmRadius(info: Pick<MediaViewerInfo, 'width' | 'height'>): number {
+function warmRadius(info: Pick<MediaViewerInfo, 'width' | 'height'>): number {
   const frameBytes = Math.max(1, info.width) * Math.max(1, info.height) * 4
   const radius = Math.floor(WARM_CACHE_BYTES / frameBytes / 2)
   return Math.min(MAX_WARM_RADIUS, Math.max(MIN_WARM_RADIUS, radius))
 }
 
 /** `sourceFrame` at `sourceFps` as a frame of the viewer, which counts frames at the file's own rate. */
-export function toViewerFrame(
+function toViewerFrame(
   sourceFrame: number,
   sourceFps: number,
   info: Pick<MediaViewerInfo, 'frames' | 'rate'>,

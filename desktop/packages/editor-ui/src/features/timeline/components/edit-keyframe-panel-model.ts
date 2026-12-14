@@ -8,15 +8,6 @@ import type {
 import { resolveVectorTemporalBezier } from '@/features/timeline/deps/keyframes'
 import { getDirectPropertyLinks } from '@/types/keyframe'
 
-export function hasEditableKeyframes(itemKeyframes: ItemKeyframes | null | undefined): boolean {
-  if (!itemKeyframes) return false
-
-  return (
-    itemKeyframes.properties.some((entry) => entry.keyframes.length > 0) ||
-    (itemKeyframes.vectorProperties ?? []).some((entry) => entry.keyframes.length > 0)
-  )
-}
-
 function scalarTimingsMatch(first: readonly Keyframe[], second: readonly Keyframe[]): boolean {
   if (first.length !== second.length) return false
   return first.every(

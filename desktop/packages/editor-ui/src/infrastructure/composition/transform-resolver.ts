@@ -2,7 +2,6 @@ import type {
   ResolvedTransform,
   SourceDimensions,
   CanvasSettings,
-  TransformProperties,
 } from '@/types/transform'
 import type {
   TimelineItem,
@@ -12,22 +11,6 @@ import type {
   CompositionItem,
 } from '@/types/timeline'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
-
-function buildCssTransform(rotation: number, transform?: TransformProperties): string | undefined {
-  const transforms: string[] = []
-
-  if (rotation !== 0) {
-    transforms.push(`rotate(${rotation}deg)`)
-  }
-
-  const scaleX = transform?.flipHorizontal ? -1 : 1
-  const scaleY = transform?.flipVertical ? -1 : 1
-  if (scaleX !== 1 || scaleY !== 1) {
-    transforms.push(`scale(${scaleX}, ${scaleY})`)
-  }
-
-  return transforms.length > 0 ? transforms.join(' ') : undefined
-}
 
 export function resolveTransform(
   item: TimelineItem,
@@ -99,30 +82,3 @@ export function getSourceDimensions(item: TimelineItem): SourceDimensions | unde
   return undefined
 }
 
-export function toTransformStyle(
-  resolved: ResolvedTransform,
-  canvas: CanvasSettings,
-  transform?: TransformProperties,
-): React.CSSProperties {
-  const centerX = canvas.width / 2
-  const centerY = canvas.height / 2
-
-  const left = centerX + resolved.x - resolved.width / 2
-  const top = centerY + resolved.y - resolved.height / 2
-
-  const rotation =
-    Math.abs(resolved.rotation) < 0.01 ? 0 : Math.round(resolved.rotation * 100) / 100
-
-  return {
-    position: 'absolute',
-    left,
-    top,
-    width: resolved.width,
-    height: resolved.height,
-    transform: buildCssTransform(rotation, transform),
-    transformOrigin: `${resolved.anchorX}px ${resolved.anchorY}px`,
-    opacity: resolved.opacity,
-    borderRadius: resolved.cornerRadius > 0 ? resolved.cornerRadius : undefined,
-    willChange: 'transform',
-  }
-}

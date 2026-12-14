@@ -23,7 +23,7 @@ export interface TrackMediaDropPlanEntry<T> {
   hasLinkedAudio?: boolean
 }
 
-export interface TrackMediaDropPlacement {
+interface TrackMediaDropPlacement {
   trackId: string
   from: number
   durationInFrames: number
@@ -44,7 +44,7 @@ export interface TrackMediaGhostPreview {
   targetTrackId: string
 }
 
-function resolveSyncedDropFrame(
+export function resolveSyncedDropFrame(
   proposedFrom: number,
   durationInFrames: number,
   trackIds: string[],

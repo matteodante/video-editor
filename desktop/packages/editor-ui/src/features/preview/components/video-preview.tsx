@@ -382,7 +382,7 @@ export interface OpenedPreviewState {
   box: PreviewBox
 }
 
-export type PreviewDiagEmit = (
+type PreviewDiagEmit = (
   event: string,
   data?: Record<string, unknown>,
   level?: 'info' | 'warn' | 'error',
@@ -1601,6 +1601,3 @@ export const VideoPreview = memo(function VideoPreview(props: VideoPreviewProps)
   return <DeferredPreview {...rest} chrome={chrome} itemsSnapshot={itemsSnapshot} />
 })
 
-export const ColorVideoPreview = memo(function ColorVideoPreview(props: VideoPreviewProps) {
-  return <VideoPreview {...props} chrome="color" />
-})

@@ -1,1 +1,1 @@
-export { AbsoluteFill, type PlayerRef } from './player-contract'
+export { AbsoluteFill } from './player-contract'

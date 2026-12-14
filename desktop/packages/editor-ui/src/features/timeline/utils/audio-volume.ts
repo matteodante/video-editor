@@ -1,5 +1,5 @@
-export const AUDIO_VOLUME_DB_MIN = -60
-export const AUDIO_VOLUME_DB_MAX = 12
+const AUDIO_VOLUME_DB_MIN = -60
+const AUDIO_VOLUME_DB_MAX = 12
 const AUDIO_VOLUME_PADDING_PERCENT = 12
 const AUDIO_VOLUME_CENTER_DB = 0
 const AUDIO_VOLUME_FINE_ADJUST_MULTIPLIER = 0.2
@@ -12,7 +12,7 @@ function getAudioVolumeBounds(height: number) {
   return { usableTop, usableBottom, centerY }
 }
 
-export function clampAudioVolumeDb(volume: number): number {
+function clampAudioVolumeDb(volume: number): number {
   return Math.max(AUDIO_VOLUME_DB_MIN, Math.min(AUDIO_VOLUME_DB_MAX, Math.round(volume * 10) / 10))
 }
 
@@ -29,22 +29,6 @@ export function getAudioVolumeLineY(volumeDb: number, height: number): number {
   const negativeRatio =
     (AUDIO_VOLUME_CENTER_DB - clampedVolume) / (AUDIO_VOLUME_CENTER_DB - AUDIO_VOLUME_DB_MIN)
   return centerY + negativeRatio * (usableBottom - centerY)
-}
-
-export function getAudioVolumeDbFromOffset(pointerOffsetY: number, height: number): number {
-  const { usableTop, usableBottom, centerY } = getAudioVolumeBounds(height)
-  const clampedY = Math.max(usableTop, Math.min(usableBottom, pointerOffsetY))
-
-  const volume =
-    clampedY <= centerY
-      ? AUDIO_VOLUME_DB_MAX -
-        ((clampedY - usableTop) / Math.max(1, centerY - usableTop)) *
-          (AUDIO_VOLUME_DB_MAX - AUDIO_VOLUME_CENTER_DB)
-      : AUDIO_VOLUME_CENTER_DB -
-        ((clampedY - centerY) / Math.max(1, usableBottom - centerY)) *
-          (AUDIO_VOLUME_CENTER_DB - AUDIO_VOLUME_DB_MIN)
-
-  return clampAudioVolumeDb(volume)
 }
 
 export function getAudioVolumeDbFromDragDelta(params: {

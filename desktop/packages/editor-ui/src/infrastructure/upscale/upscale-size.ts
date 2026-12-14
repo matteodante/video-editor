@@ -1,7 +1,7 @@
 import { UPSCALE_FACTOR } from './upscale-variant'
 
-export const UPSCALE_MAX_OUTPUT_DIMENSION = 4096
-export const UPSCALE_MAX_OUTPUT_PIXELS = 3840 * 2160
+const UPSCALE_MAX_OUTPUT_DIMENSION = 4096
+const UPSCALE_MAX_OUTPUT_PIXELS = 3840 * 2160
 
 export interface UpscaleSize {
   width: number

@@ -7,7 +7,7 @@ import en from './locales/en.json'
 
 const log = createLogger('i18n')
 
-export const I18N_STORAGE_KEY = 'freecut-language'
+const I18N_STORAGE_KEY = 'freecut-language'
 
 type LocaleTree = Record<string, unknown>
 
@@ -177,4 +177,3 @@ export const i18nReady: Promise<void> = (async () => {
 })
 
 export { i18n }
-export default i18n

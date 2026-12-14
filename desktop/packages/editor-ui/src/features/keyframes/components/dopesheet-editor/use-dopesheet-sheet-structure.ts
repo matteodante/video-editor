@@ -12,7 +12,7 @@ import type { PropertyAccordionGroup } from './property-groups'
 import type { DopesheetEditorProps } from './dopesheet-editor-props'
 import { getDopesheetRowControlState } from './row-controls'
 
-export interface DopesheetSheetRowStructure {
+interface DopesheetSheetRowStructure {
   property: AnimatableProperty
   keyframes: Keyframe[]
 }

@@ -1,5 +1,3 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
-
 const DEFAULT_LAYER_ID = 'default'
 const overridesByLayerId = new Map<string, Map<string, number>>()
 const listenersByItemId = new Map<string, Set<() => void>>()
@@ -102,20 +100,6 @@ export function clearMixerLiveGainLayer(layerId: string): void {
   }
 }
 
-export function clearMixerLiveGains(): void {
-  if (overridesByLayerId.size === 0) return
-
-  const changedItemIds = new Set<string>()
-  for (const layerOverrides of overridesByLayerId.values()) {
-    for (const itemId of layerOverrides.keys()) {
-      changedItemIds.add(itemId)
-    }
-  }
-
-  overridesByLayerId.clear()
-  notifyItemIds(changedItemIds)
-}
-
 export function clearMixerLiveGain(itemId: string): void {
   const previousGain = getMixerLiveGainForItemAcrossLayers(itemId)
   let didDelete = false
@@ -137,59 +121,3 @@ export function getMixerLiveGain(itemId: string): number {
   return getMixerLiveGainForItemAcrossLayers(itemId)
 }
 
-function subscribe(itemId: string, callback: () => void): () => void {
-  let listeners = listenersByItemId.get(itemId)
-  if (!listeners) {
-    listeners = new Set<() => void>()
-    listenersByItemId.set(itemId, listeners)
-  }
-
-  listeners.add(callback)
-
-  return () => {
-    const currentListeners = listenersByItemId.get(itemId)
-    if (!currentListeners) return
-    currentListeners.delete(callback)
-    if (currentListeners.size === 0) {
-      listenersByItemId.delete(itemId)
-    }
-  }
-}
-
-function getMixerLiveGainProduct(itemIds: readonly string[]): number {
-  let gainProduct = 1
-  const seen = new Set<string>()
-
-  for (const itemId of itemIds) {
-    if (seen.has(itemId)) continue
-    seen.add(itemId)
-    gainProduct *= getMixerLiveGain(itemId)
-  }
-
-  return gainProduct
-}
-
-export function useMixerLiveGainProduct(itemIds: readonly string[]): number {
-  const itemIdsKey = itemIds.join('\u0000')
-  const stableItemIds = useMemo(
-    () => (itemIdsKey.length > 0 ? itemIdsKey.split('\u0000') : []),
-    [itemIdsKey],
-  )
-  const subscribeToItems = useCallback(
-    (callback: () => void) => {
-      const unsubscribers = stableItemIds.map((itemId) => subscribe(itemId, callback))
-      return () => {
-        for (const unsubscribe of unsubscribers) {
-          unsubscribe()
-        }
-      }
-    },
-    [stableItemIds],
-  )
-  const getSnapshot = useCallback(() => getMixerLiveGainProduct(stableItemIds), [stableItemIds])
-  return useSyncExternalStore(subscribeToItems, getSnapshot, getSnapshot)
-}
-
-export function useMixerLiveGain(itemId: string): number {
-  return useMixerLiveGainProduct([itemId])
-}

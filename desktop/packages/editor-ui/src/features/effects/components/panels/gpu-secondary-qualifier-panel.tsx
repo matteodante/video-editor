@@ -5,6 +5,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
 import { getEffectDefinitionName, getEffectParamLabel } from '@/features/effects/utils/effect-i18n'
+import { readNumberParam as getNumberParam } from '@/features/effects/utils/secondary-color-definitions'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { cn } from '@/shared/ui/cn'
 import { EffectPanelHeaderRow } from './effect-panel-header-actions'
@@ -24,15 +25,6 @@ const CORRECTION_KEYS = ['exposure', 'saturation', 'temperature', 'tint', 'stren
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
-}
-
-function getNumberParam(
-  params: Record<string, number | boolean | string>,
-  key: string,
-  fallback: number,
-): number {
-  const value = params[key]
-  return typeof value === 'number' ? value : fallback
 }
 
 function hueToPercent(hue: number): number {

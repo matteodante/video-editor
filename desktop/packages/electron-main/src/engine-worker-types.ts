@@ -1,6 +1,6 @@
 import type { AudioTelemetry } from '@editor/host-bridge'
 
-export interface NativeFrame {
+interface NativeFrame {
   n: number
   tick: number
   revision: number
@@ -25,13 +25,13 @@ export interface NativeRamCacheStatus {
   version: number
 }
 
-export interface NativeScopeFrame {
+interface NativeScopeFrame {
   mode: string
   slot: number
   generation: number
 }
 
-export interface NativeViewportInfo {
+interface NativeViewportInfo {
   viewportKey: string
   width: number
   height: number
@@ -40,7 +40,7 @@ export interface NativeViewportInfo {
   surfaceIds: number[]
 }
 
-export interface NativeJournalStatus {
+interface NativeJournalStatus {
   exists: boolean
   recoverable: boolean
   baseRevision: number
@@ -52,7 +52,7 @@ export interface NativeJournalStatus {
   divergentEntryCount?: number | null
 }
 
-export interface NativePlaybackInfo {
+interface NativePlaybackInfo {
   frames: number
   width: number
   height: number
@@ -65,7 +65,7 @@ export interface NativePlaybackInfo {
   scopeSurfaceIds: number[]
 }
 
-export interface NativeSession {
+interface NativeSession {
   open(projectJson: string, media?: Record<string, string>): number
   openWithJournal(projectJson: string, journalPath: string, media?: Record<string, string>): number
   recoverJournal(journalPath: string, media?: Record<string, string>): number
@@ -155,7 +155,7 @@ export interface NativePlayback {
   audioTelemetry(): AudioTelemetry & { readonly reverse: boolean }
 }
 
-export interface NativeMediaViewerDescription {
+interface NativeMediaViewerDescription {
   viewportKey: string
   mediaId: string
   path: string
@@ -363,7 +363,7 @@ export interface EngineAddon {
   rotoCapabilities?(): Record<string, unknown>
 }
 
-export interface PendingSidecarEntry {
+interface PendingSidecarEntry {
   path: string
   content: string
   overwrite: boolean

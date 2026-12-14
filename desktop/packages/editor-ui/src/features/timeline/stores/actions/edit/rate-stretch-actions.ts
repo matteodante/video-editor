@@ -12,14 +12,7 @@ import { notifyRefusedChange } from '../../session-refusal'
 import { reportSessionTransitionBreakages } from '../shared'
 import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
 import { timelineToSourceFrames, sourceToTimelineFrames } from '../../../utils/source-calculations'
-import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
-
-function lockedTrackIds(): string[] {
-  return useItemsStore
-    .getState()
-    .tracks.filter((track) => track.locked)
-    .map((track) => track.id)
-}
+import { isLinkedSelectionEnabled, lockedTrackIds, requestPostEditWarmForItems } from './shared'
 
 export async function rateStretchItems(
   targets: readonly RateStretchTargetCommand[],

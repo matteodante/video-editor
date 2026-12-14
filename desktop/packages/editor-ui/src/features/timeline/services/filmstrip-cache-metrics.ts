@@ -40,7 +40,7 @@ export interface FilmstripMetricsTotals {
   aborted: number
 }
 
-export interface FilmstripMetricsAverages {
+interface FilmstripMetricsAverages {
   durationMs: number
   timeToFirstFrameMs: number
   extractFramesPerSecond: number

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 export type DocCategory = 'Start' | 'Core Editing' | 'Creative Tools' | 'Output' | 'Reference'
 
-export interface DocFigure {
+interface DocFigure {
   src: string
   alt: string
   caption?: string
@@ -44,7 +44,7 @@ const orderedDocPageContent = Object.values(pageModules)
   .map((module) => module.default)
   .sort((a, b) => a.order - b.order)
 
-export const DOC_PAGES: DocPage[] = orderedDocPageContent.map(({ order: _order, ...page }) => page)
+const DOC_PAGES: DocPage[] = orderedDocPageContent.map(({ order: _order, ...page }) => page)
 
 export const DOC_GROUPS: DocCategory[] = [
   'Start',
@@ -53,10 +53,6 @@ export const DOC_GROUPS: DocCategory[] = [
   'Output',
   'Reference',
 ]
-
-export function getDocPage(slug: string): DocPage | undefined {
-  return DOC_PAGES.find((page) => page.slug === slug)
-}
 
 const translatedLoaders = import.meta.glob<DocPageModule>('./pages/*/*.ts')
 
@@ -90,7 +86,7 @@ function getDocsLanguagesVersion(): number {
   return version
 }
 
-export function loadDocsLanguage(code: string): Promise<void> {
+function loadDocsLanguage(code: string): Promise<void> {
   const loaders = loadersByLanguage.get(code)
   if (!loaders) return Promise.resolve()
   const pending = pendingLanguages.get(code)
@@ -113,12 +109,12 @@ export function loadDocsLanguage(code: string): Promise<void> {
   return promise
 }
 
-export function mergeDocPages(english: DocPage[], translated?: Map<string, DocPage>): DocPage[] {
+function mergeDocPages(english: DocPage[], translated?: Map<string, DocPage>): DocPage[] {
   if (!translated) return english
   return english.map((page) => translated.get(page.slug) ?? page)
 }
 
-export function docPagesFor(code: string): DocPage[] {
+function docPagesFor(code: string): DocPage[] {
   return mergeDocPages(DOC_PAGES, loadedLanguages.get(code))
 }
 

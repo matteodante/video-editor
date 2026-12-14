@@ -25,34 +25,6 @@ export type BlendMode =
   | 'color'
   | 'luminosity'
 
-export const BLEND_MODE_INDEX: Record<BlendMode, number> = {
-  normal: 0,
-  dissolve: 1,
-  darken: 2,
-  multiply: 3,
-  'color-burn': 4,
-  'linear-burn': 5,
-  lighten: 6,
-  screen: 7,
-  'color-dodge': 8,
-  'linear-dodge': 9,
-  overlay: 10,
-  'soft-light': 11,
-  'hard-light': 12,
-  'vivid-light': 13,
-  'linear-light': 14,
-  'pin-light': 15,
-  'hard-mix': 16,
-  difference: 17,
-  exclusion: 18,
-  subtract: 19,
-  divide: 20,
-  hue: 21,
-  saturation: 22,
-  color: 23,
-  luminosity: 24,
-}
-
 export const BLEND_MODE_LABELS: Record<BlendMode, string> = {
   normal: 'Normal',
   dissolve: 'Dissolve',

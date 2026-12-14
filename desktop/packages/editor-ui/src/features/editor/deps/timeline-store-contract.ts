@@ -18,8 +18,6 @@ export {
 } from '@/features/timeline/stores/session-store'
 export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export {
-  buildSetItemKeyframesCommands,
-  serializeItemKeyframesForSession,
   serializeItemPatchesForSession,
   serializeItemsForSession,
   serializeTracksForSession,
@@ -78,11 +76,8 @@ export {
 } from '@/features/timeline/deps/keyframe-editors'
 export {
   createMotionClip,
-  insertCompositionIntoMain,
-  isCompositionUsedInRootTimeline,
   openComposition,
   openItemsInMotion,
-  revealCompositionInMain,
 } from '@/features/timeline/stores/actions/composition-actions'
 export {
   addEffect,

@@ -95,7 +95,7 @@ export function resizeTracksOfKindByDelta(
   return didChange ? nextTracks : tracks
 }
 
-export function getMinimumTrackSectionSpacerHeight(trackTitleBarHeight: number): number {
+function getMinimumTrackSectionSpacerHeight(trackTitleBarHeight: number): number {
   return Math.max(0, Math.round(trackTitleBarHeight * 1.5))
 }
 

@@ -38,7 +38,7 @@ interface IndexedRange extends SourceRange {
   index: number
 }
 
-export interface SourceRangeCut {
+interface SourceRangeCut {
   itemId: string
   mediaId: string
   /** The requested ranges of the clip's media that it plays, by their index in the request. */

@@ -1,6 +1,6 @@
 import type { Project, ProjectTimeline } from '@/types/project'
 
-export interface BundleShadowPieceEntry {
+interface BundleShadowPieceEntry {
   originalMediaId: string
   path: string
   relativePath: string
@@ -39,14 +39,14 @@ export interface BundleManifest {
   checksum: string
 }
 
-export interface BundleAnimationPresetsEntry {
+interface BundleAnimationPresetsEntry {
   relativePath: string
   count: number
 }
 
 export const BUNDLE_ANIMATION_PRESETS_PATH = 'animation-presets.json'
 
-export interface BundleMediaEntry {
+interface BundleMediaEntry {
   originalId: string
   relativePath: string
   fileName: string

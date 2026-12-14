@@ -37,7 +37,7 @@ export interface CompositionControlDefinition {
   defaultValue: CompositionControlValue
 }
 
-export interface CompositionControlSchemaV1 {
+interface CompositionControlSchemaV1 {
   version: typeof COMPOSITION_CONTROLS_VERSION
   controls: CompositionControlDefinition[]
 }

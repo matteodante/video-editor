@@ -1,7 +1,7 @@
 /** The model a transcription asks for when nothing else is chosen; resolved against `AiBridge.models()` per job. */
 export const DEFAULT_TRANSCRIPTION_MODEL = 'whisper-base'
 export const DEFAULT_WHISPER_LANGUAGE = ''
-export const WHISPER_AUTO_LANGUAGE_VALUE = 'auto'
+const WHISPER_AUTO_LANGUAGE_VALUE = 'auto'
 
 /** The browser models of earlier versions; old transcripts and settings may still name them. */
 export const LEGACY_TRANSCRIPTION_MODEL_LABELS: Readonly<Record<string, string>> = {

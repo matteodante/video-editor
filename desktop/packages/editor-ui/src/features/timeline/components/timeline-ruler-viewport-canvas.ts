@@ -10,7 +10,7 @@ const MIN_MINOR_TICK_SPACING_PX = 14
 const MAJOR_TICK_HEIGHT = 8
 const MINOR_TICK_HEIGHT = 4
 
-export function getTimelineRulerInterval(pixelsPerSecond: number): TimelineRulerInterval {
+function getTimelineRulerInterval(pixelsPerSecond: number): TimelineRulerInterval {
   if (pixelsPerSecond >= 180) return { intervalInSeconds: 15 / 30, minorTicks: 3 }
   if (pixelsPerSecond >= 120) return { intervalInSeconds: 25 / 30, minorTicks: 3 }
   if (pixelsPerSecond >= 80) return { intervalInSeconds: 1, minorTicks: 4 }

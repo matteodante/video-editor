@@ -27,10 +27,7 @@ export { performInsertEdit, performOverwriteEdit } from '../stores/actions/sourc
 export { resolveSourceEditTrackTargets } from '../utils/source-edit-targeting'
 export { getTrackKind } from '../utils/classic-tracks'
 export { createClassicTrack } from '../utils/classic-tracks'
-export { timelineToSourceFrames } from '../utils/source-calculations'
-export { getSynchronizedLinkedItems } from '../utils/linked-items'
 export { useCompositionsStore } from '../stores/compositions-store'
-export type { SubComposition } from '../stores/compositions-store'
 export { useCompositionNavigationStore } from '../stores/composition-navigation-store'
 export {
   buildSubCompositionInput,
@@ -45,7 +42,6 @@ export {
   commitMaskEdit,
   setItemEffects,
   setTracks,
-  updateEffect,
   updateItem,
   updateItemTransform,
   updateItemsTransformMap,

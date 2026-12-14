@@ -307,7 +307,7 @@ const TEXT_TEMPLATE_GROUPS: ReadonlyArray<{
 const DEFAULT_TEXT_TEMPLATE_LABEL = 'Text'
 const ADD_TEXT_TEMPLATE_LABEL = 'Add Text'
 
-export type EffectsQuickActionId = 'adjustment-layer' | 'twixtor-optical-flow' | 'rsmb-motion-blur'
+type EffectsQuickActionId = 'adjustment-layer' | 'twixtor-optical-flow' | 'rsmb-motion-blur'
 
 const QUICK_ACTION_SEARCH_TERMS: Record<EffectsQuickActionId, readonly string[]> = {
   'adjustment-layer': [

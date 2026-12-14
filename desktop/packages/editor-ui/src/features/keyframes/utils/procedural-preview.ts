@@ -18,7 +18,7 @@ export interface ProceduralPreviewInput {
   frameHeight: number
 }
 
-export type ProceduralBandKind = 'wave' | 'noise'
+type ProceduralBandKind = 'wave' | 'noise'
 
 export interface ProceduralBand {
   property: TransformAnimatableProperty

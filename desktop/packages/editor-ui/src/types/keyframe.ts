@@ -54,7 +54,7 @@ export type TextAnimatorAnimatableProperty = `textAnimator:${string}:${string}`
 export type TextSelectorAnimatableProperty = `textSelector:${string}:${string}:${string}`
 
 /** Seconds of a nested composition's own time, on composition items (Rust `PropertyId::TimeRemap`). */
-export type TimeRemapAnimatableProperty = 'timeRemap'
+type TimeRemapAnimatableProperty = 'timeRemap'
 
 export type PathVertexAnimatableComponent =
   | 'positionX'
@@ -293,9 +293,9 @@ export function getPropertyExpressions(
   )
 }
 
-export type BasicEasingType = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold'
+type BasicEasingType = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold'
 
-export type AdvancedEasingType = 'cubic-bezier' | 'spring'
+type AdvancedEasingType = 'cubic-bezier' | 'spring'
 
 export type EasingType = BasicEasingType | AdvancedEasingType
 

@@ -209,7 +209,7 @@ function evaluateOne(
   }
 }
 
-export function evaluateMotionModifiers(
+function evaluateMotionModifiers(
   modifiers: readonly MotionModifier[] | undefined,
   ctx: MotionModifierEvalContext,
 ): MotionContribution {

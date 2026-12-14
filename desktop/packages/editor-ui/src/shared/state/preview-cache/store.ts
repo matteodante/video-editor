@@ -1,8 +1,8 @@
 import { create } from 'zustand'
-import type { HostBridge, RamCacheRange, RamCacheStatus } from '@editor/host-bridge'
+import type { HostBridge, RamCacheStatus } from '@editor/host-bridge'
 import { usePlaybackStore } from '@/shared/state/playback'
 
-export interface LastPrerenderSummary {
+interface LastPrerenderSummary {
   status: 'done' | 'cancelled' | 'stopped'
   reason?: 'changed' | 'full' | 'unsupported' | 'error'
   startFrame: number
@@ -176,4 +176,3 @@ export const usePreviewCacheStore = create<PreviewCacheState>((set) => ({
   },
 }))
 
-export type { RamCacheRange, RamCacheStatus }

@@ -5,6 +5,7 @@ import {
   type CollisionRect,
 } from './collision-utils'
 import { resolveCreateNewDragTrackTargets } from './linked-drag-targeting'
+import { resolveSyncedDropFrame } from './track-media-drop'
 import type { DroppableMediaType } from './dropped-media'
 
 export interface NewTrackZonePlanEntry<T> {
@@ -15,7 +16,7 @@ export interface NewTrackZonePlanEntry<T> {
   hasLinkedAudio?: boolean
 }
 
-export interface NewTrackZonePlacement {
+interface NewTrackZonePlacement {
   trackId: string
   from: number
   durationInFrames: number
@@ -38,39 +39,6 @@ export interface NewTrackZoneGhostPreview {
 
 function getZoneItemType(zone: 'video' | 'audio'): TimelineItem['type'] {
   return zone === 'audio' ? 'audio' : 'video'
-}
-
-function resolveSyncedDropFrame(
-  proposedFrom: number,
-  durationInFrames: number,
-  trackIds: string[],
-  getTrackItemsToCheck: (trackId: string) => ReadonlyArray<CollisionRect>,
-): number | null {
-  let candidate = Math.max(0, proposedFrom)
-
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const positions = trackIds.map((trackId) =>
-      findNearestAvailableSpaceInTrackItems(
-        candidate,
-        durationInFrames,
-        getTrackItemsToCheck(trackId),
-      ),
-    )
-
-    if (positions.some((position) => position === null)) {
-      return null
-    }
-
-    const normalized = positions as number[]
-    const alignedFrom = Math.max(...normalized)
-    if (normalized.every((position) => position === alignedFrom)) {
-      return alignedFrom
-    }
-
-    candidate = alignedFrom
-  }
-
-  return null
 }
 
 function ensureCreateNewZoneTrack(params: {

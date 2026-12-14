@@ -84,7 +84,7 @@ function upperCaseFirst(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-export function normalizeShotVocabulary(text: string): string {
+function normalizeShotVocabulary(text: string): string {
   let next = text
 
   const replacements: Array<[RegExp, string]> = [
@@ -314,7 +314,7 @@ function readField(object: Record<string, unknown>, ...keys: string[]): unknown 
   return undefined
 }
 
-export function normalizeSceneCaptionData(object: Record<string, unknown>): SceneCaptionData {
+function normalizeSceneCaptionData(object: Record<string, unknown>): SceneCaptionData {
   const sceneData: SceneCaptionData = {
     caption: sanitizeScalar(readField(object, 'caption')),
     shotType: normalizeShotType(readField(object, 'shotType', 'shot_type')),
@@ -333,7 +333,7 @@ function maybeWrapWithOf(fragment: string): string {
   return /^(?:of|in|on|at)\b/i.test(fragment) ? fragment : `of ${fragment}`
 }
 
-export function formatSceneCaption(raw: string): string {
+function formatSceneCaption(raw: string): string {
   let next = normalizeWhitespace(stripOuterQuotes(raw))
   if (next.length === 0) return ''
 
@@ -356,7 +356,7 @@ export function formatSceneCaption(raw: string): string {
   return /[.!?]$/u.test(next) ? next : `${next}.`
 }
 
-export function formatSceneCaptionFromData(data: SceneCaptionData): string {
+function formatSceneCaptionFromData(data: SceneCaptionData): string {
   const subjectText = data.subjects?.join(', ')
   let body = ''
 

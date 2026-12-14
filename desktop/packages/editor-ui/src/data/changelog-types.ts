@@ -1,10 +1,10 @@
 export type ChangelogGroup = 'added' | 'fixed' | 'improved'
 
-export type ChangelogItem = {
+type ChangelogItem = {
   title: string
 }
 
-export type ChangelogSubtitle = 'initialRelease'
+type ChangelogSubtitle = 'initialRelease'
 
 export type ChangelogEntry = {
   version: string

@@ -6,7 +6,6 @@ export {
   updateProjectIndexOnly,
   deleteProject,
   getDBStats,
-  type UpdateProjectOptions,
 } from '@/infrastructure/storage/workspace-fs/projects'
 
 export {
@@ -89,14 +88,6 @@ export {
   readMediaSource,
   writeMediaSource,
 } from '@/infrastructure/storage/workspace-fs/media-source'
-
-export {
-  writeWorkspaceBlob,
-  readWorkspaceBlob,
-  removeWorkspaceCacheEntry,
-} from '@/infrastructure/storage/workspace-fs/cache-mirror'
-
-export { proxyDir, proxyFilePath, proxyMetaPath } from '@/infrastructure/storage/workspace-fs/paths'
 
 export {
   getEmbeddedSubtitleSidecar,

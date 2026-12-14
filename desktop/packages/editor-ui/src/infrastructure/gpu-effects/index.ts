@@ -4,7 +4,6 @@ export {
   GPU_EFFECT_REGISTRY,
   getGpuEffect,
   getGpuEffectDefaultParams,
-  getGpuEffectsByCategory,
   getGpuCategoriesWithEffects,
   isColorGradeEffectType,
 } from './registry'

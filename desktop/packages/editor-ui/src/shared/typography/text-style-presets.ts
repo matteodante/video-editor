@@ -5,7 +5,7 @@ import type { TextStylePresetId } from './text-style-preset-ids'
 
 export type { TextStylePresetId }
 
-export type TextStylePresetPreviewKind =
+type TextStylePresetPreviewKind =
   | 'clean'
   | 'poster'
   | 'outline-pill'
@@ -66,7 +66,7 @@ interface TextStyleRecipe extends TextStylePreset {
   }
 }
 
-export interface TextScale {
+interface TextScale {
   sizes: {
     badge: number
     title: number
@@ -512,7 +512,7 @@ function resolveTracking(scale: TextScale, value: number | TextTrackingToken): n
   return typeof value === 'number' ? value : scale.tracking[value]
 }
 
-export function buildTextScale(canvas: CanvasSettings): TextScale {
+function buildTextScale(canvas: CanvasSettings): TextScale {
   return {
     sizes: {
       badge: sizeFromCanvas(canvas, 0.048, 32, 68),
@@ -596,14 +596,6 @@ function buildResolvedPresetStyle(
     textStylePresetId: presetId,
     textStyleScale: styleScale,
   }
-}
-
-export function buildTextStylePresetUpdates(
-  presetId: TextStylePresetId,
-  canvas: CanvasSettings,
-  styleScale = 1,
-): Partial<TextItem> {
-  return buildResolvedPresetStyle(presetId, canvas, styleScale)
 }
 
 export function buildTextStylePresetTemplate(

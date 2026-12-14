@@ -16,14 +16,12 @@ import type {
   DuplicateItemSpec,
   Ease,
   EaseSlice,
-  EditArgs,
   EditorCommand,
   EditorCommandOp,
   EDITOR_COMMAND_OPS,
   EqBandType,
   ExtrusionMaterialSpec,
   ExtrusionSettingsSpec,
-  FitMode,
   GroundPlaneSpawnKind,
   GroundPlaneSpawnSpec,
   Light3dPatch,
@@ -44,7 +42,6 @@ import type {
   RateStretchRippleMode,
   RateStretchTarget,
   SolvedCameraKeyframe,
-  SourceRange,
   SpeedKey,
   SplitCut,
   TextAnimatorSpec,
@@ -75,8 +72,6 @@ export type CompressorConfigCommand = CompressorConfig
 export type DeEsserConfigCommand = DeEsserConfig
 export type DspProcessorKindName = DspProcessorKind
 export type DuplicateItemSpecCommand = DuplicateItemSpec
-export type EditCommandFields = EditArgs
-export type EditFitMode = FitMode
 export type EqBandTypeName = EqBandType
 export type ExpressionControlKindName =
   | 'slider'
@@ -114,12 +109,10 @@ export type PromotedControlCommand = PromotedControlSpec
 export type RateStretchRippleModeCommand = RateStretchRippleMode
 export type RateStretchTargetCommand = RateStretchTarget
 export type SolvedCameraKeyframeCommand = SolvedCameraKeyframe
-export type SourceRangeCommand = SourceRange
 export type SpeedEaseName = Ease
 export type SpeedEaseSliceCommand = EaseSlice
 export type SpeedKeyCommand = SpeedKey
 export type SplitCutCommand = SplitCut
-export type SplitGroupIds = Readonly<Record<string, string>>
 export type TemplateControlValue = ControlValue
 export type TextAnimatorSpecCommand = TextAnimatorSpec
 export type TextPathSpecCommand = TextPathSpec
@@ -187,7 +180,7 @@ export interface SessionDelta {
   readonly splitOrigins?: readonly (readonly [string, string])[]
 }
 
-export interface SessionTransitionBreakage {
+interface SessionTransitionBreakage {
   readonly transitionId: string
   readonly reason:
     | 'clip_deleted'

@@ -83,7 +83,7 @@ export interface DisplayMetaSeed {
   itemsById?: Record<string, Partial<TimelineItem>>
 }
 
-export interface PendingJournalRecovery {
+interface PendingJournalRecovery {
   projectId: string
   journalPath: string
   status: JournalStatus

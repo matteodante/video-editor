@@ -138,10 +138,3 @@ export function enqueueBackgroundMediaWork(
   }
 }
 
-export function _resetBackgroundMediaWorkForTest(): void {
-  backgroundMediaQueue.splice(0, backgroundMediaQueue.length)
-  activeBackgroundMediaJobs = 0
-  nextBackgroundMediaJobId = 1
-  nextBackgroundMediaSequence = 1
-  cancelScheduledPump()
-}

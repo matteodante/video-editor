@@ -793,36 +793,6 @@ const mediaReferenceSchema = z.object({
   contentHash: z.string().optional(),
 })
 
-const animationPresetsManifestEntrySchema = z.object({
-  relativePath: z.string().min(1),
-  count: z.number().int().min(0),
-})
-
-const animationPresetPropertySchema = z.object({
-  property: animatablePropertySchema,
-  keyframes: z.array(keyframeSchema),
-})
-
-const animationPresetSchema = z
-  .object({
-    id: z.string().min(1),
-    name: z.string(),
-    sourceItemType: itemTypeSchema,
-    properties: z.array(animationPresetPropertySchema),
-    vectorProperties: z.array(vectorPropertyKeyframesSchema).optional(),
-    effects: z.array(gpuEffectSchema).optional(),
-    sourceDurationInFrames: z.number().optional(),
-    createdAt: z.number().optional(),
-  })
-  .passthrough()
-
-const animationPresetsFileSchema = z
-  .object({
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-    presets: z.array(animationPresetSchema),
-  })
-  .passthrough()
-
 const snapshotSchema = z
   .object({
     version: z.string(),
@@ -855,33 +825,6 @@ export function validateSnapshot(data: unknown): {
   errors?: z.ZodError
 } {
   const result = snapshotSchema.safeParse(data)
-  if (result.success) {
-    return { success: true, data: result.data }
-  }
-  return { success: false, errors: result.error }
-}
-
-type ValidatedAnimationPresetsFile = z.infer<typeof animationPresetsFileSchema>
-type ValidatedAnimationPresetsManifestEntry = z.infer<typeof animationPresetsManifestEntrySchema>
-
-export function validateAnimationPresetsManifestEntry(data: unknown): {
-  success: boolean
-  data?: ValidatedAnimationPresetsManifestEntry
-  errors?: z.ZodError
-} {
-  const result = animationPresetsManifestEntrySchema.safeParse(data)
-  if (result.success) {
-    return { success: true, data: result.data }
-  }
-  return { success: false, errors: result.error }
-}
-
-export function validateAnimationPresetsFile(data: unknown): {
-  success: boolean
-  data?: ValidatedAnimationPresetsFile
-  errors?: z.ZodError
-} {
-  const result = animationPresetsFileSchema.safeParse(data)
   if (result.success) {
     return { success: true, data: result.data }
   }

@@ -32,7 +32,7 @@ function defaultBuiltinLayouts(): Record<WorkspacePresetId, DockLayout> {
   }
 }
 
-export function loadPersistedWorkspaces(): PersistedWorkspacesState {
+function loadPersistedWorkspaces(): PersistedWorkspacesState {
   const fallback: PersistedWorkspacesState = {
     version: 1,
     activeWorkspaceId: useEditorStore.getState().workspace,

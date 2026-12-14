@@ -4,12 +4,7 @@ const DEFAULT_SHAPE_GRADIENT_START_COLOR = '#3b82f6'
 export const DEFAULT_SHAPE_GRADIENT_END_COLOR = '#8b5cf6'
 export const DEFAULT_SHAPE_GRADIENT_ANGLE = 0
 
-export interface LinearGradientUnitEndpoints {
-  start: { x: number; y: number }
-  end: { x: number; y: number }
-}
-
-export interface ResolvedShapeLinearGradient {
+interface ResolvedShapeLinearGradient {
   startColor: string
   endColor: string
   angle: number
@@ -20,7 +15,7 @@ export type SwappedShapeLinearGradientColors = Pick<
   'fillColor' | 'gradientStartColor' | 'gradientEndColor'
 >
 
-export function resolveShapeLinearGradient(
+function resolveShapeLinearGradient(
   shape: Pick<
     ShapeStyleFields,
     'fillType' | 'fillColor' | 'gradientStartColor' | 'gradientEndColor' | 'gradientAngle'
@@ -53,20 +48,3 @@ export function getSwappedShapeLinearGradientColors(
   }
 }
 
-export function getLinearGradientUnitEndpoints(angleDegrees: number): LinearGradientUnitEndpoints {
-  const radians = (angleDegrees * Math.PI) / 180
-  const directionX = Math.cos(radians)
-  const directionY = Math.sin(radians)
-  const extent = 0.5 / Math.max(Math.abs(directionX), Math.abs(directionY), 1e-6)
-
-  return {
-    start: {
-      x: 0.5 - directionX * extent,
-      y: 0.5 - directionY * extent,
-    },
-    end: {
-      x: 0.5 + directionX * extent,
-      y: 0.5 + directionY * extent,
-    },
-  }
-}

@@ -14,12 +14,12 @@ export interface AdaptiveSceneCutMetrics {
   returnScore?: number
 }
 
-export interface HistogramSceneCutMetrics {
+interface HistogramSceneCutMetrics {
   kind: 'histogram'
   histogramDistance: number
 }
 
-export type SceneCutMetrics = AdaptiveSceneCutMetrics | HistogramSceneCutMetrics
+type SceneCutMetrics = AdaptiveSceneCutMetrics | HistogramSceneCutMetrics
 
 export interface SceneCut {
   time: number
@@ -30,7 +30,7 @@ export interface SceneCut {
   verified?: boolean
 }
 
-export type SceneDetectionStage = 'analyzing' | 'classifying' | 'loading-model' | 'verifying'
+type SceneDetectionStage = 'analyzing' | 'classifying' | 'loading-model' | 'verifying'
 
 export interface SceneDetectionProgress {
   percent: number

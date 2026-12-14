@@ -39,13 +39,6 @@ export function rgbToLab(r: number, g: number, b: number): LabColor {
   }
 }
 
-export function deltaE76(a: LabColor, b: LabColor): number {
-  const dL = a.l - b.l
-  const dA = a.a - b.a
-  const dB = a.b - b.b
-  return Math.sqrt(dL * dL + dA * dA + dB * dB)
-}
-
 export function deltaE2000(c1: LabColor, c2: LabColor): number {
   const { l: l1, a: a1, b: b1 } = c1
   const { l: l2, a: a2, b: b2 } = c2

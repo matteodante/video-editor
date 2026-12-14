@@ -185,7 +185,7 @@ export interface CompoundPropertyInputConfig {
   decimals?: number
 }
 
-export interface CompoundPropertyLiveValueSource {
+interface CompoundPropertyLiveValueSource {
   subscribe: (listener: () => void) => () => void
   getSnapshot: () => { x: number; y: number } | null
 }

@@ -56,18 +56,13 @@ export interface LayoutConfig {
   padding?: number
 }
 
-export interface BentoLayoutOptions {
-  gap?: number
-  padding?: number
-}
-
 export interface BentoLayoutItem {
   id: string
   sourceWidth: number
   sourceHeight: number
 }
 
-export function computeGridDimensions(count: number): { cols: number; rows: number } {
+function computeGridDimensions(count: number): { cols: number; rows: number } {
   if (count <= 0) return { cols: 0, rows: 0 }
   const cols = Math.ceil(Math.sqrt(count))
   const rows = Math.ceil(count / cols)
@@ -118,19 +113,6 @@ function createLayoutFrame(
 }
 
 type LayoutFrame = NonNullable<ReturnType<typeof createLayoutFrame>>
-
-export function computeBentoLayout(
-  items: BentoLayoutItem[],
-  canvasWidth: number,
-  canvasHeight: number,
-  options?: BentoLayoutOptions,
-): Map<string, TransformProperties> {
-  return computeLayout(items, canvasWidth, canvasHeight, {
-    preset: 'auto',
-    gap: options?.gap,
-    padding: options?.padding,
-  })
-}
 
 function computeGridLayout(
   items: BentoLayoutItem[],

@@ -3,7 +3,7 @@ import type { ExpressionDiagnostic, ExpressionReport } from '@editor/host-bridge
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { getActiveCompositionId } from '@/features/keyframes/deps/active-composition'
 
-export const EXPRESSION_CHECK_DEBOUNCE_MS = 150
+const EXPRESSION_CHECK_DEBOUNCE_MS = 150
 
 export interface ExpressionCheckState {
   /** The draft's syntax error, or `null` when it compiles (or the session cannot check). */

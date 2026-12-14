@@ -1,10 +1,3 @@
-export interface SessionPatchTimelineItem {
-  id: string
-  transform?: Record<string, unknown>
-  crop?: Record<string, unknown>
-  [other: string]: unknown
-}
-
 export interface SessionPatchDocLike {
   schemaVersion?: string
   metadata: {

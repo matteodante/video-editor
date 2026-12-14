@@ -6,7 +6,7 @@ const TIMELINE_DROP_TARGET_SELECTOR = '[data-timeline-drop-target="true"]'
 
 type TimelineDragData = ReturnType<typeof getMediaDragData>
 
-export function isDirectEffectTemplateDragData(data: TimelineDragData): boolean {
+function isDirectEffectTemplateDragData(data: TimelineDragData): boolean {
   return !!getTemplateEffectsForDirectApplication(data)
 }
 

@@ -18,7 +18,7 @@ export interface MediaCaption {
   palette?: Array<{ l: number; a: number; b: number; weight: number }>
 }
 
-export interface CaptioningProgress {
+interface CaptioningProgress {
   stage: 'loading-model' | 'captioning'
   percent: number
   framesAnalyzed: number

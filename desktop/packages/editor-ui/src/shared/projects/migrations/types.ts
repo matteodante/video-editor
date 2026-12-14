@@ -14,7 +14,7 @@ export function requiresLegacyUpgrade(version: unknown): boolean {
   return true
 }
 
-export type MigrationFn = (project: Project) => Project
+type MigrationFn = (project: Project) => Project
 
 export interface Migration {
   version: number

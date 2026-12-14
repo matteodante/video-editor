@@ -1,5 +1,4 @@
 import { DotLottie } from '@lottiefiles/dotlottie-web'
-import { isLiveObjectUrl } from '@/infrastructure/browser/object-url-registry'
 import type { LottieSlotValue } from './lottie-slots'
 // Bundle the WASM alongside the app so it resolves without the default CDN.
 // Use the package's `exports`-mapped subpath (NOT `/dist/...`) so Node's strict
@@ -15,65 +14,6 @@ function ensureLottieWasm(): void {
   if (wasmConfigured) return
   DotLottie.setWasmUrl(wasmUrl)
   wasmConfigured = true
-}
-
-export function isRenderableLottieSrc(src: string | undefined | null): src is string {
-  if (!src) return false
-  if (src.startsWith('blob:')) return isLiveObjectUrl(src)
-  return true
-}
-
-export interface LottieFrameMapInput {
-  localFrame: number
-  projectFps: number
-  speed: number
-  totalFrames: number
-  frameRate: number
-  loop: boolean
-  reversed?: boolean
-  loopMode?: 'loop' | 'pingpong'
-  segmentStart?: number
-  segmentEnd?: number
-}
-
-export function mapTimelineFrameToLottieFrame({
-  localFrame,
-  projectFps,
-  speed,
-  totalFrames,
-  frameRate,
-  loop,
-  reversed = false,
-  loopMode = 'loop',
-  segmentStart,
-  segmentEnd,
-}: LottieFrameMapInput): number {
-  if (totalFrames <= 0 || projectFps <= 0 || frameRate <= 0) return 0
-  const maxFrame = totalFrames - 1
-
-  const segStart = Math.max(0, Math.min(segmentStart ?? 0, maxFrame))
-  const segEnd = Math.max(segStart, Math.min(segmentEnd ?? maxFrame, maxFrame))
-  const segSpan = segEnd - segStart
-  if (segSpan <= 0) return segStart
-
-  const elapsed = (localFrame / projectFps) * (speed ?? 1) * frameRate
-
-  let offset: number
-  if (loop) {
-    if (loopMode === 'pingpong') {
-      const period = segSpan * 2
-      const m = ((elapsed % period) + period) % period
-      offset = m <= segSpan ? m : period - m
-    } else {
-      const frameCount = segSpan + 1
-      offset = ((elapsed % frameCount) + frameCount) % frameCount
-    }
-  } else {
-    offset = Math.max(0, Math.min(elapsed, segSpan))
-  }
-
-  const frame = reversed ? segEnd - offset : segStart + offset
-  return Math.max(segStart, Math.min(frame, segEnd))
 }
 
 export class LottieRenderer {
@@ -209,83 +149,3 @@ export async function renderLottieThumbnail(
   }
 }
 
-export class LottieExportProvider {
-  private readonly renderers = new Map<string, LottieRenderer>()
-  private readonly signatures = new Map<string, string>()
-  private readonly rebuilds = new Map<string, { signature: string; promise: Promise<void> }>()
-
-  async preload(
-    key: string,
-    src: string,
-    width: number,
-    height: number,
-    data?: string,
-    signature?: string,
-    themeData?: string,
-    slots?: Record<string, LottieSlotValue>,
-  ): Promise<void> {
-    if (this.renderers.has(key)) return
-    const canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height))
-    const renderer = new LottieRenderer(
-      data ? { canvas, data, themeData, slots } : { canvas, src, themeData, slots },
-    )
-    this.renderers.set(key, renderer)
-    if (signature !== undefined) this.signatures.set(key, signature)
-    await renderer.ready
-  }
-
-  getSignature(key: string): string | undefined {
-    return this.signatures.get(key)
-  }
-
-  async rebuild(
-    key: string,
-    src: string,
-    width: number,
-    height: number,
-    data: string | undefined,
-    signature: string,
-    themeData?: string,
-    slots?: Record<string, LottieSlotValue>,
-  ): Promise<void> {
-    if (this.signatures.get(key) === signature) return
-    const inFlight = this.rebuilds.get(key)
-    if (inFlight && inFlight.signature === signature) return inFlight.promise
-
-    const promise = (async () => {
-      const canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height))
-      const renderer = new LottieRenderer(
-        data ? { canvas, data, themeData, slots } : { canvas, src, themeData, slots },
-      )
-      await renderer.ready
-      const previous = this.renderers.get(key)
-      this.renderers.set(key, renderer)
-      this.signatures.set(key, signature)
-      previous?.destroy()
-    })()
-    this.rebuilds.set(key, { signature, promise })
-    try {
-      await promise
-    } finally {
-      if (this.rebuilds.get(key)?.promise === promise) this.rebuilds.delete(key)
-    }
-  }
-
-  renderFrame(key: string, lottieFrame: number): OffscreenCanvas | null {
-    const renderer = this.renderers.get(key)
-    if (!renderer || !renderer.isLoaded) return null
-    renderer.renderFrame(lottieFrame)
-    return renderer.canvas as OffscreenCanvas
-  }
-
-  get(key: string): LottieRenderer | undefined {
-    return this.renderers.get(key)
-  }
-
-  destroy(): void {
-    for (const r of this.renderers.values()) r.destroy()
-    this.renderers.clear()
-    this.signatures.clear()
-    this.rebuilds.clear()
-  }
-}

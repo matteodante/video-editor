@@ -9,9 +9,9 @@ export const FADER_MAX_DB = 12
 export const SEND_MIN_DB = -60
 export const SEND_MAX_DB = 6
 /** The meters' floor in dBFS. */
-export const METER_FLOOR_DB = -60
+const METER_FLOOR_DB = -60
 
-export type StripKind = 'track' | 'bus'
+type StripKind = 'track' | 'bus'
 export type AutomationLane = 'volume' | 'pan'
 export type AutomationMode = 'read' | 'touch'
 
@@ -236,7 +236,7 @@ export function formatDb(db: number): string {
 }
 
 /** The quietest loudness the readouts show: BS.1770's absolute gate (-70 LKFS). */
-export const LOUDNESS_FLOOR = -70
+const LOUDNESS_FLOOR = -70
 
 /**
  * LUFS or dB TP to one decimal; an en dash when not yet measurable or below [LOUDNESS_FLOOR] (a window of

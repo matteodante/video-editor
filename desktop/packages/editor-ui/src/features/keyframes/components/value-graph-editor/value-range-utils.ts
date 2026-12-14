@@ -7,7 +7,7 @@ export interface GraphValueRange {
   max: number
 }
 
-export function getGraphValueRange(
+function getGraphValueRange(
   propertyRange: GraphValueRange | null,
   keyframes: Keyframe[],
   autoZoomGraphHeight: boolean,

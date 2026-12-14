@@ -17,7 +17,7 @@ const MIN_LOW_BAND_SHARE = 0.4
 const SHARE_HOPS = 3
 const NATIVE_DECODE_SAMPLE_RATE = 16000
 
-export function normalizeBeatStrength(strength) {
+function normalizeBeatStrength(strength) {
   if (strength === undefined || !Number.isFinite(strength)) return DEFAULT_BEAT_STRENGTH
   return Math.min(1, Math.max(0, strength))
 }
@@ -254,7 +254,7 @@ async function extractMonoF32ViaEditorCli(filePath, cliBin) {
   }
 }
 
-export async function loadMonoAudioFromFile(filePath, options = {}) {
+async function loadMonoAudioFromFile(filePath, options = {}) {
   const absPath = path.resolve(filePath)
   if (!existsSync(absPath)) {
     throw new Error(`Audio/media file does not exist: ${absPath}`)
@@ -303,7 +303,7 @@ export async function loadMonoAudioFromFile(filePath, options = {}) {
   )
 }
 
-export function estimateBpm(timesSeconds) {
+function estimateBpm(timesSeconds) {
   if (!Array.isArray(timesSeconds) || timesSeconds.length < 2) return null
   const intervals = []
   for (let i = 1; i < timesSeconds.length; i += 1) {

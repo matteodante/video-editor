@@ -10,7 +10,7 @@ import {
   getVectorPropertyProxy,
 } from '@/features/editor/deps/keyframes-contract'
 
-export type MotionSelectionStorage =
+type MotionSelectionStorage =
   | {
       kind: 'scalar'
       property: AnimatableProperty
@@ -22,7 +22,7 @@ export type MotionSelectionStorage =
       keyframeId: string
     }
 
-export interface MotionSelectionDragEntry {
+interface MotionSelectionDragEntry {
   ref: KeyframeRef
   storage: MotionSelectionStorage
   initialFrame: number
@@ -408,7 +408,7 @@ export function buildMotionSelectionRetimeUpdates(
   return updates
 }
 
-export function constrainMotionSelectionDelta(
+function constrainMotionSelectionDelta(
   state: MotionSelectionDragState,
   requestedDeltaFrames: number,
 ): number {

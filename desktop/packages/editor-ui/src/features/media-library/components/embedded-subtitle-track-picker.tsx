@@ -13,6 +13,7 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/shared/ui/cn'
+import { formatBytes } from '@/shared/utils/format-utils'
 import type { EmbeddedSubtitleTrack } from '@/shared/utils/matroska-subtitles'
 import type { MediaMetadata } from '@/types/storage'
 
@@ -41,13 +42,6 @@ type ScanState =
     }
   | { status: 'empty' }
   | { status: 'error'; message: string }
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
 
 export function EmbeddedSubtitleTrackPicker({
   media,

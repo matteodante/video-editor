@@ -1,7 +1,7 @@
 import { GPU_EFFECT_REGISTRY, type GpuEffectDefinition } from '@/infrastructure/gpu-effects'
 import { buildHueCurvesLutData, getHueCurvesLutKey } from './hue-curves'
 
-function readNumberParam(
+export function readNumberParam(
   params: Record<string, number | boolean | string>,
   key: string,
   fallback: number,

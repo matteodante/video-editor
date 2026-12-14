@@ -7,7 +7,7 @@ import type { AudioPluginFormat, PluginScanSummary, ScannedAudioPlugin } from '.
 
 const ALL_SCANNER_FORMATS: readonly AudioPluginFormat[] = ['clap', 'vst3', 'audioUnit']
 
-function isMacOsPlatform(): boolean {
+export function isMacOsPlatform(): boolean {
   if (typeof navigator === 'undefined') return false
   return navigator.platform.toLowerCase().includes('mac')
 }

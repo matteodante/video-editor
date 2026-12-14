@@ -7,8 +7,8 @@ import {
 } from './puppet-types'
 
 export const PUPPET_OVERLAY_PADDING = 48
-export const PUPPET_PIN_HIT_RADIUS = 12
-export const BEZIER_HANDLE_HIT_RADIUS = 10
+const PUPPET_PIN_HIT_RADIUS = 12
+const BEZIER_HANDLE_HIT_RADIUS = 10
 
 export function projectToCanvas(
   point: [number, number],

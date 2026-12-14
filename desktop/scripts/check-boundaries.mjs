@@ -15,12 +15,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export const LEGACY_FILE_CAP = 0
 export const MAX_TS_FILE_LINES = 800
-export const AS_ANY_ALLOWLIST_CAP = 3
+export const AS_ANY_ALLOWLIST_CAP = 2
 export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 80
+export const LARGE_TS_FILE_CAPS_CAP = 77
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -31,7 +31,6 @@ const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
 
 const AS_ANY_ALLOWLIST = new Set([
   'packages/editor-ui/src/routeTree.gen.ts',
-  'packages/editor-ui/src/app/debug/project-debug.ts',
   'packages/editor-ui/src/infrastructure/analysis/embeddings/clip-worker.ts',
 ])
 
@@ -79,13 +78,11 @@ const DIRECT_MUTATOR_UI_ALLOWLIST = new Set([
 const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([])
 
 const LARGE_TS_FILE_CAPS = new Map([
-  ['packages/editor-ui/src/app/debug/project-debug.ts', 862],
   ['packages/editor-ui/src/config/hotkeys.ts', 906],
-  ['packages/editor-ui/src/features/audio-mixer/components/track-mixer-panel.tsx', 802],
   ['packages/editor-ui/src/features/editor/components/ai-panel.tsx', 1433],
   ['packages/editor-ui/src/features/editor/components/animate-workspace/animation-preset-library.tsx', 998],
   ['packages/editor-ui/src/features/editor/components/audio-meter-panel.tsx', 1363],
-  ['packages/editor-ui/src/features/editor/components/audio-meter-utils.ts', 1229],
+  ['packages/editor-ui/src/features/editor/components/audio-meter-utils.ts', 1207],
   ['packages/editor-ui/src/features/editor/components/audio-mixer-view.tsx', 1163],
   ['packages/editor-ui/src/features/editor/components/compose-workspace/compositing-timeline.tsx', 2205],
   ['packages/editor-ui/src/features/editor/components/compose-workspace/motion-dopesheet-content.tsx', 1953],
@@ -107,18 +104,17 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/effects/components/panels/gpu-wheels-panel.tsx', 1311],
   ['packages/editor-ui/src/features/export/components/export-dialog.tsx', 950],
   ['packages/editor-ui/src/features/keyframes/components/dopesheet-editor/index.tsx', 1043],
-  ['packages/editor-ui/src/features/keyframes/components/value-graph-editor/index.tsx', 1317],
-  ['packages/editor-ui/src/features/media-library/components/compositions-section.tsx', 802],
-  ['packages/editor-ui/src/features/media-library/components/media-card.tsx', 1974],
+  ['packages/editor-ui/src/features/keyframes/components/value-graph-editor/index.tsx', 1312],
+  ['packages/editor-ui/src/features/media-library/components/media-card.tsx', 1968],
   ['packages/editor-ui/src/features/media-library/components/media-library.tsx', 1577],
   ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', 2046],
-  ['packages/editor-ui/src/features/media-library/services/media-transcription-service.ts', 1197],
-  ['packages/editor-ui/src/features/media-library/utils/caption-items.ts', 1054],
+  ['packages/editor-ui/src/features/media-library/services/media-transcription-service.ts', 1168],
+  ['packages/editor-ui/src/features/media-library/utils/caption-items.ts', 1001],
   ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1434],
   ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
   ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
-  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1606],
-  ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 902],
+  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1603],
+  ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 845],
   ['packages/editor-ui/src/features/settings/components/hotkey-editor.tsx', 1599],
   ['packages/editor-ui/src/features/timeline/components/filler-removal-dialog.tsx', 986],
   ['packages/editor-ui/src/features/timeline/components/keyframe-graph-panel-model.ts', 976],
@@ -139,11 +135,11 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/timeline/hooks/use-timeline-trim.ts', 1417],
   ['packages/editor-ui/src/features/timeline/services/filmstrip-cache.ts', 2290],
   ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 1396],
-  ['packages/editor-ui/src/features/timeline/stores/actions/keyframe-actions.ts', 808],
+  ['packages/editor-ui/src/features/timeline/stores/actions/keyframe-actions.ts', 805],
   ['packages/editor-ui/src/features/timeline/stores/keyframes-store.ts', 1487],
-  ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 1083],
-  ['packages/editor-ui/src/features/timeline/stores/timeline-persistence-save.ts', 888],
-  ['packages/editor-ui/src/infrastructure/audio/audio-decode-cache.ts', 1218],
+  ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 1076],
+  ['packages/editor-ui/src/features/timeline/stores/timeline-persistence-save.ts', 886],
+  ['packages/editor-ui/src/infrastructure/audio/audio-decode-cache.ts', 1214],
   ['packages/editor-ui/src/infrastructure/audio/audio-scene.ts', 806],
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', 1229],
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects/color.ts', 1528],
@@ -151,12 +147,12 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects/stylize.ts', 2853],
   ['packages/editor-ui/src/shared/projects/migrations/migrations.ts', 876],
   ['packages/editor-ui/src/shared/timeline/transitions/renderers/gpu.ts', 1241],
-  ['packages/editor-ui/src/shared/typography/text-style-presets.ts', 857],
-  ['packages/editor-ui/src/shared/utils/audio-eq.ts', 1673],
+  ['packages/editor-ui/src/shared/typography/text-style-presets.ts', 849],
+  ['packages/editor-ui/src/shared/utils/audio-eq.ts', 1369],
   ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', 1212],
   ['packages/editor-ui/src/studio/sdk/types.ts', 3278],
-  ['packages/electron-main/src/app-shell.ts', 895],
-  ['packages/electron-main/src/preload.ts', 1275],
+  ['packages/electron-main/src/app-shell.ts', 890],
+  ['packages/electron-main/src/preload.ts', 1272],
   ['packages/electron-main/src/workspace-ipc.ts', 888],
   ['packages/host-bridge/src/index.ts', 1676],
 ])

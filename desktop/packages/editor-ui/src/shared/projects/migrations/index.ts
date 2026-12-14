@@ -15,11 +15,8 @@ const log = createLogger('Migrations')
 
 export {
   CANONICAL_SCHEMA_VERSION,
-  CURRENT_SCHEMA_VERSION,
-  isCanonicalSchemaVersion,
   requiresLegacyUpgrade,
 } from './types'
-export type { ProjectSchemaVersion, ProjectWarning } from './types'
 
 function getNumericSchemaVersion(project: Project): number {
   const version = (project as Project & { schemaVersion?: ProjectSchemaVersion }).schemaVersion

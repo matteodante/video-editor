@@ -13,7 +13,7 @@ export const PLUGIN_WINDOW_CHANNELS = {
   closedEvent: 'editor:audio-plugin-window:closed',
 } as const
 
-export type NativePluginWindowPlatform = 'win32Hwnd' | 'cocoaNsView'
+type NativePluginWindowPlatform = 'win32Hwnd' | 'cocoaNsView'
 
 export interface PluginWindowOpenRequest {
   readonly stripId: string
@@ -38,7 +38,7 @@ export interface PluginWindowState {
   readonly resizable: boolean
 }
 
-export interface PluginContainerWindowOptions {
+interface PluginContainerWindowOptions {
   readonly width: number
   readonly height: number
   readonly title: string
@@ -49,7 +49,7 @@ export interface PluginContainerWindowOptions {
   readonly backgroundColor: string
 }
 
-export interface PluginContainerWindowLike {
+interface PluginContainerWindowLike {
   isDestroyed(): boolean
   focus(): void
   close(): void
@@ -60,7 +60,7 @@ export interface PluginContainerWindowLike {
   on(event: 'closed' | 'resize', listener: () => void): void
 }
 
-export interface NativePluginHostAdapter {
+interface NativePluginHostAdapter {
   attachPluginGui(params: {
     readonly stripId: string
     readonly slotId: string
@@ -103,7 +103,7 @@ function clampDimension(value: number | undefined, fallback: number, min: number
  * Decodes Electron's `BrowserWindow.getNativeWindowHandle()` buffer into a platform-tagged 64-bit
  * native window pointer string (`HWND` on Windows, `NSView*` on macOS).
  */
-export function decodeNativeWindowHandle(
+function decodeNativeWindowHandle(
   handleBuf: Buffer,
   platform: NodeJS.Platform = process.platform,
 ): { platform: NativePluginWindowPlatform; nativeHandle: string } {
@@ -124,7 +124,7 @@ export function decodeNativeWindowHandle(
   throw new Error(`Invalid native window handle buffer length (${handleBuf.byteLength} bytes)`)
 }
 
-export function pluginWindowKey(stripId: string, slotId: string): string {
+function pluginWindowKey(stripId: string, slotId: string): string {
   return `${stripId}::${slotId}`
 }
 

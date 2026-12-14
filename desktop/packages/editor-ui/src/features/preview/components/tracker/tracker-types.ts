@@ -36,7 +36,7 @@ export interface PlanarTrackSamplePayload {
   occluded: boolean
 }
 
-export interface TrackPathVertexPayload {
+interface TrackPathVertexPayload {
   position: [number, number]
   inHandle: [number, number]
   outHandle: [number, number]
@@ -57,7 +57,7 @@ export const PLANAR_CORNER_KEYS: readonly PlanarCornerKey[] = [
   'bottomLeft',
 ] as const
 
-export function quadToTuple(
+function quadToTuple(
   quad: PlanarQuad,
 ): [[number, number], [number, number], [number, number], [number, number]] {
   return [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft]

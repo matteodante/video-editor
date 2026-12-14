@@ -11,7 +11,7 @@ import { isAutoKeyframeEnabled } from '../stores/auto-keyframe-store'
 import { useTransitionsStore } from '../deps/timeline-contract'
 import { isFrameInTransitionRegion } from './transition-region'
 
-export interface AutoKeyframeAddOperation {
+interface AutoKeyframeAddOperation {
   type: 'add'
   itemId: string
   property: AnimatableProperty
@@ -20,7 +20,7 @@ export interface AutoKeyframeAddOperation {
   easing?: EasingType
 }
 
-export interface AutoKeyframeUpdateOperation {
+interface AutoKeyframeUpdateOperation {
   type: 'update'
   itemId: string
   property: AnimatableProperty
@@ -28,7 +28,7 @@ export interface AutoKeyframeUpdateOperation {
   updates: { value?: number }
 }
 
-export interface VectorAutoKeyframeAddOperation {
+interface VectorAutoKeyframeAddOperation {
   type: 'vector-add'
   itemId: string
   property: VectorAnimatableProperty
@@ -37,7 +37,7 @@ export interface VectorAutoKeyframeAddOperation {
   easing?: EasingType
 }
 
-export interface VectorAutoKeyframeUpdateOperation {
+interface VectorAutoKeyframeUpdateOperation {
   type: 'vector-update'
   itemId: string
   property: VectorAnimatableProperty

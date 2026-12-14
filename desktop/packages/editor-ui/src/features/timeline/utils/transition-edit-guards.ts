@@ -23,11 +23,3 @@ export function getTransitionBridgeAtHandle(
   return transitions.find((t) => t.leftClipId === itemId) ?? null
 }
 
-export function hasAnyTransitionBridge(
-  transitions: Transition[],
-  itemIds: Iterable<string>,
-): boolean {
-  const ids = new Set(itemIds)
-  if (ids.size === 0) return false
-  return transitions.some((t) => ids.has(t.leftClipId) || ids.has(t.rightClipId))
-}

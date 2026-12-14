@@ -1,4 +1,4 @@
-export interface FontMetrics {
+interface FontMetrics {
   ascent: number
   descent: number
 }
@@ -17,7 +17,7 @@ export function parseFontSizePx(cssFont: string): number {
   return match ? parseFloat(match[1]!) : 16
 }
 
-export function applyCanvasLetterSpacing(ctx: AnyCanvasContext, letterSpacing: number): void {
+function applyCanvasLetterSpacing(ctx: AnyCanvasContext, letterSpacing: number): void {
   if ('letterSpacing' in ctx) {
     ;(ctx as { letterSpacing: string }).letterSpacing = `${letterSpacing}px`
   }

@@ -16,7 +16,7 @@ export const TRANSFORMERS_CACHE_NAME = 'transformers-cache'
 const WHISPER_CACHE_MATCH_FRAGMENTS = ['/onnx-community/whisper-']
 const KOKORO_TTS_CACHE_MATCH_FRAGMENTS = ['/onnx-community/kokoro-82m-v1.0-onnx/']
 
-export type LocalModelCacheId =
+type LocalModelCacheId =
   | 'whisper'
   | SceneVerificationModelId
   | MusicgenModelId
@@ -37,7 +37,7 @@ export interface LocalModelCacheDefinition {
 }
 
 /** The `cacheName` of the speech models the native engine keeps on disk. */
-export const NATIVE_MODEL_CACHE_NAME = 'native-disk'
+const NATIVE_MODEL_CACHE_NAME = 'native-disk'
 const NATIVE_MODEL_ID_PREFIX = 'native:'
 
 export interface LocalModelCacheSummary extends LocalModelCacheDefinition {
@@ -73,7 +73,7 @@ const MUSICGEN_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = MUSICGEN_M
   },
 )
 
-export const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
+const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
   {
     id: 'whisper',
     label: 'Whisper',

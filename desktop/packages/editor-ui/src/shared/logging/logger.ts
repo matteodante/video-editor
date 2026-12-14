@@ -1,6 +1,6 @@
-export type EventData = Record<string, unknown>
+type EventData = Record<string, unknown>
 
-export interface WideEvent {
+interface WideEvent {
   set(key: string, value: unknown): void
   merge(data: EventData): void
   success(extra?: EventData): void

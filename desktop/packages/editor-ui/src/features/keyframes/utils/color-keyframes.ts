@@ -139,7 +139,7 @@ function oklchToRgb(color: OklchColor): Pick<RgbaColor, 'r' | 'g' | 'b'> {
   }
 }
 
-export function normalizeHexColor(value: string): string | null {
+function normalizeHexColor(value: string): string | null {
   const trimmed = value.trim()
   const match = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(trimmed)
   if (!match) return null
@@ -195,7 +195,7 @@ function interpolateOklch(prevValue: number, nextValue: number, progress: number
   })
 }
 
-export function interpolateColorKeyframeValue(
+function interpolateColorKeyframeValue(
   keyframes: Keyframe[],
   frame: number,
   baseValue: number,

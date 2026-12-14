@@ -55,7 +55,7 @@ export type LayerStyleNumberParam =
   | 'depth'
   | 'altitude'
 
-export type LayerStyleColorParam = 'color' | 'secondaryColor'
+type LayerStyleColorParam = 'color' | 'secondaryColor'
 
 export type LayerStyleUpdate = Partial<
   Pick<LayerStyleCommon, 'enabled' | 'position' | LayerStyleColorParam> &
@@ -209,7 +209,7 @@ export function getLayerStyleNumber(style: LayerStyle, param: LayerStyleNumberPa
 }
 
 /** Lowercase `#rrggbb`, or `#rrggbbaa` when not opaque; `null` when Rust would reject it. */
-export function normalizeLayerStyleColor(value: string): string | null {
+function normalizeLayerStyleColor(value: string): string | null {
   const match = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(value.trim())
   if (!match) return null
   let digits = match[1]!.toLowerCase()

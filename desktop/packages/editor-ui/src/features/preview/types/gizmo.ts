@@ -1,6 +1,6 @@
 export type GizmoHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate'
 
-export type GizmoMode = 'idle' | 'translate' | 'scale' | 'rotate'
+type GizmoMode = 'idle' | 'translate' | 'scale' | 'rotate'
 
 export interface Transform {
   x: number

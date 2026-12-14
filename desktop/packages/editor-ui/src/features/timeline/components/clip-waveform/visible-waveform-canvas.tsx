@@ -8,12 +8,17 @@ import {
 } from './visible-waveform-canvas-geometry'
 import { useTimelineViewportStore } from '../../stores/timeline-viewport-store'
 import { useZoomStore } from '../../stores/zoom-store'
-import { TILE_WIDTH as TILED_CANVAS_TILE_WIDTH } from '../clip-filmstrip/tiled-canvas'
 import { getWaveformZoomRedrawIntervalMs } from './adaptive-render-version'
 import {
   cancelTimelineCanvasUpdate,
+  getLiveTimelineSnapshot,
+  parseOptionalInset,
+  parseRequiredFiniteNumber,
   scheduleTimelineCanvasUpdate,
+  type LiveTimelineSnapshot,
 } from '../timeline-canvas-update-scheduler'
+
+const TILED_CANVAS_TILE_WIDTH = 1000
 
 interface VisibleWaveformCanvasProps {
   width: number
@@ -30,34 +35,6 @@ interface VisibleWaveformCanvasProps {
     windowOffsetPx: number,
     windowWidthPx: number,
   ) => void
-}
-
-interface LiveTimelineSnapshot {
-  pixelsPerSecond: number
-  scrollLeft: number
-  viewportWidth: number
-}
-
-function getLiveTimelineSnapshot(): LiveTimelineSnapshot {
-  const { pixelsPerSecond } = useZoomStore.getState()
-  const { scrollLeft, viewportWidth } = useTimelineViewportStore.getState()
-  return {
-    pixelsPerSecond,
-    scrollLeft,
-    viewportWidth,
-  }
-}
-
-function parseRequiredFiniteNumber(value: string | undefined): number | null {
-  if (value === undefined || value.trim() === '') return null
-  const number = Number(value)
-  return Number.isFinite(number) ? number : null
-}
-
-function parseOptionalInset(value: string | undefined): number | null {
-  if (value === undefined) return 0
-  const number = parseRequiredFiniteNumber(value)
-  return number !== null && number >= 0 ? number : null
 }
 
 function computeLiveTimelineGeometryFromItem(

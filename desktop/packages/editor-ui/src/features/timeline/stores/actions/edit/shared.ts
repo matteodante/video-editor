@@ -10,6 +10,13 @@ export function isLinkedSelectionEnabled(): boolean {
   return useEditorStore.getState().linkedSelectionEnabled
 }
 
+export function lockedTrackIds(): string[] {
+  return useItemsStore
+    .getState()
+    .tracks.filter((track) => track.locked)
+    .map((track) => track.id)
+}
+
 const POST_EDIT_WARM_MAX_FRAMES = 32
 
 function appendWarmFrame(target: number[], seen: Set<number>, frame: number): void {

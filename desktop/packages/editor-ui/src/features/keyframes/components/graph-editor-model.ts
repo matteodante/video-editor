@@ -44,22 +44,22 @@ const PRESET_BEZIERS: Record<Exclude<EasingType, 'hold' | 'cubic-bezier' | 'spri
   'ease-in-out': { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 },
 }
 
-export function clampInfluence(value: number): number {
+function clampInfluence(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_TEMPORAL_INFLUENCE
   return Math.max(0.1, Math.min(100, value))
 }
 
-export function clampSpeed(value: number): number {
+function clampSpeed(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.max(0, value)
 }
 
-export function clampUnitX(x: number): number {
+function clampUnitX(x: number): number {
   if (!Number.isFinite(x)) return 0.5
   return Math.max(0, Math.min(1, x))
 }
 
-export function resolveScalarBezier(
+function resolveScalarBezier(
   easing: EasingType,
   config?: EasingConfig,
 ): BezierControlPoints {

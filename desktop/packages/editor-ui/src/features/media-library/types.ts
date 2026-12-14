@@ -8,14 +8,14 @@ export interface MediaLibraryNotification {
   message: string
 }
 
-export interface MediaLibrarySelection {
+interface MediaLibrarySelection {
   mediaIds: string[]
   compositionIds: string[]
 }
 
 export type MediaTranscriptStatus = 'idle' | 'queued' | 'transcribing' | 'ready' | 'error'
 
-export type MediaTranscriptProgress = TranscriptionProgressSnapshot
+type MediaTranscriptProgress = TranscriptionProgressSnapshot
 
 export interface UnsupportedCodecFile {
   fileName: string
@@ -23,7 +23,7 @@ export interface UnsupportedCodecFile {
   handle?: FileSystemFileHandle
 }
 
-export type MediaErrorType =
+type MediaErrorType =
   | 'permission_denied'
   | 'file_missing'
   | 'metadata_deleted'

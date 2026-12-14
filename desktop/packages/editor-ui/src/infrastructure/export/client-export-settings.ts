@@ -11,7 +11,7 @@ export type ClientAudioContainer = 'mp3' | 'aac' | 'wav'
 export type ClientContainer = ClientVideoContainer | ClientAudioContainer
 type ExportVideoCodec = Exclude<ExportSettings['codec'], 'prores'>
 
-export type ExportMode = 'video' | 'audio'
+type ExportMode = 'video' | 'audio'
 
 export interface ClientExportSettings {
   mode: ExportMode
@@ -157,7 +157,7 @@ export function selectFallbackVideoCodec(
   return candidates.find((codec) => supportedCodecs.includes(codec)) ?? null
 }
 
-export function parseAudioBitrate(value: string | undefined): number | undefined {
+function parseAudioBitrate(value: string | undefined): number | undefined {
   const match = /^(\d+)k$/i.exec(value?.trim() ?? '')
   if (!match) return undefined
   const bitrate = Number.parseInt(match[1]!, 10) * 1000
@@ -226,66 +226,6 @@ export async function getSupportedCodecs(
   if (!exportBridge) return []
   const caps = await exportBridge.capabilities()
   return mapNativeCapabilitiesToClientCodecs(caps.codecs)
-}
-
-export type OutputFastStart = false | 'in-memory' | 'reserve'
-
-export async function createOutputFormat(
-  container: ClientContainer,
-  options?: {
-    fastStart?: OutputFastStart
-  },
-) {
-  const mediabunny = await import('mediabunny')
-  const {
-    Mp4OutputFormat,
-    WebMOutputFormat,
-    MovOutputFormat,
-    MkvOutputFormat,
-    Mp3OutputFormat,
-    WavOutputFormat,
-    AdtsOutputFormat,
-  } = mediabunny
-  const fastStart = options?.fastStart ?? false
-
-  switch (container) {
-    case 'mp4':
-      return new Mp4OutputFormat({ fastStart })
-    case 'mov':
-      return new MovOutputFormat({ fastStart })
-    case 'webm':
-      return new WebMOutputFormat()
-    case 'mkv':
-      return new MkvOutputFormat()
-    case 'mp3':
-      return new Mp3OutputFormat()
-    case 'aac':
-      return new AdtsOutputFormat()
-    case 'wav':
-      return new WavOutputFormat()
-    default:
-      return new Mp4OutputFormat({ fastStart })
-  }
-}
-
-export function getMimeType(container: ClientContainer, codec?: ClientCodec): string {
-  if (container === 'mp3') return 'audio/mpeg'
-  if (container === 'aac') return 'audio/aac'
-  if (container === 'wav') return 'audio/wav'
-
-  if (container === 'mp4' || container === 'mov') {
-    if (codec === 'avc') return `video/${container}; codecs="avc1.42E01E"`
-    if (codec === 'hevc') return `video/${container}; codecs="hvc1.1.6.L93.B0"`
-    return `video/${container}`
-  }
-  if (container === 'webm' || container === 'mkv') {
-    const mimeBase = container === 'webm' ? 'video/webm' : 'video/x-matroska'
-    if (codec === 'vp8') return `${mimeBase}; codecs="vp8"`
-    if (codec === 'vp9') return `${mimeBase}; codecs="vp09.00.10.08"`
-    if (codec === 'av1') return `${mimeBase}; codecs="av01.0.04M.08"`
-    return mimeBase
-  }
-  return 'video/mp4'
 }
 
 export function validateSettings(settings: ClientExportSettings): {

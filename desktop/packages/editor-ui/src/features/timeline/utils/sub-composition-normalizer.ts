@@ -29,7 +29,7 @@ function createFallbackTrack(trackId: string, order: number): TimelineTrack {
   }
 }
 
-export function hydrateTracksFromItems(
+function hydrateTracksFromItems(
   items: TimelineItem[],
   tracks: TimelineTrack[],
 ): TimelineTrack[] {

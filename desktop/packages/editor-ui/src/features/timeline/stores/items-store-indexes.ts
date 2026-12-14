@@ -1,6 +1,6 @@
 import type { AudioItem, TextItem, TimelineItem, VideoItem } from '@/types/timeline'
+import { isLegacyLinkedPair } from '@/shared/utils/linked-media'
 import { getTextItemPlainText } from '@/shared/utils/text-item-spans'
-import { useTransitionsStore } from './transitions-store'
 
 export interface ItemsIndexState {
   items: TimelineItem[]
@@ -440,13 +440,6 @@ function buildReplaceableCaptionClipIds(
   return ids
 }
 
-function isMediaPair(left: TimelineItem, right: TimelineItem): boolean {
-  return (
-    (left.type === 'video' && right.type === 'audio') ||
-    (left.type === 'audio' && right.type === 'video')
-  )
-}
-
 function isLegacyLinkCandidate(item: TimelineItem): item is AudioItem | VideoItem {
   return (
     !item.linkedGroupId &&
@@ -454,13 +447,6 @@ function isLegacyLinkCandidate(item: TimelineItem): item is AudioItem | VideoIte
     typeof item.originId === 'string' &&
     item.originId.length > 0
   )
-}
-
-function isLegacyLinkedPair(anchor: TimelineItem, candidate: TimelineItem): boolean {
-  if (!isMediaPair(anchor, candidate)) return false
-  if (!anchor.originId || anchor.originId !== candidate.originId) return false
-  if (!anchor.mediaId || anchor.mediaId !== candidate.mediaId) return false
-  return anchor.from === candidate.from && anchor.durationInFrames === candidate.durationInFrames
 }
 
 function buildLinkedItemsByItemId(
@@ -598,58 +584,3 @@ export function withItemIndexes(
   }
 }
 
-export function getTransitionLinkedIds(itemId: string): Set<string> {
-  const transitions = useTransitionsStore.getState().transitions
-  const linkedIds = new Set<string>()
-  for (const t of transitions) {
-    if (t.leftClipId === itemId) linkedIds.add(t.rightClipId)
-    if (t.rightClipId === itemId) linkedIds.add(t.leftClipId)
-  }
-  return linkedIds
-}
-
-export function buildRippleShiftByItemId(
-  items: TimelineItem[],
-  deletedItems: TimelineItem[],
-  linkedItemsByItemId: Record<string, TimelineItem[]> = {},
-): Map<string, number> {
-  const shiftByItemId = new Map<string, number>()
-
-  for (const item of items) {
-    let shiftAmount = 0
-    for (const deletedItem of deletedItems) {
-      if (
-        deletedItem.trackId === item.trackId &&
-        deletedItem.from + deletedItem.durationInFrames <= item.from
-      ) {
-        shiftAmount += deletedItem.durationInFrames
-      }
-    }
-    shiftByItemId.set(item.id, shiftAmount)
-  }
-
-  const visited = new Set<string>()
-  for (const item of items) {
-    if (visited.has(item.id)) continue
-
-    const linkedItems = linkedItemsByItemId[item.id] ?? [item]
-    for (const linkedItem of linkedItems) {
-      visited.add(linkedItem.id)
-    }
-
-    if (linkedItems.length <= 1) continue
-
-    let groupShift = 0
-    for (const linkedItem of linkedItems) {
-      groupShift = Math.max(groupShift, shiftByItemId.get(linkedItem.id) ?? 0)
-    }
-
-    if (groupShift <= 0) continue
-
-    for (const linkedItem of linkedItems) {
-      shiftByItemId.set(linkedItem.id, groupShift)
-    }
-  }
-
-  return shiftByItemId
-}

@@ -1,11 +1,11 @@
-export interface ShadowMark {
+interface ShadowMark {
   x: number
   y: number
   sourceFrame: number
   radius: number
 }
 
-export interface ShadowRange {
+interface ShadowRange {
   startFrame: number
   endFrame: number
   credits: number
@@ -22,12 +22,12 @@ export interface ShadowPiece {
   availableUntil?: string
 }
 
-export interface ShadowPendingRange {
+interface ShadowPendingRange {
   startFrame: number
   endFrame: number
 }
 
-export type ShadowPendingState = 'unreachable' | 'repriced' | 'missing'
+type ShadowPendingState = 'unreachable' | 'repriced' | 'missing'
 
 export interface ShadowPendingClean {
   attemptId: string

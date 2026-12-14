@@ -13,7 +13,7 @@ import type {
 
 const MIX_SAMPLE_RATE = 48_000
 
-export function generatePluginSlotId(existing: readonly AudioPluginSlotView[]): string {
+function generatePluginSlotId(existing: readonly AudioPluginSlotView[]): string {
   const taken = new Set(existing.map((slot) => slot.id))
   for (let i = 1; ; i += 1) {
     const candidate = `plugin-${i}`

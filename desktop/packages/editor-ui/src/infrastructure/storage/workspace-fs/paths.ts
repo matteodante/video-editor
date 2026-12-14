@@ -18,7 +18,7 @@ const PROJECT_ANIMATION_PRESETS_FILENAME = 'animation-presets.json'
 const PROJECT_TRASHED_MARKER_FILENAME = '.freecut-trashed.json'
 
 const MEDIA_METADATA_FILENAME = 'metadata.json'
-export const MEDIA_THUMBNAIL_FILENAME = 'thumbnail.jpg'
+const MEDIA_THUMBNAIL_FILENAME = 'thumbnail.jpg'
 const MEDIA_SOURCE_LINK_FILENAME = 'source.link.json'
 const MEDIA_CACHE_DIR = 'cache'
 
@@ -201,7 +201,7 @@ export function decodedAudioBinPath(
   return [...decodedAudioDir(mediaId), `${channel}-${binIndex}.bin`]
 }
 
-export function aiOutputsDir(mediaId: string): string[] {
+function aiOutputsDir(mediaId: string): string[] {
   return [...mediaCacheDir(mediaId), CACHE_AI_DIR]
 }
 
@@ -296,13 +296,9 @@ export function cacheMetaPath(dir: string[]): string[] {
   return [...dir, CACHE_META_FILENAME]
 }
 
-export function contentDir(hash: string): string[] {
+function contentDir(hash: string): string[] {
   const shard = hash.slice(0, 2)
   return [CONTENT_DIR, shard, hash]
-}
-
-export function contentRefsPath(hash: string): string[] {
-  return [...contentDir(hash), CONTENT_REFS_FILENAME]
 }
 
 const CONTENT_PROXIES_DIR = 'proxies'
@@ -311,18 +307,17 @@ export function proxiesRoot(): string[] {
   return [CONTENT_DIR, CONTENT_PROXIES_DIR]
 }
 
-export function proxyFilePath(proxyKey: string): string[] {
-  return [...proxiesRoot(), proxyKey, 'proxy.mp4']
-}
-
-export function proxyMetaPath(proxyKey: string): string[] {
-  return [...proxiesRoot(), proxyKey, 'meta.json']
-}
-
-export function proxyDir(proxyKey: string): string[] {
-  return [...proxiesRoot(), proxyKey]
-}
-
 export function exportFilePath(fileName: string): string[] {
   return [EXPORTS_DIR, sanitizeWorkspaceFileName(fileName)]
+}
+
+const BIN_KEY_PREFIX = ':bin:'
+
+export function parseBinKey(id: string): { mediaId: string; binIndex: number } | null {
+  const idx = id.indexOf(BIN_KEY_PREFIX)
+  if (idx < 0) return null
+  const mediaId = id.slice(0, idx)
+  const binIndex = Number(id.slice(idx + BIN_KEY_PREFIX.length))
+  if (!Number.isFinite(binIndex) || binIndex < 0) return null
+  return { mediaId, binIndex }
 }

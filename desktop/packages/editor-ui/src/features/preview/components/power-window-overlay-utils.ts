@@ -43,7 +43,7 @@ export function readPowerWindowParams(effect: ItemEffect): PowerWindowParams | n
   }
 }
 
-export function clampPowerWindowParams(params: PowerWindowParams): PowerWindowParams {
+function clampPowerWindowParams(params: PowerWindowParams): PowerWindowParams {
   return {
     ...params,
     centerX: clamp(params.centerX, 0, 1),

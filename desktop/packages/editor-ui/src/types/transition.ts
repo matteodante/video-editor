@@ -14,7 +14,7 @@ export type TransitionCategory =
   | 'chromatic'
   | 'custom'
 
-export type BuiltinTransitionPresentation =
+type BuiltinTransitionPresentation =
   | 'fade'
   | 'barnDoor'
   | 'wipe'
@@ -70,7 +70,7 @@ export type FlipDirection = 'from-left' | 'from-right' | 'from-top' | 'from-bott
 
 export type TransitionTiming = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'cubic-bezier'
 
-export interface BezierPoints {
+interface BezierPoints {
   x1: number
   y1: number
   x2: number
@@ -157,7 +157,7 @@ export interface TransitionDefinition {
   parameters?: TransitionParameterDefinition[]
 }
 
-export type TransitionParameterType = 'number' | 'color'
+type TransitionParameterType = 'number' | 'color'
 
 export interface TransitionParameterDefinition {
   key: string

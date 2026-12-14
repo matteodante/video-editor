@@ -6,7 +6,7 @@ import type { CropSettings } from '@/types/transform'
 import { calculateTransform } from '../utils/transform-calculations'
 import { applySnapping, applyScaleSnapping, type SnapLine } from '../utils/canvas-snap-utils'
 
-export type ColorGradeComparisonMode = 'off' | 'before' | 'split'
+type ColorGradeComparisonMode = 'off' | 'before' | 'split'
 
 const DEFAULT_COLOR_GRADE_SPLIT_POSITION = 0.5
 const MIN_COLOR_GRADE_SPLIT_POSITION = 0.05
@@ -27,7 +27,7 @@ function clampColorGradeSplitPosition(position: number): number {
   )
 }
 
-export interface LottiePreview {
+interface LottiePreview {
   colorOverrides?: Record<string, string>
   textOverrides?: Record<string, string>
   slotOverrides?: Record<string, number | [number, number]>

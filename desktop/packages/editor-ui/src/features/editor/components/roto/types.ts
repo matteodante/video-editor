@@ -1,4 +1,4 @@
-export type RotoPromptKind = 'foreground' | 'background'
+type RotoPromptKind = 'foreground' | 'background'
 
 export interface RotoPointPromptData {
   readonly x: number
@@ -12,7 +12,7 @@ export interface RotoBrushStrokeData {
   readonly kind: RotoPromptKind
 }
 
-export interface RotoBoxPromptData {
+interface RotoBoxPromptData {
   readonly x: number
   readonly y: number
   readonly width: number
@@ -28,7 +28,7 @@ export interface RotoPromptSetData {
   readonly invert: boolean
 }
 
-export interface RotoModelFileInfoData {
+interface RotoModelFileInfoData {
   readonly name: string
   readonly url: string
   readonly sha256: string
@@ -46,13 +46,13 @@ export interface RotoModelStatusInfo {
   readonly files?: readonly RotoModelFileInfoData[]
 }
 
-export interface RotoSegmentRequestData {
+interface RotoSegmentRequestData {
   readonly mediaId: string
   readonly frame: number
   readonly prompts: RotoPromptSetData
 }
 
-export interface RotoPropagateRequestData {
+interface RotoPropagateRequestData {
   readonly mediaId: string
   readonly startFrame: number
   readonly endFrame: number
@@ -60,7 +60,7 @@ export interface RotoPropagateRequestData {
   readonly prompts: RotoPromptSetData
 }
 
-export interface RotoMatteResultData {
+interface RotoMatteResultData {
   readonly mediaId: string
   readonly frame: number
   readonly width: number
@@ -90,7 +90,7 @@ export interface RotoProviderContract {
 
 export type InpaintQualityOption = 'draft' | 'balanced' | 'high'
 
-export interface InpaintRequestData {
+interface InpaintRequestData {
   readonly mediaId: string
   readonly startFrame: number
   readonly endFrame: number
@@ -99,12 +99,12 @@ export interface InpaintRequestData {
   readonly temporalRadius?: number
 }
 
-export interface InpaintProgressData {
+interface InpaintProgressData {
   readonly completedFrames: number
   readonly totalFrames: number
 }
 
-export interface InpaintResultData {
+interface InpaintResultData {
   readonly mediaId: string
   readonly startFrame: number
   readonly endFrame: number
@@ -189,12 +189,12 @@ export const EMPTY_ROTO_PROMPTS: RotoPromptSetData = {
   invert: false,
 }
 
-export function clampUnit(value: number): number {
+function clampUnit(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.min(1, Math.max(0, value))
 }
 
-export function clampSignedUnit(value: number): number {
+function clampSignedUnit(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.min(1, Math.max(-1, value))
 }

@@ -1,15 +1,5 @@
 export type AudioFadeHandle = 'in' | 'out'
 
-export function getAudioFadePixels(
-  fadeSeconds: number | undefined,
-  fps: number,
-  frameToPixels: (frame: number) => number,
-  maxWidth: number,
-): number {
-  if (!fadeSeconds || fadeSeconds <= 0) return 0
-  return Math.max(0, Math.min(maxWidth, frameToPixels(fadeSeconds * fps)))
-}
-
 export function getAudioFadeRatio(
   fadeSeconds: number | undefined,
   fps: number,
@@ -41,11 +31,3 @@ export function getAudioFadeSecondsFromOffset(params: {
   return fadeFrames / params.fps
 }
 
-export function getAudioFadeHandleLeft(params: {
-  handle: AudioFadeHandle
-  clipWidthPixels: number
-  fadePixels: number
-}): number {
-  const x = params.handle === 'in' ? params.fadePixels : params.clipWidthPixels - params.fadePixels
-  return Math.max(0, Math.min(params.clipWidthPixels, x))
-}

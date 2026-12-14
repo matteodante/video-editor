@@ -9,6 +9,7 @@ import {
   useSpatialEffectEditorStore,
 } from '@/features/effects/deps/preview-contract'
 import { getEffectDefinitionName, getEffectParamLabel } from '@/features/effects/utils/effect-i18n'
+import { readNumberParam as getNumberParam } from '@/features/effects/utils/secondary-color-definitions'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { EffectPanelHeaderRow } from './effect-panel-header-actions'
 import { ParamResetButton } from './param-reset-button'
@@ -16,15 +17,6 @@ import type { GpuKeyframePanelProps } from './panel-props'
 
 const WINDOW_KEYS = ['centerX', 'centerY', 'sizeX', 'sizeY', 'rotation', 'feather'] as const
 const CORRECTION_KEYS = ['exposure', 'saturation', 'temperature', 'tint', 'strength'] as const
-
-function getNumberParam(
-  params: Record<string, number | boolean | string>,
-  key: string,
-  fallback: number,
-): number {
-  const value = params[key]
-  return typeof value === 'number' ? value : fallback
-}
 
 export const GpuPowerWindowPanel = memo(function GpuPowerWindowPanel({
   itemIds,

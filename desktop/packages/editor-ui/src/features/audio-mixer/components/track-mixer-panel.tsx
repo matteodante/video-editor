@@ -32,6 +32,7 @@ import { PeakMeter } from './peak-meter'
 import {
   PluginCrashBanner,
   PluginScannerDialog,
+  isMacOsPlatform,
   buildAddAudioPluginCommand,
   buildBypassAudioPluginCommand,
   buildRemoveAudioPluginCommand,
@@ -52,11 +53,6 @@ const PANEL_DEFAULT_WIDTH = 700
 const PANEL_DEFAULT_HEIGHT = 480
 const PANEL_STORAGE_KEY = 'editor:trackMixerBounds'
 const FLOATING_MAX_VIEWPORT_RATIO = 0.65
-
-function isMacOsPlatform(): boolean {
-  if (typeof navigator === 'undefined') return false
-  return navigator.platform.toLowerCase().includes('mac')
-}
 
 function getDefaultPluginFormats(): AudioPluginFormat[] {
   return isMacOsPlatform() ? ['clap', 'vst3', 'audioUnit'] : ['clap', 'vst3']
@@ -202,7 +198,7 @@ function extractProjectedPluginSlots(
 }
 
 /** Whether a media file carries sound; unknown media counts as sound so its strip is not hidden. */
-export function mediaHasAudio(media: MediaMetadata | undefined): boolean {
+function mediaHasAudio(media: MediaMetadata | undefined): boolean {
   return (
     !media ||
     media.mimeType.startsWith('audio/') ||

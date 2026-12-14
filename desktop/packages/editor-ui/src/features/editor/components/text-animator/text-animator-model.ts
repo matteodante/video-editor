@@ -143,7 +143,7 @@ export function createDefaultTextPath(): TextPath {
   }
 }
 
-export function defaultPropertyValue<K extends TextAnimatorPropertyKey>(
+function defaultPropertyValue<K extends TextAnimatorPropertyKey>(
   key: K,
 ): NonNullable<TextAnimatorProperties[K]> {
   switch (key) {

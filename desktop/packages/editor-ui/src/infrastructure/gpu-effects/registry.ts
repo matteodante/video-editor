@@ -68,10 +68,6 @@ export function isColorGradeEffectType(gpuEffectType: string): boolean {
   return GPU_EFFECT_REGISTRY.get(gpuEffectType)?.category === 'color'
 }
 
-export function getGpuEffectsByCategory(category: GpuEffectCategory): GpuEffectDefinition[] {
-  return GPU_EFFECT_CATEGORIES[category] ?? []
-}
-
 export function getGpuCategoriesWithEffects(): {
   category: GpuEffectCategory
   effects: GpuEffectDefinition[]

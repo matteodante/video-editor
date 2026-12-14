@@ -27,13 +27,13 @@ export interface SolvedCameraPose {
   inlierCount: number
 }
 
-export interface TrackObservation2D {
+interface TrackObservation2D {
   frame: number
   position: [number, number]
   reprojectionErrorPx: number
 }
 
-export interface SolvedTrackPoint3D {
+interface SolvedTrackPoint3D {
   id: number
   position: [number, number, number]
   meanReprojectionErrorPx: number
@@ -55,7 +55,7 @@ export interface CameraSolveResult {
   estimatedMemoryBytes: number
 }
 
-export interface PlaneTargetTransform {
+interface PlaneTargetTransform {
   position: [number, number, number]
   orientation: [number, number, number]
   scale: [number, number, number]
@@ -95,7 +95,7 @@ export interface HoveredTargetTriangle {
   normal3d: [number, number, number]
 }
 
-export type GroundPlaneSpawnKindPayload =
+type GroundPlaneSpawnKindPayload =
   | { kind: 'null' }
   | { kind: 'text'; text?: string; fontSize?: number; fontFamily?: string }
   | { kind: 'shadowCatcher'; width?: number; height?: number; opacity?: number }

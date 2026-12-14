@@ -1,4 +1,4 @@
-export function normalizeForSearch(text: string): string {
+function normalizeForSearch(text: string): string {
   return text
     .toLowerCase()
     .normalize('NFKD')
@@ -9,7 +9,7 @@ function wordKey(text: string): string {
   return normalizeForSearch(text).replace(/[^\p{L}\p{N}]+/gu, '')
 }
 
-export function boundedLevenshtein(a: string, b: string, max: number): number {
+function boundedLevenshtein(a: string, b: string, max: number): number {
   if (a === b) return 0
   const al = a.length
   const bl = b.length
@@ -38,7 +38,7 @@ export function boundedLevenshtein(a: string, b: string, max: number): number {
   return prev[bl] ?? max + 1
 }
 
-export function fuzzyThreshold(length: number): number {
+function fuzzyThreshold(length: number): number {
   if (length <= 3) return 1
   if (length <= 6) return 2
   return 3
@@ -46,7 +46,7 @@ export function fuzzyThreshold(length: number): number {
 
 const MIN_FUZZY_QUERY = 3
 
-export interface TranscriptMatchSpan {
+interface TranscriptMatchSpan {
   start: number
   end: number
 }

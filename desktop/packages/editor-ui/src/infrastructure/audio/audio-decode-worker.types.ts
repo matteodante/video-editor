@@ -1,6 +1,6 @@
 import type { ObjectUrlSourceMetadata } from '@/infrastructure/browser/object-url-registry'
 
-export interface AudioDecodeRequest {
+interface AudioDecodeRequest {
   type: 'decode'
   requestId: string
   mediaId: string
@@ -12,7 +12,7 @@ export interface AudioDecodeRequest {
   workspaceRoot?: string | null
 }
 
-export interface AudioDecodeWindowRequest {
+interface AudioDecodeWindowRequest {
   type: 'decode-window'
   requestId: string
   mediaId: string

@@ -29,7 +29,7 @@ import { clampAudioPitchCents, clampAudioPitchSemitones } from '@/shared/utils/a
 import { normalizeCropSettings } from '@/shared/utils/media-crop'
 import type { CropSettings } from '@/types/transform'
 
-export function clampNonNegativeNumber(value: number, fallback = 0): number {
+function clampNonNegativeNumber(value: number, fallback = 0): number {
   if (!Number.isFinite(value)) return fallback
   return Math.max(0, value)
 }
@@ -44,12 +44,7 @@ export function roundDuration(value: number, fallback = 1): number {
   return Math.max(1, Math.round(value))
 }
 
-export function roundOptionalFrame(value: number | undefined): number | undefined {
-  if (value === undefined) return undefined
-  return roundFrame(value)
-}
-
-export function normalizeOptionalFps(value: number | undefined): number | undefined {
+function normalizeOptionalFps(value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined
   return Math.round(value * 1000) / 1000
 }

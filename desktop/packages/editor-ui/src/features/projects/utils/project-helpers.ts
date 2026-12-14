@@ -170,18 +170,3 @@ export function formatProjectUpgradeBackupName(
   })
 }
 
-export function generateTemplateName(namePrefix: string, existingNames: string[]): string {
-  const escapedPrefix = namePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(`^${escapedPrefix}\\s*\\((\\d+)\\)$`)
-
-  let maxSuffix = 0
-  for (const name of existingNames) {
-    const match = name.match(pattern)
-    if (match) {
-      const suffix = parseInt(match[1]!, 10)
-      maxSuffix = Math.max(maxSuffix, suffix)
-    }
-  }
-
-  return `${namePrefix} (${maxSuffix + 1})`
-}

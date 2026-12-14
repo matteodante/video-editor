@@ -1,7 +1,7 @@
 import type { ProjectMarker } from '@/types/timeline'
 import { clampFinite as clamp } from '@/shared/utils/math'
 
-export interface TimelineAnnotationPoint {
+interface TimelineAnnotationPoint {
   frame: number
   positionRatio: number
 }

@@ -58,7 +58,7 @@ export function createLatestOnlyAsyncFrameRunner(
   }
 }
 
-export function getTimelineAudioSkimTimeSeconds(
+function getTimelineAudioSkimTimeSeconds(
   item: TimelineItem,
   timelineFrame: number,
   timelineFps: number,
@@ -262,7 +262,7 @@ export function selectTimelineSkimSourceAtFrame(
   return null
 }
 
-export function createTimelineMediaElementAudioSkimPreview(
+function createTimelineMediaElementAudioSkimPreview(
   options: {
     grainDurationSeconds?: number
     gain?: number

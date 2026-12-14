@@ -10,7 +10,7 @@ function cloneVisualEffect(effect: VisualEffect): VisualEffect {
   }
 }
 
-export function isGradePresetEffect(effect: VisualEffect): boolean {
+function isGradePresetEffect(effect: VisualEffect): boolean {
   return effect.type === 'gpu-effect' && isColorGradeEffectType(effect.gpuEffectType)
 }
 

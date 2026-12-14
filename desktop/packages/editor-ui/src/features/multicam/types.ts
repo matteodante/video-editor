@@ -36,7 +36,7 @@ export interface MulticamSequence {
   activeAngle: number
 }
 
-export interface MulticamSyncAngleResult {
+interface MulticamSyncAngleResult {
   angleIndex: number
   offsetFrames: number
   offsetSeconds: number
@@ -84,11 +84,6 @@ export interface FlattenMulticamCommand {
   audioTrackId?: string
   idPrefix?: string
 }
-
-export type MulticamSessionCommand =
-  | CreateMulticamSequenceCommand
-  | SwitchMulticamAngleCommand
-  | FlattenMulticamCommand
 
 export function buildCreateMulticamCommand(
   args: Omit<CreateMulticamSequenceCommand, 'op'>,

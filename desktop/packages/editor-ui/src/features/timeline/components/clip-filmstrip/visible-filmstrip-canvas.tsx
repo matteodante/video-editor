@@ -14,7 +14,11 @@ import {
 import { getDecodedFilmstripImage, subscribeFilmstripImage } from './filmstrip-image-cache'
 import {
   cancelTimelineCanvasUpdate,
+  getLiveTimelineSnapshot,
+  parseOptionalInset,
+  parseRequiredFiniteNumber,
   scheduleTimelineCanvasUpdate,
+  type LiveTimelineSnapshot,
 } from '../timeline-canvas-update-scheduler'
 
 const MAX_FILMSTRIP_CANVAS_DPR = 2
@@ -56,12 +60,6 @@ interface LiveFilmstripCanvasRegistration {
   paint: (pixelsPerSecond: number, window: LiveFilmstripCanvasWindow) => void
 }
 
-interface LiveTimelineSnapshot {
-  pixelsPerSecond: number
-  scrollLeft: number
-  viewportWidth: number
-}
-
 const liveFilmstripCanvasRegistrations = new Set<LiveFilmstripCanvasRegistration>()
 const liveFilmstripCanvasUpdateKey = {}
 let unsubscribeLiveFilmstripZoom: (() => void) | null = null
@@ -72,28 +70,6 @@ function getFilmstripCanvasUpdateIntervalMs(visibleTileCount: number): number {
   if (visibleTileCount <= 4) return 20
   if (visibleTileCount <= 8) return 24
   return 32
-}
-
-function getLiveTimelineSnapshot(): LiveTimelineSnapshot {
-  const { pixelsPerSecond } = useZoomStore.getState()
-  const { scrollLeft, viewportWidth } = useTimelineViewportStore.getState()
-  return {
-    pixelsPerSecond,
-    scrollLeft,
-    viewportWidth,
-  }
-}
-
-function parseRequiredFiniteNumber(value: string | undefined): number | null {
-  if (value === undefined || value.trim() === '') return null
-  const number = Number(value)
-  return Number.isFinite(number) ? number : null
-}
-
-function parseOptionalInset(value: string | undefined): number | null {
-  if (value === undefined) return 0
-  const number = parseRequiredFiniteNumber(value)
-  return number !== null && number >= 0 ? number : null
 }
 
 function computeLiveFilmstripCanvasWindowFromItem(

@@ -34,7 +34,7 @@ export interface ImageMetadata {
   height: number
 }
 
-export interface ProcessMediaRequest {
+interface ProcessMediaRequest {
   type: 'process'
   requestId: string
   file?: File
@@ -51,15 +51,7 @@ export interface ProcessMediaRequest {
   }
 }
 
-export interface ProcessMediaResponse {
-  type: 'complete' | 'error'
-  requestId: string
-  metadata?: VideoMetadata | AudioMetadata | ImageMetadata
-  thumbnail?: Blob
-  error?: string
-}
-
-export type MediaMetadataResult = VideoMetadata | AudioMetadata | ImageMetadata
+type MediaMetadataResult = VideoMetadata | AudioMetadata | ImageMetadata
 
 type ProcessMediaOptions = NonNullable<ProcessMediaRequest['options']>
 

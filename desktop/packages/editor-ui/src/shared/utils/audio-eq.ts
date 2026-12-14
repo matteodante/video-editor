@@ -79,11 +79,6 @@ export interface AudioEqResponsePoint {
   gainDb: number
 }
 
-export interface AudioEqIirCoefficients {
-  feedforward: [number, number]
-  feedback: [number, number]
-}
-
 interface BiquadCoefficients {
   b0: number
   b1: number
@@ -130,8 +125,8 @@ export const AUDIO_EQ_LOW_MAX_FREQUENCY_HZ = 22000
 export const AUDIO_EQ_LOW_MID_FREQUENCY_HZ = 400
 export const AUDIO_EQ_LOW_MID_MIN_FREQUENCY_HZ = 20
 export const AUDIO_EQ_LOW_MID_MAX_FREQUENCY_HZ = 22000
-export const AUDIO_EQ_MID_FREQUENCY_HZ = 1000
-export const AUDIO_EQ_MID_Q = 0.9
+const AUDIO_EQ_MID_FREQUENCY_HZ = 1000
+const AUDIO_EQ_MID_Q = 0.9
 export const AUDIO_EQ_LOW_MID_Q = 1.1
 export const AUDIO_EQ_HIGH_MID_FREQUENCY_HZ = 1600
 export const AUDIO_EQ_HIGH_MID_MIN_FREQUENCY_HZ = 20
@@ -151,7 +146,7 @@ const AUDIO_EQ_LOW_Q = 2.3
 const AUDIO_EQ_HIGH_Q = 2.3
 const AUDIO_EQ_BAND6_Q = 1.1
 
-export const DEFAULT_AUDIO_EQ_SETTINGS: Readonly<ResolvedAudioEqSettings> = Object.freeze({
+const DEFAULT_AUDIO_EQ_SETTINGS: Readonly<ResolvedAudioEqSettings> = Object.freeze({
   outputGainDb: 0,
   band1Enabled: false,
   band1Type: 'high-pass',
@@ -194,7 +189,7 @@ export const DEFAULT_AUDIO_EQ_SETTINGS: Readonly<ResolvedAudioEqSettings> = Obje
   highCutSlopeDbPerOct: 12,
 })
 
-export function clampAudioEqFrequencyForSampleRate(
+function clampAudioEqFrequencyForSampleRate(
   frequencyHz: number,
   sampleRate: number,
 ): number {
@@ -627,7 +622,7 @@ export function resolveAudioEqSettings(
   }
 }
 
-export function appendResolvedAudioEqStage(
+function appendResolvedAudioEqStage(
   stages: ReadonlyArray<ResolvedAudioEqSettings> | undefined,
   source?: AudioEqSettings | AudioEqFieldSource | null,
 ): ResolvedAudioEqSettings[] {
@@ -652,19 +647,6 @@ export function appendResolvedAudioEqSources(
   return nextStages
 }
 
-export function prependResolvedAudioEqSources(
-  stages: ReadonlyArray<ResolvedAudioEqSettings> | undefined,
-  ...sources: Array<AudioEqSettings | AudioEqFieldSource | null | undefined>
-): ResolvedAudioEqSettings[] {
-  const prefixStages = appendResolvedAudioEqSources(undefined, ...sources)
-
-  if (prefixStages.length === 0) {
-    return [...(stages ?? [])]
-  }
-
-  return [...prefixStages, ...(stages ?? [])]
-}
-
 export function normalizeAudioEqSettings(
   source?: AudioEqSettings | AudioEqFieldSource | null,
 ): AudioEqSettings | undefined {
@@ -678,46 +660,6 @@ export function normalizeAudioEqSettings(
       : {}),
     ...resolveAudioEqSettings(source),
   }
-}
-
-export function resolvePreviewAudioEqStages(
-  baseStages: ReadonlyArray<ResolvedAudioEqSettings> | undefined,
-  previewSource?: AudioEqFieldSource | null,
-): ResolvedAudioEqSettings[] {
-  const stages = baseStages && baseStages.length > 0 ? [...baseStages] : [resolveAudioEqSettings()]
-  const fallbackOwnStage = stages[stages.length - 1] ?? DEFAULT_AUDIO_EQ_SETTINGS
-  stages[stages.length - 1] = resolveAudioEqSettings({
-    ...fallbackOwnStage,
-    ...getSparseAudioEqSettings(previewSource),
-  })
-
-  return stages
-}
-
-export function isAudioEqStageActive(
-  stage?: AudioEqSettings | ResolvedAudioEqSettings | null,
-): boolean {
-  if (!stage) return false
-  return (
-    Math.abs(stage.outputGainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON ||
-    (!!stage.band1Enabled && stage.band1Type === 'high-pass') ||
-    (!!stage.band1Enabled &&
-      stage.band1Type !== 'high-pass' &&
-      Math.abs(stage.band1GainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON) ||
-    (!!stage.lowEnabled && stage.lowType === 'notch') ||
-    (!!stage.lowEnabled && Math.abs(stage.lowGainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON) ||
-    (!!stage.lowMidEnabled && stage.lowMidType === 'notch') ||
-    (!!stage.lowMidEnabled && Math.abs(stage.lowMidGainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON) ||
-    Math.abs(stage.midGainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON ||
-    (!!stage.highMidEnabled && stage.highMidType === 'notch') ||
-    (!!stage.highMidEnabled && Math.abs(stage.highMidGainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON) ||
-    (!!stage.highEnabled && stage.highType === 'notch') ||
-    (!!stage.highEnabled && Math.abs(stage.highGainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON) ||
-    (!!stage.band6Enabled && stage.band6Type === 'low-pass') ||
-    (!!stage.band6Enabled &&
-      stage.band6Type !== 'low-pass' &&
-      Math.abs(stage.band6GainDb ?? 0) > AUDIO_EQ_ACTIVE_EPSILON)
-  )
 }
 
 export function areAudioEqStagesEqual(
@@ -1207,18 +1149,6 @@ function buildOnePolePassCoefficients(
   }
 }
 
-export function buildAudioEqPassIirCoefficients(
-  type: 'highpass' | 'lowpass',
-  frequencyHz: number,
-  sampleRate: number,
-): AudioEqIirCoefficients {
-  const coefficients = buildOnePolePassCoefficients(type, frequencyHz, sampleRate)
-  return {
-    feedforward: [coefficients.b0, coefficients.b1],
-    feedback: [1, coefficients.a1],
-  }
-}
-
 function evaluateBiquadMagnitudeDb(
   coefficients: BiquadCoefficients,
   frequencyHz: number,
@@ -1411,14 +1341,6 @@ function getResolvedAudioEqResponseGainDb(
   return gainDb
 }
 
-export function getAudioEqResponseGainDb(
-  source?: AudioEqSettings | AudioEqFieldSource | null,
-  frequencyHz = AUDIO_EQ_MID_FREQUENCY_HZ,
-  sampleRate = 48000,
-): number {
-  return getResolvedAudioEqResponseGainDb(resolveAudioEqSettings(source), frequencyHz, sampleRate)
-}
-
 export function sampleAudioEqResponseCurve(
   source?: AudioEqSettings | AudioEqFieldSource | null,
   options?: {
@@ -1445,229 +1367,3 @@ export function sampleAudioEqResponseCurve(
   })
 }
 
-function applyBiquad(samples: Float32Array, coefficients: BiquadCoefficients): Float32Array {
-  const output = new Float32Array(samples.length)
-  let x1 = 0
-  let x2 = 0
-  let y1 = 0
-  let y2 = 0
-
-  for (let i = 0; i < samples.length; i++) {
-    const x0 = samples[i] ?? 0
-    const y0 =
-      coefficients.b0 * x0 +
-      coefficients.b1 * x1 +
-      coefficients.b2 * x2 -
-      coefficients.a1 * y1 -
-      coefficients.a2 * y2
-    output[i] = y0
-    x2 = x1
-    x1 = x0
-    y2 = y1
-    y1 = y0
-  }
-
-  return output
-}
-
-function applyOnePole(samples: Float32Array, coefficients: OnePoleCoefficients): Float32Array {
-  const output = new Float32Array(samples.length)
-  let x1 = 0
-  let y1 = 0
-
-  for (let i = 0; i < samples.length; i++) {
-    const x0 = samples[i] ?? 0
-    const y0 = coefficients.b0 * x0 + coefficients.b1 * x1 - coefficients.a1 * y1
-    output[i] = y0
-    x1 = x0
-    y1 = y0
-  }
-
-  return output
-}
-
-function applyLinearGain(samples: Float32Array, gain: number): Float32Array {
-  if (Math.abs(gain - 1) <= AUDIO_EQ_ACTIVE_EPSILON) {
-    return samples
-  }
-
-  const output = new Float32Array(samples.length)
-  for (let i = 0; i < samples.length; i++) {
-    output[i] = (samples[i] ?? 0) * gain
-  }
-  return output
-}
-
-function applyCutFilter(
-  samples: Float32Array,
-  type: 'highpass' | 'lowpass',
-  frequencyHz: number,
-  slopeDbPerOct: AudioEqCutSlopeDbPerOct,
-  sampleRate: number,
-): Float32Array {
-  const coefficients = buildOnePolePassCoefficients(type, frequencyHz, sampleRate)
-  let output = samples
-
-  for (let i = 0; i < getCutFilterStageCount(slopeDbPerOct); i++) {
-    output = applyOnePole(output, coefficients)
-  }
-
-  return output
-}
-
-function applyAudioEqStage(
-  samples: Float32Array,
-  sampleRate: number,
-  stage: ResolvedAudioEqSettings,
-): Float32Array {
-  let output = samples
-
-  if (stage.band1Enabled && isPassBand1Type(stage.band1Type)) {
-    output = applyCutFilter(
-      output,
-      'highpass',
-      stage.band1FrequencyHz,
-      stage.band1SlopeDbPerOct,
-      sampleRate,
-    )
-  } else if (stage.band1Enabled) {
-    const biquadType = getBand1BiquadType(stage.band1Type)
-    if (biquadType) {
-      output = applyBiquad(
-        output,
-        buildEqBiquadCoefficients(
-          biquadType,
-          stage.band1FrequencyHz,
-          stage.band1GainDb,
-          sampleRate,
-          stage.band1Q,
-        ),
-      )
-    }
-  }
-
-  if (
-    stage.lowEnabled &&
-    (stage.lowType === 'notch' || Math.abs(stage.lowGainDb) > AUDIO_EQ_ACTIVE_EPSILON)
-  ) {
-    output = applyBiquad(
-      output,
-      buildEqBiquadCoefficients(
-        getInnerBandBiquadType(stage.lowType),
-        stage.lowFrequencyHz,
-        stage.lowGainDb,
-        sampleRate,
-        stage.lowQ,
-      ),
-    )
-  }
-
-  if (
-    stage.lowMidEnabled &&
-    (stage.lowMidType === 'notch' || Math.abs(stage.lowMidGainDb) > AUDIO_EQ_ACTIVE_EPSILON)
-  ) {
-    output = applyBiquad(
-      output,
-      buildEqBiquadCoefficients(
-        getInnerBandBiquadType(stage.lowMidType),
-        stage.lowMidFrequencyHz,
-        stage.lowMidGainDb,
-        sampleRate,
-        stage.lowMidQ,
-      ),
-    )
-  }
-
-  if (Math.abs(stage.midGainDb) > AUDIO_EQ_ACTIVE_EPSILON) {
-    output = applyBiquad(
-      output,
-      buildPeakingCoefficients(
-        AUDIO_EQ_MID_FREQUENCY_HZ,
-        stage.midGainDb,
-        sampleRate,
-        AUDIO_EQ_MID_Q,
-      ),
-    )
-  }
-
-  if (
-    stage.highMidEnabled &&
-    (stage.highMidType === 'notch' || Math.abs(stage.highMidGainDb) > AUDIO_EQ_ACTIVE_EPSILON)
-  ) {
-    output = applyBiquad(
-      output,
-      buildEqBiquadCoefficients(
-        getInnerBandBiquadType(stage.highMidType),
-        stage.highMidFrequencyHz,
-        stage.highMidGainDb,
-        sampleRate,
-        stage.highMidQ,
-      ),
-    )
-  }
-
-  if (
-    stage.highEnabled &&
-    (stage.highType === 'notch' || Math.abs(stage.highGainDb) > AUDIO_EQ_ACTIVE_EPSILON)
-  ) {
-    output = applyBiquad(
-      output,
-      buildEqBiquadCoefficients(
-        getInnerBandBiquadType(stage.highType),
-        stage.highFrequencyHz,
-        stage.highGainDb,
-        sampleRate,
-        stage.highQ,
-      ),
-    )
-  }
-
-  if (stage.band6Enabled && isPassBand6Type(stage.band6Type)) {
-    output = applyCutFilter(
-      output,
-      'lowpass',
-      stage.band6FrequencyHz,
-      stage.band6SlopeDbPerOct,
-      sampleRate,
-    )
-  } else if (stage.band6Enabled) {
-    const biquadType = getBand6BiquadType(stage.band6Type)
-    if (biquadType) {
-      output = applyBiquad(
-        output,
-        buildEqBiquadCoefficients(
-          biquadType,
-          stage.band6FrequencyHz,
-          stage.band6GainDb,
-          sampleRate,
-          stage.band6Q,
-        ),
-      )
-    }
-  }
-
-  if (Math.abs(stage.outputGainDb) > AUDIO_EQ_ACTIVE_EPSILON) {
-    output = applyLinearGain(output, Math.pow(10, stage.outputGainDb / 20))
-  }
-
-  return output
-}
-
-export function applyAudioEqStages(
-  channels: Float32Array[],
-  sampleRate: number,
-  stages: ReadonlyArray<ResolvedAudioEqSettings> | undefined,
-): Float32Array[] {
-  if (!stages || stages.length === 0 || !stages.some(isAudioEqStageActive)) {
-    return channels
-  }
-
-  return channels.map((channel) => {
-    let output = channel
-    for (const stage of stages) {
-      if (!isAudioEqStageActive(stage)) continue
-      output = applyAudioEqStage(output, sampleRate, stage)
-    }
-    return output
-  })
-}

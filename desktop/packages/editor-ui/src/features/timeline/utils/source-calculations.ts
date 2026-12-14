@@ -3,7 +3,7 @@ import { ratesEqual, toRate } from '@/studio/time'
 
 export const MIN_SPEED = 0.1
 export const MAX_SPEED = 16
-export const DEFAULT_SPEED = 1
+const DEFAULT_SPEED = 1
 const DEFAULT_TIMELINE_FPS = 30
 
 function normalizeFps(fps: number | undefined, fallback: number): number {
@@ -190,45 +190,6 @@ export function clampSpeed(speed: number): number {
   return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed))
 }
 
-export function isValidSeekPosition(
-  seekFrame: number,
-  sourceDuration: number | undefined,
-): boolean {
-  if (sourceDuration === undefined) return true
-  return seekFrame >= 0 && seekFrame < sourceDuration
-}
-
-export function isWithinSourceBounds(
-  sourceStart: number,
-  timelineDuration: number,
-  speed: number,
-  sourceDuration: number | undefined,
-  tolerance: number = 2,
-  timelineFps: number = DEFAULT_TIMELINE_FPS,
-  sourceFps: number = timelineFps,
-): boolean {
-  if (sourceDuration === undefined) return true
-  const sourceFramesNeeded = timelineToSourceFrames(timelineDuration, speed, timelineFps, sourceFps)
-  const sourceEnd = sourceStart + sourceFramesNeeded
-  return sourceEnd <= sourceDuration + tolerance
-}
-
-export function getSafeTrimBefore(
-  trimBefore: number,
-  timelineDuration: number,
-  speed: number,
-  sourceDuration: number | undefined,
-  timelineFps: number = DEFAULT_TIMELINE_FPS,
-  sourceFps: number = timelineFps,
-): number {
-  if (sourceDuration === undefined || sourceDuration <= 0) return trimBefore
-
-  const sourceFramesNeeded = timelineToSourceFrames(timelineDuration, speed, timelineFps, sourceFps)
-  const maxTrimBefore = Math.max(0, sourceDuration - sourceFramesNeeded)
-
-  return Math.min(trimBefore, maxTrimBefore)
-}
-
 export function isMediaItem(item: TimelineItem): item is TimelineItem & {
   type: 'video' | 'audio' | 'composition'
   sourceDuration?: number
@@ -240,34 +201,3 @@ export function isMediaItem(item: TimelineItem): item is TimelineItem & {
   return item.type === 'video' || item.type === 'audio' || item.type === 'composition'
 }
 
-interface SplitSourceBoundaries {
-  left: { sourceEnd: number }
-  right: { sourceStart: number; sourceEnd: number }
-}
-
-export function calculateSplitSourceBoundaries(
-  sourceStart: number,
-  leftDuration: number,
-  rightDuration: number,
-  speed: number,
-  timelineFps: number = DEFAULT_TIMELINE_FPS,
-  sourceFps: number = timelineFps,
-): SplitSourceBoundaries {
-  const leftSourceFrames = timelineToSourceFrames(leftDuration, speed, timelineFps, sourceFps)
-  const totalSourceFrames = timelineToSourceFrames(
-    leftDuration + rightDuration,
-    speed,
-    timelineFps,
-    sourceFps,
-  )
-
-  return {
-    left: {
-      sourceEnd: sourceStart + leftSourceFrames,
-    },
-    right: {
-      sourceStart: sourceStart + leftSourceFrames,
-      sourceEnd: sourceStart + totalSourceFrames,
-    },
-  }
-}

@@ -12,7 +12,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { MaskVertex } from '@/types/masks'
 import type { ShapeItem } from '@/types/timeline'
 
-export type PathGeometryPersistenceBlockReason = 'topology' | 'frame'
+type PathGeometryPersistenceBlockReason = 'topology' | 'frame'
 
 export interface PathGeometryPersistence {
   blocked: PathGeometryPersistenceBlockReason | null

@@ -25,15 +25,6 @@ let lastScrollUpdate = 0
 let pendingViewport: TimelineViewportState | null = null
 let viewportThrottleTimeout: ReturnType<typeof setTimeout> | null = null
 
-export function _resetViewportThrottle() {
-  lastScrollUpdate = 0
-  pendingViewport = null
-  if (viewportThrottleTimeout) {
-    clearTimeout(viewportThrottleTimeout)
-    viewportThrottleTimeout = null
-  }
-}
-
 function isOnlyScrollChange(
   prev: TimelineViewportMeasurements,
   next: TimelineViewportMeasurements,

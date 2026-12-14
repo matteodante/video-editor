@@ -4,7 +4,7 @@ import type { PresetCapabilities } from '@/studio/export/presets'
 import type { ClientVideoContainer } from '../deps/renderer'
 
 /** The HDR transfer an export is tagged with: Rec.2100 PQ or HLG. */
-export type ExportHdr = NonNullable<ExportJobRequest['hdr']>
+type ExportHdr = NonNullable<ExportJobRequest['hdr']>
 
 export type ExportDynamicRange = 'sdr' | ExportHdr
 

@@ -1,4 +1,4 @@
-export interface SourcePlayerMethods {
+interface SourcePlayerMethods {
   toggle: () => void
   pause: () => void
   isPlaying: () => boolean
@@ -54,9 +54,3 @@ export function getSourceMarksKey(
   return state.activeSubclipId ?? state.currentMediaId
 }
 
-export function getSourceWindow(
-  state: Pick<SourcePlayerState, 'activeWindow'>,
-  fileFrameCount: number,
-): SourceWindow {
-  return state.activeWindow ?? { start: 0, end: fileFrameCount }
-}

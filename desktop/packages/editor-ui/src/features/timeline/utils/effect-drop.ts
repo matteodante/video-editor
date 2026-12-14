@@ -1,6 +1,6 @@
 import type { TimelineItem } from '@/types/timeline'
 
-export function canApplyDroppedEffectsToItem(item: Pick<TimelineItem, 'type'>): boolean {
+function canApplyDroppedEffectsToItem(item: Pick<TimelineItem, 'type'>): boolean {
   return item.type !== 'audio' && item.type !== 'controller'
 }
 

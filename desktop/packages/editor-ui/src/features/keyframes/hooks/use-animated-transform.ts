@@ -18,7 +18,6 @@ import { applyMotionModifiers } from '../utils/motion-modifier-eval'
 import { applyMotionAnimationLayers } from '../utils/motion-layer-eval'
 import {
   useSessionEvaluatedItem,
-  useSessionEvaluatedItems,
 } from '../utils/session-evaluation'
 import { resolveTransformHierarchy } from '@/shared/utils/transform-parenting'
 import type { CanvasSettings } from '@/types/transform'
@@ -124,58 +123,3 @@ export function useAnimatedTransform(
   }
 }
 
-export function useAnimatedTransforms(
-  items: TimelineItem[],
-  projectSize: ProjectSize,
-): Map<string, ResolvedTransform> {
-  const allKeyframes = useKeyframesStore((s) => s.keyframes)
-  const allItems = useItemsStore((s) => s.items)
-
-  const animationFrame = useResolvedPlaybackFrame()
-  const itemIds = useMemo(() => items.map((item) => item.id), [items])
-  const sessionEvaluatedById = useSessionEvaluatedItems(itemIds, animationFrame)
-
-  return useMemo(() => {
-    const transforms = new Map<string, ResolvedTransform>()
-    const canvas = { width: projectSize.width, height: projectSize.height, fps: 30 }
-    const itemsById = new Map(allItems.map((candidate) => [candidate.id, candidate]))
-    const keyframesByItemId = new Map(
-      allKeyframes.map((candidate) => [candidate.itemId, candidate]),
-    )
-
-    for (const item of items) {
-      const world = sessionEvaluatedById.get(item.id)?.world
-      if (world) {
-        transforms.set(item.id, {
-          x: world.x,
-          y: world.y,
-          width: world.width,
-          height: world.height,
-          anchorX: world.anchorX,
-          anchorY: world.anchorY,
-          rotation: world.rotation,
-          opacity: world.opacity,
-          cornerRadius: world.cornerRadius,
-        })
-        continue
-      }
-      transforms.set(
-        item.id,
-        resolveTransformHierarchy(item, {
-          getItem: (itemId) => itemsById.get(itemId),
-          resolveLocal: (candidate) =>
-            resolveLocalAnimatedTransform({
-              item: candidate,
-              canvas,
-              animationFrame,
-              itemKeyframes: keyframesByItemId.get(candidate.id),
-              itemsById,
-              keyframesByItemId,
-            }),
-        }),
-      )
-    }
-
-    return transforms
-  }, [items, projectSize, allItems, allKeyframes, animationFrame, sessionEvaluatedById])
-}

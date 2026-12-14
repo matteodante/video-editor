@@ -72,7 +72,6 @@ export {
   setLastPersistedProjectRevision,
   subscribeLocalProjectSaveSettled,
   TimelineSaveAbortedError,
-  type SaveTimelineOptions,
 } from './timeline-persistence-save'
 
 const logger = createLogger('TimelineStore')

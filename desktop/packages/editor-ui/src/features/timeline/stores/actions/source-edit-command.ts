@@ -20,7 +20,7 @@ export type SourceEditMode = 'insert' | 'overwrite'
 export type SourceEditFit = NonNullable<InsertEditCommand['fit']>
 
 /** An In/Out pair; `out` is exclusive. */
-export interface EditMarks {
+interface EditMarks {
   in: number | null
   out: number | null
 }
@@ -67,7 +67,7 @@ export interface SourceEditRequest {
 }
 
 /** One session command with its undo label and the display metadata of the ids it creates. */
-export interface SourceEditStep {
+interface SourceEditStep {
   command: EditorCommand
   meta: TimelineCommand
   seed: DisplayMetaSeed
@@ -95,7 +95,7 @@ export type SourceEditResult =
   | { ok: false; refusal: SourceEditRefusal }
 
 /** Three or four of the edit points the session resolves into one clip placement. */
-export interface EditPoints {
+interface EditPoints {
   sourceIn?: number
   sourceOut?: number
   recordIn?: number
@@ -107,7 +107,7 @@ export interface EditPoints {
  * is set, then source In and source Out from the window while fewer than three points exist. Fit
  * to fill sends all four.
  */
-export function resolveEditPoints(params: {
+function resolveEditPoints(params: {
   source: EditMarks
   window: { start: number; end: number }
   record: EditMarks
@@ -147,7 +147,7 @@ export function timelineFramesForSourceRange(
 }
 
 /** The record range the session places the clip on, or null for points it rejects. */
-export function resolveRecordRange(
+function resolveRecordRange(
   points: EditPoints,
   media: Pick<SourceEditMedia, 'type' | 'fps'>,
   timelineFps: number,
@@ -170,7 +170,7 @@ export function resolveRecordRange(
  * on its targets and sync-locked tracks; an overwrite cuts what spans the whole record range on
  * its targets and only trims or removes the rest.
  */
-export function predictCutItemIds(
+function predictCutItemIds(
   mode: SourceEditMode,
   items: readonly TimelineItem[],
   trackIds: ReadonlySet<string>,

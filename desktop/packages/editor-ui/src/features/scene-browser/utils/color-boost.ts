@@ -227,10 +227,6 @@ export function parseColorQuery(query: string): ParsedColorQuery {
   return { colors, paletteOnly }
 }
 
-export function extractQueryColors(query: string): ColorFamilyDefinition[] {
-  return parseColorQuery(query).colors
-}
-
 export function colorBoostFor(
   queryColors: ColorFamilyDefinition[],
   palette: PaletteEntry[] | undefined,
@@ -265,7 +261,7 @@ export function nearestColorFamily(entry: LabColor): string | null {
   return bestDistance < ZERO_BOOST_DELTA_E ? bestFamily : null
 }
 
-export function palettePairDistance(a: PaletteEntry[], b: PaletteEntry[]): number {
+function palettePairDistance(a: PaletteEntry[], b: PaletteEntry[]): number {
   if (a.length === 0 || b.length === 0) return Number.POSITIVE_INFINITY
   const forward = greedyDirectionalDistance(a, b)
   const reverse = greedyDirectionalDistance(b, a)

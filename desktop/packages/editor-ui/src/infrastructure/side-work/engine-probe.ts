@@ -23,7 +23,7 @@ const CACHE_PREFIX = 'video-editor.side-work.engine-lanes.v2:'
 const HEVC = 'hvc1.1.6.L123.B0'
 const AVC = 'avc1.640028'
 
-export function chooseWidth(rates: number[], minGain = MIN_LANE_GAIN): number {
+function chooseWidth(rates: number[], minGain = MIN_LANE_GAIN): number {
   let width = 1
   for (let n = 2; n <= rates.length; n++) {
     const below = rates[n - 2]
@@ -34,7 +34,7 @@ export function chooseWidth(rates: number[], minGain = MIN_LANE_GAIN): number {
   return width
 }
 
-export function shouldTryMore(rates: number[], limit: number, minGain = MIN_LANE_GAIN): boolean {
+function shouldTryMore(rates: number[], limit: number, minGain = MIN_LANE_GAIN): boolean {
   if (rates.length >= limit) return false
   if (rates.length < 2) return true
   const below = rates[rates.length - 2]

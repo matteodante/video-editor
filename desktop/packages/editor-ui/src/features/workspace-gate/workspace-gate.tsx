@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceHost } from '@/studio/desktop/bridge'
-import {
-  setWorkspaceCachePath,
-  setWorkspaceRoot,
-} from '@/infrastructure/storage/workspace-fs/root'
+import { setWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { WorkspaceGateSplash } from './workspace-gate-splash'
 import { usePathname } from './use-pathname'
 
@@ -25,9 +22,8 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const needsWorkspace = isStorageProtectedPath(pathname)
 
-  const openWorkspace = useCallback(async (dirPath: string, cachePath: string) => {
+  const openWorkspace = useCallback(async (dirPath: string) => {
     setWorkspaceRoot(dirPath)
-    setWorkspaceCachePath(cachePath)
     try {
       const { bootstrapWorkspace } = await import(
         '@/infrastructure/storage/workspace-fs/bootstrap'
@@ -55,7 +51,7 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
         setStatus({ kind: 'pick' })
         return
       }
-      await openWorkspace(state.activePath, state.cachePath)
+      await openWorkspace(state.activePath)
     })().catch((initError) => {
       logger.error('Gate initialization failed', initError)
       if (!cancelled) {
@@ -73,7 +69,7 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
     try {
       const next = await requireWorkspaceHost().chooseDirectory()
       if (!next.activePath) return
-      await openWorkspace(next.activePath, next.cachePath)
+      await openWorkspace(next.activePath)
     } catch (pickError) {
       logger.error('Choose workspace failed', pickError)
       setError(pickError instanceof Error ? pickError.message : String(pickError))

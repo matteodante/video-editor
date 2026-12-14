@@ -14,7 +14,7 @@ export interface CompositionOwnedAudioSource {
   speed: number
 }
 
-export interface CompositionVisualSource {
+interface CompositionVisualSource {
   itemId: string
   mediaId: string
   sourceStart: number

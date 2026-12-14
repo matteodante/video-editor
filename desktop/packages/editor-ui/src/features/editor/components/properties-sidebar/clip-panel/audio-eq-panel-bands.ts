@@ -31,7 +31,7 @@ import {
 } from './audio-eq-panel-values'
 import type { AudioEqPatch } from './audio-eq-curve-editor'
 
-export type AudioEqBandKey = 'band1' | 'low' | 'lowMid' | 'highMid' | 'high' | 'band6'
+type AudioEqBandKey = 'band1' | 'low' | 'lowMid' | 'highMid' | 'high' | 'band6'
 
 type AudioEqBandFrequencySource =
   | { rangeKey: AudioEqGainBandControlKey }

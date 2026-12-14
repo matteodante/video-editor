@@ -17,7 +17,7 @@ export interface CollectProjectToFolderOptions {
   readonly onBeforeCollect?: () => Promise<void>
 }
 
-export async function resolveProjectMediaPaths(projectId: string): Promise<Record<string, string>> {
+async function resolveProjectMediaPaths(projectId: string): Promise<Record<string, string>> {
   const host = getHostBridge()
   const mediaIds = await getProjectMediaIds(projectId)
   const { mediaLibraryService } = await importMediaLibraryService()

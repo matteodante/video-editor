@@ -248,15 +248,6 @@ export function commitMaskEdit(
   })
 }
 
-export function resetItemTransform(id: string): void {
-  const beforeItem = useItemsStore.getState().itemById[id]
-  if (!beforeItem) return
-  useItemsStore.getState()._resetItemTransform(id)
-  const afterItem = useItemsStore.getState().itemById[id]
-  if (!afterItem || afterItem === beforeItem) return
-  submitTransformAndKeyframes('RESET_TRANSFORM', [{ id, transform: afterItem.transform ?? null }], [], { id })
-}
-
 export function updateItemsTransform(
   ids: string[],
   transform: Partial<TransformProperties>,

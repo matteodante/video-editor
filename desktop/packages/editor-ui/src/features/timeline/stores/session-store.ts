@@ -57,11 +57,7 @@ export {
   TimelineTransactionActiveError,
   isPostCommitSessionError,
   type DisplayMetaSeed,
-  type DivergentJournalRecovery,
-  type PendingJournalRecovery,
-  type SessionHistoryEntry,
   type SubmitTypedCommandOptions,
-  type UiMarkerInOutSnapshot,
 } from './session-store-types'
 
 const runtime = createSessionRuntime()

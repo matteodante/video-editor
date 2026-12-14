@@ -156,7 +156,7 @@ export function fetchOnnxModelBytes(
   return promise
 }
 
-export async function fetchOnnxModelText(url: string, signal?: AbortSignal): Promise<string> {
+async function fetchOnnxModelText(url: string, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted()
   const cache = await openCache()
   const cached = cache ? await cache.match(url).catch(() => undefined) : undefined

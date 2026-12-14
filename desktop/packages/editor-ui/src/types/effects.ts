@@ -6,7 +6,7 @@ export interface GpuEffect {
 
 export type VisualEffect = GpuEffect
 
-export interface AudioPulseBeat {
+interface AudioPulseBeat {
   frame: number
   amplitude: number
 }

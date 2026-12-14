@@ -1,7 +1,7 @@
 import { getTimelineRightScrollRoom, getTimelineWidth } from '../utils/timeline-layout'
 import { ZOOM_MAX, ZOOM_MIN } from '../constants'
 
-export type NavigatorDragTarget = 'left' | 'right'
+type NavigatorDragTarget = 'left' | 'right'
 
 export interface NavigatorThumbMetricsInput {
   timelineWidth: number

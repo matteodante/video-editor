@@ -1,7 +1,7 @@
-export type LocalInferenceBackend = 'webgpu' | 'wasm' | 'unknown'
-export type LocalInferenceState = 'loading' | 'running' | 'ready' | 'error'
+type LocalInferenceBackend = 'webgpu' | 'wasm' | 'unknown'
+type LocalInferenceState = 'loading' | 'running' | 'ready' | 'error'
 
-export type LocalInferenceLoadingPhase = 'downloading' | 'preparing'
+type LocalInferenceLoadingPhase = 'downloading' | 'preparing'
 
 export interface LocalInferenceRuntimeRecord {
   id: string
@@ -47,10 +47,6 @@ export interface LocalInferenceSummary {
 }
 
 export const LOCAL_INFERENCE_UNLOADED_MESSAGE = 'Local inference unloaded'
-
-export function isLocalInferenceCancellationError(error: unknown): boolean {
-  return error instanceof Error && error.message === LOCAL_INFERENCE_UNLOADED_MESSAGE
-}
 
 export function getLocalInferenceSummary(
   runtimesById: Record<string, LocalInferenceRuntimeRecord>,

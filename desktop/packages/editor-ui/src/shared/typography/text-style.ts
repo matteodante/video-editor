@@ -16,10 +16,10 @@ export const TEXT_DEFAULTS = {
   underline: false,
 } as const
 
-export type TextWeightName = NonNullable<TextItem['fontWeight']>
-export type TextFontStyle = NonNullable<TextItem['fontStyle']>
-export type TextHorizontalAlign = NonNullable<TextItem['textAlign']>
-export type TextVerticalAlign = NonNullable<TextItem['verticalAlign']>
+type TextWeightName = NonNullable<TextItem['fontWeight']>
+type TextFontStyle = NonNullable<TextItem['fontStyle']>
+type TextHorizontalAlign = NonNullable<TextItem['textAlign']>
+type TextVerticalAlign = NonNullable<TextItem['verticalAlign']>
 
 export interface ResolvedTextStyle {
   lineHeight: number

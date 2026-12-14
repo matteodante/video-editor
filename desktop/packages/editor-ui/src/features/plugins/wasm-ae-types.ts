@@ -1,8 +1,8 @@
-export type WasmPluginKind = 'effect' | 'generator'
+type WasmPluginKind = 'effect' | 'generator'
 
 export type WasmParamType = 'float' | 'int' | 'bool' | 'color'
 
-export interface WasmParamDescriptor {
+interface WasmParamDescriptor {
   readonly name: string
   readonly label: string
   readonly paramType: WasmParamType
@@ -13,7 +13,7 @@ export interface WasmParamDescriptor {
   readonly animatable: boolean
 }
 
-export interface WasmSandboxGuarantees {
+interface WasmSandboxGuarantees {
   readonly zeroFilesystem: boolean
   readonly zeroNetwork: boolean
   readonly zeroImports: boolean
@@ -36,7 +36,7 @@ export interface WasmPluginDescriptor {
   readonly builtin: boolean
 }
 
-export interface AeUnsupportedEffect {
+interface AeUnsupportedEffect {
   readonly compName: string
   readonly layerId: string
   readonly layerName: string
@@ -44,7 +44,7 @@ export interface AeUnsupportedEffect {
   readonly matchName: string
 }
 
-export interface AeImportWarning {
+interface AeImportWarning {
   readonly code: string
   readonly severity: 'info' | 'warning'
   readonly trackId?: string | null

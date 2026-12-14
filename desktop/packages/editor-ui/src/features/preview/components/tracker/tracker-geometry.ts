@@ -9,7 +9,7 @@ export type PointBoxHit = 'center' | 'pattern' | 'search' | null
 export type PlanarQuadHit = PlanarCornerKey | 'body' | null
 
 export const TRACKER_OVERLAY_PADDING = 20
-export const TRACKER_HANDLE_HIT_RADIUS = 12
+const TRACKER_HANDLE_HIT_RADIUS = 12
 
 export function projectToCanvas(
   pt: [number, number],

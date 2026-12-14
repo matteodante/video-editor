@@ -72,20 +72,6 @@ export interface VideoFrameRateMetrics {
   probedPacketCount: number
 }
 
-export interface ContentRecord {
-  hash: string
-  fileSize: number
-  mimeType: string
-  referenceCount: number
-  createdAt: number
-}
-
-export interface ProjectMediaAssociation {
-  projectId: string
-  mediaId: string
-  addedAt: number
-}
-
 export interface ThumbnailData {
   id: string
   mediaId: string

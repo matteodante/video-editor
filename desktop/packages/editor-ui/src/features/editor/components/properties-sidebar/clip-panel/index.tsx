@@ -121,7 +121,7 @@ const LazyAnimationPresetLibrary = lazy(() =>
   })),
 )
 
-export type InspectorIconTab = 'transform' | 'content' | 'effects' | 'vfx3d' | 'motion' | 'audio'
+type InspectorIconTab = 'transform' | 'content' | 'effects' | 'vfx3d' | 'motion' | 'audio'
 
 export interface ClipTabActiveDots {
   readonly transform: boolean

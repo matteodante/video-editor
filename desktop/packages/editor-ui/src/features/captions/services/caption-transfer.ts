@@ -69,7 +69,7 @@ export async function transcriptCues(): Promise<SubtitleCue[]> {
   return [...(await bridge.forTimeline(transcripts))]
 }
 
-export function captionFileName(projectName: string | undefined, format: SubtitleFileFormat): string {
+function captionFileName(projectName: string | undefined, format: SubtitleFileFormat): string {
   const stem = projectName?.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'captions'
   return `${stem}.${format}`
 }

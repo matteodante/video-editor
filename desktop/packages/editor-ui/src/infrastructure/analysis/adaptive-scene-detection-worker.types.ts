@@ -10,14 +10,14 @@ export interface AdaptiveSceneAnalyzeRequest {
   duration: number
 }
 
-export interface AdaptiveSceneAbortRequest {
+interface AdaptiveSceneAbortRequest {
   type: 'abort'
   requestId: string
 }
 
 export type AdaptiveSceneWorkerRequest = AdaptiveSceneAnalyzeRequest | AdaptiveSceneAbortRequest
 
-export interface AdaptiveSceneProgressResponse {
+interface AdaptiveSceneProgressResponse {
   type: 'progress'
   requestId: string
   stage: 'analyzing' | 'classifying'
@@ -26,19 +26,19 @@ export interface AdaptiveSceneProgressResponse {
   sceneCuts: number
 }
 
-export interface AdaptiveSceneCompleteResponse {
+interface AdaptiveSceneCompleteResponse {
   type: 'complete'
   requestId: string
   decodedFrames: number
   cuts: SceneCut[]
 }
 
-export interface AdaptiveSceneAbortedResponse {
+interface AdaptiveSceneAbortedResponse {
   type: 'aborted'
   requestId: string
 }
 
-export interface AdaptiveSceneErrorResponse {
+interface AdaptiveSceneErrorResponse {
   type: 'error'
   requestId: string
   error: string

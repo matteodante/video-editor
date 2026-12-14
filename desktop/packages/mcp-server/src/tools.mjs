@@ -30,7 +30,7 @@ let cachedCommandCatalog = {
   transitions: null,
 }
 
-export async function resolveProjectPath(explicitPath, env = process.env) {
+async function resolveProjectPath(explicitPath, env = process.env) {
   const candidate = explicitPath ?? env.EDITOR_PROJECT
   if (!candidate) {
     throw new Error('No project path provided: pass projectPath or set EDITOR_PROJECT.')

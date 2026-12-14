@@ -25,7 +25,7 @@ export interface OverBudgetPrompt extends MemoryReservation {
   readonly fileName: string
 }
 
-export type TranscriptionPrompt = ModelDownloadPrompt | OverBudgetPrompt
+type TranscriptionPrompt = ModelDownloadPrompt | OverBudgetPrompt
 
 interface TranscriptionPromptState {
   readonly prompt: TranscriptionPrompt | null

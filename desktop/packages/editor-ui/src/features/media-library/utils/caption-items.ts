@@ -6,7 +6,6 @@ import {
   timelineToSourceFrames,
 } from '../deps/timeline-caption-utils-contract'
 import type { MediaTranscriptSegment } from '@/types/storage'
-import type { MediaCaption } from '@/infrastructure/analysis/media-tagger'
 import type { SubtitleCue } from '@/shared/utils/subtitles'
 import type {
   AudioItem,
@@ -23,8 +22,6 @@ import {
   resolveCaptionStylePatch,
 } from '@/shared/typography/caption-style-presets'
 import { frameToSeconds, rateValue, toRate } from '@/studio/time'
-
-const AI_CAPTION_FALLBACK_DURATION_SEC = 3
 
 interface BuildCaptionTextItemsOptions {
   mediaId: string
@@ -58,9 +55,9 @@ export type CaptionTextItemTemplate = Pick<
   | 'transform'
 >
 
-export const VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID = '__virtual-transcript-captions__'
+const VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID = '__virtual-transcript-captions__'
 
-export function normalizeCaptionSegments(
+function normalizeCaptionSegments(
   segments: readonly MediaTranscriptSegment[],
 ): MediaTranscriptSegment[] {
   return segments
@@ -70,24 +67,6 @@ export function normalizeCaptionSegments(
       end: Math.max(segment.start, segment.end),
     }))
     .filter((segment) => segment.text.length > 0 && segment.end > segment.start)
-}
-
-export function getCaptionFrameRange(
-  segments: readonly MediaTranscriptSegment[],
-  fps: number,
-): { startFrame: number; endFrame: number } | null {
-  const normalized = normalizeCaptionSegments(segments)
-  const first = normalized[0]
-  const last = normalized.at(-1)
-
-  if (!first || !last) {
-    return null
-  }
-
-  return {
-    startFrame: Math.round(first.start * fps),
-    endFrame: Math.max(Math.round(last.end * fps), Math.round(first.start * fps) + 1),
-  }
 }
 
 function getClipSourceBounds(
@@ -179,15 +158,6 @@ export function getCaptionRangeForClip(
   return { startFrame: firstFrame, endFrame: lastFrame }
 }
 
-export function findCompatibleCaptionTrack(
-  tracks: readonly TimelineTrack[],
-  items: readonly TimelineItem[],
-  startFrame: number,
-  endFrame: number,
-): TimelineTrack | null {
-  return findCompatibleGeneratedTrackForRanges(tracks, items, [{ startFrame, endFrame }], 'video')
-}
-
 export function findCompatibleCaptionTrackForRanges(
   tracks: readonly TimelineTrack[],
   items: readonly TimelineItem[],
@@ -196,7 +166,7 @@ export function findCompatibleCaptionTrackForRanges(
   return findCompatibleGeneratedTrackForRanges(tracks, items, ranges, 'video')
 }
 
-export function findCompatibleGeneratedTrackForRanges(
+function findCompatibleGeneratedTrackForRanges(
   tracks: readonly TimelineTrack[],
   items: readonly TimelineItem[],
   ranges: ReadonlyArray<{ startFrame: number; endFrame: number }>,
@@ -228,7 +198,7 @@ export function findCompatibleGeneratedTrackForRanges(
   return null
 }
 
-export function isGeneratedContentTrackCandidate(
+function isGeneratedContentTrackCandidate(
   track: TimelineTrack,
   items: readonly TimelineItem[],
   requiredKind: TrackKind,
@@ -309,29 +279,6 @@ function buildCaptionSource(
   }
 }
 
-export function aiCaptionsToSegments(
-  captions: readonly MediaCaption[],
-  sampleIntervalSec?: number,
-): MediaTranscriptSegment[] {
-  if (captions.length === 0) return []
-  const sorted = [...captions].sort((a, b) => a.timeSec - b.timeSec)
-  const fallbackEndDelta =
-    sampleIntervalSec && sampleIntervalSec > 0
-      ? sampleIntervalSec
-      : AI_CAPTION_FALLBACK_DURATION_SEC
-
-  return sorted.map((caption, index) => {
-    const next = sorted[index + 1]
-    const start = Math.max(0, caption.timeSec)
-    const end = next !== undefined ? Math.max(start + 0.01, next.timeSec) : start + fallbackEndDelta
-    return {
-      text: caption.text,
-      start,
-      end,
-    }
-  })
-}
-
 function isGeneratedCaptionTextItem(
   item: TimelineItem,
 ): item is TextItem & { captionSource: GeneratedCaptionSource } {
@@ -360,7 +307,7 @@ function isGeneratedCaptionSegmentItem(
   return source.clipId.length > 0 && source.mediaId.length > 0
 }
 
-export function findGeneratedCaptionItemsForClip(
+function findGeneratedCaptionItemsForClip(
   items: readonly TimelineItem[],
   clipId: string,
   sourceType?: GeneratedCaptionSource['type'],

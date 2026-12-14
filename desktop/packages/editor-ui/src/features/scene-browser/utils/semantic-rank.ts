@@ -7,7 +7,7 @@ import {
 } from './color-boost'
 import type { RankableScene, ScoredScene } from './rank'
 
-export const SEMANTIC_MATCH_THRESHOLD = 0.3
+const SEMANTIC_MATCH_THRESHOLD = 0.3
 
 const SEMANTIC_IMAGE_MATCH_THRESHOLD = 0.22
 
@@ -25,7 +25,7 @@ export interface SemanticRankOptions {
   referencePalette?: PaletteEntry[] | null
 }
 
-export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
   if (a.length !== b.length) return 0
   let sum = 0
   for (let i = 0; i < a.length; i += 1) {

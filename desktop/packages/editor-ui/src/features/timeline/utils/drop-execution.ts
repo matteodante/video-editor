@@ -141,7 +141,7 @@ export function resolveDroppedMediaEntriesFromPayload(
   return []
 }
 
-export function buildDroppedMediaEntriesFromImportedMedia(
+function buildDroppedMediaEntriesFromImportedMedia(
   importedMedia: MediaMetadata[],
 ): DroppedMediaEntry[] {
   return importedMedia.flatMap((media) => {

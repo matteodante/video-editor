@@ -40,7 +40,7 @@ export function isRateStretchableItem(item: Pick<TimelineItem, 'type' | 'label'>
   return item.type === 'video' || item.type === 'audio' || item.type === 'composition' || isGifImage
 }
 
-export function getLoopingMediaStretchPreviewSpeed(
+function getLoopingMediaStretchPreviewSpeed(
   initialSpeed: number,
   deltaFrames: number,
 ): number {
@@ -175,7 +175,7 @@ export function getDurationLimits(
   }
 }
 
-export function getClampedSpeed(
+function getClampedSpeed(
   sourceDuration: number,
   timelineDuration: number,
   sourceFps: number,

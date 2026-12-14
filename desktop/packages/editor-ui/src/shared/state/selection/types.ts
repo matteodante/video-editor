@@ -1,10 +1,10 @@
-export type SelectionSnapTarget = {
+type SelectionSnapTarget = {
   frame: number
   type: 'grid' | 'item-start' | 'item-end' | 'playhead'
   itemId?: string
 } | null
 
-export type SelectionLinkedDropTarget = {
+type SelectionLinkedDropTarget = {
   trackId: string
   zone: 'video' | 'audio'
   createNew?: boolean

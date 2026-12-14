@@ -27,7 +27,7 @@ import {
 } from './audio-eq-ui'
 import type { AudioEqPatch } from './audio-eq-curve-editor'
 
-export type AudioEqDisplayValue<TValue> = TValue | 'mixed'
+type AudioEqDisplayValue<TValue> = TValue | 'mixed'
 
 export type AudioEqDisplayValues = {
   outputGainDb: AudioEqDisplayValue<number>

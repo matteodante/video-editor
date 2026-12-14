@@ -37,7 +37,7 @@ function hasOnlyTransformFieldChanged(previous: TimelineItem, next: TimelineItem
   return true
 }
 
-export function canRetainSnapshotForTransformChanges(
+function canRetainSnapshotForTransformChanges(
   previous: readonly TimelineItem[],
   next: readonly TimelineItem[],
 ): boolean {
@@ -55,7 +55,7 @@ export function canRetainSnapshotForTransformChanges(
   return true
 }
 
-export function createTransformStableItemsSelector(): (
+function createTransformStableItemsSelector(): (
   state: ItemsSnapshotState,
 ) => TransformStableItemsSnapshot {
   let lastObservedItems: TimelineItem[] | null = null

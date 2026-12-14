@@ -13,11 +13,9 @@ import {
   applyOptionalClamps,
   roundDuration,
   roundFrame,
-  roundOptionalFrame,
-  normalizeOptionalFps,
 } from '@/shared/timeline/item-clamps'
 
-export { roundFrame, roundDuration, roundOptionalFrame, normalizeOptionalFps }
+export { roundFrame }
 
 const MIN_ENABLED_STROKE_WIDTH = 1
 
@@ -207,18 +205,3 @@ export function trimSubtitleCuesAtStart(
   return { cues: nextCues }
 }
 
-export function trimSubtitleCuesAtEnd(
-  item: SubtitleSegmentItem,
-  newDurationFrames: number,
-  timelineFps: number,
-): { cues: SubtitleSegmentItem['cues'] } | null {
-  const newEndSeconds = newDurationFrames / timelineFps
-  const nextCues: SubtitleSegmentItem['cues'] = []
-  for (const cue of item.cues) {
-    if (cue.startSeconds >= newEndSeconds) continue
-    const endSeconds = Math.min(cue.endSeconds, newEndSeconds)
-    if (endSeconds <= cue.startSeconds) continue
-    nextCues.push({ ...cue, endSeconds })
-  }
-  return { cues: nextCues }
-}

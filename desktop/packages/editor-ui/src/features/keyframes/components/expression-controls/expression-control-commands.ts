@@ -6,7 +6,7 @@ import type {
 } from '@/types/keyframe'
 
 /** What "Add control" gives each kind, as After Effects does (a red Color Control, no layer picked). */
-export const DEFAULT_CONTROL_VALUES: { [K in ExpressionControlKind]: ExpressionControlValueByKind[K] } = {
+const DEFAULT_CONTROL_VALUES: { [K in ExpressionControlKind]: ExpressionControlValueByKind[K] } = {
   slider: 0,
   angle: 0,
   point: [0, 0],
@@ -17,7 +17,7 @@ export const DEFAULT_CONTROL_VALUES: { [K in ExpressionControlKind]: ExpressionC
 }
 
 /** A new control id for `kind` no other control on the layer has (never empty, never with `:`). */
-export function nextControlId(
+function nextControlId(
   existing: readonly Pick<ExpressionControl, 'id'>[],
   kind: ExpressionControlKind,
 ): string {
@@ -28,7 +28,7 @@ export function nextControlId(
 }
 
 /** `base`, or `base 2`, `base 3`… when a control already has the name (expressions find controls by name). */
-export function nextControlName(
+function nextControlName(
   existing: readonly Pick<ExpressionControl, 'name'>[],
   base: string,
 ): string {

@@ -1,3 +1,34 @@
+import { useTimelineViewportStore } from '../stores/timeline-viewport-store'
+import { useZoomStore } from '../stores/zoom-store'
+
+export interface LiveTimelineSnapshot {
+  pixelsPerSecond: number
+  scrollLeft: number
+  viewportWidth: number
+}
+
+export function getLiveTimelineSnapshot(): LiveTimelineSnapshot {
+  const { pixelsPerSecond } = useZoomStore.getState()
+  const { scrollLeft, viewportWidth } = useTimelineViewportStore.getState()
+  return {
+    pixelsPerSecond,
+    scrollLeft,
+    viewportWidth,
+  }
+}
+
+export function parseRequiredFiniteNumber(value: string | undefined): number | null {
+  if (value === undefined || value.trim() === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+export function parseOptionalInset(value: string | undefined): number | null {
+  if (value === undefined) return 0
+  const number = parseRequiredFiniteNumber(value)
+  return number !== null && number >= 0 ? number : null
+}
+
 interface TimelineCanvasUpdate {
   run: () => void
   minimumIntervalMs: number
@@ -51,8 +82,3 @@ export function cancelTimelineCanvasUpdate(key: object): void {
   }
 }
 
-export function _resetTimelineCanvasUpdateSchedulerForTest(): void {
-  pendingUpdates.clear()
-  if (scheduledFrame !== null) cancelAnimationFrame(scheduledFrame)
-  scheduledFrame = null
-}

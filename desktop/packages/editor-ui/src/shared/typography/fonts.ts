@@ -1,4 +1,4 @@
-export { loadFont, loadFonts, ensureFontsLoaded, FONT_WEIGHT_MAP } from './font-loader'
+export { ensureFontsLoaded, FONT_WEIGHT_MAP } from './font-loader'
 
 export { FONT_CATALOG } from './font-catalog'
 

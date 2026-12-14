@@ -25,7 +25,7 @@ export const MAX_CURVE_STOPS = 16
 export type SizeOverLifeStop = readonly [number, number]
 export type ColorOverLifeStop = readonly [number, RgbaColor]
 
-export interface ParticlePhysicsConfig {
+interface ParticlePhysicsConfig {
   readonly gravity: Vec3
   readonly drag: number
   readonly turbulenceStrength: number
@@ -33,7 +33,7 @@ export interface ParticlePhysicsConfig {
   readonly turbulenceSpeed: number
 }
 
-export interface ParticleVisualConfig {
+interface ParticleVisualConfig {
   readonly sizeOverLife: readonly SizeOverLifeStop[]
   readonly colorOverLife: readonly ColorOverLifeStop[]
   readonly spriteKind: SpriteKind
@@ -226,7 +226,7 @@ function sanitizeVec3(v: Vec3): Vec3 {
   ]
 }
 
-export function normalizeEmitterShape(shape: EmitterShapeConfig): EmitterShapeConfig {
+function normalizeEmitterShape(shape: EmitterShapeConfig): EmitterShapeConfig {
   switch (shape.kind) {
     case 'point':
       return { kind: 'point' }
@@ -428,7 +428,7 @@ export interface OverlayCameraProjection {
   readonly focalLengthPx: number
 }
 
-export function defaultOverlayCamera(canvasSize: readonly [number, number]): OverlayCameraProjection {
+function defaultOverlayCamera(canvasSize: readonly [number, number]): OverlayCameraProjection {
   const focal = (canvasSize[0] * 50) / 36
   return {
     eye: [0, 0, -focal],

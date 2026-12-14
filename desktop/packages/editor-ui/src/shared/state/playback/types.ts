@@ -11,8 +11,8 @@ export interface CaptureOptions {
 }
 
 export type PreviewQuality = 1 | 0.5 | 0.33 | 0.25
-export type PlaybackTransportMode = 'normal' | 'shuttle'
-export interface PlaybackScrubResumeTransport {
+type PlaybackTransportMode = 'normal' | 'shuttle'
+interface PlaybackScrubResumeTransport {
   playbackRate: number
   transportMode: PlaybackTransportMode
 }

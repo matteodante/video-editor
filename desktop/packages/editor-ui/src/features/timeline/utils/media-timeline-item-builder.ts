@@ -16,7 +16,7 @@ export interface LinkedMediaTimelinePlacement {
   linkedAudio?: MediaTimelinePlacement
 }
 
-export interface MediaSourceTiming {
+interface MediaSourceTiming {
   sourceFps: number
   sourceStart: number
   sourceEnd: number
@@ -48,7 +48,7 @@ interface TimelineBaseItem {
   trimEnd: number
 }
 
-export function getMediaSourceTiming(params: {
+function getMediaSourceTiming(params: {
   media: Pick<TimelineMediaMetadata, 'duration' | 'fps'>
   mediaType: MediaTimelineItemType
   projectFps: number

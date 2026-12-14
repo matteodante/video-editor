@@ -15,7 +15,7 @@ import { applyMotionAnimationLayers, getActiveMotionLayerChannels } from './moti
 import { evaluateAudioPulseParams } from './trigger-wave-motion-layer'
 import { clamp } from '@/shared/utils/math'
 
-export interface BakedKeyframe {
+interface BakedKeyframe {
   property: AnimatableProperty
   frame: number
   value: number
@@ -49,7 +49,7 @@ function activeProperties(
   return [...set]
 }
 
-export function bakeMotionModifiersToKeyframes(params: {
+function bakeMotionModifiersToKeyframes(params: {
   baseTransform: ResolvedTransform
   keyframes: ItemKeyframes | undefined
   modifiers: readonly MotionModifier[]
@@ -101,7 +101,7 @@ export function bakeMotionModifiersToKeyframes(params: {
   return { keyframes: baked, properties }
 }
 
-export function bakeAudioPulseToKeyframes(params: {
+function bakeAudioPulseToKeyframes(params: {
   effectId: string
   modulation: AudioPulseModulation
   durationInFrames: number

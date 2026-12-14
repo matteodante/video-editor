@@ -1,6 +1,6 @@
 import type { MaskVertex } from '@/types/masks'
 
-export interface ItemScreenBounds {
+interface ItemScreenBounds {
   left: number
   top: number
   width: number
@@ -33,7 +33,7 @@ export interface PenVertexMark {
   inHandle: PenHandleMark | null
 }
 
-export interface PenSegmentPair {
+interface PenSegmentPair {
   from: MaskVertex
   to: MaskVertex
 }

@@ -1,2 +1,2 @@
 export { usePreviewBridgeStore } from './store'
-export type { PostEditWarmRequest, PreviewBridgeState } from './types'
+export type { PreviewBridgeState } from './types'

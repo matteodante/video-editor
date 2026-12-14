@@ -20,7 +20,7 @@ interface EffectPresetsFile {
   presets: UserEffectPreset[]
 }
 
-function isVisualEffect(value: unknown): value is VisualEffect {
+export function isVisualEffect(value: unknown): value is VisualEffect {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<VisualEffect>
   return (

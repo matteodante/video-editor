@@ -42,7 +42,7 @@ async function defaultFetchArrayBuffer(url: string): Promise<ArrayBuffer> {
   return response.arrayBuffer()
 }
 
-export function createAudioScrubPreview(options: AudioScrubPreviewOptions = {}) {
+function createAudioScrubPreview(options: AudioScrubPreviewOptions = {}) {
   const createAudioContext = options.createAudioContext ?? getDefaultAudioContext
   const fetchArrayBuffer = options.fetchArrayBuffer ?? defaultFetchArrayBuffer
   const grainDurationSeconds = options.grainDurationSeconds ?? DEFAULT_GRAIN_DURATION_SECONDS

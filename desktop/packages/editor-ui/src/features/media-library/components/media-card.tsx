@@ -5,7 +5,6 @@ import {
   useEffect,
   useRef,
   useCallback,
-  type CSSProperties,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -48,7 +47,12 @@ import { MediaInfoPopover } from './media-info-popover'
 import { getSharedProxyKey } from '../utils/proxy-key'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { useMediaPreparationStore } from '../stores/media-preparation-store'
-import { CARD_GRID_BASE, CARD_LIST_BASE, CARD_PERF_STYLE } from './card-styles'
+import {
+  CARD_GRID_BASE,
+  CARD_LIST_BASE,
+  CARD_PERF_STYLE,
+  getSkimIndicatorStyle,
+} from './card-styles'
 import { setMediaDragData, clearMediaDragData } from '../utils/drag-data-cache'
 import { proxyService } from '../services/proxy-service'
 import { frameInterpolationService } from '../services/frame-interpolation-service'
@@ -177,16 +181,6 @@ type DeleteMediaActionProps = MediaCardMenuGroupProps & {
 }
 
 const DEFAULT_CAPTION_SELECTION_DURATION_SEC = 3
-
-function getSkimIndicatorStyle(progress: number): CSSProperties {
-  if (progress >= 0.999) {
-    return { right: 0 }
-  }
-
-  return {
-    left: `${progress * 100}%`,
-  }
-}
 
 function canExtractEmbeddedSubtitlesFromMedia(media: MediaMetadata): boolean {
   const fileName = media.fileName.toLowerCase()

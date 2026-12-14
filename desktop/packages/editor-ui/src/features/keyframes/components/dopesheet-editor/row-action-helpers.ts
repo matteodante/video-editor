@@ -6,11 +6,6 @@ interface DopesheetPropertyRowLike {
   keyframes: Keyframe[]
 }
 
-interface CurrentGroupKeyframeLike {
-  property: AnimatableProperty
-  keyframe: Keyframe
-}
-
 export function buildRowKeyframeRefs<TRow extends DopesheetPropertyRowLike>(
   itemId: string,
   rows: TRow[],
@@ -47,24 +42,7 @@ export function removeSelectionIds(
   return nextSelection
 }
 
-export function buildGroupAddEntries<TRow extends DopesheetPropertyRowLike>(
-  rows: TRow[],
-  currentFrame: number,
-  canAddKeyframeForRow: (row: TRow) => boolean,
-): Array<{ property: AnimatableProperty; frame: number }> {
-  return rows.flatMap((row) =>
-    canAddKeyframeForRow(row) ? [{ property: row.property, frame: currentFrame }] : [],
-  )
-}
-
-export function getRemovableGroupCurrentKeyframes(
-  currentKeyframes: CurrentGroupKeyframeLike[],
-  isPropertyLocked: (property: AnimatableProperty) => boolean,
-): CurrentGroupKeyframeLike[] {
-  return currentKeyframes.filter(({ property }) => !isPropertyLocked(property))
-}
-
-export function resolveShiftRangeSelection(
+function resolveShiftRangeSelection(
   propertyKeyframes: readonly Keyframe[],
   clickedKeyframeId: string,
   anchorKeyframeId: string | undefined,
@@ -88,7 +66,7 @@ export function resolveShiftRangeSelection(
   return nextSelection
 }
 
-export function toggleKeyframeInSelection(
+function toggleKeyframeInSelection(
   selectedKeyframeIds: ReadonlySet<string>,
   keyframeId: string,
 ): Set<string> {
@@ -101,7 +79,7 @@ export function toggleKeyframeInSelection(
   return nextSelection
 }
 
-export function toggleKeyframesInSelection(
+function toggleKeyframesInSelection(
   selectedKeyframeIds: ReadonlySet<string>,
   keyframeIds: readonly string[],
 ): Set<string> {

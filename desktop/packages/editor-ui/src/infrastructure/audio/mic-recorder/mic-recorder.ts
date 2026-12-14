@@ -42,7 +42,7 @@ const MIME_CANDIDATES = [
   'audio/mp4',
 ] as const
 
-export function pickRecorderMimeType(): string {
+function pickRecorderMimeType(): string {
   if (typeof MediaRecorder === 'undefined') {
     return ''
   }

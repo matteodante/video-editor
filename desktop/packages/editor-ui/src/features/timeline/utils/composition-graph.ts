@@ -1,4 +1,4 @@
-import type { AudioItem, CompositionItem, TimelineItem, TimelineTrack } from '@/types/timeline'
+import type { AudioItem, CompositionItem, TimelineItem } from '@/types/timeline'
 import type { SubComposition } from '../stores/compositions-store'
 
 export type CompositionByIdLookup = Record<string, SubComposition>
@@ -19,7 +19,7 @@ export function getDirectReferencedCompositionIds(items: TimelineItem[]): string
   return [...compositionIds]
 }
 
-export function compositionReferencesComposition(
+function compositionReferencesComposition(
   compositionId: string,
   targetCompositionId: string,
   compositionById: CompositionByIdLookup,
@@ -68,37 +68,3 @@ export function wouldCreateCompositionCycle(params: {
   )
 }
 
-function collectReachableCompositionIdsFromItems(
-  items: TimelineItem[],
-  compositionById: CompositionByIdLookup,
-  visited: Set<string> = new Set(),
-): string[] {
-  const reachableIds: string[] = []
-
-  for (const compositionId of getDirectReferencedCompositionIds(items)) {
-    if (visited.has(compositionId)) {
-      continue
-    }
-    visited.add(compositionId)
-    reachableIds.push(compositionId)
-
-    const composition = compositionById[compositionId]
-    if (!composition) {
-      continue
-    }
-
-    reachableIds.push(
-      ...collectReachableCompositionIdsFromItems(composition.items, compositionById, visited),
-    )
-  }
-
-  return reachableIds
-}
-
-export function collectReachableCompositionIdsFromTracks(
-  tracks: TimelineTrack[],
-  compositionById: CompositionByIdLookup,
-): string[] {
-  const items = tracks.flatMap((track) => track.items ?? [])
-  return collectReachableCompositionIdsFromItems(items, compositionById)
-}

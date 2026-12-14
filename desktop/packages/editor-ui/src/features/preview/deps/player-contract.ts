@@ -8,5 +8,4 @@ export {
   usePlayer,
   useVideoConfig,
   VideoConfigProvider,
-  type PlayerRef,
 } from '@/features/preview/components/source-clock'

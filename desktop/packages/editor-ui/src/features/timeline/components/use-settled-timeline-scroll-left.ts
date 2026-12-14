@@ -2,8 +2,8 @@ import { startTransition, useLayoutEffect, useRef, useState, type RefObject } fr
 import { useTimelineViewportStore } from '../stores/timeline-viewport-store'
 import { useZoomStore } from '../stores/zoom-store'
 
-export const EDIT_DOPESHEET_PAN_SETTLE_MS = 90
-export const EDIT_DOPESHEET_PAN_REBASE_VIEWPORT_RATIO = 0.75
+const EDIT_DOPESHEET_PAN_SETTLE_MS = 90
+const EDIT_DOPESHEET_PAN_REBASE_VIEWPORT_RATIO = 0.75
 
 export interface SettledTimelineGeometry {
   scrollLeft: number
@@ -88,50 +88,3 @@ export function useSettledTimelineGeometry(
   return geometry
 }
 
-export function useSettledTimelineScrollLeft(
-  scrollContainerRef: RefObject<HTMLDivElement | null> | undefined,
-  enabled: boolean,
-): number {
-  const [scrollLeft, setScrollLeft] = useState(() => useTimelineViewportStore.getState().scrollLeft)
-  const publishedScrollLeftRef = useRef(scrollLeft)
-
-  useLayoutEffect(() => {
-    if (!enabled) return
-    const container = scrollContainerRef?.current
-    if (!container) return
-
-    let settleTimeout: ReturnType<typeof setTimeout> | null = null
-    const publish = () => {
-      if (settleTimeout !== null) {
-        clearTimeout(settleTimeout)
-        settleTimeout = null
-      }
-      const nextScrollLeft = container.scrollLeft
-      if (Math.abs(nextScrollLeft - publishedScrollLeftRef.current) < 0.5) return
-      publishedScrollLeftRef.current = nextScrollLeft
-      startTransition(() => setScrollLeft(nextScrollLeft))
-    }
-
-    const handleScroll = () => {
-      const viewportWidth = container.clientWidth
-      const rebaseDistance = viewportWidth * EDIT_DOPESHEET_PAN_REBASE_VIEWPORT_RATIO
-      if (
-        viewportWidth > 0 &&
-        Math.abs(container.scrollLeft - publishedScrollLeftRef.current) >= rebaseDistance
-      ) {
-        publish()
-      }
-      if (settleTimeout !== null) clearTimeout(settleTimeout)
-      settleTimeout = setTimeout(publish, EDIT_DOPESHEET_PAN_SETTLE_MS)
-    }
-
-    publish()
-    container.addEventListener('scroll', handleScroll, { passive: true })
-    return () => {
-      container.removeEventListener('scroll', handleScroll)
-      if (settleTimeout !== null) clearTimeout(settleTimeout)
-    }
-  }, [enabled, scrollContainerRef])
-
-  return scrollLeft
-}

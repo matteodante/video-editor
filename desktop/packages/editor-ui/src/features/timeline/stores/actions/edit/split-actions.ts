@@ -11,7 +11,12 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { reportSessionTransitionBreakages } from '../shared'
 import { getLinkedItemsForEdit } from '../linked-edit'
 import { getUniqueLinkedItemAnchorIds } from '../../../utils/linked-items'
-import { isLinkedSelectionEnabled, isInTransitionOverlap, requestPostEditWarmForItems } from './shared'
+import {
+  isLinkedSelectionEnabled,
+  isInTransitionOverlap,
+  lockedTrackIds,
+  requestPostEditWarmForItems,
+} from './shared'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 
 let splitChain: Promise<unknown> = Promise.resolve()
@@ -27,13 +32,6 @@ function enqueueSplit<T>(task: () => Promise<T>): Promise<T> {
 
 function sameIdList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index])
-}
-
-function lockedTrackIds(): string[] {
-  return useItemsStore
-    .getState()
-    .tracks.filter((track) => track.locked)
-    .map((track) => track.id)
 }
 
 export async function splitItem(

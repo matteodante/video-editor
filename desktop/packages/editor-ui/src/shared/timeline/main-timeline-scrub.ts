@@ -33,12 +33,6 @@ export function endTimelineSkimmerScrub(owner: TimelineSkimmerScrubOwner): void 
   publishTimelineSkimmerScrubChange(wasActive)
 }
 
-export function resetTimelineSkimmerScrubForTest(): void {
-  const wasActive = timelineSkimmerScrubSignal.current
-  timelineSkimmerScrubOwners.clear()
-  publishTimelineSkimmerScrubChange(wasActive)
-}
-
 export const mainTimelineScrubHandoffFrameRef: { current: number | null } = {
   current: null,
 }

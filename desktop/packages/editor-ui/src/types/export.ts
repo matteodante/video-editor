@@ -5,8 +5,8 @@ import type { ItemKeyframes } from './keyframe'
 
 export type ExportMode = 'video' | 'audio'
 
-export type VideoContainer = 'mp4' | 'mov' | 'webm' | 'mkv'
-export type AudioContainer = 'mp3' | 'aac' | 'wav'
+type VideoContainer = 'mp4' | 'mov' | 'webm' | 'mkv'
+type AudioContainer = 'mp3' | 'aac' | 'wav'
 
 export type VideoRateControl = 'auto' | 'variable' | 'constant'
 

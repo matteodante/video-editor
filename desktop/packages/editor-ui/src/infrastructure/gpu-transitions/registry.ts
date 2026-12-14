@@ -56,6 +56,3 @@ export function getGpuTransition(id: string): GpuTransitionDefinition | undefine
   return GPU_TRANSITION_REGISTRY.get(id)
 }
 
-export function getGpuTransitionIds(): string[] {
-  return Array.from(GPU_TRANSITION_REGISTRY.keys())
-}

@@ -6,7 +6,7 @@ import {
   wouldCreateTransformParentCycle,
 } from '@/shared/utils/transform-parenting'
 
-export type TransformParentRejectionReason =
+type TransformParentRejectionReason =
   | 'self'
   | 'unsupported-child'
   | 'unsupported-parent'

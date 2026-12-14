@@ -1,5 +1,5 @@
-export const RAZOR_PLAYHEAD_SNAP_THRESHOLD_PX = 10
-export const RAZOR_SNAP_THRESHOLD_PX = 12
+const RAZOR_PLAYHEAD_SNAP_THRESHOLD_PX = 10
+const RAZOR_SNAP_THRESHOLD_PX = 12
 
 interface RazorSnapTarget {
   frame: number

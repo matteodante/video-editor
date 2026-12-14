@@ -3,7 +3,7 @@ import type { CompositionControlSchema } from '@/types/composition-controls'
 import { parseCompositionControlSchema } from '@/shared/utils/composition-controls'
 
 /** The workspace folder template packages are saved in and imported from. */
-export const TEMPLATES_DIR = 'templates'
+const TEMPLATES_DIR = 'templates'
 const PACKAGE_FORMAT = 'video-editor-template'
 
 export interface ProjectTemplateEntry {

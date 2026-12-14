@@ -14,7 +14,7 @@ const CHI_SQUARED_THRESHOLD = 0.3
 
 const MAX_CANDIDATE_CLUSTER_SEC = 0.25
 
-export function computeHistogram(pixels: Uint8ClampedArray): Float32Array {
+function computeHistogram(pixels: Uint8ClampedArray): Float32Array {
   const hist = new Float32Array(TOTAL_BINS)
   const binScale = BINS_PER_CHANNEL / 256
   const pixelCount = pixels.length / 4
@@ -38,7 +38,7 @@ export function computeHistogram(pixels: Uint8ClampedArray): Float32Array {
   return hist
 }
 
-export function chiSquaredDistance(a: Float32Array, b: Float32Array): number {
+function chiSquaredDistance(a: Float32Array, b: Float32Array): number {
   let distance = 0
   for (let i = 0; i < a.length; i++) {
     const sum = a[i]! + b[i]!

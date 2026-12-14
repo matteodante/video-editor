@@ -1,4 +1,4 @@
-export const TRANSCRIPTION_CANCELLED_MESSAGE = 'Transcription cancelled'
+const TRANSCRIPTION_CANCELLED_MESSAGE = 'Transcription cancelled'
 
 /** A transcription someone cancelled, or whose model download or over-budget run the person declined. */
 export class TranscriptionCancelledError extends Error {

@@ -25,7 +25,7 @@ import {
   type WarpToolMode,
 } from './puppet-types'
 
-export const WARP_EFFECT_KIND_BY_MODE: Record<WarpToolMode, string> = {
+const WARP_EFFECT_KIND_BY_MODE: Record<WarpToolMode, string> = {
   puppet: 'gpu-puppet',
   'mesh-warp': 'gpu-mesh-warp',
   'bezier-warp': 'gpu-bezier-warp',

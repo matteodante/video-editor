@@ -1,7 +1,6 @@
 export type WorkspaceRoot = string
 
 let activeRoot: WorkspaceRoot | null = null
-let activeCachePath: string | null = null
 
 export function setWorkspaceRoot(root: WorkspaceRoot | null): void {
   activeRoot = root ? root : null
@@ -9,14 +8,6 @@ export function setWorkspaceRoot(root: WorkspaceRoot | null): void {
 
 export function getWorkspaceRoot(): WorkspaceRoot | null {
   return activeRoot
-}
-
-export function setWorkspaceCachePath(cachePath: string | null): void {
-  activeCachePath = cachePath ? cachePath : null
-}
-
-export function getWorkspaceCachePath(): string | null {
-  return activeCachePath
 }
 
 export function requireWorkspaceRoot(): WorkspaceRoot {
@@ -28,16 +19,3 @@ export function requireWorkspaceRoot(): WorkspaceRoot {
   return activeRoot
 }
 
-type PermissionLostListener = () => void
-const permissionLostListeners = new Set<PermissionLostListener>()
-
-export function onPermissionLost(listener: PermissionLostListener): () => void {
-  permissionLostListeners.add(listener)
-  return () => permissionLostListeners.delete(listener)
-}
-
-export function notifyPermissionLost(): void {
-  for (const listener of permissionLostListeners) {
-    listener()
-  }
-}

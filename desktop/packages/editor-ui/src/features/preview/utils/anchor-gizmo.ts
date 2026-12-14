@@ -11,7 +11,7 @@ function rotateVector(point: Point, angleDegrees: number): Point {
   }
 }
 
-export function calculateAnchorDrag(
+function calculateAnchorDrag(
   startTransform: Transform,
   startPoint: Point,
   currentPoint: Point,

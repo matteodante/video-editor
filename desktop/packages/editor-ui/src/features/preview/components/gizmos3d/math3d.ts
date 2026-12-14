@@ -47,7 +47,7 @@ export interface Transform3DState {
   orientation: Vec3
 }
 
-export interface CameraDepthOfFieldState {
+interface CameraDepthOfFieldState {
   enabled: boolean
   focusDistance: number
   aperture: number
@@ -102,18 +102,11 @@ export const CAMERA_VIEW_PRESETS: readonly CameraViewPreset[] = [
   'customView3',
 ]
 
-export const IDENTITY_MAT4: Mat4 = [
-  1, 0, 0, 0,
-  0, 1, 0, 0,
-  0, 0, 1, 0,
-  0, 0, 0, 1,
-]
-
 export function vec3Add(a: Vec3, b: Vec3): Vec3 {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-export function vec3Sub(a: Vec3, b: Vec3): Vec3 {
+function vec3Sub(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
@@ -121,11 +114,11 @@ export function vec3Scale(v: Vec3, s: number): Vec3 {
   return [v[0] * s, v[1] * s, v[2] * s]
 }
 
-export function vec3Dot(a: Vec3, b: Vec3): number {
+function vec3Dot(a: Vec3, b: Vec3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-export function vec3Cross(a: Vec3, b: Vec3): Vec3 {
+function vec3Cross(a: Vec3, b: Vec3): Vec3 {
   return [
     a[1] * b[2] - a[2] * b[1],
     a[2] * b[0] - a[0] * b[2],
@@ -133,17 +126,17 @@ export function vec3Cross(a: Vec3, b: Vec3): Vec3 {
   ]
 }
 
-export function vec3Length(v: Vec3): number {
+function vec3Length(v: Vec3): number {
   return Math.hypot(v[0], v[1], v[2])
 }
 
-export function vec3Normalize(v: Vec3, fallback: Vec3 = [0, 0, 1]): Vec3 {
+function vec3Normalize(v: Vec3, fallback: Vec3 = [0, 0, 1]): Vec3 {
   const len = vec3Length(v)
   if (len < 1e-8) return fallback
   return [v[0] / len, v[1] / len, v[2] / len]
 }
 
-export function mat4Mul(a: Mat4, b: Mat4): Mat4 {
+function mat4Mul(a: Mat4, b: Mat4): Mat4 {
   const out = new Array<number>(16).fill(0)
   for (let col = 0; col < 4; col++) {
     for (let row = 0; row < 4; row++) {
@@ -157,7 +150,7 @@ export function mat4Mul(a: Mat4, b: Mat4): Mat4 {
   return out as unknown as Mat4
 }
 
-export function buildLookAtViewMatrix(eye: Vec3, target: Vec3, worldUp: Vec3): Mat4 {
+function buildLookAtViewMatrix(eye: Vec3, target: Vec3, worldUp: Vec3): Mat4 {
   const forward = vec3Normalize(vec3Sub(target, eye), [0, 0, 1])
   let right = vec3Cross(forward, worldUp)
   if (vec3Length(right) < 1e-6) {
@@ -179,7 +172,7 @@ export function buildLookAtViewMatrix(eye: Vec3, target: Vec3, worldUp: Vec3): M
   ]
 }
 
-export function buildPerspectiveWgpu(fovYRad: number, aspect: number, near: number, far: number): Mat4 {
+function buildPerspectiveWgpu(fovYRad: number, aspect: number, near: number, far: number): Mat4 {
   const n = Math.max(near, 0.01)
   const f = Math.max(far, n + 1)
   const safeAspect = Math.max(aspect, 1e-4)
@@ -196,7 +189,7 @@ export function buildPerspectiveWgpu(fovYRad: number, aspect: number, near: numb
   ]
 }
 
-export function buildOrthographicWgpu(halfW: number, halfH: number, near: number, far: number): Mat4 {
+function buildOrthographicWgpu(halfW: number, halfH: number, near: number, far: number): Mat4 {
   const hw = Math.max(halfW, 1)
   const hh = Math.max(halfH, 1)
   const span = Math.max(far - near, 1)

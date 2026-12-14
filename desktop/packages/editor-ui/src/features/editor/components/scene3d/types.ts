@@ -161,7 +161,7 @@ export function createDefaultExtrusion(): ExtrusionSettingsState {
   }
 }
 
-export function normalizeExtrusionMaterial(mat: ExtrusionMaterialState): ExtrusionMaterialState {
+function normalizeExtrusionMaterial(mat: ExtrusionMaterialState): ExtrusionMaterialState {
   return {
     ...mat,
     baseColor: [

@@ -1,6 +1,5 @@
 import type { TimelineItem } from '@/types/timeline'
 import {
-  buildSynchronizedLinkedMoveUpdates,
   expandItemIdsWithAttachedCaptions,
   expandSelectionWithLinkedItems,
   getLinkedItems,
@@ -114,17 +113,3 @@ export function buildLinkedLeftShiftUpdates(
   })
 }
 
-export function buildSynchronizedLinkedMoveUpdatesForEdit(
-  items: TimelineItem[],
-  baseDeltaByItemId: ReadonlyMap<string, number>,
-  linkedSelectionEnabled: boolean,
-): Array<{ id: string; from: number }> {
-  if (!linkedSelectionEnabled) {
-    return items.flatMap((item) => {
-      const delta = baseDeltaByItemId.get(item.id) ?? 0
-      return delta !== 0 ? [{ id: item.id, from: item.from + delta }] : []
-    })
-  }
-
-  return buildSynchronizedLinkedMoveUpdates(items, baseDeltaByItemId)
-}

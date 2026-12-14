@@ -25,7 +25,7 @@ export interface UiThemePreset {
  * Managed theme tokens that user palette customization can override.
  * `--interface-face` is intentionally excluded so each app keeps its typeface.
  */
-export const UI_THEME_VAR_KEYS = [
+const UI_THEME_VAR_KEYS = [
   '--background',
   '--foreground',
   '--card',
@@ -318,7 +318,7 @@ const PRESET_MAP = new Map<UiThemePresetId, UiThemePreset>(
   UI_THEME_PRESETS.map((preset) => [preset.id, preset]),
 )
 
-export function isUiThemePresetId(value: unknown): value is UiThemePresetId {
+function isUiThemePresetId(value: unknown): value is UiThemePresetId {
   return typeof value === 'string' && PRESET_MAP.has(value as UiThemePresetId)
 }
 
@@ -461,7 +461,7 @@ export function deriveSurfaceVars(rawBaseHex: string): Record<string, string> {
   }
 }
 
-export function deriveAccentVars(accentHex: string): Record<string, string> {
+function deriveAccentVars(accentHex: string): Record<string, string> {
   const ink = contrastInkFor(accentHex)
   const ring = contrastRatio(accentHex, '#14161a') >= 3.5 ? accentHex : mixHex(accentHex, '#ffffff', 0.45)
   return {

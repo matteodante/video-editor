@@ -76,6 +76,3 @@ export function isAutoKeyframeEnabled(itemId: string, property: AnimatableProper
   return useAutoKeyframeStore.getState().isAutoKeyframeEnabled(itemId, property)
 }
 
-export function resetAutoKeyframeStore(): void {
-  useAutoKeyframeStore.getState().reset()
-}

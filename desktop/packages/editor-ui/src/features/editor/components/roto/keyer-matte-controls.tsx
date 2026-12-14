@@ -14,13 +14,13 @@ import {
   type LumaKeySettings,
 } from './types'
 
-export interface KeyerViewSelectorProps {
+interface KeyerViewSelectorProps {
   readonly viewMode: KeyerViewMode
   readonly onChange: (mode: KeyerViewMode) => void
   readonly disabled?: boolean
 }
 
-export function KeyerViewSelector({
+function KeyerViewSelector({
   viewMode,
   onChange,
   disabled = false,

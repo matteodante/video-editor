@@ -74,7 +74,7 @@ async function removeTmpFile(jobId: string): Promise<void> {
   }
 }
 
-export class UpscaleService {
+class UpscaleService {
   private readonly pendingJobs: Job[] = []
   private readonly jobsByMediaId = new Map<string, Job>()
   private activeJob: Job | null = null

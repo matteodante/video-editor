@@ -14,5 +14,4 @@ export {
   type DroppedSourceRange,
 } from './timeline-contract'
 export { createScrubThrottleState, shouldCommitScrubFrame } from './timeline-contract'
-export { timelineToSourceFrames } from './timeline-contract'
 export { useWaveform } from './timeline-contract'

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { HostBridge, ScopeEngineFrame } from '@editor/host-bridge'
 
-export type ScopeViewportRegion =
+type ScopeViewportRegion =
   | 'full'
   | 'quad-waveform'
   | 'quad-parade'

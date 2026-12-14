@@ -107,11 +107,6 @@ export async function restoreProject(id: string): Promise<void> {
   logger.info(`Restored project ${id}`)
 }
 
-export async function isProjectTrashed(id: string): Promise<boolean> {
-  const root = requireWorkspaceRoot()
-  return markerExists(root, id)
-}
-
 export async function listTrashedProjects(): Promise<TrashedProjectEntry[]> {
   const root = requireWorkspaceRoot()
   const entries = await listDirectory(root, [PROJECTS_DIR])

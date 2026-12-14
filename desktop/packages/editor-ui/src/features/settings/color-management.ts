@@ -2,7 +2,7 @@ import type { ColorConfigDescription } from '@editor/host-bridge'
 import type { ColorManagement } from '@/types/project'
 
 /** The display whose views a project's HDR view picks from: present when a config can show and export PQ. */
-export const PQ_DISPLAY = 'Rec.2100-PQ - Display'
+const PQ_DISPLAY = 'Rec.2100-PQ - Display'
 
 /** The Select value of the "Custom config file…" item; no config is named this. */
 export const CUSTOM_CONFIG_VALUE = 'custom-config-file'

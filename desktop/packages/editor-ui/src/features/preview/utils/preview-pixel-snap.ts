@@ -1,4 +1,3 @@
-type PixelSnapOffset = { x: number; y: number }
 type PixelSnapSize = { width: number; height: number }
 type PreviewPlayerSizeInput = {
   sourceSize: PixelSnapSize
@@ -28,21 +27,6 @@ function snapCssPixel(value: number, devicePixelRatio: number): number {
   if (!Number.isFinite(value)) return 0
   const dpr = normalizeDevicePixelRatio(devicePixelRatio)
   return Math.max(0, Math.round(value * dpr) / dpr)
-}
-
-export function getPreviewPixelSnapOffset(
-  rect: Pick<DOMRect, 'left' | 'top'>,
-  devicePixelRatio: number,
-): PixelSnapOffset {
-  const dpr = normalizeDevicePixelRatio(devicePixelRatio)
-  const snap = (value: number) => Math.round(value * dpr) / dpr - value
-  const x = snap(rect.left)
-  const y = snap(rect.top)
-
-  return {
-    x: Math.abs(x) < MIN_PIXEL_SNAP_DELTA ? 0 : x,
-    y: Math.abs(y) < MIN_PIXEL_SNAP_DELTA ? 0 : y,
-  }
 }
 
 export function getPreviewPixelSnapSize(

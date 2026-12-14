@@ -19,7 +19,7 @@ export type OfxParamValue =
   | { readonly kind: 'choice'; readonly value: number }
   | { readonly kind: 'string'; readonly value: string }
 
-export interface OfxGpuSupport {
+interface OfxGpuSupport {
   readonly metal: boolean
   readonly cuda: boolean
   readonly opencl: boolean
@@ -66,7 +66,7 @@ export interface OfxScanReport {
   readonly elapsedMs: number
 }
 
-export type OfxRuntimeState =
+type OfxRuntimeState =
   | { readonly state: 'unloaded' }
   | { readonly state: 'ready' }
   | { readonly state: 'bypassed' }

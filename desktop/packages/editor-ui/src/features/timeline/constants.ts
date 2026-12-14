@@ -1,14 +1,10 @@
 import {
   DEFAULT_TRACK_HEIGHT as SHARED_DEFAULT_TRACK_HEIGHT,
-  DEFAULT_FPS as SHARED_DEFAULT_FPS,
 } from '@/shared/timeline/defaults'
 import { EDITOR_LAYOUT } from '@/config/editor-layout'
 import type { TrackSizePreset } from '@/shared/state/editor'
 
 export const DEFAULT_TRACK_HEIGHT = SHARED_DEFAULT_TRACK_HEIGHT
-export const DEFAULT_FPS = SHARED_DEFAULT_FPS
-export const TIMELINE_HEADER_HEIGHT = EDITOR_LAYOUT.timelineHeaderHeight
-export const TIMELINE_TRACKS_HEADER_HEIGHT = EDITOR_LAYOUT.timelineTracksHeaderHeight
 export const TIMELINE_RULER_HEIGHT = EDITOR_LAYOUT.timelineRulerHeight
 export const TIMELINE_SIDEBAR_WIDTH = EDITOR_LAYOUT.timelineSidebarWidth
 
@@ -26,7 +22,7 @@ export const TRACK_SIZE_PRESET_HEIGHTS = {
 
 const CLIP_HEIGHT = DEFAULT_TRACK_HEIGHT
 
-export const CLIP_LABEL_ROW_HEIGHT = EDITOR_LAYOUT.timelineClipLabelRowHeight
+const CLIP_LABEL_ROW_HEIGHT = EDITOR_LAYOUT.timelineClipLabelRowHeight
 
 const VIDEO_FILMSTRIP_HEIGHT = CLIP_HEIGHT - CLIP_LABEL_ROW_HEIGHT
 const MAX_VIDEO_FILMSTRIP_HEIGHT = MAX_TRACK_HEIGHT - CLIP_LABEL_ROW_HEIGHT
@@ -57,7 +53,7 @@ export const ZOOM_MIN_VELOCITY = 0.001
 export const ZOOM_MIN = MIN_ZOOM_LEVEL
 export const ZOOM_MAX = MAX_ZOOM_LEVEL
 
-export const WHEEL_ZOOM_FACTOR = 1.15
+const WHEEL_ZOOM_FACTOR = 1.15
 
 export function computeWheelZoomStep(currentZoom: number, deltaY: number): number {
   if (deltaY > 0) return Math.max(ZOOM_MIN, currentZoom / WHEEL_ZOOM_FACTOR)

@@ -5,7 +5,7 @@ export type ExportAlphaMode = 'none' | 'straight' | 'premultiplied'
 
 export const ALPHA_MODE_OPTIONS: readonly ExportAlphaMode[] = ['none', 'straight', 'premultiplied']
 
-export type DeliveryCodecId =
+type DeliveryCodecId =
   | 'hevc_main10'
   | 'h264'
   | 'prores_422'

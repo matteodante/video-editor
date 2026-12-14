@@ -9,7 +9,7 @@ import type {
   TrackPointColorMode,
 } from './camera-tracker-types'
 
-export interface CameraTrackerContextMenuPos {
+interface CameraTrackerContextMenuPos {
   x: number
   y: number
 }

@@ -40,7 +40,6 @@ import {
 export {
   applyItemExtensionOverlayToStore,
   applyShadowPieceSource,
-  canonical21ToUiKeyframes,
   recordShadowPendingDrop,
   recordShadowPendingKeep,
   recordShadowPieceSource,
@@ -80,7 +79,7 @@ function collectSeparatedVectorProperties(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-export interface CanonicalTimelineSection {
+interface CanonicalTimelineSection {
   tracks: TimelineTrack[]
   items: TimelineItem[]
   transitions?: Transition[]
@@ -351,7 +350,7 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
   }
 }
 
-export function withDerivedAudioSourceEnd(item: TimelineItem, timelineFps: number): TimelineItem {
+function withDerivedAudioSourceEnd(item: TimelineItem, timelineFps: number): TimelineItem {
   if (item.type !== 'audio' || typeof item.sourceStart !== 'number') return item
   const safeFps = timelineFps > 0 && Number.isFinite(timelineFps) ? timelineFps : 30
   const sourceFps =

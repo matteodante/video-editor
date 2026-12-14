@@ -3,7 +3,7 @@ import type { EditorCommand } from '@editor/host-bridge'
 /** The engine maps source channels 0..63 (`MAX_SOURCE_CHANNELS`). */
 export const MAX_MAPPABLE_CHANNELS = 64
 
-export type TrackChoice = { kind: 'existing'; trackId: string } | { kind: 'new'; name: string }
+type TrackChoice = { kind: 'existing'; trackId: string } | { kind: 'new'; name: string }
 
 /** One row of the dialog: a mono channel or a stereo pair (0-based) onto a track. */
 export interface ChannelTargetDraft {

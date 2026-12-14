@@ -14,12 +14,3 @@ export function canvasPointToSpatialEffectUv(
   }
 }
 
-export function spatialEffectUvToCanvasPoint(
-  point: Point,
-  projectSize: { width: number; height: number },
-): Point {
-  return {
-    x: point.x * projectSize.width,
-    y: point.y * projectSize.height,
-  }
-}

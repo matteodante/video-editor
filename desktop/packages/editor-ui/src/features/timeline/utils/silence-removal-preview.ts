@@ -27,7 +27,7 @@ const logger = createLogger('SilenceRemovalPreview')
 const SILENCE_REMOVAL_PREVIEW_OVERLAY_ID = 'silence-removal-preview'
 const MAX_CONCURRENT_MEDIA_ANALYSES = 2
 
-export type SilenceDetectionMode = 'signal' | 'speech'
+type SilenceDetectionMode = 'signal' | 'speech'
 
 export interface SilenceRemovalSettings {
   mode: SilenceDetectionMode

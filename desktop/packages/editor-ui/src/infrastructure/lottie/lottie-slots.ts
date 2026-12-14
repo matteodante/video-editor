@@ -6,11 +6,11 @@ interface LottieSlotBase {
   id: string
   label: string
 }
-export interface LottieScalarSlot extends LottieSlotBase {
+interface LottieScalarSlot extends LottieSlotBase {
   type: 'scalar'
   value: number
 }
-export interface LottieVectorSlot extends LottieSlotBase {
+interface LottieVectorSlot extends LottieSlotBase {
   type: 'vector'
   value: [number, number]
 }

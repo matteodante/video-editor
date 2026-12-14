@@ -80,7 +80,7 @@ interface ValidationResult {
 
 type MediaFileDescriptor = Pick<File, 'name' | 'size' | 'type'>
 
-export function validateMediaFile(file: MediaFileDescriptor): ValidationResult {
+function validateMediaFile(file: MediaFileDescriptor): ValidationResult {
   if (file.size === 0) {
     return { valid: false, error: 'File is empty' }
   }

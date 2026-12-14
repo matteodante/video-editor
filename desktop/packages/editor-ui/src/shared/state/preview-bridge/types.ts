@@ -1,6 +1,6 @@
 import type { CaptureOptions } from '@/shared/state/playback'
 
-export interface PostEditWarmRequest {
+interface PostEditWarmRequest {
   frame: number
   frames: number[]
   itemIds: string[]

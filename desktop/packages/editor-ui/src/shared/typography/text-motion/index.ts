@@ -1,8 +1,4 @@
-export { evaluateGlyphMotion, getActiveTextMotionSlot, isTextMotionActive } from './evaluate'
-export type { GlyphMotionState } from './evaluate'
-
 export { segmentTextUnits } from './segment-units'
-export type { TextUnitSegmentation } from './segment-units'
 
 export {
   getTextMotionPreset,

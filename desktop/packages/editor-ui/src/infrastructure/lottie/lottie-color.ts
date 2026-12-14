@@ -38,15 +38,8 @@ function channelToHex(c: number): string {
     .padStart(2, '0')
 }
 
-export function lottieRgbToHex(k: readonly number[]): string {
+function lottieRgbToHex(k: readonly number[]): string {
   return `#${channelToHex(k[0] ?? 0)}${channelToHex(k[1] ?? 0)}${channelToHex(k[2] ?? 0)}`
-}
-
-export function hexToLottieRgb(hex: string): Rgb | null {
-  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!match) return null
-  const value = Number.parseInt(match[1] ?? '', 16)
-  return [((value >> 16) & 0xff) / 255, ((value >> 8) & 0xff) / 255, (value & 0xff) / 255]
 }
 
 function isRgbArray(v: unknown): v is number[] {
@@ -169,58 +162,6 @@ function slotColorLayers(data: Record<string, unknown>): LottieColorLayer[] {
   return result
 }
 
-function forEachShapeItem(
-  data: Record<string, unknown>,
-  fn: (item: LottieShapeItem) => void,
-): void {
-  const layers = data.layers
-  if (!Array.isArray(layers)) return
-  const walk = (shapes: unknown) => {
-    if (!Array.isArray(shapes)) return
-    for (const raw of shapes) {
-      const item = raw as LottieShapeItem
-      if (item?.ty === 'gr' && Array.isArray(item.it)) walk(item.it)
-      else fn(item)
-    }
-  }
-  for (const raw of layers) {
-    const layer = raw as { shapes?: unknown }
-    if (Array.isArray(layer?.shapes)) walk(layer.shapes)
-  }
-}
-
-function applyColorSlot(data: Record<string, unknown>, slotId: string, rgb: Rgb): boolean {
-  let changed = false
-  const slots = data.slots as Record<string, SlotDef> | undefined
-  const p = slots?.[slotId]?.p
-  if (p && typeof p === 'object') {
-    if (p.a === 1 && Array.isArray(p.k)) {
-      for (const kf of p.k as Array<{ s?: unknown }>) {
-        if (isRgbArray(kf.s)) {
-          ;[kf.s[0], kf.s[1], kf.s[2]] = rgb
-          changed = true
-        }
-      }
-    } else if (isRgbArray(p.k)) {
-      ;[p.k[0], p.k[1], p.k[2]] = rgb
-      changed = true
-    } else {
-      p.a = 0
-      p.k = [rgb[0], rgb[1], rgb[2], 1]
-      changed = true
-    }
-  }
-  forEachShapeItem(data, (item) => {
-    if (item.ty !== 'fl' && item.ty !== 'st') return
-    const c = item.c
-    if (!c || typeof c !== 'object' || c.sid !== slotId) return
-    if (isRgbArray(c.k)) [c.k[0], c.k[1], c.k[2]] = rgb
-    else c.k = [rgb[0], rgb[1], rgb[2], 1]
-    changed = true
-  })
-  return changed
-}
-
 export function extractLottieColorLayers(json: unknown): LottieColorLayer[] {
   const data = parseJson(json)
   if (!data) return []
@@ -231,28 +172,3 @@ export function extractLottieColorLayers(json: unknown): LottieColorLayer[] {
   return result
 }
 
-export function applyLottieColorOverrides(
-  json: unknown,
-  overrides: Record<string, string>,
-): string | null {
-  const data = parseJson(json)
-  if (!data) return null
-  if (Object.keys(overrides).length === 0) return null
-
-  let changed = false
-  for (const [key, hex] of Object.entries(overrides)) {
-    if (!key.startsWith('s:')) continue
-    const rgb = hexToLottieRgb(hex)
-    if (rgb && applyColorSlot(data, key.slice(2), rgb)) changed = true
-  }
-  walkColorSlots(data, (slot, key) => {
-    const hex = overrides[key]
-    if (hex === undefined) return
-    const rgb = hexToLottieRgb(hex)
-    if (!rgb) return
-    slot.write(rgb)
-    changed = true
-  })
-
-  return changed ? JSON.stringify(data) : null
-}

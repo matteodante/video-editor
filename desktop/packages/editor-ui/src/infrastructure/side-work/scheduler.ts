@@ -24,7 +24,7 @@ export interface LaneStats {
   runningByPriority: Record<Priority, number>
 }
 
-export class JobCancelledError extends Error {
+class JobCancelledError extends Error {
   constructor(message = 'The side-work job was cancelled before it started') {
     super(message)
     this.name = 'AbortError'

@@ -47,7 +47,7 @@ interface TimelineTranscriptCaptions {
   style?: TimelineTranscriptCaptionStyle
 }
 
-export interface AudioDuckingSettings {
+interface AudioDuckingSettings {
   duckOthersDb: number
   attackSec?: number
   releaseSec?: number

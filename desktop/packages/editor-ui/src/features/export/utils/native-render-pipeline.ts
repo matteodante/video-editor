@@ -307,7 +307,7 @@ export interface RunRenderOutcome {
   fallbackReason?: string
 }
 
-export function mapNativeCodecs(
+function mapNativeCodecs(
   clientSettings: ClientExportSettings,
   nativeFormat?: NativeMasterFormat,
   deliveryCodec?: string,

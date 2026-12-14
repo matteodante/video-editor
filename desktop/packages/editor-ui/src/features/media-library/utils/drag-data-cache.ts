@@ -32,7 +32,7 @@ export interface CompositionDragData {
   height: number
 }
 
-export interface TimelineTemplateDragData {
+interface TimelineTemplateDragData {
   type: 'timeline-template'
   itemType: 'text' | 'shape' | 'adjustment'
   label: string

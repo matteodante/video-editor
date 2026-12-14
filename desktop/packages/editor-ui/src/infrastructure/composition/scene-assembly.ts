@@ -12,13 +12,12 @@ import type {
 } from '@/types/timeline'
 import type { AudioEqSettings } from '@/types/audio'
 import type { Transition } from '@/types/transition'
-import type { ManagedLinkedAudioTransition } from '@/shared/utils/linked-media'
 import {
   resolveTransitionWindows,
   type ResolvedTransitionWindow,
 } from '@/shared/timeline/transitions/transition-planner'
 
-export interface TrackRenderState<TTrack extends TimelineTrack = TimelineTrack> {
+interface TrackRenderState<TTrack extends TimelineTrack = TimelineTrack> {
   hasSoloTracks: boolean
   maxOrder: number
   visibleTracks: TTrack[]
@@ -29,17 +28,17 @@ export interface TrackRenderState<TTrack extends TimelineTrack = TimelineTrack> 
   trackOrderMap: Map<string, number>
 }
 
-export interface ShapeMaskWithTrackOrder {
+interface ShapeMaskWithTrackOrder {
   mask: ShapeItem
   trackOrder: number
 }
 
-export interface AdjustmentLayerWithTrackOrderLike {
+interface AdjustmentLayerWithTrackOrderLike {
   layer: AdjustmentItem
   trackOrder: number
 }
 
-export type VisualTrackItem = (VideoItem | ImageItem) & {
+type VisualTrackItem = (VideoItem | ImageItem) & {
   zIndex: number
   muted: boolean
   trackVolumeDb: number
@@ -48,44 +47,21 @@ export type VisualTrackItem = (VideoItem | ImageItem) & {
   trackVisible: boolean
 }
 
-export type VideoTrackItem = Extract<VisualTrackItem, { type: 'video' }>
+type VideoTrackItem = Extract<VisualTrackItem, { type: 'video' }>
 
-export type AudioTrackItem = AudioItem & {
+type AudioTrackItem = AudioItem & {
   muted: boolean
   trackVolumeDb: number
   trackAudioEq?: AudioEqSettings
   trackVisible: boolean
 }
 
-export type CompoundAudioTrackItem = AudioTrackItem & { compositionId: string }
-
-export type ManagedAudioTransitionDef = Transition
-
-export interface CompositionAudioScene {
-  managedLinkedAudioItems: AudioTrackItem[]
-  standaloneAudioItems: AudioTrackItem[]
-  managedCompoundAudioItems: CompoundAudioTrackItem[]
-  standaloneCompoundAudioItems: CompoundAudioTrackItem[]
-  managedLinkedAudioTransitionDefs: ManagedAudioTransitionDef[]
-  managedCompoundAudioTransitionDefs: ManagedAudioTransitionDef[]
-}
-
-export type StableDomTrack = TimelineTrack & {
+type StableDomTrack = TimelineTrack & {
   trackVisible: boolean
   items: Exclude<TimelineItem, VideoItem | AudioItem | AdjustmentItem>[]
 }
 
-export type TransitionClipItem = VideoItem | ImageItem | CompositionItem
-
-export type FrameRenderTask<TTransition> =
-  | { type: 'item'; item: TimelineItem; trackOrder: number }
-  | { type: 'transition'; transition: TTransition; trackOrder: number }
-
-export interface ResolvedFrameRenderScene<TTransition> {
-  transitionsByTrackOrder: Map<number, TTransition[]>
-  occlusionCutoffOrder: number | null
-  renderTasks: FrameRenderTask<TTransition>[]
-}
+type TransitionClipItem = VideoItem | ImageItem | CompositionItem
 
 export interface CompositionRenderPlan<TTrack extends TimelineTrack = TimelineTrack> {
   trackRenderState: TrackRenderState<TTrack>
@@ -101,29 +77,7 @@ export interface CompositionRenderPlan<TTrack extends TimelineTrack = TimelineTr
   transitionWindows: ResolvedTransitionWindow<TransitionClipItem>[]
 }
 
-export function groupTransitionsByTrackOrder<TTransition>({
-  activeTransitions,
-  getTrackOrder,
-}: {
-  activeTransitions: TTransition[]
-  getTrackOrder: (transition: TTransition) => number
-}): Map<number, TTransition[]> {
-  const transitionsByTrackOrder = new Map<number, TTransition[]>()
-
-  for (const activeTransition of activeTransitions) {
-    const trackOrder = getTrackOrder(activeTransition)
-    const trackTransitions = transitionsByTrackOrder.get(trackOrder)
-    if (trackTransitions) {
-      trackTransitions.push(activeTransition)
-      continue
-    }
-    transitionsByTrackOrder.set(trackOrder, [activeTransition])
-  }
-
-  return transitionsByTrackOrder
-}
-
-export function resolveTrackRenderState<TTrack extends TimelineTrack>(
+function resolveTrackRenderState<TTrack extends TimelineTrack>(
   tracks: TTrack[],
 ): TrackRenderState<TTrack> {
   const hasSoloTracks = tracks.some((track) => track.solo)
@@ -187,26 +141,7 @@ export function resolveCompositionRenderPlan<TTrack extends TimelineTrack>({
   }
 }
 
-export function resolveLiveTransitionRenderPlan<TTrack extends TimelineTrack>({
-  renderPlan,
-  transitions,
-  getCurrentItem,
-}: {
-  renderPlan: CompositionRenderPlan<TTrack>
-  transitions: Transition[]
-  getCurrentItem: <TItem extends TransitionClipItem>(item: TItem) => TItem
-}): CompositionRenderPlan<TTrack> {
-  const transitionClipItems = renderPlan.transitionClipItems.map((item) => getCurrentItem(item))
-
-  return {
-    ...renderPlan,
-    transitionClipItems,
-    transitionClipMap: buildItemIdMap(transitionClipItems),
-    transitionWindows: resolveTransitionWindowsForItems(transitions, transitionClipItems),
-  }
-}
-
-export function collectVisibleShapeMasks(
+function collectVisibleShapeMasks(
   visibleTracks: TimelineTrack[],
 ): ShapeMaskWithTrackOrder[] {
   const masks: ShapeMaskWithTrackOrder[] = []
@@ -222,7 +157,7 @@ export function collectVisibleShapeMasks(
   return masks
 }
 
-export function collectVisibleAdjustmentLayers(
+function collectVisibleAdjustmentLayers(
   visibleTracks: TimelineTrack[],
 ): AdjustmentLayerWithTrackOrderLike[] {
   const layers: AdjustmentLayerWithTrackOrderLike[] = []
@@ -238,7 +173,7 @@ export function collectVisibleAdjustmentLayers(
   return layers
 }
 
-export function collectVisualTrackItems({
+function collectVisualTrackItems({
   tracks,
   visibleTrackIds,
   maxOrder,
@@ -264,7 +199,7 @@ export function collectVisualTrackItems({
   )
 }
 
-export function collectAudioTrackItems({
+function collectAudioTrackItems({
   tracks,
   visibleTrackIds,
 }: {
@@ -284,92 +219,7 @@ export function collectAudioTrackItems({
   )
 }
 
-function hasCompositionAudioId(item: AudioTrackItem): boolean {
-  return (
-    'compositionId' in item &&
-    typeof item.compositionId === 'string' &&
-    item.compositionId.length > 0
-  )
-}
-
-function isCompoundAudioTrackItem(item: AudioTrackItem): item is CompoundAudioTrackItem {
-  return hasCompositionAudioId(item)
-}
-
-function buildManagedAudioTransitionDefs<TItem extends AudioTrackItem>({
-  managedAudioItems,
-  managedLinkedAudioTransitions,
-}: {
-  managedAudioItems: TItem[]
-  managedLinkedAudioTransitions: ManagedLinkedAudioTransition[]
-}): ManagedAudioTransitionDef[] {
-  const itemsById = new Map<string, TItem>()
-  for (const item of managedAudioItems) {
-    itemsById.set(item.id, item)
-  }
-
-  return managedLinkedAudioTransitions.flatMap(({ transition, leftAudio, rightAudio }) => {
-    const left = itemsById.get(leftAudio.id)
-    const right = itemsById.get(rightAudio.id)
-    if (!left || !right) return []
-
-    return [
-      {
-        ...transition,
-        leftClipId: left.id,
-        rightClipId: right.id,
-        trackId: left.trackId,
-      },
-    ]
-  })
-}
-
-export function deriveCompositionAudioScene({
-  audioItems,
-  managedLinkedAudioTransitions,
-}: {
-  audioItems: AudioTrackItem[]
-  managedLinkedAudioTransitions: ManagedLinkedAudioTransition[]
-}): CompositionAudioScene {
-  const compoundAudioItems = audioItems.filter(isCompoundAudioTrackItem)
-  const directSourceAudioItems = audioItems.filter((item) => !hasCompositionAudioId(item))
-  const managedLinkedAudioIds = new Set<string>()
-
-  for (const managed of managedLinkedAudioTransitions) {
-    managedLinkedAudioIds.add(managed.leftAudio.id)
-    managedLinkedAudioIds.add(managed.rightAudio.id)
-  }
-
-  const managedLinkedAudioItems = directSourceAudioItems.filter((item) =>
-    managedLinkedAudioIds.has(item.id),
-  )
-  const standaloneAudioItems = directSourceAudioItems.filter(
-    (item) => !managedLinkedAudioIds.has(item.id),
-  )
-  const managedCompoundAudioItems = compoundAudioItems.filter((item) =>
-    managedLinkedAudioIds.has(item.id),
-  )
-  const standaloneCompoundAudioItems = compoundAudioItems.filter(
-    (item) => !managedLinkedAudioIds.has(item.id),
-  )
-
-  return {
-    managedLinkedAudioItems,
-    standaloneAudioItems,
-    managedCompoundAudioItems,
-    standaloneCompoundAudioItems,
-    managedLinkedAudioTransitionDefs: buildManagedAudioTransitionDefs({
-      managedAudioItems: managedLinkedAudioItems,
-      managedLinkedAudioTransitions,
-    }),
-    managedCompoundAudioTransitionDefs: buildManagedAudioTransitionDefs({
-      managedAudioItems: managedCompoundAudioItems,
-      managedLinkedAudioTransitions,
-    }),
-  }
-}
-
-export function buildStableDomTracks({
+function buildStableDomTracks({
   tracks,
   visibleTrackIds,
 }: {
@@ -403,7 +253,7 @@ export function buildStableDomTracks({
   }))
 }
 
-export function collectVisibleTextFontFamilies(visibleTracks: TimelineTrack[]): string[] {
+function collectVisibleTextFontFamilies(visibleTracks: TimelineTrack[]): string[] {
   const fontFamilies = new Set<string>()
 
   for (const track of visibleTracks) {
@@ -420,7 +270,7 @@ export function collectVisibleTextFontFamilies(visibleTracks: TimelineTrack[]): 
   return [...fontFamilies]
 }
 
-export function collectTransitionClipItems(tracks: TimelineTrack[]): TransitionClipItem[] {
+function collectTransitionClipItems(tracks: TimelineTrack[]): TransitionClipItem[] {
   return tracks.flatMap((track) =>
     track.items.filter(
       (item): item is TransitionClipItem =>
@@ -429,7 +279,7 @@ export function collectTransitionClipItems(tracks: TimelineTrack[]): TransitionC
   )
 }
 
-export function buildItemIdMap<TItem extends TimelineItem>(items: TItem[]): Map<string, TItem> {
+function buildItemIdMap<TItem extends TimelineItem>(items: TItem[]): Map<string, TItem> {
   const itemsById = new Map<string, TItem>()
 
   for (const item of items) {
@@ -449,148 +299,3 @@ export function resolveTransitionWindowsForItems<TItem extends TimelineItem>(
   ) as ResolvedTransitionWindow<TItem>[]
 }
 
-export function buildFrameRenderTasks<TTransition>({
-  tracksByOrderDesc,
-  visibleTrackIds,
-  shouldRenderItem,
-  transitionsByTrackOrder,
-  occlusionCutoffOrder,
-}: {
-  tracksByOrderDesc: TimelineTrack[]
-  visibleTrackIds: Set<string>
-  shouldRenderItem: (item: TimelineItem) => boolean
-  transitionsByTrackOrder: Map<number, TTransition[]>
-  occlusionCutoffOrder: number | null
-}): FrameRenderTask<TTransition>[] {
-  const renderTasks: FrameRenderTask<TTransition>[] = []
-
-  for (const track of tracksByOrderDesc) {
-    if (!visibleTrackIds.has(track.id)) continue
-    const trackOrder = track.order ?? 0
-    if (occlusionCutoffOrder !== null && trackOrder > occlusionCutoffOrder) {
-      continue
-    }
-
-    for (const item of track.items ?? []) {
-      if (!shouldRenderItem(item)) continue
-      renderTasks.push({ type: 'item', item, trackOrder })
-    }
-
-    const trackTransitions = transitionsByTrackOrder.get(trackOrder)
-    if (trackTransitions) {
-      for (const transition of trackTransitions) {
-        renderTasks.push({ type: 'transition', transition, trackOrder })
-      }
-    }
-  }
-
-  return renderTasks
-}
-
-export function resolveOcclusionCutoffOrder({
-  tracksByOrderAsc,
-  visibleTrackIds,
-  disableOcclusion,
-  shouldRenderItem,
-  isFullyOccluding,
-}: {
-  tracksByOrderAsc: TimelineTrack[]
-  visibleTrackIds: Set<string>
-  disableOcclusion: boolean
-  shouldRenderItem: (item: TimelineItem) => boolean
-  isFullyOccluding: (item: TimelineItem, trackOrder: number) => boolean
-}): number | null {
-  if (disableOcclusion) {
-    return null
-  }
-
-  for (const track of tracksByOrderAsc) {
-    if (!visibleTrackIds.has(track.id)) continue
-    const trackOrder = track.order ?? 0
-
-    for (const item of track.items ?? []) {
-      if (!shouldRenderItem(item)) continue
-      if (isFullyOccluding(item, trackOrder)) {
-        return trackOrder
-      }
-    }
-  }
-
-  return null
-}
-
-export function resolveFrameRenderScene<TTransition>({
-  tracksByOrderDesc,
-  tracksByOrderAsc,
-  visibleTrackIds,
-  activeTransitions,
-  getTransitionTrackOrder,
-  disableOcclusion,
-  shouldRenderItem,
-  isFullyOccluding,
-}: {
-  tracksByOrderDesc: TimelineTrack[]
-  tracksByOrderAsc: TimelineTrack[]
-  visibleTrackIds: Set<string>
-  activeTransitions: TTransition[]
-  getTransitionTrackOrder: (transition: TTransition) => number
-  disableOcclusion: boolean
-  shouldRenderItem: (item: TimelineItem) => boolean
-  isFullyOccluding: (item: TimelineItem, trackOrder: number) => boolean
-}): ResolvedFrameRenderScene<TTransition> {
-  const transitionsByTrackOrder = groupTransitionsByTrackOrder({
-    activeTransitions,
-    getTrackOrder: getTransitionTrackOrder,
-  })
-  const occlusionCutoffOrder = resolveOcclusionCutoffOrder({
-    tracksByOrderAsc,
-    visibleTrackIds,
-    disableOcclusion,
-    shouldRenderItem,
-    isFullyOccluding,
-  })
-  const renderTasks = buildFrameRenderTasks({
-    tracksByOrderDesc,
-    visibleTrackIds,
-    shouldRenderItem,
-    transitionsByTrackOrder,
-    occlusionCutoffOrder,
-  })
-
-  return {
-    transitionsByTrackOrder,
-    occlusionCutoffOrder,
-    renderTasks,
-  }
-}
-
-export function collectFrameVideoCandidates({
-  tracksByOrderAsc,
-  visibleTrackIds,
-  minFrame,
-  maxFrame,
-  maxItems,
-}: {
-  tracksByOrderAsc: TimelineTrack[]
-  visibleTrackIds: Set<string>
-  minFrame: number
-  maxFrame: number
-  maxItems: number
-}): VideoItem[] {
-  if (maxItems <= 0) return []
-
-  const candidates: VideoItem[] = []
-
-  for (const track of tracksByOrderAsc) {
-    if (!visibleTrackIds.has(track.id)) continue
-
-    for (const item of track.items ?? []) {
-      if (item.type !== 'video') continue
-      if (item.from > maxFrame || item.from + item.durationInFrames <= minFrame) continue
-      candidates.push(item)
-      if (candidates.length >= maxItems) return candidates
-    }
-  }
-
-  return candidates
-}

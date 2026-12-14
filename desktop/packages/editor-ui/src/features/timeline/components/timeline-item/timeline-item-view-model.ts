@@ -27,7 +27,7 @@ export interface TrimVisualState {
   endTone: 'ripple' | 'default'
 }
 
-export function resolveActiveEdgeState({
+function resolveActiveEdgeState({
   isTrimming,
   trimHandle,
   trimConstrained,
@@ -77,7 +77,7 @@ export function resolveActiveEdgeState({
   return null
 }
 
-export function resolveTrimCursorAndTones({
+function resolveTrimCursorAndTones({
   isTrimming,
   trimHandle,
   smartTrimIntent,

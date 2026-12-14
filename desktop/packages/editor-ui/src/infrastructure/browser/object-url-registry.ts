@@ -30,14 +30,7 @@ export function getObjectUrlSourceMetadata(url: string): ObjectUrlSourceMetadata
   return entriesByUrl.get(url)?.metadata ?? null
 }
 
-export function isLiveObjectUrl(url: string): boolean {
-  return entriesByUrl.has(url)
-}
-
 export function unregisterObjectUrl(url: string): void {
   entriesByUrl.delete(url)
 }
 
-export function clearObjectUrlRegistry(): void {
-  entriesByUrl.clear()
-}

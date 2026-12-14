@@ -56,7 +56,7 @@ export interface FillerRemovalSettings {
   maxPhraseFillerMs: number
 }
 
-export type FillerRemovalPresetId = 'conservative' | 'balanced' | 'aggressive'
+type FillerRemovalPresetId = 'conservative' | 'balanced' | 'aggressive'
 
 export interface FillerRemovalPreset {
   id: FillerRemovalPresetId
@@ -205,7 +205,7 @@ function getPhraseMatchLength(
   return 0
 }
 
-export function detectFillerRangesFromTranscript(
+function detectFillerRangesFromTranscript(
   transcript: MediaTranscript,
   settings: FillerRemovalSettings = DEFAULT_FILLER_REMOVAL_SETTINGS,
 ): FillerRange[] {

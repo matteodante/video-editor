@@ -157,7 +157,7 @@ function clampFinite(value: number | undefined, lo: number, hi: number, fallback
   return Math.min(hi, Math.max(lo, value))
 }
 
-export function createDefaultEqBands(): ParametricEqBandConfig[] {
+function createDefaultEqBands(): ParametricEqBandConfig[] {
   return [
     { enabled: false, kind: 'high-pass', freqHz: 80, gainDb: 0, q: 0.707 },
     { enabled: true, kind: 'low-shelf', freqHz: 120, gainDb: 0, q: 0.707 },

@@ -1,4 +1,4 @@
-export const MEDIA_FILE_PICKER_TYPES = [
+const MEDIA_FILE_PICKER_TYPES = [
   {
     description: 'Media files',
     accept: {

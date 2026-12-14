@@ -1,4 +1,5 @@
 import type { Project } from '@/types/project'
+import type { TimelineItem } from '@/types/timeline'
 import type {
   ProjectSnapshot,
   SnapshotExportOptions,
@@ -126,15 +127,6 @@ interface ProjectDebugAPI {
   previewPerf: () => any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   transitionTrace: () => any
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  captureTransition: (targetFrame?: number) => Promise<any>
-  previewTrace: {
-    start: () => void
-    stop: () => void
-    clear: () => void
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    events: () => readonly any[]
-  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   prewarmCache: () => any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -373,7 +365,7 @@ function createDebugAPI(): ProjectDebugAPI {
       const transitions = useTransitionsStore.getState().transitions
       const itemsByTrackId = useItemsStore.getState().itemsByTrackId
       const tracks = useItemsStore.getState().tracks
-      const clipMap = new Map<string, unknown>()
+      const clipMap = new Map<string, TimelineItem>()
       for (const track of tracks) {
         const items = itemsByTrackId[track.id]
         if (!items) continue
@@ -381,8 +373,7 @@ function createDebugAPI(): ProjectDebugAPI {
           clipMap.set(item.id, item)
         }
       }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const windows = resolveTransitionWindows(transitions, clipMap as any)
+      const windows = resolveTransitionWindows(transitions, clipMap)
       return windows.map((w) => ({
         startFrame: w.startFrame,
         endFrame: w.endFrame,
@@ -683,120 +674,6 @@ function createDebugAPI(): ProjectDebugAPI {
 
     transitionTrace: () => {
       return (window as unknown as Record<string, unknown>).__PREVIEW_TRANSITIONS__ ?? []
-    },
-
-    previewTrace: {
-      start: () => {
-        void import('@/shared/logging/preview-trace').then((m) => m.startPreviewTrace())
-      },
-      stop: () => {
-        void import('@/shared/logging/preview-trace').then((m) => m.stopPreviewTrace())
-      },
-      clear: () => {
-        void import('@/shared/logging/preview-trace').then((m) => m.clearPreviewTrace())
-      },
-      events: () => {
-        const buf = (window as unknown as { __PREVIEW_TRACE_LAST__?: readonly unknown[] })
-          .__PREVIEW_TRACE_LAST__
-        return buf ?? []
-      },
-    },
-
-    captureTransition: async (targetFrame?: number) => {
-      const [
-        { usePlaybackStore },
-        { useTransitionsStore },
-        { useItemsStore },
-        { useTimelineSettingsStore },
-        { resolveTransitionWindows },
-        trace,
-      ] = await Promise.all([
-        import('@/shared/state/playback'),
-        import('@/features/timeline/stores/transitions-store'),
-        import('@/features/timeline/stores/items-store'),
-        import('@/features/timeline/stores/timeline-settings-store'),
-        import('@/shared/timeline/transitions/transition-planner'),
-        import('@/shared/logging/preview-trace'),
-      ])
-
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-        return {
-          error:
-            'Tab must be foreground for playback (requestAnimationFrame is throttled in background tabs). Focus the editor tab and retry.',
-        }
-      }
-
-      const transitions = useTransitionsStore.getState().transitions
-      const itemsByTrackId = useItemsStore.getState().itemsByTrackId
-      const tracks = useItemsStore.getState().tracks
-      const clipMap = new Map<string, unknown>()
-      for (const track of tracks) {
-        for (const item of itemsByTrackId[track.id] ?? []) clipMap.set(item.id, item)
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const windows = resolveTransitionWindows(transitions, clipMap as any)
-      if (windows.length === 0) return { error: 'No transitions in this project.' }
-
-      const playback = usePlaybackStore.getState()
-      const ref = targetFrame ?? playback.currentFrame
-      const containing = windows.find((w) => ref >= w.startFrame && ref < w.endFrame)
-      const win =
-        containing ??
-        windows
-          .slice()
-          .sort((a, b) => Math.abs(a.startFrame - ref) - Math.abs(b.startFrame - ref))[0]!
-
-      const fps = useTimelineSettingsStore.getState().fps || 30
-      const runUpFrames = Math.round(fps * 1.5)
-      const startFrame = Math.max(0, win.startFrame - runUpFrames)
-      const endTarget = win.endFrame + Math.round(fps * 0.5)
-
-      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-      usePlaybackStore.getState().pause()
-      usePlaybackStore.getState().setCurrentFrame(startFrame)
-      await sleep(400)
-
-      trace.startPreviewTrace()
-      usePlaybackStore.getState().play()
-
-      const deadline = Date.now() + 12000
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        await sleep(80)
-        const cur = usePlaybackStore.getState().currentFrame
-        if (cur >= endTarget || !usePlaybackStore.getState().isPlaying) break
-        if (Date.now() > deadline) break
-      }
-      usePlaybackStore.getState().pause()
-      await sleep(150)
-      trace.stopPreviewTrace()
-
-      const events = trace.getPreviewTraceEvents()
-      ;(window as unknown as { __PREVIEW_TRACE_LAST__?: unknown }).__PREVIEW_TRACE_LAST__ = [
-        ...events,
-      ]
-
-      const analysis = trace.analyzePreviewTrace(events, {
-        startFrame: win.startFrame,
-        cutPoint: win.cutPoint,
-        endFrame: win.endFrame,
-        leftClipId: win.leftClip.id.slice(0, 8),
-        rightClipId: win.rightClip.id.slice(0, 8),
-      })
-      return {
-        transition: {
-          presentation: win.transition.presentation,
-          startFrame: win.startFrame,
-          cutPoint: win.cutPoint,
-          endFrame: win.endFrame,
-          leftClipId: win.leftClip.id.slice(0, 8),
-          leftReversed: win.leftClip.type === 'video' && win.leftClip.isReversed === true,
-          rightClipId: win.rightClip.id.slice(0, 8),
-          rightReversed: win.rightClip.type === 'video' && win.rightClip.isReversed === true,
-        },
-        ...analysis,
-      }
     },
 
     prewarmCache: () => {

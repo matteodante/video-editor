@@ -1,6 +1,6 @@
 import type { SceneCaptionData } from '../captioning/types'
 
-export interface TranscriptSegment {
+interface TranscriptSegment {
   text: string
   start: number
   end: number
@@ -18,7 +18,7 @@ const DEFAULT_TRANSCRIPT_RADIUS_SEC = 2
 
 const TRANSCRIPT_MAX_CHARS = 220
 
-export function sliceTranscript(
+function sliceTranscript(
   segments: TranscriptSegment[] | null | undefined,
   timeSec: number,
   radiusSec: number = DEFAULT_TRANSCRIPT_RADIUS_SEC,

@@ -16,7 +16,7 @@ import {
   type TextMotionPresetId,
 } from './text-motion-preset-ids'
 
-export interface TextMotionChannelContext {
+interface TextMotionChannelContext {
   unitIndex: number
   unitCount: number
   fontSize: number

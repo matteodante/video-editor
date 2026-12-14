@@ -10,7 +10,7 @@ export interface ImportedClip {
   url?: string
 }
 
-export function canStabilizeAtImport(_media: MediaMetadata): boolean {
+function canStabilizeAtImport(_media: MediaMetadata): boolean {
   return false
 }
 

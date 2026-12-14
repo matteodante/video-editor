@@ -15,6 +15,3 @@ export async function withKeyLock<T>(key: string, fn: () => Promise<T>): Promise
   }
 }
 
-export function __resetKeyLocksForTesting(): void {
-  chains.clear()
-}

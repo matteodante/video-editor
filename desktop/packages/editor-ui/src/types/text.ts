@@ -1,9 +1,9 @@
-export type TextFontWeight = 'normal' | 'medium' | 'semibold' | 'bold'
-export type TextFontStyle = 'normal' | 'italic'
-export type TextHorizontalAlign = 'left' | 'center' | 'right'
-export type TextVerticalAlign = 'top' | 'middle' | 'bottom'
+type TextFontWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+type TextFontStyle = 'normal' | 'italic'
+type TextHorizontalAlign = 'left' | 'center' | 'right'
+type TextVerticalAlign = 'top' | 'middle' | 'bottom'
 
-export type TextInlineStyleFields = {
+type TextInlineStyleFields = {
   fontSize?: number
   fontFamily?: string
   fontWeight?: TextFontWeight
@@ -25,19 +25,19 @@ export type TextLayoutDrafts = {
   threeSpans?: TextSpan[]
 }
 
-export type TextShadow = {
+type TextShadow = {
   offsetX: number
   offsetY: number
   blur: number
   color: string
 }
 
-export type TextStroke = {
+type TextStroke = {
   width: number
   color: string
 }
 
-export type TextVisualStyleFields = {
+type TextVisualStyleFields = {
   backgroundColor?: string
   backgroundRadius?: number
   textAlign?: TextHorizontalAlign

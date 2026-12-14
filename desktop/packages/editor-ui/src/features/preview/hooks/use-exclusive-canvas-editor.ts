@@ -10,7 +10,7 @@ interface CanvasEditorFlags {
   spatialEffect: boolean
 }
 
-export function hasExclusiveCanvasEditor(flags: CanvasEditorFlags): boolean {
+function hasExclusiveCanvasEditor(flags: CanvasEditorFlags): boolean {
   return flags.cornerPin || flags.mask || flags.powerWindow || flags.spatialEffect
 }
 

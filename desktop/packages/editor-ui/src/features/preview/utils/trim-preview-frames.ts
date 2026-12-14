@@ -49,7 +49,7 @@ export interface TrimEditStores {
 
 export type TrimPreviewEmptyReason = 'no-clip-before' | 'no-clip-after' | 'no-video'
 
-export type TrimPreviewSide =
+type TrimPreviewSide =
   | {
       readonly kind: 'frame'
       readonly itemId: string

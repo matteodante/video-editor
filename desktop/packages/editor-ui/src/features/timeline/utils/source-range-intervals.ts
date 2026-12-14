@@ -48,7 +48,7 @@ export function subtractRanges(
   return normalizeRanges(result)
 }
 
-export function overlapFraction(
+function overlapFraction(
   start: number,
   end: number,
   ranges: readonly SourceRange[],

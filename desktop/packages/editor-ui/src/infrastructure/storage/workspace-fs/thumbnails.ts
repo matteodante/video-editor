@@ -24,10 +24,6 @@ export async function saveThumbnail(thumbnail: ThumbnailData): Promise<void> {
   }
 }
 
-export async function getThumbnail(id: string): Promise<ThumbnailData | undefined> {
-  return getThumbnailByMediaId(id)
-}
-
 export async function getThumbnailByMediaId(mediaId: string): Promise<ThumbnailData | undefined> {
   const root = requireWorkspaceRoot()
   try {

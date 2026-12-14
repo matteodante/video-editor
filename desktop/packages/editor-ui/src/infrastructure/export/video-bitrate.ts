@@ -46,7 +46,7 @@ function roundBitrate(bitrate: number): number {
   return Math.max(100_000, Math.round(bitrate / 1000) * 1000)
 }
 
-export function getPresetVideoBitrate(options: ResolveVideoBitrateOptions): number {
+function getPresetVideoBitrate(options: ResolveVideoBitrateOptions): number {
   const pixels = Math.max(1, options.width * options.height)
   const resolutionScale = Math.pow(pixels / REFERENCE_PIXELS, 0.95)
   const frameRateScale = Math.pow(Math.max(1, options.fps) / REFERENCE_FPS, 0.5)

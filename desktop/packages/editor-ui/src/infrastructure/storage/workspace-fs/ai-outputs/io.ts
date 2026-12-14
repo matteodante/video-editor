@@ -1,8 +1,8 @@
 import { createLogger } from '@/shared/logging/logger'
 
 import { requireWorkspaceRoot } from '../root'
-import { readJson, removeEntry, writeJsonAtomic, listDirectory } from '../fs-primitives'
-import { aiOutputPath, aiOutputsDir } from '../paths'
+import { readJson, removeEntry, writeJsonAtomic } from '../fs-primitives'
+import { aiOutputPath } from '../paths'
 
 import {
   AI_OUTPUT_SCHEMA_VERSION,
@@ -93,19 +93,6 @@ export async function deleteAiOutputAt(
   } catch (error) {
     logger.error(`${context} failed`, error)
     throw new Error(`Failed to delete AI output`)
-  }
-}
-
-export async function listAiOutputs(mediaId: string): Promise<AiOutputKind[]> {
-  const root = requireWorkspaceRoot()
-  try {
-    const entries = await listDirectory(root, aiOutputsDir(mediaId))
-    return entries
-      .filter((entry) => entry.kind === 'file' && entry.name.endsWith('.json'))
-      .map((entry) => entry.name.slice(0, -'.json'.length) as AiOutputKind)
-  } catch (error) {
-    logger.warn(`listAiOutputs(${mediaId}) failed`, error)
-    return []
   }
 }
 

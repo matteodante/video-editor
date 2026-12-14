@@ -16,7 +16,7 @@ export interface StereoChannels {
 const INT16_NEG_SCALE = 1 / 0x8000
 const INT16_POS_SCALE = 1 / 0x7fff
 
-export function float32ToInt16(float32: Float32Array): Int16Array {
+function float32ToInt16(float32: Float32Array): Int16Array {
   const n = float32.length
   const int16 = new Int16Array(n)
   for (let i = 0; i < n; i++) {
@@ -24,16 +24,6 @@ export function float32ToInt16(float32: Float32Array): Int16Array {
     int16[i] = s < 0 ? s * 0x8000 : s * 0x7fff
   }
   return int16
-}
-
-export function int16ToFloat32(int16: Int16Array): Float32Array {
-  const n = int16.length
-  const float32 = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    const s = int16[i]!
-    float32[i] = s < 0 ? s * INT16_NEG_SCALE : s * INT16_POS_SCALE
-  }
-  return float32
 }
 
 export function int16ToFloat32Into(int16: Int16Array, dst: Float32Array, dstOffset: number): void {
@@ -98,7 +88,7 @@ export function downmixToStereo(
   return { left, right }
 }
 
-export function assembleChannelChunks(chunks: Float32Array[], totalFrames: number): Float32Array {
+function assembleChannelChunks(chunks: Float32Array[], totalFrames: number): Float32Array {
   const result = new Float32Array(totalFrames)
   let offset = 0
   for (const chunk of chunks) {
@@ -124,7 +114,7 @@ function resampleChannel(
   }
 }
 
-export function downsampleStereo(
+function downsampleStereo(
   left: Float32Array,
   right: Float32Array,
   sourceRate: number,

@@ -35,18 +35,13 @@ import {
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { setMediaDragData, clearMediaDragData } from '../utils/drag-data-cache'
 import { GRID_MIN_SIZE_PX, GRID_GAP_BY_SIZE } from './media-grid-constants'
-import { CARD_GRID_BASE, CARD_LIST_BASE, CARD_PERF_STYLE } from './card-styles'
+import {
+  CARD_GRID_BASE,
+  CARD_LIST_BASE,
+  CARD_PERF_STYLE,
+  getSkimIndicatorStyle,
+} from './card-styles'
 import { compoundClipThumbnailService } from '../services/compound-clip-thumbnail-service'
-
-function getSkimIndicatorStyle(progress: number): CSSProperties {
-  if (progress >= 0.999) {
-    return { right: 0 }
-  }
-
-  return {
-    left: `${progress * 100}%`,
-  }
-}
 
 export function CompositionsSection() {
   const { t } = useTranslation()

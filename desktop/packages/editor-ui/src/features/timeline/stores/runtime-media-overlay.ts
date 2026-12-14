@@ -30,7 +30,7 @@ export function resetRuntimeMediaOverlay(): void {
 
 export const resetShadowRuntimeMeta = resetRuntimeMediaOverlay
 
-export function syncRuntimeMediaProject(projectId: string | null): boolean {
+function syncRuntimeMediaProject(projectId: string | null): boolean {
   if (
     runtimeMediaOverlay.projectId !== null &&
     projectId !== null &&

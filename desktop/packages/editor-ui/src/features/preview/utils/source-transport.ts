@@ -2,7 +2,7 @@ import { getNextShuttleRate } from '@/shared/state/playback/shuttle'
 import type { SourceWindow } from '@/shared/state/source-player'
 
 /** Shuttle speeds the native viewer plays at both ways (the J/K/L ladder). */
-export type SourceShuttleSpeed = 1 | 2 | 4
+type SourceShuttleSpeed = 1 | 2 | 4
 
 export type SourceTransportMode =
   | { readonly kind: 'paused' }

@@ -2,7 +2,7 @@ import type { TextStyleInput } from './text-style'
 import { resolveSpanStyles, resolveTextStyle } from './text-style'
 import type { TextMeasurer } from './text-measurer'
 
-export interface LaidOutRun {
+interface LaidOutRun {
   text: string
   color: string
   underline: boolean
@@ -10,7 +10,7 @@ export interface LaidOutRun {
   width: number
 }
 
-export interface LaidOutLine {
+interface LaidOutLine {
   text: string
   cssFont: string
   fontSize: number
@@ -25,7 +25,7 @@ export interface LaidOutLine {
   runs?: LaidOutRun[]
 }
 
-export interface TextBlockBackground {
+interface TextBlockBackground {
   x: number
   y: number
   width: number
@@ -338,6 +338,3 @@ export function layoutTextBlock(
   return { lines, totalHeight, background }
 }
 
-export function lineInkWidth(line: LaidOutLine): number {
-  return Math.max(0, line.width - line.letterSpacing)
-}

@@ -3,7 +3,7 @@
  * media's audio, loading the speech model, then transcribing (the only stage with a measured
  * fraction).
  */
-export type TranscriptionProgressStage = 'queued' | 'decoding' | 'preparing' | 'transcribing'
+type TranscriptionProgressStage = 'queued' | 'decoding' | 'preparing' | 'transcribing'
 
 export interface TranscriptionProgressSnapshot {
   stage: TranscriptionProgressStage

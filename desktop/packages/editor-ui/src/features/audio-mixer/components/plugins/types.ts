@@ -1,6 +1,6 @@
 export type AudioPluginFormat = 'clap' | 'vst3' | 'audioUnit' | 'builtinTest'
 
-export interface AudioPluginParamDescriptor {
+interface AudioPluginParamDescriptor {
   readonly id: number
   readonly name: string
   readonly min: number

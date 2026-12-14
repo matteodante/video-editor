@@ -12,10 +12,6 @@ export type TimelineGhostPreviewType =
   | 'composition'
   | 'external-file'
 
-export interface TimelineGhostPreviewLike {
-  type: TimelineGhostPreviewType
-}
-
 export interface DragMediaItem {
   mediaId: string
   mediaType: DroppableMediaType
@@ -33,34 +29,6 @@ export interface ExternalDragPreviewEntry {
   sourceFps?: number
   sourceRange?: { sourceStart: number; sourceEnd: number }
   hasLinkedAudio?: boolean
-}
-
-export function getGhostHighlightClasses(ghostPreviews: TimelineGhostPreviewLike[]): string {
-  if (ghostPreviews.some((ghost) => ghost.type === 'audio')) {
-    return 'border-timeline-audio/60 bg-timeline-audio/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'video')) {
-    return 'border-timeline-video/60 bg-timeline-video/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'text')) {
-    return 'border-timeline-text/60 bg-timeline-text/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'shape')) {
-    return 'border-timeline-shape/60 bg-timeline-shape/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'adjustment')) {
-    return 'border-slate-400/60 bg-slate-400/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'image' || ghost.type === 'lottie')) {
-    return 'border-timeline-image/60 bg-timeline-image/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'composition')) {
-    return 'border-zinc-400/60 bg-zinc-600/10'
-  }
-  if (ghostPreviews.some((ghost) => ghost.type === 'external-file')) {
-    return 'border-primary/60 bg-primary/10'
-  }
-  return 'border-primary/50 bg-primary/10'
 }
 
 export function getGhostPreviewItemClasses(type: TimelineGhostPreviewType): string {

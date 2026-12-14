@@ -313,7 +313,7 @@ function computeTimelineDurationSeconds(timeline: ProjectTimeline | undefined, f
   return fps > 0 ? maxEndFrame / fps : 0
 }
 
-export function buildImportedProjectFromJson(
+function buildImportedProjectFromJson(
   projectJson: string,
   fallbackName: string,
   defaults: { width: number; height: number; fps: number },

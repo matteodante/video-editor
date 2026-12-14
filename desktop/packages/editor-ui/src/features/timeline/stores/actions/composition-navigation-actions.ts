@@ -335,7 +335,7 @@ export function isCompositionUsedInRootTimeline(
   return false
 }
 
-export function findCompositionInstanceInRoot(
+function findCompositionInstanceInRoot(
   compositionId: string,
   rootItems: readonly TimelineItem[],
 ): TimelineItem | null {

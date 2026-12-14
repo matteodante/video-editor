@@ -99,13 +99,13 @@ export interface AudioAutomationPoint {
 }
 
 /** A strip's automation: fader level in dB and pan from -1 (left) to 1 (right). */
-export interface AudioAutomation {
+interface AudioAutomation {
   volume?: AudioAutomationPoint[]
   pan?: AudioAutomationPoint[]
 }
 
 /** A send from a mixer strip to a submix bus, before or after the strip's fader. */
-export interface AudioSend {
+interface AudioSend {
   busId: string
   levelDb?: number
   preFader?: boolean

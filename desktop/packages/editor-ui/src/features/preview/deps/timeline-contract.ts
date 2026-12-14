@@ -1,7 +1,6 @@
 export type {
   DroppableMediaType,
   DroppedSourceRange,
-  SubComposition,
 } from '@/features/timeline/contracts/preview'
 export {
   addItem,
@@ -20,7 +19,6 @@ export {
   getDefaultGeneratedLayerDurationInFrames,
   getDroppedMediaDurationInFrames,
   readDroppedSourceRange,
-  getSynchronizedLinkedItems,
   getTrackKind,
   isTimelineTemplateDragData,
   performInsertEdit,
@@ -30,8 +28,6 @@ export {
   setItemEffects,
   setTracks,
   shouldCommitScrubFrame,
-  timelineToSourceFrames,
-  updateEffect,
   updateItem,
   updateItemTransform,
   updateItemsTransformMap,
@@ -53,7 +49,6 @@ export {
 
 export {
   buildMinimalSessionPatch,
-  buildCanonicalProjectSnapshot,
   uiKeyframesToCanonical21,
   type CanonicalProjectDoc,
 } from '@/features/timeline/stores/session-projection'
@@ -61,4 +56,3 @@ export { useSessionStore } from '@/features/timeline/stores/session-store'
 export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
 export { useMarkersStore } from '@/features/timeline/stores/markers-store'
-export const importFilmstripCache = () => import('@/features/timeline/services/filmstrip-cache')

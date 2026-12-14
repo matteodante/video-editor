@@ -199,23 +199,6 @@ export function toGpuCurvesChannelParamUpdates(
   }
 }
 
-export function getGpuCurvesDefaultParams(): Record<string, number> {
-  return GPU_CURVES_CHANNELS.reduce<Record<string, number>>((acc, channel) => {
-    Object.assign(acc, toGpuCurvesChannelParamUpdates(channel, getDefaultGpuCurvesChannelControl()))
-    return acc
-  }, {})
-}
-
-export function getGpuCurvesDraftParams(params: EffectParams): Record<string, number> {
-  return GPU_CURVES_CHANNELS.reduce<Record<string, number>>((acc, channel) => {
-    Object.assign(
-      acc,
-      toGpuCurvesChannelParamUpdates(channel, readGpuCurvesChannelControl(params, channel)),
-    )
-    return acc
-  }, {})
-}
-
 export const GPU_CURVES_LUT_WIDTH = 256
 export const GPU_CURVES_MAX_POINTS = 16
 
@@ -283,18 +266,6 @@ export function readGpuCurvesChannelPoints(
 
 export function isGpuCurvesChannelIdentity(points: GpuCurvesControlPoint[]): boolean {
   return points.every((point) => Math.abs(point.y - point.x) < 0.0005)
-}
-
-export function evaluateGpuCurvesEffectChannel(
-  params: EffectParams,
-  channel: GpuCurvesChannelKey,
-  input: number,
-): number {
-  const masterValue = evaluateMonotoneCurve(readGpuCurvesChannelPoints(params, 'master'), input)
-  if (channel === 'master') {
-    return masterValue
-  }
-  return evaluateMonotoneCurve(readGpuCurvesChannelPoints(params, channel), masterValue)
 }
 
 export function buildGpuCurvesLutData(params: EffectParams): Float32Array {

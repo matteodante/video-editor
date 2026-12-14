@@ -258,10 +258,6 @@ export async function startPreviewAudioStartupWarm(
   })
 }
 
-export function isPreviewAudioDecodePending(mediaId: string): boolean {
-  return pendingDecodes.has(mediaId)
-}
-
 async function loadPartialFromBins(
   mediaId: string,
   targetTimeSeconds: number,

@@ -45,7 +45,7 @@ export interface FilmstripCanvasTilesOptions {
   sourceOffsetAt?: (clipSeconds: number) => number
 }
 
-export const MAX_VISIBLE_FILMSTRIP_TILES = 64
+const MAX_VISIBLE_FILMSTRIP_TILES = 64
 
 export function getFilmstripTileStride(startTile: number, endTile: number): number {
   return Math.max(

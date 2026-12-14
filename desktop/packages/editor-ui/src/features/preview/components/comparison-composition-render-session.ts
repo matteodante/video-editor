@@ -240,8 +240,3 @@ export function acquireComparisonCompositionRenderSession(
   return session.acquire(descriptor.priorityFrame)
 }
 
-export function disposeComparisonCompositionRenderSessionsForTest(): void {
-  for (const [key, session] of comparisonSessions) {
-    removeAndDisposeSession(key, session)
-  }
-}

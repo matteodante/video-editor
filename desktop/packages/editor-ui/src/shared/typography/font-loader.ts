@@ -1,8 +1,5 @@
 import { DEFAULT_TEXT_FONT_FAMILY, FONT_CATALOG, type FontCatalogEntry } from './font-catalog'
 import { CATALOG_FONT_SOURCES } from '@/studio/fonts/catalog-fonts'
-import { createLogger } from '@/shared/logging/logger'
-
-const logger = createLogger('FontLoader')
 
 export const FONT_WEIGHT_MAP: Record<string, number> = {
   normal: 400,
@@ -10,9 +7,6 @@ export const FONT_WEIGHT_MAP: Record<string, number> = {
   semibold: 600,
   bold: 700,
 }
-
-const loadedFontFamilies = new Map<string, string>()
-const loadingPromises = new Map<string, Promise<string>>()
 
 interface FontConfig {
   family: string
@@ -81,65 +75,6 @@ async function importBundledFaces(fontName: string, weights: readonly number[]):
   await Promise.all(weights.map((weight) => bundled.weights.get(weight)?.()))
 }
 
-async function loadBundledFont(fontName: string): Promise<string> {
-  if (typeof document === 'undefined') {
-    return fontName
-  }
-
-  const config = getFontConfig(fontName)
-
-  const existingPromise = loadingPromises.get(fontName)
-  if (existingPromise) {
-    return existingPromise
-  }
-
-  const cached = loadedFontFamilies.get(fontName)
-  if (cached) {
-    return cached
-  }
-
-  const loadPromise = (async () => {
-    try {
-      await importBundledFaces(fontName, config.weights)
-
-      if (document.fonts) {
-        await document.fonts.ready
-
-        const fontFace = `400 16px "${config.family}"`
-        const loaded = document.fonts.check(fontFace)
-
-        if (!loaded) {
-          await document.fonts.load(fontFace)
-        }
-      }
-
-      const fontFamily = `"${config.family}", sans-serif`
-      loadedFontFamilies.set(fontName, fontFamily)
-      return fontFamily
-    } catch (error) {
-      logger.warn(`Failed to load font "${fontName}":`, error)
-      return fontName
-    } finally {
-      loadingPromises.delete(fontName)
-    }
-  })()
-
-  loadingPromises.set(fontName, loadPromise)
-  return loadPromise
-}
-
-export function loadFont(fontName: string): string {
-  const cached = loadedFontFamilies.get(fontName)
-  if (cached) {
-    return cached
-  }
-
-  void loadBundledFont(fontName)
-
-  const config = getFontConfig(fontName)
-  return `"${config.family}", sans-serif`
-}
-
 export async function ensureFontsLoaded(
   fontNames: readonly string[],
   weights: readonly number[] = [400],
@@ -170,7 +105,3 @@ export async function ensureFontsLoaded(
   )
 }
 
-export function loadFonts(fontNames: string[]): string[] {
-  const uniqueFonts = [...new Set(fontNames.map((name) => name.trim() || DEFAULT_TEXT_FONT_FAMILY))]
-  return uniqueFonts.map(loadFont)
-}

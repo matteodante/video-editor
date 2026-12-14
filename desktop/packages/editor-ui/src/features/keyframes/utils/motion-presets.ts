@@ -10,7 +10,7 @@ import {
 
 export type MotionPresetCategory = 'entrance' | 'exit' | 'emphasis'
 
-export type MotionPresetId =
+type MotionPresetId =
   | 'fade-in'
   | 'slide-in-left'
   | 'slide-in-right'
@@ -481,10 +481,6 @@ export const MOTION_PRESETS: MotionPreset[] = [
       ]),
   },
 ]
-
-export const MOTION_PRESETS_BY_ID: Record<MotionPresetId, MotionPreset> = Object.fromEntries(
-  MOTION_PRESETS.map((preset) => [preset.id, preset]),
-) as Record<MotionPresetId, MotionPreset>
 
 export const MOTION_PRESET_CATEGORIES: MotionPresetCategory[] = ['entrance', 'exit', 'emphasis']
 

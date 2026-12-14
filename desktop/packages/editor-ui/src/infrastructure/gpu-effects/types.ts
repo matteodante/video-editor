@@ -29,13 +29,13 @@ export interface EffectDataTextureSpec {
 
 export const EFFECT_TEXTURE_FORMAT = PRECISE_RENDER_FORMAT
 
-export const EFFECT_BYTE_TEXTURE_FORMAT = 'rgba8unorm' as const satisfies GPUTextureFormat
+const EFFECT_BYTE_TEXTURE_FORMAT = 'rgba8unorm' as const satisfies GPUTextureFormat
 
 export type EffectChainFormat = typeof EFFECT_TEXTURE_FORMAT | typeof EFFECT_BYTE_TEXTURE_FORMAT
 
 export const EFFECT_CHAIN_STORAGE_FORMAT = 'EFFECT_CHAIN_STORAGE_FORMAT'
 
-export interface GpuEffectComputeSpec {
+interface GpuEffectComputeSpec {
   dispatch: (width: number, height: number) => [number, number, number]
 }
 

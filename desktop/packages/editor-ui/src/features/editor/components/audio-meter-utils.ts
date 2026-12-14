@@ -35,7 +35,7 @@ export type AudioMeterCompositionLookup = Record<
   }
 >
 
-export interface AudioMeterGraphNode {
+interface AudioMeterGraphNode {
   fps: number
   directSegments: Array<{
     segment: AudioSegment | VideoAudioSegment
@@ -621,28 +621,6 @@ function appendAudioMeterSources(params: {
       ),
     })
   }
-}
-
-export function resolveAudioMeterSources(params: {
-  tracks: TimelineTrack[]
-  transitions: Transition[]
-  frame: number
-  fps: number
-  masterGain?: number
-  compositionsById?: AudioMeterCompositionLookup
-}): AudioMeterSource[] {
-  const sources: AudioMeterSource[] = []
-  appendAudioMeterSources({
-    tracks: params.tracks,
-    transitions: params.transitions,
-    frame: params.frame,
-    fps: params.fps,
-    gainMultiplier: params.masterGain ?? 1,
-    depth: 0,
-    compositionsById: params.compositionsById ?? {},
-    sources,
-  })
-  return sources
 }
 
 function buildAudioMeterGraphNode(params: {

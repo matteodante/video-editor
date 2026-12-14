@@ -16,14 +16,14 @@ function isVisualTimelineItem(item: TimelineItem): item is VideoItem | Compositi
   return item.type === 'video' || item.type === 'composition'
 }
 
-function isMediaPair(left: TimelineItem, right: TimelineItem): boolean {
+export function isMediaPair(left: TimelineItem, right: TimelineItem): boolean {
   return (
     (left.type === 'video' && right.type === 'audio') ||
     (left.type === 'audio' && right.type === 'video')
   )
 }
 
-function isLegacyLinkedPair(anchor: TimelineItem, candidate: TimelineItem): boolean {
+export function isLegacyLinkedPair(anchor: TimelineItem, candidate: TimelineItem): boolean {
   if (!isMediaPair(anchor, candidate)) return false
   if (!anchor.originId || anchor.originId !== candidate.originId) return false
   if (!anchor.mediaId || anchor.mediaId !== candidate.mediaId) return false
@@ -167,14 +167,3 @@ export function hasLinkedAudioCompanion(items: TimelineItem[], anchor: TimelineI
   return getLinkedAudioCompanion(items, anchor) !== null
 }
 
-export function getLinkedVideoIdsWithAudio(items: TimelineItem[]): Set<string> {
-  const linkedVideoIds = new Set<string>()
-
-  for (const item of items) {
-    if (item.type === 'video' && hasLinkedAudioCompanion(items, item)) {
-      linkedVideoIds.add(item.id)
-    }
-  }
-
-  return linkedVideoIds
-}

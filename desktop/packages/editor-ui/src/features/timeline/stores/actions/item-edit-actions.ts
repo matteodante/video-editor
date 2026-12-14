@@ -1,9 +1,6 @@
 export type {
-  SourceRangeCutLabel,
-  SourceRangeCutPlan,
   SourceRangeCutRefusal,
   SourceRangeCutResult,
-  SourceRangesByMediaId,
 } from './edit/range-removal-actions'
 export {
   cutSourceRanges,

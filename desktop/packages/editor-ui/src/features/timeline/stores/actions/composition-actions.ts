@@ -2,7 +2,6 @@ export {
   deleteCompoundClips,
   getCompoundClipDeletionImpact,
   renameCompoundClip,
-  type CompoundClipDeletionImpact,
 } from './composition-lifecycle-actions'
 export {
   createMotionClip,
@@ -14,7 +13,6 @@ export {
   closeSequenceTab,
   createCompositeComposition,
   createSequence,
-  findCompositionInstanceInRoot,
   insertCompositionIntoMain,
   isCompositionUsedInRootTimeline,
   openComposition,

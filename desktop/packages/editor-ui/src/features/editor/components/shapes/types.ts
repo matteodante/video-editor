@@ -10,21 +10,21 @@ export const SHAPE_MODIFIER_KINDS = [
 export type ShapeModifierKind = (typeof SHAPE_MODIFIER_KINDS)[number]
 
 export const PATH_POINT_KINDS = ['corner', 'smooth'] as const
-export type PathPointKind = (typeof PATH_POINT_KINDS)[number]
+type PathPointKind = (typeof PATH_POINT_KINDS)[number]
 
 export const REPEATER_COMPOSITE_ORDERS = ['above', 'below'] as const
-export type RepeaterCompositeOrder = (typeof REPEATER_COMPOSITE_ORDERS)[number]
+type RepeaterCompositeOrder = (typeof REPEATER_COMPOSITE_ORDERS)[number]
 
 export const OFFSET_LINE_JOINS = ['miter', 'round', 'bevel'] as const
-export type OffsetLineJoin = (typeof OFFSET_LINE_JOINS)[number]
+type OffsetLineJoin = (typeof OFFSET_LINE_JOINS)[number]
 
 export const MERGE_PATHS_MODES = ['merge', 'add', 'subtract', 'intersect', 'exclude'] as const
-export type MergePathsMode = (typeof MERGE_PATHS_MODES)[number]
+type MergePathsMode = (typeof MERGE_PATHS_MODES)[number]
 
-export const AUTO_ORIENT_MODES = ['off', 'alongPath'] as const
+const AUTO_ORIENT_MODES = ['off', 'alongPath'] as const
 export type AutoOrientMode = (typeof AUTO_ORIENT_MODES)[number]
 
-export interface RepeaterModifierEntry {
+interface RepeaterModifierEntry {
   readonly id: string
   readonly kind: 'repeater'
   readonly enabled: boolean
@@ -39,7 +39,7 @@ export interface RepeaterModifierEntry {
   readonly composite: RepeaterCompositeOrder
 }
 
-export interface WigglePathsModifierEntry {
+interface WigglePathsModifierEntry {
   readonly id: string
   readonly kind: 'wigglePaths'
   readonly enabled: boolean
@@ -53,7 +53,7 @@ export interface WigglePathsModifierEntry {
   readonly seed: number
 }
 
-export interface ZigZagModifierEntry {
+interface ZigZagModifierEntry {
   readonly id: string
   readonly kind: 'zigZag'
   readonly enabled: boolean
@@ -62,14 +62,14 @@ export interface ZigZagModifierEntry {
   readonly points: PathPointKind
 }
 
-export interface RoundCornersModifierEntry {
+interface RoundCornersModifierEntry {
   readonly id: string
   readonly kind: 'roundCorners'
   readonly enabled: boolean
   readonly radius: number
 }
 
-export interface OffsetPathsModifierEntry {
+interface OffsetPathsModifierEntry {
   readonly id: string
   readonly kind: 'offsetPaths'
   readonly enabled: boolean
@@ -78,7 +78,7 @@ export interface OffsetPathsModifierEntry {
   readonly miterLimit: number
 }
 
-export interface MergePathsModifierEntry {
+interface MergePathsModifierEntry {
   readonly id: string
   readonly kind: 'mergePaths'
   readonly enabled: boolean

@@ -1,21 +1,8 @@
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { isLegacyLinkedPair, isMediaPair } from '@/shared/utils/linked-media'
 import { applyMovePreview, type PreviewItemUpdate } from './item-edit-preview'
 import { getSourceProperties } from './source-calculations'
 import { useItemsStore } from '../stores/items-store'
-
-function isMediaPair(left: TimelineItem, right: TimelineItem): boolean {
-  return (
-    (left.type === 'video' && right.type === 'audio') ||
-    (left.type === 'audio' && right.type === 'video')
-  )
-}
-
-function isLegacyLinkedPair(anchor: TimelineItem, candidate: TimelineItem): boolean {
-  if (!isMediaPair(anchor, candidate)) return false
-  if (!anchor.originId || anchor.originId !== candidate.originId) return false
-  if (!anchor.mediaId || anchor.mediaId !== candidate.mediaId) return false
-  return anchor.from === candidate.from && anchor.durationInFrames === candidate.durationInFrames
-}
 
 export function getLinkedItems(items: TimelineItem[], itemId: string): TimelineItem[] {
   if (items === useItemsStore.getState().items) {
@@ -87,10 +74,6 @@ export function expandItemIdsWithAttachedCaptions(
   }
 
   return Array.from(expandedIds)
-}
-
-export function getLinkedAndAttachedItemIds(items: TimelineItem[], itemId: string): string[] {
-  return expandItemIdsWithAttachedCaptions(items, getLinkedItemIds(items, itemId))
 }
 
 export function filterUnlockedItemIds(

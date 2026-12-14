@@ -20,14 +20,6 @@ export interface CompositionRendererInstance {
   renderFrame(frame: number): Promise<void>
 }
 
-export {
-  getItemRenderTimelineSpan,
-  isFrameInsideSourceTimeRamp,
-  resolveAATransitionRamps,
-  resolveTransitionRenderTimelineSpan,
-  resolveVideoRenderSourceTimeSeconds,
-} from '@/infrastructure/export/render-span'
-
 function buildNativeProjectJson(
   input: CompositionInputProps,
   width: number,

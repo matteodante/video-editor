@@ -8,7 +8,7 @@ import type {
 } from './types'
 
 export const WORKSPACE_PRESET_IDS: readonly WorkspacePresetId[] = ['edit', 'color', 'motion', 'audio']
-export const DOCK_ZONE_IDS: readonly DockZoneId[] = ['left', 'center', 'right', 'bottom']
+const DOCK_ZONE_IDS: readonly DockZoneId[] = ['left', 'center', 'right', 'bottom']
 export const DOCK_PANEL_IDS: readonly DockPanelId[] = [
   'media',
   'preview',
@@ -86,11 +86,7 @@ export function isWorkspacePresetId(value: unknown): value is WorkspacePresetId 
   return typeof value === 'string' && (WORKSPACE_PRESET_IDS as readonly string[]).includes(value)
 }
 
-export function isDockZoneId(value: unknown): value is DockZoneId {
-  return typeof value === 'string' && (DOCK_ZONE_IDS as readonly string[]).includes(value)
-}
-
-export function isDockPanelId(value: unknown): value is DockPanelId {
+function isDockPanelId(value: unknown): value is DockPanelId {
   return typeof value === 'string' && (DOCK_PANEL_IDS as readonly string[]).includes(value)
 }
 

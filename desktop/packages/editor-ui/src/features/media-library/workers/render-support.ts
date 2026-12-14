@@ -284,7 +284,7 @@ export async function createMp4Encoder(
   return { output, videoSource, codec }
 }
 
-export function displaySize(
+function displaySize(
   squarePixelWidth: number,
   squarePixelHeight: number,
   rotation: number,

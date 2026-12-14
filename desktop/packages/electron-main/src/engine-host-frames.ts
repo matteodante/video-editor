@@ -15,7 +15,7 @@ import {
 } from './engine-host-env'
 import { sendEngineFrame } from './frames'
 
-export interface InFlightSlotEntry {
+interface InFlightSlotEntry {
   openGen: number
   slot: number
   generation: number
@@ -88,7 +88,7 @@ export function setViewportTable(
   state.viewportTables.set(attachment.viewportKey, { table, attachment })
 }
 
-export function releaseMessageFor(
+function releaseMessageFor(
   viewportKey: ViewportKey,
   openGen: number,
   slot: number,

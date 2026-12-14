@@ -1,6 +1,6 @@
-export { LightInspector, type LightInspectorProps } from './light-inspector'
-export { ExtrusionInspector, type ExtrusionInspectorProps } from './extrusion-inspector'
-export { GltfMaterialPanel, type GltfMaterialPanelProps } from './gltf-material-panel'
+export { LightInspector } from './light-inspector'
+export { ExtrusionInspector } from './extrusion-inspector'
+export { GltfMaterialPanel } from './gltf-material-panel'
 export {
   EXTRUSION_BEVEL_STYLES,
   LIGHT3D_KINDS,
@@ -11,7 +11,6 @@ export {
   createDefaultLight3D,
   hexToRgbUnit,
   normalizeExtrusion,
-  normalizeExtrusionMaterial,
   normalizeGltfModel,
   normalizeLight3D,
   rgbUnitToHex,

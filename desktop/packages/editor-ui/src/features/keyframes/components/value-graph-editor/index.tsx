@@ -95,16 +95,11 @@ interface ValueGraphEditorBaseProps extends ValueGraphEditorSharedProps {
   chrome: 'full' | 'embedded'
 }
 
-type ValueGraphEditorProps = ValueGraphEditorSharedProps
 type EmbeddedValueGraphEditorProps = ValueGraphEditorSharedProps
 
 export function EmbeddedValueGraphEditor(props: EmbeddedValueGraphEditorProps) {
   return <ValueGraphEditorBase {...props} chrome="embedded" />
 }
-
-export const ValueGraphEditor = memo(function ValueGraphEditor(props: ValueGraphEditorProps) {
-  return <ValueGraphEditorBase {...props} chrome="full" />
-})
 
 const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
   frameViewport,

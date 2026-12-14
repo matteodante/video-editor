@@ -24,7 +24,7 @@ function needsSourceStages(item: TimelineItem): boolean {
   )
 }
 
-export type SmartCopyReason =
+type SmartCopyReason =
   | 'eligible'
   | 'disabled'
   | 'not-video'

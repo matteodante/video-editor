@@ -1,32 +1,32 @@
 import { calculateTransitionPortions } from '@/shared/timeline/transitions/transition-planner'
 
-export interface RollingPreviewLike {
+interface RollingPreviewLike {
   trimmedItemId: string | null
   neighborItemId: string | null
   handle: 'start' | 'end' | null
   delta: number
 }
 
-export interface SlidePreviewLike {
+interface SlidePreviewLike {
   itemId: string | null
   leftNeighborId: string | null
   rightNeighborId: string | null
   delta: number
 }
 
-export interface RipplePreviewLike {
+interface RipplePreviewLike {
   trimmedItemId: string | null
   delta: number
   isDownstream: boolean
 }
 
-export interface LinkedEditPreviewLike {
+interface LinkedEditPreviewLike {
   from?: number
   durationInFrames?: number
   hidden?: boolean
 }
 
-export interface TrackPushPreviewLike {
+interface TrackPushPreviewLike {
   delta: number
   isShifted: boolean
 }

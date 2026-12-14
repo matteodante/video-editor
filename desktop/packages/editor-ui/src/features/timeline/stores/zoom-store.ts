@@ -300,18 +300,3 @@ export function getZoomTo100Handler() {
   return _zoomTo100Handler
 }
 
-export function _resetZoomStoreForTest() {
-  clearVisualZoomThrottle()
-  clearContentZoomSettleTimeout()
-  pendingVisualZoomLevel = null
-  pendingContentZoomLevel = null
-  activeZoomGestureCount = 0
-  lastVisualZoomUpdate = 0
-  useZoomStore.setState({
-    level: 1,
-    pixelsPerSecond: 100,
-    contentLevel: 1,
-    contentPixelsPerSecond: 100,
-    isZoomInteracting: false,
-  })
-}

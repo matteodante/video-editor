@@ -248,7 +248,7 @@ export interface ProjectTimeline {
 }
 
 /** Precision of the engine's intermediate pictures; absent means `float16`. Engine-owned: set by `setProjectMetadata`. */
-export type WorkingFormat = 'float16' | 'float32'
+type WorkingFormat = 'float16' | 'float32'
 
 /** A colour-managed project's OpenColorIO pipeline; absent means not colour managed. Engine-owned: set by `setProjectMetadata`. */
 export interface ColorManagement {

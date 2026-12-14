@@ -7,7 +7,7 @@ export interface Rect {
   height: number
 }
 
-export interface CropInsets {
+interface CropInsets {
   left: number
   right: number
   top: number
@@ -116,11 +116,6 @@ export function normalizeCropSettings(crop?: CropSettings): CropSettings | undef
   return normalized
 }
 
-export function hasMediaCrop(crop?: CropSettings): boolean {
-  const normalized = resolveCropSettings(crop)
-  return normalized.left > 0 || normalized.right > 0 || normalized.top > 0 || normalized.bottom > 0
-}
-
 export function cropRatioToPixels(ratio: number | undefined, dimension: number): number {
   if (!Number.isFinite(dimension) || dimension <= 0) return 0
   return clamp01(ratio ?? 0) * dimension
@@ -141,7 +136,7 @@ export function cropSignedPixelsToRatio(pixels: number, dimension: number): numb
   return clampSigned01(pixels / dimension)
 }
 
-export function calculateContainedRect(
+function calculateContainedRect(
   sourceWidth: number,
   sourceHeight: number,
   containerWidth: number,

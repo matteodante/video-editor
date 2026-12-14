@@ -10,6 +10,7 @@ import type {
   VectorKeyframe,
 } from '@/types/keyframe'
 import type { VisualEffect } from '@/types/effects'
+import { isVisualEffect } from './effect-presets'
 import type { TimelineItem } from '@/types/timeline'
 import type {
   MotionModifier,
@@ -94,17 +95,6 @@ const VALID_ITEM_TYPES = new Set<TimelineItem['type']>([
   'controller',
   'subtitle',
 ])
-
-function isVisualEffect(value: unknown): value is VisualEffect {
-  if (!value || typeof value !== 'object') return false
-  const candidate = value as Partial<VisualEffect>
-  return (
-    candidate.type === 'gpu-effect' &&
-    typeof candidate.gpuEffectType === 'string' &&
-    typeof candidate.params === 'object' &&
-    candidate.params !== null
-  )
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))

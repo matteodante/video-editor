@@ -10,7 +10,7 @@ export function getLinkedFilePath(file: File): string | undefined {
   return path && path.length > 0 ? path : undefined
 }
 
-export function buildMediaSourceLink(file: File, filePath?: string): MediaSourceLink {
+function buildMediaSourceLink(file: File, filePath?: string): MediaSourceLink {
   const descriptor: MediaSourceLink = {
     version: 1,
     fileName: file.name,

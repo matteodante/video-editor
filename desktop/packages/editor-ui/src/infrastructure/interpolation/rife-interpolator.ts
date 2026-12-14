@@ -34,11 +34,11 @@ const logger = createLogger('RifeInterpolator')
 const RIFE_MODEL_URL =
   'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/main/RIFE_fp32_timestep.onnx'
 
-export const RIFE_MAX_RENDER_PIXELS = 1920 * 1088
+const RIFE_MAX_RENDER_PIXELS = 1920 * 1088
 
 export type RifeBackend = 'webgpu' | 'wasm'
 
-export interface RifeLoadProgress {
+interface RifeLoadProgress {
   receivedBytes: number
   totalBytes: number
   fromCache: boolean

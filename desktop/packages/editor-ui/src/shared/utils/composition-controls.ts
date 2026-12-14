@@ -52,13 +52,13 @@ function isLayerControlProperty(value: string): value is LayerControlProperty {
   return Object.prototype.hasOwnProperty.call(LAYER_CONTROL_KINDS, value)
 }
 
-export function isPromotableExpressionControlKind(
+function isPromotableExpressionControlKind(
   value: unknown,
 ): value is PromotableExpressionControlKind {
   return (PROMOTABLE_EXPRESSION_CONTROL_KINDS as readonly unknown[]).includes(value)
 }
 
-export function expressionControlProperty(
+function expressionControlProperty(
   kind: PromotableExpressionControlKind,
   controlId: string,
 ): ExpressionControlProperty {

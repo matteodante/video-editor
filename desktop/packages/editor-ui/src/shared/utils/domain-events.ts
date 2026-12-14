@@ -64,6 +64,3 @@ export function emitDomainEvent<K extends DomainEventType>(
   domainEventBus.emit(type, payload)
 }
 
-export function clearDomainEventListeners(): void {
-  domainEventBus.clear()
-}
