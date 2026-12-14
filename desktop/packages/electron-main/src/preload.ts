@@ -256,6 +256,7 @@ import {
   WORKSPACE_GET_STATE_CHANNEL,
   WORKSPACE_LIST_CHANNEL,
   WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+  WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
   WORKSPACE_READ_BYTES_CHANNEL,
   WORKSPACE_READ_TEXT_CHANNEL,
   WORKSPACE_REMOVE_CHANNEL,
@@ -364,7 +365,18 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     if (!listeners) return
     for (const cb of listeners) cb(progress)
   })
+  let projectWatchEpoch = 0
+  let nextProjectWatchToken = 0
   const projectWatchSubscribers = new Map<string, Set<(event: WorkspaceProjectChangeEvent) => void>>()
+  const activeProjectWatchTokens = new Map<string, number>()
+  const resetProjectWatchCache = () => {
+    projectWatchEpoch += 1
+    projectWatchSubscribers.clear()
+    activeProjectWatchTokens.clear()
+  }
+  ipcRenderer.on(WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL, () => {
+    resetProjectWatchCache()
+  })
   ipcRenderer.on(
     WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
     (_e, payload: WorkspaceProjectChangeEvent | undefined) => {
@@ -820,26 +832,48 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         projectId: string,
         listener: (event: WorkspaceProjectChangeEvent) => void,
       ) => {
+        const subEpoch = projectWatchEpoch
         let listeners = projectWatchSubscribers.get(projectId)
-        const needsWatch = !listeners || listeners.size === 0
         if (!listeners) {
           listeners = new Set()
           projectWatchSubscribers.set(projectId, listeners)
         }
         listeners.add(listener)
-        if (needsWatch) {
-          void ipcRenderer.invoke(WORKSPACE_WATCH_PROJECT_CHANNEL, projectId).catch(() => {})
+        if (!activeProjectWatchTokens.has(projectId)) {
+          const watchToken = ++nextProjectWatchToken
+          activeProjectWatchTokens.set(projectId, watchToken)
+          void Promise.resolve(
+            ipcRenderer.invoke(WORKSPACE_WATCH_PROJECT_CHANNEL, projectId) as Promise<
+              boolean | undefined
+            >,
+          ).then(
+            (watched) => {
+              if (watched === false && activeProjectWatchTokens.get(projectId) === watchToken) {
+                activeProjectWatchTokens.delete(projectId)
+              }
+            },
+            () => {
+              if (activeProjectWatchTokens.get(projectId) === watchToken) {
+                activeProjectWatchTokens.delete(projectId)
+              }
+            },
+          )
         }
         let active = true
         return () => {
           if (!active) return
           active = false
+          if (subEpoch !== projectWatchEpoch) return
           const current = projectWatchSubscribers.get(projectId)
           if (!current) return
           current.delete(listener)
           if (current.size === 0) {
             projectWatchSubscribers.delete(projectId)
-            void ipcRenderer.invoke(WORKSPACE_UNWATCH_PROJECT_CHANNEL, projectId).catch(() => {})
+            if (activeProjectWatchTokens.delete(projectId)) {
+              void Promise.resolve(
+                ipcRenderer.invoke(WORKSPACE_UNWATCH_PROJECT_CHANNEL, projectId),
+              ).catch(() => {})
+            }
           }
         }
       },

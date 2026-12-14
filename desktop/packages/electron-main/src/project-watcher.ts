@@ -6,6 +6,7 @@ import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
 const PROJECT_JSON_FILENAME = 'project.json'
 const DEFAULT_DEBOUNCE_MS = 250
 const DEFAULT_EVENT_CHANNEL = 'editor:workspace:projectChanged'
+const DEFAULT_RESET_EVENT_CHANNEL = 'editor:workspace:projectWatchersReset'
 const DEFAULT_STAT_RETRY_DELAYS_MS = [50, 100, 150] as const
 
 export type ProjectWatcherStatFn = (
@@ -23,6 +24,7 @@ export interface ProjectWatcherSender {
 export interface ProjectWatcherManagerOptions {
   readonly resolveProjectDir: (projectId: string) => Promise<string>
   readonly eventChannel?: string
+  readonly resetEventChannel?: string
   readonly debounceMs?: number
   readonly onError?: (projectId: string, error: unknown) => void
   readonly statFile?: ProjectWatcherStatFn
@@ -111,19 +113,21 @@ async function readFileStat(
 export class ProjectWatcherManager {
   private readonly resolveProjectDir: (projectId: string) => Promise<string>
   private readonly eventChannel: string
+  private readonly resetEventChannel: string
   private readonly debounceMs: number
   private readonly onError?: (projectId: string, error: unknown) => void
   private readonly statFile: ProjectWatcherStatFn
   private readonly statRetryDelaysMs: readonly number[]
   private readonly watchersBySender = new Map<number, Map<string, WatchEntry>>()
   private readonly generationByKey = new Map<string, number>()
-  private readonly attachedSenders = new Set<number>()
+  private readonly sendersById = new Map<number, ProjectWatcherSender>()
   private nextGeneration = 0
   private disposed = false
 
   constructor(options: ProjectWatcherManagerOptions) {
     this.resolveProjectDir = options.resolveProjectDir
     this.eventChannel = options.eventChannel ?? DEFAULT_EVENT_CHANNEL
+    this.resetEventChannel = options.resetEventChannel ?? DEFAULT_RESET_EVENT_CHANNEL
     this.debounceMs = Math.max(0, options.debounceMs ?? DEFAULT_DEBOUNCE_MS)
     this.onError = options.onError
     this.statFile = options.statFile ?? ((filePath) => fs.stat(filePath))
@@ -164,8 +168,8 @@ export class ProjectWatcherManager {
   }
 
   private attachSenderCleanup(sender: ProjectWatcherSender): void {
-    if (this.attachedSenders.has(sender.id)) return
-    this.attachedSenders.add(sender.id)
+    if (this.sendersById.has(sender.id)) return
+    this.sendersById.set(sender.id, sender)
 
     const cleanup = () => {
       this.unwatchSender(sender.id)
@@ -179,7 +183,7 @@ export class ProjectWatcherManager {
     sender.on?.('render-process-gone', cleanup)
     sender.once?.('destroyed', () => {
       cleanup()
-      this.attachedSenders.delete(sender.id)
+      this.sendersById.delete(sender.id)
     })
   }
 
@@ -371,15 +375,25 @@ export class ProjectWatcherManager {
   }
 
   unwatchAll(): void {
+    const sendersToNotify = this.disposed ? [] : [...this.sendersById.values()]
     for (const senderId of [...this.watchersBySender.keys()]) {
       this.unwatchSender(senderId)
     }
     this.generationByKey.clear()
+    for (const sender of sendersToNotify) {
+      if (sender.isDestroyed()) {
+        this.sendersById.delete(sender.id)
+        continue
+      }
+      try {
+        sender.send(this.resetEventChannel)
+      } catch {}
+    }
   }
 
   dispose(): void {
     this.disposed = true
     this.unwatchAll()
-    this.attachedSenders.clear()
+    this.sendersById.clear()
   }
 }

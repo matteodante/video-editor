@@ -10,7 +10,27 @@ import {
   reloadExternalProjectNow,
   saveDivergentJournalAsCopy,
   useExternalProjectSyncStore,
+  type ReloadExternalProjectNowResult,
 } from '../services/external-project-sync'
+
+export async function runExternalProjectReload(
+  projectId: string,
+  t: (key: string) => string,
+  reload: typeof reloadExternalProjectNow = reloadExternalProjectNow,
+): Promise<ReloadExternalProjectNowResult> {
+  try {
+    const outcome = await reload(projectId)
+    if (outcome === 'reloaded') {
+      toast.success(t('editor.externalSync.reloaded'))
+    } else if (outcome === 'failed') {
+      toast.error(t('editor.externalSync.reloadFailed'))
+    }
+    return outcome
+  } catch {
+    toast.error(t('editor.externalSync.reloadFailed'))
+    return 'failed'
+  }
+}
 
 interface ExternalProjectConflictBannerProps {
   readonly diskRevision: number
@@ -173,14 +193,7 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
     if (busyAction !== null) return
     setBusyAction('reload')
     try {
-      const reloaded = await reloadExternalProjectNow(projectId)
-      if (reloaded) {
-        toast.success(t('editor.externalSync.reloaded'))
-      } else {
-        toast.error(t('editor.externalSync.reloadFailed'))
-      }
-    } catch {
-      toast.error(t('editor.externalSync.reloadFailed'))
+      await runExternalProjectReload(projectId, t)
     } finally {
       setBusyAction(null)
     }

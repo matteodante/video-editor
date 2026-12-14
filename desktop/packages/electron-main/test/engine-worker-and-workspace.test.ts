@@ -33,6 +33,7 @@ import {
   createAppProtocolHandler,
   registerMediaIpc,
   registerShellAndCloudAuthIpc,
+  registerWorkspaceIpc,
 } from '../src/workspace-ipc'
 
 const tempDirs: string[] = []
@@ -265,6 +266,139 @@ describe('workspace-ipc media and protocol handlers', () => {
 
     const escapeResp = handler(new Request('editor://app/../secret.txt'))
     expect(escapeResp.status).toBe(404)
+  })
+
+  it('syncs preload watchProject cache on unwatchAll across workspace switches so re-watching the same projectId works in the new workspace', async () => {
+    const root = await makeTempDir('wipc-watch-switch-')
+    const userDataDir = path.join(root, 'user')
+    const cacheDir = path.join(root, 'cache')
+    const ws1 = path.join(root, 'ws1')
+    const ws2 = path.join(root, 'ws2')
+    const ws1ProjectDir = path.join(ws1, 'projects', 'proj-same')
+    const ws2ProjectDir = path.join(ws2, 'projects', 'proj-same')
+    await fs.mkdir(ws1ProjectDir, { recursive: true })
+    await fs.mkdir(ws2ProjectDir, { recursive: true })
+    const ws1Json = path.join(ws1ProjectDir, 'project.json')
+    const ws2Json = path.join(ws2ProjectDir, 'project.json')
+    await fs.writeFile(ws1Json, JSON.stringify({ id: 'proj-same', revision: 1 }), 'utf8')
+    await fs.writeFile(ws2Json, JSON.stringify({ id: 'proj-same', revision: 1 }), 'utf8')
+
+    const wfs = new WorkspaceFs({ userDataDir, cacheDir, scheme: 'editor', defaultWorkspace: ws1 })
+    await wfs.ensureInitialized()
+
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    const rendererListeners = new Map<string, Set<(...args: unknown[]) => void>>()
+    const sender = Object.assign(new EventEmitter(), {
+      id: 77,
+      isDestroyed: () => false,
+      send: (channel: string, ...args: unknown[]) => {
+        for (const cb of rendererListeners.get(channel) ?? []) {
+          cb({}, ...args)
+        }
+      },
+    })
+    const ipcMain = {
+      handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
+        handlers.set(channel, fn)
+      },
+    }
+    const workspaceIpc = registerWorkspaceIpc({
+      ipcMain: ipcMain as never,
+      dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() } as never,
+      workspaceFs: wfs,
+      getWindow: () => null,
+    })
+
+    vi.doMock('electron', () => ({
+      contextBridge: { exposeInMainWorld: vi.fn() },
+      ipcRenderer: {
+        on: (channel: string, cb: (...args: unknown[]) => void) => {
+          const set = rendererListeners.get(channel) ?? new Set()
+          set.add(cb)
+          rendererListeners.set(channel, set)
+        },
+        send: vi.fn(),
+        invoke: async (channel: string, ...args: unknown[]) => {
+          const handler = handlers.get(channel)
+          if (!handler) throw new Error(`Unhandled IPC channel: ${channel}`)
+          return await handler({ sender }, ...args)
+        },
+      },
+      sharedTexture: { setSharedTextureReceiver: vi.fn() },
+      webUtils: { getPathForFile: vi.fn(() => '') },
+    }))
+
+    try {
+      vi.resetModules()
+      const { exposeHostBridge } = await import('../src/preload')
+      const bridge = exposeHostBridge()
+
+      const ws1Events: string[] = []
+      const unsubWs1 = bridge.workspace.watchProject!('proj-same', (ev) => {
+        ws1Events.push(ev.projectId)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+
+      await fs.writeFile(ws1Json, JSON.stringify({ id: 'proj-same', revision: 2 }), 'utf8')
+      await vi.waitFor(() => expect(ws1Events).toEqual(['proj-same']), { timeout: 3000 })
+
+      await bridge.workspace.selectDirectory(ws2)
+
+      const ws2Events: string[] = []
+      const unsubWs2 = bridge.workspace.watchProject!('proj-same', (ev) => {
+        ws2Events.push(ev.projectId)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+
+      unsubWs1()
+
+      await fs.writeFile(ws2Json, JSON.stringify({ id: 'proj-same', revision: 2 }), 'utf8')
+      await vi.waitFor(() => expect(ws2Events).toEqual(['proj-same']), { timeout: 3000 })
+      expect(ws1Events).toEqual(['proj-same'])
+
+      await fs.writeFile(ws1Json, JSON.stringify({ id: 'proj-same', revision: 3 }), 'utf8')
+      await new Promise((resolve) => setTimeout(resolve, 350))
+      expect(ws1Events).toEqual(['proj-same'])
+      expect(ws2Events).toEqual(['proj-same'])
+
+      await bridge.workspace.forgetDirectory(ws1)
+      await fs.writeFile(ws2Json, JSON.stringify({ id: 'proj-same', revision: 3 }), 'utf8')
+      await vi.waitFor(() => expect(ws2Events).toEqual(['proj-same', 'proj-same']), {
+        timeout: 3000,
+      })
+
+      await bridge.workspace.forgetDirectory(ws2)
+      await fs.writeFile(ws2Json, JSON.stringify({ id: 'proj-same', revision: 4 }), 'utf8')
+      await new Promise((resolve) => setTimeout(resolve, 350))
+      expect(ws2Events).toEqual(['proj-same', 'proj-same'])
+
+      unsubWs2()
+
+      await bridge.workspace.selectDirectory(ws2)
+      const retryEvents: string[] = []
+      const unsubMissing = bridge.workspace.watchProject!('proj-late', (ev) => {
+        retryEvents.push(ev.projectId)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+
+      const lateDir = path.join(ws2, 'projects', 'proj-late')
+      await fs.mkdir(lateDir, { recursive: true })
+      const lateJson = path.join(lateDir, 'project.json')
+      await fs.writeFile(lateJson, JSON.stringify({ id: 'proj-late', revision: 1 }), 'utf8')
+
+      const unsubLate = bridge.workspace.watchProject!('proj-late', (ev) => {
+        retryEvents.push(`late:${ev.projectId}`)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await fs.writeFile(lateJson, JSON.stringify({ id: 'proj-late', revision: 2 }), 'utf8')
+      await vi.waitFor(() => expect(retryEvents).toContain('late:proj-late'), { timeout: 3000 })
+
+      unsubMissing()
+      unsubLate()
+    } finally {
+      workspaceIpc.dispose()
+      vi.doUnmock('electron')
+    }
   })
 })
 

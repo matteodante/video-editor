@@ -346,17 +346,57 @@ function commandContainsUpsertItems(command: EditorCommand): boolean {
 }
 
 
-export function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
+function splitJournalPath(journalPath: string): {
+  readonly dir: string
+  readonly stem: string
+  readonly ext: string
+} {
   const lastSlash = Math.max(journalPath.lastIndexOf('/'), journalPath.lastIndexOf('\\'))
   const dir = lastSlash >= 0 ? journalPath.slice(0, lastSlash + 1) : ''
   const fileName = lastSlash >= 0 ? journalPath.slice(lastSlash + 1) : journalPath
   const lastDot = fileName.lastIndexOf('.')
   if (lastDot > 0) {
-    const stem = fileName.slice(0, lastDot)
-    const ext = fileName.slice(lastDot)
-    return `${dir}${stem}.conflict-r${baseRevision}${ext}`
+    return {
+      dir,
+      stem: fileName.slice(0, lastDot),
+      ext: fileName.slice(lastDot),
+    }
   }
-  return `${dir}${fileName}.conflict-r${baseRevision}`
+  return { dir, stem: fileName, ext: '' }
+}
+
+export function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
+  const { dir, stem, ext } = splitJournalPath(journalPath)
+  return `${dir}${stem}.conflict-r${baseRevision}${ext}`
+}
+
+export function isConflictJournalFileName(
+  fileName: string,
+  journalPath: string,
+  baseRevision?: number,
+): boolean {
+  const { stem, ext } = splitJournalPath(journalPath)
+  const prefix = `${stem}.conflict-r`
+  if (
+    fileName.length <= prefix.length + ext.length ||
+    !fileName.startsWith(prefix) ||
+    (ext.length > 0 && !fileName.endsWith(ext))
+  ) {
+    return false
+  }
+  const mid =
+    ext.length > 0 ? fileName.slice(prefix.length, -ext.length) : fileName.slice(prefix.length)
+  const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(mid)
+  if (!match) return false
+  if (baseRevision !== undefined) {
+    return Number(match[1]) === baseRevision
+  }
+  return true
+}
+
+export function joinJournalSiblingPath(journalPath: string, fileName: string): string {
+  const { dir } = splitJournalPath(journalPath)
+  return `${dir}${fileName}`
 }
 
 

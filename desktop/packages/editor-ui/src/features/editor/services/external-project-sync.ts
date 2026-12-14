@@ -424,28 +424,30 @@ export function createExternalProjectSyncController(
   }
 }
 
+export type ReloadExternalProjectNowResult = 'reloaded' | 'superseded' | 'failed'
+
 export async function reloadExternalProjectNow(
   projectId: string,
   deps: Pick<ExternalProjectSyncControllerDeps, 'workspace' | 'reloadProject' | 'sleep'> = {},
-): Promise<boolean> {
-  if (useProjectStore.getState().currentProject?.id !== projectId) return false
+): Promise<ReloadExternalProjectNowResult> {
+  if (useProjectStore.getState().currentProject?.id !== projectId) return 'superseded'
   const workspace =
     deps.workspace ?? (typeof window !== 'undefined' ? window.editorHost?.workspace : undefined)
-  if (!workspace) return false
+  if (!workspace) return 'failed'
   const reloadProject = deps.reloadProject ?? reloadTimelineFromExternalProject
   const diskProject = await readExternalProjectFromDisk(
     projectId,
     (relPath) => workspace.readText(relPath),
     deps.sleep,
   )
-  if (!diskProject) return false
-  if (useProjectStore.getState().currentProject?.id !== projectId) return false
+  if (useProjectStore.getState().currentProject?.id !== projectId) return 'superseded'
+  if (!diskProject) return 'failed'
   const prevState = useExternalProjectSyncStore.getState()
   if (
     (prevState.projectId !== null && prevState.projectId !== projectId) ||
     (prevState.status === 'reloading' && prevState.projectId === projectId)
   ) {
-    return false
+    return 'superseded'
   }
   const diskRevision =
     typeof diskProject.revision === 'number' && Number.isFinite(diskProject.revision)
@@ -468,12 +470,15 @@ export async function reloadExternalProjectNow(
       } else if (cur.projectId === projectId) {
         cur.setSyncState({ status: 'idle', projectId })
       }
-      return false
+      return reloaded.reason === 'superseded' ||
+        useProjectStore.getState().currentProject?.id !== projectId
+        ? 'superseded'
+        : 'failed'
     }
     if (cur.projectId === projectId) {
       cur.setSyncState({ status: 'idle', projectId })
     }
-    return true
+    return 'reloaded'
   } catch (error) {
     const cur = useExternalProjectSyncStore.getState()
     if (

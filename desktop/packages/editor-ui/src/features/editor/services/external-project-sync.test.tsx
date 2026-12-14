@@ -104,6 +104,7 @@ import {
 import {
   ExternalProjectConflictBanner,
   ExternalProjectConflictCollapsedBanner,
+  runExternalProjectReload,
 } from '../components/external-project-conflict-notice'
 import { createSerializedProjectSaver, runProjectSave } from '../components/editor'
 import { runAutoSaveAttempt } from '../hooks/use-auto-save'
@@ -530,7 +531,7 @@ describe('external project sync', () => {
     expect(useExternalProjectSyncStore.getState().status).toBe('conflict')
 
     const reloaded = await reloadExternalProjectNow(PROJECT_ID, { sleep: async () => undefined })
-    expect(reloaded).toBe(true)
+    expect(reloaded).toBe('reloaded')
     expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-external-2'])
     expect(useSessionStore.getState().revision).toBe(8)
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
@@ -1145,7 +1146,7 @@ describe('external project sync', () => {
     expect(useExternalProjectSyncStore.getState().status).toBe('reloading')
 
     releaseFirstGate!()
-    expect(await manualReload).toBe(true)
+    expect(await manualReload).toBe('reloaded')
 
     await vi.waitFor(() => {
       expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-rev-3'])
@@ -2351,7 +2352,7 @@ describe('external project sync', () => {
     useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: 'proj-sync-B' })
 
     releaseReadA!(JSON.stringify(makeProject(2, [makeClip('clip-a-disk-2', 0, 60)])))
-    expect(await reloadAPromise).toBe(false)
+    expect(await reloadAPromise).toBe('superseded')
 
     expect(useExternalProjectSyncStore.getState()).toMatchObject({
       status: 'idle',
@@ -2442,5 +2443,231 @@ describe('external project sync', () => {
     expect(await saveSessionPromise).toBe(4)
     expect(useSessionStore.getState().revision).toBe(0)
     expect(useSessionStore.getState().sessionOpen).toBe(false)
+  })
+
+  it('removes redundant .conflict-r<base> backups created by Keep my edits & save reopen while preserving pre-existing and unresolved conflict backups', async () => {
+    const harness = installMockHost(1, 2)
+    const dirFiles = new Set<string>(['project.json', 'session.journal.ndjson'])
+    let journalDirty = true
+    let journalBaseRev = 1
+
+    const allocateConflictBackupName = (baseRev: number): string => {
+      const first = `session.journal.conflict-r${baseRev}.ndjson`
+      if (!dirFiles.has(first)) return first
+      let suffix = 2
+      while (dirFiles.has(`session.journal.conflict-r${baseRev}-${suffix}.ndjson`)) {
+        suffix += 1
+      }
+      return `session.journal.conflict-r${baseRev}-${suffix}.ndjson`
+    }
+
+    const baseOpen = harness.openWithJournalSpy.getMockImplementation() as (
+      json: string,
+    ) => Promise<number>
+    const openWithConflictBackup = async (json: string): Promise<number> => {
+      const parsed = JSON.parse(json) as { revision?: number }
+      const nextRev = parsed.revision ?? 1
+      if (journalDirty && journalBaseRev > 0 && nextRev > journalBaseRev) {
+        dirFiles.add(allocateConflictBackupName(journalBaseRev))
+      }
+      journalDirty = false
+      journalBaseRev = nextRev
+      return await baseOpen(json)
+    }
+    harness.openWithJournalSpy.mockImplementation(openWithConflictBackup)
+    harness.discardJournalSpy.mockImplementation(async (filePath: string) => {
+      const name = filePath.split(/[/\\]/).pop() ?? ''
+      return dirFiles.delete(name)
+    })
+    window.editorHost!.workspace!.list = vi.fn(async () =>
+      [...dirFiles].map((name) => ({ name, kind: 'file' as const })),
+    )
+
+    useSessionStore.setState({ sessionOpen: true, revision: 2 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(makeProject(5, [makeClip('clip-disk-5', 0, 60)]))
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 5, 1)
+
+    await keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 5, sleep: async () => undefined })
+    expect((JSON.parse(diskProjectJson) as Project).revision).toBe(6)
+    expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([])
+
+    dirFiles.add('session.journal.conflict-r1.ndjson')
+    journalDirty = true
+    journalBaseRev = 1
+    useSessionStore.setState({ sessionOpen: true, revision: 6 })
+    setLastPersistedProjectRevision(PROJECT_ID, 6)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(makeProject(8, [makeClip('clip-disk-8', 0, 60)]))
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 8, 6)
+
+    await keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 8, sleep: async () => undefined })
+    expect((JSON.parse(diskProjectJson) as Project).revision).toBe(9)
+    expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([
+      'session.journal.conflict-r1.ndjson',
+    ])
+
+    dirFiles.delete('session.journal.conflict-r1.ndjson')
+    journalDirty = true
+    journalBaseRev = 9
+    useSessionStore.setState({ sessionOpen: true, revision: 10 })
+    setLastPersistedProjectRevision(PROJECT_ID, 9)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(makeProject(12, [makeClip('clip-disk-12', 0, 60)]))
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 12, 9)
+
+    harness.openWithJournalSpy.mockImplementationOnce(async (json: string) => {
+      const rev = await openWithConflictBackup(json)
+      diskProjectJson = JSON.stringify(makeProject(13, [makeClip('clip-disk-13', 0, 60)]))
+      return rev
+    })
+
+    await expect(
+      keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 12, sleep: async () => undefined }),
+    ).rejects.toBeInstanceOf(RevisionConflictError)
+    expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([
+      'session.journal.conflict-r9.ndjson',
+    ])
+
+    await keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 13, sleep: async () => undefined })
+    expect((JSON.parse(diskProjectJson) as Project).revision).toBe(14)
+    expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([])
+
+    journalDirty = true
+    journalBaseRev = 14
+    useSessionStore.setState({ sessionOpen: true, revision: 15 })
+    setLastPersistedProjectRevision(PROJECT_ID, 14)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(makeProject(17, [makeClip('clip-disk-17', 0, 60)]))
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 17, 14)
+
+    harness.openWithJournalSpy.mockImplementationOnce(async (json: string) => {
+      const rev = await openWithConflictBackup(json)
+      diskProjectJson = JSON.stringify(makeProject(18, [makeClip('clip-disk-18', 0, 60)]))
+      return rev
+    })
+    await expect(
+      keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 17, sleep: async () => undefined }),
+    ).rejects.toBeInstanceOf(RevisionConflictError)
+    expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([
+      'session.journal.conflict-r14.ndjson',
+    ])
+
+    expect(await reloadExternalProjectNow(PROJECT_ID, { sleep: async () => undefined })).toBe(
+      'reloaded',
+    )
+    useTimelineSettingsStore.getState().markDirty()
+    await saveTimeline(PROJECT_ID)
+    expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([
+      'session.journal.conflict-r14.ndjson',
+    ])
+  })
+
+  it('suppresses reloadFailed toast when reloadExternalProjectNow is superseded by project switch while still toasting real failures', async () => {
+    const harness = installMockHost(1, 1)
+    const projectA = makeProject(1, [makeClip('clip-a', 0, 120)])
+    const projectB: Project = {
+      ...makeProject(5, [makeClip('clip-b', 0, 90)]),
+      id: 'proj-sync-B',
+      name: 'Project B',
+    }
+    const t = (key: string) => key
+    const toastSuccessSpy = vi.spyOn(toast, 'success')
+    const toastErrorSpy = vi.spyOn(toast, 'error')
+    toastSuccessSpy.mockClear()
+    toastErrorSpy.mockClear()
+
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 2, 1)
+
+    let releaseRead: ((text: string) => void) | null = null
+    harness.readTextSpy.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseRead = resolve
+        }),
+    )
+    const readSwitchPromise = runExternalProjectReload(PROJECT_ID, t, (id) =>
+      reloadExternalProjectNow(id, { sleep: async () => undefined }),
+    )
+    await vi.waitFor(() => expect(releaseRead).not.toBeNull())
+    useProjectStore.setState({ currentProject: projectB, projects: [projectA, projectB] })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: 'proj-sync-B' })
+    releaseRead!(JSON.stringify(makeProject(2, [makeClip('clip-a-2', 0, 60)])))
+
+    expect(await readSwitchPromise).toBe('superseded')
+    expect(toastErrorSpy).not.toHaveBeenCalled()
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: PROJECT_ID })
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 3, 1)
+    diskProjectJson = JSON.stringify(makeProject(3, [makeClip('clip-a-3', 0, 60)]))
+
+    let releaseResolvePath: ((p: string) => void) | null = null
+    harness.resolvePathSpy.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseResolvePath = resolve
+        }),
+    )
+    const hydrateSwitchPromise = runExternalProjectReload(PROJECT_ID, t, (id) =>
+      reloadExternalProjectNow(id, { sleep: async () => undefined }),
+    )
+    await vi.waitFor(() => expect(releaseResolvePath).not.toBeNull())
+    useProjectStore.setState({ currentProject: projectB, projects: [projectA, projectB] })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: 'proj-sync-B' })
+    releaseResolvePath!(`/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`)
+
+    expect(await hydrateSwitchPromise).toBe('superseded')
+    expect(toastErrorSpy).not.toHaveBeenCalled()
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'reloading', projectId: PROJECT_ID })
+    expect(
+      await runExternalProjectReload(PROJECT_ID, t, (id) =>
+        reloadExternalProjectNow(id, { sleep: async () => undefined }),
+      ),
+    ).toBe('superseded')
+    expect(toastErrorSpy).not.toHaveBeenCalled()
+
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 4, 1)
+    harness.readTextSpy.mockImplementation(async () => '{invalid-json')
+    expect(
+      await runExternalProjectReload(PROJECT_ID, t, (id) =>
+        reloadExternalProjectNow(id, { sleep: async () => undefined }),
+      ),
+    ).toBe('failed')
+    expect(toastErrorSpy).toHaveBeenCalledTimes(1)
+    expect(toastErrorSpy).toHaveBeenCalledWith('editor.externalSync.reloadFailed')
+
+    toastErrorSpy.mockClear()
+    harness.readTextSpy.mockImplementation(async () => diskProjectJson)
+    expect(
+      await runExternalProjectReload(PROJECT_ID, t, (id) =>
+        reloadExternalProjectNow(id, {
+          reloadProject: async () => {
+            throw new Error('disk exploded')
+          },
+          sleep: async () => undefined,
+        }),
+      ),
+    ).toBe('failed')
+    expect(toastErrorSpy).toHaveBeenCalledTimes(1)
+    expect(toastErrorSpy).toHaveBeenCalledWith('editor.externalSync.reloadFailed')
+
+    toastErrorSpy.mockClear()
+    toastSuccessSpy.mockClear()
+    expect(
+      await runExternalProjectReload(PROJECT_ID, t, (id) =>
+        reloadExternalProjectNow(id, { sleep: async () => undefined }),
+      ),
+    ).toBe('reloaded')
+    expect(toastSuccessSpy).toHaveBeenCalledTimes(1)
+    expect(toastSuccessSpy).toHaveBeenCalledWith('editor.externalSync.reloaded')
+    expect(toastErrorSpy).not.toHaveBeenCalled()
   })
 })

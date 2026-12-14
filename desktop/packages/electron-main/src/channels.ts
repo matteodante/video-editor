@@ -79,6 +79,7 @@ export const WORKSPACE_RESOLVE_PATH_CHANNEL = 'editor:workspace:resolvePath'
 export const WORKSPACE_WATCH_PROJECT_CHANNEL = 'editor:workspace:watchProject'
 export const WORKSPACE_UNWATCH_PROJECT_CHANNEL = 'editor:workspace:unwatchProject'
 export const WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL = 'editor:workspace:projectChanged'
+export const WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL = 'editor:workspace:projectWatchersReset'
 
 export const FILES_PICK_MEDIA_CHANNEL = 'editor:files:pickMediaFiles'
 export const FILES_PICK_DIR_CHANNEL = 'editor:files:pickDirectory'

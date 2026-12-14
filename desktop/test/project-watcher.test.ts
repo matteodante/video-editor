@@ -5,7 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
-import { WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL } from '../packages/electron-main/src/channels.ts'
+import {
+  WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+  WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
+} from '../packages/electron-main/src/channels.ts'
 import {
   assertValidProjectId,
   ProjectWatcherManager,
@@ -334,5 +337,70 @@ test('ProjectWatcherManager cleans up generationByKey entries on unwatch, sender
     } finally {
       manager.dispose()
     }
+  })
+})
+
+test('ProjectWatcherManager.unwatchAll notifies live senders on reset channel and allows re-watching the same project ID in a new workspace', async () => {
+  await withTempWorkspace(async (root) => {
+    const ws1 = path.join(root, 'ws1')
+    const ws2 = path.join(root, 'ws2')
+    const ws1ProjectDir = path.join(ws1, 'projects', 'proj-same')
+    const ws2ProjectDir = path.join(ws2, 'projects', 'proj-same')
+    await fs.mkdir(ws1ProjectDir, { recursive: true })
+    await fs.mkdir(ws2ProjectDir, { recursive: true })
+    const ws1Json = path.join(ws1ProjectDir, 'project.json')
+    const ws2Json = path.join(ws2ProjectDir, 'project.json')
+    await writeFileAtomic(ws1Json, JSON.stringify({ id: 'proj-same', revision: 1 }))
+    await writeFileAtomic(ws2Json, JSON.stringify({ id: 'proj-same', revision: 1 }))
+
+    let activeWs = ws1
+    const sender = new FakeSender(60)
+    const manager = new ProjectWatcherManager({
+      resolveProjectDir: async (projectId) => path.join(activeWs, 'projects', projectId),
+      debounceMs: 50,
+    })
+
+    try {
+      assert.equal(await manager.watch(sender, 'proj-same'), true)
+      assert.equal(manager.activeWatchCount, 1)
+
+      activeWs = ws2
+      manager.unwatchAll()
+
+      assert.equal(manager.activeWatchCount, 0)
+      assert.equal(manager.trackedGenerationCount, 0)
+      const resets = sender.sent.filter(
+        (m) => m.channel === WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
+      )
+      assert.equal(resets.length, 1)
+
+      await writeFileAtomic(ws1Json, JSON.stringify({ id: 'proj-same', revision: 2 }))
+      await new Promise((resolve) => setTimeout(resolve, 140))
+      assert.equal(
+        sender.sent.filter((m) => m.channel === WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL).length,
+        0,
+        'old workspace writes must not emit after unwatchAll',
+      )
+
+      assert.equal(await manager.watch(sender, 'proj-same'), true)
+      await writeFileAtomic(ws2Json, JSON.stringify({ id: 'proj-same', revision: 2 }))
+      await waitFor(
+        () =>
+          sender.sent.filter((m) => m.channel === WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL).length ===
+          1,
+      )
+      const changeEvent = sender.sent.find(
+        (m) => m.channel === WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+      )
+      assert.equal(changeEvent?.payload.projectId, 'proj-same')
+    } finally {
+      manager.dispose()
+    }
+
+    assert.equal(
+      sender.sent.filter((m) => m.channel === WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL).length,
+      1,
+      'dispose must not emit an extra reset event',
+    )
   })
 })

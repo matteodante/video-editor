@@ -22,6 +22,7 @@ import {
   settleTimelineSnapshot,
   useSessionStore,
 } from './session-store'
+import { isConflictJournalFileName, joinJournalSiblingPath } from './session-store-helpers'
 import type { SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -291,7 +292,21 @@ export interface SaveTimelineOptions {
   readonly forceRevision?: number
 }
 
+interface PendingOverwriteConflictBackups {
+  readonly lifecycleGen: number
+  readonly sessionGen: number
+  readonly paths: Set<string>
+}
+
+type ConflictBackupSnapshot =
+  | { readonly kind: 'names'; readonly names: Set<string> }
+  | { readonly kind: 'status'; readonly backupPath: string | null }
+
 const lastPersistedRevisionByProject = new Map<string, number>()
+const pendingOverwriteConflictBackupsByProject = new Map<
+  string,
+  PendingOverwriteConflictBackups
+>()
 const inFlightSavesByProject = new Map<string, number>()
 const localSaveSettledListeners = new Set<(projectId: string) => void>()
 
@@ -334,6 +349,113 @@ export function setLastPersistedProjectRevision(projectId: string, revision: num
 
 export function clearPersistedProjectRevision(projectId: string): void {
   lastPersistedRevisionByProject.delete(projectId)
+  pendingOverwriteConflictBackupsByProject.delete(projectId)
+}
+
+async function captureConflictBackupState(
+  projectId: string,
+  journalPath: string,
+): Promise<ConflictBackupSnapshot> {
+  try {
+    const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
+    if (Array.isArray(entries)) {
+      const names = new Set<string>()
+      for (const entry of entries) {
+        if (entry.kind === 'file' && isConflictJournalFileName(entry.name, journalPath)) {
+          names.add(entry.name)
+        }
+      }
+      return { kind: 'names', names }
+    }
+  } catch {}
+  try {
+    const status = await window.editorHost?.session?.checkJournal(journalPath)
+    return { kind: 'status', backupPath: status?.divergentBackupPath ?? null }
+  } catch {
+    return { kind: 'status', backupPath: null }
+  }
+}
+
+async function detectNewConflictBackups(
+  projectId: string,
+  journalPath: string,
+  before: ConflictBackupSnapshot,
+): Promise<string[]> {
+  if (before.kind === 'names') {
+    try {
+      const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
+      if (Array.isArray(entries)) {
+        const created: string[] = []
+        for (const entry of entries) {
+          if (
+            entry.kind === 'file' &&
+            isConflictJournalFileName(entry.name, journalPath) &&
+            !before.names.has(entry.name)
+          ) {
+            created.push(joinJournalSiblingPath(journalPath, entry.name))
+          }
+        }
+        return created
+      }
+    } catch {}
+    return []
+  }
+  try {
+    const status = await window.editorHost?.session?.checkJournal(journalPath)
+    const afterBackup = status?.divergentBackupPath ?? null
+    if (afterBackup && afterBackup !== before.backupPath) {
+      return [afterBackup]
+    }
+  } catch {}
+  return []
+}
+
+function recordPendingOverwriteConflictBackups(
+  projectId: string,
+  createdPaths: readonly string[],
+  lifecycleGen: number,
+  prevSessionGen: number,
+  nextSessionGen: number,
+): void {
+  const existing = pendingOverwriteConflictBackupsByProject.get(projectId)
+  const paths = new Set<string>()
+  if (
+    existing &&
+    existing.lifecycleGen === lifecycleGen &&
+    existing.sessionGen === prevSessionGen
+  ) {
+    for (const p of existing.paths) paths.add(p)
+  }
+  for (const p of createdPaths) paths.add(p)
+  if (paths.size === 0) {
+    pendingOverwriteConflictBackupsByProject.delete(projectId)
+    return
+  }
+  pendingOverwriteConflictBackupsByProject.set(projectId, {
+    lifecycleGen,
+    sessionGen: nextSessionGen,
+    paths,
+  })
+}
+
+async function discardPendingOverwriteConflictBackups(
+  projectId: string,
+  lifecycleGen: number,
+  sessionGen: number,
+): Promise<void> {
+  const entry = pendingOverwriteConflictBackupsByProject.get(projectId)
+  if (!entry) return
+  pendingOverwriteConflictBackupsByProject.delete(projectId)
+  if (entry.lifecycleGen !== lifecycleGen || entry.sessionGen !== sessionGen) {
+    return
+  }
+  const sessionBridge = window.editorHost?.session
+  if (!sessionBridge) return
+  for (const backupPath of entry.paths) {
+    try {
+      await sessionBridge.discardJournal(backupPath)
+    } catch {}
+  }
 }
 
 export function isLocalProjectSaveInFlight(projectId: string): boolean {
@@ -585,6 +707,7 @@ export async function saveTimeline(
       if (savedRev === null) {
         throw new TimelineSaveAbortedError(projectId)
       }
+      await discardPendingOverwriteConflictBackups(projectId, startLifecycleGen, startSessionGen)
       const nextRev = savedRev
       if (isSaveSuperseded()) {
         return
@@ -705,6 +828,10 @@ export async function saveTimelineOverwritingExternalRevision(
       if (isSuperseded(startSessionGen)) {
         return false
       }
+      const beforeConflictState = await captureConflictBackupState(projectId, journalPath)
+      if (isSuperseded(startSessionGen)) {
+        return false
+      }
       await settleTimelineSnapshot()
       if (isSuperseded(startSessionGen)) {
         return false
@@ -724,6 +851,21 @@ export async function saveTimelineOverwritingExternalRevision(
       if (isSuperseded(expectedOpenGen)) {
         return false
       }
+      const createdBackups = await detectNewConflictBackups(
+        projectId,
+        journalPath,
+        beforeConflictState,
+      )
+      if (isSuperseded(expectedOpenGen)) {
+        return false
+      }
+      recordPendingOverwriteConflictBackups(
+        projectId,
+        createdBackups,
+        startLifecycleGen,
+        startSessionGen,
+        expectedOpenGen,
+      )
       useSessionStore.getState().clearHistory()
       await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
       return !isSuperseded(expectedOpenGen)

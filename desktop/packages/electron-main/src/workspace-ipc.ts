@@ -60,6 +60,7 @@ import {
   WORKSPACE_GET_STATE_CHANNEL,
   WORKSPACE_LIST_CHANNEL,
   WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+  WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
   WORKSPACE_READ_BYTES_CHANNEL,
   WORKSPACE_READ_TEXT_CHANNEL,
   WORKSPACE_REMOVE_CHANNEL,
@@ -73,7 +74,7 @@ import {
   WORKSPACE_WRITE_TEXT_CHANNEL,
 } from './channels'
 import { ProjectWatcherManager } from './project-watcher'
-import { isPathInside, retryOnBusy, serveNativeMedia, type WorkspaceFs } from './workspace-fs'
+import { isPathInside, retryOnBusy, sameFsPath, serveNativeMedia, type WorkspaceFs } from './workspace-fs'
 import type { EngineHost } from './engine-host'
 
 const APP_MIME_TYPES: Record<string, string> = {
@@ -164,6 +165,7 @@ export function registerWorkspaceIpc(options: {
   const projectWatchers = new ProjectWatcherManager({
     resolveProjectDir: (projectId) => workspaceFs.resolvePath(`projects/${projectId}`),
     eventChannel: WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+    resetEventChannel: WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
     onError: onWatchError,
   })
 
@@ -186,8 +188,18 @@ export function registerWorkspaceIpc(options: {
     return nextState
   })
   ipcMain.handle(WORKSPACE_FORGET_DIR_CHANNEL, async (_e, dirPath: string) => {
+    const prevActivePath = (await workspaceFs.getState()).activePath
     const nextState = await workspaceFs.forgetDirectory(dirPath)
-    projectWatchers.unwatchAll()
+    const activeChanged =
+      prevActivePath !== nextState.activePath &&
+      !(
+        prevActivePath &&
+        nextState.activePath &&
+        sameFsPath(prevActivePath, nextState.activePath)
+      )
+    if (activeChanged) {
+      projectWatchers.unwatchAll()
+    }
     return nextState
   })
   ipcMain.handle(WORKSPACE_READ_BYTES_CHANNEL, (_e, relPath: string) =>
