@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import {
   classifySessionError,
   isRevisionConflictError,
@@ -1573,5 +1575,102 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(useSessionStore.getState().revision).toBe(3)
     expect(useSessionStore.getState().undoDepth).toBe(1)
     expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(42)
+  })
+
+  it('reconciles active sub-composition and parked root undo/redo depths independently after worker crash', () => {
+    const warningSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '')
+    const docWithSubcomp = JSON.stringify(baseDoc())
+    useSessionStore.getState().setActiveContext(null)
+    useSessionStore.getState().setActiveContext('comp-1')
+    expect(useSessionStore.getState().activeContextKey).toBe('comp-1')
+
+    useSessionStore.getState().onSessionRecovered({
+      revision: 10,
+      projectJson: docWithSubcomp,
+      undoDepth: 0,
+      redoDepth: 0,
+      compositionDepths: { 'comp-1': { undoDepth: 3, redoDepth: 1 } },
+    })
+    expect(useSessionStore.getState().undoDepth).toBe(3)
+    expect(useSessionStore.getState().redoDepth).toBe(1)
+
+    useSessionStore.getState().setActiveContext(null)
+    expect(useSessionStore.getState().undoDepth).toBe(0)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+
+    useSessionStore.getState().setActiveContext('comp-1')
+    useSessionStore.getState().onSessionRecovered({
+      revision: 14,
+      projectJson: docWithSubcomp,
+      undoDepth: 3,
+      redoDepth: 0,
+      compositionDepths: { 'comp-1': { undoDepth: 0, redoDepth: 0 } },
+    })
+    expect(useSessionStore.getState().undoDepth).toBe(0)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+
+    useSessionStore.getState().setActiveContext(null)
+    expect(useSessionStore.getState().undoDepth).toBe(3)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+    warningSpy.mockRestore()
+  })
+
+  it('surfaces warnings when journal check fails, partial recovery occurs, or worker recovery falls back', async () => {
+    const warningSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '')
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+
+    vi.spyOn(bridge, 'checkJournal').mockResolvedValueOnce({
+      exists: true,
+      recoverable: false,
+      baseRevision: 1,
+      entryCount: 0,
+      ignoredTruncatedTail: false,
+      error: 'corrupt journal header',
+    })
+    const status = await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', baseDoc() as never, '/tmp/ws/projects/p1/session.journal.ndjson')
+    expect(status?.error).toBe('corrupt journal header')
+    expect(warningSpy).toHaveBeenCalledWith(i18n.t('editor.recovery.journalQuarantined'))
+
+    warningSpy.mockClear()
+    vi.spyOn(bridge, 'checkJournal').mockResolvedValueOnce({
+      exists: true,
+      recoverable: true,
+      baseRevision: 1,
+      entryCount: 2,
+      ignoredTruncatedTail: true,
+      error: 'corrupt record at line 3',
+    })
+    vi.spyOn(bridge, 'recoverJournal').mockResolvedValueOnce(3)
+    vi.spyOn(bridge, 'snapshot').mockResolvedValueOnce({
+      revision: 3,
+      projectJson: JSON.stringify(baseDoc()),
+      undoDepth: 2,
+      redoDepth: 0,
+      compositionDepths: {},
+    })
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', baseDoc() as never, '/tmp/ws/projects/p1/session.journal.ndjson')
+    await useSessionStore.getState().recoverPendingJournal()
+    expect(warningSpy).toHaveBeenCalledWith(i18n.t('editor.recovery.partialRecovered'))
+
+    warningSpy.mockClear()
+    useSessionStore.getState().setActiveContext('comp-1')
+    useSessionStore.getState().onSessionRecovered({
+      revision: 3,
+      projectJson: JSON.stringify(baseDoc()),
+      undoDepth: 0,
+      redoDepth: 0,
+      compositionDepths: {},
+      fallback: true,
+      recoveryWarning: 'corrupt header',
+      quarantinedJournalPath: '/tmp/ws/projects/p1/session.quarantined-2-1.jsonl',
+    })
+    expect(useSessionStore.getState().undoDepth).toBe(0)
+    expect(warningSpy).toHaveBeenCalledWith(i18n.t('editor.recovery.workerFallback'))
+    warningSpy.mockRestore()
   })
 })

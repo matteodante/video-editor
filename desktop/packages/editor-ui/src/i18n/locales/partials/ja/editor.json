@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "復元コピーを保存",
       "divergentCopySuffix": "復元済み",
       "divergentSaved": "復元した編集を「{{name}}」に保存しました",
-      "divergentSaveFailed": "復元コピーの保存に失敗しました"
+      "divergentSaveFailed": "復元コピーの保存に失敗しました",
+      "journalQuarantined": "前回のセッションジャーナルが破損しており再生できませんでした。バックアップコピーをプロジェクトの横に隔離しました。",
+      "partialRecovered": "破損したセッションジャーナルから有効な編集を復元しました。元のジャーナルはプロジェクトの横に隔離されました。",
+      "workerFallback": "エンジンが再起動し、セッションジャーナルを再生できませんでした。最後に保存されたプロジェクトを再度開き、元のジャーナルを隔離しました。"
     },
     "externalSync": {
       "conflictTitle": "ディスク上のプロジェクトが更新されました",

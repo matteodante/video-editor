@@ -22,7 +22,10 @@ import {
   settleTimelineSnapshot,
   useSessionStore,
 } from './session-store'
-import { isConflictJournalFileName, joinJournalSiblingPath } from './session-store-helpers'
+import {
+  captureConflictBackupState,
+  detectNewConflictBackups,
+} from './session-store-helpers'
 import type { SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -298,10 +301,6 @@ interface PendingOverwriteConflictBackups {
   readonly paths: Set<string>
 }
 
-type ConflictBackupSnapshot =
-  | { readonly kind: 'names'; readonly names: Set<string> }
-  | { readonly kind: 'status'; readonly backupPath: string | null }
-
 const lastPersistedRevisionByProject = new Map<string, number>()
 const pendingOverwriteConflictBackupsByProject = new Map<
   string,
@@ -350,64 +349,6 @@ export function setLastPersistedProjectRevision(projectId: string, revision: num
 export function clearPersistedProjectRevision(projectId: string): void {
   lastPersistedRevisionByProject.delete(projectId)
   pendingOverwriteConflictBackupsByProject.delete(projectId)
-}
-
-async function captureConflictBackupState(
-  projectId: string,
-  journalPath: string,
-): Promise<ConflictBackupSnapshot> {
-  try {
-    const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
-    if (Array.isArray(entries)) {
-      const names = new Set<string>()
-      for (const entry of entries) {
-        if (entry.kind === 'file' && isConflictJournalFileName(entry.name, journalPath)) {
-          names.add(entry.name)
-        }
-      }
-      return { kind: 'names', names }
-    }
-  } catch {}
-  try {
-    const status = await window.editorHost?.session?.checkJournal(journalPath)
-    return { kind: 'status', backupPath: status?.divergentBackupPath ?? null }
-  } catch {
-    return { kind: 'status', backupPath: null }
-  }
-}
-
-async function detectNewConflictBackups(
-  projectId: string,
-  journalPath: string,
-  before: ConflictBackupSnapshot,
-): Promise<string[]> {
-  if (before.kind === 'names') {
-    try {
-      const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
-      if (Array.isArray(entries)) {
-        const created: string[] = []
-        for (const entry of entries) {
-          if (
-            entry.kind === 'file' &&
-            isConflictJournalFileName(entry.name, journalPath) &&
-            !before.names.has(entry.name)
-          ) {
-            created.push(joinJournalSiblingPath(journalPath, entry.name))
-          }
-        }
-        return created
-      }
-    } catch {}
-    return []
-  }
-  try {
-    const status = await window.editorHost?.session?.checkJournal(journalPath)
-    const afterBackup = status?.divergentBackupPath ?? null
-    if (afterBackup && afterBackup !== before.backupPath) {
-      return [afterBackup]
-    }
-  } catch {}
-  return []
 }
 
 function recordPendingOverwriteConflictBackups(
@@ -487,6 +428,49 @@ function endLocalProjectSave(projectId: string): void {
   }
 }
 
+interface CapturedSaveState {
+  readonly capturedRevision: number | null
+  readonly capturedDirtyVersion: number
+  readonly persistenceSnapshot: TimelinePersistenceSnapshot
+  readonly sanitizedTimeline: ProjectTimeline
+  readonly canonicalDoc: ReturnType<typeof buildCanonicalProjectSnapshot>
+}
+
+function captureRevisionLockedSaveSnapshot(): CapturedSaveState {
+  const sessionState = useSessionStore.getState()
+  const capturedRevision = sessionState.sessionOpen ? sessionState.revision : null
+  const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
+  const persistenceSnapshot = captureTimelinePersistenceSnapshot()
+  const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
+  const canonicalDoc = buildCanonicalProjectSnapshot()
+  return {
+    capturedRevision,
+    capturedDirtyVersion,
+    persistenceSnapshot,
+    sanitizedTimeline,
+    canonicalDoc,
+  }
+}
+
+function hasCommittedRevisionAdvanced(captured: CapturedSaveState): boolean {
+  const sessionState = useSessionStore.getState()
+  if (captured.capturedRevision !== null) {
+    return !sessionState.sessionOpen || sessionState.revision !== captured.capturedRevision
+  }
+  return useTimelineSettingsStore.getState().dirtyVersion !== captured.capturedDirtyVersion
+}
+
+function hasSaveStateAdvanced(captured: CapturedSaveState): boolean {
+  if (hasCommittedRevisionAdvanced(captured)) {
+    return true
+  }
+  const sessionState = useSessionStore.getState()
+  if (captured.capturedRevision !== null && sessionState.hasPendingBridgeTasks) {
+    return true
+  }
+  return useTimelineSettingsStore.getState().dirtyVersion !== captured.capturedDirtyVersion
+}
+
 export async function saveTimeline(
   projectId: string,
   options?: SaveTimelineOptions,
@@ -506,22 +490,17 @@ export async function saveTimeline(
   beginLocalProjectSave(projectId)
 
   try {
-    // Drain any queued/in-flight session commands (dispatchCommand, undo, redo) before snapshotting
-    // so saved UI metadata reflects the settled post-command store state.
     await settleTimelineSnapshot()
     if (isSaveSuperseded()) {
       throw new TimelineSaveAbortedError(projectId)
     }
 
-    const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
-    const persistenceSnapshot = captureTimelinePersistenceSnapshot()
-    const rootTimeline = persistenceSnapshot.rootTimeline
-
+    let saveState = captureRevisionLockedSaveSnapshot()
+    const rootTimeline = saveState.persistenceSnapshot.rootTimeline
     const itemsState = { items: rootTimeline.items, tracks: rootTimeline.tracks }
     const transitionsState = { transitions: rootTimeline.transitions }
     const keyframesState = { keyframes: rootTimeline.keyframes }
-    const currentFrame = persistenceSnapshot.currentFrame
-    const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
+    const currentFrame = saveState.persistenceSnapshot.currentFrame
     event.merge({
       itemCount: itemsState.items.length,
       trackCount: itemsState.tracks.length,
@@ -529,13 +508,12 @@ export async function saveTimeline(
       keyframeCount: keyframesState.keyframes.length,
       currentFrame,
     })
-    const canonicalDoc = buildCanonicalProjectSnapshot()
     const liveProject = useProjectStore.getState().currentProject
     const project = await getProject(projectId)
     if (isSaveSuperseded()) throw new TimelineSaveAbortedError(projectId)
     if (!project) throw new Error(`Project not found: ${projectId}`)
-    const effectiveMetadata =
-      (canonicalDoc?.id === projectId ? canonicalDoc.metadata : undefined) ??
+    let effectiveMetadata =
+      (saveState.canonicalDoc?.id === projectId ? saveState.canonicalDoc.metadata : undefined) ??
       (liveProject?.id === projectId ? liveProject.metadata : undefined) ??
       project.metadata
     event.merge({
@@ -568,15 +546,13 @@ export async function saveTimeline(
         let thumbnailBlob: Blob | null = null
 
         const captureCanvasSource = usePreviewBridgeStore.getState().captureCanvasSource
-        if (captureCanvasSource && persistenceSnapshot.isRootTimelineLive) {
+        if (captureCanvasSource && saveState.persistenceSnapshot.isRootTimelineLive) {
           try {
             const sourceCanvas = await captureCanvasSource()
             if (sourceCanvas) {
               thumbnailBlob = await scaleCanvasToBlob(sourceCanvas, thumbWidth, thumbHeight, 0.85)
             }
-          } catch {
-            // Fall through to slow path
-          }
+          } catch {}
         }
 
         if (!thumbnailBlob && !isSaveSuperseded()) {
@@ -629,6 +605,23 @@ export async function saveTimeline(
       throw new TimelineSaveAbortedError(projectId)
     }
 
+    if (hasSaveStateAdvanced(saveState)) {
+      if (useSessionStore.getState().transactionDepth > 0) {
+        throw new TimelineSaveAbortedError(projectId)
+      }
+      await settleTimelineSnapshot()
+      if (isSaveSuperseded()) {
+        throw new TimelineSaveAbortedError(projectId)
+      }
+      saveState = captureRevisionLockedSaveSnapshot()
+      const freshLiveProject = useProjectStore.getState().currentProject
+      effectiveMetadata =
+        (saveState.canonicalDoc?.id === projectId ? saveState.canonicalDoc.metadata : undefined) ??
+        (freshLiveProject?.id === projectId ? freshLiveProject.metadata : undefined) ??
+        project.metadata
+    }
+
+    const { sanitizedTimeline, capturedDirtyVersion } = saveState
     const updatedAt = Date.now()
     const allItems: unknown[] = [
       ...(sanitizedTimeline.items ?? []),
@@ -667,7 +660,7 @@ export async function saveTimeline(
       const projectDest = await window.editorHost.workspace.resolvePath(
         `projects/${projectId}/project.json`,
       )
-      if (isSaveSuperseded()) {
+      if (isSaveSuperseded() || hasCommittedRevisionAdvanced(saveState)) {
         throw new TimelineSaveAbortedError(projectId)
       }
       const uiMetadataPayload = {
@@ -679,19 +672,13 @@ export async function saveTimeline(
         duration: project.duration,
         ...(thumbnailId ? { thumbnailId, thumbnail: null } : {}),
         timeline: {
-          ...canonicalTimeline,
-          markers: canonicalTimeline.markers ?? [],
-          inPoint: canonicalTimeline.inPoint ?? null,
-          outPoint: canonicalTimeline.outPoint ?? null,
-          ...(canonicalTimeline.compositions
-            ? {
-                compositions: canonicalTimeline.compositions.map((c) => ({
-                  ...c,
-                  markers: c.markers ?? [],
-                  inPoint: c.inPoint ?? null,
-                  outPoint: c.outPoint ?? null,
-                })),
-              }
+          currentFrame: canonicalTimeline.currentFrame,
+          zoomLevel: canonicalTimeline.zoomLevel,
+          scrollPosition: canonicalTimeline.scrollPosition,
+          ...(canonicalTimeline.subclips ? { subclips: canonicalTimeline.subclips } : {}),
+          ...(canonicalTimeline.sourceMarks ? { sourceMarks: canonicalTimeline.sourceMarks } : {}),
+          ...(canonicalTimeline.topLevelSequenceIds
+            ? { topLevelSequenceIds: canonicalTimeline.topLevelSequenceIds }
             : {}),
         },
       }
@@ -731,7 +718,7 @@ export async function saveTimeline(
         projects: state.projects.map((p) => (p.id === projectId ? nextProject : p)),
       }))
     } else {
-      if (isSaveSuperseded()) {
+      if (isSaveSuperseded() || hasCommittedRevisionAdvanced(saveState)) {
         throw new TimelineSaveAbortedError(projectId)
       }
       const expectedBase =

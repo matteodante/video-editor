@@ -1,12 +1,14 @@
+#[path = "api_journal.rs"]
+mod api_journal;
+
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use editor_core::commands::{Command, SessionDelta, SessionError};
 use editor_core::journal::{
-    JournalAction, decode_journal_bytes, encode_clean_journal, encode_entry, encode_header,
-    encode_redo, encode_snapshot, encode_undo, recover_journal_bytes,
+    JournalAction, encode_clean_journal, encode_entry, encode_header, encode_redo, encode_snapshot,
+    encode_undo, recover_journal_prefix_bytes,
 };
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project, RenderProject};
@@ -15,6 +17,21 @@ use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
+
+use api_journal::{
+    AppendFailure, append_synced_with_rollback, check_expected_revision, parse_initial_revision,
+    preserve_journal_before_reinit,
+};
+#[cfg(test)]
+use api_journal::{JournalAppendTarget, append_record_to_target};
+pub use api_journal::{
+    JournalRecoveryNotice, acquire_project_lock, atomic_write, find_divergent_journal_backup,
+    preserve_divergent_journal, quarantine_journal_bytes, write_project_json_checked,
+};
+
+#[cfg(test)]
+pub(crate) type TestJournalTargetFactory =
+    Arc<dyn Fn(&Path) -> std::io::Result<Box<dyn JournalAppendTarget>> + Send + Sync>;
 
 use crate::disk_cache::DiskCacheConfig;
 use crate::export::{
@@ -75,8 +92,12 @@ pub struct EngineApi {
     journal_seq: u64,
     last_persisted_revision: u64,
     journal_checkpointed: bool,
+    journal_sealed: Option<String>,
+    last_journal_notice: Option<JournalRecoveryNotice>,
     post_checkpoint_undo_depth: HashMap<Option<String>, usize>,
     post_checkpoint_redo_depth: HashMap<Option<String>, usize>,
+    #[cfg(test)]
+    journal_target_factory: Option<TestJournalTargetFactory>,
     media_files: HashMap<String, PathBuf>,
     color_spaces: Arc<ColorSpaceRegistry>,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
@@ -85,12 +106,6 @@ pub struct EngineApi {
     memory_budget: MemoryBudget,
     disk_cache: Option<DiskCacheConfig>,
     active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
-}
-
-fn parse_initial_revision(project_json: &str) -> u64 {
-    editor_core::project::io::document_revision(project_json)
-        .filter(|r| *r >= 1)
-        .unwrap_or(1)
 }
 
 fn sync_media_into_session(session: &mut Session, media_files: &HashMap<String, PathBuf>) {
@@ -123,8 +138,12 @@ impl EngineApi {
             journal_seq: 0,
             last_persisted_revision: rev,
             journal_checkpointed: false,
+            journal_sealed: None,
+            last_journal_notice: None,
             post_checkpoint_undo_depth: HashMap::new(),
             post_checkpoint_redo_depth: HashMap::new(),
+            #[cfg(test)]
+            journal_target_factory: None,
             media_files,
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
@@ -149,7 +168,7 @@ impl EngineApi {
         let rev = session.revision();
         let canonical = session.to_json().map_err(|e| e.to_string())?;
         let header = encode_header(rev, canonical).map_err(|e| e.to_string())?;
-        preserve_divergent_journal(&path, rev)?;
+        let notice = preserve_journal_before_reinit(&path, rev)?;
         atomic_write(&path, header.as_bytes())?;
         Ok(Self {
             session,
@@ -157,8 +176,12 @@ impl EngineApi {
             journal_seq: 0,
             last_persisted_revision: rev,
             journal_checkpointed: false,
+            journal_sealed: None,
+            last_journal_notice: notice,
             post_checkpoint_undo_depth: HashMap::new(),
             post_checkpoint_redo_depth: HashMap::new(),
+            #[cfg(test)]
+            journal_target_factory: None,
             media_files,
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
@@ -177,10 +200,21 @@ impl EngineApi {
         let path = journal_path.as_ref().to_path_buf();
         let bytes =
             std::fs::read(&path).map_err(|e| format!("read journal {}: {e}", path.display()))?;
-        let decoded = decode_journal_bytes(&bytes).map_err(|e| e.to_string())?;
-        let mut session = recover_journal_bytes(&bytes).map_err(|e| e.to_string())?;
+        let recovered = recover_journal_prefix_bytes(&bytes).map_err(|e| e.to_string())?;
+        let mut session = recovered.session;
+        let decoded = recovered.decoded;
         sync_media_into_session(&mut session, &media_files);
-        if decoded.ignored_truncated_tail || !bytes.ends_with(b"\n") {
+        let mut last_journal_notice = None;
+        if recovered.partial || decoded.ignored_truncated_tail {
+            let quarantined = quarantine_journal_bytes(&path, &bytes)?;
+            let clean = encode_clean_journal(&decoded).map_err(|e| e.to_string())?;
+            atomic_write(&path, clean.as_bytes())?;
+            last_journal_notice = Some(JournalRecoveryNotice {
+                partial_recovery: true,
+                reason: recovered.corruption_reason,
+                quarantined_path: Some(quarantined),
+            });
+        } else if !bytes.ends_with(b"\n") {
             let clean = encode_clean_journal(&decoded).map_err(|e| e.to_string())?;
             atomic_write(&path, clean.as_bytes())?;
         }
@@ -237,8 +271,12 @@ impl EngineApi {
             journal_seq: seq,
             last_persisted_revision: decoded.header.base_revision,
             journal_checkpointed: checkpointed,
+            journal_sealed: None,
+            last_journal_notice,
             post_checkpoint_undo_depth: undo_depth,
             post_checkpoint_redo_depth: redo_depth,
+            #[cfg(test)]
+            journal_target_factory: None,
             media_files,
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
@@ -350,6 +388,61 @@ impl EngineApi {
         self.last_persisted_revision
     }
 
+    pub fn is_journal_sealed(&self) -> bool {
+        self.journal_sealed.is_some()
+    }
+
+    pub fn journal_sealed_reason(&self) -> Option<&str> {
+        self.journal_sealed.as_deref()
+    }
+
+    pub fn last_journal_notice(&self) -> Option<&JournalRecoveryNotice> {
+        self.last_journal_notice.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_journal_target_factory(
+        &mut self,
+        factory: Option<TestJournalTargetFactory>,
+    ) {
+        self.journal_target_factory = factory;
+    }
+
+    fn ensure_journal_writable(&self) -> Result<(), SessionError> {
+        if let Some(reason) = &self.journal_sealed {
+            return Err(SessionError::Parse {
+                reason: format!("journal is sealed after an unrecoverable write error: {reason}"),
+            });
+        }
+        Ok(())
+    }
+
+    fn append_journal_bytes(&mut self, path: &Path, bytes: &[u8]) -> Result<(), SessionError> {
+        #[cfg(test)]
+        let outcome = if let Some(factory) = &self.journal_target_factory {
+            match factory(path) {
+                Ok(mut target) => append_record_to_target(path, target.as_mut(), bytes),
+                Err(e) => Err(AppendFailure::RolledBack(format!(
+                    "open journal {}: {e}",
+                    path.display()
+                ))),
+            }
+        } else {
+            append_synced_with_rollback(path, bytes)
+        };
+        #[cfg(not(test))]
+        let outcome = append_synced_with_rollback(path, bytes);
+
+        match outcome {
+            Ok(()) => Ok(()),
+            Err(AppendFailure::RolledBack(reason)) => Err(SessionError::Parse { reason }),
+            Err(AppendFailure::Sealed(reason)) => {
+                self.journal_sealed = Some(reason.clone());
+                Err(SessionError::Parse { reason })
+            }
+        }
+    }
+
     pub fn media_files(&self) -> &HashMap<String, PathBuf> {
         &self.media_files
     }
@@ -396,6 +489,7 @@ impl EngineApi {
         cmd: Command,
         base_revision: Option<u64>,
     ) -> Result<SessionDelta, SessionError> {
+        self.ensure_journal_writable()?;
         // The config behind a colour management setting must load and hold its names before the
         // project names it — including when nested inside `Command::Batch`.
         Self::validate_command_ocio_pre(&cmd)?;
@@ -419,13 +513,10 @@ impl EngineApi {
             }
             return Err(SessionError::Invalid { reason });
         }
-        if let Some(path) = &self.journal_path {
+        if let Some(path) = self.journal_path.clone() {
             let next_seq = self.journal_seq.saturating_add(1);
-            let write_res =
-                encode_entry(next_seq, base_revision, cmd_for_journal).and_then(|line| {
-                    append_synced(path, line.as_bytes())
-                        .map_err(|reason| SessionError::Parse { reason })
-                });
+            let write_res = encode_entry(next_seq, base_revision, cmd_for_journal)
+                .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()));
             if let Err(err) = write_res {
                 if let Some(prev) = snapshot {
                     self.session = prev;
@@ -446,10 +537,11 @@ impl EngineApi {
     }
 
     pub fn undo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
+        self.ensure_journal_writable()?;
         let scope = composition_id.map(str::to_owned);
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
         let delta = self.session.undo(composition_id)?;
-        if let Some(path) = &self.journal_path {
+        if let Some(path) = self.journal_path.clone() {
             let next_seq = self.journal_seq.saturating_add(1);
             let post_depth = self
                 .post_checkpoint_undo_depth
@@ -459,15 +551,11 @@ impl EngineApi {
             let needs_snapshot = self.journal_checkpointed && post_depth == 0;
             let write_res = if needs_snapshot {
                 let canonical = self.session.to_json()?;
-                encode_snapshot(next_seq, self.session.revision(), canonical).and_then(|line| {
-                    append_synced(path, line.as_bytes())
-                        .map_err(|reason| SessionError::Parse { reason })
-                })
+                encode_snapshot(next_seq, self.session.revision(), canonical)
+                    .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()))
             } else {
-                encode_undo(next_seq, composition_id).and_then(|line| {
-                    append_synced(path, line.as_bytes())
-                        .map_err(|reason| SessionError::Parse { reason })
-                })
+                encode_undo(next_seq, composition_id)
+                    .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()))
             };
             if let Err(err) = write_res {
                 if let Some(prev) = snapshot {
@@ -491,10 +579,11 @@ impl EngineApi {
     }
 
     pub fn redo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
+        self.ensure_journal_writable()?;
         let scope = composition_id.map(str::to_owned);
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
         let delta = self.session.redo(composition_id)?;
-        if let Some(path) = &self.journal_path {
+        if let Some(path) = self.journal_path.clone() {
             let next_seq = self.journal_seq.saturating_add(1);
             let post_depth = self
                 .post_checkpoint_redo_depth
@@ -504,15 +593,11 @@ impl EngineApi {
             let needs_snapshot = self.journal_checkpointed && post_depth == 0;
             let write_res = if needs_snapshot {
                 let canonical = self.session.to_json()?;
-                encode_snapshot(next_seq, self.session.revision(), canonical).and_then(|line| {
-                    append_synced(path, line.as_bytes())
-                        .map_err(|reason| SessionError::Parse { reason })
-                })
+                encode_snapshot(next_seq, self.session.revision(), canonical)
+                    .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()))
             } else {
-                encode_redo(next_seq, composition_id).and_then(|line| {
-                    append_synced(path, line.as_bytes())
-                        .map_err(|reason| SessionError::Parse { reason })
-                })
+                encode_redo(next_seq, composition_id)
+                    .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()))
             };
             if let Err(err) = write_res {
                 if let Some(prev) = snapshot {
@@ -575,6 +660,8 @@ impl EngineApi {
             atomic_write(jpath, header.as_bytes())?;
             self.journal_seq = 0;
             self.journal_checkpointed = true;
+            self.journal_sealed = None;
+            self.last_journal_notice = None;
             self.post_checkpoint_undo_depth.clear();
             self.post_checkpoint_redo_depth.clear();
         }
@@ -962,254 +1049,6 @@ impl EngineApi {
     }
 }
 
-fn check_expected_revision(
-    existing: Option<&str>,
-    expected_base_revision: Option<u64>,
-) -> Result<(), String> {
-    if let Some(expected) = expected_base_revision
-        && let Some(actual) = existing.and_then(editor_core::project::io::document_revision)
-        && actual != expected
-    {
-        return Err(format!(
-            "revision conflict: expected {expected}, found {actual} ({{\"code\":\"revisionConflict\",\"expected\":{expected},\"actual\":{actual}}})"
-        ));
-    }
-    Ok(())
-}
-
-/// Atomically compare `expected_base_revision` against the on-disk revision and write
-/// `project_json` while holding the same OS advisory lock (`<path>.lock`) as
-/// `EngineApi::save_project_checked` and CLI `editor apply`.
-pub fn write_project_json_checked(
-    destination: impl AsRef<Path>,
-    project_json: &str,
-    expected_base_revision: Option<u64>,
-) -> Result<u64, String> {
-    let dest = destination.as_ref();
-    let _lock = acquire_project_lock(dest)?;
-    let existing = std::fs::read_to_string(dest).ok();
-    check_expected_revision(existing.as_deref(), expected_base_revision)?;
-    atomic_write(dest, project_json.as_bytes())?;
-    Ok(parse_initial_revision(project_json))
-}
-
-/// Acquire an exclusive advisory OS lock on `<path>.lock` to serialize writers.
-pub fn acquire_project_lock(path: &Path) -> Result<std::fs::File, String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("create lock dir {}: {e}", parent.display()))?;
-    }
-    let mut lock_os = path.as_os_str().to_os_string();
-    lock_os.push(".lock");
-    let lock_path = PathBuf::from(lock_os);
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| format!("open project lock {}: {e}", lock_path.display()))?;
-    file.lock()
-        .map_err(|e| format!("lock project {}: {e}", lock_path.display()))?;
-    Ok(file)
-}
-
-fn conflict_journal_stem_ext(path: &Path) -> (String, String) {
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("session.journal")
-        .to_owned();
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| format!(".{s}"))
-        .unwrap_or_default();
-    (stem, ext)
-}
-
-/// Preserves an existing journal containing unrecovered local edits before `open_with_journal`
-/// resets the active journal to a newer external revision (`new_revision > base_revision`).
-///
-/// The original journal bytes are copied atomically to a non-clobbering sibling
-/// `<stem>.conflict-r<base_revision>[-N]<ext>` file so unsaved edits survive an external update
-/// followed by a crash.
-pub fn preserve_divergent_journal(
-    path: &Path,
-    new_revision: u64,
-) -> Result<Option<PathBuf>, String> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("read existing journal {}: {e}", path.display())),
-    };
-    let Ok(decoded) = decode_journal_bytes(&bytes) else {
-        return Ok(None);
-    };
-    let has_unsaved = !decoded.records.is_empty() || decoded.ignored_truncated_tail;
-    if !has_unsaved
-        || decoded.header.base_revision == 0
-        || new_revision <= decoded.header.base_revision
-    {
-        return Ok(None);
-    }
-    let (stem, ext) = conflict_journal_stem_ext(path);
-    let base_rev = decoded.header.base_revision;
-    let mut backup_path = path.with_file_name(format!("{stem}.conflict-r{base_rev}{ext}"));
-    if backup_path.exists() {
-        if std::fs::read(&backup_path).ok().as_deref() == Some(bytes.as_slice()) {
-            return Ok(Some(backup_path));
-        }
-        let mut suffix = 2u32;
-        loop {
-            let candidate =
-                path.with_file_name(format!("{stem}.conflict-r{base_rev}-{suffix}{ext}"));
-            if !candidate.exists() {
-                backup_path = candidate;
-                break;
-            }
-            if std::fs::read(&candidate).ok().as_deref() == Some(bytes.as_slice()) {
-                return Ok(Some(candidate));
-            }
-            suffix = suffix.saturating_add(1);
-            if suffix > 9999 {
-                return Err(format!(
-                    "too many conflict journal backups beside {}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    atomic_write(&backup_path, &bytes)?;
-    Ok(Some(backup_path))
-}
-
-/// Finds the most recent recoverable conflict journal backup saved beside `path`.
-pub fn find_divergent_journal_backup(path: &Path) -> Option<(PathBuf, u64, usize)> {
-    let parent = path.parent()?;
-    let (stem, ext) = conflict_journal_stem_ext(path);
-    let prefix = format!("{stem}.conflict-r");
-    let entries = std::fs::read_dir(parent).ok()?;
-    let mut best: Option<(std::time::SystemTime, String, PathBuf, u64, usize)> = None;
-    for entry in entries.flatten() {
-        let candidate = entry.path();
-        let Some(name) = candidate.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let Some(rest) = name.strip_prefix(&prefix) else {
-            continue;
-        };
-        let Some(mid) = rest.strip_suffix(&ext) else {
-            continue;
-        };
-        if !mid.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&candidate) else {
-            continue;
-        };
-        let Ok(decoded) = decode_journal_bytes(&bytes) else {
-            continue;
-        };
-        if decoded.records.is_empty() && !decoded.ignored_truncated_tail {
-            continue;
-        }
-        let modified = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::UNIX_EPOCH);
-        let name_owned = name.to_owned();
-        let is_newer = match &best {
-            None => true,
-            Some((best_time, best_name, _, _, _)) => {
-                (modified, &name_owned) > (*best_time, best_name)
-            }
-        };
-        if is_newer {
-            best = Some((
-                modified,
-                name_owned,
-                candidate,
-                decoded.header.base_revision,
-                decoded.records.len(),
-            ));
-        }
-    }
-    best.map(|(_, _, p, rev, count)| (p, rev, count))
-}
-
-pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
-    }
-    let seq = crate::proxy::next_tmp_seq();
-    let tmp_name = format!(
-        "{}.tmp.{}.{seq}",
-        path.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("project"),
-        std::process::id(),
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    let write_res = (|| -> Result<(), String> {
-        let mut file = std::fs::File::create(&tmp_path)
-            .map_err(|e| format!("create temp file {}: {e}", tmp_path.display()))?;
-        file.write_all(bytes)
-            .map_err(|e| format!("write temp file {}: {e}", tmp_path.display()))?;
-        file.sync_all()
-            .map_err(|e| format!("sync temp file {}: {e}", tmp_path.display()))?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(err);
-    }
-    // Never remove `path` before renaming: on Windows `std::fs::rename` replaces existing files
-    // atomically, and transient sharing/permission errors from AV or file watchers are resolved
-    // by retrying without leaving `path` delete-pending or lost.
-    let max_attempts: usize = if cfg!(windows) { 6 } else { 1 };
-    for attempt in 0..max_attempts {
-        match std::fs::rename(&tmp_path, path) {
-            Ok(()) => return Ok(()),
-            Err(err) => {
-                let transient = cfg!(windows)
-                    && (err.kind() == std::io::ErrorKind::PermissionDenied
-                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)));
-                if transient && attempt + 1 < max_attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1)));
-                    continue;
-                }
-                let _ = std::fs::remove_file(&tmp_path);
-                return Err(format!(
-                    "rename {} -> {}: {err}",
-                    tmp_path.display(),
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn append_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|e| format!("open journal {}: {e}", path.display()))?;
-    file.write_all(bytes)
-        .map_err(|e| format!("append journal {}: {e}", path.display()))?;
-    file.sync_data()
-        .map_err(|e| format!("sync journal {}: {e}", path.display()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1458,7 +1297,7 @@ mod tests {
         let saved = read_saved(&dest);
         assert_eq!(saved.name.as_deref(), Some("Renamed UI"));
         assert_eq!(saved.timeline.zoom_level, Some(2.5));
-        assert_eq!(saved.timeline.tracks[0].name.as_deref(), Some("Video 1"));
+        assert_eq!(saved.timeline.tracks[0].name.as_deref(), Some("V1"));
 
         // Simulate external MCP bump on disk from revision 2 -> 3.
         let disk = std::fs::read_to_string(&dest).expect("read");

@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Enregistrer une copie récupérée",
       "divergentCopySuffix": "Récupéré",
       "divergentSaved": "Modifications récupérées enregistrées sous \"{{name}}\"",
-      "divergentSaveFailed": "Impossible d’enregistrer la copie récupérée"
+      "divergentSaveFailed": "Impossible d’enregistrer la copie récupérée",
+      "journalQuarantined": "Le journal de la session précédente était endommagé et n’a pas pu être rejoué. Une copie de sauvegarde a été mise en quarantaine à côté du projet.",
+      "partialRecovered": "Les modifications valides d’un journal de session endommagé ont été récupérées. Le journal d’origine a été mis en quarantaine à côté du projet.",
+      "workerFallback": "Le moteur a redémarré et n’a pas pu rejouer le journal de session. Le dernier projet enregistré a été rouvert et le journal d’origine a été mis en quarantaine."
     },
     "externalSync": {
       "conflictTitle": "Projet mis à jour sur le disque",

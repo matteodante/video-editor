@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Salvar cópia recuperada",
       "divergentCopySuffix": "Recuperado",
       "divergentSaved": "Alterações recuperadas salvas em \"{{name}}\"",
-      "divergentSaveFailed": "Falha ao salvar a cópia recuperada"
+      "divergentSaveFailed": "Falha ao salvar a cópia recuperada",
+      "journalQuarantined": "O diário da sessão anterior estava danificado e não pôde ser reproduzido. Uma cópia de backup foi colocada em quarentena ao lado do projeto.",
+      "partialRecovered": "As edições válidas de um diário de sessão danificado foram recuperadas. O diário original foi colocado em quarentena ao lado do projeto.",
+      "workerFallback": "O motor foi reiniciado e não pôde reproduzir o diário da sessão. O último projeto salvo foi reaberto e o diário original foi colocado em quarentena."
     },
     "externalSync": {
       "conflictTitle": "Projeto atualizado no disco",

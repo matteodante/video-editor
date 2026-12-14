@@ -265,12 +265,78 @@ pub(crate) fn save_session_project_json(
         apply_extension_overlays(&mut out, overlays);
     }
     if let Some(editor_str) = editor {
-        let editor_val: Value =
+        let mut editor_val: Value =
             serde_json::from_str(editor_str).map_err(|e| format!("parse ui metadata json: {e}"))?;
+        strip_session_owned_overlay_fields(&mut editor_val);
         merge_non_engine_metadata_overlay(&mut out, &editor_val);
+        apply_session_owned_ui_meta(&mut out, ui_meta, true);
         apply_extension_overlays(&mut out, overlays);
     }
     finalize_saved_project_json(out, revision)
+}
+
+fn strip_session_owned_overlay_fields(editor_val: &mut Value) {
+    let Some(tl) = editor_val
+        .get_mut("timeline")
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    strip_session_owned_timeline_fields(tl, false);
+    if let Some(comps) = tl.get_mut("compositions").and_then(Value::as_array_mut) {
+        for comp in comps {
+            if let Some(comp_obj) = comp.as_object_mut() {
+                strip_session_owned_timeline_fields(comp_obj, true);
+            }
+        }
+    }
+}
+
+fn strip_session_owned_timeline_fields(obj: &mut Map<String, Value>, is_composition: bool) {
+    for key in [
+        "markers",
+        "inPoint",
+        "outPoint",
+        "autoMark",
+        "separatedVectorProperties",
+    ] {
+        obj.remove(key);
+    }
+    if is_composition {
+        obj.remove("name");
+        obj.remove("editorKind");
+    }
+    if let Some(tracks) = obj.get_mut("tracks").and_then(Value::as_array_mut) {
+        for track in tracks {
+            if let Some(track_obj) = track.as_object_mut() {
+                for key in [
+                    "name",
+                    "kind",
+                    "height",
+                    "color",
+                    "isGroup",
+                    "isCollapsed",
+                    "parentTrackId",
+                ] {
+                    track_obj.remove(key);
+                }
+            }
+        }
+    }
+    if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            if let Some(item_obj) = item.as_object_mut() {
+                for key in [
+                    "label",
+                    "sourceDuration",
+                    "transcriptCaptions",
+                    "shadowRemoval",
+                ] {
+                    item_obj.remove(key);
+                }
+            }
+        }
+    }
 }
 
 fn serialize_session_project_value(
@@ -291,6 +357,21 @@ fn apply_ui_meta(root: &mut Value, ui_meta: &SessionUiMeta, remove_absent: bool)
         return;
     };
     apply_envelope(root_obj, &ui_meta.envelope);
+    apply_session_owned_ui_meta_on_root(root_obj, ui_meta, remove_absent);
+}
+
+fn apply_session_owned_ui_meta(root: &mut Value, ui_meta: &SessionUiMeta, remove_absent: bool) {
+    let Some(root_obj) = root.as_object_mut() else {
+        return;
+    };
+    apply_session_owned_ui_meta_on_root(root_obj, ui_meta, remove_absent);
+}
+
+fn apply_session_owned_ui_meta_on_root(
+    root_obj: &mut Map<String, Value>,
+    ui_meta: &SessionUiMeta,
+    remove_absent: bool,
+) {
     if let Some(tl) = root_obj.get_mut("timeline").and_then(Value::as_object_mut) {
         apply_in_out(tl, &ui_meta.root_in_out, remove_absent);
         if remove_absent {

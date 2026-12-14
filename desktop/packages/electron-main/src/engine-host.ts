@@ -1,4 +1,9 @@
-import type { RamCacheStatus } from '@editor/host-bridge'
+import {
+  TransportTimeoutError,
+  WorkerExitedError,
+  type CompositionHistoryDepth,
+  type RamCacheStatus,
+} from '@editor/host-bridge'
 import fs from 'node:fs'
 import {
   absNow,
@@ -143,10 +148,16 @@ export class EngineHost extends EngineHostTransportBase {
       if (this.shuttingDown) return
       const child = this.child
       if (this.activeSession && child) {
+        const recoveryTimeoutMs = Math.max(1, this.options.recoveryTimeoutMs ?? 15000)
         let rev = 0
         let projectJson = this.activeSession.projectJson
         let undoDepth = 0
         let redoDepth = 0
+        let compositionDepths: Record<string, CompositionHistoryDepth> | undefined
+        let fallback = false
+        let partialRecovery = false
+        let recoveryWarning: string | undefined
+        let quarantinedJournalPath: string | undefined
         try {
           const recovered = await this.sendWorkerRequest(
             child,
@@ -155,7 +166,7 @@ export class EngineHost extends EngineHostTransportBase {
               journalPath: this.activeSession.journalPath,
               media: this.activeSession.media,
             },
-            15000,
+            recoveryTimeoutMs,
           )
           rev = Number(recovered.revision ?? 0)
           if (typeof recovered.projectJson === 'string' && recovered.projectJson.length > 0) {
@@ -163,7 +174,43 @@ export class EngineHost extends EngineHostTransportBase {
           }
           undoDepth = Number(recovered.undoDepth ?? 0)
           redoDepth = Number(recovered.redoDepth ?? 0)
-        } catch {
+          if (recovered.compositionDepths && typeof recovered.compositionDepths === 'object') {
+            compositionDepths = recovered.compositionDepths as Record<
+              string,
+              CompositionHistoryDepth
+            >
+          }
+          const notice = recovered.recoveryNotice as
+            | { partialRecovery?: boolean; reason?: string; quarantinedPath?: string }
+            | undefined
+          if (notice) {
+            partialRecovery = Boolean(notice.partialRecovery)
+            if (typeof notice.reason === 'string' && notice.reason.length > 0) {
+              recoveryWarning = notice.reason
+            }
+            if (typeof notice.quarantinedPath === 'string' && notice.quarantinedPath.length > 0) {
+              quarantinedJournalPath = notice.quarantinedPath
+            }
+          }
+        } catch (recoverErr) {
+          if (
+            recoverErr instanceof TransportTimeoutError ||
+            recoverErr instanceof WorkerExitedError
+          ) {
+            this.options.onDiag?.(
+              'worker',
+              'worker.recover_timeout',
+              {
+                message: recoverErr.message,
+                journalPath: this.activeSession.journalPath,
+              },
+              'error',
+            )
+            throw recoverErr
+          }
+          fallback = true
+          recoveryWarning = recoverErr instanceof Error ? recoverErr.message : String(recoverErr)
+          compositionDepths = {}
           let fallbackJson = this.activeSession.projectJson
           if (this.activeSession.savedProjectPath) {
             try {
@@ -182,9 +229,18 @@ export class EngineHost extends EngineHostTransportBase {
               journalPath: this.activeSession.journalPath,
               media: this.activeSession.media,
             },
-            15000,
+            recoveryTimeoutMs,
           )
           rev = Number(opened.revision ?? 0)
+          const openNotice = opened.recoveryNotice as
+            | { quarantinedPath?: string; reason?: string }
+            | undefined
+          if (
+            typeof openNotice?.quarantinedPath === 'string' &&
+            openNotice.quarantinedPath.length > 0
+          ) {
+            quarantinedJournalPath = openNotice.quarantinedPath
+          }
         }
         if (this.shuttingDown) return
         this.activeSession = {
@@ -196,6 +252,11 @@ export class EngineHost extends EngineHostTransportBase {
           projectJson,
           undoDepth,
           redoDepth,
+          ...(compositionDepths !== undefined ? { compositionDepths } : {}),
+          ...(fallback ? { fallback: true } : {}),
+          ...(partialRecovery ? { partialRecovery: true } : {}),
+          ...(recoveryWarning ? { recoveryWarning } : {}),
+          ...(quarantinedJournalPath ? { quarantinedJournalPath } : {}),
         })
       }
       if (this.lastOpen) {

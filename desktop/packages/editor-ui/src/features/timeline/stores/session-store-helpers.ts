@@ -2,7 +2,10 @@ import {
   ProjectionError,
   type EditorCommand,
   type SessionBridge,
+  type SessionRecoveredEvent,
 } from '@editor/host-bridge'
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import { useMarkersStore } from './markers-store'
 import {
   captureUiDisplayMeta,
@@ -323,6 +326,80 @@ export function syncEntriesToEngineDepth(
   return [...synthetic, ...trimmed].slice(-MAX_UNDO_HISTORY)
 }
 
+export interface ContextHistorySnapshot {
+  undoEntries: SessionHistoryEntry[]
+  redoEntries: SessionHistoryEntry[]
+}
+
+export function reconcileContextHistories(
+  activeContextKey: string,
+  activeUndoEntries: SessionHistoryEntry[],
+  activeRedoEntries: SessionHistoryEntry[],
+  historyByContext: Record<string, ContextHistorySnapshot>,
+  rootUndoDepth: number,
+  rootRedoDepth: number,
+  compositionDepths?: Readonly<
+    Record<string, { readonly undoDepth: number; readonly redoDepth: number }>
+  >,
+): {
+  undoEntries: SessionHistoryEntry[]
+  redoEntries: SessionHistoryEntry[]
+  historyByContext: Record<string, ContextHistorySnapshot>
+} {
+  const depthFor = (key: string): { undoDepth: number; redoDepth: number } | null => {
+    if (key === ROOT_HISTORY_CONTEXT) {
+      return { undoDepth: rootUndoDepth, redoDepth: rootRedoDepth }
+    }
+    if (compositionDepths !== undefined) {
+      const entry = compositionDepths[key]
+      return entry
+        ? { undoDepth: entry.undoDepth, redoDepth: entry.redoDepth }
+        : { undoDepth: 0, redoDepth: 0 }
+    }
+    if (key === activeContextKey) {
+      return { undoDepth: rootUndoDepth, redoDepth: rootRedoDepth }
+    }
+    return null
+  }
+
+  const activeTarget = depthFor(activeContextKey)
+  const undoEntries = activeTarget
+    ? syncEntriesToEngineDepth(activeUndoEntries, activeTarget.undoDepth)
+    : activeUndoEntries
+  const redoEntries = activeTarget
+    ? syncEntriesToEngineDepth(activeRedoEntries, activeTarget.redoDepth)
+    : activeRedoEntries
+
+  const nextParked: Record<string, ContextHistorySnapshot> = {}
+  const parkedKeys = new Set<string>(Object.keys(historyByContext))
+  if (activeContextKey !== ROOT_HISTORY_CONTEXT && (rootUndoDepth > 0 || rootRedoDepth > 0)) {
+    parkedKeys.add(ROOT_HISTORY_CONTEXT)
+  }
+  if (compositionDepths) {
+    for (const [cid, depth] of Object.entries(compositionDepths)) {
+      if (cid !== activeContextKey && (depth.undoDepth > 0 || depth.redoDepth > 0)) {
+        parkedKeys.add(cid)
+      }
+    }
+  }
+  parkedKeys.delete(activeContextKey)
+
+  for (const key of parkedKeys) {
+    const existing = historyByContext[key] ?? { undoEntries: [], redoEntries: [] }
+    const target = depthFor(key)
+    if (!target) {
+      nextParked[key] = existing
+      continue
+    }
+    nextParked[key] = {
+      undoEntries: syncEntriesToEngineDepth(existing.undoEntries, target.undoDepth),
+      redoEntries: syncEntriesToEngineDepth(existing.redoEntries, target.redoDepth),
+    }
+  }
+
+  return { undoEntries, redoEntries, historyByContext: nextParked }
+}
+
 export function mergeDisplayMeta(prev: UiDisplayMeta | null, next: UiDisplayMeta): UiDisplayMeta {
   if (!prev) return next
   const separatedVectorPropertiesByItemId: Record<string, string[]> = {}
@@ -412,6 +489,91 @@ export function isConflictJournalFileName(fileName: string, journalPath: string)
 export function joinJournalSiblingPath(journalPath: string, fileName: string): string {
   const { dir } = splitJournalPath(journalPath)
   return `${dir}${fileName}`
+}
+
+export type ConflictBackupSnapshot =
+  | { readonly kind: 'names'; readonly names: Set<string> }
+  | { readonly kind: 'status'; readonly backupPath: string | null }
+
+export async function captureConflictBackupState(
+  projectId: string,
+  journalPath: string,
+): Promise<ConflictBackupSnapshot> {
+  try {
+    const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
+    if (Array.isArray(entries)) {
+      const names = new Set<string>()
+      for (const entry of entries) {
+        if (entry.kind === 'file' && isConflictJournalFileName(entry.name, journalPath)) {
+          names.add(entry.name)
+        }
+      }
+      return { kind: 'names', names }
+    }
+  } catch {}
+  try {
+    const status = await window.editorHost?.session?.checkJournal(journalPath)
+    return { kind: 'status', backupPath: status?.divergentBackupPath ?? null }
+  } catch {
+    return { kind: 'status', backupPath: null }
+  }
+}
+
+export async function detectNewConflictBackups(
+  projectId: string,
+  journalPath: string,
+  before: ConflictBackupSnapshot,
+): Promise<string[]> {
+  if (before.kind === 'names') {
+    try {
+      const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
+      if (Array.isArray(entries)) {
+        const created: string[] = []
+        for (const entry of entries) {
+          if (
+            entry.kind === 'file' &&
+            isConflictJournalFileName(entry.name, journalPath) &&
+            !before.names.has(entry.name)
+          ) {
+            created.push(joinJournalSiblingPath(journalPath, entry.name))
+          }
+        }
+        return created
+      }
+    } catch {}
+    return []
+  }
+  try {
+    const status = await window.editorHost?.session?.checkJournal(journalPath)
+    const afterBackup = status?.divergentBackupPath ?? null
+    if (afterBackup && afterBackup !== before.backupPath) {
+      return [afterBackup]
+    }
+  } catch {}
+  return []
+}
+
+export function notifyJournalQuarantined(reason: string | null | undefined, journalPath: string): void {
+  console.warn('[useSessionStore] session journal damaged and quarantined:', reason ?? 'truncated', journalPath)
+  toast.warning(i18n.t('editor.recovery.journalQuarantined'))
+}
+
+export function notifyPartialJournalRecovered(reason: string | null | undefined): void {
+  console.warn('[useSessionStore] recovered valid prefix from damaged journal:', reason ?? 'truncated tail')
+  toast.warning(i18n.t('editor.recovery.partialRecovered'))
+}
+
+export function notifySessionRecoveryEvent(event: SessionRecoveredEvent): void {
+  if (event.fallback) {
+    console.warn(
+      '[useSessionStore] worker recovery fell back to saved project:',
+      event.recoveryWarning ?? 'journal replay failed',
+      event.quarantinedJournalPath ?? '',
+    )
+    toast.warning(i18n.t('editor.recovery.workerFallback'))
+  } else if (event.partialRecovery) {
+    notifyPartialJournalRecovered(event.recoveryWarning)
+  }
 }
 
 

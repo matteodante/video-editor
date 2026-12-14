@@ -26,7 +26,7 @@ export type {
   ChannelStripDspPatchCommand,
   ChannelTargetCommand,
   ColorManagement,
-  CommandPropertyValue,
+  CommandPropertyValue, CompositionHistoryDepth,
   CompressorConfigCommand,
   CropPatch,
   DeEsserConfigCommand,

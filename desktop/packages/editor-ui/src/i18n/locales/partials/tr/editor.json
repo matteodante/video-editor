@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Kurtarılan kopyayı kaydet",
       "divergentCopySuffix": "Kurtarıldı",
       "divergentSaved": "Kurtarılan düzenlemeler \"{{name}}\" olarak kaydedildi",
-      "divergentSaveFailed": "Kurtarılan kopya kaydedilemedi"
+      "divergentSaveFailed": "Kurtarılan kopya kaydedilemedi",
+      "journalQuarantined": "Önceki oturum günlüğü hasarlıydı ve yeniden oynatılamadı. Proje yanına bir yedek kopya karantinaya alındı.",
+      "partialRecovered": "Hasarlı bir oturum günlüğünden geçerli düzenlemeler kurtarıldı. Orijinal günlük proje yanında karantinaya alındı.",
+      "workerFallback": "Motor yeniden başlatıldı ve oturum günlüğünü yeniden oynatamadı. Son kaydedilen proje yeniden açıldı ve orijinal günlük karantinaya alındı."
     },
     "externalSync": {
       "conflictTitle": "Proje diskte güncellendi",

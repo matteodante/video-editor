@@ -76,6 +76,12 @@ interface NativeSession {
   redo(compositionId?: string): string
   undoDepth?(compositionId?: string): number
   redoDepth?(compositionId?: string): number
+  historyDepths?(): Record<string, { undoDepth: number; redoDepth: number }>
+  lastRecoveryNotice?(): {
+    partialRecovery: boolean
+    reason?: string | null
+    quarantinedPath?: string | null
+  } | null
   revision(): number
   projectJson(): string
   queryExpression?(requestJson: string): string

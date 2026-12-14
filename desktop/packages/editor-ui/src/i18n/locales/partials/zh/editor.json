@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "保存恢复的副本",
       "divergentCopySuffix": "已恢复",
       "divergentSaved": "已将恢复的编辑保存为“{{name}}”",
-      "divergentSaveFailed": "保存恢复副本失败"
+      "divergentSaveFailed": "保存恢复副本失败",
+      "journalQuarantined": "上一次会话日志已损坏，无法重放。已在项目旁隔离保存备份副本。",
+      "partialRecovered": "已从损坏的会话日志中恢复有效编辑。原始日志已隔离保存在项目旁。",
+      "workerFallback": "引擎已重启且无法重放会话日志。已重新打开上次保存的项目并隔离原始日志。"
     },
     "externalSync": {
       "conflictTitle": "磁盘上的项目已更新",

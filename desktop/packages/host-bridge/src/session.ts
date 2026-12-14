@@ -226,11 +226,21 @@ export interface ExpressionReport {
   readonly error: ExpressionDiagnostic | null
 }
 
+export interface CompositionHistoryDepth {
+  readonly undoDepth: number
+  readonly redoDepth: number
+}
+
 export interface SessionRecoveredEvent {
   readonly revision: number
   readonly projectJson: string
   readonly undoDepth: number
   readonly redoDepth: number
+  readonly compositionDepths?: Readonly<Record<string, CompositionHistoryDepth>>
+  readonly fallback?: boolean
+  readonly partialRecovery?: boolean
+  readonly recoveryWarning?: string
+  readonly quarantinedJournalPath?: string
 }
 
 export interface SessionSnapshot {
@@ -238,6 +248,7 @@ export interface SessionSnapshot {
   readonly projectJson: string
   readonly undoDepth: number
   readonly redoDepth: number
+  readonly compositionDepths?: Readonly<Record<string, CompositionHistoryDepth>>
 }
 
 export interface EvaluatedTransformSnapshot {

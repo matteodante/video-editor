@@ -31,8 +31,15 @@ import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { installTestSessionBridge } from '../test-helpers'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { clearPersistedProjectRevision, saveTimeline } from './timeline-persistence'
+import { useMarkersStore } from './markers-store'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import {
+  clearPersistedProjectRevision,
+  saveTimeline,
+  TimelineSaveAbortedError,
+} from './timeline-persistence'
 import { moveItem } from './actions/item-actions'
+import { addMarker, setInPoint, setOutPoint } from './actions/marker-actions'
 import { applySpeedCurve } from '@/studio/speed/actions'
 
 function makeTrack(): TimelineTrack {
@@ -72,6 +79,9 @@ function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
 describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeline', () => {
   beforeEach(() => {
     resolveUpdateProject = null
+    usePreviewBridgeStore.getState().setCaptureCanvasSource(null)
+    useMarkersStore.getState().setMarkers([])
+    useMarkersStore.getState().setInOutPoints(null, null)
     useTimelineSettingsStore.getState().setFps(30)
     useTimelineSettingsStore.getState().markClean()
     useItemsStore.getState().setTracks([makeTrack()])
@@ -186,5 +196,69 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
       height: 2160,
       fps: 60,
     })
+  })
+
+  it('re-snapshots newer in/out points and markers edited during async thumbnail capture and omits Rust-owned fields from save overlay', async () => {
+    const saveProjectSpy = vi.spyOn(window.editorHost!.session!, 'saveProject')
+    ;(window.editorHost as unknown as Record<string, unknown>).workspace = {
+      resolvePath: vi.fn(async (rel: string) => `/tmp/ws/${rel}`),
+    }
+
+    let releaseCapture!: () => void
+    usePreviewBridgeStore.getState().setCaptureCanvasSource(
+      () =>
+        new Promise((resolve) => {
+          releaseCapture = () => resolve(null)
+        }),
+    )
+
+    const savePromise = saveTimeline('proj-1')
+    await vi.waitFor(() => expect(releaseCapture).toBeTypeOf('function'))
+
+    setInPoint(12)
+    setOutPoint(48)
+    addMarker(24, '#ff0000', 'After thumb start')
+    await useSessionStore.getState().flush()
+
+    releaseCapture()
+    await savePromise
+
+    expect(saveProjectSpy).toHaveBeenCalledTimes(1)
+    const overlayPayload = JSON.parse(String(saveProjectSpy.mock.calls[0]![1])) as {
+      timeline?: Record<string, unknown>
+    }
+    expect(overlayPayload.timeline?.inPoint).toBeUndefined()
+    expect(overlayPayload.timeline?.outPoint).toBeUndefined()
+    expect(overlayPayload.timeline?.markers).toBeUndefined()
+    expect(overlayPayload.timeline?.tracks).toBeUndefined()
+    expect(overlayPayload.timeline?.items).toBeUndefined()
+
+    const savedTimeline = useProjectStore.getState().currentProject?.timeline
+    expect(savedTimeline?.inPoint).toBe(12)
+    expect(savedTimeline?.outPoint).toBe(48)
+    expect(savedTimeline?.markers?.map((m) => m.label)).toEqual(['After thumb start'])
+  })
+
+  it('aborts save cleanly when session revision advances while resolving project path', async () => {
+    const saveProjectSpy = vi.spyOn(window.editorHost!.session!, 'saveProject')
+    let releaseResolvePath!: (path: string) => void
+    ;(window.editorHost as unknown as Record<string, unknown>).workspace = {
+      resolvePath: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            releaseResolvePath = resolve
+          }),
+      ),
+    }
+
+    const savePromise = saveTimeline('proj-1')
+    await vi.waitFor(() => expect(releaseResolvePath).toBeTypeOf('function'))
+
+    setInPoint(18)
+    await useSessionStore.getState().flush()
+
+    releaseResolvePath('/tmp/ws/projects/proj-1/project.json')
+    await expect(savePromise).rejects.toBeInstanceOf(TimelineSaveAbortedError)
+    expect(saveProjectSpy).not.toHaveBeenCalled()
   })
 })

@@ -102,6 +102,8 @@ import {
   resolvePluginWorkerBinEnv,
   type EngineOpenParams,
 } from '../src/engine-host'
+import { handleSessionMessage } from '../src/engine-worker-session'
+import type { NativeSession, WorkerContext } from '../src/engine-worker-types'
 
 const baseOpenParams = (overrides: Partial<EngineOpenParams> = {}): EngineOpenParams => ({
   project: JSON.stringify({ name: 'test', timeline: { tracks: [], items: [] } }),
@@ -1900,5 +1902,250 @@ describe('EngineHost media viewers', () => {
 
     secondOpenShouldReject = false
     await host.closeAndShutdown()
+  })
+
+  it('does not wipe or reinitialize the journal when crash recovery times out', async () => {
+    const recoveredEvents: unknown[] = []
+    const commandErrors: Array<{ cmd: string; message: string }> = []
+    const diag: Array<{ event: string; data?: Record<string, unknown> }> = []
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          queueMicrotask(() => child.emitMessage({ type: 'openWithJournalResult', id: msg.id, revision: 1 }))
+        }
+      }
+      queueMicrotask(() => child.emitReady(9500 + idx))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 1,
+      recoveryTimeoutMs: 40,
+      onSessionRecovered: (ev) => recoveredEvents.push(ev),
+      onCommandError: (cmd, message) => commandErrors.push({ cmd, message }),
+      onDiag: (_source, event, data) => diag.push({ event, data }),
+    })
+
+    await host.openWithJournal('{"schemaVersion":"2.1"}', '/tmp/ws/session.journal.ndjson')
+    forkedChildren[0]!.emitExit(1)
+
+    await host.waitRecovery()
+    const fresh = forkedChildren[1]!
+    expect(fresh.posted.some((m) => m.type === 'recoverJournal')).toBe(true)
+    expect(fresh.posted.some((m) => m.type === 'openWithJournal')).toBe(false)
+    expect(recoveredEvents).toHaveLength(0)
+    expect(commandErrors.some((e) => e.cmd === 'recover')).toBe(true)
+    expect(diag.some((d) => d.event === 'worker.recover_timeout')).toBe(true)
+
+    await host.closeAndShutdown()
+  })
+
+  it('surfaces fallback metadata and quarantined path when crash recovery hits corrupt journal', async () => {
+    const recoveredEvents: Array<Record<string, unknown>> = []
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'openWithJournalResult',
+              id: msg.id,
+              revision: 1,
+              ...(idx > 0
+                ? {
+                    recoveryNotice: {
+                      partialRecovery: false,
+                      reason: 'corrupt header',
+                      quarantinedPath: '/tmp/ws/session.quarantined-1-1.jsonl',
+                    },
+                  }
+                : {}),
+            }),
+          )
+        } else if (msg.type === 'recoverJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({ type: 'error', id: msg.id, message: 'journal checksum mismatch' }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9600 + idx))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 1,
+      onSessionRecovered: (ev) => recoveredEvents.push(ev as unknown as Record<string, unknown>),
+    })
+
+    await host.openWithJournal('{"schemaVersion":"2.1"}', '/tmp/ws/session.journal.ndjson')
+    forkedChildren[0]!.emitExit(1)
+    await host.waitRecovery()
+
+    expect(recoveredEvents).toEqual([
+      {
+        revision: 1,
+        projectJson: '{"schemaVersion":"2.1"}',
+        undoDepth: 0,
+        redoDepth: 0,
+        compositionDepths: {},
+        fallback: true,
+        recoveryWarning: 'journal checksum mismatch',
+        quarantinedJournalPath: '/tmp/ws/session.quarantined-1-1.jsonl',
+      },
+    ])
+
+    await host.closeAndShutdown()
+  })
+
+  it('forwards per-composition undo/redo depths and partial recovery notice after worker crash', async () => {
+    const recoveredEvents: Array<Record<string, unknown>> = []
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          queueMicrotask(() => child.emitMessage({ type: 'openWithJournalResult', id: msg.id, revision: 1 }))
+        } else if (msg.type === 'recoverJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'recoverJournalResult',
+              id: msg.id,
+              revision: 5,
+              projectJson: '{"schemaVersion":"2.1","revision":5}',
+              undoDepth: 0,
+              redoDepth: 0,
+              compositionDepths: { 'comp-b': { undoDepth: 3, redoDepth: 1 } },
+              recoveryNotice: {
+                partialRecovery: true,
+                reason: 'corrupt record at line 4',
+                quarantinedPath: '/tmp/ws/session.quarantined-2-1.jsonl',
+              },
+            }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9700 + idx))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 1,
+      onSessionRecovered: (ev) => recoveredEvents.push(ev as unknown as Record<string, unknown>),
+    })
+
+    await host.openWithJournal('{"schemaVersion":"2.1"}', '/tmp/ws/session.journal.ndjson')
+    forkedChildren[0]!.emitExit(1)
+    await host.waitRecovery()
+
+    expect(recoveredEvents).toEqual([
+      {
+        revision: 5,
+        projectJson: '{"schemaVersion":"2.1","revision":5}',
+        undoDepth: 0,
+        redoDepth: 0,
+        compositionDepths: { 'comp-b': { undoDepth: 3, redoDepth: 1 } },
+        partialRecovery: true,
+        recoveryWarning: 'corrupt record at line 4',
+        quarantinedJournalPath: '/tmp/ws/session.quarantined-2-1.jsonl',
+      },
+    ])
+
+    await host.closeAndShutdown()
+  })
+
+  it('collects per-composition depths and recovery notice inside worker session handler', () => {
+    const projectJson = JSON.stringify({
+      schemaVersion: '2.1',
+      timeline: { tracks: [], items: [], compositions: [{ id: 'comp-b' }] },
+    })
+    const replies: Array<Record<string, unknown>> = []
+    const makeSession = (withHistoryDepths: boolean): NativeSession => ({
+      openWithJournal: () => 1,
+      recoverJournal: () => 4,
+      discardJournal: () => true,
+      applyCommand: () => '{}',
+      undo: () => '{}',
+      redo: () => '{}',
+      revision: () => 4,
+      undoDepth: (cid) => (cid === 'comp-b' ? 3 : 0),
+      redoDepth: (cid) => (cid === 'comp-b' ? 1 : 2),
+      projectJson: () => projectJson,
+      saveProject: () => 4,
+      ...(withHistoryDepths
+        ? {
+            historyDepths: () => ({ 'comp-b': { undoDepth: 3, redoDepth: 1 } }),
+            lastRecoveryNotice: () => ({
+              partialRecovery: true,
+              reason: 'corrupt line 3',
+              quarantinedPath: '/tmp/ws/session.quarantined-3-1.jsonl',
+            }),
+          }
+        : {}),
+    })
+
+    const makeCtx = (session: NativeSession): WorkerContext => {
+      function MockEngineSession() {
+        return session
+      }
+      return {
+        addon: {
+          EngineSession: MockEngineSession,
+        },
+        port: { postMessage: () => {} },
+        state: {
+          session: null,
+          playback: null,
+          generation: 1,
+          sessionMedia: {},
+        },
+      } as unknown as WorkerContext
+    }
+
+    const ctxPrimary = makeCtx(makeSession(true))
+    expect(
+      handleSessionMessage(
+        ctxPrimary,
+        { type: 'recoverJournal', projectJson, journalPath: '/tmp/ws/j.jsonl' },
+        (payload) => replies.push(payload),
+      ),
+    ).toBe(true)
+    expect(replies[0]).toMatchObject({
+      type: 'recoverJournalResult',
+      revision: 4,
+      undoDepth: 0,
+      redoDepth: 2,
+      compositionDepths: { 'comp-b': { undoDepth: 3, redoDepth: 1 } },
+      recoveryNotice: {
+        partialRecovery: true,
+        reason: 'corrupt line 3',
+        quarantinedPath: '/tmp/ws/session.quarantined-3-1.jsonl',
+      },
+    })
+
+    const ctxFallback = makeCtx(makeSession(false))
+    ctxFallback.state.session = makeSession(false)
+    expect(
+      handleSessionMessage(ctxFallback, { type: 'sessionSnapshot', compositionId: 'comp-b' }, (payload) =>
+        replies.push(payload),
+      ),
+    ).toBe(true)
+    expect(replies[1]).toMatchObject({
+      type: 'sessionSnapshotResult',
+      undoDepth: 3,
+      redoDepth: 1,
+      compositionDepths: { 'comp-b': { undoDepth: 3, redoDepth: 1 } },
+    })
   })
 })

@@ -454,7 +454,7 @@ fn engine_api_split_ripple_journal_recovery_and_double_undo_matches_frame_10() {
 }
 
 #[test]
-fn save_project_checked_preserves_ui_metadata_markers_overlay() {
+fn save_project_checked_keeps_authoritative_session_markers_over_stale_ui_overlay() {
     let dir = std::env::temp_dir().join(format!("engine-api-markers-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
@@ -476,32 +476,55 @@ fn save_project_checked_preserves_ui_metadata_markers_overlay() {
     std::fs::write(&dest, initial).expect("write initial");
 
     let mut api = EngineApi::open(initial, HashMap::new()).expect("open");
-    let ui_with_markers = r##"{
-        "id": "p-ui-mk",
-        "name": "UI Markers",
-        "timeline": {
-            "markers": [
-                { "id": "ui-mk-1", "frame": 18, "label": "Drop", "color": "#ff5500" }
-            ]
-        }
-    }"##;
-    api.save_project_checked(&dest, Some(1), Some(ui_with_markers))
-        .expect("save with ui markers");
-    let saved_text = std::fs::read_to_string(&dest).expect("read saved");
-    let parsed = editor_core::project::Project::parse(&saved_text).expect("parse saved");
-    assert_eq!(parsed.timeline.markers().len(), 1);
-    assert_eq!(parsed.timeline.markers()[0].id, "ui-mk-1");
-    assert_eq!(parsed.timeline.markers()[0].frame, 18);
+    api.apply(
+        editor_core::commands::Command::SetMarkers {
+            composition_id: None,
+            markers: vec![editor_core::project::TimelineMarker {
+                id: "session-mk-1".into(),
+                frame: 18,
+                label: Some("Drop".into()),
+                color: Some("#ff5500".into()),
+            }],
+        },
+        Some(1),
+    )
+    .expect("set authoritative markers");
 
-    let ui_cleared_markers = r##"{
+    let stale_ui_cleared_markers = r##"{
         "id": "p-ui-mk",
         "name": "UI Markers",
         "timeline": {
             "markers": []
         }
     }"##;
-    api.save_project_checked(&dest, Some(1), Some(ui_cleared_markers))
-        .expect("save cleared ui markers");
+    api.save_project_checked(&dest, Some(1), Some(stale_ui_cleared_markers))
+        .expect("save over stale empty markers overlay");
+    let saved_text = std::fs::read_to_string(&dest).expect("read saved");
+    let parsed = editor_core::project::Project::parse(&saved_text).expect("parse saved");
+    assert_eq!(parsed.timeline.markers().len(), 1);
+    assert_eq!(parsed.timeline.markers()[0].id, "session-mk-1");
+    assert_eq!(parsed.timeline.markers()[0].frame, 18);
+
+    api.apply(
+        editor_core::commands::Command::SetMarkers {
+            composition_id: None,
+            markers: Vec::new(),
+        },
+        Some(2),
+    )
+    .expect("clear authoritative markers");
+
+    let stale_ui_with_markers = r##"{
+        "id": "p-ui-mk",
+        "name": "UI Markers",
+        "timeline": {
+            "markers": [
+                { "id": "stale-mk", "frame": 12, "label": "Stale", "color": "#00ff00" }
+            ]
+        }
+    }"##;
+    api.save_project_checked(&dest, Some(2), Some(stale_ui_with_markers))
+        .expect("save over stale populated markers overlay");
     let cleared_text = std::fs::read_to_string(&dest).expect("read cleared");
     let reparsed = editor_core::project::Project::parse(&cleared_text).expect("parse cleared");
     assert!(reparsed.timeline.markers().is_empty());

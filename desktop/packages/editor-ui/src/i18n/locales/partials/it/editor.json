@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Salva copia recuperata",
       "divergentCopySuffix": "Recuperato",
       "divergentSaved": "Modifiche recuperate salvate in \"{{name}}\"",
-      "divergentSaveFailed": "Impossibile salvare la copia recuperata"
+      "divergentSaveFailed": "Impossibile salvare la copia recuperata",
+      "journalQuarantined": "Il journal della sessione precedente era danneggiato e non può essere riprodotto. Una copia di backup è stata messa in quarantena accanto al progetto.",
+      "partialRecovered": "Recuperate le modifiche valide da un journal di sessione danneggiato. Il journal originale è stato messo in quarantena accanto al progetto.",
+      "workerFallback": "Il motore si è riavviato e non ha potuto riprodurre il journal della sessione. È stato riaperto l’ultimo progetto salvato e il journal originale è stato messo in quarantena."
     },
     "externalSync": {
       "conflictTitle": "Progetto aggiornato su disco",

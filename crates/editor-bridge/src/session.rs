@@ -1,5 +1,6 @@
 use crate::bridge_ops::{
-    apply_command_json, discard_journal_file, merge_media_paths, redo_to_json, undo_to_json,
+    apply_command_json, discard_journal_file, merge_media_paths, redo_to_json,
+    session_history_depths, undo_to_json,
 };
 use crate::stack_guard;
 use crate::{
@@ -78,6 +79,21 @@ fn property_value_json(v: &editor_types::property::PropertyValue) -> serde_json:
         PropertyValue::Enum(t) | PropertyValue::Text(t) => serde_json::json!(t),
         PropertyValue::Path(_) => serde_json::Value::Null,
     }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompositionHistoryDepthJs {
+    pub undo_depth: u32,
+    pub redo_depth: u32,
+}
+
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JournalRecoveryNoticeJs {
+    pub partial_recovery: bool,
+    pub reason: Option<String>,
+    pub quarantined_path: Option<String>,
 }
 
 #[napi]
@@ -253,6 +269,44 @@ impl EngineSession {
                     .map(|api| api.session().redo_depth(composition_id.as_deref()) as u32)
             })
             .unwrap_or(0)
+    }
+
+    #[napi]
+    pub fn history_depths(&self) -> HashMap<String, CompositionHistoryDepthJs> {
+        let Ok(guard) = self.api.lock() else {
+            return HashMap::new();
+        };
+        let Some(api) = guard.as_ref() else {
+            return HashMap::new();
+        };
+        session_history_depths(api)
+            .into_iter()
+            .map(|(comp_id, (undo_depth, redo_depth))| {
+                (
+                    comp_id,
+                    CompositionHistoryDepthJs {
+                        undo_depth,
+                        redo_depth,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[napi]
+    pub fn last_recovery_notice(&self) -> Option<JournalRecoveryNoticeJs> {
+        self.api.lock().ok().and_then(|guard| {
+            guard.as_ref().and_then(|api| {
+                api.last_journal_notice().map(|n| JournalRecoveryNoticeJs {
+                    partial_recovery: n.partial_recovery,
+                    reason: n.reason.clone(),
+                    quarantined_path: n
+                        .quarantined_path
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().into_owned()),
+                })
+            })
+        })
     }
 
     #[napi]

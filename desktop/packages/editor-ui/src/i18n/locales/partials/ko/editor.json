@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "복구 사본 저장",
       "divergentCopySuffix": "복구됨",
       "divergentSaved": "복구된 편집을 \"{{name}}\"(으)로 저장했습니다",
-      "divergentSaveFailed": "복구 사본 저장에 실패했습니다"
+      "divergentSaveFailed": "복구 사본 저장에 실패했습니다",
+      "journalQuarantined": "이전 세션 저널이 손상되어 재생할 수 없었습니다. 백업 사본을 프로젝트 옆에 격리했습니다.",
+      "partialRecovered": "손상된 세션 저널에서 유효한 편집 내용을 복구했습니다. 원본 저널은 프로젝트 옆에 격리되었습니다.",
+      "workerFallback": "엔진이 재시작되었으나 세션 저널을 재생할 수 없었습니다. 마지막으로 저장된 프로젝트를 다시 열고 원본 저널을 격리했습니다."
     },
     "externalSync": {
       "conflictTitle": "디스크에서 프로젝트가 업데이트됨",

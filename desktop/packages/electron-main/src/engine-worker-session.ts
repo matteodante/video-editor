@@ -1,6 +1,61 @@
 import { syncPlaybackWithSession } from './engine-worker-playback'
 import type { WorkerContext, WorkerReply } from './engine-worker-types'
 
+function readCompositionDepths(
+  session: NonNullable<WorkerContext['state']['session']>,
+  projectJson: string,
+): Record<string, { undoDepth: number; redoDepth: number }> | undefined {
+  if (typeof session.historyDepths === 'function') {
+    const raw = session.historyDepths()
+    if (raw && typeof raw === 'object') {
+      const normalized: Record<string, { undoDepth: number; redoDepth: number }> = {}
+      for (const [cid, depth] of Object.entries(raw)) {
+        normalized[cid] = {
+          undoDepth: Number(depth?.undoDepth ?? 0),
+          redoDepth: Number(depth?.redoDepth ?? 0),
+        }
+      }
+      return normalized
+    }
+  }
+  if (typeof session.undoDepth !== 'function' && typeof session.redoDepth !== 'function') {
+    return undefined
+  }
+  try {
+    const parsed = JSON.parse(projectJson) as {
+      timeline?: { compositions?: Array<{ id?: unknown }> }
+    }
+    const comps = parsed?.timeline?.compositions
+    if (!Array.isArray(comps)) return undefined
+    const out: Record<string, { undoDepth: number; redoDepth: number }> = {}
+    for (const comp of comps) {
+      if (typeof comp?.id !== 'string' || comp.id.length === 0) continue
+      out[comp.id] = {
+        undoDepth: typeof session.undoDepth === 'function' ? session.undoDepth(comp.id) : 0,
+        redoDepth: typeof session.redoDepth === 'function' ? session.redoDepth(comp.id) : 0,
+      }
+    }
+    return out
+  } catch {
+    return undefined
+  }
+}
+
+function readRecoveryNotice(
+  session: NonNullable<WorkerContext['state']['session']>,
+): { partialRecovery: boolean; reason?: string; quarantinedPath?: string } | undefined {
+  if (typeof session.lastRecoveryNotice !== 'function') return undefined
+  const raw = session.lastRecoveryNotice()
+  if (!raw) return undefined
+  return {
+    partialRecovery: Boolean(raw.partialRecovery),
+    ...(typeof raw.reason === 'string' && raw.reason.length > 0 ? { reason: raw.reason } : {}),
+    ...(typeof raw.quarantinedPath === 'string' && raw.quarantinedPath.length > 0
+      ? { quarantinedPath: raw.quarantinedPath }
+      : {}),
+  }
+}
+
 export function handleSessionMessage(
   ctx: WorkerContext,
   msg: Record<string, unknown>,
@@ -90,12 +145,15 @@ export function handleSessionMessage(
     case 'sessionSnapshot': {
       const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
       if (state.session) {
+        const projectJson = state.session.projectJson()
+        const compositionDepths = readCompositionDepths(state.session, projectJson)
         reply({
           type: 'sessionSnapshotResult',
           revision: state.session.revision(),
-          projectJson: state.session.projectJson(),
+          projectJson,
           undoDepth: typeof state.session.undoDepth === 'function' ? state.session.undoDepth(compId) : 0,
           redoDepth: typeof state.session.redoDepth === 'function' ? state.session.redoDepth(compId) : 0,
+          ...(compositionDepths !== undefined ? { compositionDepths } : {}),
         })
       } else if (state.playback && typeof state.playback.projectJson === 'function') {
         reply({
@@ -162,16 +220,24 @@ export function handleSessionMessage(
       const projJson = String(msg.projectJson ?? '')
       const extraMedia = msg.media as Record<string, string> | undefined
       let rev: number
+      let recoveryNotice:
+        | { partialRecovery: boolean; reason?: string; quarantinedPath?: string }
+        | undefined
       if (typeof addon.EngineSession === 'function') {
         state.session ??= new addon.EngineSession()
         rev = state.session.openWithJournal(projJson, nextJ, extraMedia)
+        recoveryNotice = readRecoveryNotice(state.session)
         syncPlaybackWithSession(ctx, extraMedia)
       } else if (state.playback && typeof state.playback.openWithJournal === 'function') {
         rev = state.playback.openWithJournal(projJson, nextJ, extraMedia)
       } else {
         throw new Error('openWithJournal: the engine session is not open')
       }
-      reply({ type: 'openWithJournalResult', revision: rev })
+      reply({
+        type: 'openWithJournalResult',
+        revision: rev,
+        ...(recoveryNotice ? { recoveryNotice } : {}),
+      })
       return true
     }
     case 'checkJournal': {
@@ -197,12 +263,20 @@ export function handleSessionMessage(
       let projectJson = ''
       let undoDepth = 0
       let redoDepth = 0
+      let compositionDepths:
+        | Record<string, { undoDepth: number; redoDepth: number }>
+        | undefined
+      let recoveryNotice:
+        | { partialRecovery: boolean; reason?: string; quarantinedPath?: string }
+        | undefined
       if (typeof addon.EngineSession === 'function') {
         state.session ??= new addon.EngineSession()
         rev = state.session.recoverJournal(nextJ, extraMedia)
         projectJson = state.session.projectJson()
         undoDepth = typeof state.session.undoDepth === 'function' ? state.session.undoDepth() : 0
         redoDepth = typeof state.session.redoDepth === 'function' ? state.session.redoDepth() : 0
+        compositionDepths = readCompositionDepths(state.session, projectJson)
+        recoveryNotice = readRecoveryNotice(state.session)
         syncPlaybackWithSession(ctx, extraMedia)
       } else if (state.playback && typeof state.playback.recoverJournal === 'function') {
         rev = state.playback.recoverJournal(nextJ, extraMedia)
@@ -212,7 +286,15 @@ export function handleSessionMessage(
       } else {
         throw new Error('recoverJournal: the engine session is not open')
       }
-      reply({ type: 'recoverJournalResult', revision: rev, projectJson, undoDepth, redoDepth })
+      reply({
+        type: 'recoverJournalResult',
+        revision: rev,
+        projectJson,
+        undoDepth,
+        redoDepth,
+        ...(compositionDepths !== undefined ? { compositionDepths } : {}),
+        ...(recoveryNotice ? { recoveryNotice } : {}),
+      })
       return true
     }
     case 'discardJournal': {

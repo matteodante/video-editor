@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Save recovered copy",
       "divergentCopySuffix": "Recovered",
       "divergentSaved": "Saved recovered edits to \"{{name}}\"",
-      "divergentSaveFailed": "Failed to save recovered copy"
+      "divergentSaveFailed": "Failed to save recovered copy",
+      "journalQuarantined": "Previous session journal was damaged and could not be replayed. A backup copy was quarantined beside the project.",
+      "partialRecovered": "Recovered the valid edits from a damaged session journal. The original journal was quarantined beside the project.",
+      "workerFallback": "The engine restarted and could not replay the session journal. Reopened the last saved project and quarantined the original journal."
     },
     "externalSync": {
       "conflictTitle": "Project updated on disk",

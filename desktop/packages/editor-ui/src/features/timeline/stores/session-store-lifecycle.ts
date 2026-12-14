@@ -1,6 +1,7 @@
 import {
   classifySessionError,
   isTransportSessionError,
+  type CompositionHistoryDepth,
   type SessionBridge,
 } from '@editor/host-bridge'
 import { formatTimelineCommandLabel } from './commands/labels'
@@ -25,7 +26,11 @@ import {
   deriveConflictJournalPath,
   getSessionBridge,
   mergeDisplayMeta,
+  notifyJournalQuarantined,
+  notifyPartialJournalRecovered,
+  notifySessionRecoveryEvent,
   projectSessionOrThrow,
+  reconcileContextHistories,
   syncEntriesToEngineDepth,
   trimEntriesToEngineDepth,
 } from './session-store-helpers'
@@ -270,8 +275,16 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
       runtime.lastProjectedRevision = event.revision
       runtime.projectedAuthoritativeSeq = runtime.authoritativeAppliedSeq
       set((state) => {
-        const undoEntries = syncEntriesToEngineDepth(state.undoEntries, event.undoDepth)
-        const redoEntries = syncEntriesToEngineDepth(state.redoEntries, event.redoDepth)
+        const reconciled = reconcileContextHistories(
+          state.activeContextKey,
+          state.undoEntries,
+          state.redoEntries,
+          state.historyByContext,
+          event.undoDepth,
+          event.redoDepth,
+          event.compositionDepths,
+        )
+        const { undoEntries, redoEntries, historyByContext } = reconciled
         const topUndo = undoEntries[undoEntries.length - 1]
         const topRedo = redoEntries[redoEntries.length - 1]
         return {
@@ -281,6 +294,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
           revision: event.revision,
           lastCommittedDoc: projected,
           displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+          historyByContext,
           undoEntries,
           redoEntries,
           undoDepth: undoEntries.length,
@@ -292,6 +306,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
           redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
         }
       })
+      notifySessionRecoveryEvent(event)
     },
 
     saveSession: async (destination, uiMetadataJson, expectedBaseRevision) => {
@@ -413,6 +428,13 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
           runtime.lastProjectedRevision = null
         })
       } else {
+        if (
+          status &&
+          status.exists &&
+          (Boolean(status.error) || (status.ignoredTruncatedTail && !journalIsStale))
+        ) {
+          notifyJournalQuarantined(status.error, journalPath)
+        }
         await enqueueBridgeTask(async () => {
           if (openGen !== runtime.sessionGeneration || get().pendingRecovery) return
           runtime.lastAcceptedDoc = null
@@ -450,6 +472,9 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         activeJournalPath: journalPath,
         pendingRecovery: hasPending ? { projectId, journalPath, status, media } : null,
       })
+      if (!hasPending && status.exists && (Boolean(status.error) || status.ignoredTruncatedTail)) {
+        notifyJournalQuarantined(status.error, journalPath)
+      }
       if (!hasPending && get().sessionOpen && get().lastCommittedDoc) {
         await enqueueBridgeTask(async () => {
           if (checkGen !== runtime.sessionGeneration) return
@@ -492,12 +517,16 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         let recoveredRevision = rev
         let recoveredUndoDepth = Math.max(0, pending.status.entryCount)
         let recoveredRedoDepth = 0
+        let recoveredCompositionDepths:
+          | Readonly<Record<string, CompositionHistoryDepth>>
+          | undefined
         if (bridge.snapshot) {
           const snap = await bridge.snapshot(compId)
           json = snap.projectJson
           recoveredRevision = Math.max(rev, snap.revision)
           recoveredUndoDepth = snap.undoDepth
           recoveredRedoDepth = snap.redoDepth
+          recoveredCompositionDepths = snap.compositionDepths
         } else {
           json = await bridge.projectJson()
         }
@@ -512,8 +541,24 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         invalidateSessionEvaluations()
         useTimelineSettingsStore.getState().markDirty()
         set((state) => {
-          const undoEntries = syncEntriesToEngineDepth(state.undoEntries, recoveredUndoDepth)
-          const redoEntries = syncEntriesToEngineDepth(state.redoEntries, recoveredRedoDepth)
+          const isRootActive = state.activeContextKey === ROOT_HISTORY_CONTEXT
+          const reconciled =
+            isRootActive && recoveredCompositionDepths !== undefined
+              ? reconcileContextHistories(
+                  state.activeContextKey,
+                  state.undoEntries,
+                  state.redoEntries,
+                  state.historyByContext,
+                  recoveredUndoDepth,
+                  recoveredRedoDepth,
+                  recoveredCompositionDepths,
+                )
+              : {
+                  undoEntries: syncEntriesToEngineDepth(state.undoEntries, recoveredUndoDepth),
+                  redoEntries: syncEntriesToEngineDepth(state.redoEntries, recoveredRedoDepth),
+                  historyByContext: state.historyByContext,
+                }
+          const { undoEntries, redoEntries, historyByContext } = reconciled
           const topUndo = undoEntries[undoEntries.length - 1]
           const topRedo = redoEntries[redoEntries.length - 1]
           return {
@@ -522,6 +567,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
             revision: recoveredRevision,
             lastCommittedDoc: projected,
             displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+            historyByContext,
             undoEntries,
             redoEntries,
             undoDepth: undoEntries.length,
@@ -533,6 +579,9 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
             redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
           }
         })
+        if (pending.status.error || pending.status.ignoredTruncatedTail) {
+          notifyPartialJournalRecovered(pending.status.error)
+        }
         return recoveredRevision
       })
     },

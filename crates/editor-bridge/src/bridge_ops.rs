@@ -1,5 +1,8 @@
 use editor_core::commands::{Command, SessionDelta, SessionError};
-use editor_core::journal::{decode_journal_bytes, recover_journal_bytes};
+use editor_core::journal::{
+    decode_journal_bytes, decode_journal_prefix_bytes, recover_journal_bytes,
+    recover_journal_prefix_bytes,
+};
 use editor_core::project::Project;
 use editor_engine::api::{EngineApi, find_divergent_journal_backup};
 use serde::{Deserialize, Serialize};
@@ -273,26 +276,68 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
             divergent_base_revision,
             divergent_entry_count,
         }),
-        Err(e) => Ok(JournalRecoveryInfo {
-            exists: true,
-            recoverable: false,
-            base_revision: 0,
-            entry_count: 0,
-            ignored_truncated_tail: false,
-            error: Some(e.to_string()),
-            divergent_backup_path,
-            divergent_base_revision,
-            divergent_entry_count,
-        }),
+        Err(strict_err) => {
+            if let Ok(prefix) = decode_journal_prefix_bytes(&bytes)
+                && !prefix.decoded.records.is_empty()
+            {
+                return Ok(JournalRecoveryInfo {
+                    exists: true,
+                    recoverable: true,
+                    base_revision: u32::try_from(prefix.decoded.header.base_revision)
+                        .unwrap_or(u32::MAX),
+                    entry_count: u32::try_from(prefix.decoded.records.len()).unwrap_or(u32::MAX),
+                    ignored_truncated_tail: true,
+                    error: prefix
+                        .corrupt_reason
+                        .or_else(|| Some(strict_err.to_string())),
+                    divergent_backup_path,
+                    divergent_base_revision,
+                    divergent_entry_count,
+                });
+            }
+            Ok(JournalRecoveryInfo {
+                exists: true,
+                recoverable: false,
+                base_revision: 0,
+                entry_count: 0,
+                ignored_truncated_tail: false,
+                error: Some(strict_err.to_string()),
+                divergent_backup_path,
+                divergent_base_revision,
+                divergent_entry_count,
+            })
+        }
     }
+}
+
+pub fn session_history_depths(api: &EngineApi) -> HashMap<String, (u32, u32)> {
+    let session = api.session();
+    let mut out = HashMap::new();
+    for comp_id in session.project().compositions.keys() {
+        out.insert(
+            comp_id.clone(),
+            (
+                u32::try_from(session.undo_depth(Some(comp_id))).unwrap_or(u32::MAX),
+                u32::try_from(session.redo_depth(Some(comp_id))).unwrap_or(u32::MAX),
+            ),
+        );
+    }
+    out
 }
 
 /// Replays a journal file into canonical schema 2.1 project JSON without mutating any live session.
 pub fn recover_journal_snapshot(journal_path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(journal_path)
         .map_err(|e| format!("read journal {}: {e}", journal_path.display()))?;
-    let session = recover_journal_bytes(&bytes).map_err(|e| e.to_string())?;
-    session.to_json().map_err(|e| e.to_string())
+    match recover_journal_bytes(&bytes) {
+        Ok(session) => session.to_json().map_err(|e| e.to_string()),
+        Err(strict_err) => match recover_journal_prefix_bytes(&bytes) {
+            Ok(prefix) if prefix.applied_records > 0 => {
+                prefix.session.to_json().map_err(|e| e.to_string())
+            }
+            _ => Err(strict_err.to_string()),
+        },
+    }
 }
 
 pub fn discard_journal_file(journal_path: &Path) -> Result<bool, String> {
@@ -454,6 +499,82 @@ mod tests {
         assert!(snap.contains(r#""isGuide":true"#));
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn check_journal_recovery_surfaces_corrupt_header_and_internal_corrupt_prefix() {
+        let tmp =
+            std::env::temp_dir().join(format!("bridge-ops-corrupt-prefix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("mkdir");
+        let jpath = tmp.join("session.journal");
+
+        std::fs::write(&jpath, b"corrupt-header\t{invalid}\n").expect("write bad header");
+        let bad = check_journal_recovery(&jpath).expect("check bad header");
+        assert!(bad.exists);
+        assert!(!bad.recoverable);
+        assert!(bad.error.is_some());
+
+        let header = encode_header(1, sample_project_json()).expect("header");
+        let cmd = parse_command_json(
+            r#"{"op":"setGuide","composition_id":null,"item_id":"clip-0","is_guide":true}"#,
+        )
+        .expect("cmd");
+        let entry = encode_entry(1, Some(1), cmd).expect("entry");
+        let internal_corrupt =
+            format!("{header}{entry}0000000000000000\t{{\"kind\":\"entry\"}}\n{entry}");
+        std::fs::write(&jpath, &internal_corrupt).expect("write internal corrupt");
+
+        let partial = check_journal_recovery(&jpath).expect("check partial");
+        assert!(partial.exists);
+        assert!(partial.recoverable);
+        assert_eq!(partial.entry_count, 1);
+        assert!(partial.ignored_truncated_tail);
+        assert!(partial.error.is_some());
+
+        let snap = recover_journal_snapshot(&jpath).expect("recover prefix snapshot");
+        assert!(snap.contains(r#""isGuide":true"#));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn session_history_depths_reports_per_composition_stacks_independently_from_root() {
+        let doc = r##"{
+            "schemaVersion": "2.1",
+            "id": "p-comp-depths",
+            "name": "Comp Depths",
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{ "id": "r0", "trackId": "t0", "from": 0, "durationInFrames": 60, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [{
+                    "id": "comp-b",
+                    "name": "Comp B",
+                    "fps": 30,
+                    "width": 640,
+                    "height": 360,
+                    "durationInFrames": 60,
+                    "tracks": [{ "id": "bt0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                    "items": [{ "id": "b0", "trackId": "bt0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ff0000" }],
+                    "transitions": [],
+                    "keyframes": []
+                }]
+            }
+        }"##;
+        let mut api = EngineApi::open(doc, HashMap::new()).expect("open");
+        for offset in [10, 20, 30] {
+            let cmd = format!(
+                r#"{{"op":"moveItem","composition_id":"comp-b","item_id":"b0","new_from":{offset},"new_track_id":null}}"#
+            );
+            apply_command_json(&mut api, &cmd, None).expect("edit comp-b");
+        }
+        undo_to_json(&mut api, Some("comp-b")).expect("undo once in comp-b");
+        assert_eq!(api.session().undo_depth(None), 0);
+        assert_eq!(api.session().redo_depth(None), 0);
+        let depths = session_history_depths(&api);
+        assert_eq!(depths.get("comp-b"), Some(&(2, 1)));
     }
 
     #[test]

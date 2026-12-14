@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Wiederhergestellte Kopie speichern",
       "divergentCopySuffix": "Wiederhergestellt",
       "divergentSaved": "Wiederhergestellte Änderungen als \"{{name}}\" gespeichert",
-      "divergentSaveFailed": "Wiederhergestellte Kopie konnte nicht gespeichert werden"
+      "divergentSaveFailed": "Wiederhergestellte Kopie konnte nicht gespeichert werden",
+      "journalQuarantined": "Das Journal der vorherigen Sitzung war beschädigt und konnte nicht wiedergegeben werden. Eine Sicherungskopie wurde neben dem Projekt unter Quarantäne gestellt.",
+      "partialRecovered": "Gültige Bearbeitungen aus einem beschädigten Sitzungsjournal wurden wiederhergestellt. Das ursprüngliche Journal wurde neben dem Projekt unter Quarantäne gestellt.",
+      "workerFallback": "Die Engine wurde neu gestartet und konnte das Sitzungsjournal nicht wiedergeben. Das zuletzt gespeicherte Projekt wurde erneut geöffnet und das ursprüngliche Journal unter Quarantäne gestellt."
     },
     "externalSync": {
       "conflictTitle": "Projekt auf Datenträger aktualisiert",

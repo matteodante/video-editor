@@ -1089,7 +1089,10 @@
       "divergentSaveCopy": "Guardar copia recuperada",
       "divergentCopySuffix": "Recuperado",
       "divergentSaved": "Cambios recuperados guardados en \"{{name}}\"",
-      "divergentSaveFailed": "No se pudo guardar la copia recuperada"
+      "divergentSaveFailed": "No se pudo guardar la copia recuperada",
+      "journalQuarantined": "El registro de la sesión anterior estaba dañado y no se pudo reproducir. Se guardó una copia en cuarentena junto al proyecto.",
+      "partialRecovered": "Se recuperaron las ediciones válidas de un registro de sesión dañado. El registro original se guardó en cuarentena junto al proyecto.",
+      "workerFallback": "El motor se reinició y no pudo reproducir el registro de la sesión. Se volvió a abrir el último proyecto guardado y se puso en cuarentena el registro original."
     },
     "externalSync": {
       "conflictTitle": "Proyecto actualizado en disco",

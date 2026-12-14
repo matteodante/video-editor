@@ -28,6 +28,24 @@ pub struct DecodedJournal {
     pub ignored_truncated_tail: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrefixDecodedJournal {
+    pub decoded: DecodedJournal,
+    pub stopped_at_corrupt_line: bool,
+    pub corrupt_line_index: Option<usize>,
+    pub corrupt_reason: Option<String>,
+    pub dropped_lines: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct PrefixRecoveryResult {
+    pub session: Session,
+    pub decoded: DecodedJournal,
+    pub applied_records: usize,
+    pub partial: bool,
+    pub corruption_reason: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JournalHistoryStep {
@@ -273,6 +291,154 @@ pub fn recover_journal_bytes(bytes: &[u8]) -> Result<Session, SessionError> {
     replay_decoded(&decoded)
 }
 
+pub fn decode_journal_prefix_bytes(bytes: &[u8]) -> Result<PrefixDecodedJournal, SessionError> {
+    if bytes.is_empty() {
+        return Err(SessionError::Parse {
+            reason: "empty journal".into(),
+        });
+    }
+    let mut raw_lines = bytes.split(|&b| b == b'\n');
+    let first_raw = raw_lines.next().ok_or_else(|| SessionError::Parse {
+        reason: "empty journal".into(),
+    })?;
+    let first_trimmed = first_raw.strip_suffix(b"\r").unwrap_or(first_raw);
+    let first = std::str::from_utf8(first_trimmed).map_err(|e| SessionError::Parse {
+        reason: format!("invalid UTF-8 in journal header: {e}"),
+    })?;
+    let header_rec = parse_checked_line(first)?;
+    let JournalRecord::Header(header) = header_rec else {
+        return Err(SessionError::Parse {
+            reason: "journal missing leading header record".into(),
+        });
+    };
+    if header.schema_version != SCHEMA_VERSION {
+        return Err(SessionError::Parse {
+            reason: format!("unsupported journal schema `{}`", header.schema_version),
+        });
+    }
+
+    let raw_tail: Vec<&[u8]> = raw_lines
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        .filter(|l| !l.iter().all(u8::is_ascii_whitespace))
+        .collect();
+    let mut entries = Vec::with_capacity(raw_tail.len());
+    let mut records = Vec::with_capacity(raw_tail.len());
+    let mut stopped_at_corrupt_line = false;
+    let mut corrupt_line_index = None;
+    let mut corrupt_reason = None;
+    let mut dropped_lines = 0usize;
+
+    for (idx, raw) in raw_tail.iter().enumerate() {
+        let record_num = idx + 1;
+        let line = match std::str::from_utf8(raw) {
+            Ok(text) => text,
+            Err(utf8_err) => {
+                stopped_at_corrupt_line = true;
+                corrupt_line_index = Some(record_num);
+                corrupt_reason = Some(format!(
+                    "invalid UTF-8 at journal record {record_num}: {utf8_err}"
+                ));
+                dropped_lines = raw_tail.len() - idx;
+                break;
+            }
+        };
+        match parse_checked_line(line) {
+            Ok(JournalRecord::Entry(entry)) => {
+                records.push(JournalAction::Entry(entry.clone()));
+                entries.push(*entry);
+            }
+            Ok(JournalRecord::Undo(step)) => records.push(JournalAction::Undo(step)),
+            Ok(JournalRecord::Redo(step)) => records.push(JournalAction::Redo(step)),
+            Ok(JournalRecord::Snapshot(snap)) => records.push(JournalAction::Snapshot(snap)),
+            Ok(JournalRecord::Header(_)) => {
+                stopped_at_corrupt_line = true;
+                corrupt_line_index = Some(record_num);
+                corrupt_reason = Some(format!("unexpected header record at entry {idx}"));
+                dropped_lines = raw_tail.len() - idx;
+                break;
+            }
+            Err(err) => {
+                stopped_at_corrupt_line = true;
+                corrupt_line_index = Some(record_num);
+                corrupt_reason = Some(format!("corrupt journal record {record_num}: {err}"));
+                dropped_lines = raw_tail.len() - idx;
+                break;
+            }
+        }
+    }
+
+    Ok(PrefixDecodedJournal {
+        decoded: DecodedJournal {
+            header,
+            entries,
+            records,
+            ignored_truncated_tail: stopped_at_corrupt_line,
+        },
+        stopped_at_corrupt_line,
+        corrupt_line_index,
+        corrupt_reason,
+        dropped_lines,
+    })
+}
+
+pub fn recover_journal_prefix_bytes(bytes: &[u8]) -> Result<PrefixRecoveryResult, SessionError> {
+    let mut prefix = decode_journal_prefix_bytes(bytes)?;
+    let mut session = Session::from_json(
+        &prefix.decoded.header.base_project_json,
+        prefix.decoded.header.base_revision,
+    )?;
+    let mut applied = 0usize;
+    let mut replay_failure: Option<String> = None;
+
+    for (idx, rec) in prefix.decoded.records.iter().enumerate() {
+        let step_res: Result<(), SessionError> = match rec {
+            JournalAction::Entry(entry) => session
+                .apply(entry.command.clone(), entry.base_revision)
+                .map(|_| ()),
+            JournalAction::Undo(step) => session.undo(step.composition_id.as_deref()).map(|_| ()),
+            JournalAction::Redo(step) => session.redo(step.composition_id.as_deref()).map(|_| ()),
+            JournalAction::Snapshot(snap) => {
+                match Session::from_json(&snap.project_json, snap.revision) {
+                    Ok(next) => {
+                        session = next;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        if let Err(err) = step_res {
+            replay_failure = Some(format!("replay failed at record {}: {err}", idx + 1));
+            break;
+        }
+        applied += 1;
+    }
+
+    if replay_failure.is_some() {
+        prefix.decoded.records.truncate(applied);
+        prefix.decoded.entries = prefix
+            .decoded
+            .records
+            .iter()
+            .filter_map(|rec| match rec {
+                JournalAction::Entry(entry) => Some((**entry).clone()),
+                _ => None,
+            })
+            .collect();
+        prefix.decoded.ignored_truncated_tail = true;
+    }
+
+    let partial = prefix.stopped_at_corrupt_line || replay_failure.is_some();
+    let corruption_reason = replay_failure.or(prefix.corrupt_reason);
+    Ok(PrefixRecoveryResult {
+        session,
+        decoded: prefix.decoded,
+        applied_records: applied,
+        partial,
+        corruption_reason,
+    })
+}
+
 fn parse_checked_line(line: &str) -> Result<JournalRecord, SessionError> {
     let Some((hex_sum, json)) = line.split_once('\t') else {
         return Err(SessionError::Parse {
@@ -291,4 +457,147 @@ fn parse_checked_line(line: &str) -> Result<JournalRecord, SessionError> {
     serde_json::from_str(json).map_err(|e| SessionError::Parse {
         reason: format!("invalid journal JSON payload: {e}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_base_json() -> String {
+        r##"{
+            "schemaVersion": "2.1",
+            "id": "j-prefix",
+            "name": "Prefix",
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+                "transitions": [], "keyframes": [], "compositions": []
+            }
+        }"##
+        .to_owned()
+    }
+
+    #[test]
+    fn decode_and_recover_prefix_handles_internal_corrupt_line_and_bad_utf8() {
+        let base = sample_base_json();
+        let header = encode_header(1, base).expect("header");
+        let e1 = encode_entry(
+            1,
+            Some(1),
+            Command::SetProjectMetadata {
+                width: Some(1920),
+                height: None,
+                fps: None,
+                background: None,
+                master_bus_db: None,
+                working_format: None,
+                color_management: None,
+            },
+        )
+        .expect("e1");
+        let e2 = encode_entry(
+            2,
+            Some(2),
+            Command::SetGuide {
+                composition_id: None,
+                item_id: "s0".into(),
+                is_guide: true,
+            },
+        )
+        .expect("e2");
+        let e3 = encode_entry(
+            3,
+            Some(3),
+            Command::SetProjectMetadata {
+                width: Some(3840),
+                height: None,
+                fps: None,
+                background: None,
+                master_bus_db: None,
+                working_format: None,
+                color_management: None,
+            },
+        )
+        .expect("e3");
+
+        let mut raw = Vec::new();
+        raw.extend_from_slice(header.as_bytes());
+        raw.extend_from_slice(e1.as_bytes());
+        raw.extend_from_slice(b"0000000000000000\t{\"kind\":\"entry\",\"broken\":true}\n");
+        raw.extend_from_slice(e2.as_bytes());
+        raw.extend_from_slice(e3.as_bytes());
+
+        assert!(decode_journal_bytes(&raw).is_err());
+
+        let prefix = decode_journal_prefix_bytes(&raw).expect("prefix decode");
+        assert!(prefix.stopped_at_corrupt_line);
+        assert_eq!(prefix.corrupt_line_index, Some(2));
+        assert_eq!(prefix.dropped_lines, 3);
+        assert_eq!(prefix.decoded.records.len(), 1);
+        assert!(prefix.decoded.ignored_truncated_tail);
+
+        let recovered = recover_journal_prefix_bytes(&raw).expect("prefix recover");
+        assert!(recovered.partial);
+        assert_eq!(recovered.applied_records, 1);
+        assert!(recovered.corruption_reason.is_some());
+        assert_eq!(recovered.session.project().width, 1920);
+        assert!(!recovered.session.project().timeline.layers()[0].is_guide);
+
+        let mut raw_utf8 = Vec::new();
+        raw_utf8.extend_from_slice(header.as_bytes());
+        raw_utf8.extend_from_slice(e1.as_bytes());
+        raw_utf8.extend_from_slice(b"deadbeef\tbad");
+        raw_utf8.push(0xff);
+        raw_utf8.push(b'\n');
+        raw_utf8.extend_from_slice(e2.as_bytes());
+        let recovered_utf8 = recover_journal_prefix_bytes(&raw_utf8).expect("utf8 prefix recover");
+        assert!(recovered_utf8.partial);
+        assert_eq!(recovered_utf8.applied_records, 1);
+        assert_eq!(recovered_utf8.session.project().width, 1920);
+    }
+
+    #[test]
+    fn recover_prefix_stops_before_replay_failing_record() {
+        let base = sample_base_json();
+        let header = encode_header(1, base).expect("header");
+        let e1 = encode_entry(
+            1,
+            Some(1),
+            Command::SetProjectMetadata {
+                width: Some(1920),
+                height: None,
+                fps: None,
+                background: None,
+                master_bus_db: None,
+                working_format: None,
+                color_management: None,
+            },
+        )
+        .expect("e1");
+        let bad_replay = encode_entry(
+            2,
+            Some(2),
+            Command::SetGuide {
+                composition_id: None,
+                item_id: "does-not-exist".into(),
+                is_guide: true,
+            },
+        )
+        .expect("bad replay");
+        let raw = format!("{header}{e1}{bad_replay}");
+
+        let recovered = recover_journal_prefix_bytes(raw.as_bytes()).expect("prefix recover");
+        assert!(recovered.partial);
+        assert_eq!(recovered.applied_records, 1);
+        assert_eq!(recovered.decoded.records.len(), 1);
+        assert_eq!(recovered.decoded.entries.len(), 1);
+        assert_eq!(recovered.session.project().width, 1920);
+        assert!(
+            recovered
+                .corruption_reason
+                .as_deref()
+                .is_some_and(|r| r.contains("replay failed at record 2"))
+        );
+    }
 }

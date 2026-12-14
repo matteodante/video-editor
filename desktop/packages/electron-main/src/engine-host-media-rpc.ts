@@ -268,11 +268,16 @@ export class EngineHostMediaRpc extends EngineHostCore {
 
   async sessionSnapshot(compositionId?: string): Promise<SessionSnapshot> {
     const res = await this.request({ type: 'sessionSnapshot', compositionId }, 15000)
+    const compositionDepths =
+      res.compositionDepths && typeof res.compositionDepths === 'object'
+        ? (res.compositionDepths as Record<string, { undoDepth: number; redoDepth: number }>)
+        : undefined
     return {
       revision: Number(res.revision ?? 0),
       projectJson: String(res.projectJson ?? ''),
       undoDepth: Number(res.undoDepth ?? 0),
       redoDepth: Number(res.redoDepth ?? 0),
+      ...(compositionDepths !== undefined ? { compositionDepths } : {}),
     }
   }
 

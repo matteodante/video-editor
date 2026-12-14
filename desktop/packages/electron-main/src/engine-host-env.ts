@@ -234,6 +234,7 @@ export interface EngineHostOptions {
   maxRestarts?: number
   restartBackoffMs?: number
   startupTimeoutMs?: number
+  recoveryTimeoutMs?: number
   /** Timeout for opening a media viewer before reaping any late worker handle (default 30_000 ms). */
   viewerOpenTimeoutMs?: number
   /** Presenter slots per media viewer (default 4). */
