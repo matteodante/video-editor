@@ -223,6 +223,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/projects/migrations/canonical-keyframes.ts` | `v2` | lossless converter between UI keyframes and canonical `2.1` keyframe lanes |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-shadow.test.ts` | `v2` | unit tests verifying runtime shadow overlay reconciliation across Rust session projections |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store-types.ts` | `v2` | Rust `Session` store state/action interfaces, error classes, and runtime container types |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store-helpers.ts` | `v2` | pure command packing, target validation, display metadata, and upsert projection guard helpers |

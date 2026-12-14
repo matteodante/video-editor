@@ -62,7 +62,7 @@ The host bridge's `color.describeConfig(config)` lists a config's working spaces
 
 ## 2. Custom Pre-Composite GPU Video Stages (`ClipStageProvider`)
 
-Defined in `crates/editor-engine/src/scene.rs` and registered via `editor_bridge::register_clip_stage_provider`.
+Defined in `crates/editor-engine/src/scene/` and registered via `editor_bridge::register_clip_stage_provider`.
 
 A `ClipStageProvider` intercepts decoded `Rgba16Float` source frames in both real-time playback and export, runs custom `wgpu` compute or render passes on the shared `Gpu` device, and returns a transformed `Picture` before optical flow, effects, and compositing execute.
 
@@ -143,7 +143,7 @@ End-user runtime extensions run outside the editor core process or inside a stri
 - **OpenFX 1.5 Image Effects (`crates/editor-plugins/`, `editor-ofx-worker`):** Discovers standard `.ofx.bundle` directories, isolates each third-party binary in a dedicated `editor-ofx-worker` subprocess communicating over shared-memory `Rgba32Float` frame buffers, and manages worker lifecycle through the process-wide `OfxPluginPool` singleton. If a plugin crashes (`SIGSEGV`/abort), the host recovers cleanly and marks only that effect slot failed.
 - **Sandboxed WebAssembly Effects (`crates/editor-plugins/`, `wasmtime`):** Loads portable `.wasm` image effect modules via `WasmPluginPool` with **zero WASI**, zero filesystem/network/clock capabilities, and strict per-frame fuel and linear-memory caps.
 - **CLAP / VST3 / AudioUnit Audio Plugins (`crates/editor-audio-host/`, `editor-audio-worker`):** Scans and hosts CLAP 1.2, VST3 (`>= 3.8.0` MIT), and macOS AudioUnit inserts out-of-process over lock-free shared-memory audio rings with automatic per-bus Plugin Delay Compensation (PDC), parameter automation, and optional native plugin editor windows.
-- **After Effects ExtendScript Bridge (`crates/editor-core/src/interchange/ae_bridge.rs`):** Imports structured JSON compositions exported by the bundled ES3 `ae-export-bridge.jsx` script (layers, transforms, keyframes, masks, text, expressions, and solids) directly into schema `2.1` projects via `editor interchange import` or the desktop Interchange dialog.
+- **After Effects ExtendScript Bridge (`crates/editor-core/src/interchange/ae_bridge/`):** Imports structured JSON compositions exported by the bundled ES3 `ae-export-bridge.jsx` script (layers, transforms, keyframes, masks, text, expressions, and solids) directly into schema `2.1` projects via `editor interchange import` or the desktop Interchange dialog.
 
 ## 5. Electron Shell & MCP Configuration
 

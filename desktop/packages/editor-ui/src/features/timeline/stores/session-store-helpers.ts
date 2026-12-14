@@ -370,11 +370,7 @@ export function deriveConflictJournalPath(journalPath: string, baseRevision: num
   return `${dir}${stem}.conflict-r${baseRevision}${ext}`
 }
 
-export function isConflictJournalFileName(
-  fileName: string,
-  journalPath: string,
-  baseRevision?: number,
-): boolean {
+export function isConflictJournalFileName(fileName: string, journalPath: string): boolean {
   const { stem, ext } = splitJournalPath(journalPath)
   const prefix = `${stem}.conflict-r`
   if (
@@ -386,12 +382,7 @@ export function isConflictJournalFileName(
   }
   const mid =
     ext.length > 0 ? fileName.slice(prefix.length, -ext.length) : fileName.slice(prefix.length)
-  const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(mid)
-  if (!match) return false
-  if (baseRevision !== undefined) {
-    return Number(match[1]) === baseRevision
-  }
-  return true
+  return /^[0-9]+(?:-[0-9]+)?$/.test(mid)
 }
 
 export function joinJournalSiblingPath(journalPath: string, fileName: string): string {

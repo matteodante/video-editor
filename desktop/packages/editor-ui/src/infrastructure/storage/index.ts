@@ -30,12 +30,6 @@ export {
 } from '@/infrastructure/storage/workspace-fs/thumbnails'
 
 export {
-  incrementContentRef,
-  decrementContentRef,
-  deleteContent,
-} from '@/infrastructure/storage/workspace-fs/content'
-
-export {
   associateMediaWithProject,
   removeMediaFromProject,
   removeMediaBatchFromProject,

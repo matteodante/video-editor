@@ -682,21 +682,24 @@ class WaveformCacheService {
       this.addToMemoryCache(mediaId, cached)
       this.notifyUpdate(mediaId, cached)
     }
-    if (persistBins && samplesPerSecond === SAMPLES_PER_SECOND) {
-      void this.persistBinnedWaveform(mediaId, peaks, raw.duration, 1, tokenAtStart).catch(
-        (saveError) => {
-          logger.warn('Failed to persist native waveform bins to workspace storage:', saveError)
-        },
-      )
-    }
+    const persistTask =
+      persistBins && samplesPerSecond === SAMPLES_PER_SECOND
+        ? this.persistBinnedWaveform(mediaId, peaks, raw.duration, 1, tokenAtStart).catch(
+            (saveError) => {
+              logger.warn('Failed to persist native waveform bins to workspace storage:', saveError)
+            },
+          )
+        : Promise.resolve()
     if (persistMultiRes) {
-      void this.persistMultiResolution(
-        mediaId,
-        peaks,
-        raw.duration,
-        1,
-        samplesPerSecond,
-        tokenAtStart,
+      void persistTask.then(() =>
+        this.persistMultiResolution(
+          mediaId,
+          peaks,
+          raw.duration,
+          1,
+          samplesPerSecond,
+          tokenAtStart,
+        ),
       )
     }
     onProgress?.(100)

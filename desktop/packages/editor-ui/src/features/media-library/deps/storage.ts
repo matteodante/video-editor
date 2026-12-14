@@ -1,9 +1,7 @@
 export {
   associateMediaWithProject,
   createMedia,
-  decrementContentRef,
   deleteCaptions,
-  deleteContent,
   deleteMedia,
   deleteScenes,
   deleteThumbnailsByMediaId,

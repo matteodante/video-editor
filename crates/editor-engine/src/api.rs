@@ -1549,7 +1549,7 @@ mod tests {
 
         let baseline = render(&base_json("", "", ""));
 
-        // 1. Shape modifiers (`repeater`) wired in live FrameDrawer (`scene.rs`).
+        // 1. Shape modifiers (`repeater`) wired in live FrameDrawer (`scene/`).
         let repeated = render(&base_json(
             "",
             "",
