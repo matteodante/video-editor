@@ -550,8 +550,11 @@ impl EngineApi {
                 .unwrap_or(0);
             let needs_snapshot = self.journal_checkpointed && post_depth == 0;
             let write_res = if needs_snapshot {
-                let canonical = self.session.to_json()?;
-                encode_snapshot(next_seq, self.session.revision(), canonical)
+                self.session
+                    .to_json()
+                    .and_then(|canonical| {
+                        encode_snapshot(next_seq, self.session.revision(), canonical)
+                    })
                     .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()))
             } else {
                 encode_undo(next_seq, composition_id)
@@ -592,8 +595,11 @@ impl EngineApi {
                 .unwrap_or(0);
             let needs_snapshot = self.journal_checkpointed && post_depth == 0;
             let write_res = if needs_snapshot {
-                let canonical = self.session.to_json()?;
-                encode_snapshot(next_seq, self.session.revision(), canonical)
+                self.session
+                    .to_json()
+                    .and_then(|canonical| {
+                        encode_snapshot(next_seq, self.session.revision(), canonical)
+                    })
                     .and_then(|line| self.append_journal_bytes(&path, line.as_bytes()))
             } else {
                 encode_redo(next_seq, composition_id)

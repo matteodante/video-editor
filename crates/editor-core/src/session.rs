@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::commands::dispatch::sidecars::{
     apply_shadow_removals_step, apply_ui_meta_step, command_can_add_shadow_removals,
@@ -26,8 +27,8 @@ const DEFAULT_MAX_HISTORY: usize = 500;
 pub struct Session {
     project: Project,
     revision: u64,
-    undo_stacks: HashMap<Option<String>, Vec<InversePair>>,
-    redo_stacks: HashMap<Option<String>, Vec<InversePair>>,
+    undo_stacks: HashMap<Option<String>, Vec<Arc<InversePair>>>,
+    redo_stacks: HashMap<Option<String>, Vec<Arc<InversePair>>>,
     max_history: usize,
     dirty: bool,
     shadow_removals: ShadowRemovalMap,
@@ -167,7 +168,7 @@ impl Session {
 
     /// Approximate heap bytes retained by all undo/redo entries (for telemetry & budget tests).
     pub fn estimated_history_bytes(&self) -> usize {
-        let stack_bytes = |map: &HashMap<Option<String>, Vec<InversePair>>| -> usize {
+        let stack_bytes = |map: &HashMap<Option<String>, Vec<Arc<InversePair>>>| -> usize {
             map.values()
                 .flat_map(|v| v.iter())
                 .map(|entry| {
@@ -233,6 +234,7 @@ impl Session {
             .undo_stacks
             .get_mut(&comp_key)
             .and_then(Vec::pop)
+            .map(Arc::unwrap_or_clone)
             .ok_or(SessionError::EmptyStack)?;
         let mut candidate_comp_ids = Vec::new();
         collect_undo_replaced_compositions(&pair.undo, &mut candidate_comp_ids);
@@ -257,7 +259,10 @@ impl Session {
         let mut delta = match apply_inverse(&mut self.project, &pair.undo, &pair.delta.command) {
             Ok(d) => d,
             Err(err) => {
-                self.undo_stacks.entry(comp_key).or_default().push(pair);
+                self.undo_stacks
+                    .entry(comp_key)
+                    .or_default()
+                    .push(Arc::new(pair));
                 return Err(err);
             }
         };
@@ -318,7 +323,10 @@ impl Session {
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
-        self.redo_stacks.entry(comp_key).or_default().push(pair);
+        self.redo_stacks
+            .entry(comp_key)
+            .or_default()
+            .push(Arc::new(pair));
         Ok(delta)
     }
 
@@ -328,6 +336,7 @@ impl Session {
             .redo_stacks
             .get_mut(&comp_key)
             .and_then(Vec::pop)
+            .map(Arc::unwrap_or_clone)
             .ok_or(SessionError::EmptyStack)?;
         let existed_before_redo: Vec<String> = pair
             .redo_state
@@ -348,7 +357,10 @@ impl Session {
         let (undo_op, mut delta) = match execute(&mut self.project, &pair.cmd_replay) {
             Ok(res) => res,
             Err(err) => {
-                self.redo_stacks.entry(comp_key).or_default().push(pair);
+                self.redo_stacks
+                    .entry(comp_key)
+                    .or_default()
+                    .push(Arc::new(pair));
                 return Err(err);
             }
         };
@@ -369,7 +381,10 @@ impl Session {
                 if let Some(prev_project) = project_before_redo {
                     self.project = prev_project;
                 }
-                self.redo_stacks.entry(comp_key).or_default().push(pair);
+                self.redo_stacks
+                    .entry(comp_key)
+                    .or_default()
+                    .push(Arc::new(pair));
                 return Err(err);
             }
         }
@@ -602,7 +617,7 @@ impl Session {
 
     fn push_undo(&mut self, comp_key: Option<String>, pair: InversePair) {
         let stack = self.undo_stacks.entry(comp_key).or_default();
-        stack.push(pair);
+        stack.push(Arc::new(pair));
         if stack.len() > self.max_history {
             let excess = stack.len() - self.max_history;
             stack.drain(..excess);
@@ -642,12 +657,13 @@ mod tests {
         assert_eq!(s.undo_depth(None), 1);
 
         // Corrupt the undo target so apply_inverse returns Err(NotFound): stack entry must be restored!
-        s.undo_stacks.get_mut(&None).unwrap()[0].undo = InverseOp::RestoreMove {
-            composition_id: None,
-            item_id: "missing-item".into(),
-            old_from: 0,
-            old_track_id: "t0".into(),
-        };
+        Arc::make_mut(&mut s.undo_stacks.get_mut(&None).unwrap()[0]).undo =
+            InverseOp::RestoreMove {
+                composition_id: None,
+                item_id: "missing-item".into(),
+                old_from: 0,
+                old_track_id: "t0".into(),
+            };
         assert!(s.undo(None).is_err());
         assert_eq!(
             s.undo_depth(None),
@@ -655,15 +671,18 @@ mod tests {
             "failed undo must push popped pair back onto undo_stacks"
         );
 
-        // Same for redo: failed execute must push popped pair back onto redo_stacks!
-        let mut bad_redo = s.undo_stacks.get_mut(&None).unwrap().pop().unwrap();
+        let mut bad_redo =
+            Arc::unwrap_or_clone(s.undo_stacks.get_mut(&None).unwrap().pop().unwrap());
         bad_redo.cmd_replay = Command::MoveItem {
             composition_id: None,
             item_id: "missing-item".into(),
             new_from: 20,
             new_track_id: None,
         };
-        s.redo_stacks.entry(None).or_default().push(bad_redo);
+        s.redo_stacks
+            .entry(None)
+            .or_default()
+            .push(Arc::new(bad_redo));
         assert_eq!(s.redo_depth(None), 1);
         assert!(s.redo(None).is_err());
         assert_eq!(

@@ -615,8 +615,8 @@ pub(crate) enum RemovedItemSnapshot {
 #[derive(Clone, Debug)]
 pub(crate) struct CompStackSnapshot {
     pub id: String,
-    pub undo: Vec<InversePair>,
-    pub redo: Vec<InversePair>,
+    pub undo: Vec<std::sync::Arc<InversePair>>,
+    pub redo: Vec<std::sync::Arc<InversePair>>,
 }
 
 #[derive(Clone, Debug)]
