@@ -1984,3 +1984,213 @@ fn project_parse_rejects_duplicate_item_ids() {
     let err = Project::parse(dup_json).expect_err("duplicate item id must be rejected");
     assert!(err.0.contains("duplicate item id `same`"), "got: {}", err.0);
 }
+
+#[test]
+fn cross_scope_history_handles_delete_restore_out_of_order_refusal_and_full_undo_redo_cycle() {
+    let doc = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-xscope-all",
+        "name": "CrossScopeAll",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+            "items": [
+                {
+                    "id": "w1",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                },
+                {
+                    "id": "tail",
+                    "type": "image",
+                    "trackId": "t0",
+                    "from": 200,
+                    "durationInFrames": 200,
+                    "mediaId": "m-tail"
+                }
+            ],
+            "compositions": [
+                {
+                    "id": "c1",
+                    "name": "Comp 1",
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "durationInFrames": 200,
+                    "tracks": [{ "id": "ct0", "order": 0, "visible": true }],
+                    "items": [
+                        {
+                            "id": "inner-v",
+                            "type": "video",
+                            "trackId": "ct0",
+                            "from": 0,
+                            "durationInFrames": 200,
+                            "mediaId": "m-inner",
+                            "sourceStart": 0,
+                            "sourceEnd": 200,
+                            "sourceDuration": 200,
+                            "sourceFps": 30,
+                            "speed": 1
+                        }
+                    ]
+                }
+            ]
+        }
+    }"#;
+
+    let edit_2x_batch = Command::Batch {
+        composition_id: None,
+        cross_scope: true,
+        commands: vec![
+            Command::RateStretch {
+                composition_id: Some("c1".into()),
+                targets: vec![editor_core::commands::RateStretchTarget {
+                    item_id: "inner-v".into(),
+                    new_from: 0,
+                    new_duration: 100,
+                    new_speed: 2.0,
+                    linked_item_ids: Some(vec![]),
+                    keep_speed_curve: false,
+                }],
+                ripple_mode: editor_core::commands::RateStretchRippleMode::Always,
+                locked_track_ids: vec![],
+            },
+            Command::UpdateComposition {
+                composition_id: None,
+                id: "c1".into(),
+                duration_in_frames: Some(100),
+                width: None,
+                height: None,
+                fps: None,
+                background: None,
+            },
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: r#"[{"id":"w1","durationInFrames":100,"sourceDuration":100},{"id":"tail","from":100}]"#.into(),
+                repair_transitions: false,
+            },
+        ],
+    };
+
+    let mut s_del = Session::from_json(doc, 1).expect("parse s_del");
+    s_del.apply(edit_2x_batch.clone(), None).expect("edit 2x");
+    s_del
+        .apply(
+            Command::Batch {
+                composition_id: None,
+                cross_scope: false,
+                commands: vec![
+                    Command::RemoveItems {
+                        composition_id: None,
+                        item_ids: vec!["w1".into()],
+                        repair_transitions: false,
+                    },
+                    Command::DeleteComposition {
+                        composition_id: None,
+                        id: "c1".into(),
+                    },
+                ],
+            },
+            None,
+        )
+        .expect("delete wrapper and comp");
+    s_del.undo(None).expect("undo delete comp");
+    s_del
+        .undo(None)
+        .expect("undo edit 2x after restoring deleted comp");
+    assert_eq!(s_del.project().compositions["c1"].duration_in_frames, 200);
+
+    let mut s_order = Session::from_json(doc, 1).expect("parse s_order");
+    s_order
+        .apply(
+            Command::MoveItem {
+                composition_id: Some("c1".into()),
+                item_id: "inner-v".into(),
+                new_from: 5,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("motion edit");
+    s_order.apply(edit_2x_batch.clone(), None).expect("edit 2x");
+    assert!(
+        s_order.undo(Some("c1")).is_err(),
+        "out-of-order motion undo must be refused while root 2x is newer"
+    );
+    s_order.undo(None).expect("undo root 2x first");
+    s_order.undo(Some("c1")).expect("undo motion edit");
+    s_order.redo(Some("c1")).expect("redo motion edit");
+    s_order
+        .redo(None)
+        .expect("redo root 2x after redoing motion edit");
+    assert_eq!(s_order.project().compositions["c1"].duration_in_frames, 100);
+
+    let mut s_rev = Session::from_json(doc, 1).expect("parse s_rev");
+    s_rev
+        .apply(
+            Command::MoveItem {
+                composition_id: None,
+                item_id: "tail".into(),
+                new_from: 220,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("root move");
+    s_rev
+        .apply(
+            Command::Batch {
+                composition_id: Some("c1".into()),
+                cross_scope: true,
+                commands: vec![
+                    Command::RateStretch {
+                        composition_id: Some("c1".into()),
+                        targets: vec![editor_core::commands::RateStretchTarget {
+                            item_id: "inner-v".into(),
+                            new_from: 0,
+                            new_duration: 400,
+                            new_speed: 0.5,
+                            linked_item_ids: Some(vec![]),
+                            keep_speed_curve: false,
+                        }],
+                        ripple_mode: editor_core::commands::RateStretchRippleMode::Always,
+                        locked_track_ids: vec![],
+                    },
+                    Command::UpdateComposition {
+                        composition_id: Some("c1".into()),
+                        id: "c1".into(),
+                        duration_in_frames: Some(400),
+                        width: None,
+                        height: None,
+                        fps: None,
+                        background: None,
+                    },
+                    Command::PatchItems {
+                        composition_id: None,
+                        patches_json: r#"[{"id":"w1","durationInFrames":400,"sourceDuration":400},{"id":"tail","from":420}]"#.into(),
+                        repair_transitions: false,
+                    },
+                ],
+            },
+            None,
+        )
+        .expect("motion 0.5x");
+    assert!(
+        s_rev.undo(None).is_err(),
+        "out-of-order root undo must be refused while motion 0.5x is newer"
+    );
+    s_rev.undo(Some("c1")).expect("undo motion 0.5x first");
+    s_rev.undo(None).expect("undo root move");
+    s_rev.redo(None).expect("redo root move");
+    s_rev.redo(Some("c1")).expect("redo motion 0.5x");
+    assert_eq!(s_rev.project().compositions["c1"].duration_in_frames, 400);
+}

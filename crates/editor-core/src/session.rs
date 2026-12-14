@@ -7,7 +7,7 @@ use crate::commands::dispatch::sidecars::{
 };
 use crate::commands::dispatch::{
     collect_command_scopes, collect_direct_item_scopes, collect_existing_replaced_compositions,
-    collect_undo_replaced_compositions,
+    collect_undo_removed_compositions, collect_undo_replaced_compositions,
 };
 use crate::commands::types::{CompStackSnapshot, RedoCompositionSnapshot, RedoCompositionState};
 use crate::commands::{
@@ -241,15 +241,26 @@ impl Session {
             .and_then(Vec::pop)
             .map(Arc::unwrap_or_clone)
             .ok_or(SessionError::EmptyStack)?;
+        let mut removed_comps = Vec::new();
+        collect_undo_removed_compositions(&pair.undo, &mut removed_comps);
         for (scope, _) in &pair.scope_prev_revs {
-            if scope != &comp_key && self.scope_rev(scope) != pair.applied_revision {
-                self.undo_stacks
-                    .entry(comp_key)
-                    .or_default()
-                    .push(Arc::new(pair));
-                return Err(SessionError::Invalid {
-                    reason: "cannot undo edit because another timeline has newer changes; undo those changes first".into(),
-                });
+            let actual_rev = self.scope_rev(scope);
+            if actual_rev != pair.applied_revision {
+                let caused_by_removed_comp = scope == &comp_key
+                    && removed_comps.iter().any(|cid| {
+                        self.undo_stacks.get(&Some(cid.clone())).is_some_and(|st| {
+                            st.iter().any(|entry| entry.applied_revision == actual_rev)
+                        })
+                    });
+                if !caused_by_removed_comp {
+                    self.undo_stacks
+                        .entry(comp_key)
+                        .or_default()
+                        .push(Arc::new(pair));
+                    return Err(SessionError::Invalid {
+                        reason: "cannot undo edit because another timeline has newer changes; undo those changes first".into(),
+                    });
+                }
             }
         }
         let mut candidate_comp_ids = Vec::new();
@@ -458,8 +469,9 @@ impl Session {
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
+        let scope_token = pair.applied_revision;
         let scope_prev_revs =
-            self.advance_direct_scope_revisions(&pair.cmd_replay, &comp_key, self.revision);
+            self.advance_direct_scope_revisions(&pair.cmd_replay, &comp_key, scope_token);
         let next_pair = InversePair {
             undo: undo_op,
             cmd_replay: pair.cmd_replay,
@@ -469,7 +481,7 @@ impl Session {
             stashed_comp_stacks: stashed,
             preserved_undo_depths,
             redo_state: None,
-            applied_revision: self.revision,
+            applied_revision: scope_token,
             scope_prev_revs,
         };
         self.push_undo(comp_key, next_pair);
@@ -570,6 +582,7 @@ impl Session {
             if &key == active_key {
                 continue;
             }
+            let saved_scope_rev = self.scope_rev(&key);
             let undo = if *keep_depth == 0 {
                 self.undo_stacks.remove(&key).unwrap_or_default()
             } else if let Some(stack) = self.undo_stacks.get_mut(&key) {
@@ -584,11 +597,12 @@ impl Session {
             };
             let redo = self.redo_stacks.remove(&key).unwrap_or_default();
             self.sync_scope_rev_from_stack(&key);
-            if !undo.is_empty() || !redo.is_empty() {
+            if !undo.is_empty() || !redo.is_empty() || saved_scope_rev != 0 {
                 out.push(CompStackSnapshot {
                     id: cid.clone(),
                     undo,
                     redo,
+                    scope_rev: saved_scope_rev,
                 });
             }
         }
@@ -615,7 +629,7 @@ impl Session {
             if !stack.redo.is_empty() {
                 self.redo_stacks.insert(key.clone(), stack.redo);
             }
-            self.sync_scope_rev_from_stack(&key);
+            self.set_scope_rev(key, stack.scope_rev);
         }
     }
 

@@ -617,6 +617,7 @@ pub(crate) struct CompStackSnapshot {
     pub id: String,
     pub undo: Vec<std::sync::Arc<InversePair>>,
     pub redo: Vec<std::sync::Arc<InversePair>>,
+    pub scope_rev: u64,
 }
 
 #[derive(Clone, Debug)]

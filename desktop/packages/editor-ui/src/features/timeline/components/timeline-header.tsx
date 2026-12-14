@@ -41,6 +41,7 @@ import { Separator } from '@/components/ui/separator'
 import { formatHotkeyBinding } from '@/config/hotkeys'
 import { useMarkersStore } from '../stores/markers-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
+import { notifyRefusedChange } from '../stores/session-refusal'
 import {
   addMarker,
   clearAllMarkers,
@@ -474,13 +475,8 @@ export const TimelineHeader = memo(function TimelineHeader({
     '--editor-toolbar-button-size': '24px',
   } as CSSProperties
 
-  const handleUndo = () => {
-    void useSessionStore.getState().undo().catch(() => {})
-  }
-
-  const handleRedo = () => {
-    void useSessionStore.getState().redo().catch(() => {})
-  }
+  const handleUndo = () => void useSessionStore.getState().undo().catch(notifyRefusedChange)
+  const handleRedo = () => void useSessionStore.getState().redo().catch(notifyRefusedChange)
 
   return (
     <div

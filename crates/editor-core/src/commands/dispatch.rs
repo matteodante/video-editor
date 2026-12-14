@@ -355,6 +355,36 @@ pub(crate) fn collect_undo_replaced_compositions(inv: &InverseOp, out: &mut Vec<
     }
 }
 
+pub(crate) fn collect_undo_removed_compositions(inv: &InverseOp, out: &mut Vec<String>) {
+    let mut push_unique = |id: &str| {
+        if !out.iter().any(|existing| existing == id) {
+            out.push(id.to_owned());
+        }
+    };
+    match inv {
+        InverseOp::RemoveComposition { id }
+        | InverseOp::RestoreUpsertedComposition { id, old: None, .. } => push_unique(id),
+        InverseOp::RemoveImportedTemplate { compositions, .. } => {
+            for id in compositions {
+                push_unique(id);
+            }
+        }
+        InverseOp::RestorePatchedSections { compositions, .. } => {
+            for (id, prev) in compositions {
+                if prev.is_none() {
+                    push_unique(id);
+                }
+            }
+        }
+        InverseOp::RestoreBatch { steps, .. } => {
+            for (sub, _) in steps {
+                collect_undo_removed_compositions(sub, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn collect_existing_replaced_compositions(inv: &InverseOp, out: &mut Vec<String>) {
     let mut push_unique = |id: &str| {
         if !out.iter().any(|existing| existing == id) {

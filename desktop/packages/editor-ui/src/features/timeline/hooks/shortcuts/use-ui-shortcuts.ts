@@ -2,6 +2,7 @@ import { useHotkeys } from 'react-hotkeys-hook'
 import { useItemsStore } from '../../stores/items-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
 import { useSessionStore } from '../../stores/session-store'
+import { notifyRefusedChange } from '../../stores/session-refusal'
 import { toggleSnap } from '../../stores/actions'
 import { useZoomStore, getZoomTo100Handler } from '../../stores/zoom-store'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -18,7 +19,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.UNDO,
     (event) => {
       event.preventDefault()
-      void useSessionStore.getState().undo().catch(() => {})
+      void useSessionStore.getState().undo().catch(notifyRefusedChange)
       if (callbacks.onUndo) {
         callbacks.onUndo()
       }
@@ -34,7 +35,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.REDO,
     (event) => {
       event.preventDefault()
-      void useSessionStore.getState().redo().catch(() => {})
+      void useSessionStore.getState().redo().catch(notifyRefusedChange)
       if (callbacks.onRedo) {
         callbacks.onRedo()
       }
