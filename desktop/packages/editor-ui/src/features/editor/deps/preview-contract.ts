@@ -23,6 +23,7 @@ export {
   Scene3DInspector,
   createDefaultCamera3D,
   createDefaultTransform3D,
+  hydrateTransform3DFromRecord,
   useScene3DViewportStore,
   type Camera3DState,
   type Transform3DState,

@@ -16,14 +16,20 @@ import {
   withElectronSession,
 } from './e2e-smoke.mjs'
 import {
+  DIRECT_PARITY_LIMITS,
+  EXPORT_PARITY_LIMITS,
   SAMPLE_GRID,
   analyzeGridSamples,
+  assertFullFrameParity,
+  captureDirectPreviewPng,
+  cleanupScratchDir,
   clickBackToProjects,
   compareFrameParity,
-  compareSampleGrids,
+  comparePngFullFrame,
   dispatchOrThrow,
   exportAndExtractFrames,
-  sampleDirectPreview,
+  findFfmpeg,
+  samplePngAtGrid,
   saveAndWaitRevision,
   seedSimpleWorkspace,
   verifyProjectCoherence,
@@ -64,8 +70,18 @@ const ALL_GPU_EFFECTS = [
   ['gpu-vibrance', { amount: 0.5 }],
   ['gpu-posterize', { levels: 5.0 }],
   ['gpu-threshold', { level: 0.45 }],
-  ['gpu-curves', { shadows: 0.15, midtones: 0.1, highlights: -0.1, contrast: 0.2 }],
-  ['gpu-hue-curves', { strength: 0.9 }],
+  ['gpu-curves', {
+    masterPoints: JSON.stringify([[0, 0], [0.5, 0.78], [1, 1]]),
+    shadows: 35,
+    midtones: 25,
+    highlights: -25,
+    contrast: 40,
+  }],
+  ['gpu-hue-curves', {
+    strength: 1.0,
+    hueVsSatPoints: JSON.stringify([[0.0, 0.95], [0.33, 0.05], [0.66, 0.95]]),
+    hueVsLumaPoints: JSON.stringify([[0.0, 0.85], [0.5, 0.15]]),
+  }],
   ['gpu-color-match', { slopeR: 1.15, slopeG: 0.95, slopeB: 1.1, saturation: 1.2, strength: 0.85 }],
   ['gpu-color-wheels', { exposure: 0.2, contrast: 1.15, saturation: 0.2, temperature: 0.15 }],
   ['gpu-secondary-qualifier', { hueCenter: 120.0, hueWidth: 50.0, exposure: 0.3, saturation: 0.4, strength: 1.0 }],
@@ -234,9 +250,9 @@ function buildInitialProject() {
           from: 60,
           durationInFrames: 60,
           label: 'Clip Right',
-          mediaId: 'clip0',
-          sourceStart: 25,
-          sourceEnd: 85,
+          mediaId: 'clipRight',
+          sourceStart: 0,
+          sourceEnd: 60,
           sourceDuration: 90,
           sourceFps: 30,
           speed: 1,
@@ -290,8 +306,29 @@ async function main() {
     fs.mkdirSync(cacheDir, { recursive: true })
     const fixtureCopy = path.join(scratchDir, 'fixture.mp4')
     fs.copyFileSync(FIXTURE, fixtureCopy)
+    const ffmpeg = findFfmpeg()
+    if (!ffmpeg) {
+      throw new Error('Missing ffmpeg binary required to synthesize distinct right-clip fixture')
+    }
+    const cyanCopy = path.join(scratchDir, 'solid-cyan.mp4')
+    execFileSync(
+      ffmpeg,
+      [
+        '-y',
+        '-f', 'lavfi', '-i', 'color=c=0x20d0e0:s=256x144:r=30:d=3',
+        '-c:v', 'libx264',
+        '-crf', '10',
+        '-pix_fmt', 'yuv420p',
+        '-colorspace', 'bt709',
+        '-color_primaries', 'bt709',
+        '-color_trc', 'bt709',
+        cyanCopy,
+      ],
+      { stdio: 'pipe' },
+    )
     seedSimpleWorkspace(workspaceDir, buildInitialProject(), [
-      { id: 'clip0', filePath: fixtureCopy, fileName: 'fixture.mp4' },
+      { id: 'clip0', filePath: fixtureCopy, fileName: 'fixture.mp4', width: 256, height: 144, duration: 3, fps: 30 },
+      { id: 'clipRight', filePath: cyanCopy, fileName: 'solid-cyan.mp4', width: 256, height: 144, duration: 3, fps: 30 },
     ])
     const projectSavePath = path.join(workspaceDir, 'projects', PROJECT_ID, 'project.json')
 
@@ -305,19 +342,20 @@ async function main() {
         await waitForEditorReady(cdp, liveLogPath, 1)
         await cdp.evalValue(`window.__m3Select?.([])`)
         await cdp.evalValue(`window.__m3Seek?.(20)`)
-        await sleep(250)
-        const baseSamples = await waitFor('baseline direct preview sample', async () => {
-          const pts = await sampleDirectPreview(cdp, SAMPLE_GRID)
-          return pts && analyzeGridSamples(pts).nonBlackPoints >= 20 ? pts : null
-        })
+        await sleep(300)
+        const basePng20 = await captureDirectPreviewPng(cdp)
+        const baseGrid20 = await samplePngAtGrid(cdp, basePng20, SAMPLE_GRID)
+        if (analyzeGridSamples(baseGrid20).nonBlackPoints < 20) {
+          throw new Error('Baseline frame 20 direct preview is unexpectedly dark')
+        }
 
-        // Part 1: Every single one of the 62 GPU effects live in Electron
+        // Part 1: Every single one of the 62 GPU effects live at the EXACT SAME frame 20
+        // (falsifiable: disabling addEffect yields 0/62 changed against basePng20!)
         const effectFailures = []
         let effectChangedCount = 0
         for (let i = 0; i < ALL_GPU_EFFECTS.length; i++) {
           const [kind, params] = ALL_GPU_EFFECTS[i]
           const effId = `fx-sweep-${i}`
-          const seekFrame = 15 + (i % 10)
           await dispatchOrThrow(cdp, {
             op: 'addEffect',
             item_id: 'v-left',
@@ -325,18 +363,24 @@ async function main() {
             kind,
             params,
           })
-          await cdp.evalValue(`window.__m3Seek?.(${seekFrame})`)
-          await sleep(110)
-          const pts = await sampleDirectPreview(cdp, SAMPLE_GRID)
-          if (!pts) {
-            effectFailures.push({ kind, reason: 'null sample' })
+          await sleep(130)
+          const fxPng = await captureDirectPreviewPng(cdp)
+          const diff = await comparePngFullFrame(cdp, fxPng, basePng20)
+          const pts = await samplePngAtGrid(cdp, fxPng, SAMPLE_GRID)
+          const stats = analyzeGridSamples(pts)
+          const visiblyChanged = diff.meanAbsDiff > 0.002 || diff.maxTileMeanDiff > 0.015
+          if (visiblyChanged) {
+            effectChangedCount += 1
           } else {
-            const stats = analyzeGridSamples(pts)
-            const diffFromBase = compareSampleGrids(pts, baseSamples).meanAbsDiff
-            if (diffFromBase > 0.005) effectChangedCount += 1
-            if (stats.finitePoints !== SAMPLE_GRID.length || stats.nonBlackPoints < 5) {
-              effectFailures.push({ kind, ...stats })
-            }
+            effectFailures.push({
+              kind,
+              reason: 'no-op vs same-frame baseline',
+              meanAbsDiff: diff.meanAbsDiff,
+              maxTileMeanDiff: diff.maxTileMeanDiff,
+            })
+          }
+          if (stats.finitePoints !== SAMPLE_GRID.length || diff.nonBlackPct < 3) {
+            effectFailures.push({ kind, reason: 'invalid/black frame', ...stats, nonBlackPct: diff.nonBlackPct })
           }
           await dispatchOrThrow(cdp, {
             op: 'removeEffect',
@@ -346,11 +390,24 @@ async function main() {
         }
 
         // Part 2: Every single one of the 44 GPU and Mask transitions live at midpoint
+        // Compare against BOTH pure-left (same frame) AND pure-right baselines so hard cuts FAIL!
+        await cdp.evalValue(`window.__m3Seek?.(59)`)
+        await sleep(240)
+        const pureLeftPng59 = await captureDirectPreviewPng(cdp)
+        await cdp.evalValue(`window.__m3Seek?.(54)`)
+        await sleep(240)
+        const pureLeftPng54 = await captureDirectPreviewPng(cdp)
+        await cdp.evalValue(`window.__m3Seek?.(60)`)
+        await sleep(240)
+        const pureRightPng60 = await captureDirectPreviewPng(cdp)
+
         const transitionFailures = []
+        let transitionDistinctCount = 0
         for (let i = 0; i < ALL_TRANSITIONS.length; i++) {
           const presentation = ALL_TRANSITIONS[i]
           const trId = `tr-sweep-${i}`
-          const seekFrame = presentation === 'dipToColorDissolve' ? 54 : 59 + (i % 2)
+          const seekFrame = presentation === 'dipToColorDissolve' ? 54 : 59
+          const pureLeftRef = seekFrame === 54 ? pureLeftPng54 : pureLeftPng59
           await dispatchOrThrow(cdp, {
             op: 'addTransition',
             transition: {
@@ -363,15 +420,28 @@ async function main() {
             },
           })
           await cdp.evalValue(`window.__m3Seek?.(${seekFrame})`)
-          await sleep(95)
-          const pts = await sampleDirectPreview(cdp, SAMPLE_GRID)
-          if (!pts) {
-            transitionFailures.push({ presentation, reason: 'null sample' })
+          await sleep(140)
+          const trPng = await captureDirectPreviewPng(cdp)
+          const diffLeft = await comparePngFullFrame(cdp, trPng, pureLeftRef)
+          const diffRight = await comparePngFullFrame(cdp, trPng, pureRightPng60)
+          const pts = await samplePngAtGrid(cdp, trPng, SAMPLE_GRID)
+          const stats = analyzeGridSamples(pts)
+          const distinctFromLeft = diffLeft.meanAbsDiff > 0.008 || diffLeft.maxTileMeanDiff > 0.04
+          const distinctFromRight = diffRight.meanAbsDiff > 0.008 || diffRight.maxTileMeanDiff > 0.04
+          if (distinctFromLeft && distinctFromRight) {
+            transitionDistinctCount += 1
           } else {
-            const stats = analyzeGridSamples(pts)
-            if (stats.finitePoints !== SAMPLE_GRID.length || stats.nonBlackPoints < 10) {
-              transitionFailures.push({ presentation, ...stats })
-            }
+            transitionFailures.push({
+              presentation,
+              reason: !distinctFromLeft ? 'identical to pure-left (hard cut/no-op)' : 'identical to pure-right',
+              diffLeftMean: diffLeft.meanAbsDiff,
+              diffLeftTile: diffLeft.maxTileMeanDiff,
+              diffRightMean: diffRight.meanAbsDiff,
+              diffRightTile: diffRight.maxTileMeanDiff,
+            })
+          }
+          if (stats.finitePoints !== SAMPLE_GRID.length || diffLeft.nonBlackPct < 5) {
+            transitionFailures.push({ presentation, reason: 'invalid/black frame', ...stats })
           }
           await dispatchOrThrow(cdp, {
             op: 'removeTransition',
@@ -632,7 +702,7 @@ async function main() {
 
         await saveAndWaitRevision(cdp, projectSavePath, currentRev, CMD_MOD)
         await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
-        const mediaArgs = [`clip0=${fixtureCopy}`]
+        const mediaArgs = [`clip0=${fixtureCopy}`, `clipRight=${cyanCopy}`]
         const { framePngs } = exportAndExtractFrames({
           editorCli,
           projectSavePath,
@@ -688,6 +758,7 @@ async function main() {
           effectChangedCount,
           effectFailures,
           transitionsTested: ALL_TRANSITIONS.length,
+          transitionDistinctCount,
           transitionFailures,
           parityFrame20: {
             meanAbsDiff: parityFrame20.meanAbsDiff,
@@ -718,22 +789,28 @@ async function main() {
     const producerFails = events.filter((e) => e.ev === 'producer_fail')
 
     const effectsOk =
-      session.result.effectFailures.length === 0 && session.result.effectChangedCount >= 45
-    const transitionsOk = session.result.transitionFailures.length === 0
-    const parityOk =
-      session.result.parityFrame20.fullFrame.meanAbsDiff <= 0.03 &&
-      session.result.parityFrame20.fullFrame.p99Diff <= 0.14 &&
-      session.result.parityFrame20.fullFrame.aspectDiff <= 0.02 &&
-      session.result.parityFrame20.nonBlackPoints >= 15 &&
-      session.result.parityTransitionMid.fullFrame.meanAbsDiff <= 0.03 &&
-      session.result.parityTransitionMid.fullFrame.p99Diff <= 0.14 &&
-      session.result.parityTransitionMid.nonBlackPoints >= 15 &&
-      session.result.postReload.fullFrame.meanAbsDiff <= 0.03 &&
-      session.result.postReload.fullFrame.p99Diff <= 0.14 &&
-      session.result.postReload.nonBlackPoints >= 15 &&
-      session.result.exportParity !== null &&
-      session.result.exportParity.exportVsOffline.meanAbsDiff <= 0.04 &&
-      session.result.exportParity.exportVsLive.meanAbsDiff <= 0.045
+      session.result.effectFailures.length === 0 &&
+      session.result.effectChangedCount === ALL_GPU_EFFECTS.length
+    const transitionsOk =
+      session.result.transitionFailures.length === 0 &&
+      session.result.transitionDistinctCount === ALL_TRANSITIONS.length
+    let parityOk = false
+    try {
+      const comboDirectLimits = { ...DIRECT_PARITY_LIMITS, maxTileMean: 0.085 }
+      const comboExportLimits = { ...EXPORT_PARITY_LIMITS, maxP99: 0.13, maxTileMean: 0.1 }
+      assertFullFrameParity(session.result.parityFrame20.fullFrame, 'combo-20 directVsOffline', comboDirectLimits)
+      assertFullFrameParity(session.result.parityTransitionMid.fullFrame, 'combo-trans directVsOffline', comboDirectLimits)
+      assertFullFrameParity(session.result.postReload.fullFrame, 'combo-20-reloaded directVsOffline', comboDirectLimits)
+      assertFullFrameParity(session.result.exportParity.exportVsOffline, 'combo-20 exportVsOffline', comboExportLimits)
+      assertFullFrameParity(session.result.exportParity.exportVsLive, 'combo-20 exportVsDirect', comboExportLimits)
+      parityOk =
+        session.result.parityFrame20.nonBlackPoints >= 15 &&
+        session.result.parityTransitionMid.nonBlackPoints >= 15 &&
+        session.result.postReload.nonBlackPoints >= 15
+    } catch (parityErr) {
+      console.error(String(parityErr))
+      parityOk = false
+    }
     const cleanHost =
       session.exitCode === 0 &&
       !session.leaked &&
@@ -762,7 +839,7 @@ async function main() {
       process.exitCode = 1
     }
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 

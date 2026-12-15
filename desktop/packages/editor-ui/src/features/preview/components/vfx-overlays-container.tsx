@@ -5,7 +5,10 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import {
   useCompositionNavigationStore,
+  useCompositionsStore,
+  useItemsStore,
   useSessionStore,
+  useTimelineSettingsStore,
 } from '@/features/preview/deps/timeline-store'
 import type { CoordinateParams } from '../types/gizmo'
 import { PuppetOverlay, usePuppetWarpStore } from './puppet'
@@ -14,6 +17,7 @@ import { CameraTrackerOverlay, useCameraTrackerStore } from './camera-tracker'
 import {
   CameraViewSwitcher,
   ViewportGizmo3D,
+  hydrateTransform3DFromRecord,
   useScene3DViewportStore,
 } from './gizmos3d'
 
@@ -41,6 +45,14 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   const currentFrame = usePlaybackStore((s) => s.currentFrame)
   const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
 
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const lastCommittedDoc = useSessionStore((s) => s.lastCommittedDoc)
+  const items = useItemsStore((s) => s.items)
+  const rootCameras = useTimelineSettingsStore((s) => s.rootCameras)
+  const activeComp = useCompositionsStore((s) =>
+    activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
+  )
+
   const viewPreset = useScene3DViewportStore((s) => s.viewPreset)
   const layoutMode = useScene3DViewportStore((s) => s.layoutMode)
   const gizmoMode = useScene3DViewportStore((s) => s.gizmoMode)
@@ -48,14 +60,82 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   const customOrbit = useScene3DViewportStore((s) => s.customOrbit)
   const activeCamera = useScene3DViewportStore((s) => s.activeCamera)
   const layerTransformsByItemId = useScene3DViewportStore((s) => s.layerTransformsByItemId)
+  const isDragging3DRef = useRef(false)
 
-  const selectedTransform3D = selectedItemId ? layerTransformsByItemId[selectedItemId] : undefined
-  const hasAny3DLayer = useMemo(
-    () =>
-      Boolean(activeCamera) ||
-      Object.values(layerTransformsByItemId).some((tr) => tr.is3d),
-    [activeCamera, layerTransformsByItemId],
+  const scopeRawItems = useMemo(() => {
+    if (!lastCommittedDoc) return []
+    const rawList = activeCompositionId
+      ? lastCommittedDoc.timeline.compositions?.find((comp) => comp.id === activeCompositionId)?.items
+      : lastCommittedDoc.timeline.items
+    return Array.isArray(rawList) ? rawList : []
+  }, [activeCompositionId, lastCommittedDoc])
+
+  const selectedRawItem = useMemo(() => {
+    if (!selectedItemId) return null
+    return scopeRawItems.find((entry) => entry.id === selectedItemId) ?? null
+  }, [scopeRawItems, selectedItemId])
+
+  const hydratedSelectedTransform3D = useMemo(
+    () => (selectedRawItem ? hydrateTransform3DFromRecord(selectedRawItem) : undefined),
+    [selectedRawItem],
   )
+
+  useEffect(() => {
+    if (!selectedItemId || !hydratedSelectedTransform3D || isDragging3DRef.current) return
+    const current = useScene3DViewportStore.getState().layerTransformsByItemId[selectedItemId]
+    if (
+      current &&
+      current.is3d === hydratedSelectedTransform3D.is3d &&
+      current.collapseTransformations === hydratedSelectedTransform3D.collapseTransformations &&
+      current.position[0] === hydratedSelectedTransform3D.position[0] &&
+      current.position[1] === hydratedSelectedTransform3D.position[1] &&
+      current.position[2] === hydratedSelectedTransform3D.position[2] &&
+      current.anchor[0] === hydratedSelectedTransform3D.anchor[0] &&
+      current.anchor[1] === hydratedSelectedTransform3D.anchor[1] &&
+      current.anchor[2] === hydratedSelectedTransform3D.anchor[2] &&
+      current.scale[0] === hydratedSelectedTransform3D.scale[0] &&
+      current.scale[1] === hydratedSelectedTransform3D.scale[1] &&
+      current.scale[2] === hydratedSelectedTransform3D.scale[2] &&
+      current.rotation[0] === hydratedSelectedTransform3D.rotation[0] &&
+      current.rotation[1] === hydratedSelectedTransform3D.rotation[1] &&
+      current.rotation[2] === hydratedSelectedTransform3D.rotation[2] &&
+      current.orientation[0] === hydratedSelectedTransform3D.orientation[0] &&
+      current.orientation[1] === hydratedSelectedTransform3D.orientation[1] &&
+      current.orientation[2] === hydratedSelectedTransform3D.orientation[2]
+    ) {
+      return
+    }
+    useScene3DViewportStore.getState().setLayerTransform(selectedItemId, hydratedSelectedTransform3D)
+  }, [hydratedSelectedTransform3D, selectedItemId])
+
+  const baseSelectedTransform3D = selectedItemId
+    ? (layerTransformsByItemId[selectedItemId] ?? hydratedSelectedTransform3D)
+    : undefined
+  const selectedItem2D = useMemo(
+    () => (selectedItemId ? items.find((item) => item.id === selectedItemId) : undefined),
+    [items, selectedItemId],
+  )
+  const selectedTransform3D = useMemo(() => {
+    if (!baseSelectedTransform3D?.is3d) return baseSelectedTransform3D
+    const x2d = selectedItem2D?.transform?.x ?? 0
+    const y2d = selectedItem2D?.transform?.y ?? 0
+    const [px, py, pz] = baseSelectedTransform3D.position
+    const resolvedX = px === 0 && x2d !== 0 ? x2d : px
+    const resolvedY = py === 0 && y2d !== 0 ? y2d : py
+    if (resolvedX === px && resolvedY === py) return baseSelectedTransform3D
+    return {
+      ...baseSelectedTransform3D,
+      position: [resolvedX, resolvedY, pz] as const,
+    }
+  }, [baseSelectedTransform3D, selectedItem2D?.transform?.x, selectedItem2D?.transform?.y])
+
+  const hasAny3DLayer = useMemo(() => {
+    if (activeCamera) return true
+    const scopeCameras = activeCompositionId ? (activeComp?.cameras ?? []) : rootCameras
+    if (scopeCameras.length > 0) return true
+    if (Object.values(layerTransformsByItemId).some((tr) => tr.is3d)) return true
+    return scopeRawItems.some((raw) => hydrateTransform3DFromRecord(raw).is3d)
+  }, [activeCamera, activeComp?.cameras, activeCompositionId, layerTransformsByItemId, rootCameras, scopeRawItems])
   const show3dOverlays = hasAny3DLayer && !suppress3dOverlays
   const showCameraWireframe = viewPreset !== 'activeCamera'
   const cameraViewAppliedRef = useRef(false)
@@ -115,8 +195,11 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
     <>
       {show3dOverlays && (
         <div
-          className="pointer-events-auto absolute top-2 left-1/2 z-20 -translate-x-1/2"
+          className="pointer-events-auto absolute top-2 left-1/2 z-[55] -translate-x-1/2"
           data-testid="preview-camera-view-switcher-host"
+          data-gizmo="3d"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
         >
           <CameraViewSwitcher
             viewPreset={viewPreset}
@@ -135,7 +218,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
       )}
 
       {show3dOverlays && selectedItemId && selectedTransform3D?.is3d && (
-        <div className="pointer-events-none absolute inset-0 z-10">
+        <div className="pointer-events-none absolute inset-0 z-50">
           <ViewportGizmo3D
             viewportSize={[playerSize.width, playerSize.height]}
             canvasSize={[projectSize.width, projectSize.height]}
@@ -145,6 +228,12 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
             transform={selectedTransform3D}
             activeCamera={activeCamera ?? undefined}
             customOrbit={customOrbit}
+            onDragActiveChange={(active) => {
+              isDragging3DRef.current = active
+            }}
+            onTransformPreview={(next) => {
+              useScene3DViewportStore.getState().setLayerTransform(selectedItemId, next)
+            }}
             onTransformChange={(next) => {
               useScene3DViewportStore.getState().setLayerTransform(selectedItemId, next)
               const activeCompositionId =

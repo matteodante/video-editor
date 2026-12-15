@@ -35,6 +35,8 @@ import {
   registerShellAndCloudAuthIpc,
   registerWorkspaceIpc,
 } from '../src/workspace-ipc'
+import { handlePlaybackMessage } from '../src/engine-worker-playback'
+import type { NativePlayback, WorkerContext } from '../src/engine-worker-types'
 
 const tempDirs: string[] = []
 
@@ -1321,6 +1323,134 @@ describe('engine-worker renderProjectFrame & preload', () => {
       if (origAddon === undefined) delete process.env.EDITOR_ENGINE_ADDON
       else process.env.EDITOR_ENGINE_ADDON = origAddon
       vi.doUnmock('node:module')
+    }
+  })
+
+  it('releases residual TSFN video and scope frames locally while playbackStopping and defers stoppedPlayback by one tick', async () => {
+    let onFrame: ((frame: Record<string, unknown>) => void) | null = null
+    let onScopeFrame: ((frame: Record<string, unknown>) => void) | null = null
+    const releasedVideo: Array<[number, number]> = []
+    const releasedScopes: Array<[number, number]> = []
+    const posted: Array<Record<string, unknown>> = []
+    const replies: Array<Record<string, unknown>> = []
+    const stopForClose = vi.fn()
+    const play = vi.fn()
+    const seek = vi.fn()
+
+    const mockPlayback = {
+      info: {
+        frames: 60,
+        width: 640,
+        height: 360,
+        rateNum: 30,
+        rateDen: 1,
+        ring: 4,
+        pixelFormat: 'bgra',
+        adapter: 'mock',
+        surfaceIds: [1, 2, 3, 4],
+        scopeSurfaceIds: [10, 11],
+      },
+      held: 0,
+      gpuErrors: 0,
+      releaseErrors: 0,
+      failure: null,
+      connect: vi.fn((cb: (frame: Record<string, unknown>) => void) => {
+        onFrame = cb
+      }),
+      connectScopes: vi.fn((cb: (frame: Record<string, unknown>) => void) => {
+        onScopeFrame = cb
+      }),
+      release: vi.fn((slot: number, gen: number) => {
+        releasedVideo.push([slot, gen])
+      }),
+      releaseScope: vi.fn((slot: number, gen: number) => {
+        releasedScopes.push([slot, gen])
+      }),
+      stopForClose,
+      play,
+      seek,
+      documentSnapshot: vi.fn(),
+      cacheStatus: () => ({
+        cachedRanges: [],
+        cachedFrames: 0,
+        budgetBytes: 0,
+        usedBytes: 0,
+        active: false,
+        state: 'idle',
+        currentFrame: null,
+        rangeStart: 0,
+        rangeEnd: 0,
+        totalFrames: 60,
+        version: 0,
+      }),
+      close: vi.fn(),
+    } as unknown as NativePlayback
+
+    const ctx: WorkerContext = {
+      addon: {
+        openProject: vi.fn(() => mockPlayback),
+      },
+      port: {
+        postMessage: (m: unknown) => posted.push(m as Record<string, unknown>),
+      },
+      state: {
+        playback: null,
+        playbackStopping: false,
+        session: null,
+        activeCompositionId: null,
+        generation: 0,
+        connectedAt: 0,
+        cachePollTimer: null,
+        lastCacheVersion: -1,
+        lastCacheActive: false,
+        viewers: new Map(),
+      },
+    }
+
+    try {
+      handlePlaybackMessage(
+        ctx,
+        {
+          type: 'open',
+          project: '{}',
+          revision: 1,
+          media: {},
+          ring: 4,
+          playerWidth: 640,
+          playerHeight: 360,
+          devicePixelRatio: 1,
+        },
+        (r) => replies.push(r),
+      )
+
+      expect(onFrame).not.toBeNull()
+      expect(onScopeFrame).not.toBeNull()
+
+      onFrame!({ n: 5, tick: 1, revision: 1, request: 1, slot: 0, generation: 1, readyMs: 1 })
+      expect(posted.filter((m) => m.type === 'frame')).toHaveLength(1)
+      expect(releasedVideo).toEqual([])
+
+      handlePlaybackMessage(ctx, { type: 'stopPlayback' }, (r) => replies.push(r))
+      expect(ctx.state.playbackStopping).toBe(true)
+      expect(stopForClose).toHaveBeenCalledTimes(1)
+      expect(replies.filter((r) => r.type === 'stoppedPlayback')).toHaveLength(0)
+
+      handlePlaybackMessage(ctx, { type: 'play', frame: 10 }, (r) => replies.push(r))
+      handlePlaybackMessage(ctx, { type: 'seek', frame: 12 }, (r) => replies.push(r))
+      expect(play).not.toHaveBeenCalled()
+      expect(seek).not.toHaveBeenCalled()
+
+      onFrame!({ n: 6, tick: 2, revision: 1, request: 1, slot: 2, generation: 7, readyMs: 2 })
+      onScopeFrame!({ mode: 'waveform', slot: 1, generation: 3 })
+      expect(releasedVideo).toEqual([[2, 7]])
+      expect(releasedScopes).toEqual([[1, 3]])
+      expect(posted.filter((m) => m.type === 'frame')).toHaveLength(1)
+      expect(posted.filter((m) => m.type === 'scopeFrame')).toHaveLength(0)
+
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(replies.filter((r) => r.type === 'stoppedPlayback')).toHaveLength(1)
+    } finally {
+      if (ctx.state.cachePollTimer !== null) clearInterval(ctx.state.cachePollTimer)
     }
   })
 })

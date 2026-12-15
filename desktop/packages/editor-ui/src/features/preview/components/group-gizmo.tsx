@@ -1,4 +1,4 @@
-import { useMemo, useCallback, useState, useRef } from 'react'
+import { useMemo, useCallback, useState, useRef, useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { resolveAnimatedTextItem } from '@/features/preview/deps/keyframes'
 import {
@@ -34,6 +34,10 @@ import {
 } from '../utils/canvas-snap-utils'
 import { useGizmoStore, type ItemPreview } from '../stores/gizmo-store'
 import { notifyOnBlockedMouseDragIntent } from '../utils/mouse-drag-intent'
+import {
+  suppressPendingReleaseClick,
+  suppressReleaseClick,
+} from '../utils/gizmo-transform-interaction'
 import {
   buildGroupScaledTextProperties,
   type GroupScaledTextProperties,
@@ -222,6 +226,15 @@ export function GroupGizmo({
     startPointRef.current = null
   }, [setPreviewTransforms])
 
+  const cancelInteractionRef = useRef<((suppressNextRelease?: boolean) => void) | null>(null)
+
+  useEffect(
+    () => () => {
+      cancelInteractionRef.current?.(false)
+    },
+    [],
+  )
+
   const finishTransformInteraction = useCallback(
     (operation: 'move' | 'resize' | 'rotate', options: { clearSnapLines?: boolean } = {}) => {
       document.body.style.cursor = ''
@@ -306,7 +319,15 @@ export function GroupGizmo({
       const startScreenX = e.clientX
       const startScreenY = e.clientY
 
+      let finished = false
+      const cleanupListeners = () => {
+        window.removeEventListener('mousemove', handleMouseMove)
+        window.removeEventListener('mouseup', handleMouseUp)
+        cancelInteractionRef.current = null
+      }
+
       const handleMouseMove = (moveEvent: MouseEvent) => {
+        if (finished) return
         if (!hasDragged) {
           const screenDeltaX = Math.abs(moveEvent.clientX - startScreenX)
           const screenDeltaY = Math.abs(moveEvent.clientY - startScreenY)
@@ -349,8 +370,9 @@ export function GroupGizmo({
       }
 
       const handleMouseUp = () => {
-        window.removeEventListener('mousemove', handleMouseMove)
-        window.removeEventListener('mouseup', handleMouseUp)
+        if (finished) return
+        finished = true
+        cleanupListeners()
         document.body.style.cursor = ''
         snapLinesRef.current = []
         setSnapLines([])
@@ -358,13 +380,22 @@ export function GroupGizmo({
         if (!hasDragged && onItemClick) {
           const clickedItemId = findItemAtPoint(point)
           if (clickedItemId) {
+            suppressReleaseClick()
             resetInteractionState()
             onItemClick(clickedItemId)
             return
           }
         }
 
+        suppressReleaseClick()
         finishTransformInteraction('move', { clearSnapLines: true })
+      }
+
+      cancelInteractionRef.current = (suppressNextRelease = false) => {
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        if (suppressNextRelease) suppressPendingReleaseClick()
       }
 
       window.addEventListener('mousemove', handleMouseMove)
@@ -408,7 +439,15 @@ export function GroupGizmo({
       onTransformStart()
       document.body.style.cursor = getScaleCursor(handle, groupRotation)
 
+      let finished = false
+      const cleanupListeners = () => {
+        window.removeEventListener('mousemove', handleMouseMove)
+        window.removeEventListener('mouseup', handleMouseUp)
+        cancelInteractionRef.current = null
+      }
+
       const handleMouseMove = (moveEvent: MouseEvent) => {
+        if (finished) return
         const movePoint = toCanvasPoint(moveEvent)
         let scaleFactor = calculateGroupScaleFactor(groupState, point, movePoint)
         const maintainAspectRatio = !moveEvent.shiftKey
@@ -460,9 +499,18 @@ export function GroupGizmo({
       }
 
       const handleMouseUp = () => {
-        window.removeEventListener('mousemove', handleMouseMove)
-        window.removeEventListener('mouseup', handleMouseUp)
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        suppressReleaseClick()
         finishTransformInteraction('resize', { clearSnapLines: true })
+      }
+
+      cancelInteractionRef.current = (suppressNextRelease = false) => {
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        if (suppressNextRelease) suppressPendingReleaseClick()
       }
 
       window.addEventListener('mousemove', handleMouseMove)
@@ -503,7 +551,15 @@ export function GroupGizmo({
       onTransformStart()
       document.body.style.cursor = 'crosshair'
 
+      let finished = false
+      const cleanupListeners = () => {
+        window.removeEventListener('mousemove', handleMouseMove)
+        window.removeEventListener('mouseup', handleMouseUp)
+        cancelInteractionRef.current = null
+      }
+
       const handleMouseMove = (moveEvent: MouseEvent) => {
+        if (finished) return
         const movePoint = toCanvasPoint(moveEvent)
         let rotationDelta = calculateGroupRotationDelta(groupState, point, movePoint)
 
@@ -522,9 +578,18 @@ export function GroupGizmo({
       }
 
       const handleMouseUp = () => {
-        window.removeEventListener('mousemove', handleMouseMove)
-        window.removeEventListener('mouseup', handleMouseUp)
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        suppressReleaseClick()
         finishTransformInteraction('rotate')
+      }
+
+      cancelInteractionRef.current = (suppressNextRelease = false) => {
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        if (suppressNextRelease) suppressPendingReleaseClick()
       }
 
       window.addEventListener('mousemove', handleMouseMove)
@@ -544,6 +609,7 @@ export function GroupGizmo({
   useEscapeCancel(
     interactionMode !== 'idle',
     useCallback(() => {
+      cancelInteractionRef.current?.(true)
       setInteractionMode('idle')
       setPreviewTransforms(null)
       snapLinesRef.current = []

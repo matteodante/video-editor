@@ -20,9 +20,13 @@ import {
   withElectronSession,
 } from './e2e-smoke.mjs'
 import {
+  DIRECT_PARITY_LIMITS,
+  EXPORT_PARITY_LIMITS,
   assertColorExpectations,
+  assertFullFrameParity,
   assertWorkspaceTab,
   captureDirectPreviewPng,
+  cleanupScratchDir,
   clickBackToProjects,
   clickButtonByText,
   clickTestId,
@@ -98,11 +102,12 @@ function buildWorkflowProject(quadPath) {
     media: { quad: quadPath },
     timeline: {
       tracks: [
-        { id: 'v-comp', name: 'V5 Comp', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 0, items: [] },
-        { id: 'v-trim', name: 'V4 Trim', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 1, items: [] },
-        { id: 'v-anim', name: 'V3 Anim', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 2, items: [] },
-        { id: 'v-pip', name: 'V2 Gizmo', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 3, items: [] },
-        { id: 'v-base', name: 'V1 Base', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 4, items: [] },
+        { id: 'v-comp', name: 'V6 Comp', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 0, items: [] },
+        { id: 'v-3d', name: 'V5 3D', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 1, items: [] },
+        { id: 'v-trim', name: 'V4 Trim', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 2, items: [] },
+        { id: 'v-anim', name: 'V3 Anim', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 3, items: [] },
+        { id: 'v-pip', name: 'V2 Gizmo', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 4, items: [] },
+        { id: 'v-base', name: 'V1 Base', kind: 'video', height: 48, locked: false, visible: true, muted: false, solo: false, order: 5, items: [] },
       ],
       items: [
         {
@@ -154,6 +159,25 @@ function buildWorkflowProject(quadPath) {
           label: 'Trim Bar',
           fillColor: '#ffaa00',
           transform: { x: 0, y: -135, width: 220, height: 34, rotation: 0, opacity: 1 },
+        },
+        {
+          id: 'clip-3d',
+          type: 'shape',
+          shapeType: 'rectangle',
+          trackId: 'v-3d',
+          from: 93,
+          durationInFrames: 10,
+          label: '3D Card',
+          fillColor: '#38bdf8',
+          transform: { x: 0, y: 0, width: 140, height: 90, rotation: 0, opacity: 1 },
+          transform3d: {
+            is3d: true,
+            position: [0, 0, 0],
+            anchor: [0, 0, 0],
+            scale: [100, 100, 100],
+            rotation: [0, 0, 0],
+            orientation: [0, 0, 0],
+          },
         },
         {
           id: 'comp-wrap',
@@ -342,17 +366,13 @@ async function getItemFromSession(cdp, itemId, compositionId = null) {
   return (doc.timeline?.items ?? []).find((i) => i.id === itemId) ?? null
 }
 
-function assertFullFrameClose(metrics, label, limits = {}) {
-  const maxMean = limits.maxMean ?? 0.03
-  const maxP99 = limits.maxP99 ?? 0.14
-  const maxAspect = limits.maxAspect ?? 0.025
-  const errs = []
-  if (metrics.aspectDiff > maxAspect) errs.push(`aspectDiff=${metrics.aspectDiff} > ${maxAspect}`)
-  if (metrics.meanAbsDiff > maxMean) errs.push(`meanAbsDiff=${metrics.meanAbsDiff} > ${maxMean}`)
-  if (metrics.p99Diff > maxP99) errs.push(`p99Diff=${metrics.p99Diff} > ${maxP99}`)
-  if (errs.length > 0) {
-    throw new Error(`Full-frame parity failed [${label}]: ${errs.join(', ')} (${JSON.stringify(metrics)})`)
-  }
+function assertFullFrameClose(metrics, label, limits = DIRECT_PARITY_LIMITS) {
+  return assertFullFrameParity(metrics, label, limits)
+}
+
+async function getPreviewCanvasScale(cdp, projectWidth = 640) {
+  const rect = await getElementRect(cdp, '[data-engine-preview] canvas', 'preview canvas rect')
+  return rect.width / projectWidth
 }
 
 async function main() {
@@ -388,23 +408,34 @@ async function main() {
         await waitForEditorReady(cdp, liveLogPath, 1)
         await assertWorkspaceTab(cdp, 'edit', 'initial Edit load')
 
-        // STAGE 1: Real Mouse 2D Gizmo Translate + Resize + Rotate on `clip-pip` in Edit
-        // Seek to frame 100? No, clip-anim is 0..90; at frame 92 clip-pip (0..120) is visible without clip-anim/comp-wrap!
-        await cdp.evalValue(`window.__m3Seek?.(92)`)
+        // STAGE 1: Real Mouse 2D Gizmo Translate + Resize + Rotate + Esc-cancel on `clip-pip` in Edit
+        await cdp.evalValue(`window.__m3Snap?.(false)`)
+        await cdp.evalValue(`window.__m3Seek?.(91)`)
         await sleep(260)
         const beforeGizmoPng = await captureDirectPreviewPng(cdp)
 
         await clickTimelineItem(cdp, 'clip-pip')
         await clickTestId(cdp, 'clip-tab-transform')
         await sleep(160)
+        const editCanvasScale = await getPreviewCanvasScale(cdp, 640)
 
-        // 1a. Drag gizmo body ([data-gizmo="border"]) by (+120px, -60px)
+        // 1a. Drag gizmo body ([data-gizmo="border"]) by (+120px, -60px) -> assert EXACT canvas delta!
         const gizmoBody = await getElementRect(cdp, '[data-gizmo="border"]', 'Edit gizmo border')
         await mouseDrag(cdp, gizmoBody.x, gizmoBody.y, gizmoBody.x + 120, gizmoBody.y - 60, 10)
+        const expectedMoveX = 120 / editCanvasScale
+        const expectedMoveY = -60 / editCanvasScale
         const pipAfterMove = await waitFor('clip-pip translated by gizmo drag', async () => {
           const item = await getItemFromSession(cdp, 'clip-pip')
-          return item && item.transform.x > 30 && item.transform.y < -15 ? item.transform : null
+          return item && Math.abs(item.transform.x - expectedMoveX) < 10 ? item.transform : null
         })
+        if (
+          Math.abs(pipAfterMove.x - expectedMoveX) > 6 ||
+          Math.abs(pipAfterMove.y - expectedMoveY) > 6
+        ) {
+          throw new Error(
+            `Edit Gizmo move delta mismatch: got=(${pipAfterMove.x},${pipAfterMove.y}) expected=(${expectedMoveX.toFixed(1)},${expectedMoveY.toFixed(1)}) scale=${editCanvasScale.toFixed(3)}`,
+          )
+        }
         const uiPosX = (await readPropertyInput(cdp, '^Position$', 0)).num
         const uiPosY = (await readPropertyInput(cdp, '^Position$', 1)).num
         if (Math.abs(uiPosX - pipAfterMove.x) > 2.5 || Math.abs(uiPosY - pipAfterMove.y) > 2.5) {
@@ -413,13 +444,27 @@ async function main() {
           )
         }
 
-        // 1b. Drag bottom-right scale handle ([data-gizmo="scale-se"]) by (+70px, +50px)
+        // 1b. Drag bottom-right scale handle ([data-gizmo="scale-se"]) by (+70px, +50px) -> assert EXACT scale delta!
+        const gizmoBodyForScale = await getElementRect(cdp, '[data-gizmo="border"]', 'Edit gizmo border pre-scale')
         const scaleSe = await getElementRect(cdp, '[data-gizmo="scale-se"]', 'Edit gizmo scale-se')
+        const distBefore = Math.hypot(scaleSe.x - gizmoBodyForScale.x, scaleSe.y - gizmoBodyForScale.y)
+        const distAfter = Math.hypot(scaleSe.x + 70 - gizmoBodyForScale.x, scaleSe.y + 50 - gizmoBodyForScale.y)
+        const expectedScaleFactor = distAfter / distBefore
+        const expectedW = pipAfterMove.width * expectedScaleFactor
+        const expectedH = pipAfterMove.height * expectedScaleFactor
         await mouseDrag(cdp, scaleSe.x, scaleSe.y, scaleSe.x + 70, scaleSe.y + 50, 10)
         const pipAfterScale = await waitFor('clip-pip resized by gizmo scale-se', async () => {
           const item = await getItemFromSession(cdp, 'clip-pip')
-          return item && item.transform.width > 180 && item.transform.height > 115 ? item.transform : null
+          return item && Math.abs(item.transform.width - expectedW) < 12 ? item.transform : null
         })
+        if (
+          Math.abs(pipAfterScale.width - expectedW) > 8 ||
+          Math.abs(pipAfterScale.height - expectedH) > 8
+        ) {
+          throw new Error(
+            `Edit Gizmo scale delta mismatch: got=(${pipAfterScale.width}x${pipAfterScale.height}) expected=(${expectedW.toFixed(1)}x${expectedH.toFixed(1)})`,
+          )
+        }
         const uiW = (await readPropertyInput(cdp, '^Size$', 0)).num
         const uiH = (await readPropertyInput(cdp, '^Size$', 1)).num
         if (Math.abs(uiW - pipAfterScale.width) > 3 || Math.abs(uiH - pipAfterScale.height) > 3) {
@@ -428,16 +473,68 @@ async function main() {
           )
         }
 
-        // 1c. Drag rotation handle ([data-gizmo="rotate"]) to rotate the clip
+        // 1c. Drag rotation handle ([data-gizmo="rotate"]) -> assert EXACT angle delta!
+        const gizmoBodyForRot = await getElementRect(cdp, '[data-gizmo="border"]', 'Edit gizmo border pre-rot')
         const rotHandle = await getElementRect(cdp, '[data-gizmo="rotate"]', 'Edit gizmo rotate')
+        const angleStart = Math.atan2(rotHandle.y - gizmoBodyForRot.y, rotHandle.x - gizmoBodyForRot.x)
+        const angleEnd = Math.atan2(rotHandle.y + 35 - gizmoBodyForRot.y, rotHandle.x + 85 - gizmoBodyForRot.x)
+        const expectedRotDeg = ((angleEnd - angleStart) * 180) / Math.PI
         await mouseDrag(cdp, rotHandle.x, rotHandle.y, rotHandle.x + 85, rotHandle.y + 35, 10)
         const pipAfterRot = await waitFor('clip-pip rotated by gizmo rotate', async () => {
           const item = await getItemFromSession(cdp, 'clip-pip')
-          return item && Math.abs(item.transform.rotation) >= 8 ? item.transform : null
+          return item && Math.abs(item.transform.rotation - expectedRotDeg) < 8 ? item.transform : null
         })
+        if (Math.abs(pipAfterRot.rotation - expectedRotDeg) > 5) {
+          throw new Error(
+            `Edit Gizmo rotate delta mismatch: got=${pipAfterRot.rotation} expected=${expectedRotDeg.toFixed(1)}`,
+          )
+        }
         const uiRot = (await readPropertySlider(cdp, '^Rotation$')).num
         if (Math.abs(uiRot - pipAfterRot.rotation) > 2) {
           throw new Error(`Edit Gizmo rotate UI desync: ui=${uiRot} rust=${pipAfterRot.rotation}`)
+        }
+
+        // 1c-esc. Esc-cancelled 2D gizmo drag while mouse button is STILL DOWN must revert AND keep selection!
+        const gizmoBeforeEsc = await getElementRect(cdp, '[data-gizmo="border"]', 'Edit gizmo border pre-esc')
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: gizmoBeforeEsc.x, y: gizmoBeforeEsc.y, buttons: 0 })
+        await sleep(30)
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x: gizmoBeforeEsc.x,
+          y: gizmoBeforeEsc.y,
+          button: 'left',
+          clickCount: 1,
+          buttons: 1,
+        })
+        await sleep(40)
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: gizmoBeforeEsc.x + 75,
+          y: gizmoBeforeEsc.y + 40,
+          button: 'left',
+          buttons: 1,
+        })
+        await sleep(60)
+        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
+        await sleep(220)
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: gizmoBeforeEsc.x + 75,
+          y: gizmoBeforeEsc.y + 40,
+          button: 'left',
+          clickCount: 1,
+          buttons: 0,
+        })
+        await sleep(200)
+        const pipAfterEsc = await getItemFromSession(cdp, 'clip-pip')
+        const stillSelectedAfterEsc = await cdp.evalValue(`Boolean(document.querySelector('[data-gizmo="border"]'))`)
+        if (!stillSelectedAfterEsc) {
+          throw new Error('Esc-cancelled 2D gizmo drag cleared clip selection on mouse release!')
+        }
+        if (Math.abs(pipAfterEsc.transform.x - pipAfterRot.x) > 0.5) {
+          throw new Error(
+            `Esc-cancelled 2D gizmo drag mutated x: before=${pipAfterRot.x} after=${pipAfterEsc.transform.x}`,
+          )
         }
         await sleep(220)
         const afterGizmoPng = await captureDirectPreviewPng(cdp)
@@ -466,6 +563,64 @@ async function main() {
             Math.abs(item.transform.width - pipAfterRot.width) < 1 &&
             Math.abs(item.transform.rotation - pipAfterRot.rotation) < 1
             ? item.transform
+            : null
+        })
+
+        // STAGE 1e: Real 3D Gizmo X-axis mouse drag on `clip-3d` (z-index above 2D gizmo + exact 3D delta + undo!)
+        await cdp.evalValue(`window.__m3Seek?.(94)`)
+        await sleep(240)
+        await clickTimelineItem(cdp, 'clip-3d')
+        await sleep(200)
+        const xAxis3d = await waitFor('3D gizmo X axis handle visible & hittable above 2D gizmo', () =>
+          cdp.evalValue(`(() => {
+            const g = document.querySelector('[data-testid="gizmo3d-translate-x"]');
+            if (!g) return null;
+            const r = g.getBoundingClientRect();
+            if (r.width <= 4 || r.height <= 2) return null;
+            const px = r.left + r.width * 0.65;
+            const py = r.top + r.height / 2;
+            const top = document.elementFromPoint(px, py);
+            const inside3d = Boolean(top && top.closest('[data-testid="viewport-gizmo-3d"]'));
+            return { x: px, y: py, inside3d, topTag: top?.tagName ?? null, topTestId: top?.getAttribute?.('data-testid') ?? null };
+          })()`),
+        )
+        if (!xAxis3d.inside3d) {
+          throw new Error(`3D gizmo X handle is buried under another element: ${JSON.stringify(xAxis3d)}`)
+        }
+        const before3dPng = await captureDirectPreviewPng(cdp)
+        await mouseDrag(cdp, xAxis3d.x, xAxis3d.y, xAxis3d.x + 90, xAxis3d.y, 8)
+        const expected3dX = 90 / editCanvasScale
+        const clip3dAfterDrag = await waitFor('clip-3d transform3d.position[0] updated by 3D gizmo drag', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item && Math.abs((item.transform3d?.position?.[0] ?? 0) - expected3dX) < 18 ? item : null
+        })
+        if (Math.abs((clip3dAfterDrag.transform?.x ?? 0)) > 0.5) {
+          throw new Error(
+            `3D gizmo X drag leaked into 2D transform.x: 2d.x=${clip3dAfterDrag.transform?.x} 3d.pos=${JSON.stringify(clip3dAfterDrag.transform3d?.position)}`,
+          )
+        }
+        const still3dSelected = await cdp.evalValue(`Boolean(document.querySelector('[data-testid="viewport-gizmo-3d"]'))`)
+        if (!still3dSelected) {
+          throw new Error('3D gizmo drag cleared selection on mouse release!')
+        }
+        await sleep(220)
+        const after3dPng = await captureDirectPreviewPng(cdp)
+        const diff3d = (await comparePngFullFrame(cdp, after3dPng, before3dPng)).meanAbsDiff
+        if (diff3d < 0.005) {
+          throw new Error(`3D gizmo X drag produced negligible preview change: ${diff3d}`)
+        }
+        // Single Cmd+Z must undo the entire 3D drag back to position[0] === 0, then Redo restores it!
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await waitFor('1x undo restored clip-3d position[0] to 0', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item && Math.abs(item.transform3d?.position?.[0] ?? 999) < 1 ? item : null
+        })
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD | 8 })
+        await waitFor('1x redo restored clip-3d position[0]', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item &&
+            Math.abs((item.transform3d?.position?.[0] ?? 0) - clip3dAfterDrag.transform3d.position[0]) < 1
+            ? item
             : null
         })
 
@@ -517,18 +672,19 @@ async function main() {
 
         // STAGE 3: Real Timeline Mouse Trim (right edge) + Timeline Mouse Drag (move `from`) on `clip-trim`
         const trimRect = await clickTimelineItem(cdp, 'clip-trim')
-        // Hover right edge to reveal right trim handle, then drag left by 55px
+        const pxPerFrame = trimRect.width / 60
+        const expectedTrimDur = Math.round(60 - 55 / pxPerFrame)
         await mouseDrag(cdp, trimRect.right - 3, trimRect.y, trimRect.right - 58, trimRect.y, 8)
         const trimAfterShrink = await waitFor('clip-trim shortened by right-edge mouse trim', async () => {
           const item = await getItemFromSession(cdp, 'clip-trim')
-          return item && item.durationInFrames < 58 ? item : null
+          return item && Math.abs(item.durationInFrames - expectedTrimDur) <= 3 ? item : null
         })
-        // Drag clip-trim body right by 50px
         const trimRect2 = await clickTimelineItem(cdp, 'clip-trim')
+        const expectedMovedFrom = Math.round(30 + 50 / pxPerFrame)
         await mouseDrag(cdp, trimRect2.x, trimRect2.y, trimRect2.x + 50, trimRect2.y, 8)
         const trimAfterMove = await waitFor('clip-trim moved right by mouse drag', async () => {
           const item = await getItemFromSession(cdp, 'clip-trim')
-          return item && item.from > 32 ? item : null
+          return item && Math.abs(item.from - expectedMovedFrom) <= 3 ? item : null
         })
 
         // STAGE 4: Real Grade Edits in Color Workspace (Alt+2) on `clip-base`
@@ -656,7 +812,7 @@ async function main() {
           compositionSizes: { 'comp-motion': [640, 360] },
         })
 
-        const checkFrames = [0, 45, 89, 105]
+        const checkFrames = [0, 45, 89, 94, 105]
         const { framePngs } = exportAndExtractFrames({
           editorCli,
           projectSavePath,
@@ -680,15 +836,9 @@ async function main() {
             tag: `wf-f${frame}`,
             exportedFramePng: framePngs[frame],
           })
-          assertFullFrameClose(res.fullFrame.directVsOffline, `wf-f${frame} directVsOffline`)
-          assertFullFrameClose(res.fullFrame.exportVsOffline, `wf-f${frame} exportVsOffline`, {
-            maxMean: 0.04,
-            maxP99: 0.16,
-          })
-          assertFullFrameClose(res.fullFrame.exportVsDirect, `wf-f${frame} exportVsDirect`, {
-            maxMean: 0.04,
-            maxP99: 0.16,
-          })
+          assertFullFrameClose(res.fullFrame.directVsOffline, `wf-f${frame} directVsOffline`, DIRECT_PARITY_LIMITS)
+          assertFullFrameClose(res.fullFrame.exportVsOffline, `wf-f${frame} exportVsOffline`, EXPORT_PARITY_LIMITS)
+          assertFullFrameClose(res.fullFrame.exportVsDirect, `wf-f${frame} exportVsDirect`, EXPORT_PARITY_LIMITS)
           parityByFrame[`f${frame}`] = {
             directVsOffline: res.fullFrame.directVsOffline,
             exportVsDirect: res.fullFrame.exportVsDirect,
@@ -730,18 +880,22 @@ async function main() {
           tag: 'wf-post-reload-f105',
           exportedFramePng: framePngs[105],
         })
-        assertFullFrameClose(postReloadF105.fullFrame.directVsOffline, 'wf-post-reload-f105 directVsOffline')
-        assertFullFrameClose(postReloadF105.fullFrame.exportVsDirect, 'wf-post-reload-f105 exportVsDirect', {
-          maxMean: 0.04,
-          maxP99: 0.16,
-        })
+        assertFullFrameClose(postReloadF105.fullFrame.directVsOffline, 'wf-post-reload-f105 directVsOffline', DIRECT_PARITY_LIMITS)
+        assertFullFrameClose(postReloadF105.fullFrame.exportVsDirect, 'wf-post-reload-f105 exportVsDirect', EXPORT_PARITY_LIMITS)
 
         return {
-          editGizmo: { pipAfterMove, pipAfterScale, pipAfterRot, gizmoPixelDiff },
+          editGizmo: { pipAfterMove, pipAfterScale, pipAfterRot, gizmoPixelDiff, stillSelectedAfterEsc },
+          gizmo3d: {
+            position: clip3dAfterDrag.transform3d.position,
+            expected3dX: Number(expected3dX.toFixed(1)),
+            diff3d,
+          },
           entranceExit: { keyframeCount: animKeyframes.length, animUiF0, animUiF45, animUiF89 },
           timelineMouseEdit: {
             shrunkDuration: trimAfterShrink.durationInFrames,
+            expectedTrimDur,
             movedFrom: trimAfterMove.from,
+            expectedMovedFrom,
           },
           colorGrade: { params: baseAfterColor, colorGradePixelDiff },
           motionGizmo: { cmAfterMove, cmAfterScale },
@@ -789,7 +943,7 @@ async function main() {
     }
     throw err
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 

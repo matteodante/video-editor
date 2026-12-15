@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { isGizmoDragJustFinished, markGizmoDragJustFinished, useGizmoStore } from './gizmo-store'
+import { useGizmoStore } from './gizmo-store'
+import {
+  attachWindowTransformInteraction,
+  suppressPendingReleaseClick,
+  suppressReleaseClick,
+} from '../utils/gizmo-transform-interaction'
 
 describe('useGizmoStore edge and free resize deformation', () => {
   beforeEach(() => {
@@ -47,16 +52,93 @@ describe('useGizmoStore edge and free resize deformation', () => {
     expect(cornerFree.aspectRatioLocked).toBe(false)
   })
 
-  it('tracks recent gizmo drag completion so background click does not deselect', () => {
+  it('suppresses the post-drag release click deterministically on normal finish and Esc cancel', () => {
+    const origWindow = globalThis.window
+    const origDocument = globalThis.document
+    const listeners = new Map<string, Set<EventListener>>()
+    const fakeWindow = {
+      addEventListener: (type: string, fn: EventListener, capture?: boolean) => {
+        const key = `${type}:${capture ? 'c' : 'b'}`
+        if (!listeners.has(key)) listeners.set(key, new Set())
+        listeners.get(key)!.add(fn)
+      },
+      removeEventListener: (type: string, fn: EventListener, capture?: boolean) => {
+        listeners.get(`${type}:${capture ? 'c' : 'b'}`)?.delete(fn)
+      },
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    }
+    const dispatch = (type: string) => {
+      let stopped = false
+      const event = {
+        type,
+        clientX: 100,
+        clientY: 100,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(() => {
+          stopped = true
+        }),
+        stopImmediatePropagation: vi.fn(() => {
+          stopped = true
+        }),
+      }
+      for (const fn of [...(listeners.get(`${type}:c`) ?? [])]) {
+        fn(event as unknown as Event)
+      }
+      if (!stopped) {
+        for (const fn of [...(listeners.get(`${type}:b`) ?? [])]) {
+          fn(event as unknown as Event)
+        }
+      }
+      return { event, stopped }
+    }
+
     vi.useFakeTimers()
+    ;(globalThis as unknown as { window: unknown }).window = fakeWindow
+    ;(globalThis as unknown as { document: unknown }).document = { body: { style: { cursor: '' } } }
     try {
-      vi.setSystemTime(new Date('2026-12-15T09:00:00Z'))
-      markGizmoDragJustFinished()
-      expect(isGizmoDragJustFinished()).toBe(true)
-      vi.advanceTimersByTime(150)
-      expect(isGizmoDragJustFinished()).toBe(false)
+      const bgClick = vi.fn()
+      fakeWindow.addEventListener('click', bgClick, false)
+
+      const cancel = attachWindowTransformInteraction({
+        toCanvasPoint: () => ({ x: 100, y: 100 }),
+        updateInteraction: vi.fn(),
+        startTransform: baseTransform,
+        endInteraction: () => ({ ...baseTransform, x: 50 }),
+        onTransformEnd: vi.fn(),
+        operation: 'move',
+      })
+
+      cancel({ suppressNextRelease: true })
+      vi.advanceTimersByTime(500)
+      dispatch('mouseup')
+      const cancelledClick = dispatch('click')
+      expect(cancelledClick.stopped).toBe(true)
+      expect(bgClick).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(10)
+      const normalBgClick = dispatch('click')
+      expect(normalBgClick.stopped).toBe(false)
+      expect(bgClick).toHaveBeenCalledTimes(1)
+
+      suppressPendingReleaseClick()
+      dispatch('mousedown')
+      dispatch('mouseup')
+      const freshClick = dispatch('click')
+      expect(freshClick.stopped).toBe(false)
+      expect(bgClick).toHaveBeenCalledTimes(2)
+
+      suppressReleaseClick()
+      const immediateClick = dispatch('click')
+      expect(immediateClick.stopped).toBe(true)
+      expect(bgClick).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
+      ;(globalThis as unknown as { window: unknown }).window = origWindow
+      ;(globalThis as unknown as { document: unknown }).document = origDocument
     }
   })
 })

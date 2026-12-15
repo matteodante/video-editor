@@ -552,7 +552,7 @@ async function main() {
         await assertWorkspaceTab(cdp, 'edit', 'Alt+1 hotkey to Edit')
 
         const doubleClickItem = async (itemId, label) => {
-          const rect = await waitFor(label, () =>
+          const readRect = () =>
             cdp.evalValue(`(() => {
               const el = document.querySelector('[data-item-id="${itemId}"]');
               if (!el) return null;
@@ -563,12 +563,13 @@ async function main() {
               const cy = r.top + r.height / 2;
               const top = document.elementFromPoint(cx, cy);
               return top && (el === top || el.contains(top)) ? { x: cx, y: cy } : null;
-            })()`),
-          )
-          await sleep(60)
-          await cdp.click(rect.x, rect.y, 1)
-          await sleep(50)
-          await cdp.click(rect.x, rect.y, 2)
+            })()`)
+          await waitFor(label, readRect)
+          await sleep(120)
+          const settled = await waitFor(`${label} settled`, readRect)
+          await cdp.click(settled.x, settled.y, 1)
+          await sleep(25)
+          await cdp.click(settled.x, settled.y, 2)
         }
         await doubleClickItem('comp-wrap-1', 'comp-wrap-1 DOM element')
         await assertWorkspaceTab(cdp, 'motion', 'double-click compound clip to Motion')

@@ -1,5 +1,5 @@
 import type { Point, Transform } from '../types/gizmo'
-import { suppressReleaseClick } from './gizmo-transform-interaction'
+import { suppressPendingReleaseClick, suppressReleaseClick } from './gizmo-transform-interaction'
 
 function rotateVector(point: Point, angleDegrees: number): Point {
   const radians = (angleDegrees * Math.PI) / 180
@@ -63,7 +63,7 @@ export function attachWindowAnchorInteraction({
   restorePreview,
   onCommit,
   onFinish,
-}: WindowAnchorInteractionOptions): () => void {
+}: WindowAnchorInteractionOptions): (suppressNextRelease?: boolean) => void {
   let latestTransform = startTransform
   let latestEvent: MouseEvent | null = null
   let animationFrame: number | null = null
@@ -86,11 +86,16 @@ export function attachWindowAnchorInteraction({
     window.removeEventListener('mousemove', handleMouseMove)
     window.removeEventListener('mouseup', handleMouseUp)
   }
-  const finish = (commit: boolean) => {
+  const finish = (commit: boolean, suppressNextRelease = false) => {
     if (finished) return
     finished = true
-    if (commit) flushLatestEvent()
-    else if (animationFrame !== null) cancelAnimationFrame(animationFrame)
+    if (commit) {
+      flushLatestEvent()
+      suppressReleaseClick()
+    } else {
+      if (animationFrame !== null) cancelAnimationFrame(animationFrame)
+      if (suppressNextRelease) suppressPendingReleaseClick()
+    }
     removeListeners()
     onFinish?.()
 
@@ -98,7 +103,6 @@ export function attachWindowAnchorInteraction({
       restorePreview(false)
       return
     }
-    suppressReleaseClick()
     onCommit(latestTransform)
     restorePreview(true)
   }
@@ -120,5 +124,5 @@ export function attachWindowAnchorInteraction({
 
   window.addEventListener('mousemove', handleMouseMove)
   window.addEventListener('mouseup', handleMouseUp)
-  return () => finish(false)
+  return (suppressNextRelease = false) => finish(false, suppressNextRelease)
 }

@@ -1771,4 +1771,37 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     useCompositionNavigationStore.getState().switchToSequence('comp-sync')
     expect(usePlaybackStore.getState().currentFrame).toBe(60)
   })
+
+  it('preserves strokeWidth=0 on shapes when reloading canonical project JSON with strokeEnabled=true', () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([
+      {
+        id: 'rect-no-stroke',
+        type: 'shape',
+        shapeType: 'rectangle',
+        trackId: 't1',
+        from: 0,
+        durationInFrames: 60,
+        label: 'No Stroke Rect',
+        fillColor: '#ff0000',
+        strokeEnabled: true,
+        strokeWidth: 0,
+      },
+      {
+        id: 'path-default-stroke',
+        type: 'shape',
+        shapeType: 'path',
+        trackId: 't1',
+        from: 0,
+        durationInFrames: 60,
+        label: 'Default Path',
+        fillColor: '#00ff00',
+      },
+    ])
+    const items = useItemsStore.getState().items
+    const rect = items.find((i) => i.id === 'rect-no-stroke')
+    const pathShape = items.find((i) => i.id === 'path-default-stroke')
+    expect(rect?.type === 'shape' ? rect.strokeWidth : null).toBe(0)
+    expect(pathShape?.type === 'shape' ? pathShape.strokeWidth : null).toBe(1)
+  })
 })

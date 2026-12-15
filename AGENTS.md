@@ -67,12 +67,12 @@ npx --prefix desktop vitest run <path>                  # fast UI iteration
 cargo xtask gen-types                                   # regenerate TS EditorCommand types from Rust Command AST
 cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete (if installed), editor-cli, TS, Vitest, MCP
 npm --prefix desktop run check                          # TypeScript + Vitest + AST boundary check
-npm --prefix desktop run test:e2e                       # All 13 Electron CDP E2E suites (`run-e2e.mjs`)
+npm --prefix desktop run test:e2e                       # All 14 Electron CDP E2E suites (`run-e2e.mjs`)
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node
 ```
 
-Live CDP scripts live under `desktop/scripts/` (`run-e2e.mjs` runs all 13 suites; plus `live-transcript.mjs`, `media-viewer-perf.mjs`) and `scripts/check-transcript-cuts.mjs`.
+Live CDP scripts live under `desktop/scripts/` (`run-e2e.mjs` runs all 14 suites; plus `live-transcript.mjs`, `media-viewer-perf.mjs`) and `scripts/check-transcript-cuts.mjs`.
 
 Vendored build prerequisites (`vendor/` beside parent workspace, or inside checkout via `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` / `EDITOR_ONNXRUNTIME_PATH`):
 - `sh scripts/build-ffmpeg-shared.sh` (`*-win.sh` + `fetch-dxc.sh` on Windows)

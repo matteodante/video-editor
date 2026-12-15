@@ -6,5 +6,6 @@ export {
   DEFAULT_CUSTOM_ORBIT,
   createDefaultCamera3D,
   createDefaultTransform3D,
+  hydrateTransform3DFromRecord,
   useScene3DViewportStore,
 } from './scene3d-viewport-store'

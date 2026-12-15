@@ -1,5 +1,9 @@
-import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  suppressPendingReleaseClick,
+  suppressReleaseClick,
+} from '../../utils/gizmo-transform-interaction'
 import {
   applyCameraDollyDrag,
   applyCameraOrbitDrag,
@@ -37,7 +41,9 @@ export interface ViewportGizmo3DProps {
   activeCamera?: Camera3DState
   customOrbit?: CustomCameraOrbit
   onTransformChange: (next: Transform3DState) => void
+  onTransformPreview?: (next: Transform3DState) => void
   onOrbitChange?: (next: CustomCameraOrbit) => void
+  onDragActiveChange?: (active: boolean) => void
 }
 
 interface DragState {
@@ -46,6 +52,8 @@ interface DragState {
   startX: number
   startY: number
   initialTransform: Transform3DState
+  latestTransform: Transform3DState
+  moved: boolean
   initialOrbit?: CustomCameraOrbit
 }
 
@@ -59,7 +67,9 @@ export function ViewportGizmo3D({
   activeCamera,
   customOrbit,
   onTransformChange,
+  onTransformPreview,
   onOrbitChange,
+  onDragActiveChange,
 }: ViewportGizmo3DProps) {
   const { t } = useTranslation()
   const [hoveredAxis, setHoveredAxis] = useState<GizmoAxis3D | null>(null)
@@ -74,6 +84,7 @@ export function ViewportGizmo3D({
   const startAxisDrag = useCallback(
     (axis: GizmoAxis3D, e: ReactPointerEvent<SVGElement>) => {
       e.stopPropagation()
+      e.preventDefault()
       e.currentTarget.setPointerCapture?.(e.pointerId)
       dragRef.current = {
         kind: 'axis',
@@ -81,9 +92,12 @@ export function ViewportGizmo3D({
         startX: e.clientX,
         startY: e.clientY,
         initialTransform: transform,
+        latestTransform: transform,
+        moved: false,
       }
+      onDragActiveChange?.(true)
     },
-    [transform],
+    [onDragActiveChange, transform],
   )
 
   const startCameraDrag = useCallback(
@@ -91,16 +105,20 @@ export function ViewportGizmo3D({
       if (!customOrbit || !onOrbitChange) return
       if (!e.altKey && e.button !== 1) return
       e.stopPropagation()
+      e.preventDefault()
       e.currentTarget.setPointerCapture?.(e.pointerId)
       dragRef.current = {
         kind: 'camera',
         startX: e.clientX,
         startY: e.clientY,
         initialTransform: transform,
+        latestTransform: transform,
+        moved: false,
         initialOrbit: customOrbit,
       }
+      onDragActiveChange?.(true)
     },
-    [customOrbit, onOrbitChange, transform],
+    [customOrbit, onDragActiveChange, onOrbitChange, transform],
   )
 
   const handlePointerMove = useCallback(
@@ -125,6 +143,7 @@ export function ViewportGizmo3D({
         const axis = drag.axis
         const idx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2
         const init = drag.initialTransform
+        let next: Transform3DState
         if (gizmoMode === 'translate') {
           const delta = computeGizmoAxisDelta(
             viewProj,
@@ -136,12 +155,12 @@ export function ViewportGizmo3D({
           )
           const pos: [number, number, number] = [init.position[0], init.position[1], init.position[2]]
           pos[idx] += delta
-          onTransformChange({ ...init, position: pos })
+          next = { ...init, position: pos }
         } else if (gizmoMode === 'rotate') {
           const degDelta = (dx - dy) * 0.5
           const rot: [number, number, number] = [init.rotation[0], init.rotation[1], init.rotation[2]]
           rot[idx] += degDelta
-          onTransformChange({ ...init, rotation: rot })
+          next = { ...init, rotation: rot }
         } else {
           const delta = computeGizmoAxisDelta(
             viewProj,
@@ -153,15 +172,66 @@ export function ViewportGizmo3D({
           )
           const scale: [number, number, number] = [init.scale[0], init.scale[1], init.scale[2]]
           scale[idx] = Math.max(1, scale[idx] + delta * 0.5)
-          onTransformChange({ ...init, scale })
+          next = { ...init, scale }
+        }
+        drag.latestTransform = next
+        drag.moved = true
+        if (onTransformPreview) {
+          onTransformPreview(next)
+        } else {
+          onTransformChange(next)
         }
       }
     },
-    [cameraNavMode, gizmoMode, handleLength, onOrbitChange, onTransformChange, viewProj, viewportSize],
+    [
+      cameraNavMode,
+      gizmoMode,
+      handleLength,
+      onOrbitChange,
+      onTransformChange,
+      onTransformPreview,
+      viewProj,
+      viewportSize,
+    ],
   )
 
   const handlePointerUp = useCallback(() => {
+    const drag = dragRef.current
+    if (!drag) return
     dragRef.current = null
+    onDragActiveChange?.(false)
+    if (drag.kind === 'axis' && drag.moved && onTransformPreview) {
+      onTransformChange(drag.latestTransform)
+    }
+    suppressReleaseClick()
+  }, [onDragActiveChange, onTransformChange, onTransformPreview])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      const drag = dragRef.current
+      if (!drag) return
+      event.preventDefault()
+      event.stopPropagation()
+      dragRef.current = null
+      onDragActiveChange?.(false)
+      if (drag.kind === 'axis') {
+        if (onTransformPreview) {
+          onTransformPreview(drag.initialTransform)
+        } else {
+          onTransformChange(drag.initialTransform)
+        }
+      } else if (drag.kind === 'camera' && drag.initialOrbit && onOrbitChange) {
+        onOrbitChange(drag.initialOrbit)
+      }
+      suppressPendingReleaseClick()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onDragActiveChange, onOrbitChange, onTransformChange, onTransformPreview])
+
+  const stopBubble = useCallback((e: { stopPropagation: () => void }) => {
+    e.stopPropagation()
   }, [])
 
   if (!transform.is3d || !origin2d) {
@@ -173,6 +243,7 @@ export function ViewportGizmo3D({
   return (
     <svg
       data-testid="viewport-gizmo-3d"
+      data-gizmo="3d"
       data-gizmo-mode={gizmoMode}
       data-view-preset={viewPreset}
       width={vw}
@@ -182,6 +253,7 @@ export function ViewportGizmo3D({
       onPointerDown={startCameraDrag}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       aria-label={t('scene3d.gizmos.overlayLabel')}
     >
       {gizmoMode === 'rotate'
@@ -200,19 +272,35 @@ export function ViewportGizmo3D({
             const color = AXIS_COLORS[axis]
             const active = hoveredAxis === axis
             return (
-              <path
+              <g
                 key={axis}
-                data-testid={`gizmo3d-rotate-${axis}`}
-                d={d}
-                fill="none"
-                stroke={color}
-                strokeWidth={active ? 3.5 : 2}
-                strokeOpacity={active ? 1 : 0.85}
-                className="pointer-events-auto cursor-grab"
-                onPointerEnter={() => setHoveredAxis(axis)}
-                onPointerLeave={() => setHoveredAxis(null)}
-                onPointerDown={(e) => startAxisDrag(axis, e)}
-              />
+                data-gizmo="3d"
+                onMouseDown={stopBubble}
+                onClick={stopBubble}
+              >
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={14}
+                  className="pointer-events-auto cursor-grab"
+                  onPointerEnter={() => setHoveredAxis(axis)}
+                  onPointerLeave={() => setHoveredAxis(null)}
+                  onPointerDown={(e) => startAxisDrag(axis, e)}
+                />
+                <path
+                  data-testid={`gizmo3d-rotate-${axis}`}
+                  d={d}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={active ? 3.5 : 2}
+                  strokeOpacity={active ? 1 : 0.85}
+                  className="pointer-events-auto cursor-grab"
+                  onPointerEnter={() => setHoveredAxis(axis)}
+                  onPointerLeave={() => setHoveredAxis(null)}
+                  onPointerDown={(e) => startAxisDrag(axis, e)}
+                />
+              </g>
             )
           })
         : axes.map((axis) => {
@@ -234,11 +322,22 @@ export function ViewportGizmo3D({
               <g
                 key={axis}
                 data-testid={`gizmo3d-${gizmoMode}-${axis}`}
+                data-gizmo="3d"
                 className="pointer-events-auto cursor-pointer"
+                onMouseDown={stopBubble}
+                onClick={stopBubble}
                 onPointerEnter={() => setHoveredAxis(axis)}
                 onPointerLeave={() => setHoveredAxis(null)}
                 onPointerDown={(e) => startAxisDrag(axis, e)}
               >
+                <line
+                  x1={origin2d.x}
+                  y1={origin2d.y}
+                  x2={tip2d.x}
+                  y2={tip2d.y}
+                  stroke="transparent"
+                  strokeWidth={16}
+                />
                 <line
                   x1={origin2d.x}
                   y1={origin2d.y}

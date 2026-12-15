@@ -15,7 +15,6 @@ import {
 import { useBlobUrlVersion } from '@/infrastructure/browser/blob-url-manager'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useMaskEditorStore } from '../stores/mask-editor-store'
-import { isGizmoDragJustFinished } from '../stores/gizmo-store'
 import { isMarqueeJustFinished } from '@/shared/marquee/use-marquee-selection'
 import { getPreviewNeedsOverflow, getPreviewPlayerSize } from '../utils/preview-pixel-snap'
 
@@ -141,7 +140,7 @@ export function usePreviewViewModel({
         event.stopPropagation()
         return
       }
-      if (isMarqueeJustFinished() || isGizmoDragJustFinished()) return
+      if (isMarqueeJustFinished()) return
 
       const target = event.target as HTMLElement
       if (target.closest('[data-gizmo]')) return

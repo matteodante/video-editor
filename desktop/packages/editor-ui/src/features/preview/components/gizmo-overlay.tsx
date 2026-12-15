@@ -19,8 +19,6 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { getResolvedPlaybackFrame } from '@/shared/state/playback/frame-resolution'
 import {
-  isGizmoDragJustFinished,
-  markGizmoDragJustFinished,
   useGizmoStore,
   type ItemPreview,
 } from '../stores/gizmo-store'
@@ -36,7 +34,11 @@ import {
   screenToCanvas,
   transformToScreenBounds,
 } from '../utils/coordinate-transform'
-import { attachWindowTransformInteraction } from '../utils/gizmo-transform-interaction'
+import {
+  attachWindowTransformInteraction,
+  suppressPendingReleaseClick,
+  suppressReleaseClick,
+} from '../utils/gizmo-transform-interaction'
 import { computeItemAabb } from '../utils/canvas-snap-utils'
 import {
   useMarqueeSelection,
@@ -459,7 +461,7 @@ export function GizmoOverlay({
   }, [])
 
   const markMotionPathInteractionFinished = useCallback(() => {
-    markGizmoDragJustFinished()
+    suppressReleaseClick()
   }, [])
 
   const handleMotionPathKeyframePointerDown = useCallback(
@@ -520,6 +522,7 @@ export function GizmoOverlay({
         cleanup()
         cancelMotionPathInteractionRef.current = null
         restoreLivePreview()
+        suppressPendingReleaseClick()
       }
 
       cleanup = attachWindowMotionPathPointerInteraction({
@@ -614,6 +617,7 @@ export function GizmoOverlay({
         cleanup()
         cancelMotionPathInteractionRef.current = null
         setMotionPathEditPreview(null)
+        suppressPendingReleaseClick()
       }
 
       cleanup = attachWindowMotionPathPointerInteraction({
@@ -897,7 +901,6 @@ export function GizmoOverlay({
         autoKeyframeOperations: anchorCommit?.autoOps ?? commit.autoOps,
       })
 
-      markGizmoDragJustFinished()
       setOtherItemBounds([])
       if (!usePlaybackStore.getState().isPlaying) {
         usePreviewBridgeStore.getState().setDisplayedFrame(null)
@@ -943,7 +946,6 @@ export function GizmoOverlay({
         })
       }
 
-      markGizmoDragJustFinished()
       setOtherItemBounds([])
       if (!usePlaybackStore.getState().isPlaying) {
         usePreviewBridgeStore.getState().setDisplayedFrame(null)
@@ -1033,7 +1035,6 @@ export function GizmoOverlay({
         itemUpdates,
       })
 
-      markGizmoDragJustFinished()
       setOtherItemBounds([])
     },
     [
@@ -1049,7 +1050,7 @@ export function GizmoOverlay({
   const handleBackgroundClick = useCallback(
     (e: React.MouseEvent) => {
       if (isExclusiveCanvasEditorActive) return
-      if (isGizmoDragJustFinished() || isMarqueeJustFinished()) {
+      if (isMarqueeJustFinished()) {
         e.stopPropagation()
         return
       }
@@ -1066,7 +1067,6 @@ export function GizmoOverlay({
     (itemId: string, e: React.MouseEvent) => {
       if (isExclusiveCanvasEditorActive) return
       e.stopPropagation()
-      if (isGizmoDragJustFinished()) return
       const isSelected = selectedItemIdsSet.has(itemId)
       const isGroupSelection = selectedItemIds.length > 1
 

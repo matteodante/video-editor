@@ -18,6 +18,7 @@ import {
   SAMPLE_GRID,
   analyzeGridSamples,
   assertWorkspaceTab,
+  cleanupScratchDir,
   clickBackToProjects,
   clickButtonByText,
   compareFrameParity,
@@ -264,7 +265,10 @@ async function main() {
         await cdp.evalValue(`window.__m3Select?.([])`)
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(260)
-        const baseDirect20 = await sampleDirectPreview(cdp, SAMPLE_GRID)
+        const baseDirect20 = await waitFor('baseline frame 20 direct preview sample', async () => {
+          const pts = await sampleDirectPreview(cdp, SAMPLE_GRID)
+          return pts && analyzeGridSamples(pts).nonBlackPoints >= 15 ? pts : null
+        })
 
         // Torture 1: Preview quality switching (1 -> 0.5 -> 0.33 -> 0.25 -> 1) MID-PLAYBACK
         await cdp.evalValue(`window.__m3Seek?.(4)`)
@@ -510,13 +514,19 @@ async function main() {
       r.afterMidPlaySwapVp.width > r.afterMidPlaySwapVp.height &&
       r.afterMidPlaySwapVp.nonBlackPct >= 80 &&
       r.shuttle.nonBlackPct >= 80 &&
+      r.shuttle.afterForwardL !== null &&
+      r.shuttle.afterForwardL > 30 &&
+      r.shuttle.afterReverseJ !== null &&
+      r.shuttle.afterReverseJ < r.shuttle.afterForwardL &&
       r.hideOverlayDiff >= 0.05 &&
       r.undoHideDiff <= 0.01
     const parityOk =
-      r.preReloadParity.fullFrame.meanAbsDiff <= 0.03 &&
-      r.preReloadParity.fullFrame.p99Diff <= 0.14 &&
-      r.postReloadParity.fullFrame.meanAbsDiff <= 0.03 &&
-      r.postReloadParity.fullFrame.p99Diff <= 0.14 &&
+      r.preReloadParity.fullFrame.meanAbsDiff <= 0.008 &&
+      r.preReloadParity.fullFrame.p99Diff <= 0.06 &&
+      r.preReloadParity.fullFrame.maxTileMeanDiff <= 0.05 &&
+      r.postReloadParity.fullFrame.meanAbsDiff <= 0.008 &&
+      r.postReloadParity.fullFrame.p99Diff <= 0.06 &&
+      r.postReloadParity.fullFrame.maxTileMeanDiff <= 0.05 &&
       r.preReloadParity.nonBlackPoints >= 15 &&
       r.postReloadParity.nonBlackPoints >= 15
     const cleanHost =
@@ -550,7 +560,7 @@ async function main() {
       process.exitCode = 1
     }
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 

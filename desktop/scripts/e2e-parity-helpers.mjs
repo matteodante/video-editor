@@ -165,6 +165,7 @@ export async function comparePngFullFrame(cdp, pngA, pngB, options = {}) {
   const b64A = toBase64Png(pngA)
   const b64B = toBase64Png(pngB)
   const borderInset = options.borderInset ?? 2
+  const topInset = options.topInset ?? borderInset
   return cdp.evalValue(`(async () => {
     const decode = async (b64) => {
       const bin = atob(b64);
@@ -193,7 +194,15 @@ export async function comparePngFullFrame(cdp, pngA, pngB, options = {}) {
     const dA = ctxA.getImageData(0, 0, w, h).data;
     const dB = ctxB.getImageData(0, 0, w, h).data;
     const inset = Math.min(${borderInset}, Math.floor(Math.min(w, h) / 8));
+    const yStart = Math.min(${topInset}, Math.floor(h / 3));
     const hist = new Uint32Array(256);
+    const tileSize = 16;
+    const innerW = Math.max(1, w - 2 * inset);
+    const innerH = Math.max(1, h - inset - yStart);
+    const tilesX = Math.ceil(innerW / tileSize);
+    const tilesY = Math.ceil(innerH / tileSize);
+    const tileSums = new Float64Array(tilesX * tilesY);
+    const tileCounts = new Uint32Array(tilesX * tilesY);
     let sumAbs = 0;
     let sumSq = 0;
     let maxDiff = 0;
@@ -201,8 +210,10 @@ export async function comparePngFullFrame(cdp, pngA, pngB, options = {}) {
     let above10 = 0;
     let nonBlack = 0;
     let pixels = 0;
-    for (let y = inset; y < h - inset; y++) {
+    for (let y = yStart; y < h - inset; y++) {
       const row = y * w;
+      const ty = Math.floor((y - yStart) / tileSize);
+      const tileRow = ty * tilesX;
       for (let x = inset; x < w - inset; x++) {
         const idx = (row + x) * 4;
         const rA = dA[idx] / 255, gA = dA[idx + 1] / 255, bA = dA[idx + 2] / 255;
@@ -219,7 +230,25 @@ export async function comparePngFullFrame(cdp, pngA, pngB, options = {}) {
         if (pxDiff > 0.05) above5 += 1;
         if (pxDiff > 0.10) above10 += 1;
         hist[Math.min(255, Math.round(pxDiff * 255))] += 1;
+        const tIdx = tileRow + Math.floor((x - inset) / tileSize);
+        tileSums[tIdx] += pxDiff;
+        tileCounts[tIdx] += 1;
         pixels += 1;
+      }
+    }
+    let maxTileMeanDiff = 0;
+    let maxTileAt = [0, 0];
+    for (let ty = 0; ty < tilesY; ty++) {
+      for (let tx = 0; tx < tilesX; tx++) {
+        const tIdx = ty * tilesX + tx;
+        const cnt = tileCounts[tIdx];
+        if (cnt >= 16) {
+          const mean = tileSums[tIdx] / cnt;
+          if (mean > maxTileMeanDiff) {
+            maxTileMeanDiff = mean;
+            maxTileAt = [tx, ty];
+          }
+        }
       }
     }
     let acc = 0;
@@ -243,11 +272,57 @@ export async function comparePngFullFrame(cdp, pngA, pngB, options = {}) {
       rmse: Number(Math.sqrt(sumSq / Math.max(1, pixels)).toFixed(4)),
       p99Diff: Number((p99Bin / 255).toFixed(4)),
       maxDiff: Number(maxDiff.toFixed(4)),
+      maxTileMeanDiff: Number(maxTileMeanDiff.toFixed(4)),
+      maxTileAt,
       pctAbove5: Number(((above5 * 100) / Math.max(1, pixels)).toFixed(2)),
       pctAbove10: Number(((above10 * 100) / Math.max(1, pixels)).toFixed(2)),
       nonBlackPct: Number(((nonBlack * 100) / Math.max(1, pixels)).toFixed(2)),
     };
   })()`)
+}
+
+export const DIRECT_PARITY_LIMITS = {
+  maxMean: 0.008,
+  maxP99: 0.075,
+  maxTileMean: 0.065,
+  maxPct10: 0.8,
+  maxAspect: 0.015,
+}
+
+export const LIVE_PARITY_LIMITS = {
+  maxMean: 0.08,
+  maxP99: 0.16,
+  maxTileMean: 0.14,
+  maxPct10: 6.0,
+  maxAspect: 0.025,
+}
+
+export const EXPORT_PARITY_LIMITS = {
+  maxMean: 0.025,
+  maxP99: 0.11,
+  maxTileMean: 0.09,
+  maxPct10: 1.5,
+  maxAspect: 0.015,
+}
+
+export function assertFullFrameParity(metrics, label, limits = DIRECT_PARITY_LIMITS) {
+  const maxMean = limits.maxMean ?? DIRECT_PARITY_LIMITS.maxMean
+  const maxP99 = limits.maxP99 ?? DIRECT_PARITY_LIMITS.maxP99
+  const maxTileMean = limits.maxTileMean ?? DIRECT_PARITY_LIMITS.maxTileMean
+  const maxPct10 = limits.maxPct10 ?? DIRECT_PARITY_LIMITS.maxPct10
+  const maxAspect = limits.maxAspect ?? DIRECT_PARITY_LIMITS.maxAspect
+  const errs = []
+  if (metrics.aspectDiff > maxAspect) errs.push(`aspectDiff=${metrics.aspectDiff} > ${maxAspect}`)
+  if (metrics.meanAbsDiff > maxMean) errs.push(`meanAbsDiff=${metrics.meanAbsDiff} > ${maxMean}`)
+  if (metrics.p99Diff > maxP99) errs.push(`p99Diff=${metrics.p99Diff} > ${maxP99}`)
+  if (typeof metrics.maxTileMeanDiff === 'number' && metrics.maxTileMeanDiff > maxTileMean) {
+    errs.push(`maxTileMeanDiff=${metrics.maxTileMeanDiff} > ${maxTileMean} at tile ${JSON.stringify(metrics.maxTileAt)}`)
+  }
+  if (metrics.pctAbove10 > maxPct10) errs.push(`pctAbove10=${metrics.pctAbove10}% > ${maxPct10}%`)
+  if (errs.length > 0) {
+    throw new Error(`Full-frame parity failed [${label}]: ${errs.join(', ')} (${JSON.stringify(metrics)})`)
+  }
+  return metrics
 }
 
 export async function samplePngRegions(cdp, pngInput, regions) {
@@ -521,6 +596,15 @@ export function renderCompositionOfflineFrame(
       items: comp.items ?? [],
       transitions: comp.transitions ?? [],
       keyframes: comp.keyframes ?? [],
+      ...(comp.markers ? { markers: comp.markers } : {}),
+      ...(comp.cameras ? { cameras: comp.cameras } : {}),
+      ...(comp.lights ? { lights: comp.lights } : {}),
+      ...(comp.compositionControls ? { compositionControls: comp.compositionControls } : {}),
+      ...(comp.busAudioEq
+        ? { busAudioEq: comp.busAudioEq }
+        : projectDoc.timeline?.busAudioEq
+          ? { busAudioEq: projectDoc.timeline.busAudioEq }
+          : {}),
       compositions: comps.filter((c) => c.id !== compositionId),
     },
   }
@@ -585,6 +669,72 @@ export function exportAndExtractFrames({
   return { mp4Path, framePngs }
 }
 
+const COHERENCE_UI_ONLY_KEYS = new Set([
+  'updatedAt',
+  'createdAt',
+  'currentFrame',
+  'scrollPosition',
+  'zoomLevel',
+  'sourceEnd',
+  'locked',
+  'syncLock',
+  'separatedVectorProperties',
+])
+
+function canonicalizeForCoherence(value, parentKey = null) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => canonicalizeForCoherence(entry, parentKey))
+  }
+  if (value && typeof value === 'object') {
+    const isKeyframePoint = parentKey === 'keyframes' && typeof value.frame === 'number' && 'value' in value
+    const isTransition = parentKey === 'transitions' && typeof value.presentation === 'string'
+    const isItem = parentKey === 'items' && typeof value.id === 'string' && typeof value.type === 'string'
+    const out = {}
+    for (const k of Object.keys(value).sort()) {
+      if (COHERENCE_UI_ONLY_KEYS.has(k)) continue
+      if (isKeyframePoint && k === 'id') continue
+      if (isTransition && k === 'alignment' && value[k] === 0.5) continue
+      if (isItem && k === 'label' && value[k] === value.id) continue
+      const v = value[k]
+      if (v !== undefined) out[k] = canonicalizeForCoherence(v, k)
+    }
+    return out
+  }
+  return value
+}
+
+export function cleanupScratchDir(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 })
+  } catch {
+    // Best-effort temp cleanup; never mask the real test error.
+  }
+}
+
+function collectDeepDiffs(a, b, prefix, out, limit = 8) {
+  if (out.length >= limit) return
+  if (Object.is(a, b)) return
+  if (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-6) return
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) {
+      out.push(`${prefix}: length live=${a.length} disk=${b.length}`)
+      return
+    }
+    for (let i = 0; i < a.length; i++) {
+      collectDeepDiffs(a[i], b[i], `${prefix}[${i}]`, out, limit)
+    }
+    return
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+    for (const k of [...keys].sort()) {
+      collectDeepDiffs(a[k], b[k], `${prefix}.${k}`, out, limit)
+    }
+    return
+  }
+  out.push(`${prefix}: live=${JSON.stringify(a)} disk=${JSON.stringify(b)}`)
+}
+
 export async function verifyProjectCoherence(cdp, projectSavePath = null, expected = {}) {
   const { revision, doc } = await getLiveSessionProject(cdp)
   const errors = []
@@ -597,15 +747,18 @@ export async function verifyProjectCoherence(cdp, projectSavePath = null, expect
       if (disk.revision !== revision) {
         errors.push(`revision mismatch: live=${revision} disk=${disk.revision}`)
       }
-      if (disk.metadata?.width !== doc.metadata?.width || disk.metadata?.height !== doc.metadata?.height) {
-        errors.push(
-          `metadata size mismatch: live=${doc.metadata?.width}x${doc.metadata?.height} disk=${disk.metadata?.width}x${disk.metadata?.height}`,
-        )
-      }
-      if ((disk.timeline?.items?.length ?? 0) !== (doc.timeline?.items?.length ?? 0)) {
-        errors.push(
-          `root item count mismatch: live=${doc.timeline?.items?.length} disk=${disk.timeline?.items?.length}`,
-        )
+      const liveCanon = canonicalizeForCoherence({
+        metadata: doc.metadata ?? {},
+        timeline: doc.timeline ?? {},
+      })
+      const diskCanon = canonicalizeForCoherence({
+        metadata: disk.metadata ?? {},
+        timeline: disk.timeline ?? {},
+      })
+      const structuralDiffs = []
+      collectDeepDiffs(liveCanon, diskCanon, 'doc', structuralDiffs)
+      for (const d of structuralDiffs) {
+        errors.push(`live vs disk structural mismatch: ${d}`)
       }
     }
   }
@@ -690,9 +843,16 @@ export async function compareFrameParity({
     renderOfflineFrame(editorCli, projectSavePath, frame, refPng, mediaArgs)
   }
 
+  const has3dHudBar = await cdp.evalValue(`(() => {
+    const hud = document.querySelector('[data-testid="preview-camera-view-switcher-host"]');
+    if (!hud) return false;
+    const r = hud.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  })()`)
+  const liveCompareOpts = has3dHudBar ? { topInset: 42 } : {}
   const fullDirectVsOffline = await comparePngFullFrame(cdp, directBuf, refPng)
-  const fullLiveVsOffline = await comparePngFullFrame(cdp, liveBuf, refPng)
-  const fullLiveVsDirect = await comparePngFullFrame(cdp, liveBuf, directBuf)
+  const fullLiveVsOffline = await comparePngFullFrame(cdp, liveBuf, refPng, liveCompareOpts)
+  const fullLiveVsDirect = await comparePngFullFrame(cdp, liveBuf, directBuf, liveCompareOpts)
 
   const liveGrid = await samplePngAtGrid(cdp, liveBuf, SAMPLE_GRID)
   const directGrid = await samplePngAtGrid(cdp, directBuf, SAMPLE_GRID)
@@ -826,4 +986,87 @@ export function seedSimpleWorkspace(workspaceDir, projectDoc, mediaEntries) {
     ),
   )
   fs.writeFileSync(path.join(projDir, 'project.json'), JSON.stringify(projectDoc, null, 2))
+}
+
+export function extractStereoPcmF32(mp4Path, sampleRate = 48000) {
+  const ffmpeg = findFfmpeg()
+  if (!ffmpeg) throw new Error('Missing ffmpeg binary required for audio PCM extraction')
+  const raw = execFileSync(
+    ffmpeg,
+    [
+      '-v', 'error',
+      '-i', mp4Path,
+      '-vn',
+      '-ac', '2',
+      '-ar', String(sampleRate),
+      '-f', 'f32le',
+      'pipe:1',
+    ],
+    { maxBuffer: 64 * 1024 * 1024 },
+  )
+  const samples = new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.byteLength / 4))
+  const frames = Math.floor(samples.length / 2)
+  const left = new Float32Array(frames)
+  const right = new Float32Array(frames)
+  for (let i = 0; i < frames; i++) {
+    left[i] = samples[i * 2]
+    right[i] = samples[i * 2 + 1]
+  }
+  return { sampleRate, frames, durationSec: frames / sampleRate, left, right }
+}
+
+function goertzelAmplitude(channel, startSample, endSample, targetHz, sampleRate) {
+  const n = Math.max(0, endSample - startSample)
+  if (n < 16) return 0
+  const omega = (2 * Math.PI * targetHz) / sampleRate
+  const coeff = 2 * Math.cos(omega)
+  let s1 = 0
+  let s2 = 0
+  for (let i = startSample; i < endSample; i++) {
+    const s0 = channel[i] + coeff * s1 - s2
+    s2 = s1
+    s1 = s0
+  }
+  const power = s1 * s1 + s2 * s2 - coeff * s1 * s2
+  return (2 * Math.sqrt(Math.max(0, power))) / n
+}
+
+export function analyzeAudioWindow(pcm, startSec, endSec, probeFreqs = [440, 880]) {
+  const s0 = Math.max(0, Math.min(pcm.frames, Math.round(startSec * pcm.sampleRate)))
+  const s1 = Math.max(s0, Math.min(pcm.frames, Math.round(endSec * pcm.sampleRate)))
+  const n = Math.max(1, s1 - s0)
+  let sumSqL = 0
+  let sumSqR = 0
+  let peakL = 0
+  let peakR = 0
+  for (let i = s0; i < s1; i++) {
+    const l = pcm.left[i]
+    const r = pcm.right[i]
+    sumSqL += l * l
+    sumSqR += r * r
+    if (Math.abs(l) > peakL) peakL = Math.abs(l)
+    if (Math.abs(r) > peakR) peakR = Math.abs(r)
+  }
+  const rmsL = Math.sqrt(sumSqL / n)
+  const rmsR = Math.sqrt(sumSqR / n)
+  const toDbfs = (v) => (v > 1e-9 ? Number((20 * Math.log10(v)).toFixed(2)) : -120)
+  const tones = {}
+  for (const hz of probeFreqs) {
+    const ampL = goertzelAmplitude(pcm.left, s0, s1, hz, pcm.sampleRate)
+    const ampR = goertzelAmplitude(pcm.right, s0, s1, hz, pcm.sampleRate)
+    tones[hz] = {
+      leftDbfs: toDbfs(ampL / Math.SQRT2),
+      rightDbfs: toDbfs(ampR / Math.SQRT2),
+    }
+  }
+  return {
+    samples: s1 - s0,
+    rmsL: Number(rmsL.toFixed(6)),
+    rmsR: Number(rmsR.toFixed(6)),
+    rmsLDbfs: toDbfs(rmsL),
+    rmsRDbfs: toDbfs(rmsR),
+    peakLDbfs: toDbfs(peakL),
+    peakRDbfs: toDbfs(peakR),
+    tones,
+  }
 }

@@ -15,7 +15,7 @@ import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
 import {
   Scene3DInspector,
   createDefaultCamera3D,
-  createDefaultTransform3D,
+  hydrateTransform3DFromRecord,
   useScene3DViewportStore,
   type Camera3DState,
   type Transform3DState,
@@ -44,8 +44,6 @@ import {
   type RgbaColor,
   type Vec3,
 } from '../../scene3d'
-
-const DEFAULT_LAYER_TRANSFORM_3D = createDefaultTransform3D(false)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -83,30 +81,6 @@ function asRgba(raw: unknown, fallback: RgbaColor): [number, number, number, num
 
 function asFiniteNumber(raw: unknown, fallback: number): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback
-}
-
-function hydrateTransform3DFromRecord(record: Record<string, unknown> | null): Transform3DState {
-  if (!record) return DEFAULT_LAYER_TRANSFORM_3D
-  const raw = record.transform3d
-  if (!isRecord(raw)) {
-    const collapse = Boolean(record.collapseTransformations)
-    return collapse
-      ? { ...DEFAULT_LAYER_TRANSFORM_3D, collapseTransformations: true }
-      : DEFAULT_LAYER_TRANSFORM_3D
-  }
-  const base = createDefaultTransform3D(true)
-  return {
-    is3d: typeof raw.is3d === 'boolean' ? raw.is3d : true,
-    collapseTransformations:
-      typeof raw.collapseTransformations === 'boolean'
-        ? raw.collapseTransformations
-        : Boolean(record.collapseTransformations),
-    position: asVec3(raw.position, base.position),
-    anchor: asVec3(raw.anchor, base.anchor),
-    scale: asVec3(raw.scale, base.scale),
-    rotation: asVec3(raw.rotation, base.rotation),
-    orientation: asVec3(raw.orientation, base.orientation),
-  }
 }
 
 function hydrateExtrusionMaterial(

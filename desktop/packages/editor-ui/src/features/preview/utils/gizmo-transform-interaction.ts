@@ -19,6 +19,30 @@ export function suppressReleaseClick(): void {
   timeoutId = window.setTimeout(cleanup, 0)
 }
 
+export function suppressPendingReleaseClick(): void {
+  let armed = true
+  const disarm = () => {
+    if (!armed) return
+    armed = false
+    window.removeEventListener('mouseup', handleRelease, true)
+    window.removeEventListener('pointerup', handleRelease, true)
+    window.removeEventListener('mousedown', disarm, true)
+    window.removeEventListener('pointerdown', disarm, true)
+    window.removeEventListener('blur', disarm)
+  }
+  const handleRelease = () => {
+    if (!armed) return
+    disarm()
+    suppressReleaseClick()
+  }
+
+  window.addEventListener('mouseup', handleRelease, true)
+  window.addEventListener('pointerup', handleRelease, true)
+  window.addEventListener('mousedown', disarm, true)
+  window.addEventListener('pointerdown', disarm, true)
+  window.addEventListener('blur', disarm)
+}
+
 function hasTransformChanged(a: Transform, b: Transform): boolean {
   const tolerance = 0.01
   return (
@@ -72,13 +96,24 @@ export function attachWindowTransformInteraction({
   onTransformEnd: (transform: Transform, operation: TransformOperation) => void
   operation: TransformOperation
   afterFinish?: () => void
-}): void {
+}): (options?: { suppressNextRelease?: boolean }) => void {
+  let finished = false
+
+  const removeListeners = () => {
+    window.removeEventListener('mousemove', handleMouseMove)
+    window.removeEventListener('mouseup', handleMouseUp)
+  }
+
   const handleMouseMove = (moveEvent: MouseEvent) => {
+    if (finished) return
     const movePoint = toCanvasPoint(moveEvent)
     updateInteraction(movePoint, moveEvent.shiftKey, moveEvent.ctrlKey, moveEvent.altKey)
   }
 
   const handleMouseUp = (upEvent: MouseEvent) => {
+    if (finished) return
+    finished = true
+    suppressReleaseClick()
     updateInteraction(
       toCanvasPoint(upEvent),
       upEvent.shiftKey,
@@ -86,10 +121,7 @@ export function attachWindowTransformInteraction({
       upEvent.altKey,
     )
     finishWindowTransformInteraction({
-      removeListeners: () => {
-        window.removeEventListener('mousemove', handleMouseMove)
-        window.removeEventListener('mouseup', handleMouseUp)
-      },
+      removeListeners,
       startTransform,
       endInteraction,
       onTransformEnd,
@@ -100,4 +132,14 @@ export function attachWindowTransformInteraction({
 
   window.addEventListener('mousemove', handleMouseMove)
   window.addEventListener('mouseup', handleMouseUp)
+
+  return (options) => {
+    if (finished) return
+    finished = true
+    removeListeners()
+    document.body.style.cursor = ''
+    if (options?.suppressNextRelease) {
+      suppressPendingReleaseClick()
+    }
+  }
 }

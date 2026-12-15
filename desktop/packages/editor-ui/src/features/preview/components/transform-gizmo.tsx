@@ -21,6 +21,7 @@ import {
 } from '../utils/coordinate-transform'
 import {
   attachWindowTransformInteraction,
+  suppressPendingReleaseClick,
   suppressReleaseClick,
 } from '../utils/gizmo-transform-interaction'
 import { notifyOnBlockedMouseDragIntent } from '../utils/mouse-drag-intent'
@@ -80,8 +81,11 @@ export function TransformGizmo({
   const replaceItemPreview = useGizmoStore((s) => s.replaceItemPreview)
   const [activeCropEdge, setActiveCropEdge] = useState<CropEdge | null>(null)
   const [isAnchorDragging, setIsAnchorDragging] = useState(false)
-  const cancelCropInteractionRef = useRef<(() => void) | null>(null)
-  const cancelAnchorInteractionRef = useRef<(() => void) | null>(null)
+  const cancelTransformInteractionRef = useRef<
+    ((options?: { suppressNextRelease?: boolean }) => void) | null
+  >(null)
+  const cancelCropInteractionRef = useRef<((suppressNextRelease?: boolean) => void) | null>(null)
+  const cancelAnchorInteractionRef = useRef<((suppressNextRelease?: boolean) => void) | null>(null)
   const transformNodeRef = useRef<HTMLDivElement>(null)
   const acknowledgedHandoffRef = useRef<number | null>(null)
 
@@ -301,7 +305,7 @@ export function TransformGizmo({
       onTransformStart()
       document.body.style.cursor = 'move'
 
-      attachWindowTransformInteraction({
+      cancelTransformInteractionRef.current = attachWindowTransformInteraction({
         toCanvasPoint,
         updateInteraction,
         startTransform: startTransformSnapshot,
@@ -309,6 +313,7 @@ export function TransformGizmo({
         onTransformEnd,
         operation: 'move',
         afterFinish: () => {
+          cancelTransformInteractionRef.current = null
           clearInteraction(interactionId)
         },
       })
@@ -354,7 +359,7 @@ export function TransformGizmo({
       onTransformStart()
       document.body.style.cursor = getScaleCursor(handle, currentTransform.rotation)
 
-      attachWindowTransformInteraction({
+      cancelTransformInteractionRef.current = attachWindowTransformInteraction({
         toCanvasPoint,
         updateInteraction,
         startTransform: startTransformSnapshot,
@@ -362,6 +367,7 @@ export function TransformGizmo({
         onTransformEnd,
         operation: 'resize',
         afterFinish: () => {
+          cancelTransformInteractionRef.current = null
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
               clearInteraction(interactionId)
@@ -402,7 +408,7 @@ export function TransformGizmo({
       onTransformStart()
       document.body.style.cursor = 'crosshair'
 
-      attachWindowTransformInteraction({
+      cancelTransformInteractionRef.current = attachWindowTransformInteraction({
         toCanvasPoint,
         updateInteraction,
         startTransform: startTransformSnapshot,
@@ -410,6 +416,7 @@ export function TransformGizmo({
         onTransformEnd,
         operation: 'rotate',
         afterFinish: () => {
+          cancelTransformInteractionRef.current = null
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
               clearInteraction(interactionId)
@@ -489,13 +496,16 @@ export function TransformGizmo({
         cancelCropInteractionRef.current = null
       }
 
-      const finish = (commit: boolean) => {
+      const finish = (commit: boolean, suppressNextRelease = false) => {
         if (finished) return
         finished = true
         if (commit) {
           flushLatestEvent()
           suppressReleaseClick()
-        } else if (animationFrame !== null) cancelAnimationFrame(animationFrame)
+        } else {
+          if (animationFrame !== null) cancelAnimationFrame(animationFrame)
+          if (suppressNextRelease) suppressPendingReleaseClick()
+        }
         removeListeners()
         document.body.style.cursor = ''
         setActiveCropEdge(null)
@@ -524,7 +534,8 @@ export function TransformGizmo({
         finish(true)
       }
 
-      cancelCropInteractionRef.current = () => finish(false)
+      cancelCropInteractionRef.current = (suppressNextRelease = false) =>
+        finish(false, suppressNextRelease)
       setActiveCropEdge(edge)
       onTransformStart()
       document.body.style.cursor = getScaleCursor(
@@ -593,8 +604,9 @@ export function TransformGizmo({
 
   useEffect(
     () => () => {
-      cancelCropInteractionRef.current?.()
-      cancelAnchorInteractionRef.current?.()
+      cancelTransformInteractionRef.current?.()
+      cancelCropInteractionRef.current?.(false)
+      cancelAnchorInteractionRef.current?.(false)
     },
     [],
   )
@@ -603,15 +615,21 @@ export function TransformGizmo({
     isInteracting,
     useCallback(() => {
       if (cancelCropInteractionRef.current) {
-        cancelCropInteractionRef.current()
+        cancelCropInteractionRef.current(true)
         return
       }
       if (cancelAnchorInteractionRef.current) {
-        cancelAnchorInteractionRef.current()
+        cancelAnchorInteractionRef.current(true)
+        return
+      }
+      if (cancelTransformInteractionRef.current) {
+        cancelTransformInteractionRef.current({ suppressNextRelease: true })
+        cancelInteraction()
         return
       }
       cancelInteraction()
       document.body.style.cursor = ''
+      suppressPendingReleaseClick()
     }, [cancelInteraction]),
   )
 

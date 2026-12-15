@@ -9,7 +9,9 @@ import {
   applyCameraPanDrag,
   CameraViewSwitcher,
   computeGizmoAxisDelta,
+  createDefaultTransform3D,
   DEFAULT_CUSTOM_ORBIT,
+  hydrateTransform3DFromRecord,
   projectPointToViewport,
   projectRotationRingPoints,
   resolveCameraViewProj,
@@ -132,9 +134,11 @@ describe('gizmos3d React components', () => {
       />,
     )
     expect(htmlTranslate).toContain('data-testid="viewport-gizmo-3d"')
+    expect(htmlTranslate).toContain('data-gizmo="3d"')
     expect(htmlTranslate).toContain('data-testid="gizmo3d-translate-x"')
     expect(htmlTranslate).toContain('data-testid="gizmo3d-translate-y"')
     expect(htmlTranslate).toContain('data-testid="gizmo3d-translate-z"')
+    expect(htmlTranslate).toContain('stroke-width="16"')
 
     const htmlRotate = renderToStaticMarkup(
       <ViewportGizmo3D
@@ -161,6 +165,18 @@ describe('gizmos3d React components', () => {
       />,
     )
     expect(htmlScale).toContain('data-testid="gizmo3d-scale-x"')
+  })
+
+  it('defaults 3D layer scale to 100 percent matching editor-core::scene3d and hydrates records', () => {
+    const def = createDefaultTransform3D(true)
+    expect(def.scale).toEqual([100, 100, 100])
+    const hydrated = hydrateTransform3DFromRecord({
+      id: 'layer-3d',
+      transform3d: { is3d: true, position: [25, -10, 40] },
+    })
+    expect(hydrated.is3d).toBe(true)
+    expect(hydrated.position).toEqual([25, -10, 40])
+    expect(hydrated.scale).toEqual([100, 100, 100])
   })
 
   it('renders CameraViewSwitcher with multi-view layout and orbit/pan/dolly controls', () => {

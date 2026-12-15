@@ -92,7 +92,11 @@ function normalizeShapeFields(item: ShapeItem): void {
   item.taperStartLength = clampShapePercent(item.taperStartLength)
   item.taperEndLength = clampShapePercent(item.taperEndLength)
   normalizePathShapeFields(item)
-  if (item.strokeEnabled === true && (item.strokeWidth ?? 0) < MIN_ENABLED_STROKE_WIDTH) {
+  if (
+    item.shapeType === 'path' &&
+    item.strokeEnabled === true &&
+    item.strokeWidth === undefined
+  ) {
     item.strokeWidth = MIN_ENABLED_STROKE_WIDTH
   }
   if (item.isMask) item.blendMode = 'normal'

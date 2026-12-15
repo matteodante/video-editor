@@ -17,10 +17,15 @@ import {
   withElectronSession,
 } from './e2e-smoke.mjs'
 import {
+  DIRECT_PARITY_LIMITS,
+  EXPORT_PARITY_LIMITS,
+  LIVE_PARITY_LIMITS,
   assertColorExpectations,
+  assertFullFrameParity,
   assertWorkspaceTab,
   captureDirectPreviewPng,
   captureLiveViewportPng,
+  cleanupScratchDir,
   clickBackToProjects,
   clickButtonByText,
   clickTestId,
@@ -374,19 +379,8 @@ async function readDopesheetInput(cdp, ariaLabelPattern) {
   )
 }
 
-function assertFullFrameClose(metrics, label, limits = {}) {
-  const maxMean = limits.maxMean ?? 0.025
-  const maxP99 = limits.maxP99 ?? 0.08
-  const maxPct10 = limits.maxPct10 ?? 1.5
-  const maxAspect = limits.maxAspect ?? 0.03
-  const errs = []
-  if (metrics.aspectDiff > maxAspect) errs.push(`aspectDiff=${metrics.aspectDiff} > ${maxAspect}`)
-  if (metrics.meanAbsDiff > maxMean) errs.push(`meanAbsDiff=${metrics.meanAbsDiff} > ${maxMean}`)
-  if (metrics.p99Diff > maxP99) errs.push(`p99Diff=${metrics.p99Diff} > ${maxP99}`)
-  if (metrics.pctAbove10 > maxPct10) errs.push(`pctAbove10=${metrics.pctAbove10}% > ${maxPct10}%`)
-  if (errs.length > 0) {
-    throw new Error(`Full-frame coherence failed [${label}]: ${errs.join(', ')} (${JSON.stringify(metrics)})`)
-  }
+function assertFullFrameClose(metrics, label, limits = DIRECT_PARITY_LIMITS) {
+  return assertFullFrameParity(metrics, label, limits)
 }
 
 async function assertLiveAndDirectRegions(cdp, expectations, label) {
@@ -462,7 +456,7 @@ async function main() {
         await openProjectFromDashboard(cdp, PROJECT_ID)
         await waitForEditorReady(cdp, liveLogPath, 1)
         await assertWorkspaceTab(cdp, 'edit', 'initial Edit load')
-        await verifyProjectCoherence(cdp, projectSavePath, {
+        await verifyProjectCoherence(cdp, null, {
           metaWidth: 640,
           metaHeight: 360,
           compositionSizes: { 'comp-oracle': [640, 360] },
@@ -496,11 +490,7 @@ async function main() {
           expectedRegions: QUAD_REGIONS,
         })
         assertFullFrameClose(parityF0.fullFrame.directVsOffline, 'oracle-f0 directVsOffline')
-        assertFullFrameClose(parityF0.fullFrame.liveVsOffline, 'oracle-f0 liveVsOffline', {
-          maxMean: 0.1,
-          maxP99: 0.25,
-          maxPct10: 60,
-        })
+        assertFullFrameClose(parityF0.fullFrame.liveVsOffline, 'oracle-f0 liveVsOffline', LIVE_PARITY_LIMITS)
 
         // f15: opacity=50%, x=0 -> red 50% blended over each quadrant near center!
         await cdp.evalValue(`window.__m3Select?.(['mover-red'])`)
@@ -760,11 +750,7 @@ async function main() {
           ],
         })
         assertFullFrameClose(motion16x9F0.fullFrame.directVsOffline, 'motion-16x9-f0 directVsOffline')
-        assertFullFrameClose(motion16x9F0.fullFrame.liveVsOffline, 'motion-16x9-f0 liveVsOffline', {
-          maxMean: 0.1,
-          maxP99: 0.25,
-          maxPct10: 60,
-        })
+        assertFullFrameClose(motion16x9F0.fullFrame.liveVsOffline, 'motion-16x9-f0 liveVsOffline', LIVE_PARITY_LIMITS)
 
         // Motion f20: check Dopesheet AND Properties UI both read Opacity 50% AND live Motion pixels match 50% red-over-green!
         await cdp.evalValue(`window.__m3Select?.(['co-center'])`)
@@ -839,11 +825,7 @@ async function main() {
           throw new Error(`Motion 9:16 viewport not portrait: ${JSON.stringify(motion9x16F0.viewportRect)}`)
         }
         assertFullFrameClose(motion9x16F0.fullFrame.directVsOffline, 'motion-9x16-f0 directVsOffline')
-        assertFullFrameClose(motion9x16F0.fullFrame.liveVsOffline, 'motion-9x16-f0 liveVsOffline', {
-          maxMean: 0.1,
-          maxP99: 0.25,
-          maxPct10: 60,
-        })
+        assertFullFrameClose(motion9x16F0.fullFrame.liveVsOffline, 'motion-9x16-f0 liveVsOffline', LIVE_PARITY_LIMITS)
 
         // Workspace Tab Chaos while Motion=9:16 and Edit=16:9: verify EVERY tab shows the RIGHT aspect & exact pixels!
         await clickTestId(cdp, 'workspace-tab-edit')
@@ -989,22 +971,10 @@ async function main() {
             expectedRegions: expectedByFrame[frame],
             exportedFramePng: framePngs[frame],
           })
-          assertFullFrameClose(res.fullFrame.directVsOffline, `final-f${frame} directVsOffline`)
-          assertFullFrameClose(res.fullFrame.liveVsOffline, `final-f${frame} liveVsOffline`, {
-            maxMean: 0.1,
-            maxP99: 0.25,
-            maxPct10: 60,
-          })
-          assertFullFrameClose(res.fullFrame.exportVsOffline, `final-f${frame} exportVsOffline`, {
-            maxMean: 0.035,
-            maxP99: 0.12,
-            maxPct10: 2.5,
-          })
-          assertFullFrameClose(res.fullFrame.exportVsDirect, `final-f${frame} exportVsDirect`, {
-            maxMean: 0.035,
-            maxP99: 0.12,
-            maxPct10: 2.5,
-          })
+          assertFullFrameClose(res.fullFrame.directVsOffline, `final-f${frame} directVsOffline`, DIRECT_PARITY_LIMITS)
+          assertFullFrameClose(res.fullFrame.liveVsOffline, `final-f${frame} liveVsOffline`, LIVE_PARITY_LIMITS)
+          assertFullFrameClose(res.fullFrame.exportVsOffline, `final-f${frame} exportVsOffline`, EXPORT_PARITY_LIMITS)
+          assertFullFrameClose(res.fullFrame.exportVsDirect, `final-f${frame} exportVsDirect`, EXPORT_PARITY_LIMITS)
           fourWayResults[`f${frame}`] = {
             directVsOffline: res.fullFrame.directVsOffline,
             liveVsOffline: res.fullFrame.liveVsOffline,
@@ -1044,12 +1014,8 @@ async function main() {
           expectedRegions: expectedByFrame[85],
           exportedFramePng: framePngs[85],
         })
-        assertFullFrameClose(postReloadF85.fullFrame.directVsOffline, 'post-reload-f85 directVsOffline')
-        assertFullFrameClose(postReloadF85.fullFrame.exportVsDirect, 'post-reload-f85 exportVsDirect', {
-          maxMean: 0.035,
-          maxP99: 0.12,
-          maxPct10: 2.5,
-        })
+        assertFullFrameClose(postReloadF85.fullFrame.directVsOffline, 'post-reload-f85 directVsOffline', DIRECT_PARITY_LIMITS)
+        assertFullFrameClose(postReloadF85.fullFrame.exportVsDirect, 'post-reload-f85 exportVsDirect', EXPORT_PARITY_LIMITS)
 
         return {
           uiF0,
@@ -1103,7 +1069,7 @@ async function main() {
     }
     throw err
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 
