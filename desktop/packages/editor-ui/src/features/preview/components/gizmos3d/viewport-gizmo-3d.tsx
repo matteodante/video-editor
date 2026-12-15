@@ -77,6 +77,14 @@ export function ViewportGizmo3D({
   const { t } = useTranslation()
   const [hoveredAxis, setHoveredAxis] = useState<GizmoAxis3D | null>(null)
   const dragRef = useRef<DragState | null>(null)
+  const onDragActiveChangeRef = useRef(onDragActiveChange)
+  const onTransformPreviewRef = useRef(onTransformPreview)
+  const onTransformChangeRef = useRef(onTransformChange)
+  const onOrbitChangeRef = useRef(onOrbitChange)
+  onDragActiveChangeRef.current = onDragActiveChange
+  onTransformPreviewRef.current = onTransformPreview
+  onTransformChangeRef.current = onTransformChange
+  onOrbitChangeRef.current = onOrbitChange
 
   const [vw, vh] = viewportSize
   const { viewProj } = resolveCameraViewProj(viewPreset, canvasSize, activeCamera, customOrbit)
@@ -234,6 +242,26 @@ export function ViewportGizmo3D({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onDragActiveChange, onOrbitChange, onTransformChange, onTransformPreview])
+
+  useEffect(
+    () => () => {
+      const drag = dragRef.current
+      if (!drag) return
+      dragRef.current = null
+      onDragActiveChangeRef.current?.(false)
+      if (drag.kind === 'axis') {
+        if (onTransformPreviewRef.current) {
+          onTransformPreviewRef.current(drag.initialTransform)
+        } else {
+          onTransformChangeRef.current(drag.initialTransform)
+        }
+      } else if (drag.kind === 'camera' && drag.initialOrbit) {
+        onOrbitChangeRef.current?.(drag.initialOrbit)
+      }
+      suppressPendingReleaseClick()
+    },
+    [],
+  )
 
   const stopBubble = useCallback((e: { stopPropagation: () => void }) => {
     e.stopPropagation()

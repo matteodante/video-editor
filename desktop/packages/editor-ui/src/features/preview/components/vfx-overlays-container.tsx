@@ -221,6 +221,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
       {show3dOverlays && !suppressGizmo3D && selectedItemId && baseSelectedTransform3D?.is3d && (
         <div className="pointer-events-none absolute inset-0 z-50">
           <ViewportGizmo3D
+            key={selectedItemId}
             viewportSize={[playerSize.width, playerSize.height]}
             canvasSize={[projectSize.width, projectSize.height]}
             viewPreset={viewPreset}
