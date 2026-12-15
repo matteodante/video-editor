@@ -841,7 +841,7 @@ fn render(
         |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, s: f64| {
             videos.frame_from_path(e, l, k, p, s)
         };
-    let orig_path = |m: &str| videos.original_path(m);
+    let orig_path = |m: &str| resolved_media.get(m).cloned();
     let format = wgpu::TextureFormat::Rgba32Float;
     let retime = editor_engine::retime::RetimePasses::new(working);
     let kit = VideoKit {

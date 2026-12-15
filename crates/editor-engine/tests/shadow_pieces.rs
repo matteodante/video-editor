@@ -280,3 +280,48 @@ fn shadow_piece_rejects_traversal_and_unmapped_absolute_paths() {
         "absolute and .. traversal piece paths must be ignored and fall back to original clip"
     );
 }
+
+#[test]
+fn engine_api_render_frame_rgba_resolves_mapped_shadow_pieces() {
+    let gpu = Gpu::new(false).expect("the GPU");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+
+    let baseline_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
+      "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
+      "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
+        "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
+        "transitions": [], "keyframes": [], "compositions": []}}"##;
+    let swapped_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
+      "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
+      "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
+        "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1},
+          "shadowRemoval": {"mark": {"x": 64, "y": 64, "sourceFrame": 10, "radius": 12}, "ranges": [], "pending": [],
+            "pieces": [{"jobId": "job-api-1", "path": "media/m/shadow/api-piece.mp4", "startFrame": 10, "frames": 10}]}}],
+        "transitions": [], "keyframes": [], "compositions": []}}"##;
+
+    let media = HashMap::from([
+        ("m".into(), clip.clone()),
+        ("media/m/shadow/api-piece.mp4".into(), clip.clone()),
+        ("job-api-1".into(), clip),
+    ]);
+    let base_api = editor_engine::api::EngineApi::open(baseline_json, media.clone()).expect("base");
+    let swap_api = editor_engine::api::EngineApi::open(swapped_json, media).expect("swap");
+
+    let (_, _, base_f2) = base_api.render_frame_rgba(&gpu, 2, false).expect("base f2");
+    let (_, _, base_f12) = base_api
+        .render_frame_rgba(&gpu, 12, false)
+        .expect("base f12");
+    let (_, _, swap_f12) = swap_api
+        .render_frame_rgba(&gpu, 12, false)
+        .expect("swap f12");
+    assert_eq!(
+        swap_f12, base_f2,
+        "EngineApi::render_frame_rgba must resolve shadow piece via media_files map"
+    );
+    assert_ne!(swap_f12, base_f12);
+}

@@ -92,7 +92,7 @@ pub fn render_project_frame(
     let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
         videos.frame_from_path(e, l, k, p, t)
     };
-    let orig_path = |m: &str| videos.original_path(m);
+    let orig_path = |m: &str| resolved_media.get(m).cloned();
     let stage_provider = registered_stage_provider();
     let format = editor_engine::export::rgba_canvas_format(&gpu.device, working);
     let retime = editor_engine::retime::RetimePasses::new(working);

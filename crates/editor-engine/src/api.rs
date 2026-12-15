@@ -891,7 +891,7 @@ impl EngineApi {
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, s: f64| {
             videos.frame_from_path(e, l, k, p, s)
         };
-        let orig_path = |m: &str| videos.original_path(m);
+        let orig_path = |m: &str| resolved_media.get(m).cloned();
         let format = crate::export::rgba_canvas_format(&gpu.device, working);
         let retime = RetimePasses::new(working);
         let kit = VideoKit {
