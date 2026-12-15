@@ -37,11 +37,7 @@ import {
 } from '@/infrastructure/storage'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
-import {
-  importCanvasRenderOrchestrator,
-  convertTimelineToComposition,
-} from '@/features/timeline/deps/export-contract'
-import { resolveMediaUrls } from '@/features/timeline/deps/media-library-resolver'
+import { dataUrlToBlob } from '@/shared/utils/data-url'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { CANONICAL_SCHEMA_VERSION } from '@/shared/projects/migrations'
@@ -556,31 +552,19 @@ export async function saveTimeline(
         }
 
         if (!thumbnailBlob && !isSaveSuperseded()) {
-          const fps = effectiveMetadata?.fps || 30
-          const backgroundColor = effectiveMetadata?.backgroundColor
-          const composition = convertTimelineToComposition(
-            itemsState.tracks,
-            itemsState.items,
-            transitionsState.transitions,
-            fps,
-            width,
-            height,
-            null,
-            null,
-            keyframesState.keyframes,
-            backgroundColor,
-          )
-          const resolvedTracks = await resolveMediaUrls(composition.tracks)
-          const resolvedComposition = { ...composition, tracks: resolvedTracks }
-          const { renderSingleFrame } = await importCanvasRenderOrchestrator()
-          thumbnailBlob = await renderSingleFrame({
-            composition: resolvedComposition,
-            frame: currentFrame,
-            width: thumbWidth,
-            height: thumbHeight,
-            quality: 0.85,
-            format: 'image/jpeg',
-          })
+          const renderProjectFrame =
+            typeof window !== 'undefined' ? window.editorHost?.media?.renderProjectFrame : undefined
+          const snapshot = renderProjectFrame ? buildCanonicalProjectSnapshot() : null
+          if (renderProjectFrame && snapshot) {
+            const mediaFiles =
+              (snapshot as { media?: Record<string, string> }).media ?? {}
+            const dataUrl = await renderProjectFrame(
+              JSON.stringify(snapshot),
+              Math.max(0, Math.round(currentFrame)),
+              mediaFiles,
+            )
+            thumbnailBlob = dataUrlToBlob(dataUrl)
+          }
         }
 
         if (isSaveSuperseded()) {

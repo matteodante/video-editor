@@ -884,4 +884,41 @@ describe('createPreviewOpenSession canvas resize race protection', () => {
     expect(streams).toEqual([2])
     session.dispose()
   })
+
+  it('clamps redraw, seek, and play to live store duration before React re-renders totalFramesRef', () => {
+    resetStores()
+    const track = makeTrack('t-shrink')
+    useItemsStore.getState().setTracks([track])
+    useItemsStore.getState().setItems([makeShapeItem('s1', 't-shrink', 0, 1643)])
+    usePlaybackStore.getState().setCurrentFrame(1092)
+
+    const seeks: number[] = []
+    const plays: Array<{ from: number; end?: number }> = []
+    const playback = {
+      seek: (n: number) => seeks.push(n),
+      play: (from: number, opts?: { end?: number }) => plays.push({ from, end: opts?.end }),
+      stop: vi.fn(),
+    } as unknown as HostBridge['playback']
+
+    const staleTotalFramesRef = { current: 1643 }
+    const controller = createPreviewTransportController({
+      playback,
+      streamRate: { num: 60000, den: 1001 },
+      totalFramesRef: staleTotalFramesRef,
+      effectiveFpsRef: { current: 59.94 },
+      setPlayingSync: vi.fn(),
+    })
+
+    useItemsStore.getState().setItems([makeShapeItem('s1', 't-shrink', 0, 813)])
+    controller.redraw()
+    expect(seeks).toEqual([812])
+
+    useItemsStore.getState().setItems([makeShapeItem('s1', 't-shrink', 0, 408)])
+    controller.seek(812)
+    expect(seeks).toEqual([812, 407])
+
+    controller.start(812, 1)
+    expect(plays).toEqual([{ from: 407, end: 408 }])
+    controller.dispose()
+  })
 })

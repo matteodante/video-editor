@@ -811,3 +811,62 @@ fn update_rejects_canvas_size_change_synchronously_without_poisoning_producer() 
         .expect("subsequent same-size update must still succeed");
     assert!(playback.failure().is_none());
 }
+
+#[test]
+fn release_immediately_before_stop_leaves_zero_held_slots() {
+    let gpu = Gpu::new(false).expect("gpu");
+    let json = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-release-stop",
+        "name": "p-release-stop",
+        "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#102030" },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "muted": false, "solo": false, "items": [] }],
+            "items": [{
+                "id": "rect0", "trackId": "t0", "from": 0, "durationInFrames": 60,
+                "type": "shape", "shapeType": "rectangle", "fillColor": "#33aa55"
+            }]
+        }
+    }"##;
+    let project = Project::parse(json).expect("parse project");
+    let (tx, rx) = mpsc::channel();
+    let mut playback = Playback::spawn_project(
+        gpu.clone(),
+        ProjectSetup {
+            project,
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: Some((16, 16)),
+            stage_provider: None,
+            disk_cache: None,
+        },
+        BgraDummyPresenter::new(&gpu, 4),
+        move |d| {
+            let _ = tx.send(d.frame);
+        },
+    )
+    .expect("spawn project");
+
+    playback.request(Request::Play { from: 0 }).expect("play");
+    let mut delivered = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while delivered.len() < 4 && Instant::now() < deadline {
+        if let Ok(frame) = rx.recv_timeout(Duration::from_millis(200)) {
+            delivered.push(frame);
+        }
+    }
+    assert_eq!(delivered.len(), 4, "expected ring to fill with 4 frames");
+    assert_eq!(playback.held(), 4);
+
+    for (slot, generation) in delivered {
+        playback.release(slot, generation);
+    }
+    playback.stop();
+
+    assert_eq!(
+        playback.held(),
+        0,
+        "direct release + immediate stop must leave zero held slots"
+    );
+    assert_eq!(playback.release_errors(), 0);
+}

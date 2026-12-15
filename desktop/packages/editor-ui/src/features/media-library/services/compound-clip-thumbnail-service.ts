@@ -1,12 +1,12 @@
 import { createLogger } from '@/shared/logging/logger'
+import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import { dataUrlToBlob } from '@/shared/utils/data-url'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { useMediaLibraryStore } from '../stores/media-library-store'
 import {
-  buildSubCompositionInput,
   buildSubCompositionPreviewSignature,
-  collectSubCompositionMediaIds,
+  buildSubCompositionThumbnailProjectJson,
   getSubCompositionThumbnailFrame,
-  importCanvasRenderOrchestrator,
-  resolveMediaUrl,
-  resolveMediaUrls,
   useCompositionsStore,
   type SubComposition,
 } from '../deps/timeline-contract'
@@ -20,14 +20,16 @@ class CompoundClipThumbnailService {
   private pending = new Map<string, { signature: string; promise: Promise<string | null> }>()
 
   async getThumbnailBlobUrl(compositionId: string): Promise<string | null> {
-    const compositionById = useCompositionsStore.getState().compositionById
+    const { compositionById, compositions } = useCompositionsStore.getState()
     const composition = compositionById[compositionId]
     if (!composition) {
       return null
     }
 
-    if (typeof OffscreenCanvas !== 'function') {
-      return null
+    const renderProjectFrame =
+      typeof window !== 'undefined' ? window.editorHost?.media?.renderProjectFrame : undefined
+    if (!renderProjectFrame) {
+      return this.thumbnailUrlCache.get(compositionId)?.url ?? null
     }
 
     const signature = buildSubCompositionPreviewSignature(compositionId, compositionById)
@@ -41,14 +43,17 @@ class CompoundClipThumbnailService {
       return pending.promise
     }
 
-    const promise = this.generateThumbnailBlobUrl(composition, compositionById, signature).finally(
-      () => {
-        const currentPending = this.pending.get(compositionId)
-        if (currentPending?.promise === promise) {
-          this.pending.delete(compositionId)
-        }
-      },
-    )
+    const promise = this.generateThumbnailBlobUrl(
+      composition,
+      compositions,
+      signature,
+      renderProjectFrame,
+    ).finally(() => {
+      const currentPending = this.pending.get(compositionId)
+      if (currentPending?.promise === promise) {
+        this.pending.delete(compositionId)
+      }
+    })
 
     this.pending.set(compositionId, { signature, promise })
     return promise
@@ -56,35 +61,37 @@ class CompoundClipThumbnailService {
 
   private async generateThumbnailBlobUrl(
     composition: SubComposition,
-    compositionById: Record<string, SubComposition | undefined>,
+    compositions: readonly SubComposition[],
     signature: string,
+    renderProjectFrame: NonNullable<
+      NonNullable<NonNullable<typeof window.editorHost>['media']>['renderProjectFrame']
+    >,
   ): Promise<string | null> {
     const compositionId = composition.id
 
     try {
-      const mediaIds = collectSubCompositionMediaIds(compositionId, compositionById)
-      await Promise.all(mediaIds.map((mediaId) => resolveMediaUrl(mediaId)))
-
-      const compositionInput = buildSubCompositionInput(composition)
-      const resolvedTracks = await resolveMediaUrls(compositionInput.tracks, { useProxy: false })
       const thumbnailDimensions = getThumbnailDimensions(
         composition.width,
         composition.height,
         THUMBNAIL_MAX_SIZE,
       )
-      const { renderSingleFrame } = await importCanvasRenderOrchestrator()
-
-      const thumbnailBlob = await renderSingleFrame({
-        composition: {
-          ...compositionInput,
-          tracks: resolvedTracks,
-        },
-        frame: getSubCompositionThumbnailFrame(composition.durationInFrames),
+      const allItems = compositions.flatMap((c) => c.items)
+      const mediaFiles = buildProjectMediaMap(
+        useMediaLibraryStore.getState().mediaItems,
+        getWorkspaceRoot(),
+        undefined,
+        allItems,
+      )
+      const projectJson = buildSubCompositionThumbnailProjectJson({
+        composition,
+        compositions,
+        mediaFiles,
         width: thumbnailDimensions.width,
         height: thumbnailDimensions.height,
-        quality: 0.8,
-        format: 'image/jpeg',
       })
+      const targetFrame = getSubCompositionThumbnailFrame(composition.durationInFrames)
+      const dataUrl = await renderProjectFrame(projectJson, targetFrame, mediaFiles)
+      const thumbnailBlob = dataUrlToBlob(dataUrl)
 
       const nextUrl = URL.createObjectURL(thumbnailBlob)
       const currentPending = this.pending.get(compositionId)

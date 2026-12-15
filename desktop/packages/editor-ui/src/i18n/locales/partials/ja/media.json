@@ -273,6 +273,11 @@
     },
     "orphanedClips": {
       "autoMatch": "自動マッチング",
+      "clipMediaDeleted": {
+        "audio": "音声メディアが見つかりません",
+        "image": "画像メディアが見つかりません",
+        "video": "動画メディアが見つかりません"
+      },
       "description": "{{count}} 件のクリップが見つからないメディアを参照しています。続行するには置換または削除してください。",
       "keepAsBroken": "壊れたまま保持",
       "removeAll": "すべて削除",

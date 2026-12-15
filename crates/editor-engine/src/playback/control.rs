@@ -28,6 +28,13 @@ use std::time::{Duration, Instant};
 
 impl<P: FramePresenter> Drop for Playback<P> {
     fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl<P: FramePresenter> Playback<P> {
+    pub fn stop(&mut self) {
+        self.shared.stopping.store(true, Ordering::Release);
         if let Some(provider) = self.stage_provider.take() {
             provider.cancel_prewarm();
         }
@@ -467,6 +474,15 @@ where
                             on_scope,
                         };
                         for job in &delivery_rx {
+                            if shared.stopping.load(Ordering::Acquire) {
+                                cancel_delivery_slot(
+                                    job,
+                                    &presenter,
+                                    scope_presenter.as_deref(),
+                                    &shared,
+                                );
+                                continue;
+                            }
                             let keep_going = handle_delivery(job, &mut ctx, |dev, sub| {
                                 dev.poll(wgpu::PollType::Wait {
                                     submission_index: Some(sub.clone()),
@@ -532,6 +548,7 @@ where
                     requests: Mutex::new((0, message_tx)),
                     threads,
                     presenter,
+                    scope_presenter,
                     shared,
                     audio: Mutex::new(audio),
                     monitor: Mutex::new((1.0, false)),
@@ -889,12 +906,21 @@ where
     }
 
     pub fn release(&self, slot: usize, generation: u64) {
+        if self
+            .presenter
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .release(slot, generation)
+            .is_err()
+        {
+            self.shared.release_errors.fetch_add(1, Ordering::Relaxed);
+        }
         let _ = self
             .requests
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .1
-            .send(Message::Release(slot, generation));
+            .send(Message::Wake);
     }
 
     pub fn set_proxies(&self, proxies: HashMap<String, PathBuf>) -> Result<(), EngineError> {
@@ -916,12 +942,12 @@ where
     }
 
     pub fn release_scope(&self, slot: usize, generation: u64) {
-        let _ = self
-            .requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .1
-            .send(Message::ReleaseScope(slot, generation));
+        if let Some(sp) = &self.scope_presenter {
+            let _ = sp
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .release(slot, generation);
+        }
     }
 
     pub fn set_monitor_audio(&self, volume: f32, muted: bool) {

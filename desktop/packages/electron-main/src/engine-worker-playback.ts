@@ -16,7 +16,12 @@ export function syncPlaybackWithSession(
   extraMedia?: Record<string, string>,
 ): { needsReopen: boolean } {
   const { state } = ctx
-  if (!state.playback || !state.session || typeof state.playback.syncFromSession !== 'function') {
+  if (
+    !state.playback ||
+    state.playbackStopping ||
+    !state.session ||
+    typeof state.playback.syncFromSession !== 'function'
+  ) {
     return { needsReopen: false }
   }
   try {
@@ -24,7 +29,7 @@ export function syncPlaybackWithSession(
     return { needsReopen: false }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('size changed')) return { needsReopen: true }
+    if (msg.includes('size changed') || msg.includes('playback has stopped')) return { needsReopen: true }
     if (state.activeCompositionId && msg.includes('is not there')) {
       state.activeCompositionId = null
       try {
@@ -104,6 +109,7 @@ function startCachePolling(ctx: WorkerContext): void {
 }
 
 function reportClose(p: NativePlayback, gen: number) {
+  p.stopForClose?.()
   const report = {
     generation: gen,
     failure: p.failure,
@@ -174,6 +180,7 @@ export function handlePlaybackMessage(
       if (state.playback) {
         closedReport = reportClose(state.playback, state.generation)
         state.playback = null
+        state.playbackStopping = false
         port.postMessage({ type: 'cacheStatus', openGeneration: state.generation, status: emptyCacheStatus(ctx) })
       }
       const closedAt = performance.now()
@@ -247,6 +254,7 @@ export function handlePlaybackMessage(
           })
         })
         state.playback = p
+        state.playbackStopping = false
         reply({ type: 'opened', info, openGeneration: myGen, usedSession, closedReport, phases })
         startCachePolling(ctx)
         emitCacheStatus(ctx, true)
@@ -260,10 +268,12 @@ export function handlePlaybackMessage(
       return true
     }
     case 'play':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('play: the engine is not open')
       state.playback.play(msg.frame as number, msg.request as number | undefined)
       return true
     case 'playSpan':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('playSpan: the engine is not open')
       state.playback.playSpan(
         msg.frame as number,
@@ -275,21 +285,32 @@ export function handlePlaybackMessage(
       )
       return true
     case 'playReverse':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('playReverse: the engine is not open')
       if (typeof state.playback.playReverse !== 'function') {
         throw new Error('playReverse is not supported by this native addon')
       }
       state.playback.playReverse(Number(msg.frame), Number(msg.speed), msg.request as number | undefined)
       return true
+    case 'stopPlayback':
+      if (state.playback) {
+        state.playbackStopping = true
+        state.playback.stopForClose?.()
+      }
+      reply({ type: 'stoppedPlayback' })
+      return true
     case 'stop':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('stop: the engine is not open')
       state.playback.stop(msg.request as number | undefined)
       return true
     case 'seek':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('seek: the engine is not open')
       state.playback.seek(msg.frame as number, msg.request as number | undefined)
       return true
     case 'startAudio':
+      if (state.playbackStopping) return true
       state.playback?.startAudio(
         Number(msg.request),
         typeof msg.fromFrame === 'number' ? msg.fromFrame : undefined,
@@ -330,10 +351,12 @@ export function handlePlaybackMessage(
       reply({ type: 'clearRamCacheResult' })
       return true
     case 'snapshot':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('documentSnapshot: the engine is not open')
       state.playback.documentSnapshot(msg.text as string, msg.revision as number, msg.media as Record<string, string> | undefined)
       return true
     case 'patch':
+      if (state.playbackStopping) return true
       if (!state.playback) throw new Error('documentPatch: the engine is not open')
       if (state.session && typeof state.playback.applyPreviewPatch === 'function') {
         state.playback.applyPreviewPatch(
@@ -351,6 +374,7 @@ export function handlePlaybackMessage(
       if (typeof msg.compositionId === 'string') {
         state.activeCompositionId = msg.compositionId.length > 0 ? msg.compositionId : null
       }
+      if (state.playbackStopping) return true
       if (state.playback && state.session && typeof state.playback.clearPreviewPatch === 'function') {
         state.playback.clearPreviewPatch(
           state.session,
@@ -584,6 +608,7 @@ export function handlePlaybackMessage(
       if (state.playback) {
         closedReport = reportClose(state.playback, state.generation)
         state.playback = null
+        state.playbackStopping = false
         port.postMessage({ type: 'cacheStatus', openGeneration: state.generation, status: emptyCacheStatus(ctx) })
       }
       const viewerReports = msg.viewers === true ? [...state.viewers.keys()].map((k) => closeViewer(ctx, k)) : []

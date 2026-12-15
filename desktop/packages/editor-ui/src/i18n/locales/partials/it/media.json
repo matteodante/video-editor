@@ -273,6 +273,11 @@
     },
     "orphanedClips": {
       "autoMatch": "Abbina automaticamente",
+      "clipMediaDeleted": {
+        "audio": "File audio mancante",
+        "image": "File immagine mancante",
+        "video": "File video mancante"
+      },
       "description": "{{count}} clip fanno riferimento a media che non si trovano più. Sostituiscili o rimuovili per continuare.",
       "keepAsBroken": "Mantieni come non valide",
       "removeAll": "Rimuovi tutto",

@@ -137,8 +137,7 @@ pub struct ScopeDelivered<D> {
 
 enum Message {
     Request(u64, Request),
-    Release(usize, u64),
-    ReleaseScope(usize, u64),
+    Wake,
     ConfigureScopes(ScopeConfig),
     Document(u64, Box<RenderProject>, HashMap<String, PathBuf>),
     Proxies(HashMap<String, PathBuf>),
@@ -159,6 +158,7 @@ struct Shared {
     total_reseeks: AtomicUsize,
     release_errors: AtomicUsize,
     delivery_dead: AtomicBool,
+    stopping: AtomicBool,
     ram_readbacks_in_flight: AtomicUsize,
     failure: Mutex<Option<String>>,
     color_warning: Mutex<Option<ColorConfigWarning>>,
@@ -177,6 +177,10 @@ impl Shared {
 
     fn set_color_warning(&self, warning: Option<ColorConfigWarning>) {
         *self.color_warning.lock().unwrap_or_else(|e| e.into_inner()) = warning;
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.delivery_dead.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire)
     }
 }
 
@@ -228,6 +232,7 @@ pub struct Playback<P: FramePresenter> {
     requests: Mutex<(u64, mpsc::Sender<Message>)>,
     threads: Vec<std::thread::JoinHandle<()>>,
     presenter: Arc<Mutex<P>>,
+    scope_presenter: Option<Arc<Mutex<P>>>,
     shared: Arc<Shared>,
     audio: Mutex<Option<AudioOutput>>,
     monitor: Mutex<(f32, bool)>,

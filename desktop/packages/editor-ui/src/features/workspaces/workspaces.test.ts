@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTree } from '@/i18n/test-locale-trees'
+import { useEditorStore } from '@/shared/state/editor'
 import {
   BUILTIN_WORKSPACE_PRESETS,
   DOCK_PANEL_IDS,
@@ -198,6 +199,37 @@ describe('dockable workspaces', () => {
     useWorkspacesStore.getState().deleteCustomWorkspace(savedB.id)
     expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('edit')
     expect(useWorkspacesStore.getState().customWorkspaces.map((w) => w.id)).toEqual([savedA.id])
+  })
+
+  it('keeps activeWorkspaceId in sync when useEditorStore.setWorkspace switches without the tab bar', () => {
+    useWorkspacesStore.getState().selectWorkspace('edit')
+    expect(useEditorStore.getState().workspace).toBe('edit')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('edit')
+
+    useEditorStore.getState().setWorkspace('motion')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('motion')
+
+    useWorkspacesStore.getState().setZoneSizes({ leftWidth: 340 })
+    expect(useEditorStore.getState().workspace).toBe('motion')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('motion')
+
+    useEditorStore.getState().setWorkspace('edit')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('edit')
+
+    useEditorStore.getState().setWorkspace('color')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('color')
+
+    useEditorStore.getState().setWorkspace('audio')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('audio')
+
+    const customAudio = useWorkspacesStore.getState().saveCustomWorkspace('Master Audio')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe(customAudio.id)
+    useWorkspacesStore.getState().selectWorkspace(customAudio.id)
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe(customAudio.id)
+    expect(useEditorStore.getState().workspace).toBe('audio')
+
+    useEditorStore.getState().setWorkspace('motion')
+    expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('motion')
   })
 
   it('ships complete workspaces i18n keys across all 10 locales', () => {

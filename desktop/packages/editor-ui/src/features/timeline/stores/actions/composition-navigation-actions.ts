@@ -130,29 +130,22 @@ function nextCompositeCompositionName(): string {
 }
 
 function openCompositeCompositionInMotionWorkspace(compositionId: string): void {
-  const switchComposition = () => {
-    const composition = useCompositionsStore.getState().getComposition(compositionId)
-    if (
-      composition?.editorKind !== 'composite-2d' ||
-      useEditorStore.getState().workspace !== 'motion'
-    ) {
-      return
-    }
-    useCompositionNavigationStore.getState().switchToSequence(compositionId)
+  const composition = useCompositionsStore.getState().getComposition(compositionId)
+  if (composition?.editorKind !== 'composite-2d') return
+
+  const nav = useCompositionNavigationStore.getState()
+  const currentComp = nav.activeCompositionId
+    ? useCompositionsStore.getState().getComposition(nav.activeCompositionId)
+    : undefined
+  if (currentComp?.editorKind !== 'composite-2d') {
+    nav.setPendingMotionReturnTab(getActiveTabId(nav.breadcrumbs))
   }
 
   const editor = useEditorStore.getState()
-  if (editor.workspace === 'motion') {
-    switchComposition()
-    return
+  if (editor.workspace !== 'motion') {
+    editor.setWorkspace('motion')
   }
-
-  editor.setWorkspace('motion')
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(switchComposition)
-  } else {
-    switchComposition()
-  }
+  useCompositionNavigationStore.getState().switchToSequence(compositionId)
 }
 
 export function createCompositeComposition(
@@ -475,7 +468,9 @@ export function insertCompositionIntoMain(compositionId: string): TimelineItem |
 }
 
 export function revealCompositionInMain(compositionId: string): boolean {
-  useCompositionNavigationStore.getState().switchToSequence(null)
+  const nav = useCompositionNavigationStore.getState()
+  nav.setPendingMotionReturnTab(null)
+  nav.switchToSequence(null)
   useEditorStore.getState().setWorkspace('edit')
   const wrapper = findCompositionInstanceInRoot(compositionId, useItemsStore.getState().items)
   if (!wrapper) return false

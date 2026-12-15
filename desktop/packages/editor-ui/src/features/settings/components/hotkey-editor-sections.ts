@@ -239,6 +239,10 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
         labelKey: "toolbar.workspaces.motion",
         keys: ["WORKSPACE_ANIMATE"],
       },
+      {
+        labelKey: "workspaces.presets.audio",
+        keys: ["WORKSPACE_AUDIO"],
+      },
     ],
   },
   {

@@ -274,6 +274,7 @@ async function editInPanel(cdp) {
   await pickOption(cdp, 'track-matte-layer-select', 'Gradient')
   await pickOption(cdp, 'track-matte-mode-select', 2)
   await clickElement(cdp, '[data-timeline-item][data-item-id="mask-b"]')
+  await clickElement(cdp, '[data-testid="clip-tab-content"]')
   await pickOption(cdp, 'mask-mode-select', 2)
   // Focus leaves the select it is on, or the Space that starts playback would open it.
   await cdp.evalValue('document.activeElement?.blur()')

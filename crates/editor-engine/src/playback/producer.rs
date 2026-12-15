@@ -153,11 +153,11 @@ where
                 ctx.shared
                     .fail(format!("waiting for frame {n}'s GPU work: {e}"));
                 ctx.shared.delivery_dead.store(true, Ordering::Release);
-                let _ = ctx
-                    .presenter
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .cancel(slot);
+                cancel_slot(ctx.presenter, slot);
+                return false;
+            }
+            if ctx.shared.stopping.load(Ordering::Acquire) {
+                cancel_slot(ctx.presenter, slot);
                 return false;
             }
             if let Some(rb) = readback {
@@ -181,11 +181,7 @@ where
                 }),
                 Err(e) => {
                     ctx.shared.fail(format!("delivering frame {n}: {e}"));
-                    let _ = ctx
-                        .presenter
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .cancel(slot);
+                    cancel_slot(ctx.presenter, slot);
                 }
             }
             true
@@ -200,8 +196,12 @@ where
             };
             if let Err(e) = poll_wait(ctx.device, &submission) {
                 ctx.shared.fail(format!("waiting for scope GPU work: {e}"));
-                let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).cancel(slot);
+                cancel_slot(sp, slot);
                 return true;
+            }
+            if ctx.shared.stopping.load(Ordering::Acquire) {
+                cancel_slot(sp, slot);
+                return false;
             }
             match sp
                 .lock()
@@ -209,9 +209,7 @@ where
                 .deliver(ctx.device, slot, submission)
             {
                 Ok(frame) => (ctx.on_scope)(ScopeDelivered { mode, frame }),
-                Err(_) => {
-                    let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).cancel(slot);
-                }
+                Err(_) => cancel_slot(sp, slot),
             }
             true
         }
@@ -270,6 +268,13 @@ where
     }
 }
 
+fn cancel_slot<P: FramePresenter>(presenter: &Mutex<P>, slot: usize) {
+    let _ = presenter
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .cancel(slot);
+}
+
 pub(super) fn cancel_delivery_slot<P: FramePresenter>(
     job: Delivery,
     presenter: &Mutex<P>,
@@ -277,15 +282,10 @@ pub(super) fn cancel_delivery_slot<P: FramePresenter>(
     shared: &Shared,
 ) {
     match job {
-        Delivery::Video { slot, .. } => {
-            let _ = presenter
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .cancel(slot);
-        }
+        Delivery::Video { slot, .. } => cancel_slot(presenter, slot),
         Delivery::Scope { slot, .. } => {
             if let Some(sp) = scope_presenter {
-                let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).cancel(slot);
+                cancel_slot(sp, slot);
             }
         }
         Delivery::RamReadback { .. } => {
@@ -904,27 +904,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
 
     fn take(&mut self, message: Message) -> bool {
         match message {
-            Message::Release(slot, generation) => {
-                if self
-                    .presenter
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .release(slot, generation)
-                    .is_err()
-                {
-                    self.shared.release_errors.fetch_add(1, Ordering::Relaxed);
-                }
-                false
-            }
-            Message::ReleaseScope(slot, generation) => {
-                if let Some(sp) = self.scope_presenter {
-                    let _ = sp
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .release(slot, generation);
-                }
-                false
-            }
+            Message::Wake => false,
             Message::ConfigureScopes(cfg) => {
                 self.scope_config = cfg;
                 if cfg.enabled
@@ -1062,7 +1042,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         let mut last_warn = Instant::now();
         let mut warned = false;
         loop {
-            if self.shared.delivery_dead.load(Ordering::Acquire) {
+            if self.shared.is_stopped() {
                 return Err(Gone);
             }
             let maybe_target = {
@@ -1108,7 +1088,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
 
     fn wait_ram_readback_slot(&mut self) -> Result<bool, Gone> {
         loop {
-            if self.shared.delivery_dead.load(Ordering::Acquire) {
+            if self.shared.is_stopped() {
                 return Err(Gone);
             }
             if self.shared.ram_readbacks_in_flight.load(Ordering::Acquire)

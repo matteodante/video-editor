@@ -480,9 +480,7 @@ impl<'a> GraphBuilder<'a> {
         }
         let mut deps = Vec::new();
         let mut subcomp_root = None;
-        if let Content::Composition {
-            id, width, height, ..
-        } = &layer.content
+        if let Content::Composition { id, .. } = &layer.content
             && let Some(comp) = self.project.compositions.get(id)
         {
             if self.active_comps.contains(id) {
@@ -510,7 +508,7 @@ impl<'a> GraphBuilder<'a> {
                 &comp.timeline,
                 local,
                 comp_canvas,
-                (*width, *height),
+                inner.logical,
                 comp.fps,
                 None,
             );
@@ -887,10 +885,12 @@ impl<'a> GraphBuilder<'a> {
                 source_fps,
                 ..
             } => {
+                let (cw, ch) =
+                    crate::compose::composition_dims(self.project, id, (*width, *height));
                 h.u8(2);
                 h.str(id);
-                h.f64_le(*width);
-                h.f64_le(*height);
+                h.f64_le(cw);
+                h.f64_le(ch);
                 h.i64_le(*source_start);
                 h.f64_le(*speed);
                 h.option_f64(*source_fps);

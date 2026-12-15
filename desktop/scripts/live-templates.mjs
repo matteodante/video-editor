@@ -418,8 +418,18 @@ async function captureSwatches(cdp, outDir) {
   return { a: at(24, 24), b: at(84, 24) }
 }
 
-const click = (cdp, selector) =>
-  cdp.evalValue(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`)
+const click = async (cdp, selector) => {
+  const pt = await cdp.evalValue(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  })()`)
+  if (!pt) return false
+  await cdp.click(pt.x, pt.y, 1)
+  return true
+}
 
 const present = (cdp, selector) =>
   waitFor(selector, async () => cdp.evalValue(`!!document.querySelector(${JSON.stringify(selector)})`), 15000, 200).then(
@@ -440,7 +450,7 @@ async function screenshots(cdp, outDir) {
   await cdp.evalValue(`window.__m3Select(['box'])`)
   await sleep(500)
   // The inspector sits in the clip panel's Video tab.
-  shots.videoTab = await click(cdp, '[role="tab"][id$="-trigger-video"]')
+  shots.videoTab = await click(cdp, '[data-testid="clip-tab-vfx3d"]')
   shots.inspector = await present(cdp, '[data-testid="expression-controls-inspector"] [data-testid="expression-control"]')
   shots.inspectorControls = await cdp.evalValue(
     `Array.from(document.querySelectorAll('[data-testid="expression-control"]')).map((e) => [e.dataset.controlId, e.dataset.controlKind])`,

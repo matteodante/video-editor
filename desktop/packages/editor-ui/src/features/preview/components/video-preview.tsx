@@ -387,26 +387,18 @@ export interface PreviewTransportControllerParams {
   emit?: PreviewDiagEmit
 }
 
-/**
- * A running reverse shuttle. `native`: the engine sends stills paced by its reverse audio clock and each presented
- * frame moves the playhead. `seekLoop`: a silent rAF seek loop, for bridges without `playReverse` or other speeds.
- */
 type ReverseShuttle = { kind: 'native'; frame: number } | { kind: 'seekLoop'; raf: number | null }
-
+function readLiveTotalFrames(fallback: number): number {
+  const activeId = useCompositionNavigationStore.getState().activeCompositionId
+  const activeComp = activeId ? useCompositionsStore.getState().compositionById[activeId] : undefined
+  if (activeComp?.editorKind === 'composite-2d') return Math.max(1, Math.round(activeComp.durationInFrames))
+  const maxEnd = useItemsStore.getState().maxItemEndFrame
+  return maxEnd > 0 ? Math.max(1, maxEnd) : Math.max(1, fallback)
+}
 const NATIVE_REVERSE_SPEEDS: ReadonlySet<number> = new Set([1, 2, 4])
-
 export function createPreviewTransportController(params: PreviewTransportControllerParams) {
-  const {
-    playback,
-    streamRate,
-    totalFramesRef,
-    effectiveFpsRef,
-    setPlayingSync,
-    onPlayStarted,
-    requestFrame = (cb) => requestAnimationFrame(cb),
-    cancelFrame = (id) => cancelAnimationFrame(id),
-    emit,
-  } = params
+  const { playback, streamRate, totalFramesRef, effectiveFpsRef, setPlayingSync, onPlayStarted, requestFrame = (cb) => requestAnimationFrame(cb), cancelFrame = (id) => cancelAnimationFrame(id), emit } = params
+  const liveTotalFrames = () => readLiveTotalFrames(totalFramesRef.current)
 
   let lastSought = -1
   let reverse: ReverseShuttle | null = null
@@ -441,7 +433,8 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const seek = (frame: number) => {
-    const n = Math.max(0, Math.min(totalFramesRef.current - 1, Math.round(frame)))
+    const total = liveTotalFrames()
+    const n = Math.max(0, Math.min(total - 1, Math.round(frame)))
     if (n === lastSought) return
     if (inFlightRedraw && inFlightRedraw.frame !== n) {
       clearInFlightRedraw()
@@ -449,14 +442,14 @@ export function createPreviewTransportController(params: PreviewTransportControl
     lastSought = n
     setPlayingSync(false)
     playback.seek(n)
-    emit?.('transport.seek', { frame: n, totalFrames: totalFramesRef.current })
+    emit?.('transport.seek', { frame: n, totalFrames: total })
   }
 
   const startReverseShuttle = (from: number, rate: number) => {
     stopReverseShuttle()
     setPlayingSync(false)
     lastSought = -1
-    const clampedFrom = Math.max(0, Math.min(totalFramesRef.current - 1, Math.round(from)))
+    const clampedFrom = Math.max(0, Math.min(liveTotalFrames() - 1, Math.round(from)))
     const speed = Math.abs(rate)
     const native = Boolean(playback.playReverse) && NATIVE_REVERSE_SPEEDS.has(speed)
     emit?.('transport.start', { from: clampedFrom, rate, mode: 'reverse', native })
@@ -516,19 +509,21 @@ export function createPreviewTransportController(params: PreviewTransportControl
       startReverseShuttle(from, rate)
       return
     }
-    const end = Math.max(from + 1, totalFramesRef.current)
-    onPlayStarted?.(from)
-    emit?.('transport.start', { from, end, rate, mode: rate === 1 ? 'normal' : 'shuttle' })
+    const total = liveTotalFrames()
+    const clampedFrom = Math.max(0, Math.min(total - 1, Math.round(from)))
+    const end = Math.max(clampedFrom + 1, total)
+    onPlayStarted?.(clampedFrom)
+    emit?.('transport.start', { from: clampedFrom, end, rate, mode: rate === 1 ? 'normal' : 'shuttle' })
     if (rate > 0 && rate !== 1) {
       setPlayingSync(true)
-      playback.play(from, { end, rate: { num: Math.round(rate * 1000), den: 1000 } })
+      playback.play(clampedFrom, { end, rate: { num: Math.round(rate * 1000), den: 1000 } })
     } else if (rate > 0) {
       setPlayingSync(true)
-      playback.play(from, { end })
+      playback.play(clampedFrom, { end })
     } else {
       setPlayingSync(false)
       playback.stop()
-      emit?.('transport.stop', { reason: 'zeroRate', from })
+      emit?.('transport.stop', { reason: 'zeroRate', from: clampedFrom })
       usePlaybackStore.getState().pause()
     }
   }
@@ -538,7 +533,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     if (s.isPlaying) return
     const targetFrame = Math.max(
       0,
-      Math.min(totalFramesRef.current - 1, Math.round(resolveVideoPreviewSeekFrame(s))),
+      Math.min(liveTotalFrames() - 1, Math.round(resolveVideoPreviewSeekFrame(s))),
     )
     const nowMs = performance.now()
     if (
@@ -948,6 +943,7 @@ const PreviewBase = memo(function PreviewBase({
         )
       },
       getStreamInfoOnOpen: (info) => setStream(info),
+      onBeforeOpen: () => playingControlRef.current?.(false),
       onRedraw: () => redraw.current?.(),
       log,
       record,

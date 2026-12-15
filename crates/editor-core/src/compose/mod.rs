@@ -52,9 +52,21 @@ impl std::fmt::Debug for Scene<'_> {
     }
 }
 
-fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
-    match layer.content {
-        Content::Composition { width, height, .. } => Some((width, height)),
+pub(crate) fn composition_dims(project: &Project, id: &str, fallback: (f64, f64)) -> (f64, f64) {
+    project.compositions.get(id).map_or(fallback, |c| {
+        if c.width.is_finite() && c.width > 0.0 && c.height.is_finite() && c.height > 0.0 {
+            (c.width, c.height)
+        } else {
+            fallback
+        }
+    })
+}
+
+fn layer_source(project: &Project, layer: &Layer) -> Option<(f64, f64)> {
+    match &layer.content {
+        Content::Composition {
+            id, width, height, ..
+        } => Some(composition_dims(project, id, (*width, *height))),
         Content::Text(_)
         | Content::Shape(_)
         | Content::Subtitle(_)
@@ -67,7 +79,11 @@ fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
 pub(crate) fn layer_node<'s>(scene: &'s Scene, layer: &'s Layer) -> graph::Node<'s> {
     graph::Node {
         from: layer.from as f64,
-        base: resolve_transform(layer.transform.as_ref(), scene.logical, layer_source(layer)),
+        base: resolve_transform(
+            layer.transform.as_ref(),
+            scene.logical,
+            layer_source(scene.project, layer),
+        ),
         keyframes: scene.timeline.keyframes(&layer.id),
         motion_layers: &layer.motion_layers,
         motion_modifiers: &layer.motion_modifiers,
@@ -225,20 +241,15 @@ impl<'a> Scene<'a> {
         };
         let (id, composition): (&'a String, &'a Composition) =
             project.compositions.get_key_value(id)?;
+        let dims = composition_dims(project, id, (*width, *height));
         let local = crate::timeline::precomp::nested_frame(self, layer, composition, frame)?;
-        let canvas = crate::timeline::precomp::nested_canvas(
-            self,
-            project,
-            layer,
-            composition,
-            (*width, *height),
-            frame,
-        );
+        let canvas =
+            crate::timeline::precomp::nested_canvas(self, project, layer, composition, dims, frame);
         Some((
             Scene {
                 timeline: &composition.timeline,
                 canvas,
-                logical: (*width, *height),
+                logical: dims,
                 fps: composition.fps,
                 project,
                 comp: Some(id.as_str()),

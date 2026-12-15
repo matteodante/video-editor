@@ -137,6 +137,10 @@ function autoRespondOpen(child: MockChild, openGen = 1): void {
       queueMicrotask(() => {
         child.emitMessage({ type: 'opened', id: msg.id, info: mockInfo, openGeneration: openGen })
       })
+    } else if (msg.type === 'stopPlayback') {
+      queueMicrotask(() => {
+        child.emitMessage({ type: 'stoppedPlayback', id: msg.id })
+      })
     } else if (msg.type === 'close') {
       queueMicrotask(() => {
         child.emitMessage({
@@ -324,6 +328,10 @@ describe('EngineHost', () => {
               child.emitMessage({ type: 'opened', id: msg.id, info: mockInfo, openGeneration: 2 })
             })
           }
+        } else if (msg.type === 'stopPlayback') {
+          queueMicrotask(() => {
+            child.emitMessage({ type: 'stoppedPlayback', id: msg.id })
+          })
         } else if (msg.type === 'close') {
           queueMicrotask(() => {
             child.emitMessage({
@@ -1735,6 +1743,8 @@ describe('EngineHost media viewers', () => {
               },
             }),
           )
+        } else if (msg.type === 'stopPlayback') {
+          queueMicrotask(() => child.emitMessage({ type: 'stoppedPlayback', id: msg.id }))
         } else if (msg.type === 'close') {
           queueMicrotask(() =>
             child.emitMessage({
@@ -1857,6 +1867,8 @@ describe('EngineHost media viewers', () => {
               },
             }),
           )
+        } else if (msg.type === 'stopPlayback') {
+          queueMicrotask(() => child.emitMessage({ type: 'stoppedPlayback', id: msg.id }))
         } else if (msg.type === 'close') {
           queueMicrotask(() =>
             child.emitMessage({

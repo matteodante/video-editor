@@ -114,6 +114,7 @@ export interface NativePlayback {
   playSpan(from: number, end: number | undefined, rateNum: number, rateDen: number, repeat: number | undefined, request?: number): number
   release(slot: number, generation: number): void
   releaseScope(slot: number, generation: number): void
+  stopForClose?(): void
   close(): void
   syncFromSession?(
     session: NativeSession,
@@ -388,6 +389,7 @@ export interface Viewer {
 export interface WorkerState {
   session: NativeSession | null
   playback: NativePlayback | null
+  playbackStopping: boolean
   activeCompositionId: string | null
   generation: number
   connectedAt: number
@@ -414,6 +416,7 @@ export function createWorkerState(): WorkerState {
   return {
     session: null,
     playback: null,
+    playbackStopping: false,
     activeCompositionId: null,
     generation: 0,
     connectedAt: 0,

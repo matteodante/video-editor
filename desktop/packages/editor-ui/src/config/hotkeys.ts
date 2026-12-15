@@ -58,7 +58,7 @@ export const HOTKEYS = {
   WORKSPACE_EDIT: "alt+1",
   WORKSPACE_COLOR: "alt+2",
   WORKSPACE_ANIMATE: "alt+3",
-
+  WORKSPACE_AUDIO: "alt+4",
   ADD_MARKER: "m",
   REMOVE_MARKER: "shift+m",
   PREVIOUS_MARKER: "bracketleft",
@@ -347,7 +347,7 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   WORKSPACE_EDIT: "Switch to Edit workspace",
   WORKSPACE_COLOR: "Switch to Color workspace",
   WORKSPACE_ANIMATE: "Switch to Motion workspace",
-
+  WORKSPACE_AUDIO: "Switch to Audio workspace",
   ADD_MARKER: "Add marker at playhead",
   REMOVE_MARKER: "Remove selected marker",
   PREVIOUS_MARKER: "Jump to previous marker",

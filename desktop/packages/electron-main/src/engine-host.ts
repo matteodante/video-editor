@@ -295,17 +295,21 @@ export class EngineHost extends EngineHostTransportBase {
     options: { fromRecovery: boolean },
   ): Promise<EnginePlaybackInfo> {
     this.openInFlight = true
+    const hadActive = this.activeOpenGeneration > 0
     this.activeOpenGeneration = 0
     this.activeInfo = null
     const openedSnapshotVersion = this.snapshotVersion
     const openedRevision = params.revision
     const openStartedAt = absNow()
     try {
+      if (!options.fromRecovery && hadActive && this.child && this.workerReady) {
+        await this.sendWorkerRequest(this.child, { type: 'stopPlayback' }, 5000).catch(() => {})
+      }
       if (
         !options.fromRecovery &&
         (this.frameState.inFlightSlots.size > 0 || this.frameState.scopeSlotsOut.size > 0)
       ) {
-        await waitForInFlightSlotsDrain(this.frameState, 250)
+        await waitForInFlightSlotsDrain(this.frameState, 500)
       }
       if (!options.fromRecovery) {
         if (this.shuttingDown) {
@@ -531,7 +535,11 @@ export class EngineHost extends EngineHostTransportBase {
     this.activeOpenGeneration = 0
     this.activeInfo = null
     if (this.frameState.inFlightSlots.size > 0 || this.frameState.scopeSlotsOut.size > 0) {
-      await waitForInFlightSlotsDrain(this.frameState, 250)
+      await this.sendWorkerRequest(child, { type: 'stopPlayback' }, 5000).catch(() => {})
+      if (this.openCalls !== calls || this.shuttingDown || this.child !== child || !this.workerReady) {
+        return
+      }
+      await waitForInFlightSlotsDrain(this.frameState, 500)
       if (this.openCalls !== calls || this.shuttingDown || this.child !== child || !this.workerReady) {
         return
       }

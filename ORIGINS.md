@@ -214,6 +214,12 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only 8-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
+| `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
+| `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |
+| `desktop/scripts/e2e-ui-sync-and-presets.mjs` | `v2` | CDP live E2E check of built-in effect/text presets, keyframe UI scrub & auto-keyframe edits, and cross-panel Edit/Motion/Color/Audio sync |
+| `desktop/scripts/e2e-weird-paths.mjs` | `v2` | CDP live E2E check of mid-playback quality switches, aspect swaps, workspace chaos, 3-level nested comps, J/K/L shuttle, and track visibility |
+| `desktop/scripts/e2e-workspaces-and-timelines.mjs` | `v2` | CDP live E2E 40-track workspace sync, Edit/Motion aspect-ratio swap, compound clip thumbnails, speed/time-remap, and pixel parity oracle |
+| `desktop/scripts/run-e2e.mjs` | `v2` | unified live Electron E2E test suite runner wired to `npm run test:e2e` |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
 | `desktop/scripts/live-layer-styles.mjs` | `v2` | CDP live check of a nested title comp with layer styles, a cross-layer Displacement Map and Precomp Time Remapping (preview, playback, 4K export) |
 | `desktop/scripts/live-templates.mjs` | `v2` | CDP live check of a Motion Graphics Template built in the app (`sourceRectAtTime()`, `wiggle()`, `loopOut("pingpong")`, a Color Control), two instances with their own strings and colours, preview against export, screenshots of the expression editor, Expression Control inspector and template browser |
@@ -285,6 +291,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/transcription/use-transcription-models.ts` | `v2` | the engine's transcription models as React state |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/media-transcription-service.test.ts` | `v2` | Vitest specs for native transcription: words and silences kept, download and over-budget prompts, cancel |
+| `desktop/packages/editor-ui/src/features/media-library/services/compound-clip-thumbnail-service.test.ts` | `v2` | Vitest specs for native GPU compound clip thumbnail generation and signature caching |
 | `desktop/packages/editor-ui/src/features/media-library/utils/caption-colours.test.ts` | `v2` | Vitest contract that every caption style gives colours the engine's project reader takes |
 | `desktop/packages/editor-ui/src/features/editor/deps/transcription-prompt-host.ts` | `v2` | editor-side import of the transcription prompt host |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/motion-speed-ripple.ts` | `v2` | pure cumulative wrapper rescaling and ripple planner matching Rust rate-stretch semantics |

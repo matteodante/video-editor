@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus, Spline } from 'lucide-react'
 import { ErrorBoundary } from '@/components/error-boundary'
@@ -28,15 +28,24 @@ interface MotionWorkspaceProject {
 }
 
 function restoreMotionReturnTimeline(): void {
+  const nav = useCompositionNavigationStore.getState()
+  const override = nav.consumePendingMotionReturnTab()
   const composeUi = useComposeUiStore.getState()
+  if (override.captured) {
+    composeUi.clearMotionReturnTab()
+    nav.switchToSequence(override.tabId)
+    return
+  }
   if (!composeUi.motionReturnTabCaptured) return
   const returnTabId = composeUi.motionReturnTabId
   composeUi.clearMotionReturnTab()
-  useCompositionNavigationStore.getState().switchToSequence(returnTabId)
+  nav.switchToSequence(returnTabId)
 }
 
 function getMotionReturnTabAtMount(): string | null {
   const navigation = useCompositionNavigationStore.getState()
+  const pending = navigation.consumePendingMotionReturnTab()
+  if (pending.captured) return pending.tabId
   const activeComposition = navigation.activeCompositionId
     ? useCompositionsStore.getState().compositionById[navigation.activeCompositionId]
     : undefined
@@ -193,7 +202,6 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
 }: {
   project: MotionWorkspaceProject
 }) {
-  const returnTabIdRef = useRef(getMotionReturnTabAtMount())
   const activeCompositionId = useCompositionNavigationStore((state) => state.activeCompositionId)
   const activeComposition = useCompositionsStore((state) =>
     activeCompositionId ? state.compositionById[activeCompositionId] : undefined,
@@ -209,7 +217,7 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
   const setLastOpenedCompositionId = useComposeUiStore((state) => state.setLastOpenedCompositionId)
 
   useLayoutEffect(() => {
-    useComposeUiStore.getState().captureMotionReturnTab(returnTabIdRef.current)
+    useComposeUiStore.getState().captureMotionReturnTab(getMotionReturnTabAtMount())
     const unsubscribeWorkspace = useEditorStore.subscribe((state, previousState) => {
       if (previousState.workspace === 'motion' && state.workspace !== 'motion') {
         restoreMotionReturnTimeline()

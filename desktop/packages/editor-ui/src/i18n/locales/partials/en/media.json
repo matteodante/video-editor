@@ -273,6 +273,11 @@
     },
     "orphanedClips": {
       "autoMatch": "Auto Match",
+      "clipMediaDeleted": {
+        "audio": "Audio media missing",
+        "image": "Image media missing",
+        "video": "Video media missing"
+      },
       "description": "{{count}} clip(s) reference media that can no longer be found. Replace them or remove them to continue.",
       "keepAsBroken": "Keep As Broken",
       "removeAll": "Remove All",

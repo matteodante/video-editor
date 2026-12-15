@@ -349,6 +349,26 @@ pub fn discard_journal_file(journal_path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+pub fn clamp_playback_request(request: &mut editor_engine::schedule::Request, total_frames: usize) {
+    let Some(last) = total_frames.checked_sub(1) else {
+        return;
+    };
+    match request {
+        editor_engine::schedule::Request::Seek(n)
+        | editor_engine::schedule::Request::Play { from: n }
+        | editor_engine::schedule::Request::Reverse { from: n, .. } => {
+            *n = (*n).min(last);
+        }
+        editor_engine::schedule::Request::PlaySpan(span) => {
+            span.from = span.from.min(last);
+            if let Some(end) = &mut span.end {
+                *end = (*end).max(span.from + 1).min(last + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -791,5 +811,33 @@ mod tests {
         let checker = KeyedViewportPresenterModel.checker().spawn_bfs().join();
         checker.assert_properties();
         assert!(checker.unique_state_count() > 20);
+    }
+
+    #[test]
+    fn clamp_playback_request_bounds_stale_ipc_frames_after_duration_shrink() {
+        use editor_engine::schedule::{Request, Span};
+        let mut seek = Request::Seek(1092);
+        clamp_playback_request(&mut seek, 813);
+        assert!(matches!(seek, Request::Seek(812)));
+
+        let mut play = Request::Play { from: 900 };
+        clamp_playback_request(&mut play, 408);
+        assert!(matches!(play, Request::Play { from: 407 }));
+
+        let mut span = Request::PlaySpan(Span {
+            from: 500,
+            end: Some(1643),
+            rate: (1, 1),
+            repeat: None,
+        });
+        clamp_playback_request(&mut span, 408);
+        assert!(matches!(
+            span,
+            Request::PlaySpan(Span {
+                from: 407,
+                end: Some(408),
+                ..
+            })
+        ));
     }
 }

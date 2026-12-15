@@ -43,6 +43,7 @@ export interface PreviewOpenSessionParams {
   getActiveGizmoItemId: () => string | undefined
   isInteractiveDrag?: () => boolean
   getStreamInfoOnOpen: (info: StreamInfo & { generation: number }) => void
+  onBeforeOpen?: () => void
   onRedraw: () => void
   log: (line: string) => void
   record: (kind: string, value: unknown) => void
@@ -61,6 +62,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     getActiveGizmoItemId,
     isInteractiveDrag,
     getStreamInfoOnOpen,
+    onBeforeOpen,
     onRedraw,
     log,
     record,
@@ -87,6 +89,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
 
   const open = (text: string, rev: number, _doc: CanonicalProjectDoc) => {
+    onBeforeOpen?.()
     emit?.('open.start', {
       revision: rev,
       width: box.width,

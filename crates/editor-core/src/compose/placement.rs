@@ -320,8 +320,14 @@ fn layer_placement_inner(
     let canvas = scene.canvas;
     let keyframes = scene.timeline.keyframes(&layer.id);
     let relative = (frame - layer.from) as f64;
-    let composition = match layer.content {
-        Content::Composition { width, height, .. } => Some((width, height)),
+    let composition = match &layer.content {
+        Content::Composition {
+            id, width, height, ..
+        } => Some(super::composition_dims(
+            scene.project,
+            id,
+            (*width, *height),
+        )),
         Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => None,
         Content::Null | Content::GltfModel(_) => return Ok(None),
         Content::Text(_) | Content::Subtitle(_) => {
@@ -527,8 +533,13 @@ pub fn pin_layer(
     let keyframes = scene.timeline.keyframes(&layer.id);
     let relative = (frame - layer.from) as f64;
     let is_comp = matches!(layer.content, Content::Composition { .. });
-    let dims = match layer.content {
-        Content::Composition { width, height, .. } => (width.max(1.0), height.max(1.0)),
+    let dims = match &layer.content {
+        Content::Composition {
+            id, width, height, ..
+        } => {
+            let (cw, ch) = super::composition_dims(scene.project, id, (*width, *height));
+            (cw.max(1.0), ch.max(1.0))
+        }
         _ => (
             layer
                 .source_size

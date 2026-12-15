@@ -97,28 +97,35 @@ function persistWorkspaces(state: PersistedWorkspacesState): void {
   }
 }
 
+let syncingEditorWorkspace = false
+
 function syncEditorFromLayout(basePreset: WorkspacePresetId, layout: DockLayout): void {
-  const editor = useEditorStore.getState()
-  if (editor.workspace !== basePreset) {
-    editor.setWorkspace(basePreset)
-  }
-  const mediaVisible = !layout.hiddenPanels.includes('media')
-  const propertiesVisible = !layout.hiddenPanels.includes('properties')
-  const scopesVisible = !layout.hiddenPanels.includes('scopes')
-  if (editor.leftSidebarOpen !== mediaVisible) {
-    editor.setLeftSidebarOpen(mediaVisible)
-  }
-  if (editor.rightSidebarOpen !== propertiesVisible) {
-    editor.setRightSidebarOpen(propertiesVisible)
-  }
-  if (editor.sidebarWidth !== layout.sizes.leftWidth) {
-    editor.setSidebarWidth(layout.sizes.leftWidth)
-  }
-  if (editor.rightSidebarWidth !== layout.sizes.rightWidth) {
-    editor.setRightSidebarWidth(layout.sizes.rightWidth)
-  }
-  if (editor.colorScopesOpen !== scopesVisible) {
-    editor.setColorScopesOpen(scopesVisible)
+  syncingEditorWorkspace = true
+  try {
+    const editor = useEditorStore.getState()
+    if (editor.workspace !== basePreset) {
+      editor.setWorkspace(basePreset)
+    }
+    const mediaVisible = !layout.hiddenPanels.includes('media')
+    const propertiesVisible = !layout.hiddenPanels.includes('properties')
+    const scopesVisible = !layout.hiddenPanels.includes('scopes')
+    if (editor.leftSidebarOpen !== mediaVisible) {
+      editor.setLeftSidebarOpen(mediaVisible)
+    }
+    if (editor.rightSidebarOpen !== propertiesVisible) {
+      editor.setRightSidebarOpen(propertiesVisible)
+    }
+    if (editor.sidebarWidth !== layout.sizes.leftWidth) {
+      editor.setSidebarWidth(layout.sizes.leftWidth)
+    }
+    if (editor.rightSidebarWidth !== layout.sizes.rightWidth) {
+      editor.setRightSidebarWidth(layout.sizes.rightWidth)
+    }
+    if (editor.colorScopesOpen !== scopesVisible) {
+      editor.setColorScopesOpen(scopesVisible)
+    }
+  } finally {
+    syncingEditorWorkspace = false
   }
 }
 
@@ -296,4 +303,20 @@ export const useWorkspacesStore = create<WorkspacesStoreState>((set, get) => {
       syncEditorFromLayout(basePreset, layout)
     },
   }
+})
+
+useEditorStore.subscribe((state, prev) => {
+  if (syncingEditorWorkspace || state.workspace === prev.workspace) return
+  if (!isWorkspacePresetId(state.workspace)) return
+  const wsState = useWorkspacesStore.getState()
+  if (resolveActive(wsState).basePreset === state.workspace) return
+  const nextId = state.workspace
+  useWorkspacesStore.setState({ activeWorkspaceId: nextId })
+  persistWorkspaces({
+    version: 1,
+    activeWorkspaceId: nextId,
+    builtinLayouts: wsState.builtinLayouts,
+    customWorkspaces: wsState.customWorkspaces,
+  })
+  syncEditorFromLayout(nextId, wsState.builtinLayouts[nextId])
 })

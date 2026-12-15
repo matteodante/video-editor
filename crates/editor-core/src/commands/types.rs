@@ -340,6 +340,20 @@ impl fmt::Display for SessionError {
 impl std::error::Error for SessionError {}
 
 #[derive(Clone, Debug)]
+pub(crate) struct CompositionWrapperDimsSnapshot {
+    pub scope: Option<String>,
+    pub layer_id: String,
+    pub width: f64,
+    pub height: f64,
+    pub transform_width: Option<f64>,
+    pub transform_height: Option<f64>,
+    pub applied_transform_width: Option<f64>,
+    pub applied_transform_height: Option<f64>,
+    pub scale_x: f64,
+    pub scale_y: f64,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum InverseOp {
     RemoveTrack {
         composition_id: Option<String>,
@@ -484,6 +498,7 @@ pub(crate) enum InverseOp {
         width: f64,
         height: f64,
         background: Option<[u8; 3]>,
+        wrappers: Vec<CompositionWrapperDimsSnapshot>,
     },
     RestoreUpsertedComposition {
         id: String,

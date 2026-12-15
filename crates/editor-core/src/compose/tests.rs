@@ -114,7 +114,7 @@ fn a_composition_fills_its_box_and_plays_its_own_frames() {
     assert_eq!(placed.media, placed.viewport);
     assert_eq!(&placed.media[2..], &[200.0, 60.0]);
     let (inner, local) = root.inside(&p, layer, 4).unwrap();
-    assert_eq!((inner.canvas, inner.fps, local), ((160.0, 90.0), 30.0, 2));
+    assert_eq!((inner.canvas, inner.fps, local), ((640.0, 360.0), 30.0, 2));
     assert_eq!(root.inside(&p, layer, 8).unwrap().1, 2 + 5);
     assert!(root.inside(&p, layer, 11).is_none());
 }

@@ -76,4 +76,14 @@ export function useEditorHotkeys(callbacks: EditorHotkeyCallbacks = {}) {
     HOTKEY_OPTIONS,
     [],
   )
+
+  useHotkeys(
+    hotkeys.WORKSPACE_AUDIO,
+    (event) => {
+      event.preventDefault()
+      useEditorStore.getState().setWorkspace('audio')
+    },
+    HOTKEY_OPTIONS,
+    [],
+  )
 }

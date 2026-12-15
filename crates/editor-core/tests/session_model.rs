@@ -2557,3 +2557,179 @@ fn cross_scope_history_handles_delete_restore_out_of_order_refusal_and_full_undo
         .expect("undo edit 2x after upsert undo (keep_depth=1)");
     s_upsert1.undo(Some("c1")).expect("undo motion edit");
 }
+
+#[test]
+fn update_composition_dimensions_sync_wrappers_and_compose_uses_authoritative_size() {
+    use editor_core::compose::{Scene, layer_placement};
+    use editor_core::project::Content;
+
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "comp-resize-sync",
+        "name": "Comp Resize Sync",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [
+                {
+                    "id": "w-explicit",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "compositionId": "c1",
+                    "compositionWidth": 1080,
+                    "compositionHeight": 1920,
+                    "transform": { "x": 0, "y": 0, "width": 1080, "height": 1920, "rotation": 0, "opacity": 1 }
+                },
+                {
+                    "id": "w-scaled",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 60,
+                    "durationInFrames": 60,
+                    "compositionId": "c1",
+                    "compositionWidth": 1080,
+                    "compositionHeight": 1920,
+                    "transform": { "x": 10, "y": 20, "width": 540, "height": 960, "rotation": 0, "opacity": 1 }
+                },
+                {
+                    "id": "w-auto",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 120,
+                    "durationInFrames": 60,
+                    "compositionId": "c1",
+                    "compositionWidth": 1080,
+                    "compositionHeight": 1920
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+                {
+                    "id": "c1",
+                    "name": "Motion 1",
+                    "editorKind": "composite-2d",
+                    "fps": 30,
+                    "width": 1080,
+                    "height": 1920,
+                    "durationInFrames": 60,
+                    "tracks": [{ "id": "ct0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                    "items": [
+                        {
+                            "id": "inner-s",
+                            "type": "shape",
+                            "trackId": "ct0",
+                            "from": 0,
+                            "durationInFrames": 60,
+                            "shapeType": "rectangle",
+                            "fillColor": "#ff0000"
+                        }
+                    ],
+                    "transitions": [],
+                    "keyframes": []
+                }
+            ]
+        }
+    }"##;
+
+    let mut session = Session::from_json(doc, 1).expect("open");
+    session
+        .apply(
+            Command::UpdateComposition {
+                id: "c1".into(),
+                composition_id: Some("c1".into()),
+                fps: None,
+                duration_in_frames: None,
+                width: Some(1920.0),
+                height: Some(1080.0),
+                background: None,
+            },
+            Some(1),
+        )
+        .expect("swap comp dimensions to 1920x1080");
+
+    let check_wrapper = |s: &Session, id: &str| {
+        let layer = s.project().timeline.layer(id).expect("wrapper");
+        let Content::Composition { width, height, .. } = layer.content else {
+            panic!("expected composition layer");
+        };
+        let tr = layer.transform.map(|t| (t.width, t.height));
+        (width, height, tr)
+    };
+
+    assert_eq!(
+        check_wrapper(&session, "w-explicit"),
+        (1920.0, 1080.0, Some((Some(1920.0), Some(1080.0))))
+    );
+    assert_eq!(
+        check_wrapper(&session, "w-scaled"),
+        (1920.0, 1080.0, Some((Some(960.0), Some(540.0))))
+    );
+    assert_eq!(check_wrapper(&session, "w-auto"), (1920.0, 1080.0, None));
+
+    session.undo(Some("c1")).expect("undo comp resize");
+    assert_eq!(
+        check_wrapper(&session, "w-explicit"),
+        (1080.0, 1920.0, Some((Some(1080.0), Some(1920.0))))
+    );
+    assert_eq!(
+        check_wrapper(&session, "w-scaled"),
+        (1080.0, 1920.0, Some((Some(540.0), Some(960.0))))
+    );
+    assert_eq!(check_wrapper(&session, "w-auto"), (1080.0, 1920.0, None));
+
+    session.redo(Some("c1")).expect("redo comp resize");
+    assert_eq!(
+        check_wrapper(&session, "w-explicit"),
+        (1920.0, 1080.0, Some((Some(1920.0), Some(1080.0))))
+    );
+
+    let stale_doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "stale-wrapper",
+        "name": "Stale Wrapper",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [
+                {
+                    "id": "w0",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "compositionId": "c1",
+                    "compositionWidth": 1080,
+                    "compositionHeight": 1920
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+                {
+                    "id": "c1",
+                    "name": "Motion 1",
+                    "fps": 30,
+                    "width": 1920,
+                    "height": 1080,
+                    "durationInFrames": 30,
+                    "tracks": [],
+                    "items": [],
+                    "transitions": [],
+                    "keyframes": []
+                }
+            ]
+        }
+    }"##;
+    let project = Project::parse(stale_doc).expect("parse stale");
+    let root = Scene::root(&project);
+    let w0 = project.timeline.layer("w0").expect("w0");
+    let (inner, _) = root.inside(&project, w0, 0).expect("inside");
+    assert_eq!(inner.logical, (1920.0, 1080.0));
+    let placed = layer_placement(&root, w0, (1920, 1080), 0)
+        .expect("placement")
+        .expect("visible");
+    assert!((placed.media[2] - 1920.0).abs() < 0.5 && (placed.media[3] - 1080.0).abs() < 0.5);
+}

@@ -273,6 +273,11 @@
     },
     "orphanedClips": {
       "autoMatch": "Otomatik eşleştir",
+      "clipMediaDeleted": {
+        "audio": "Ses medyası eksik",
+        "image": "Görsel medyası eksik",
+        "video": "Video medyası eksik"
+      },
       "description": "{{count}} klip artık bulunamayan medyaya başvuruyor. Devam etmek için değiştirin veya kaldırın.",
       "keepAsBroken": "Bozuk olarak tut",
       "removeAll": "Tümünü kaldır",

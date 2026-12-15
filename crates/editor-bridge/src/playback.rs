@@ -681,15 +681,9 @@ impl EnginePlayback {
     }
 
     fn close_playback_resources(&mut self) {
-        if let Ok(mut guard) = self.sink.lock() {
-            guard.take();
-        }
-        if let Ok(mut guard) = self.scope_sink.lock() {
-            guard.take();
-        }
-        if let Ok(mut guard) = self.viewports.lock() {
-            guard.clear();
-        }
+        let _ = self.sink.lock().map(|mut g| g.take());
+        let _ = self.scope_sink.lock().map(|mut g| g.take());
+        let _ = self.viewports.lock().map(|mut g| g.clear());
         self.clear_preview_doc();
         self.playback.take();
         editor_gpu::interop::poll_and_trim_after_close(self.device.take());
@@ -740,14 +734,13 @@ impl EnginePlayback {
         Ok(())
     }
 
-    fn request(&self, request: Request, number: Option<u32>) -> Result<u32> {
+    fn request(&self, mut request: Request, number: Option<u32>) -> Result<u32> {
         self.connected()?;
         let playback = self.live()?;
+        crate::bridge_ops::clamp_playback_request(&mut request, playback.frames());
         match number {
-            Some(number) => playback
-                .request_numbered(request, number as u64)
-                .map(|_| number),
-            None => playback.request(request).map(|number| number as u32),
+            Some(n) => playback.request_numbered(request, n as u64).map(|_| n),
+            None => playback.request(request).map(|n| n as u32),
         }
         .map_err(reason)
     }
@@ -936,6 +929,13 @@ impl EnginePlayback {
     pub fn clear_ram_cache(&self) {
         if let Some(p) = &self.playback {
             p.clear_ram_cache();
+        }
+    }
+
+    #[napi]
+    pub fn stop_for_close(&mut self) {
+        if let Some(p) = &mut self.playback {
+            p.stop();
         }
     }
 

@@ -31,6 +31,7 @@ interface CompositionNavigationState {
   activeCompositionId: string | null
   stashStack: StashedTimeline[]
   mainHolder: StashedTimeline | null
+  pendingMotionReturnTab: { captured: boolean; tabId: string | null }
 }
 
 interface CompositionNavigationActions {
@@ -39,6 +40,8 @@ interface CompositionNavigationActions {
   navigateTo: (index: number) => void
   resetToRoot: () => void
   switchToSequence: (sequenceId: string | null) => void
+  setPendingMotionReturnTab: (tabId: string | null) => void
+  consumePendingMotionReturnTab: () => { captured: boolean; tabId: string | null }
 }
 
 import { useItemsStore } from './items-store'
@@ -324,6 +327,18 @@ export const useCompositionNavigationStore = create<
   activeCompositionId: null,
   stashStack: [],
   mainHolder: null,
+  pendingMotionReturnTab: { captured: false, tabId: null },
+
+  setPendingMotionReturnTab: (tabId) =>
+    set({ pendingMotionReturnTab: { captured: true, tabId } }),
+
+  consumePendingMotionReturnTab: () => {
+    const current = get().pendingMotionReturnTab
+    if (current.captured) {
+      set({ pendingMotionReturnTab: { captured: false, tabId: null } })
+    }
+    return current
+  },
 
   enterComposition: (compositionId, label, entryItemId) => {
     usePlaybackStore.getState().pause()

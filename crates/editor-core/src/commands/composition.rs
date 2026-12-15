@@ -1,3 +1,4 @@
+use super::types::CompositionWrapperDimsSnapshot;
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
 use crate::project::{Composition, Content, Project, Timeline};
 use crate::timeline::precomp::{natural_time_seconds, nested_duration_seconds};
@@ -130,15 +131,13 @@ pub(super) fn exec(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("composition `{id}`"),
                 })?;
-            let inv = InverseOp::RestoreCompositionMeta {
-                id: id.clone(),
-                composition_id: composition_id.clone(),
-                fps: comp.fps,
-                duration_in_frames: comp.duration_in_frames,
-                width: comp.width,
-                height: comp.height,
-                background: comp.background,
-            };
+            let (old_fps, old_dur, old_w, old_h, old_bg) = (
+                comp.fps,
+                comp.duration_in_frames,
+                comp.width,
+                comp.height,
+                comp.background,
+            );
             if let Some(f) = fps {
                 comp.fps = *f;
             }
@@ -154,9 +153,79 @@ pub(super) fn exec(
             if let Some(bg) = background {
                 comp.background = *bg;
             }
+            let (new_w, new_h) = (comp.width, comp.height);
+            let mut wrappers = Vec::new();
+            if (new_w - old_w).abs() > 1e-6 || (new_h - old_h).abs() > 1e-6 {
+                let scale_x = if old_w > 0.0 { new_w / old_w } else { 1.0 };
+                let scale_y = if old_h > 0.0 { new_h / old_h } else { 1.0 };
+                let mut sync_tl = |scope: Option<String>, tl: &mut Timeline| {
+                    for layer in &mut tl.layers {
+                        let Content::Composition {
+                            id: cid,
+                            width: cw,
+                            height: ch,
+                            ..
+                        } = &mut layer.content
+                        else {
+                            continue;
+                        };
+                        if cid != id {
+                            continue;
+                        }
+                        let (prev_cw, prev_ch) = (*cw, *ch);
+                        let (prev_tw, prev_th) = layer
+                            .transform
+                            .map_or((None, None), |t| (t.width, t.height));
+                        *cw = new_w;
+                        *ch = new_h;
+                        let (mut app_tw, mut app_th) = (prev_tw, prev_th);
+                        if let Some(tr) = &mut layer.transform
+                            && let (Some(tw), Some(th)) = (tr.width, tr.height)
+                        {
+                            let next_tw = (tw * scale_x).max(1.0);
+                            let next_th = (th * scale_y).max(1.0);
+                            tr.width = Some(next_tw);
+                            tr.height = Some(next_th);
+                            app_tw = Some(next_tw);
+                            app_th = Some(next_th);
+                        }
+                        wrappers.push(CompositionWrapperDimsSnapshot {
+                            scope: scope.clone(),
+                            layer_id: layer.id.clone(),
+                            width: prev_cw,
+                            height: prev_ch,
+                            transform_width: prev_tw,
+                            transform_height: prev_th,
+                            applied_transform_width: app_tw,
+                            applied_transform_height: app_th,
+                            scale_x,
+                            scale_y,
+                        });
+                    }
+                };
+                sync_tl(None, &mut project.timeline);
+                for (parent_id, parent_comp) in &mut project.compositions {
+                    if parent_id != id {
+                        sync_tl(Some(parent_id.clone()), &mut parent_comp.timeline);
+                    }
+                }
+            }
             delta.changes.push(ChangeKind::Composition);
+            if !wrappers.is_empty() {
+                delta.changes.push(ChangeKind::Items);
+                delta.changes.push(ChangeKind::Transforms);
+            }
             delta.affected_item_ids.push(id.clone());
-            Ok(inv)
+            Ok(InverseOp::RestoreCompositionMeta {
+                id: id.clone(),
+                composition_id: composition_id.clone(),
+                fps: old_fps,
+                duration_in_frames: old_dur,
+                width: old_w,
+                height: old_h,
+                background: old_bg,
+                wrappers,
+            })
         }
         Command::UpsertComposition {
             composition_json,
@@ -519,6 +588,7 @@ pub(super) fn apply_inverse(
             width,
             height,
             background,
+            wrappers,
         } => {
             if let Some(comp) = project.compositions.get_mut(id) {
                 comp.fps = *fps;
@@ -527,10 +597,58 @@ pub(super) fn apply_inverse(
                 comp.height = *height;
                 comp.background = *background;
             }
+            for snap in wrappers {
+                let tl = match snap.scope.as_deref() {
+                    None => Some(&mut project.timeline),
+                    Some(cid) => project.compositions.get_mut(cid).map(|c| &mut c.timeline),
+                };
+                if let Some(tl) = tl
+                    && let Some(layer) = tl.layers.iter_mut().find(|l| l.id == snap.layer_id)
+                    && let Content::Composition {
+                        id: cid,
+                        width: cw,
+                        height: ch,
+                        ..
+                    } = &mut layer.content
+                    && cid == id
+                {
+                    *cw = snap.width;
+                    *ch = snap.height;
+                    if let Some(tr) = &mut layer.transform {
+                        let matches_applied = match (
+                            tr.width,
+                            snap.applied_transform_width,
+                            tr.height,
+                            snap.applied_transform_height,
+                        ) {
+                            (Some(a), Some(b), Some(c), Some(d)) => {
+                                (a - b).abs() < 1e-4 && (c - d).abs() < 1e-4
+                            }
+                            (None, None, None, None) => true,
+                            _ => false,
+                        };
+                        if matches_applied {
+                            tr.width = snap.transform_width;
+                            tr.height = snap.transform_height;
+                        } else if let (Some(tw), Some(th)) = (tr.width, tr.height)
+                            && snap.scale_x > 0.0
+                            && snap.scale_y > 0.0
+                        {
+                            tr.width = Some((tw / snap.scale_x).max(1.0));
+                            tr.height = Some((th / snap.scale_y).max(1.0));
+                        }
+                    }
+                }
+            }
+            let mut changes = vec![ChangeKind::Composition];
+            if !wrappers.is_empty() {
+                changes.push(ChangeKind::Items);
+                changes.push(ChangeKind::Transforms);
+            }
             Ok(SessionDelta::with_changes(
                 delta_command,
                 composition_id.clone(),
-                vec![ChangeKind::Composition],
+                changes,
                 vec![id.clone()],
             ))
         }
@@ -690,143 +808,5 @@ pub(super) fn apply_inverse(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::project::SCHEMA_VERSION;
-    use crate::session::Session;
-
-    fn precomp_project(source_fps: Option<f64>, with_lane: bool) -> String {
-        let source_fps_field = source_fps
-            .map(|fps| format!(r#", "sourceFps": {fps}"#))
-            .unwrap_or_default();
-        let keyframes = if with_lane {
-            r#"{"itemId": "c1", "lanes": [{"property": "timeRemap", "keyframes": [{"id": "k0", "frame": 0, "value": 0.5, "easing": "linear"}]}]}"#
-        } else {
-            ""
-        };
-        format!(
-            r##"{{
-              "schemaVersion": "{SCHEMA_VERSION}",
-              "metadata": {{"width": 256, "height": 144, "fps": 60}},
-              "timeline": {{
-                "tracks": [{{"id": "t1", "name": "V1", "kind": "video", "order": 0, "items": []}}],
-                "items": [{{
-                  "id": "c1", "type": "composition", "trackId": "t1", "compositionId": "sub",
-                  "from": 100, "durationInFrames": 120, "compositionWidth": 128, "compositionHeight": 72,
-                  "sourceStart": 12, "speed": 1{source_fps_field},
-                  "transform": {{"x": 0, "y": 0, "width": 128, "height": 72, "rotation": 0, "opacity": 1}}
-                }}],
-                "transitions": [],
-                "keyframes": [{keyframes}],
-                "compositions": [{{
-                  "id": "sub", "name": "sub", "fps": 24, "width": 128, "height": 72, "durationInFrames": 240,
-                  "tracks": [], "items": [], "transitions": [], "keyframes": []
-                }}]
-              }}
-            }}"##
-        )
-    }
-
-    #[test]
-    fn set_time_remap_computes_natural_time_with_composition_fps_and_undoes() {
-        let mut session = Session::from_json(&precomp_project(Some(48.0), false), 0)
-            .unwrap_or_else(|e| panic!("open: {e}"));
-        session
-            .apply(
-                Command::SetTimeRemap {
-                    composition_id: None,
-                    item_id: "c1".into(),
-                    enabled: true,
-                    seconds: None,
-                    frame: Some(160),
-                },
-                None,
-            )
-            .unwrap_or_else(|e| panic!("enable: {e}"));
-        // 60 parent frames at 60 fps = 48 frames at source_fps 48; + sourceStart 12 = frame 60.
-        // At composition.fps = 24, frame 60 is 2.5 s (NOT 60 / 48 = 1.25 s).
-        let layer = session.project().timeline.layer("c1").expect("layer");
-        assert!((layer.time_remap.expect("enabled") - 2.5).abs() < 1e-9);
-
-        session.undo(None).unwrap_or_else(|e| panic!("undo: {e}"));
-        assert_eq!(
-            session
-                .project()
-                .timeline
-                .layer("c1")
-                .expect("layer")
-                .time_remap,
-            None
-        );
-    }
-
-    #[test]
-    fn set_time_remap_disable_clears_value_and_keyframe_lane_and_undoes_both() {
-        let mut session = Session::from_json(&precomp_project(None, true), 0)
-            .unwrap_or_else(|e| panic!("open: {e}"));
-        session
-            .apply(
-                Command::SetTimeRemap {
-                    composition_id: None,
-                    item_id: "c1".into(),
-                    enabled: true,
-                    seconds: Some(999.0),
-                    frame: None,
-                },
-                None,
-            )
-            .unwrap_or_else(|e| panic!("set clamped: {e}"));
-        // Clamped to (240 - 1) / 24 = 239 / 24.
-        let clamped = session
-            .project()
-            .timeline
-            .layer("c1")
-            .expect("layer")
-            .time_remap
-            .expect("set");
-        assert!((clamped - 239.0 / 24.0).abs() < 1e-9);
-
-        session
-            .apply(
-                Command::SetTimeRemap {
-                    composition_id: None,
-                    item_id: "c1".into(),
-                    enabled: false,
-                    seconds: None,
-                    frame: None,
-                },
-                None,
-            )
-            .unwrap_or_else(|e| panic!("disable: {e}"));
-        assert_eq!(
-            session
-                .project()
-                .timeline
-                .layer("c1")
-                .expect("layer")
-                .time_remap,
-            None
-        );
-        assert!(session.project().timeline.keyframes("c1").is_none());
-
-        session.undo(None).unwrap_or_else(|e| panic!("undo: {e}"));
-        let restored = session
-            .project()
-            .timeline
-            .layer("c1")
-            .expect("layer")
-            .time_remap
-            .expect("restored");
-        assert!((restored - 239.0 / 24.0).abs() < 1e-9);
-        assert_eq!(
-            session
-                .project()
-                .timeline
-                .keyframes("c1")
-                .expect("restored lane")
-                .lane(&PropertyId::TimeRemap)
-                .len(),
-            1
-        );
-    }
-}
+#[path = "composition_tests.rs"]
+mod tests;

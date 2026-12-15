@@ -273,6 +273,11 @@
     },
     "orphanedClips": {
       "autoMatch": "自动匹配",
+      "clipMediaDeleted": {
+        "audio": "缺少音频媒体",
+        "image": "缺少图像媒体",
+        "video": "缺少视频媒体"
+      },
       "description": "{{count}} 个片段引用的媒体已找不到。请替换或删除以继续。",
       "keepAsBroken": "保留为损坏",
       "removeAll": "全部删除",

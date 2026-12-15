@@ -231,6 +231,11 @@ fn collect_validation_targets(
         }
         Command::UpdateComposition { id, .. } => {
             push_unique_scope(scopes, Some(id));
+            if let InverseOp::RestoreCompositionMeta { wrappers, .. } = inv {
+                for w in wrappers {
+                    push_unique_scope(scopes, w.scope.as_deref());
+                }
+            }
         }
         Command::UpsertComposition { .. } => {
             if let InverseOp::RestoreUpsertedComposition { id, .. } = inv {
@@ -439,6 +444,13 @@ pub(crate) fn collect_command_scopes(
         }
         Command::UpdateComposition { id, .. } => {
             touched.push(Some(id.clone()));
+            if let InverseOp::RestoreCompositionMeta { wrappers, .. } = undo {
+                for w in wrappers {
+                    if !touched.contains(&w.scope) {
+                        touched.push(w.scope.clone());
+                    }
+                }
+            }
         }
         Command::DeleteComposition { id, .. } => {
             touched.push(Some(id.clone()));

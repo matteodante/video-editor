@@ -12,6 +12,7 @@
     "test": "vitest run",
     "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit && node scripts/check-boundaries.mjs --self-test && node scripts/check-boundaries.mjs && node --test test/*.test.ts && vitest run",
     "check:knip": "npx --yes knip --include files,dependencies",
+    "test:e2e": "node scripts/run-e2e.mjs",
     "test:e2e-smoke": "node scripts/e2e-smoke.mjs",
     "test:e2e-compose": "node scripts/live-compose-keyframes.mjs",
     "package:mac": "npm --prefix apps/standalone run package:mac",
