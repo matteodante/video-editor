@@ -38,6 +38,7 @@ export interface ViewportGizmo3DProps {
   gizmoMode: GizmoMode3D
   cameraNavMode?: CameraNavMode
   transform: Transform3DState
+  displayOrigin?: Vec3
   activeCamera?: Camera3DState
   customOrbit?: CustomCameraOrbit
   onTransformChange: (next: Transform3DState) => void
@@ -52,6 +53,7 @@ interface DragState {
   startX: number
   startY: number
   initialTransform: Transform3DState
+  initialOrigin: Vec3
   latestTransform: Transform3DState
   moved: boolean
   initialOrbit?: CustomCameraOrbit
@@ -64,6 +66,7 @@ export function ViewportGizmo3D({
   gizmoMode,
   cameraNavMode = 'orbit',
   transform,
+  displayOrigin,
   activeCamera,
   customOrbit,
   onTransformChange,
@@ -77,7 +80,7 @@ export function ViewportGizmo3D({
 
   const [vw, vh] = viewportSize
   const { viewProj } = resolveCameraViewProj(viewPreset, canvasSize, activeCamera, customOrbit)
-  const origin = transform.position
+  const origin = displayOrigin ?? transform.position
   const origin2d = projectPointToViewport(viewProj, origin, viewportSize)
   const handleLength = Math.max(Math.min(canvasSize[0], canvasSize[1]) * 0.16, 80)
 
@@ -92,12 +95,13 @@ export function ViewportGizmo3D({
         startX: e.clientX,
         startY: e.clientY,
         initialTransform: transform,
+        initialOrigin: origin,
         latestTransform: transform,
         moved: false,
       }
       onDragActiveChange?.(true)
     },
-    [onDragActiveChange, transform],
+    [onDragActiveChange, origin, transform],
   )
 
   const startCameraDrag = useCallback(
@@ -112,13 +116,14 @@ export function ViewportGizmo3D({
         startX: e.clientX,
         startY: e.clientY,
         initialTransform: transform,
+        initialOrigin: origin,
         latestTransform: transform,
         moved: false,
         initialOrbit: customOrbit,
       }
       onDragActiveChange?.(true)
     },
-    [customOrbit, onDragActiveChange, onOrbitChange, transform],
+    [customOrbit, onDragActiveChange, onOrbitChange, origin, transform],
   )
 
   const handlePointerMove = useCallback(
@@ -147,14 +152,14 @@ export function ViewportGizmo3D({
         if (gizmoMode === 'translate') {
           const delta = computeGizmoAxisDelta(
             viewProj,
-            init.position,
+            drag.initialOrigin,
             axis,
             [dx, dy],
             viewportSize,
             handleLength,
           )
           const pos: [number, number, number] = [init.position[0], init.position[1], init.position[2]]
-          pos[idx] += delta
+          pos[idx] = drag.initialOrigin[idx] + delta
           next = { ...init, position: pos }
         } else if (gizmoMode === 'rotate') {
           const degDelta = (dx - dy) * 0.5
@@ -164,7 +169,7 @@ export function ViewportGizmo3D({
         } else {
           const delta = computeGizmoAxisDelta(
             viewProj,
-            init.position,
+            drag.initialOrigin,
             axis,
             [dx, dy],
             viewportSize,

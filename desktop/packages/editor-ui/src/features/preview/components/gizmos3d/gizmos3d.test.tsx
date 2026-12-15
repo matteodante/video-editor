@@ -165,6 +165,20 @@ describe('gizmos3d React components', () => {
       />,
     )
     expect(htmlScale).toContain('data-testid="gizmo3d-scale-x"')
+
+    const htmlOffset = renderToStaticMarkup(
+      <ViewportGizmo3D
+        viewportSize={[1280, 720]}
+        canvasSize={[1280, 720]}
+        viewPreset="activeCamera"
+        gizmoMode="translate"
+        transform={SAMPLE_TRANSFORM}
+        displayOrigin={[120, -60, 0]}
+        onTransformChange={() => {}}
+      />,
+    )
+    expect(htmlOffset).toContain('cx="760"')
+    expect(htmlOffset).toContain('cy="300"')
   })
 
   it('defaults 3D layer scale to 100 percent matching editor-core::scene3d and hydrates records', () => {

@@ -675,11 +675,10 @@ const COHERENCE_UI_ONLY_KEYS = new Set([
   'currentFrame',
   'scrollPosition',
   'zoomLevel',
-  'sourceEnd',
-  'locked',
-  'syncLock',
   'separatedVectorProperties',
 ])
+
+const COHERENCE_ONE_SIDED_UI_KEYS = new Set(['sourceEnd', 'locked', 'syncLock'])
 
 function canonicalizeForCoherence(value, parentKey = null) {
   if (Array.isArray(value)) {
@@ -728,6 +727,9 @@ function collectDeepDiffs(a, b, prefix, out, limit = 8) {
   if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)])
     for (const k of [...keys].sort()) {
+      if (COHERENCE_ONE_SIDED_UI_KEYS.has(k) && (a[k] === undefined || b[k] === undefined)) {
+        continue
+      }
       collectDeepDiffs(a[k], b[k], `${prefix}.${k}`, out, limit)
     }
     return

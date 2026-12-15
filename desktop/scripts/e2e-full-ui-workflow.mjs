@@ -169,7 +169,7 @@ function buildWorkflowProject(quadPath) {
           durationInFrames: 10,
           label: '3D Card',
           fillColor: '#38bdf8',
-          transform: { x: 0, y: 0, width: 140, height: 90, rotation: 0, opacity: 1 },
+          transform: { x: 40, y: 20, width: 140, height: 90, rotation: 0, opacity: 1 },
           transform3d: {
             is3d: true,
             position: [0, 0, 0],
@@ -566,11 +566,59 @@ async function main() {
             : null
         })
 
-        // STAGE 1e: Real 3D Gizmo X-axis mouse drag on `clip-3d` (z-index above 2D gizmo + exact 3D delta + undo!)
+        // STAGE 1e: Real 3D Gizmo regression tests on `clip-3d` (with non-zero 2D offset x=40, y=20):
+        // - Mask editor active hides 3D gizmo (B2)
+        // - 3D rotate does NOT bake 2D (40,20) into transform3d.position (B1)
+        // - 3D translate Esc-cancel keeps selection & leaves revision unchanged
+        // - 3D X-axis drag moves only position[0] (~40 + 90/scale) keeping position[1] === 0 & 2D x === 40, 1x undo/redo
         await cdp.evalValue(`window.__m3Seek?.(94)`)
         await sleep(240)
         await clickTimelineItem(cdp, 'clip-3d')
         await sleep(200)
+
+        // B2: Entering mask editing hides 3D gizmo so mask vertices are unobstructed
+        await cdp.evalValue(`window.__m3StartMaskEdit?.('clip-3d')`)
+        await waitFor('3D gizmo hidden while mask editor is active', () =>
+          cdp.evalValue(`!document.querySelector('[data-testid="viewport-gizmo-3d"]')`),
+        )
+        await cdp.evalValue(`window.__m3StopMaskEdit?.()`)
+        await waitFor('3D gizmo restored after exiting mask editor', () =>
+          cdp.evalValue(`Boolean(document.querySelector('[data-testid="viewport-gizmo-3d"]'))`),
+        )
+
+        // B1: Rotate 3D ring on layer with 2D (40,20) & position [0,0,0] -> position MUST stay [0,0,0]!
+        await clickTestId(cdp, 'scene3d-gizmo-rotate')
+        await sleep(120)
+        const rotRing3d = await waitFor('3D rotate Z ring hittable', () =>
+          cdp.evalValue(`(() => {
+            const p = document.querySelector('[data-testid="gizmo3d-rotate-z"]');
+            if (!p) return null;
+            const r = p.getBoundingClientRect();
+            if (r.width <= 4 || r.height <= 4) return null;
+            return { x: r.left + r.width / 2, y: r.top + 2 };
+          })()`),
+        )
+        await mouseDrag(cdp, rotRing3d.x, rotRing3d.y, rotRing3d.x + 50, rotRing3d.y, 6)
+        const clip3dAfterRotate = await waitFor('clip-3d rotation[2] updated without baking 2D offset', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item && Math.abs(item.transform3d?.rotation?.[2] ?? 0) > 5 ? item : null
+        })
+        if (
+          Math.abs(clip3dAfterRotate.transform3d?.position?.[0] ?? 999) > 0.01 ||
+          Math.abs(clip3dAfterRotate.transform3d?.position?.[1] ?? 999) > 0.01
+        ) {
+          throw new Error(
+            `3D rotate baked 2D offset into transform3d.position: ${JSON.stringify(clip3dAfterRotate.transform3d?.position)}`,
+          )
+        }
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await waitFor('Undo 3D rotate restored rotation[2] to 0', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item && Math.abs(item.transform3d?.rotation?.[2] ?? 999) < 0.5 ? item : null
+        })
+        await clickTestId(cdp, 'scene3d-gizmo-translate')
+        await sleep(120)
+
         const xAxis3d = await waitFor('3D gizmo X axis handle visible & hittable above 2D gizmo', () =>
           cdp.evalValue(`(() => {
             const g = document.querySelector('[data-testid="gizmo3d-translate-x"]');
@@ -587,16 +635,40 @@ async function main() {
         if (!xAxis3d.inside3d) {
           throw new Error(`3D gizmo X handle is buried under another element: ${JSON.stringify(xAxis3d)}`)
         }
+
+        // 3D Esc-cancel keeps selection & leaves revision unchanged
+        const revBefore3dEsc = await cdp.evalValue(`window.editorHost.session.revision()`)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxis3d.x, y: xAxis3d.y, buttons: 0 })
+        await sleep(20)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAxis3d.x, y: xAxis3d.y, button: 'left', clickCount: 1, buttons: 1 })
+        await sleep(30)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxis3d.x + 70, y: xAxis3d.y, button: 'left', buttons: 1 })
+        await sleep(40)
+        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
+        await sleep(180)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAxis3d.x + 70, y: xAxis3d.y, button: 'left', clickCount: 1, buttons: 0 })
+        await sleep(180)
+        const revAfter3dEsc = await cdp.evalValue(`window.editorHost.session.revision()`)
+        const still3dAfterEsc = await cdp.evalValue(`Boolean(document.querySelector('[data-testid="viewport-gizmo-3d"]'))`)
+        if (!still3dAfterEsc || revAfter3dEsc !== revBefore3dEsc) {
+          throw new Error(`3D Esc-cancel failed: selected=${still3dAfterEsc} rev=${revBefore3dEsc}->${revAfter3dEsc}`)
+        }
+
         const before3dPng = await captureDirectPreviewPng(cdp)
         await mouseDrag(cdp, xAxis3d.x, xAxis3d.y, xAxis3d.x + 90, xAxis3d.y, 8)
-        const expected3dX = 90 / editCanvasScale
+        const expected3dX = 40 + 90 / editCanvasScale
         const clip3dAfterDrag = await waitFor('clip-3d transform3d.position[0] updated by 3D gizmo drag', async () => {
           const item = await getItemFromSession(cdp, 'clip-3d')
           return item && Math.abs((item.transform3d?.position?.[0] ?? 0) - expected3dX) < 18 ? item : null
         })
-        if (Math.abs((clip3dAfterDrag.transform?.x ?? 0)) > 0.5) {
+        if (Math.abs((clip3dAfterDrag.transform?.x ?? 0) - 40) > 0.5) {
           throw new Error(
             `3D gizmo X drag leaked into 2D transform.x: 2d.x=${clip3dAfterDrag.transform?.x} 3d.pos=${JSON.stringify(clip3dAfterDrag.transform3d?.position)}`,
+          )
+        }
+        if (Math.abs(clip3dAfterDrag.transform3d?.position?.[1] ?? 999) > 0.01) {
+          throw new Error(
+            `3D gizmo X drag baked 2D y into transform3d.position[1]: ${JSON.stringify(clip3dAfterDrag.transform3d?.position)}`,
           )
         }
         const still3dSelected = await cdp.evalValue(`Boolean(document.querySelector('[data-testid="viewport-gizmo-3d"]'))`)

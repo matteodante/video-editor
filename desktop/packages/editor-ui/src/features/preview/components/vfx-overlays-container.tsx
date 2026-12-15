@@ -11,6 +11,7 @@ import {
   useTimelineSettingsStore,
 } from '@/features/preview/deps/timeline-store'
 import type { CoordinateParams } from '../types/gizmo'
+import { useExclusiveCanvasEditor } from '../hooks/use-exclusive-canvas-editor'
 import { PuppetOverlay, usePuppetWarpStore } from './puppet'
 import { TrackerOverlay, useTrackerStore } from './tracker'
 import { CameraTrackerOverlay, useCameraTrackerStore } from './camera-tracker'
@@ -42,7 +43,9 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   const puppetActive = usePuppetWarpStore((s) => s.isActive)
   const trackerActive = useTrackerStore((s) => s.isActive)
   const cameraTrackerActive = useCameraTrackerStore((s) => s.isActive)
+  const { active: isExclusiveCanvasEditorActive } = useExclusiveCanvasEditor()
   const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
 
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
@@ -115,19 +118,17 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
     () => (selectedItemId ? items.find((item) => item.id === selectedItemId) : undefined),
     [items, selectedItemId],
   )
-  const selectedTransform3D = useMemo(() => {
-    if (!baseSelectedTransform3D?.is3d) return baseSelectedTransform3D
+  const displayOrigin3D = useMemo<readonly [number, number, number] | undefined>(() => {
+    if (!baseSelectedTransform3D?.is3d) return undefined
     const x2d = selectedItem2D?.transform?.x ?? 0
     const y2d = selectedItem2D?.transform?.y ?? 0
     const [px, py, pz] = baseSelectedTransform3D.position
     const resolvedX = px === 0 && x2d !== 0 ? x2d : px
     const resolvedY = py === 0 && y2d !== 0 ? y2d : py
-    if (resolvedX === px && resolvedY === py) return baseSelectedTransform3D
-    return {
-      ...baseSelectedTransform3D,
-      position: [resolvedX, resolvedY, pz] as const,
-    }
+    return [resolvedX, resolvedY, pz] as const
   }, [baseSelectedTransform3D, selectedItem2D?.transform?.x, selectedItem2D?.transform?.y])
+  const suppressGizmo3D =
+    isExclusiveCanvasEditorActive || puppetActive || trackerActive || cameraTrackerActive || isPlaying
 
   const hasAny3DLayer = useMemo(() => {
     if (activeCamera) return true
@@ -217,7 +218,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
         </div>
       )}
 
-      {show3dOverlays && selectedItemId && selectedTransform3D?.is3d && (
+      {show3dOverlays && !suppressGizmo3D && selectedItemId && baseSelectedTransform3D?.is3d && (
         <div className="pointer-events-none absolute inset-0 z-50">
           <ViewportGizmo3D
             viewportSize={[playerSize.width, playerSize.height]}
@@ -225,7 +226,8 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
             viewPreset={viewPreset}
             gizmoMode={gizmoMode}
             cameraNavMode={cameraNavMode}
-            transform={selectedTransform3D}
+            transform={baseSelectedTransform3D}
+            displayOrigin={displayOrigin3D}
             activeCamera={activeCamera ?? undefined}
             customOrbit={customOrbit}
             onDragActiveChange={(active) => {
