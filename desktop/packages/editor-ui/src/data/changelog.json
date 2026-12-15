@@ -2,6 +2,23 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.8",
+      "date": "2026-12-15",
+      "groups": {
+        "fixed": [
+          {
+            "title": "Synchronized workspace tabs on non-tab switches (double-click, hotkeys, Alt+4 Audio), propagated composition dimensions across all referencing wrappers on UpdateComposition with exact undo/redo, rendered compound clip thumbnails natively via GPU, clamped seeks against authoritative duration, and added missing orphaned-clip locale strings across all 10 languages"
+          },
+          {
+            "title": "Fixed 3D viewport gizmo scaling defaults, z-order suppression during exclusive canvas editors and playback, decoupled 2D/3D display origins, and deterministic drag cancellation/unmount cleanup preserving concurrent external edits across Space, Escape, and selection switches"
+          },
+          {
+            "title": "Fixed shape strokeWidth clobbering (0 -> 1) on project reload, resolved mapped cleaned-segment media paths in single-frame, EngineApi, and CLI renderers, and unified 14 live Electron E2E suites with full-frame 16x16 tile parity and Audio DSP oracles"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.7",
       "date": "2026-12-15",
       "groups": {
