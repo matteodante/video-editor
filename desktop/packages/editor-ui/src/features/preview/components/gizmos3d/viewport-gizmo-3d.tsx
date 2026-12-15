@@ -45,6 +45,7 @@ export interface ViewportGizmo3DProps {
   onTransformPreview?: (next: Transform3DState) => void
   onOrbitChange?: (next: CustomCameraOrbit) => void
   onDragActiveChange?: (active: boolean) => void
+  onDragCancel?: () => void
 }
 
 interface DragState {
@@ -73,15 +74,18 @@ export function ViewportGizmo3D({
   onTransformPreview,
   onOrbitChange,
   onDragActiveChange,
+  onDragCancel,
 }: ViewportGizmo3DProps) {
   const { t } = useTranslation()
   const [hoveredAxis, setHoveredAxis] = useState<GizmoAxis3D | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const onDragActiveChangeRef = useRef(onDragActiveChange)
+  const onDragCancelRef = useRef(onDragCancel)
   const onTransformPreviewRef = useRef(onTransformPreview)
   const onTransformChangeRef = useRef(onTransformChange)
   const onOrbitChangeRef = useRef(onOrbitChange)
   onDragActiveChangeRef.current = onDragActiveChange
+  onDragCancelRef.current = onDragCancel
   onTransformPreviewRef.current = onTransformPreview
   onTransformChangeRef.current = onTransformChange
   onOrbitChangeRef.current = onOrbitChange
@@ -213,8 +217,12 @@ export function ViewportGizmo3D({
     if (!drag) return
     dragRef.current = null
     onDragActiveChange?.(false)
-    if (drag.kind === 'axis' && drag.moved && onTransformPreview) {
-      onTransformChange(drag.latestTransform)
+    if (drag.kind === 'axis') {
+      if (drag.moved && onTransformPreview) {
+        onTransformChange(drag.latestTransform)
+      } else if (!drag.moved) {
+        onDragCancelRef.current?.()
+      }
     }
     suppressReleaseClick()
   }, [onDragActiveChange, onTransformChange, onTransformPreview])
@@ -227,21 +235,23 @@ export function ViewportGizmo3D({
       event.preventDefault()
       event.stopPropagation()
       dragRef.current = null
-      onDragActiveChange?.(false)
+      onDragActiveChangeRef.current?.(false)
       if (drag.kind === 'axis') {
-        if (onTransformPreview) {
-          onTransformPreview(drag.initialTransform)
+        if (onDragCancelRef.current) {
+          onDragCancelRef.current()
+        } else if (onTransformPreviewRef.current) {
+          onTransformPreviewRef.current(drag.initialTransform)
         } else {
-          onTransformChange(drag.initialTransform)
+          onTransformChangeRef.current(drag.initialTransform)
         }
-      } else if (drag.kind === 'camera' && drag.initialOrbit && onOrbitChange) {
-        onOrbitChange(drag.initialOrbit)
+      } else if (drag.kind === 'camera' && drag.initialOrbit) {
+        onOrbitChangeRef.current?.(drag.initialOrbit)
       }
       suppressPendingReleaseClick()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onDragActiveChange, onOrbitChange, onTransformChange, onTransformPreview])
+  }, [])
 
   useEffect(
     () => () => {
@@ -250,7 +260,9 @@ export function ViewportGizmo3D({
       dragRef.current = null
       onDragActiveChangeRef.current?.(false)
       if (drag.kind === 'axis') {
-        if (onTransformPreviewRef.current) {
+        if (onDragCancelRef.current) {
+          onDragCancelRef.current()
+        } else if (onTransformPreviewRef.current) {
           onTransformPreviewRef.current(drag.initialTransform)
         } else {
           onTransformChangeRef.current(drag.initialTransform)

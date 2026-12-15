@@ -654,7 +654,8 @@ async function main() {
           throw new Error(`3D Esc-cancel failed: selected=${still3dAfterEsc} rev=${revBefore3dEsc}->${revAfter3dEsc}`)
         }
 
-        // 3D Space-mid-drag unmount cleanup (R1): Space while dragging must reset drag flag & revert preview so subsequent external edits sync
+        // 3D Space-mid-drag unmount cleanup with concurrent external edit (B1/R1): external edit arriving mid-drag must survive Space and Esc aborts
+        const originBeforeMidDragExt = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin pre-mid-drag-ext')
         const revBefore3dSpace = await cdp.evalValue(`window.editorHost.session.revision()`)
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxis3d.x, y: xAxis3d.y, buttons: 0 })
         await sleep(20)
@@ -662,6 +663,8 @@ async function main() {
         await sleep(30)
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxis3d.x + 65, y: xAxis3d.y, button: 'left', buttons: 1 })
         await sleep(40)
+        await cdp.evalValue(`window.__m3Dispatch({ op: 'setTransform3d', item_id: 'clip-3d', patch: { position: [-100, 0, 0] } })`)
+        await sleep(60)
         await cdp.keyChord({ key: ' ', code: 'Space', keyCode: 32 })
         await sleep(160)
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAxis3d.x + 65, y: xAxis3d.y, button: 'left', clickCount: 1, buttons: 0 })
@@ -671,15 +674,62 @@ async function main() {
         await cdp.evalValue(`window.__m3Seek?.(94)`)
         await sleep(200)
         const revAfter3dSpace = await cdp.evalValue(`window.editorHost.session.revision()`)
-        if (revAfter3dSpace !== revBefore3dSpace) {
-          throw new Error(`3D Space-mid-drag unexpectedly committed revision ${revBefore3dSpace} -> ${revAfter3dSpace}`)
+        if (revAfter3dSpace !== revBefore3dSpace + 1) {
+          throw new Error(`3D Space-mid-drag committed extra revision ${revBefore3dSpace} -> ${revAfter3dSpace}`)
         }
-        // Verify external setTransform3d still syncs into the 3D gizmo after Space-mid-drag (isDragging3DRef not stuck true!)
-        const originBeforeExt = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin pre-external')
+        await waitFor('3D gizmo origin immediately synced to mid-drag external position -100 after Space', async () => {
+          const r = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin post-mid-drag-space')
+          return r.x < originBeforeMidDragExt.x - 40 ? r : null
+        })
+        const yAxisAfterSpace = await waitFor('3D gizmo Y after Space', () =>
+          cdp.evalValue(`(() => {
+            const ln = document.querySelector('[data-testid="gizmo3d-translate-y"] line');
+            const svg = ln?.closest('svg')?.getBoundingClientRect();
+            if (!ln || !svg) return null;
+            const x = svg.left + (Number(ln.getAttribute('x1')) + Number(ln.getAttribute('x2'))) / 2;
+            const y = svg.top + (Number(ln.getAttribute('y1')) + Number(ln.getAttribute('y2'))) / 2;
+            return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+          })()`),
+        )
+        await mouseDrag(cdp, yAxisAfterSpace.x, yAxisAfterSpace.y, yAxisAfterSpace.x, yAxisAfterSpace.y + 55, 6)
+        await waitFor('Y-only drag after Space preserved mid-drag external X=-100', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item && Math.abs((item.transform3d?.position?.[0] ?? 0) + 100) < 0.5 && Math.abs(item.transform3d?.position?.[1] ?? 0) > 25
+            ? item
+            : null
+        })
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await sleep(120)
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await waitFor('Undo restored [0,0,0] before Esc mid-drag external edit check', async () => {
+          const item = await getItemFromSession(cdp, 'clip-3d')
+          return item && Math.abs(item.transform3d?.position?.[0] ?? 999) < 0.5 ? item : null
+        })
+        await sleep(140)
+        const xAxisForEscExt = await waitFor('3D gizmo X for Esc mid-drag ext', () =>
+          cdp.evalValue(`(() => {
+            const ln = document.querySelector('[data-testid="gizmo3d-translate-x"] line');
+            const svg = ln?.closest('svg')?.getBoundingClientRect();
+            if (!ln || !svg) return null;
+            const x = svg.left + (Number(ln.getAttribute('x1')) + Number(ln.getAttribute('x2'))) / 2;
+            const y = svg.top + (Number(ln.getAttribute('y1')) + Number(ln.getAttribute('y2'))) / 2;
+            return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+          })()`),
+        )
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxisForEscExt.x, y: xAxisForEscExt.y, buttons: 0 })
+        await sleep(20)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAxisForEscExt.x, y: xAxisForEscExt.y, button: 'left', clickCount: 1, buttons: 1 })
+        await sleep(30)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxisForEscExt.x + 55, y: xAxisForEscExt.y, button: 'left', buttons: 1 })
+        await sleep(40)
         await cdp.evalValue(`window.__m3Dispatch({ op: 'setTransform3d', item_id: 'clip-3d', patch: { position: [-100, 0, 0] } })`)
-        await waitFor('3D gizmo origin synced to external position -100 after Space-mid-drag', async () => {
-          const r = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin post-external')
-          return r.x < originBeforeExt.x - 40 ? r : null
+        await sleep(60)
+        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
+        await sleep(60)
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAxisForEscExt.x + 55, y: xAxisForEscExt.y, button: 'left', clickCount: 1, buttons: 0 })
+        await waitFor('3D gizmo origin immediately synced to mid-drag external position -100 after Esc', async () => {
+          const r = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin post-mid-drag-esc')
+          return r.x < originBeforeMidDragExt.x - 40 ? r : null
         })
         await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
         await waitFor('Undo external 3D position restored [0,0,0]', async () => {

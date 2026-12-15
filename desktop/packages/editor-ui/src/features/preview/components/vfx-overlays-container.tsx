@@ -234,6 +234,25 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
             onDragActiveChange={(active) => {
               isDragging3DRef.current = active
             }}
+            onDragCancel={() => {
+              const doc = useSessionStore.getState().lastCommittedDoc
+              const compId = useCompositionNavigationStore.getState().activeCompositionId
+              const rawItems = doc
+                ? (compId
+                    ? doc.timeline.compositions?.find((comp) => comp.id === compId)?.items
+                    : doc.timeline.items)
+                : undefined
+              const latestRaw =
+                Array.isArray(rawItems)
+                  ? rawItems.find((entry) => entry.id === selectedItemId)
+                  : undefined
+              const latest = latestRaw
+                ? hydrateTransform3DFromRecord(latestRaw)
+                : hydratedSelectedTransform3D
+              if (latest) {
+                useScene3DViewportStore.getState().setLayerTransform(selectedItemId, latest)
+              }
+            }}
             onTransformPreview={(next) => {
               useScene3DViewportStore.getState().setLayerTransform(selectedItemId, next)
             }}
