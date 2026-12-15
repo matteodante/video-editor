@@ -783,11 +783,15 @@ async function main() {
         // Verify native GPU compound clip thumbnails actually rendered in the Media Library DOM
         const compoundThumbStats = await waitFor('2 loaded compound clip thumbnails', () =>
           cdp.evalValue(`(() => {
-            const imgs = Array.from(document.querySelectorAll('img')).filter((img) =>
+            const imgs = Array.from(document.querySelectorAll('[data-composition-id] img')).filter((img) =>
               String(img.src || '').startsWith('blob:') && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0
             );
             return imgs.length >= 2
-              ? imgs.slice(0, 4).map((i) => ({ w: i.naturalWidth, h: i.naturalHeight }))
+              ? imgs.slice(0, 4).map((i) => ({
+                  id: i.closest('[data-composition-id]')?.getAttribute('data-composition-id'),
+                  w: i.naturalWidth,
+                  h: i.naturalHeight,
+                }))
               : null;
           })()`),
           10000,

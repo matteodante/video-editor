@@ -755,9 +755,9 @@ async function main() {
       (session.result.postReload.directMeanAbsDiff ?? session.result.postReload.meanAbsDiff) <= 0.04 &&
       session.result.postReload.meanAbsDiff <= 0.06 &&
       session.result.postReload.nonBlackPoints >= 15 &&
-      (session.result.exportParity === null ||
-        (session.result.exportParity.exportVsOffline.meanAbsDiff <= 0.04 &&
-          session.result.exportParity.exportVsLive.meanAbsDiff <= 0.05))
+      session.result.exportParity !== null &&
+      session.result.exportParity.exportVsOffline.meanAbsDiff <= 0.04 &&
+      session.result.exportParity.exportVsLive.meanAbsDiff <= 0.05
     const cleanHost =
       session.exitCode === 0 &&
       !session.leaked &&

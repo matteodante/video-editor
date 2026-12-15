@@ -66,11 +66,20 @@ function main() {
     const res = spawnSync(process.execPath, [scriptPath, '--out-dir', suiteOut], {
       stdio: 'inherit',
       env: process.env,
+      timeout: 300_000,
     })
     const durationSec = Number(((Date.now() - t0) / 1000).toFixed(1))
-    const passed = res.status === 0
+    const timedOut = res.error?.code === 'ETIMEDOUT'
+    const passed = !timedOut && res.status === 0
     if (!passed) allPassed = false
-    results.push({ name: suite.name, script: suite.script, passed, exitCode: res.status ?? 1, durationSec })
+    results.push({
+      name: suite.name,
+      script: suite.script,
+      passed,
+      exitCode: res.status ?? 1,
+      ...(timedOut ? { timedOut: true } : {}),
+      durationSec,
+    })
     console.log(`[${i + 1}/${selected.length}] ${suite.name}: ${passed ? 'PASS' : 'FAIL'} (${durationSec}s)`)
   }
 

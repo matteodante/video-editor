@@ -57,14 +57,14 @@ import {
 const logger = createLogger('TimelineStore')
 
 async function scaleCanvasToBlob(
-  source: OffscreenCanvas | HTMLCanvasElement,
+  source: OffscreenCanvas | HTMLCanvasElement | ImageBitmap,
   targetW: number,
   targetH: number,
   quality: number,
 ): Promise<Blob> {
   let srcW = source.width
   let srcH = source.height
-  let current: OffscreenCanvas | HTMLCanvasElement = source
+  let current: OffscreenCanvas | HTMLCanvasElement | ImageBitmap = source
 
   while (srcW > targetW * 2 || srcH > targetH * 2) {
     const nextW = Math.max(Math.ceil(srcW / 2), targetW)
@@ -563,7 +563,17 @@ export async function saveTimeline(
               Math.max(0, Math.round(currentFrame)),
               mediaFiles,
             )
-            thumbnailBlob = dataUrlToBlob(dataUrl)
+            const rawBlob = dataUrlToBlob(dataUrl)
+            if (rawBlob && typeof createImageBitmap === 'function') {
+              const bitmap = await createImageBitmap(rawBlob)
+              try {
+                thumbnailBlob = await scaleCanvasToBlob(bitmap, thumbWidth, thumbHeight, 0.85)
+              } finally {
+                bitmap.close()
+              }
+            } else {
+              thumbnailBlob = rawBlob
+            }
           }
         }
 

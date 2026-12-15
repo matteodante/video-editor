@@ -133,3 +133,98 @@ fn set_time_remap_disable_clears_value_and_keyframe_lane_and_undoes_both() {
         1
     );
 }
+
+#[test]
+fn update_composition_syncs_nested_composition_wrappers_and_undoes() {
+    let json = format!(
+        r##"{{
+          "schemaVersion": "{SCHEMA_VERSION}",
+          "metadata": {{"width": 640, "height": 360, "fps": 30}},
+          "timeline": {{
+            "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+            "items": [{{
+              "id": "wrap-outer", "type": "composition", "trackId": "t0", "compositionId": "comp-outer",
+              "from": 0, "durationInFrames": 60, "compositionWidth": 640, "compositionHeight": 360,
+              "transform": {{"x": 0, "y": 0, "width": 640, "height": 360, "rotation": 0, "opacity": 1}}
+            }}],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+              {{
+                "id": "comp-outer", "name": "Outer", "fps": 30, "width": 640, "height": 360, "durationInFrames": 60,
+                "tracks": [{{"id": "to1", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "items": [{{
+                  "id": "wrap-inner", "type": "composition", "trackId": "to1", "compositionId": "comp-inner",
+                  "from": 0, "durationInFrames": 60, "compositionWidth": 640, "compositionHeight": 360,
+                  "transform": {{"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0, "opacity": 1}}
+                }}],
+                "transitions": [],
+                "keyframes": []
+              }},
+              {{
+                "id": "comp-inner", "name": "Inner", "fps": 30, "width": 640, "height": 360, "durationInFrames": 60,
+                "tracks": [], "items": [], "transitions": [], "keyframes": []
+              }}
+            ]
+          }}
+        }}"##
+    );
+    let mut session = Session::from_json(&json, 0).expect("open nested");
+    session
+        .apply(
+            Command::UpdateComposition {
+                composition_id: None,
+                id: "comp-inner".into(),
+                width: Some(360.0),
+                height: Some(640.0),
+                fps: None,
+                duration_in_frames: None,
+                background: None,
+            },
+            None,
+        )
+        .expect("resize inner");
+
+    let inner_wrapper = |s: &Session| {
+        s.project()
+            .compositions
+            .get("comp-outer")
+            .expect("outer")
+            .timeline
+            .layer("wrap-inner")
+            .expect("wrap-inner")
+            .clone()
+    };
+
+    let after = inner_wrapper(&session);
+    assert!(matches!(
+        after.content,
+        crate::project::Content::Composition { width, height, .. }
+            if (width - 360.0).abs() < 1e-6 && (height - 640.0).abs() < 1e-6
+    ));
+    let after_t = after.transform.as_ref().expect("after transform");
+    assert!((after_t.width.expect("w") - 180.0).abs() < 1e-6);
+    assert!((after_t.height.expect("h") - 320.0).abs() < 1e-6);
+
+    session.undo(None).expect("undo");
+    let undone = inner_wrapper(&session);
+    assert!(matches!(
+        undone.content,
+        crate::project::Content::Composition { width, height, .. }
+            if (width - 640.0).abs() < 1e-6 && (height - 360.0).abs() < 1e-6
+    ));
+    let undone_t = undone.transform.as_ref().expect("undone transform");
+    assert!((undone_t.width.expect("w") - 320.0).abs() < 1e-6);
+    assert!((undone_t.height.expect("h") - 180.0).abs() < 1e-6);
+
+    session.redo(None).expect("redo");
+    let redone = inner_wrapper(&session);
+    assert!(matches!(
+        redone.content,
+        crate::project::Content::Composition { width, height, .. }
+            if (width - 360.0).abs() < 1e-6 && (height - 640.0).abs() < 1e-6
+    ));
+    let redone_t = redone.transform.as_ref().expect("redone transform");
+    assert!((redone_t.width.expect("w") - 180.0).abs() < 1e-6);
+    assert!((redone_t.height.expect("h") - 320.0).abs() < 1e-6);
+}
