@@ -176,20 +176,17 @@ export function cloneVolumeKeyframes(
   source: ItemKeyframes | undefined,
   itemId: string,
 ): ItemKeyframes | null {
-  const volumeProperty = source?.properties.find((property) => property.property === 'volume')
-  if (!volumeProperty || volumeProperty.keyframes.length === 0) {
-    return null
-  }
-
+  const canonical = source as (ItemKeyframes & { lanes?: PropertyKeyframes[] }) | undefined
+  const list = Array.isArray(canonical?.properties) ? canonical.properties : canonical?.lanes
+  const volumeProperty = list?.find((property) => property.property === 'volume')
+  if (!volumeProperty || volumeProperty.keyframes.length === 0) return null
   const clonedProperty: PropertyKeyframes = {
     property: 'volume',
     keyframes: volumeProperty.keyframes.map((keyframe) => ({ ...keyframe })),
   }
-
-  return {
-    itemId,
-    properties: [clonedProperty],
-  }
+  return Array.isArray(canonical?.lanes) && !Array.isArray(canonical?.properties)
+    ? ({ itemId, lanes: [clonedProperty] } as unknown as ItemKeyframes)
+    : { itemId, properties: [clonedProperty] }
 }
 
 export function makeGeneratedAudioItem(
@@ -467,13 +464,16 @@ function rebuildRepairedTracks(options: {
 }
 
 function deepCloneKeyframes(keyframes: ItemKeyframes[]): ItemKeyframes[] {
-  return keyframes.map((entry) => ({
-    ...entry,
-    properties: entry.properties.map((property) => ({
-      ...property,
-      keyframes: property.keyframes.map((keyframe) => ({ ...keyframe })),
-    })),
-  }))
+  const cloneList = (list: PropertyKeyframes[]) =>
+    list.map((p) => ({ ...p, keyframes: p.keyframes.map((k) => ({ ...k })) }))
+  return keyframes.map((entry) => {
+    const raw = entry as ItemKeyframes & { lanes?: PropertyKeyframes[] }
+    return {
+      ...raw,
+      ...(Array.isArray(raw.properties) ? { properties: cloneList(raw.properties) } : {}),
+      ...(Array.isArray(raw.lanes) ? { lanes: cloneList(raw.lanes) } : {}),
+    }
+  })
 }
 
 interface AvItemRepairContext {
@@ -511,9 +511,12 @@ function repairPairedAudioItem(
       ? pair.audio
       : { ...pair.audio, trackId: repairedTrackId, linkedGroupId }
 
-  const existingAudioVolumeKeyframes = ctx.keyframesByItemId
-    .get(originalItem.id)
-    ?.properties.some((property) => property.property === 'volume')
+  const existingEntry = ctx.keyframesByItemId.get(originalItem.id) as
+    | (ItemKeyframes & { lanes?: PropertyKeyframes[] })
+    | undefined
+  const existingAudioVolumeKeyframes = (existingEntry?.properties ?? existingEntry?.lanes)?.some(
+    (property) => property.property === 'volume',
+  )
   if (!existingAudioVolumeKeyframes) {
     const clonedVolumeKeyframes = cloneVolumeKeyframes(
       ctx.keyframesByItemId.get(pair.video.id),

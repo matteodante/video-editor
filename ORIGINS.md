@@ -218,6 +218,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |
 | `desktop/scripts/e2e-ui-sync-and-presets.mjs` | `v2` | CDP live E2E check of built-in effect/text presets, keyframe UI scrub & auto-keyframe edits, and cross-panel Edit/Motion/Color/Audio sync |
 | `desktop/scripts/e2e-weird-paths.mjs` | `v2` | CDP live E2E check of mid-playback quality switches, aspect swaps, workspace chaos, 3-level nested comps, J/K/L shuttle, and track visibility |
+| `desktop/scripts/e2e-oracle-coherence.mjs` | `v2` | synthetic mathematical visual oracle E2E checking full-frame live WebGPU, on-screen viewport, offline render, H.264 export, project coherence, and cross-panel UI sync |
+| `desktop/scripts/e2e-full-ui-workflow.mjs` | `v2` | real-mouse full-UI E2E driving 2D canvas gizmo translate/resize/rotate in Edit and Motion, entrance/exit animation presets, timeline drag/trim, Color workspace grading, aspect swap, and full-frame export parity |
 | `desktop/scripts/e2e-workspaces-and-timelines.mjs` | `v2` | CDP live E2E 40-track workspace sync, Edit/Motion aspect-ratio swap, compound clip thumbnails, speed/time-remap, and pixel parity oracle |
 | `desktop/scripts/run-e2e.mjs` | `v2` | unified live Electron E2E test suite runner wired to `npm run test:e2e` |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
@@ -268,6 +270,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-commands.ts` | `v2` | builds ripple, roll, slip and slide session commands with linked partners, sync-locked and locked tracks |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-commands.test.ts` | `v2` | trim command payloads |
 | `desktop/packages/editor-ui/src/features/timeline/utils/slide-utils.test.ts` | `v2` | slide continuity and the linked counterpart's slip |
+| `desktop/packages/editor-ui/src/features/timeline/utils/legacy-av-track-repair.test.ts` | `v2` | Vitest specs verifying legacy A/V track repair preserves canonical 2.1 `lanes` keyframes without crashing |
 | `desktop/packages/editor-ui/src/features/timeline/hooks/use-timeline-slip-slide.test.ts` | `v2` | Vitest specs verifying TS drag-preview slide transition clamping parity with Rust `slide_preview_bounds` |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-actions.test.ts` | `v2` | trim actions dispatch Rust commands |
 | `desktop/packages/editor-ui/src/features/timeline/stores/display-meta-seed.ts` | `v2` | display metadata for items and cut right halves that session edits create |

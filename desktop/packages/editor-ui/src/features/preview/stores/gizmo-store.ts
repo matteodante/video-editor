@@ -12,6 +12,15 @@ const DEFAULT_COLOR_GRADE_SPLIT_POSITION = 0.5
 const MIN_COLOR_GRADE_SPLIT_POSITION = 0.05
 const MAX_COLOR_GRADE_SPLIT_POSITION = 0.95
 let nextGizmoInteractionId = 1
+let lastGizmoDragFinishedAt = 0
+
+export function markGizmoDragJustFinished(): void {
+  lastGizmoDragFinishedAt = Date.now()
+}
+
+export function isGizmoDragJustFinished(): boolean {
+  return Date.now() - lastGizmoDragFinishedAt < 120
+}
 
 function createGizmoInteractionId(): number {
   const interactionId = nextGizmoInteractionId

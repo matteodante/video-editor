@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Usage: node desktop/scripts/e2e-stress-parity.mjs [--out-dir <dir>]
-import { execFileSync } from 'node:child_process'
+// Usage: node desktop/scripts/e2e-workspaces-and-timelines.mjs [--out-dir <dir>]
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -10,14 +9,24 @@ import {
   measurePreviewViewport,
   openProjectFromDashboard,
   readLiveLogEvents,
-  runtimeEnv,
   sleep,
   waitFor,
   waitForEditorReady,
   withElectronSession,
 } from './e2e-smoke.mjs'
+import {
+  SAMPLE_GRID,
+  assertWorkspaceTab,
+  clickBackToProjects,
+  clickButtonByText,
+  clickTestId,
+  compareFrameParity,
+  compareSampleGrids,
+  readVisibleTimecodeFrame,
+  verifyProjectCoherence,
+} from './e2e-parity-helpers.mjs'
 
-const PROJECT_ID = 'e2e-stress-parity'
+const PROJECT_ID = 'e2e-workspaces-timelines'
 const FIXTURE = path.resolve(
   import.meta.dirname,
   '../../crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
@@ -25,17 +34,8 @@ const FIXTURE = path.resolve(
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
 const ALT_MOD = 1
 
-const SAMPLE_GRID = (() => {
-  const coords = [0.14, 0.32, 0.5, 0.68, 0.86]
-  const pts = []
-  for (const v of coords) {
-    for (const u of coords) pts.push([u, v])
-  }
-  return pts
-})()
-
 function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-stress-${Date.now()}`)
+  let outDir = path.join(os.tmpdir(), `editor-e2e-workspaces-${Date.now()}`)
   for (let i = 0; i < argv.length; i++) {
     if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
     else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
@@ -250,7 +250,7 @@ function buildFortyTrackProject(fixtureCopy, now) {
   return {
     schemaVersion: '2.1',
     id: PROJECT_ID,
-    name: 'E2E Stress 40-Track Parity',
+    name: 'E2E 40-Track Workspaces Parity',
     createdAt: now,
     updatedAt: now,
     duration: 4,
@@ -421,7 +421,7 @@ function buildFortyTrackProject(fixtureCopy, now) {
   }
 }
 
-function seedStressWorkspace(workspaceDir, fixtureCopy) {
+function seedFortyTrackWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
   const stat = fs.statSync(fixtureCopy)
   fs.mkdirSync(path.join(workspaceDir, 'media', 'clip0'), { recursive: true })
@@ -453,7 +453,7 @@ function seedStressWorkspace(workspaceDir, fixtureCopy) {
       {
         version: '1.0',
         updatedAt: now,
-        projects: [{ id: PROJECT_ID, name: 'E2E Stress 40-Track Parity', updatedAt: now }],
+        projects: [{ id: PROJECT_ID, name: 'E2E 40-Track Workspaces Parity', updatedAt: now }],
       },
       null,
       2,
@@ -500,177 +500,6 @@ async function getSessionSummary(cdp) {
   })()`)
 }
 
-async function getWorkspaceTabState(cdp) {
-  return cdp.evalValue(`(() => {
-    const selectedTab = document.querySelector('[role="tab"][aria-selected="true"]');
-    const tabTestId = selectedTab?.getAttribute('data-testid') ?? null;
-    const inMotion = Boolean(
-      document.querySelector('[data-testid="motion-in-main-badge"]') ||
-      document.querySelector('[data-testid="motion-preview-empty"]') ||
-      document.querySelector('[data-testid^="motion-layer-name-cell-"]')
-    );
-    const inAudio = Boolean(document.querySelector('[data-testid="audio-workspace-mixer-dock"]'));
-    const inEditTimeline = Boolean(document.querySelector('[data-item-id]'));
-    return { tabTestId, inMotion, inAudio, inEditTimeline };
-  })()`)
-}
-
-async function assertWorkspaceTab(cdp, expectedId, stepLabel) {
-  const expectedTestId = `workspace-tab-${expectedId}`
-  const state = await waitFor(
-    `${stepLabel}: tab=${expectedTestId}`,
-    async () => {
-      const s = await getWorkspaceTabState(cdp)
-      if (s.tabTestId !== expectedTestId) return null
-      if (expectedId === 'motion' && !s.inMotion) return null
-      if (expectedId === 'audio' && !s.inAudio) return null
-      if (expectedId === 'edit' && !s.inEditTimeline) return null
-      return s
-    },
-    8000,
-  )
-  return state
-}
-
-async function clickTestId(cdp, testId) {
-  const rect = await waitFor(`[data-testid="${testId}"]`, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector('[data-testid="${testId}"]');
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-    })()`),
-  )
-  await cdp.click(rect.x, rect.y, 1)
-}
-
-async function clickButtonByText(cdp, pattern, label) {
-  const rect = await waitFor(`button ${label}`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(pattern)}, 'i');
-      const btn = Array.from(document.querySelectorAll('button')).find((b) => {
-        if (b.disabled) return false;
-        const txt = (b.textContent || '').trim();
-        if (!re.test(txt)) return false;
-        const r = b.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      });
-      if (!btn) return null;
-      btn.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = btn.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`),
-  )
-  await cdp.click(rect.x, rect.y, 1)
-}
-
-async function samplePngAtGrid(cdp, pngPath, points) {
-  const b64 = fs.readFileSync(pngPath).toString('base64')
-  return cdp.evalValue(`(async () => {
-    const bin = atob(${JSON.stringify(b64)});
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const c = new OffscreenCanvas(bmp.width, bmp.height);
-    const ctx = c.getContext('2d');
-    ctx.drawImage(bmp, 0, 0);
-    bmp.close();
-    const img = ctx.getImageData(0, 0, c.width, c.height);
-    const w = img.width;
-    const h = img.height;
-    const pts = ${JSON.stringify(points)};
-    return pts.map(([u, v]) => {
-      const cx = Math.min(w - 1, Math.max(0, Math.floor(u * w)));
-      const cy = Math.min(h - 1, Math.max(0, Math.floor(v * h)));
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const px = Math.min(w - 1, Math.max(0, cx + dx));
-          const py = Math.min(h - 1, Math.max(0, cy + dy));
-          const idx = (py * w + px) * 4;
-          r += img.data[idx] / 255;
-          g += img.data[idx + 1] / 255;
-          b += img.data[idx + 2] / 255;
-          n += 1;
-        }
-      }
-      return [r / n, g / n, b / n];
-    });
-  })()`)
-}
-
-async function sampleLivePreviewAtGrid(cdp, points) {
-  const rect = await waitFor('live preview canvas rect', () =>
-    cdp.evalValue(`(() => {
-      const host = document.querySelector('[data-engine-preview]');
-      if (!host) return null;
-      const target = host.querySelector('canvas') || host;
-      const r = target.getBoundingClientRect();
-      return r.width >= 32 && r.height >= 32
-        ? { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height }
-        : null;
-    })()`),
-  )
-  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-  return cdp.evalValue(`(async () => {
-    const bin = atob(${JSON.stringify(shot.data)});
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const scaleX = bmp.width / window.innerWidth;
-    const scaleY = bmp.height / window.innerHeight;
-    const sx = ${rect.x} * scaleX;
-    const sy = ${rect.y} * scaleY;
-    const sw = ${rect.width} * scaleX;
-    const sh = ${rect.height} * scaleY;
-    const w = Math.max(16, Math.round(sw));
-    const h = Math.max(16, Math.round(sh));
-    const c = new OffscreenCanvas(w, h);
-    const ctx = c.getContext('2d');
-    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
-    bmp.close();
-    const img = ctx.getImageData(0, 0, w, h);
-    const pts = ${JSON.stringify(points)};
-    return pts.map(([u, v]) => {
-      const cx = Math.min(w - 1, Math.max(0, Math.floor(u * w)));
-      const cy = Math.min(h - 1, Math.max(0, Math.floor(v * h)));
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const px = Math.min(w - 1, Math.max(0, cx + dx));
-          const py = Math.min(h - 1, Math.max(0, cy + dy));
-          const idx = (py * w + px) * 4;
-          r += img.data[idx] / 255;
-          g += img.data[idx + 1] / 255;
-          b += img.data[idx + 2] / 255;
-          n += 1;
-        }
-      }
-      return [r / n, g / n, b / n];
-    });
-  })()`)
-}
-
-function compareSampleGrids(livePts, refPts) {
-  let sumDiff = 0
-  let maxPointDiff = 0
-  let nonBlack = 0
-  for (let i = 0; i < livePts.length; i++) {
-    const a = livePts[i]
-    const b = refPts[i]
-    const d = (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])) / 3
-    sumDiff += d
-    if (d > maxPointDiff) maxPointDiff = d
-    if (a[0] + a[1] + a[2] > 0.12) nonBlack += 1
-  }
-  return {
-    meanAbsDiff: Number((sumDiff / livePts.length).toFixed(4)),
-    maxPointDiff: Number(maxPointDiff.toFixed(4)),
-    nonBlackPoints: nonBlack,
-  }
-}
-
 async function main() {
   const { outDir } = parseArgs(process.argv.slice(2))
   assertBuiltArtifacts()
@@ -679,7 +508,7 @@ async function main() {
     throw new Error('Missing editor CLI binary (run `cargo build -p editor-cli` first)')
   }
 
-  const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-e2e-stress-'))
+  const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-e2e-workspaces-'))
   try {
     fs.mkdirSync(outDir, { recursive: true })
     const userDataDir = path.join(scratchDir, 'user-data')
@@ -691,7 +520,7 @@ async function main() {
 
     const fixtureCopy = path.join(scratchDir, 'fixture.mp4')
     fs.copyFileSync(FIXTURE, fixtureCopy)
-    seedStressWorkspace(workspaceDir, fixtureCopy)
+    seedFortyTrackWorkspace(workspaceDir, fixtureCopy)
     const projectSavePath = path.join(workspaceDir, 'projects', PROJECT_ID, 'project.json')
 
     const session = await withElectronSession({
@@ -722,16 +551,26 @@ async function main() {
         await cdp.keyChord({ key: '1', code: 'Digit1', keyCode: 49, modifiers: ALT_MOD })
         await assertWorkspaceTab(cdp, 'edit', 'Alt+1 hotkey to Edit')
 
-        const compItemRect = await waitFor('comp-wrap-1 DOM element', () =>
-          cdp.evalValue(`(() => {
-            const el = document.querySelector('[data-item-id="comp-wrap-1"]');
-            if (!el) return null;
-            el.scrollIntoView({ block: 'center', inline: 'center' });
-            const r = el.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-          })()`),
-        )
-        await cdp.click(compItemRect.x, compItemRect.y, 2)
+        const doubleClickItem = async (itemId, label) => {
+          const rect = await waitFor(label, () =>
+            cdp.evalValue(`(() => {
+              const el = document.querySelector('[data-item-id="${itemId}"]');
+              if (!el) return null;
+              el.scrollIntoView({ block: 'center', inline: 'center' });
+              const r = el.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) return null;
+              const cx = r.left + r.width / 2;
+              const cy = r.top + r.height / 2;
+              const top = document.elementFromPoint(cx, cy);
+              return top && (el === top || el.contains(top)) ? { x: cx, y: cy } : null;
+            })()`),
+          )
+          await sleep(60)
+          await cdp.click(rect.x, rect.y, 1)
+          await sleep(50)
+          await cdp.click(rect.x, rect.y, 2)
+        }
+        await doubleClickItem('comp-wrap-1', 'comp-wrap-1 DOM element')
         await assertWorkspaceTab(cdp, 'motion', 'double-click compound clip to Motion')
 
         await clickTestId(cdp, 'motion-in-main-badge')
@@ -766,16 +605,7 @@ async function main() {
             await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
             await sleep(120)
           } else if (op.kind === 'dblclick') {
-            const r = await waitFor('comp-wrap-1 for chaos dblclick', () =>
-              cdp.evalValue(`(() => {
-                const el = document.querySelector('[data-item-id="comp-wrap-1"]');
-                if (!el) return null;
-                el.scrollIntoView({ block: 'center', inline: 'center' });
-                const rect = el.getBoundingClientRect();
-                return rect.width > 0 && rect.height > 0 ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
-              })()`),
-            )
-            await cdp.click(r.x, r.y, 2)
+            await doubleClickItem('comp-wrap-1', 'comp-wrap-1 for chaos dblclick')
           }
           await assertWorkspaceTab(cdp, op.id, `chaos[${i}] ${op.kind}->${op.id}`)
         }
@@ -805,16 +635,7 @@ async function main() {
           return s.metaWidth === 360 && s.metaHeight === 640 ? s : null
         })
 
-        const compRectForSwap = await waitFor('comp-wrap-1 for Motion swap', () =>
-          cdp.evalValue(`(() => {
-            const el = document.querySelector('[data-item-id="comp-wrap-1"]');
-            if (!el) return null;
-            el.scrollIntoView({ block: 'center', inline: 'center' });
-            const r = el.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-          })()`),
-        )
-        await cdp.click(compRectForSwap.x, compRectForSwap.y, 2)
+        await doubleClickItem('comp-wrap-1', 'comp-wrap-1 for Motion swap')
         await assertWorkspaceTab(cdp, 'motion', 'enter Motion for swap')
         await cdp.evalValue(`window.__m3Select?.([])`)
         await sleep(150)
@@ -833,6 +654,16 @@ async function main() {
         const motionVerticalViewport = await waitFor('Motion vertical preview portrait & non-black', async () => {
           const vp = await measurePreviewViewport(cdp)
           return vp && vp.height > vp.width && vp.nonBlackPct >= 40 ? vp : null
+        })
+        const motionVerticalParity = await compareFrameParity({
+          cdp,
+          editorCli,
+          projectSavePath,
+          compositionId: 'comp-motion-1',
+          frame: 10,
+          outDir,
+          mediaArgs: [`clip0=${fixtureCopy}`],
+          tag: 'motion-vertical-f10',
         })
 
         await clickTestId(cdp, 'workspace-tab-edit')
@@ -1013,62 +844,54 @@ async function main() {
           }
         })
 
-        // Phase 4: Authoritative Pixel-Parity Verification (Live Electron GPU Preview vs Offline Rust editor render)
+        // Phase 4: Authoritative Full-Frame Pixel-Parity Verification (Live Electron GPU Preview vs Offline Rust editor render)
+        await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
         await cdp.evalValue(`window.__m3Select?.([])`)
         await sleep(200)
+        const mediaArgs = [`clip0=${fixtureCopy}`]
         const testFrames = [8, 32, 58, 82]
         const parityResults = []
         const liveGridByFrame = {}
         for (const frame of testFrames) {
-          await cdp.evalValue(`window.__m3Seek?.(${frame})`)
-          await sleep(450)
-          const liveGrid = await sampleLivePreviewAtGrid(cdp, SAMPLE_GRID)
-          const directSample = await cdp.evalValue(`window.__m3Sample ? window.__m3Sample(${JSON.stringify(SAMPLE_GRID)}) : null`)
-          liveGridByFrame[frame] = liveGrid
-          const refPng = path.join(outDir, `ref-frame-${frame}.png`)
-          execFileSync(
+          const res = await compareFrameParity({
+            cdp,
             editorCli,
-            ['render', projectSavePath, '--frame', String(frame), '--out', refPng, '--media', `clip0=${fixtureCopy}`],
-            { env: runtimeEnv(process.env), stdio: 'pipe' },
-          )
-          const refGrid = await samplePngAtGrid(cdp, refPng, SAMPLE_GRID)
-          const metrics = compareSampleGrids(liveGrid, refGrid)
-          const directMetrics = directSample?.values
-            ? compareSampleGrids(directSample.values, refGrid)
-            : null
+            projectSavePath,
+            frame,
+            outDir,
+            mediaArgs,
+            tag: `frame-${frame}`,
+            settleMs: 450,
+          })
+          liveGridByFrame[frame] = res.liveGrid
           parityResults.push({
             frame,
-            ...metrics,
-            ...(directMetrics ? { directMeanAbsDiff: directMetrics.meanAbsDiff } : {}),
+            meanAbsDiff: res.meanAbsDiff,
+            directMeanAbsDiff: res.directMeanAbsDiff,
+            fullFrame: res.fullFrame.directVsOffline,
+            nonBlackPoints: res.nonBlackPoints,
           })
-          await cdp.capturePng(`live-frame-${frame}.png`)
         }
 
-        const backBtn = await waitFor('toolbar back-to-projects button', () =>
-          cdp.evalValue(`(() => {
-            const btn =
-              document.querySelector('header button[data-tooltip-side="right"]') ||
-              document.querySelector('button[aria-label*="Back"], button[aria-label*="projects"], button[aria-label*="progetti"]');
-            if (!btn) return null;
-            const r = btn.getBoundingClientRect();
-            return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-          })()`),
-        )
-        await cdp.click(backBtn.x, backBtn.y, 1)
+        await clickBackToProjects(cdp)
         await openProjectFromDashboard(cdp, PROJECT_ID)
         await waitForEditorReady(cdp, liveLogPath, savedSummary.rev)
-        await cdp.evalValue(`window.__m3Seek?.(32)`)
-        await sleep(450)
-        const reloadedLive = await sampleLivePreviewAtGrid(cdp, SAMPLE_GRID)
-        const reloadedDirect = await cdp.evalValue(
-          `window.__m3Sample ? window.__m3Sample(${JSON.stringify(SAMPLE_GRID)}) : null`,
-        )
-        const ref32 = await samplePngAtGrid(cdp, path.join(outDir, 'ref-frame-32.png'), SAMPLE_GRID)
+        await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
+        const reloadedRes = await compareFrameParity({
+          cdp,
+          editorCli,
+          projectSavePath,
+          frame: 32,
+          outDir,
+          mediaArgs,
+          tag: 'frame-32-reloaded',
+          settleMs: 450,
+        })
         const postReloadParity = {
-          ...compareSampleGrids(reloadedLive, ref32),
-          ...(reloadedDirect?.values
-            ? { directMeanAbsDiff: compareSampleGrids(reloadedDirect.values, ref32).meanAbsDiff }
-            : {}),
+          meanAbsDiff: reloadedRes.meanAbsDiff,
+          directMeanAbsDiff: reloadedRes.directMeanAbsDiff,
+          fullFrame: reloadedRes.fullFrame.directVsOffline,
+          nonBlackPoints: reloadedRes.nonBlackPoints,
         }
 
         const motionDiff8vs32 = compareSampleGrids(liveGridByFrame[8], liveGridByFrame[32]).meanAbsDiff
@@ -1080,6 +903,7 @@ async function main() {
           itemCount: savedSummary.itemCount,
           colorViewport,
           motionVerticalViewport,
+          motionVerticalParity: motionVerticalParity.fullFrame.directVsOffline,
           playbackAdvance: { before: frameBeforePlay, after: frameAfterPlay },
           compoundThumbStats,
           afterMotionVertical,
@@ -1104,16 +928,18 @@ async function main() {
     )
 
     const parityOk =
+      session.result.motionVerticalParity.meanAbsDiff <= 0.03 &&
+      session.result.motionVerticalParity.aspectDiff <= 0.02 &&
       session.result.parityResults.every(
         (r) =>
-          r.meanAbsDiff <= 0.055 &&
-          (r.directMeanAbsDiff === undefined || r.directMeanAbsDiff <= 0.04) &&
+          r.fullFrame.meanAbsDiff <= 0.03 &&
+          r.fullFrame.p99Diff <= 0.14 &&
+          r.fullFrame.aspectDiff <= 0.02 &&
           r.nonBlackPoints >= 15,
       ) &&
       session.result.postReloadParity !== null &&
-      session.result.postReloadParity.meanAbsDiff <= 0.055 &&
-      (session.result.postReloadParity.directMeanAbsDiff === undefined ||
-        session.result.postReloadParity.directMeanAbsDiff <= 0.04) &&
+      session.result.postReloadParity.fullFrame.meanAbsDiff <= 0.03 &&
+      session.result.postReloadParity.fullFrame.p99Diff <= 0.14 &&
       session.result.postReloadParity.nonBlackPoints >= 15
     const thumbsOk =
       Array.isArray(session.result.compoundThumbStats) &&

@@ -8,6 +8,8 @@ import path from 'node:path'
 
 const SUITES = [
   { name: 'smoke', script: 'e2e-smoke.mjs' },
+  { name: 'oracle-coherence', script: 'e2e-oracle-coherence.mjs' },
+  { name: 'full-ui-workflow', script: 'e2e-full-ui-workflow.mjs' },
   { name: 'compose-keyframes', script: 'live-compose-keyframes.mjs' },
   { name: 'workspaces-timelines', script: 'e2e-workspaces-and-timelines.mjs' },
   { name: 'effects-transitions', script: 'e2e-all-effects-and-transitions.mjs' },

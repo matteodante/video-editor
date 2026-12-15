@@ -535,6 +535,7 @@ export async function openProjectFromDashboard(cdp, projectId) {
   await cdp.click(cardRect.x, cardRect.y, 1)
   await sleep(70)
   await cdp.click(cardRect.x, cardRect.y, 2)
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4, buttons: 0 })
 }
 
 export async function withElectronSession({ userDataDir, workspaceDir, cacheDir, outDir, run }) {

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { useGizmoStore } from './gizmo-store'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isGizmoDragJustFinished, markGizmoDragJustFinished, useGizmoStore } from './gizmo-store'
 
 describe('useGizmoStore edge and free resize deformation', () => {
   beforeEach(() => {
@@ -45,5 +45,18 @@ describe('useGizmoStore edge and free resize deformation', () => {
     expect(cornerFree.width).toBe(600)
     expect(cornerFree.height).toBe(600)
     expect(cornerFree.aspectRatioLocked).toBe(false)
+  })
+
+  it('tracks recent gizmo drag completion so background click does not deselect', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-15T09:00:00Z'))
+      markGizmoDragJustFinished()
+      expect(isGizmoDragJustFinished()).toBe(true)
+      vi.advanceTimersByTime(150)
+      expect(isGizmoDragJustFinished()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

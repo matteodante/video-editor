@@ -40,6 +40,7 @@ import {
   type OrphanSweepOptions,
   type OrphanSweepReport,
 } from '@/infrastructure/storage'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 
 interface ProjectDebugAPI {
   exportProject: (projectId: string, options?: SnapshotExportOptions) => Promise<ProjectSnapshot>
@@ -139,6 +140,7 @@ interface ProjectDebugAPI {
   clearFilmstripCache: () => void
 
   cleanOrphans: (options?: OrphanSweepOptions) => Promise<OrphanSweepReport>
+  capturePreviewPng: () => Promise<string | null>
 
   version: string
 }
@@ -721,6 +723,12 @@ function createDebugAPI(): ProjectDebugAPI {
 
     cleanOrphans: async (options) => {
       return sweepWorkspaceOrphans(options)
+    },
+
+    capturePreviewPng: async () => {
+      const capture = usePreviewBridgeStore.getState().captureFrame
+      if (!capture) return null
+      return capture({ format: 'image/png' })
     },
 
     version: '1.0.0',

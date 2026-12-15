@@ -27,6 +27,7 @@ import {
   sampleDirectPreview,
   saveAndWaitRevision,
   seedSimpleWorkspace,
+  verifyProjectCoherence,
 } from './e2e-parity-helpers.mjs'
 
 const PROJECT_ID = 'e2e-weird-paths'
@@ -448,6 +449,7 @@ async function main() {
         })
         const revToSave = lastCmd.revision ?? 1
         await saveAndWaitRevision(cdp, projectSavePath, revToSave, CMD_MOD)
+        await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
         const mediaArgs = [`clip0=${fixtureCopy}`]
         const preReloadParity = await compareFrameParity({
           cdp,
@@ -461,6 +463,7 @@ async function main() {
         await clickBackToProjects(cdp)
         await openProjectFromDashboard(cdp, PROJECT_ID)
         await waitForEditorReady(cdp, liveLogPath, revToSave)
+        await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
         const postReloadParity = await compareFrameParity({
           cdp,
           editorCli,
@@ -483,11 +486,13 @@ async function main() {
           preReloadParity: {
             meanAbsDiff: preReloadParity.meanAbsDiff,
             directMeanAbsDiff: preReloadParity.directMeanAbsDiff,
+            fullFrame: preReloadParity.fullFrame.directVsOffline,
             nonBlackPoints: preReloadParity.nonBlackPoints,
           },
           postReloadParity: {
             meanAbsDiff: postReloadParity.meanAbsDiff,
             directMeanAbsDiff: postReloadParity.directMeanAbsDiff,
+            fullFrame: postReloadParity.fullFrame.directVsOffline,
             nonBlackPoints: postReloadParity.nonBlackPoints,
           },
         }
@@ -508,8 +513,10 @@ async function main() {
       r.hideOverlayDiff >= 0.05 &&
       r.undoHideDiff <= 0.01
     const parityOk =
-      (r.preReloadParity.directMeanAbsDiff ?? r.preReloadParity.meanAbsDiff) <= 0.04 &&
-      (r.postReloadParity.directMeanAbsDiff ?? r.postReloadParity.meanAbsDiff) <= 0.04 &&
+      r.preReloadParity.fullFrame.meanAbsDiff <= 0.03 &&
+      r.preReloadParity.fullFrame.p99Diff <= 0.14 &&
+      r.postReloadParity.fullFrame.meanAbsDiff <= 0.03 &&
+      r.postReloadParity.fullFrame.p99Diff <= 0.14 &&
       r.preReloadParity.nonBlackPoints >= 15 &&
       r.postReloadParity.nonBlackPoints >= 15
     const cleanHost =

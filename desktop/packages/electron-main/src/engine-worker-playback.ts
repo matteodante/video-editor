@@ -228,6 +228,10 @@ export function handlePlaybackMessage(
         const info = p.info
         state.connectedAt = absNow()
         p.connect((frame) => {
+          if (state.playbackStopping && state.playback === p) {
+            p.release(frame.slot, frame.generation)
+            return
+          }
           port.postMessage({
             type: 'frame',
             viewportKey: 'program',
@@ -244,6 +248,10 @@ export function handlePlaybackMessage(
           })
         })
         p.connectScopes((frame) => {
+          if (state.playbackStopping && state.playback === p) {
+            p.releaseScope(frame.slot, frame.generation)
+            return
+          }
           port.postMessage({
             type: 'scopeFrame',
             viewportKey: 'scopes',
@@ -296,8 +304,10 @@ export function handlePlaybackMessage(
       if (state.playback) {
         state.playbackStopping = true
         state.playback.stopForClose?.()
+        setTimeout(() => reply({ type: 'stoppedPlayback' }), 0)
+      } else {
+        reply({ type: 'stoppedPlayback' })
       }
-      reply({ type: 'stoppedPlayback' })
       return true
     case 'stop':
       if (state.playbackStopping) return true

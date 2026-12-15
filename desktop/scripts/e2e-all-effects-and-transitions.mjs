@@ -22,10 +22,11 @@ import {
   compareFrameParity,
   compareSampleGrids,
   dispatchOrThrow,
+  exportAndExtractFrames,
   sampleDirectPreview,
-  samplePngAtGrid,
   saveAndWaitRevision,
   seedSimpleWorkspace,
+  verifyProjectCoherence,
 } from './e2e-parity-helpers.mjs'
 
 const PROJECT_ID = 'e2e-all-effects-transitions'
@@ -274,18 +275,6 @@ function buildInitialProject() {
       compositions: [],
     },
   }
-}
-
-function findFfmpeg() {
-  const candidates = [
-    path.resolve(import.meta.dirname, '../../vendor/ffmpeg/macos-arm64/bin/ffmpeg'),
-    path.resolve(import.meta.dirname, '../../../vendor/ffmpeg/macos-arm64/bin/ffmpeg'),
-    'ffmpeg',
-  ]
-  for (const c of candidates) {
-    if (c === 'ffmpeg' || fs.existsSync(c)) return c
-  }
-  return null
 }
 
 async function main() {
@@ -642,7 +631,18 @@ async function main() {
         const transitionMidFrame = Math.max(5, Math.min(vLeftEnd, 80))
 
         await saveAndWaitRevision(cdp, projectSavePath, currentRev, CMD_MOD)
+        await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
         const mediaArgs = [`clip0=${fixtureCopy}`]
+        const { framePngs } = exportAndExtractFrames({
+          editorCli,
+          projectSavePath,
+          mediaArgs,
+          fromFrame: 0,
+          toFrame: 30,
+          framesToExtract: [20],
+          outDir,
+          tag: 'combo-export',
+        })
         const parityFrame20 = await compareFrameParity({
           cdp,
           editorCli,
@@ -651,6 +651,7 @@ async function main() {
           outDir,
           mediaArgs,
           tag: 'combo-20',
+          exportedFramePng: framePngs[20],
         })
         const parityTransitionMid = await compareFrameParity({
           cdp,
@@ -661,46 +662,16 @@ async function main() {
           mediaArgs,
           tag: 'combo-trans',
         })
-
-        // Real H.264 MP4 export parity check at frame 20
-        const exportMp4 = path.join(outDir, 'combo-export.mp4')
-        execFileSync(
-          editorCli,
-          [
-            'export',
-            projectSavePath,
-            '--out',
-            exportMp4,
-            '--media',
-            `clip0=${fixtureCopy}`,
-            '--range',
-            '0..30',
-          ],
-          { env: runtimeEnv(process.env), stdio: 'pipe' },
-        )
-        let exportParity = null
-        const ffmpeg = findFfmpeg()
-        if (ffmpeg && fs.existsSync(exportMp4)) {
-          const exportedFramePng = path.join(outDir, 'export-frame-20.png')
-          execFileSync(
-            ffmpeg,
-            ['-y', '-i', exportMp4, '-vf', 'select=eq(n\\,20)', '-vframes', '1', exportedFramePng],
-            { stdio: 'pipe' },
-          )
-          const exportGrid = await samplePngAtGrid(cdp, exportedFramePng, SAMPLE_GRID)
-          exportParity = {
-            exportVsOffline: compareSampleGrids(exportGrid, parityFrame20.refGrid),
-            exportVsLive: compareSampleGrids(
-              exportGrid,
-              parityFrame20.directGrid ?? parityFrame20.liveGrid,
-            ),
-          }
+        const exportParity = {
+          exportVsOffline: parityFrame20.fullFrame.exportVsOffline,
+          exportVsLive: parityFrame20.fullFrame.exportVsDirect,
         }
 
-        // Reload from disk and verify post-reload live preview parity
+        // Reload from disk and verify post-reload live preview full-frame parity
         await clickBackToProjects(cdp)
         await openProjectFromDashboard(cdp, PROJECT_ID)
         await waitForEditorReady(cdp, liveLogPath, currentRev)
+        await verifyProjectCoherence(cdp, projectSavePath, { metaWidth: 640, metaHeight: 360 })
         const postReload = await compareFrameParity({
           cdp,
           editorCli,
@@ -709,6 +680,7 @@ async function main() {
           outDir,
           mediaArgs,
           tag: 'combo-20-reloaded',
+          exportedFramePng: framePngs[20],
         })
 
         return {
@@ -720,17 +692,20 @@ async function main() {
           parityFrame20: {
             meanAbsDiff: parityFrame20.meanAbsDiff,
             directMeanAbsDiff: parityFrame20.directMeanAbsDiff,
+            fullFrame: parityFrame20.fullFrame.directVsOffline,
             nonBlackPoints: parityFrame20.nonBlackPoints,
           },
           parityTransitionMid: {
             meanAbsDiff: parityTransitionMid.meanAbsDiff,
             directMeanAbsDiff: parityTransitionMid.directMeanAbsDiff,
+            fullFrame: parityTransitionMid.fullFrame.directVsOffline,
             nonBlackPoints: parityTransitionMid.nonBlackPoints,
           },
           exportParity,
           postReload: {
             meanAbsDiff: postReload.meanAbsDiff,
             directMeanAbsDiff: postReload.directMeanAbsDiff,
+            fullFrame: postReload.fullFrame.directVsOffline,
             nonBlackPoints: postReload.nonBlackPoints,
           },
         }
@@ -746,18 +721,19 @@ async function main() {
       session.result.effectFailures.length === 0 && session.result.effectChangedCount >= 45
     const transitionsOk = session.result.transitionFailures.length === 0
     const parityOk =
-      (session.result.parityFrame20.directMeanAbsDiff ?? session.result.parityFrame20.meanAbsDiff) <= 0.04 &&
-      session.result.parityFrame20.meanAbsDiff <= 0.06 &&
+      session.result.parityFrame20.fullFrame.meanAbsDiff <= 0.03 &&
+      session.result.parityFrame20.fullFrame.p99Diff <= 0.14 &&
+      session.result.parityFrame20.fullFrame.aspectDiff <= 0.02 &&
       session.result.parityFrame20.nonBlackPoints >= 15 &&
-      (session.result.parityTransitionMid.directMeanAbsDiff ?? session.result.parityTransitionMid.meanAbsDiff) <= 0.04 &&
-      session.result.parityTransitionMid.meanAbsDiff <= 0.06 &&
+      session.result.parityTransitionMid.fullFrame.meanAbsDiff <= 0.03 &&
+      session.result.parityTransitionMid.fullFrame.p99Diff <= 0.14 &&
       session.result.parityTransitionMid.nonBlackPoints >= 15 &&
-      (session.result.postReload.directMeanAbsDiff ?? session.result.postReload.meanAbsDiff) <= 0.04 &&
-      session.result.postReload.meanAbsDiff <= 0.06 &&
+      session.result.postReload.fullFrame.meanAbsDiff <= 0.03 &&
+      session.result.postReload.fullFrame.p99Diff <= 0.14 &&
       session.result.postReload.nonBlackPoints >= 15 &&
       session.result.exportParity !== null &&
       session.result.exportParity.exportVsOffline.meanAbsDiff <= 0.04 &&
-      session.result.exportParity.exportVsLive.meanAbsDiff <= 0.05
+      session.result.exportParity.exportVsLive.meanAbsDiff <= 0.045
     const cleanHost =
       session.exitCode === 0 &&
       !session.leaked &&
