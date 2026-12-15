@@ -181,12 +181,13 @@ pub(crate) fn fetch_video_source_frame(
                 }
                 Ok(Some(frame)) => return Ok(Some(frame)),
                 Ok(None) => {}
-                Err(e) => {
+                Err(e) if strict_export => {
                     return Err(format!(
                         "the shadow piece `{layer_id}` ({}): {e}",
                         piece_file.display(),
                     ));
                 }
+                Err(_) => {}
             }
         }
     }
