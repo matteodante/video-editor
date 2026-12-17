@@ -144,6 +144,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/tests/audio_mix_golden.rs` | `v2` | mixer regression fingerprint of a bus-less project (track volume, mute, solo, fades, keyframes, EQ, ducking, crossfade, master EQ) |
 | `crates/editor-engine/tests/audio_mixer_graph.rs` | `v2` | the bus graph on generated DC multichannel WAVs: 8-channel routing matrix, buses, pre/post-fader sends, automation block-size invariance, live fader hand-over, zero-allocation mixing, decoder open-ahead |
 | `crates/editor-engine/tests/audio_mixer_perf.rs` | `v2` | ignored release perf check: a 16-track, 4-bus generated project played through the output device, worker mix time per 512-frame block and ring underruns |
+| `crates/editor-engine/tests/export_ranges.rs` | `v2` | which ranges of a project with an undrawable clip an export accepts: nested compositions at another speed, rate or remapped time, transitions, track mattes and replaced cleaned pieces, against what the renderer draws |
 | `crates/editor-engine/tests/media_viewer.rs` | `v2` | GPU media viewer test on the fixture: open, seek, play, reverse play with sound, close back at baseline counts |
 | `crates/editor-engine/examples/media_viewer_bench.rs` | `v2` | media viewer open-to-first-frame and two-viewer seek rate bench (clip path from an env var) |
 | `crates/editor-engine/examples/reverse_audio_bench.rs` | `v2` | reverse audio chunk rendering real-time ratio bench |

@@ -1,9 +1,11 @@
 use crate::export::{ExportCodec, ExportHooks, sequence_audio_sidecar_path, sequence_frame_path};
 use crate::render_queue::{RenderQueueJob, RenderQueueJobSpec};
+use crate::scene::shadow_piece_at;
+use editor_core::compose::Scene;
 use editor_core::project::{Content, Draw, Layer, RenderProject, ShadowPiece, Timeline};
 use editor_core::time::to_rate;
 use editor_core::timeline::video::source_seconds;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 fn normalize_path(path: &Path) -> PathBuf {
@@ -455,80 +457,54 @@ impl RenderQueueJob {
     }
 }
 
-fn layer_is_export_active(timeline: &Timeline, layer: &Layer, sample_frame: i64) -> bool {
-    if layer.is_guide {
-        return false;
+/// Calls `visit` with each layer an export reads to draw `frame` of `scene`, as the drawer chooses them: what the
+/// timeline draws, both sides of a transition, the track matte of each and, inside a nested composition, the same at
+/// the frame [`Scene::inside`] gives. Layers only an effect reads are left to the drawer, which refuses them itself.
+fn visit_exported_layers<F>(scene: &Scene<'_>, frame: i64, visit: &mut F) -> Result<(), String>
+where
+    F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
+{
+    let mut visit_one = |layer: &Layer| {
+        visit(scene, layer, frame)?;
+        match scene.inside(scene.project, layer, frame) {
+            Some((nested, local)) => visit_exported_layers(&nested, local, visit),
+            None => Ok(()),
+        }
+    };
+    for draw in scene.timeline.draws_for_export(frame) {
+        let drawn = match &draw {
+            Draw::Layer(layer) => vec![*layer],
+            Draw::Transition(t) => vec![&t.left, &t.right],
+            Draw::Adjustment(_) => Vec::new(),
+        };
+        for layer in drawn {
+            visit_one(layer)?;
+            if let Some((matte, _)) = scene.timeline.track_matte_of(layer)
+                && (matte.from..matte.from + matte.duration_in_frames).contains(&frame)
+            {
+                visit_one(matte)?;
+            }
+        }
     }
-    let draws = timeline.draws_for_export(sample_frame);
-    let directly_drawn = draws.iter().any(|draw| match draw {
-        Draw::Layer(l) => l.id == layer.id,
-        Draw::Transition(t) => t.left.id == layer.id || t.right.id == layer.id,
-        Draw::Adjustment(_) => false,
-    });
-    if directly_drawn {
-        return true;
-    }
-    draws.iter().any(|draw| match draw {
-        Draw::Layer(l) => timeline
-            .track_matte_of(l)
-            .is_some_and(|(matte, _)| matte.id == layer.id),
-        _ => false,
-    })
+    Ok(())
 }
 
-fn walk_active_layers<'a>(
-    project: &'a RenderProject,
-    timeline: &'a Timeline,
-    fps: f64,
+/// Returns the first error `check` gives for a layer an export of `range` reads. The frames are walked only when some
+/// layer of the project is `suspect`.
+fn check_exported_layers(
+    project: &RenderProject,
     range: std::ops::Range<i64>,
-    visited_comps: &mut HashSet<String>,
-    visit: &mut impl FnMut(&'a Layer, f64, std::ops::Range<i64>) -> Result<(), String>,
+    suspect: impl Fn(&Layer) -> bool,
+    mut check: impl FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
 ) -> Result<(), String> {
-    for layer in timeline.layers() {
-        let layer_end = layer.from.saturating_add(layer.duration_in_frames);
-        if layer_end <= range.start || layer.from >= range.end {
-            continue;
-        }
-        let overlap_start = layer.from.max(range.start);
-        let overlap_end = layer_end.min(range.end);
-        if overlap_start >= overlap_end {
-            continue;
-        }
-        if !layer_is_export_active(timeline, layer, overlap_start) {
-            continue;
-        }
-        visit(layer, fps, overlap_start..overlap_end)?;
-        if let Content::Composition {
-            id,
-            source_start,
-            speed,
-            ..
-        } = &layer.content
-            && visited_comps.insert(id.clone())
-        {
-            if let Some(comp) = project.compositions.get(id) {
-                let speed = if speed.is_finite() && *speed > 0.0 {
-                    *speed
-                } else {
-                    1.0
-                };
-                let local_start = source_start
-                    .saturating_add(((overlap_start - layer.from) as f64 * speed).floor() as i64)
-                    .max(0);
-                let local_end = source_start
-                    .saturating_add(((overlap_end - layer.from) as f64 * speed).ceil() as i64)
-                    .max(local_start + 1);
-                walk_active_layers(
-                    project,
-                    &comp.timeline,
-                    comp.fps,
-                    local_start..local_end,
-                    visited_comps,
-                    visit,
-                )?;
-            }
-            visited_comps.remove(id);
-        }
+    let nested = project.compositions.values().map(|c| &c.timeline);
+    let mut timelines = std::iter::once(&project.timeline).chain(nested);
+    if !timelines.any(|t| t.layers().iter().any(&suspect)) {
+        return Ok(());
+    }
+    let root = Scene::root(project);
+    for frame in range {
+        visit_exported_layers(&root, frame, &mut check)?;
     }
     Ok(())
 }
@@ -538,40 +514,59 @@ pub(crate) fn validate_strict_export_providers(
     range: std::ops::Range<i64>,
     hooks: &ExportHooks,
 ) -> Result<(), String> {
-    let mut visited = HashSet::new();
-    walk_active_layers(
+    let check = |layer: &Layer| {
+        let Content::Video {
+            stabilization,
+            input_color,
+            ..
+        } = &layer.content
+        else {
+            return Ok(());
+        };
+        if stabilization.as_deref().is_some_and(|s| s.enabled) && hooks.stage_provider.is_none() {
+            return Err(format!(
+                "strict export: clip `{}` enables stabilization, but no stabilization stage provider is registered",
+                layer.id
+            ));
+        }
+        if let Some(color_id) = input_color.as_deref().filter(|s| !s.is_empty())
+            && hooks.color_spaces.get(color_id).is_none()
+        {
+            return Err(format!(
+                "strict export: clip `{}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)",
+                layer.id
+            ));
+        }
+        Ok(())
+    };
+    check_exported_layers(
         project,
-        &project.timeline,
-        project.fps,
         range,
-        &mut visited,
-        &mut |layer, _fps, _overlap| {
-            if let Content::Video {
-                stabilization,
-                input_color,
-                ..
-            } = &layer.content
-            {
-                if stabilization.as_deref().is_some_and(|s| s.enabled)
-                    && hooks.stage_provider.is_none()
-                {
-                    return Err(format!(
-                        "strict export: clip `{}` enables stabilization, but no stabilization stage provider is registered",
-                        layer.id
-                    ));
-                }
-                if let Some(color_id) = input_color.as_deref().filter(|s| !s.is_empty())
-                    && hooks.color_spaces.get(color_id).is_none()
-                {
-                    return Err(format!(
-                        "strict export: clip `{}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)",
-                        layer.id
-                    ));
-                }
-            }
-            Ok(())
-        },
+        |layer| check(layer).is_err(),
+        |_, layer, _| check(layer),
     )
+}
+
+fn check_piece_file(
+    layer_id: &str,
+    piece: &ShadowPiece,
+    orig_path: Option<&Path>,
+    files: &HashMap<String, PathBuf>,
+) -> Result<(), String> {
+    let Some(path) = resolve_piece_file(piece, orig_path, files) else {
+        return Err(format!(
+            "strict export: missing cleaned shadow piece `{}` for clip `{layer_id}` (job `{}`)",
+            describe_piece(piece),
+            piece.job_id,
+        ));
+    };
+    if std::fs::metadata(&path).map_or(0, |m| m.len()) == 0 {
+        return Err(format!(
+            "strict export: cleaned shadow piece `{}` for clip `{layer_id}` is empty",
+            path.display(),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_strict_shadow_pieces(
@@ -579,65 +574,40 @@ pub(crate) fn validate_strict_shadow_pieces(
     range: std::ops::Range<i64>,
     files: &HashMap<String, PathBuf>,
 ) -> Result<(), String> {
-    let mut visited = HashSet::new();
-    walk_active_layers(
+    let check = |layer: &Layer, piece: &ShadowPiece, media_id: &str| {
+        let orig_path = files.get(media_id).map(PathBuf::as_path);
+        check_piece_file(&layer.id, piece, orig_path, files)
+    };
+    check_exported_layers(
         project,
-        &project.timeline,
-        project.fps,
         range,
-        &mut visited,
-        &mut |layer, fps, overlap| {
+        |layer| match &layer.content {
+            Content::Video {
+                media_id,
+                shadow_pieces,
+                ..
+            } => shadow_pieces
+                .iter()
+                .any(|piece| check(layer, piece, media_id).is_err()),
+            _ => false,
+        },
+        |scene, layer, frame| {
             let Content::Video {
                 media_id,
                 clip,
                 shadow_pieces,
+                shadow_ranges,
                 ..
             } = &layer.content
             else {
                 return Ok(());
             };
-            if shadow_pieces.is_empty() {
-                return Ok(());
+            let source_rate = to_rate(clip.source_fps.unwrap_or(scene.fps).max(1.0));
+            let seconds = source_seconds(clip, frame, scene.fps);
+            match shadow_piece_at(shadow_pieces, shadow_ranges, source_rate, seconds) {
+                Some(piece) => check(layer, piece, media_id),
+                None => Ok(()),
             }
-            let source_fps = clip.source_fps.unwrap_or(fps).max(1.0);
-            let source_rate = to_rate(source_fps);
-            let rate_f = source_rate.num as f64 / source_rate.den as f64;
-            let start_src = (source_seconds(clip, overlap.start, fps) * rate_f).round() as i64;
-            let end_src =
-                (source_seconds(clip, overlap.end.saturating_sub(1), fps) * rate_f).round() as i64;
-            let (min_src, max_src) = if start_src <= end_src {
-                (start_src, end_src)
-            } else {
-                (end_src, start_src)
-            };
-            let orig_path = files.get(media_id).map(PathBuf::as_path);
-            for piece in shadow_pieces {
-                let piece_end = piece.start_frame.saturating_add(piece.frames);
-                if piece.frames <= 0 || piece_end <= min_src || piece.start_frame > max_src {
-                    continue;
-                }
-                match resolve_piece_file(piece, orig_path, files) {
-                    Some(path) => {
-                        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                        if size == 0 {
-                            return Err(format!(
-                                "strict export: cleaned shadow piece `{}` for clip `{}` is empty",
-                                path.display(),
-                                layer.id
-                            ));
-                        }
-                    }
-                    None => {
-                        return Err(format!(
-                            "strict export: missing cleaned shadow piece `{}` for clip `{}` (job `{}`)",
-                            describe_piece(piece),
-                            layer.id,
-                            piece.job_id,
-                        ));
-                    }
-                }
-            }
-            Ok(())
         },
     )
 }

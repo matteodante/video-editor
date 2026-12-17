@@ -1,7 +1,7 @@
 use super::kits::{PathLookupFn, VideoKit};
 use crate::video::VideoFrame;
 use editor_core::project::{ShadowPiece, ShadowRange};
-use editor_core::time::to_rate;
+use editor_core::time::{Rate, to_rate};
 use editor_core::timeline::video::frame_seconds;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,18 @@ fn resolve_shadow_piece<'a>(
         }
     }
     newest_covering
+}
+
+/// The cleaned piece shown at `seconds` of a source at `source_rate`; `None` when the original is shown there.
+pub(crate) fn shadow_piece_at<'a>(
+    shadow_pieces: &'a [ShadowPiece],
+    shadow_ranges: &[ShadowRange],
+    source_rate: Rate,
+    seconds: f64,
+) -> Option<&'a ShadowPiece> {
+    let source_frame_idx =
+        (seconds * (source_rate.num as f64 / source_rate.den as f64)).round() as i64;
+    resolve_shadow_piece(shadow_pieces, shadow_ranges, source_frame_idx)
 }
 
 fn is_safe_rel_piece_path(p: &Path) -> bool {
@@ -140,9 +152,7 @@ pub(crate) fn fetch_video_source_frame(
     let strict = strict_export || kit.require_providers;
     if !shadow_pieces.is_empty() {
         let source_rate = to_rate(source_fps);
-        let source_frame_idx =
-            (seconds * (source_rate.num as f64 / source_rate.den as f64)).round() as i64;
-        if let Some(piece) = resolve_shadow_piece(shadow_pieces, shadow_ranges, source_frame_idx) {
+        if let Some(piece) = shadow_piece_at(shadow_pieces, shadow_ranges, source_rate, seconds) {
             let Some(from_path) = kit.frame_from_path else {
                 if strict {
                     return Err(format!(

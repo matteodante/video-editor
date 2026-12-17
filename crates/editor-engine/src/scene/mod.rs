@@ -13,7 +13,7 @@ pub use kits::{
     PathVideoFrames, Pictures, Place, PlaceText, PlanEffects, StageOutput, TextKit, TransitionKit,
     VideoFrames, VideoKit, VideoStagePrewarm, VideoStageRequest, place, place_text,
 };
-pub(crate) use shadow::fetch_video_source_frame;
+pub(crate) use shadow::{fetch_video_source_frame, shadow_piece_at};
 pub use slate::offline_slate_picture;
 
 use crate::color_kit::{ColorKit, OutputTarget, Signal};
