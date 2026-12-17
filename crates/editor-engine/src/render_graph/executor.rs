@@ -10,6 +10,7 @@ use editor_core::compose::{Scene, canvas_placement, layer_opacity};
 use editor_core::project::{AdjustmentLayer, Content, Draw, Layer, TransitionDraw};
 use editor_core::render_plan::{
     ContentHash, MediaFingerprint, RenderGraph, RenderNodeId, RenderNodeKind, compile_render_graph,
+    shadow_piece_fingerprint_key,
 };
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_gpu::compositing::{LayerPlacement, Picture};
@@ -76,21 +77,18 @@ pub fn execute_scene_with_passes<'d, 'a, 'k>(
         );
     }
     // A float32 project's passes draw other pixels than a float16 one's on the same canvas format; float16 keeps
-    // the tags (and so the cached nodes) it had before working formats existed. Strict renders (`require_providers`)
-    // use a separate tag bit so they never reuse preview fallbacks or pre-strict cache entries.
+    // the tags (and so the cached nodes) it had before working formats existed.
     let working = match drawer.compositor.working() {
         editor_gpu::working::WorkingFormat::Float16 => 0,
         editor_gpu::working::WorkingFormat::Float32 => 0x100,
     };
-    let strict = if drawer.video.is_some_and(|v| v.require_providers) {
-        0x200
-    } else {
-        0
-    };
-    let tag = format_tag(drawer.format).map_or(0, |(t, _)| t) | working | strict;
+    // A strict render never reuses a node the preview drew from the original in place of a missing cleaned piece.
+    let strict = omit_guide_layers || drawer.video.is_some_and(|v| v.require_providers);
+    let strict_bit = if strict { 0x200 } else { 0 };
+    let tag = format_tag(drawer.format).map_or(0, |(t, _)| t) | working | strict_bit;
     let fingerprints = drawer
         .node_cache
-        .map(|cache| collect_project_media_fingerprints(drawer, cache))
+        .map(|cache| collect_project_media_fingerprints(drawer, cache, strict))
         .unwrap_or_default();
     let graph = compile_render_graph(
         drawer.project,
@@ -131,6 +129,7 @@ pub fn execute_scene_with_passes<'d, 'a, 'k>(
 fn collect_project_media_fingerprints(
     drawer: &FrameDrawer<'_, '_>,
     cache: &TwoTierNodeCache,
+    strict: bool,
 ) -> HashMap<String, MediaFingerprint> {
     let mut ids: HashSet<String> = drawer.project.media.keys().cloned().collect();
     for id in drawer.project.timeline.referenced_media_ids() {
@@ -159,37 +158,36 @@ fn collect_project_media_fingerprints(
             paths.insert(id, p);
         }
     }
-    let piece_lookup = |key: &str| {
-        drawer
-            .media_paths
-            .and_then(|m| m.get(key).cloned())
-            .or_else(|| video_lookup.and_then(|lookup| lookup(key)))
-    };
-    let all_layers = drawer.project.timeline.layers().iter().chain(
-        drawer
-            .project
-            .compositions
-            .values()
-            .flat_map(|c| c.timeline.layers()),
-    );
-    for layer in all_layers {
-        if let Content::Video {
-            media_id,
-            shadow_pieces,
-            ..
-        } = &layer.content
-            && !shadow_pieces.is_empty()
+    // Looking for every cleaned piece on disk is too slow for each frame of a preview, which may show the original.
+    if strict {
+        let lookup = |key: &str| {
+            drawer
+                .media_paths
+                .and_then(|m| m.get(key).cloned())
+                .or_else(|| video_lookup.and_then(|lookup| lookup(key)))
+        };
+        let project = drawer.project;
+        let nested = project.compositions.values().map(|c| &c.timeline);
+        for layer in std::iter::once(&project.timeline)
+            .chain(nested)
+            .flat_map(|t| t.layers())
         {
-            let orig_path = paths.get(media_id).cloned();
+            let Content::Video {
+                media_id,
+                shadow_pieces,
+                ..
+            } = &layer.content
+            else {
+                continue;
+            };
+            let original = paths.get(media_id).cloned();
             for piece in shadow_pieces {
-                if let Some(piece_path) = crate::scene::resolve_shadow_piece_path(
+                if let Some(path) = crate::scene::resolve_shadow_piece_path(
                     piece,
-                    orig_path.as_deref(),
-                    Some(&piece_lookup),
+                    original.as_deref(),
+                    Some(&lookup),
                 ) {
-                    let key =
-                        editor_core::render_plan::shadow_piece_fingerprint_key(media_id, piece);
-                    paths.insert(key, piece_path);
+                    paths.insert(shadow_piece_fingerprint_key(media_id, piece), path);
                 }
             }
         }

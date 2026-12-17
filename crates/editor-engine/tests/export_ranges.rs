@@ -391,54 +391,8 @@ fn an_export_checks_clips_read_only_by_cross_layer_effects() {
 }
 
 #[test]
-fn an_export_skips_track_mattes_of_empty_layers_and_checks_3d_compositions() {
-    let matte = json!({ "trackMatte": { "layerId": "shaky", "mode": "luma" } });
+fn an_export_checks_3d_compositions_of_zero_size() {
     let sized_0 = json!({ "transform": { "x": 0, "y": 0, "width": 0, "height": 0 } });
-
-    // A 0x0 video clip draws nothing, so its shaky track matte is never read.
-    let items = json!([
-        clip("empty-vid", 0, 40, with(sized_0.clone(), matte.clone())),
-        with(shaky(0, 40), json!({ "trackId": "t1" }))
-    ]);
-    assert_refused("matte of zero-sized video", timeline(items, json!({})), &[]);
-
-    // A 0-opacity shape draws nothing, so its shaky track matte is never read.
-    let shape = with(
-        json!({
-            "id": "invisible", "type": "shape", "trackId": "t0", "from": 0, "durationInFrames": 40,
-            "shapeType": "rectangle", "fillColor": "#ffffff",
-            "transform": { "x": 0, "y": 0, "width": 64, "height": 64, "opacity": 0 }
-        }),
-        matte.clone(),
-    );
-    assert_refused(
-        "matte of zero-opacity shape",
-        timeline(
-            json!([shape, with(shaky(0, 40), json!({ "trackId": "t1" }))]),
-            json!({}),
-        ),
-        &[],
-    );
-
-    // A subtitle layer only draws while a cue is active (0.5s..1.0s => frames 15..30 at 30fps).
-    let sub = with(
-        json!({
-            "id": "sub", "type": "subtitle", "trackId": "t0", "from": 0, "durationInFrames": 40,
-            "text": "", "fontFamily": "Inter", "fontSize": 24, "color": "#ffffff",
-            "cues": [{ "id": "c1", "startSeconds": 0.5, "endSeconds": 1.0, "text": "Hi" }],
-            "transform": { "x": 0, "y": 0, "width": 64, "height": 64, "opacity": 1 }
-        }),
-        matte,
-    );
-    assert_refused(
-        "matte of subtitle cues",
-        timeline(
-            json!([sub, with(shaky(0, 40), json!({ "trackId": "t1" }))]),
-            json!({}),
-        ),
-        &[15..30],
-    );
-
     // A 3D composition sized 0x0 is still rasterized at >=2x2 by the 3D bin executor, so it reads its child.
     let comp_3d = compound(
         0,
