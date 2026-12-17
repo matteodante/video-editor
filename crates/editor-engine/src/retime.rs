@@ -1,7 +1,7 @@
 use crate::scene::{EffectKit, VideoKit, VideoStageRequest, fetch_video_source_frame};
 use editor_core::project::{MotionBlurSpec, ShadowPiece, ShadowRange, StabilizationSettings};
 use editor_core::time::{Rate, to_rate};
-use editor_core::timeline::motion_blur::{MotionBlurSample, plan_retime_frames};
+use editor_core::timeline::motion_blur::{MotionBlurSample, SampleCompactor, plan_retime_frames};
 use editor_core::timeline::video::{VideoClip, frame_seconds};
 use editor_gpu::compositing::Picture;
 use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
@@ -476,9 +476,9 @@ impl RetimePasses {
             Ok(Some(result))
         };
 
-        let compact = self.preview_fast_ramp.then_some(
-            compact_preview_ramp_samples as fn(&[MotionBlurSample]) -> Vec<MotionBlurSample>,
-        );
+        let compact: Option<SampleCompactor> = self
+            .preview_fast_ramp
+            .then_some(compact_preview_ramp_samples);
         let planned = plan_retime_frames(clip, mb, project_fps, timeline_frame, compact)
             .map_err(|e| format!("motion blur `{layer_id}`: {e}"))?;
         let samples = planned.samples;

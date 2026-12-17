@@ -230,6 +230,9 @@ pub struct RetimeFramePlan {
     pub fast_ramp_preview: bool,
 }
 
+/// Optional compactor applied to multi-sample speed ramps in fast preview mode.
+pub type SampleCompactor = fn(&[MotionBlurSample]) -> Vec<MotionBlurSample>;
+
 /// Plans the samples and exact source frame indices decoded for `clip` under `mb` at `timeline_frame`.
 /// Export and strict preflight pass `compact_preview = None`; preview passes its ramp compactor.
 pub fn plan_retime_frames(
@@ -237,7 +240,7 @@ pub fn plan_retime_frames(
     mb: &MotionBlurSpec,
     project_fps: f64,
     timeline_frame: i64,
-    compact_preview: Option<fn(&[MotionBlurSample]) -> Vec<MotionBlurSample>>,
+    compact_preview: Option<SampleCompactor>,
 ) -> Result<RetimeFramePlan, PlanError> {
     let max_source_frames = clip
         .source_duration
