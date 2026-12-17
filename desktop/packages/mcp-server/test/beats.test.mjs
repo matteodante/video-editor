@@ -104,6 +104,18 @@ test('a clip played backwards at double speed gets its beats from its end', asyn
   })
 })
 
+test('a reversed clip without a source end plays back from where the engine ends it', async () => {
+  await withSong(WALTZ, async ({ project, beats }) => {
+    const doc = JSON.parse(await fs.readFile(project, 'utf8'))
+    Object.assign(doc.timeline.items[0], { isReversed: true, speed: 0.57, durationInFrames: 1700 })
+    await fs.writeFile(project, JSON.stringify(doc))
+    // 1700 frames at 0.57 are 968.99… source frames in floating point, which the app and the engine floor to 968.
+    const end = (120 + 968) / 30
+    const played = WALTZ.beats.map((time) => Math.round(100 + ((end - time) * 30) / 0.57)).filter((frame) => frame < 1800)
+    assert.deepEqual((await beats({ projectPath: project, clipId: 'music' })).beatFrames, played.toSorted((a, b) => a - b))
+  })
+})
+
 test('only the bars are marked when asked, with the label and the colour asked for', async () => {
   await withSong(WALTZ, async ({ project, beats, markers }) => {
     await beats({ projectPath: project, clipId: 'music', writeMarkers: true, markAt: 'bars', labelPrefix: 'Drop', color: '#ff5500' })

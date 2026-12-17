@@ -1324,18 +1324,37 @@ function findClipInProject(doc, clipId) {
   return null
 }
 
-/** The rate that 23.976, 29.97, 47.952, 59.94 and 119.88 stand for, as the app and the engine read them. */
-function exactFps(fps) {
-  return [23.976, 29.97, 47.952, 59.94, 119.88].includes(fps) ? (Math.round(fps) * 1000) / 1001 : fps
+/** The frame rates the app and the engine know exactly (`studio/time/rate.ts`), and the decimals that name the NTSC ones. */
+const EXACT_RATES = [
+  ...[24000, 30000, 48000, 60000, 120000].map((num) => ({ num, den: 1001 })),
+  ...[24, 25, 30, 50, 60, 120, 240].map((num) => ({ num, den: 1 })),
+]
+const NTSC_NAMES = { 23.976: 24000, 29.97: 30000, 47.952: 48000, 59.94: 60000, 119.88: 120000 }
+
+/** The frame rate `fps` stands for, as a fraction, the way the app and the engine read it. */
+function rateOf(fps) {
+  const exact = EXACT_RATES.find(({ num, den }) => Math.abs(fps - num / den) <= (1e-12 * num) / den)
+  if (exact) return exact
+  if (NTSC_NAMES[fps]) return { num: NTSC_NAMES[fps], den: 1001 }
+  const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b))
+  const num = Math.round(fps * 1e6)
+  return { num: num / gcd(num, 1e6), den: 1e6 / gcd(num, 1e6) }
 }
 
 /** The timeline frames a clip plays `times` of its media at, or the whole media from frame 0 without a clip. */
 function timelineFrames(times, timelineFps, clip) {
   const { from = 0, durationInFrames = Infinity, speed = 1, sourceStart = 0 } = clip ?? {}
-  const fps = exactFps(timelineFps)
-  const sourceFps = exactFps(clip?.sourceFps ?? timelineFps)
-  const sourceEnd = clip?.sourceEnd ?? sourceStart + Math.floor((durationInFrames * speed * sourceFps) / fps + 1e-6)
-  const played = clip?.isReversed ? (time) => sourceEnd / sourceFps - time : (time) => time - sourceStart / sourceFps
+  const rate = rateOf(timelineFps)
+  const sourceRate = rateOf(clip?.sourceFps ?? timelineFps)
+  const fps = rate.num / rate.den
+  const seconds = (frame) => (frame * sourceRate.den) / sourceRate.num
+  // The source frames a clip without `sourceEnd` plays, counted as the app and the engine count them.
+  const sourceFrames =
+    speed === 1 && rate.num * sourceRate.den === sourceRate.num * rate.den
+      ? durationInFrames
+      : Math.floor((durationInFrames * speed * sourceRate.num * rate.den) / (sourceRate.den * rate.num))
+  const sourceEnd = clip?.sourceEnd ?? sourceStart + sourceFrames
+  const played = clip?.isReversed ? (time) => seconds(sourceEnd) - time : (time) => time - seconds(sourceStart)
   const frames = times
     .map((time) => Math.round(from + (played(time) * fps) / speed))
     .filter((frame) => frame >= from && frame < from + durationInFrames)
