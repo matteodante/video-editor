@@ -56,14 +56,6 @@ impl CpuDecoder {
         }
     }
 
-    pub fn seek(&mut self, seconds: f64) -> Result<(), DecodeError> {
-        match &mut self.0 {
-            #[cfg(target_os = "macos")]
-            Inner::Hardware(d) => d.seek(seconds),
-            Inner::Software(d) => d.seek(seconds),
-        }
-    }
-
     pub fn next_frame(&mut self) -> Result<Option<CpuFrame>, DecodeError> {
         Ok(match &mut self.0 {
             #[cfg(target_os = "macos")]
@@ -80,6 +72,32 @@ impl CpuDecoder {
             Inner::Software(d) => d.sample_at(seconds)?.map(FrameData::Software),
         }
         .map(CpuFrame))
+    }
+
+    /// The frame [`CpuDecoder::sample_at`] gives, and the one after it when it had to be decoded too: the decoder is
+    /// past it, so the next [`CpuDecoder::next_frame`] gives the one after that.
+    pub fn sample_and_ahead(
+        &mut self,
+        seconds: f64,
+    ) -> Result<(Option<CpuFrame>, Option<CpuFrame>), DecodeError> {
+        let (sample, ahead) = match &mut self.0 {
+            #[cfg(target_os = "macos")]
+            Inner::Hardware(d) => {
+                let (sample, ahead) = d.sample_and_ahead(seconds)?;
+                (
+                    sample.map(FrameData::Hardware),
+                    ahead.map(FrameData::Hardware),
+                )
+            }
+            Inner::Software(d) => {
+                let (sample, ahead) = d.sample_and_ahead(seconds)?;
+                (
+                    sample.map(FrameData::Software),
+                    ahead.map(FrameData::Software),
+                )
+            }
+        };
+        Ok((sample.map(CpuFrame), ahead.map(CpuFrame)))
     }
 }
 

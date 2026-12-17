@@ -192,6 +192,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-gpu/src/styles/` | `v2` | layer styles (shadows, glows, bevel, stroke) drawn from the layer's alpha: a downsampled mask, separable blurs, a jump-flood edge distance for the stroke, one composite pass |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |
 | `crates/editor-media/` | `v2` | |
+| `crates/editor-media/src/cpu_decoder.rs` | `v2` | the fastest decoder that needs no GPU device, for thumbnails, filmstrips and `scenes` |
 | `crates/editor-media/src/encode_io.rs` | `v2` | transactional sibling temp-file allocation, atomic replace with Windows retry, and container format helpers for `encode.rs` |
 | `crates/editor-media/assets/decode-warmup.mp4` | `v2` | two 64x64 frames of the testsrc2 test pattern in HEVC Main 10, written by the editor's exporter, decoded once at load to start the hardware decoder |
 | `crates/editor-media/src/probe.rs` | `0.1.11` | `studio/src/features/media-library/` (`getMimeType`'s table, `isAudioCodecSupported`'s list), `studio/src/studio/media/average-bitrate.ts`, `studio/src/studio/presets/drone-model.ts` (the DJI model in `©too`); the duration's rule is mediabunny's `computeDuration` (MPL-2.0), whose source was read and whose rule (each track's latest packet, its time plus its duration, the latest of them) is re-expressed over FFmpeg's packets: no code copied |
