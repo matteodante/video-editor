@@ -1,6 +1,5 @@
-#[cfg(target_os = "macos")]
-use crate::decode::{Backend, VideoDecoder};
-use crate::decode::{DecodeError, SoftwareDecoder, plain_error};
+use crate::cpu_decoder::CpuDecoder;
+use crate::decode::{DecodeError, plain_error};
 use crate::probe::probe_media;
 use editor_types::{FrameInfo, PixelFormat};
 use std::path::{Path, PathBuf};
@@ -23,46 +22,6 @@ pub struct FilmstripTile {
     pub height: u32,
     pub path: Option<PathBuf>,
     pub png: Vec<u8>,
-}
-
-type SamplePlanes = Option<(FrameInfo, [Vec<u8>; 2])>;
-
-enum BestDecoder {
-    #[cfg(target_os = "macos")]
-    Hw(VideoDecoder),
-    Sw(SoftwareDecoder),
-}
-
-impl BestDecoder {
-    fn open(path: &Path) -> Result<Self, DecodeError> {
-        #[cfg(target_os = "macos")]
-        if let Ok(hw) = VideoDecoder::open(path, Backend::VideoToolbox) {
-            return Ok(Self::Hw(hw));
-        }
-        SoftwareDecoder::open(path).map(Self::Sw)
-    }
-
-    fn set_skip_nonkey(&mut self, skip: bool) {
-        match self {
-            #[cfg(target_os = "macos")]
-            Self::Hw(d) => d.set_skip_nonkey(skip),
-            Self::Sw(d) => d.set_skip_nonkey(skip),
-        }
-    }
-
-    fn sample_planes_at(&mut self, seconds: f64) -> Result<SamplePlanes, DecodeError> {
-        match self {
-            #[cfg(target_os = "macos")]
-            Self::Hw(d) => match d.sample_at(seconds)? {
-                Some(f) => {
-                    let planes = f.surface.read_planes(&f.info)?;
-                    Ok(Some((f.info, planes)))
-                }
-                None => Ok(None),
-            },
-            Self::Sw(d) => Ok(d.sample_at(seconds)?.map(|f| (f.info, f.planes))),
-        }
-    }
 }
 
 fn fit_bounds(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
@@ -257,11 +216,12 @@ pub fn extract_thumbnail(
     max_width: u32,
     max_height: u32,
 ) -> Result<EncodedImage, DecodeError> {
-    let mut dec = BestDecoder::open(path)?;
+    let mut dec = CpuDecoder::open(path)?;
     let clamped = at_seconds.max(0.0);
-    let Some((info, planes)) = dec.sample_planes_at(clamped)? else {
+    let Some(frame) = dec.sample_at(clamped)? else {
         return Err(plain_error("thumbnail", "no decoded video frame found"));
     };
+    let (info, planes) = frame.into_planes()?;
     let (w, h) = fit_bounds(info.width, info.height, max_width, max_height);
     let rgb = yuv_planes_to_resized_rgb24(&info, &planes, w, h);
     let png = encode_rgb24_png(w, h, &rgb)?;
@@ -295,16 +255,17 @@ pub fn extract_filmstrip(
         .map(|w| (w[1].1 - w[0].1).max(0.0))
         .fold(f64::INFINITY, f64::min);
 
-    let mut dec = BestDecoder::open(path)?;
+    let mut dec = CpuDecoder::open(path)?;
     if gop > 0.0 && min_gap >= gop * 1.5 {
         dec.set_skip_nonkey(true);
     }
 
     let mut tiles = Vec::with_capacity(indexed.len());
     for (orig_idx, ts) in indexed {
-        let Some((info, planes)) = dec.sample_planes_at(ts)? else {
+        let Some(frame) = dec.sample_at(ts)? else {
             continue;
         };
+        let (info, planes) = frame.into_planes()?;
         let (w, h) = fit_bounds(info.width, info.height, tile_width, tile_height);
         let rgb = yuv_planes_to_resized_rgb24(&info, &planes, w, h);
         let png = encode_rgb24_png(w, h, &rgb)?;

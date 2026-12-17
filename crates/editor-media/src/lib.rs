@@ -4,6 +4,7 @@
 )]
 pub mod ahead;
 pub mod audio;
+pub mod cpu_decoder;
 pub mod decode;
 pub mod encode;
 pub mod encode_trim;
