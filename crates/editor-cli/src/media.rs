@@ -165,6 +165,16 @@ pub fn probe(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Beats and first beats of a bar, in seconds.
+pub fn beat_track(path: &Path, models: &Path, runtime: &Path) -> Result<(), String> {
+    let times = editor_engine::beats::track_beats(path, models, runtime)?;
+    println!(
+        "{}",
+        serde_json::to_string(&times).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
 pub fn thumbnail(path: &Path, at: f64, width: u32, height: u32, out: &Path) -> Result<(), String> {
     let bytes = extract_thumbnail(path, at, width, height).map_err(|e| e.to_string())?;
     if let Some(parent) = out.parent()

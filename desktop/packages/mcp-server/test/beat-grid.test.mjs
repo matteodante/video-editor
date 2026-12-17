@@ -3,10 +3,13 @@ import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fitBeatGrid, gridTimes } from '../src/beats.mjs'
+import { findBeatModel } from '../src/beat-model.mjs'
+import { detectBeatsFromFile, fitBeatGrid, gridTimes } from '../src/beats.mjs'
 import { handleToolCall } from '../src/tools.mjs'
 
 const RATE = 16000
+// The synthetic songs here are for the arithmetic; the model itself is tested in `editor-engine/src/beats.rs`.
+process.env.EDITOR_MODELS_DIR = path.join(os.tmpdir(), 'editor-no-models')
 
 /** A kick on every beat, louder on the first of each bar, and a hat between beats. `endBpm` speeds the song up. */
 function song({ bpm, first, seconds, endBpm = bpm, beatsPerBar = 4 }) {
@@ -78,6 +81,57 @@ test('what is known of the song wins over the guess', () => {
   assert.equal(grid.downbeatConfidence, 1)
 })
 
+test('the beats a model heard give the bar, the meter and the tempo, and the sound the exact time', () => {
+  // A waltz whose loudest kick is on the second beat, so the bass alone starts the bar there.
+  const beat = 60 / 150
+  const samples = song({ bpm: 150, first: 0.213 - beat, seconds: 60, beatsPerBar: 3 })
+  const beats = Array.from({ length: 149 }, (_, n) => 0.213 + n * beat)
+  // As a model hears them: in steps of 20 ms, with one missed, one added and one wrong bar.
+  const step = (time) => Math.round(time / 0.02) * 0.02
+  const heard = {
+    beats: [...beats.filter((_, n) => n !== 40), 30.1].sort((a, b) => a - b).map(step),
+    downbeats: beats.filter((_, n) => n % 3 === 1 || n === 5).map(step),
+  }
+  const grid = fitBeatGrid(samples, RATE, { heard })
+  assert.ok(Math.abs(grid.bpm - 150) < 0.02, `${grid.bpm}`)
+  assert.equal(grid.beatsPerBar, 3)
+  assert.ok(Math.abs(grid.firstDownbeatSeconds - (0.213 + beat)) < 0.01, `${grid.firstDownbeatSeconds}`)
+  assert.ok(grid.downbeatConfidence > 0.9, `${grid.downbeatConfidence}`)
+  assert.equal(grid.steady, true)
+})
+
+test('the bars of a song that speeds up are the ones heard, not the ones of its grid', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-heard-'))
+  try {
+    const file = path.join(dir, 'song.wav')
+    await fs.writeFile(file, wav16(song({ bpm: 120, endBpm: 132, first: 0.2, seconds: 60 })))
+    const beats = [0.2]
+    while (beats.at(-1) < 59) beats.push(beats.at(-1) + 60 / (120 + (12 * beats.at(-1)) / 60))
+    const heard = { beats, downbeats: beats.filter((_, n) => n % 4 === 0) }
+    const found = await detectBeatsFromFile(file, { heard })
+    assert.equal(found.grid.steady, false)
+    assert.deepEqual(found.barTimes, heard.downbeats)
+    assert.deepEqual(found.beatTimes, heard.beats)
+    const described = await detectBeatsFromFile(file, { heard, bpm: 126 })
+    assert.deepEqual(described.beatTimes, gridTimes(described.grid, 60))
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('the beat model counts as installed only with its runtime', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-model-'))
+  try {
+    const env = { EDITOR_MODELS_DIR: path.join(dir, 'models'), EDITOR_ONNXRUNTIME_PATH: path.join(dir, 'runtime.lib') }
+    await fs.mkdir(path.join(dir, 'models/beat-this-small'), { recursive: true })
+    assert.equal(findBeatModel(env), null)
+    await fs.writeFile(env.EDITOR_ONNXRUNTIME_PATH, '')
+    assert.deepEqual(findBeatModel(env), { modelsDir: env.EDITOR_MODELS_DIR, runtime: env.EDITOR_ONNXRUNTIME_PATH })
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('silence has no grid', () => {
   assert.equal(fitBeatGrid(new Float32Array(RATE * 10), RATE), null)
 })
@@ -105,6 +159,7 @@ test('the tool marks the bars where the trimmed clip plays them', async () => {
     const expected = [115, 175, 235]
     const result = await call({ writeMarkers: true, markAt: 'bars' })
     assert.equal(result.bpm, 120)
+    assert.match(result.beatModel, /not installed/)
     assert.equal(result.grid.barFrames.length, expected.length)
     const { markers } = JSON.parse(await fs.readFile(projectPath, 'utf8')).timeline
     assert.deepEqual(markers.map((m) => m.label), ['Bar 1', 'Bar 2', 'Bar 3'])

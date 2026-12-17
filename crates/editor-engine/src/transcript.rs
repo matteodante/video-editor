@@ -262,8 +262,9 @@ pub fn transcribe_file_with_slots(
         return Err(VisionError::Cancelled.into());
     }
     let sample_rate = f64::from(editor_vision::provider::SAMPLE_RATE);
-    let (mut reservation, decoded) = editor_media::audio::decode_mono_16k_with(
+    let (mut reservation, decoded) = editor_media::audio::decode_mono_with(
         &req.media,
+        editor_vision::provider::SAMPLE_RATE,
         |duration_seconds| {
             slots.try_reserve(req.model, budget, duration_seconds, req.allow_over_budget)
         },

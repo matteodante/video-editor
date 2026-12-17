@@ -5,9 +5,11 @@
 //! - [`manifest`]: models pinned by URL, size and SHA-256, and the on-disk [`manifest::ModelStore`]. This crate never
 //!   opens a socket: a download is a caller-supplied fetch into a `.part` file that the store verifies and renames.
 //! - [`provider`] and [`whisper`]: speech to text behind the [`provider::TranscriptProvider`] trait.
+//! - [`beat_this`]: beats and bars of a song.
 //!
 //! The runtime session and model store are model-agnostic so other models (segmentation, matting) share them.
 
+pub mod beat_this;
 pub mod manifest;
 pub mod provider;
 pub mod roto_onnx;

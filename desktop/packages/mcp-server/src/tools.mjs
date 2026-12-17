@@ -7,7 +7,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { detectBeatsFromFile, gridTimes } from './beats.mjs'
+import { findBeatModel } from './beat-model.mjs'
+import { detectBeatsFromFile } from './beats.mjs'
 import { LIBRARY_TOOLS, handleLibraryCall } from './library.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -339,7 +340,7 @@ function builtinGuideEntries() {
         'markers',
         'setMarkers',
       ],
-      text: 'Use the native `beats` MCP tool (pass `mediaPath` or `clipId` + `projectPath`, optional `strength` 0..1, `writeMarkers: true`) to detect low-band music beats, estimate BPM, map timestamps to timeline frames, and write sorted markers into `project.timeline.markers`. To cut on the music, use the steady grid: `grid.barFrames` are the frames where the bars start, and `markAt: "bars"` marks them. You can also replace markers directly via `run` with `{ op: "setMarkers", markers: [{ id, frame, label?, color? }] }`. Never shell out to librosa or python.',
+      text: 'Use the native `beats` MCP tool (pass `mediaPath` or `clipId` + `projectPath`, optional `strength` 0..1, `writeMarkers: true`) to find the tempo, the beats and the bars of a song, map them to timeline frames, and write sorted markers into `project.timeline.markers`. To cut on the music, cut at `grid.barFrames`, the frames where the bars start; `markAt: "bars"` marks them. You can also replace markers directly via `run` with `{ op: "setMarkers", markers: [{ id, frame, label?, color? }] }`. Never shell out to librosa or python.',
     },
     {
       title: 'Editorial 3/4-Point Editing & Ripple/Roll/Slip/Slide Trims',
@@ -1193,6 +1194,20 @@ async function loadRustCatalog() {
   }
 }
 
+/** The beats and downbeats the beat model hears in a file, and what to say of the model in the answer. */
+async function hearBeats(mediaPath) {
+  const model = findBeatModel()
+  if (!model) return { heard: null, beatModel: 'not installed, so the grid comes from the bass hits' }
+  try {
+    const args = ['beat-track', mediaPath, '--models', model.modelsDir, '--runtime', model.runtime]
+    const { stdout } = await execEditorCli(resolveEditorCliBin(), args, { maxBuffer: 64 * 1024 * 1024 })
+    return { heard: JSON.parse(stdout), beatModel: 'used' }
+  } catch (error) {
+    const reason = String(error?.stderr || error?.message || error).trim()
+    return { heard: null, beatModel: `failed, so the grid comes from the bass hits: ${reason}` }
+  }
+}
+
 export function resolveEditorCliBin() {
   const envBin = process.env.EDITOR_CLI_BIN
   if (envBin && existsSync(envBin)) return path.resolve(envBin)
@@ -1401,7 +1416,7 @@ export const MCP_TOOLS = [
     name: 'beats',
     title: 'Find the beats and the tempo of a song',
     description:
-      'Find the tempo and the beats of a song natively, zero Python/librosa needed, from an audio or video file or timeline clip, and optionally write sorted/deduplicated markers into project.timeline.markers. `timesSeconds` and `frames` are the bass hits heard. `grid` is the steady beat under them, for cutting on the bar: `barFrames` are the timeline frames where the bars start, and beat n is at `firstDownbeatSeconds + n * beatSeconds`. `grid.driftSeconds` says how far the song strays from the grid; when it is more than a frame or two, cut on the hits. Which beat starts the bar is a guess: with `downbeatConfidence` under 0.2, listen, and pass `firstDownbeat` if the bar starts on another beat.',
+      'Find the tempo and the beats of a song natively, zero Python/librosa needed, from an audio or video file or timeline clip, and optionally write sorted/deduplicated markers into project.timeline.markers. To cut on the music, cut at `grid.barFrames`, the timeline frames where the bars start. A beat model shipped with the app hears the beats and bars, and `grid` is the steady pulse under them: beat n is at `firstDownbeatSeconds + n * beatSeconds`. `grid.steady: false` means the song has no fixed tempo; `barFrames` are then the bars heard one by one. Which beat starts the bar is right for most songs when `downbeatConfidence` is over 0.9 and a guess under 0.7: listen, and pass `firstDownbeat` if it is another one. `timesSeconds` and `frames` are the bass hits. `beatModel` says when the model could not be used and the grid comes from the bass, where the bar is always a guess.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1410,12 +1425,12 @@ export const MCP_TOOLS = [
         projectPath: { type: 'string', description: 'Path to project.json (required if clipId is used or writeMarkers is true; optional if EDITOR_PROJECT is set)' },
         fps: { type: 'number', description: 'Timeline fps for frame mapping (defaults to project.metadata.fps or 30)' },
         strength: { type: 'number', description: 'Beat sensitivity 0..1 (0 = many hits, 1 = strongest hits only; default 0.5)' },
-        bpm: { type: 'number', description: 'Known tempo, 40 to 220; the grid is fitted within 1.5% of it. For a song read at half or double speed' },
+        bpm: { type: 'number', description: 'Known tempo, 40 to 220; the grid is fitted within 1.5% of it. For a song heard at half or double speed' },
         firstDownbeat: { type: 'number', description: 'Known time in seconds of the first beat of any bar; the grid starts there' },
-        beatsPerBar: { type: 'number', description: 'Beats in a bar (default 4)' },
+        beatsPerBar: { type: 'number', description: 'Beats in a bar (default: 4 or 3, as heard)' },
         writeMarkers: { type: 'boolean', description: 'Atomically write markers into project.timeline.markers via Rust `editor apply` with rotating backup' },
         baseRevision: { type: 'number', description: 'Optional expected project revision for optimistic concurrency when writeMarkers is true' },
-        markAt: { type: 'string', enum: ['hits', 'beats', 'bars'], description: 'What writeMarkers marks: the bass hits (default), or every beat or bar of the grid' },
+        markAt: { type: 'string', enum: ['hits', 'beats', 'bars'], description: 'What writeMarkers marks: the bass hits (default), or every beat or bar' },
         labelPrefix: { type: 'string', description: 'Optional marker label prefix (default "Beat", or "Bar" for bars)' },
         color: { type: 'string', description: 'Optional marker color (#RGB, #RRGGBB, or oklch(...))' },
       },
@@ -1873,20 +1888,20 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       }
       const markAt = args.markAt ?? 'hits'
       if (!['hits', 'beats', 'bars'].includes(markAt)) throw new Error('`beats` `markAt` is "hits", "beats" or "bars".')
+      const { heard, beatModel } = await hearBeats(mediaPath)
       const detected = await detectBeatsFromFile(mediaPath, {
         strength,
         bpm: within('bpm', 40, 220),
         firstDownbeat: within('firstDownbeat', 0, Number.MAX_SAFE_INTEGER),
         beatsPerBar: within('beatsPerBar', 1, 16, true),
         fps,
+        heard,
         addon: tryLoadAddon(),
         resolveEditorCliBin,
       })
       const frames = mapBeatTimesToFrames(detected.timesSeconds, fps, clip)
       const { grid } = detected
-      const gridFrames = (every) =>
-        grid ? mapBeatTimesToFrames(gridTimes(grid, detected.durationSeconds, every), fps, clip) : []
-      const barFrames = gridFrames(grid?.beatsPerBar)
+      const barFrames = mapBeatTimesToFrames(detected.barTimes, fps, clip)
       if (markAt !== 'hits' && !grid) throw new Error('`beats` found no steady tempo to mark; pass `bpm`, or use `markAt: "hits"`.')
 
       let markersWritten = 0
@@ -1904,7 +1919,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         const existingMarkers = Array.isArray(projectDoc?.timeline?.markers) ? [...projectDoc.timeline.markers] : []
         const takenFrames = new Set(existingMarkers.map((m) => m.frame))
         const labelPrefix = typeof args.labelPrefix === 'string' ? args.labelPrefix.trim() : markAt === 'bars' ? 'Bar' : 'Beat'
-        const markedFrames = markAt === 'hits' ? frames : markAt === 'bars' ? barFrames : gridFrames(1)
+        const markedFrames = markAt === 'hits' ? frames : markAt === 'bars' ? barFrames : mapBeatTimesToFrames(detected.beatTimes, fps, clip)
         const color = typeof args.color === 'string' && args.color.trim().length > 0 ? args.color.trim() : DEFAULT_MARKER_COLOR
 
         for (const frame of markedFrames) {
@@ -1952,8 +1967,11 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
                 fps,
                 timesSeconds: detected.timesSeconds,
                 frames,
+                beatModel,
                 grid: grid && {
-                  ...Object.fromEntries(Object.entries(grid).map(([key, value]) => [key, Number(value.toFixed(6))])),
+                  ...Object.fromEntries(
+                    Object.entries(grid).map(([key, value]) => [key, typeof value === 'number' ? Number(value.toFixed(6)) : value]),
+                  ),
                   barFrames,
                 },
                 markersWritten,

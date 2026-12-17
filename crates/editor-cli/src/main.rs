@@ -208,6 +208,15 @@ fn run_cli(args: Vec<String>) -> ExitCode {
             }
             None => Err(CliError::from("audio-pcm needs --out <file.f32>")),
         },
+        Some("beat-track") if args.len() >= 2 => match (flag("--models"), flag("--runtime")) {
+            (Some(models), Some(runtime)) => {
+                media::beat_track(Path::new(&args[1]), Path::new(&models), Path::new(&runtime))
+                    .map_err(CliError::from)
+            }
+            _ => Err(CliError::from(
+                "beat-track needs --models <dir> and --runtime <ONNX Runtime library>",
+            )),
+        },
         Some("thumbnail") if args.len() >= 2 => match (flag("--at"), flag("--out")) {
             (Some(at), Some(out)) => (|| -> Result<(), String> {
                 let at_s = at

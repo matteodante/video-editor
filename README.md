@@ -283,7 +283,8 @@ Every major capability, what it does under the hood, and when to reach for it.
 # 1. Build vendored native libraries into vendor/
 sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
 sh scripts/build-ocio-static.sh          # macOS arm64 (or build-ocio-static-win.sh in MSVC x64 shell)
-sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for local Whisper transcription
+sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for transcription and beat tracking
+sh scripts/fetch-beat-model.sh           # pinned model that finds the beats and bars of a song
 sh scripts/fetch-dxc.sh                  # Windows x64 only (dxcompiler.dll)
 export EDITOR_FFMPEG_DIR="$PWD/vendor/ffmpeg/macos-arm64" EDITOR_OCIO_DIR="$PWD/vendor/ocio/macos-arm64"
 

@@ -198,9 +198,9 @@ unsafe fn append(
 
 pub const MIX_SAMPLE_RATE: u32 = 48_000;
 const MONO_16K_SAMPLE_RATE: u32 = 16_000;
-/// Upper bound on initial `Vec::with_capacity` preallocation in `decode_mono_16k_with` (10 min at
+/// Upper bound on initial `Vec::with_capacity` preallocation in `decode_mono_with` (10 min at
 /// 16 kHz = ~38.4 MiB) so corrupt huge container durations cannot OOM-abort before decoding starts.
-const MAX_MONO_16K_INITIAL_CAPACITY: usize = MONO_16K_SAMPLE_RATE as usize * 60 * 10;
+const MAX_MONO_INITIAL_CAPACITY: usize = MONO_16K_SAMPLE_RATE as usize * 60 * 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaveformPeaks {
@@ -260,10 +260,10 @@ impl AudioDecoder {
         Self::open_configured(path, (!map.is_empty()).then_some(map), MIX_SAMPLE_RATE, 2)
     }
 
-    /// Opens the file's primary audio stream resampled directly to 16 kHz mono float32 via FFmpeg's
+    /// Opens the file's primary audio stream resampled directly to mono float32 at `rate` via FFmpeg's
     /// band-limited `SwrContext` (avoiding high-frequency aliasing).
-    fn open_mono_16k(path: &Path) -> Result<Self, DecodeError> {
-        Self::open_configured(path, None, MONO_16K_SAMPLE_RATE, 1)
+    fn open_mono(path: &Path, rate: u32) -> Result<Self, DecodeError> {
+        Self::open_configured(path, None, rate, 1)
     }
 
     fn open_configured(
@@ -811,47 +811,46 @@ pub fn extract_waveform_peaks(
 }
 
 pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, DecodeError> {
-    let (_, samples) = decode_mono_16k_with(path, |_| Ok(()), |_, _, _| Ok(true), |e| e)?;
+    decode_mono(path, MONO_16K_SAMPLE_RATE)
+}
+
+/// Decodes the whole file to mono `f32` at `rate`; stereo is averaged.
+pub fn decode_mono(path: &Path, rate: u32) -> Result<Vec<f32>, DecodeError> {
+    let (_, samples) = decode_mono_with(path, rate, |_| Ok(()), |_, _, _| Ok(true), |e| e)?;
     Ok(samples.unwrap_or_default())
 }
 
-fn bounded_mono_16k_initial_capacity(duration_seconds: f64) -> usize {
+fn bounded_mono_initial_capacity(duration_seconds: f64, rate: u32) -> usize {
     if !duration_seconds.is_finite() || duration_seconds <= 0.0 {
         return 0;
     }
-    let expected_f = (duration_seconds * f64::from(MONO_16K_SAMPLE_RATE)).ceil();
-    if !expected_f.is_finite() || expected_f >= MAX_MONO_16K_INITIAL_CAPACITY as f64 {
-        return MAX_MONO_16K_INITIAL_CAPACITY;
-    }
-    (expected_f as usize)
-        .saturating_add(64)
-        .min(MAX_MONO_16K_INITIAL_CAPACITY)
+    let expected = (duration_seconds * f64::from(rate)).ceil() as usize;
+    expected.saturating_add(64).min(MAX_MONO_INITIAL_CAPACITY)
 }
 
-/// Decodes `path` to mono 16 kHz `f32` via a band-limited 16 kHz mono `SwrContext`, invoking
+/// Decodes `path` to mono `f32` at `rate` via a band-limited mono `SwrContext`, invoking
 /// `on_duration(duration_seconds)` immediately after opening the container (before allocating the
 /// output buffer or reading packets) to create state `S`, and
 /// `on_progress(&mut state, fraction, decoded_samples)` after each decoded chunk. Returning `Ok(false)` from
 /// `on_progress` stops decode immediately and returns `Ok((state, None))`.
-pub fn decode_mono_16k_with<S, E>(
+pub fn decode_mono_with<S, E>(
     path: &Path,
+    rate: u32,
     on_duration: impl FnOnce(f64) -> Result<S, E>,
     mut on_progress: impl FnMut(&mut S, f32, usize) -> Result<bool, E>,
     mut map_decode: impl FnMut(DecodeError) -> E,
 ) -> Result<(S, Option<Vec<f32>>), E> {
-    let mut decoder = AudioDecoder::open_mono_16k(path).map_err(&mut map_decode)?;
+    let mut decoder = AudioDecoder::open_mono(path, rate).map_err(&mut map_decode)?;
     let mut state = on_duration(decoder.duration_seconds)?;
-    let expected = if decoder.duration_seconds.is_finite() && decoder.duration_seconds > 0.0 {
-        let est = (decoder.duration_seconds * f64::from(MONO_16K_SAMPLE_RATE)).ceil();
-        if est.is_finite() && est < usize::MAX as f64 {
-            est as usize
-        } else {
-            0
-        }
+    let expected = if decoder.duration_seconds.is_finite() {
+        (decoder.duration_seconds * f64::from(rate)).ceil() as usize
     } else {
         0
     };
-    let mut mono = Vec::with_capacity(bounded_mono_16k_initial_capacity(decoder.duration_seconds));
+    let mut mono = Vec::with_capacity(bounded_mono_initial_capacity(
+        decoder.duration_seconds,
+        rate,
+    ));
     let mut buf = vec![0.0_f32; 2048];
     loop {
         let got = decoder.read_mono_into(&mut buf).map_err(&mut map_decode)?;
@@ -1184,15 +1183,15 @@ mod tests {
     }
 
     #[test]
-    fn bounded_mono_16k_initial_capacity_caps_corrupt_durations() {
-        assert_eq!(bounded_mono_16k_initial_capacity(0.0), 0);
-        assert_eq!(bounded_mono_16k_initial_capacity(-5.0), 0);
-        assert_eq!(bounded_mono_16k_initial_capacity(f64::NAN), 0);
-        assert_eq!(bounded_mono_16k_initial_capacity(f64::INFINITY), 0);
+    fn bounded_mono_initial_capacity_caps_corrupt_durations() {
+        assert_eq!(bounded_mono_initial_capacity(0.0, 16_000), 0);
+        assert_eq!(bounded_mono_initial_capacity(-5.0, 16_000), 0);
+        assert_eq!(bounded_mono_initial_capacity(f64::NAN, 16_000), 0);
+        assert_eq!(bounded_mono_initial_capacity(f64::INFINITY, 16_000), 0);
         assert_eq!(
-            bounded_mono_16k_initial_capacity(1e12),
-            MAX_MONO_16K_INITIAL_CAPACITY
+            bounded_mono_initial_capacity(1e12, 16_000),
+            MAX_MONO_INITIAL_CAPACITY
         );
-        assert_eq!(bounded_mono_16k_initial_capacity(10.0), 160_064);
+        assert_eq!(bounded_mono_initial_capacity(10.0, 16_000), 160_064);
     }
 }

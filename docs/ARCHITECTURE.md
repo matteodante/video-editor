@@ -34,6 +34,7 @@
 ### `editor-vision`
 - Single ONNX Runtime environment per process loaded from pinned `vendor/onnxruntime/<platform>/` (`ort` without download features, telemetry off; zero HTTP crates).
 - SHA-256 verified `ModelStore` supporting Whisper base speech-to-text (`TranscriptProvider`) and opt-in Apache-2.0 SAM 2.1 Hiera Tiny segmentation (`RotoProvider`) with `MemoryBudget` reservation checks.
+- `beat_this.rs` runs the "Beat This!" small model (MIT, 11 MB, shipped in the apps' `models/` resources) over a song's 22.05 kHz mono mix and returns the beats and downbeats heard; `editor beat-track` prints them for the `beats` tool.
 
 ### `editor-audio-host` and `editor-plugins`
 - `editor-audio-host`: Out-of-process crash-isolated CLAP 1.2, VST3 (>= 3.8.0 MIT), and AudioUnit host (`editor-audio-worker`) over shared memory with automatic per-bus PDC and native editor windows.
@@ -75,7 +76,7 @@ One table of English-only tools over the native Rust engine (zero external `ffmp
 | `catalog` | Lists capabilities, all Session commands (incl. `insertItems`, `patchItems`, `setMarkers`, `setTimelineInOut`, `setUiMeta` with `params`), `cliSubcommands`, GPU/warp effects, transitions, and layer styles (`editor catalog --json`). |
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
-| `beats` | Detects bass hits via native 16 kHz PCM decode, fits the steady beat and bar grid under them (`fitBeatGrid`), and inserts sorted markers. |
+| `beats` | Detects bass hits via native 16 kHz PCM decode, fits the steady beat and bar grid of the song (`fitBeatGrid`) to the beats the beat model hears (to the bass when the model is not installed), and inserts sorted markers. |
 | `projects`, `create_project`, `import_media` | List, create and fill projects of the app's library (`library.mjs`; `test/library.test.ts` reads the result back through `workspace-fs`). |
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |

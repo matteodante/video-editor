@@ -67,6 +67,13 @@ if (!ONNXRUNTIME_FILES.every((name) => existsSync(path.join(onnxRuntimeDir, name
   )
 }
 
+const BEAT_MODEL_FILES = ['beat_this_small.onnx', 'mel_spectrogram.onnx', 'LICENSE']
+const beatModelCandidates = ['.', '..'].map((up) => path.resolve(repoRoot, up, 'vendor/models/beat-this-small'))
+const beatModelDir = beatModelCandidates.find((dir) => BEAT_MODEL_FILES.every((name) => existsSync(path.join(dir, name))))
+if (!beatModelDir) {
+  throw new Error(`Missing the beat model (checked: ${beatModelCandidates.join(', ')}); run sh video-editor/scripts/fetch-beat-model.sh`)
+}
+
 const ocioCandidates = [
   ...(process.env.EDITOR_OCIO_DIR ? [path.resolve(process.env.EDITOR_OCIO_DIR)] : []),
   path.join(repoRoot, 'vendor/ocio/windows-x64'),
@@ -304,6 +311,12 @@ const onnxRuntimeBundleDir = path.join(resourcesDir, 'onnxruntime')
 mkdirSync(onnxRuntimeBundleDir, { recursive: true })
 for (const name of ONNXRUNTIME_FILES) {
   copyFileSync(path.join(onnxRuntimeDir, name), path.join(onnxRuntimeBundleDir, name))
+}
+
+const beatModelBundleDir = path.join(resourcesDir, 'models/beat-this-small')
+mkdirSync(beatModelBundleDir, { recursive: true })
+for (const name of BEAT_MODEL_FILES) {
+  copyFileSync(path.join(beatModelDir, name), path.join(beatModelBundleDir, name))
 }
 
 const ocioBundleDir = path.join(resourcesDir, 'ocio')

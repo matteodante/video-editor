@@ -9,7 +9,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, `ai-host.ts`)
 - `desktop/packages/mcp-server/`: one tool table (`src/tools.mjs`) served as an MCP stdio server and as the `video-editor` command line (English only)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
-- `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), `fetch-dxc.sh`, verification scripts, benchmarks
+- `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), beat model (`fetch-beat-model.sh`), `fetch-dxc.sh`, verification scripts, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
 - `.agents/skills/verify-editor/SKILL.md`: End-to-end verification (`doctor`, `drive-render`, `drive-mcp`, `cleanup`)
 - `skills/video-editor/SKILL.md`: External user-facing MCP skill
@@ -77,6 +77,6 @@ Live CDP scripts live under `desktop/scripts/` (`run-e2e.mjs` runs all 14 suites
 Vendored build prerequisites (`vendor/` beside parent workspace, or inside checkout via `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` / `EDITOR_ONNXRUNTIME_PATH`):
 - `sh scripts/build-ffmpeg-shared.sh` (`*-win.sh` + `fetch-dxc.sh` on Windows)
 - `sh scripts/build-ocio-static.sh` (`*-win.sh` inside MSVC x64 developer shell on Windows)
-- `sh scripts/fetch-onnxruntime.sh`
+- `sh scripts/fetch-onnxruntime.sh` and `sh scripts/fetch-beat-model.sh`
 
 Preserve existing line endings per `.gitattributes` (`* -text`; LF for new files and shell scripts).

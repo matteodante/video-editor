@@ -106,6 +106,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
 | `crates/editor-bridge/src/captions.rs` | `v2` | SRT, WebVTT and ASS read and written for the desktop shell, and project transcripts mapped onto the cut timeline as captions |
 | `crates/editor-bridge/src/transcribe.rs` | `v2` | engine-process calls for local transcription and the model store (`transcribeMedia`, `visionModels`, `visionInstallPart`, `visionRemoveModel`) |
+| `crates/editor-engine/src/beats.rs` | `v2` | beats and bars of a media file: native 22.05 kHz mono decode and the beat model of `editor-vision` |
 | `crates/editor-engine/src/transcript.rs` | `v2` | local transcription of a media file: native 16 kHz decode, the `MemoryBudget` inference ceiling, Whisper from `editor-vision`, returned in source seconds |
 | `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
 | `crates/editor-engine/examples/transcribe_stages.rs` | `v2` | memory diagnosis: physical footprint and peak after the encoder, the first decoder pass and the greedy loop of one 30 s window |
@@ -147,7 +148,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/examples/media_viewer_bench.rs` | `v2` | media viewer open-to-first-frame and two-viewer seek rate bench (clip path from an env var) |
 | `crates/editor-engine/examples/reverse_audio_bench.rs` | `v2` | reverse audio chunk rendering real-time ratio bench |
 | `crates/editor-ffmpeg-sys/` | `v2` | |
-| `crates/editor-vision/` | `v2` | local inference: ONNX Runtime (`ort`, MIT OR Apache-2.0) loaded from a pinned dylib, SHA-256 pinned model manifests and a store that verifies then renames, Whisper (weights MIT) speech to text with OpenAI's timestamp rules and voiced-frame word timing, and opt-in SAM 2.1 Hiera Tiny ONNX segmentation (`roto_onnx.rs`) |
+| `crates/editor-vision/` | `v2` | local inference: ONNX Runtime (`ort`, MIT OR Apache-2.0) loaded from a pinned dylib, SHA-256 pinned model manifests and a store that verifies then renames, Whisper (weights MIT) speech to text with OpenAI's timestamp rules and voiced-frame word timing, beats and bars with the "Beat This!" small model (MIT, `beat_this.rs`, after `CPJKU/beat_this` and `danigb/beat-this-rs`), and opt-in SAM 2.1 Hiera Tiny ONNX segmentation (`roto_onnx.rs`) |
 | `crates/editor-audio-host/` | `v2` | out-of-process crash-isolated CLAP 1.2 (MIT), Steinberg VST3 >= 3.8.0 (MIT), and macOS AudioUnit audio plugin host over lock-free shared-memory audio rings, automatic per-bus PDC, scanner, and native HWND/NSView window helper |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); BiDi by `unicode-bidi`, grapheme clusters by `unicode-segmentation`, bitmap glyphs decoded by `png` (MIT/Apache-2.0), `line.rs`, `cluster.rs`, `color.rs` and `bitmap.rs` written here; the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
@@ -725,6 +726,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/preview/hooks/use-throttled-frame.test.ts` | `v2` | Vitest regression specs for paused seek delivery and trailing scrub updates in `useThrottledFrame` |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
+| `scripts/fetch-beat-model.sh` | `v2` | fetches the pinned "Beat This!" small ONNX model and its licence into `vendor/models/beat-this-small/`, checking each SHA-256 |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
 | `scripts/check-transcript-cuts.mjs` | `v2` | end-to-end text-based cut check through the `editor` CLI: transcribe, delete sentences and pauses, write SRT, export, transcribe the export |
 | `scripts/transcript-cut-judge.mjs` | `v2` | judges a text-based cut from its export's transcript and SRT (deleted sentences gone, kept ones heard, duration, caption offsets), shared by the CLI and desktop live checks |

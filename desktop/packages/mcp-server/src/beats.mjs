@@ -23,6 +23,13 @@ const TYPICAL_SPREAD_OCTAVES = 1.4
 const TEMPO_BEATS = 8
 const OFF_BEAT_PENALTY = 0.3
 const GRID_TEMPO_RANGE = 0.015
+/** The model hears in steps of this length; within one step the sound places the grid. */
+const MODEL_STEP_SECONDS = 0.02
+/** A song straying further than this from its grid is heard off the beat. */
+const STEADY_SECONDS = 0.05
+const MIN_HEARD_BEATS = 4
+/** Beats in a bar, the usual ones first. */
+const METERS = [4, 3]
 const GRID_MAX_SECONDS = 600
 const DRIFT_WINDOW_SECONDS = 20
 
@@ -380,12 +387,12 @@ function pulseAt(onset, hopSeconds, bpm, from = 0, to = onset.length) {
   return { clarity: Math.hypot(re, im) / total, phase: phase < 0 ? phase + beat : phase }
 }
 
-function refineTempo(onset, hopSeconds, bpm) {
+function refineTempo(onset, hopSeconds, bpm, range = bpm * GRID_TEMPO_RANGE) {
   // Two tempos closer than one beat over the whole length peak together, so this step cannot miss the peak.
-  let step = 60 / (onset.length * hopSeconds) / 8
-  const range = bpm * GRID_TEMPO_RANGE
+  let step = Math.min(range, 60 / (onset.length * hopSeconds) / 8)
   let best = { bpm, ...pulseAt(onset, hopSeconds, bpm) }
   const consider = (candidate) => {
+    if (Math.abs(candidate - bpm) > range) return
     const pulse = pulseAt(onset, hopSeconds, candidate)
     if (pulse.clarity > best.clarity) best = { bpm: candidate, ...pulse }
   }
@@ -432,47 +439,124 @@ function gridDrift(onset, hopSeconds, { bpm, clarity, phase }) {
   return drift
 }
 
+/** Beats as impulses, so they can be folded like onsets. A downbeat also being a beat counts twice. */
+function beatImpulses({ beats, downbeats }, length, hopSeconds) {
+  const impulses = new Float32Array(length)
+  for (const time of [...beats, ...downbeats]) impulses[Math.floor(time / hopSeconds)] += 1
+  return impulses
+}
+
+/** Mean tempo of the beats heard, leaving out the gaps where one was missed or added. */
+function tempoOfBeats(beats) {
+  const gaps = beats.slice(1).map((time, i) => time - beats[i])
+  const median = [...gaps].sort((a, b) => a - b)[gaps.length >> 1]
+  const usual = gaps.filter((gap) => Math.abs(gap - median) <= 0.15 * median)
+  return (60 * usual.length) / usual.reduce((sum, gap) => sum + gap, 0)
+}
+
+/** Time between `from` and `to` where the onsets pile up once the song is folded on itself beat by beat. */
+function foldedPhase(onset, hopSeconds, beat, from, to) {
+  let phase = from
+  let strongest = -1
+  for (let candidate = from; candidate < to; candidate += hopSeconds) {
+    const strength = meanOnsetEvery(onset, hopSeconds, candidate, beat)
+    if (strength > strongest) [phase, strongest] = [candidate, strength]
+  }
+  return phase
+}
+
+/** Index of the largest value and its lead over the next one, 0 to 1. */
+function leader(values) {
+  const [first, second = 0] = [...values].sort((a, b) => b - a)
+  return { index: values.indexOf(first), lead: first > 0 ? 1 - second / first : 0 }
+}
+
+/** The bass or the whole band, whichever pulses more clearly around `bpm`. */
+function clearestPulse({ bass, band, hopSeconds }, bpm, range) {
+  const [inBass, inBand] = [bass, band].map((onset) => ({ onset, ...refineTempo(onset, hopSeconds, bpm, range) }))
+  return inBand.clarity > inBass.clarity ? inBand : inBass
+}
+
 /**
- * The steady beats and bars under a song, from the onsets of its bass (or of the whole band when that pulses more
- * clearly). The beat is where the onsets pile up once the song is folded on itself beat by beat, and the bar starts on
- * the beat with the strongest bass, which is a guess: `downbeatConfidence` is its lead over the next one, 0 to 1.
+ * Tempo, beat and bar from the onsets alone: the beat is where they pile up, and the bar starts on the beat with the
+ * strongest bass, which is often wrong.
+ */
+function pulseOfSound(sound, bpm, beatsPerBar = 4) {
+  const { bass, hopSeconds } = sound
+  const pulse = clearestPulse(sound, bpm)
+  const beat = 60 / pulse.bpm
+  const phase = foldedPhase(pulse.onset, hopSeconds, beat, 0, beat)
+  const bassOfBeat = (k) => meanOnsetEvery(bass, hopSeconds, phase + k * beat, beatsPerBar * beat, beat / 8)
+  return {
+    ...pulse,
+    phase,
+    beatsPerBar,
+    bar: leader(Array.from({ length: beatsPerBar }, (_, k) => bassOfBeat(k))),
+    drift: gridDrift(pulse.onset, hopSeconds, pulse),
+  }
+}
+
+/** Tempo, beat and bar from the beats and downbeats a model heard; the sound places them within one model step. */
+function pulseOfBeats(heard, sound, bpm, beatsPerBar) {
+  const { bass, hopSeconds } = sound
+  const impulses = beatImpulses(heard, bass.length, hopSeconds)
+  const near = refineTempo(impulses, hopSeconds, bpm)
+  const pulse = clearestPulse(sound, near.bpm, (near.bpm * MODEL_STEP_SECONDS) / (bass.length * hopSeconds))
+  const beat = 60 / pulse.bpm
+  const heardPulse = { bpm: pulse.bpm, ...pulseAt(impulses, hopSeconds, pulse.bpm) }
+  const [from, to] = [heardPulse.phase - MODEL_STEP_SECONDS, heardPulse.phase + MODEL_STEP_SECONDS]
+  const phase = foldedPhase(pulse.onset, hopSeconds, beat, from, to)
+
+  const downbeats = heard.downbeats.map((time) => Math.round((time - phase) / beat))
+  const votesFor = (length) => {
+    const votes = Array(length).fill(0)
+    for (const n of downbeats) votes[((n % length) + length) % length] += 1
+    return votes
+  }
+  // Scattered downbeats agree by chance more often in a short bar, so only the agreement beyond chance counts.
+  const agreement = (length) => (Math.max(...votesFor(length)) * length - downbeats.length) / (length - 1)
+  const meter = beatsPerBar ?? METERS.reduce((best, length) => (agreement(length) > agreement(best) ? length : best))
+  return {
+    ...pulse,
+    phase,
+    beatsPerBar: meter,
+    bar: leader(votesFor(meter)),
+    drift: gridDrift(impulses, hopSeconds, heardPulse),
+  }
+}
+
+/**
+ * The steady beats and bars under a song, from `heard` (the beats and downbeats of a beat model) when there is one and
+ * from the sound alone otherwise. `downbeatConfidence` is the lead of the beat the bar starts on over the next one, 0
+ * to 1. `steady` is false when the song strays from the grid enough to hear it.
  * @param {Float32Array} samples Mono audio samples in [-1, 1]
  * @param {number} sampleRate Sample rate in Hz
- * @param {{ bpm?: number, firstDownbeat?: number, beatsPerBar?: number }} [known] What is already known of the song.
- *   `bpm` is refined by up to 1.5%; `firstDownbeat` (seconds) is kept.
+ * @param {{ bpm?: number, firstDownbeat?: number, beatsPerBar?: number, heard?: { beats: number[], downbeats: number[] } | null }} [known]
+ *   What is already known of the song. `bpm` is refined by up to 1.5%; `firstDownbeat` (seconds) is kept.
  */
-export function fitBeatGrid(samples, sampleRate, { bpm, firstDownbeat, beatsPerBar = 4 } = {}) {
+export function fitBeatGrid(samples, sampleRate, { bpm, firstDownbeat, beatsPerBar, heard } = {}) {
   const { low, full, hopSeconds } = envelopes(samples.subarray(0, GRID_MAX_SECONDS * sampleRate), sampleRate)
-  const about = bpm ?? estimateBpm(samples, sampleRate)
+  const inReach = (time) => time < low.length * hopSeconds
+  const beats = heard?.beats.filter(inReach) ?? []
+  const about = bpm ?? (beats.length >= MIN_HEARD_BEATS ? tempoOfBeats(beats) : estimateBpm(samples, sampleRate))
   if (!about || low.length < 2) return null
-  const bass = onsetStrength(low)
-  const fits = [bass, onsetStrength(full)].map((onset) => ({ onset, ...refineTempo(onset, hopSeconds, about) }))
-  const fit = fits[1].clarity > fits[0].clarity ? fits[1] : fits[0]
-  if (fit.clarity === 0) return null
-  const beat = 60 / fit.bpm
-  const bar = beatsPerBar * beat
-
-  let start = firstDownbeat
-  let downbeatConfidence = 1
-  if (start === undefined) {
-    let phase = 0
-    let strongest = -1
-    for (let candidate = 0; candidate < beat; candidate += hopSeconds) {
-      const strength = meanOnsetEvery(fit.onset, hopSeconds, candidate, beat)
-      if (strength > strongest) [phase, strongest] = [candidate, strength]
-    }
-    const byBeat = Array.from({ length: beatsPerBar }, (_, k) => meanOnsetEvery(bass, hopSeconds, phase + k * beat, bar, beat / 8))
-    const [first, second = 0] = [...byBeat].sort((a, b) => b - a)
-    start = phase + byBeat.indexOf(first) * beat
-    downbeatConfidence = first > 0 ? 1 - second / first : 0
-  }
+  const sound = { bass: onsetStrength(low), band: onsetStrength(full), hopSeconds }
+  const pulse =
+    beats.length >= MIN_HEARD_BEATS
+      ? pulseOfBeats({ beats, downbeats: heard.downbeats.filter(inReach) }, sound, about, beatsPerBar)
+      : pulseOfSound(sound, about, beatsPerBar)
+  if (pulse.clarity === 0) return null
+  const beat = 60 / pulse.bpm
+  const bar = pulse.beatsPerBar * beat
+  const start = firstDownbeat ?? pulse.phase + pulse.bar.index * beat
   return {
-    bpm: fit.bpm,
-    beatsPerBar,
+    bpm: pulse.bpm,
+    beatsPerBar: pulse.beatsPerBar,
     beatSeconds: beat,
     firstDownbeatSeconds: ((start % bar) + bar) % bar,
-    downbeatConfidence,
-    driftSeconds: gridDrift(fit.onset, hopSeconds, fit),
+    downbeatConfidence: firstDownbeat === undefined ? pulse.bar.lead : 1,
+    driftSeconds: pulse.drift,
+    steady: pulse.drift <= STEADY_SECONDS,
   }
 }
 
@@ -484,10 +568,27 @@ export function gridTimes(grid, duration, every = 1) {
 }
 
 /**
- * Detect music beats from a WAV, audio, or video file.
+ * When every beat and every bar of a song starts. A song that strays from its grid gets the beats heard one by one,
+ * unless the caller described the grid.
+ */
+function songTimes(grid, durationSeconds, { heard, bpm, firstDownbeat, beatsPerBar }) {
+  if (!grid) return { beatTimes: [], barTimes: [] }
+  const described = [bpm, firstDownbeat, beatsPerBar].some((known) => known !== undefined)
+  if (heard?.beats.length >= MIN_HEARD_BEATS && !grid.steady && !described) {
+    return { beatTimes: heard.beats, barTimes: heard.downbeats }
+  }
+  return {
+    beatTimes: gridTimes(grid, durationSeconds),
+    barTimes: gridTimes(grid, durationSeconds, grid.beatsPerBar),
+  }
+}
+
+/**
+ * Find the bass hits, the tempo, the beats and the bars of a WAV, audio, or video file.
  * @param {string} filePath
- * @param {{ strength?: number, fps?: number, bpm?: number, firstDownbeat?: number, beatsPerBar?: number, addon?: { decodeAudioMono16k?: Function }, editorCliBin?: string, resolveEditorCliBin?: Function }} [options]
- * @returns {Promise<{ bpm: number | null, count: number, timesSeconds: number[], frames: number[], durationSeconds: number, grid: ReturnType<typeof fitBeatGrid> }>}
+ * @param {{ strength?: number, fps?: number, bpm?: number, firstDownbeat?: number, beatsPerBar?: number, heard?: { beats: number[], downbeats: number[] }, addon?: { decodeAudioMono16k?: Function }, editorCliBin?: string, resolveEditorCliBin?: Function }} [options]
+ *   `heard` is what the beat model heard in the same file.
+ * @returns {Promise<{ bpm: number | null, count: number, timesSeconds: number[], frames: number[], grid: ReturnType<typeof fitBeatGrid>, beatTimes: number[], barTimes: number[] }>}
  */
 export async function detectBeatsFromFile(filePath, options = {}) {
   const { samples, sampleRate } = await loadMonoAudioFromFile(filePath, {
@@ -496,9 +597,8 @@ export async function detectBeatsFromFile(filePath, options = {}) {
     resolveEditorCliBin: options.resolveEditorCliBin,
   })
   const timesSeconds = detectBeats(samples, sampleRate, { strength: options.strength })
-  const { bpm, firstDownbeat, beatsPerBar } = options
-  const hasTempo = timesSeconds.length >= 2 || bpm !== undefined
-  const grid = hasTempo ? fitBeatGrid(samples, sampleRate, { bpm, firstDownbeat, beatsPerBar }) : null
+  const hasTempo = timesSeconds.length >= 2 || options.bpm !== undefined || options.heard?.beats.length >= MIN_HEARD_BEATS
+  const grid = hasTempo ? fitBeatGrid(samples, sampleRate, options) : null
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : null
   const frames = fps
     ? Array.from(new Set(timesSeconds.map((t) => Math.round(t * fps)))).sort((a, b) => a - b)
@@ -508,7 +608,7 @@ export async function detectBeatsFromFile(filePath, options = {}) {
     count: timesSeconds.length,
     timesSeconds,
     frames,
-    durationSeconds: samples.length / sampleRate,
     grid,
+    ...songTimes(grid, samples.length / sampleRate, options),
   }
 }
