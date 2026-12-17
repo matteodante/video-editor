@@ -540,7 +540,7 @@ test('beats reports the tempo of the music, not the spacing of the kick drum', a
       const measured = await bpmOf(buildDrumLoopSamples({ bpm }))
       assert.ok(Math.abs(measured - bpm) <= 1, `kick on every other beat at ${bpm} BPM read as ${measured}`)
     }
-    for (const bpm of [60, 170]) {
+    for (const bpm of [40, 60, 170, 220]) {
       const measured = await bpmOf(buildPulseSamples({ bpm, durationSec: 12 }))
       assert.ok(Math.abs(measured - bpm) <= 1, `kick on every beat at ${bpm} BPM read as ${measured}`)
     }
