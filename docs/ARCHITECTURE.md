@@ -47,11 +47,11 @@
 
 ### `editor-engine`
 - Transport-agnostic `EngineApi`, atomic auto-save journal, `StabilizationInspector`, persistent `RenderQueue`, `project_collect`, and adaptive `MemoryBudget`.
-- Demand-driven `render_graph/` executor with two-tier VRAM + persistent LRU SSD `disk_cache`, strict OS-split `proxy_{macos,windows,other}.rs`, 2D/planar/mask tracker, bundle-adjusted SfM 3D camera solver, `RotoProvider`/`InpaintProvider`, and cross-GPU golden visual regression suite (`tests/visual_regression.rs` for Metal & DX12).
+- Demand-driven `render_graph/` executor with two-tier VRAM + persistent LRU SSD `disk_cache`, strict OS-split `proxy_{macos,windows,other}.rs`, 2D/planar/mask tracker, `scenes` footage analysis (dead time, hard cuts, best windows), bundle-adjusted SfM 3D camera solver, `RotoProvider`/`InpaintProvider`, and cross-GPU golden visual regression suite (`tests/visual_regression.rs` for Metal & DX12).
 - Modular `playback/` scheduler (`control`, `kits`, `maker`, `producer`), keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
-- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `beats`).
+- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `beats`).
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView` viewport hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - Desktop shell (`editor-ui` + `electron-main`): desktop-first 1B architecture (zero browser-legacy storage/fallbacks), dockable workspaces, Icon-Tab 2A inspector, and native preflight/file pickers.
@@ -81,6 +81,6 @@ One table of English-only tools over the native Rust engine (zero external `ffmp
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |
 | `export` | Runs native hardware export with frame-range slicing and audio muxing. |
-| `cli` | Invokes any allow-listed `editor` CLI subcommand declared in `editor catalog --json` (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`). |
+| `cli` | Invokes any allow-listed `editor` CLI subcommand declared in `editor catalog --json` (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `frame`). |
 
 Set `EDITOR_PROJECT=/path/to/project.json` (or pass `projectPath` per call; optional `EDITOR_CLI_BIN`, `EDITOR_ADDON_PATH` and `EDITOR_WORKSPACE`, the library's folder).

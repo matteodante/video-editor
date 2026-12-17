@@ -20,6 +20,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
 | `crates/editor-cli/src/captions.rs` | `v2` | `editor transcribe`, `editor captions` (a transcript as the timeline plays it, as SRT, WebVTT or ASS) and `editor subtitles` (format conversion) |
 | `crates/editor-cli/src/media.rs` | `v2` | `editor probe` (and its `--record` library form), `beats`, `thumbnail`, `filmstrip` and `proxy` |
+| `crates/editor-cli/src/scenes.rs` | `v2` | `editor scenes`: options, progress on stderr and the JSON report of `editor-engine`'s `scenes` |
+| `crates/editor-cli/tests/scenes.rs` | `v2` | `editor scenes` end to end on a synthetic clip, its refusals and its option checks |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
