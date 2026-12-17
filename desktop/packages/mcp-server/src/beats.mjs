@@ -19,6 +19,7 @@ const NATIVE_DECODE_SAMPLE_RATE = 16000
 const MIN_BPM = 40
 const MAX_BPM = 220
 const TYPICAL_BPM = 120
+const TYPICAL_SPREAD_OCTAVES = 1.4
 const TEMPO_BEATS = 8
 const OFF_BEAT_PENALTY = 0.3
 
@@ -321,8 +322,9 @@ function onsetAutocorrelation(onset, maxLag) {
 }
 
 /**
- * Tempo whose beats line up best with themselves over the next bars. Off-beats count against it, or half the
- * tempo would score the same, and between equal scores the tempo closer to `TYPICAL_BPM` wins.
+ * Tempo at which the onsets repeat best over the next beats. Onsets halfway or a third of the way between two
+ * beats count against it, or a half or a third of the true tempo would fit as well. Music often fits several
+ * tempos, so the score also leans towards `TYPICAL_BPM`.
  */
 function estimateBpm(samples, sampleRate) {
   const { full, hopSeconds } = envelopes(samples, sampleRate)
@@ -343,9 +345,12 @@ function estimateBpm(samples, sampleRate) {
     if (beats < 1) continue
     let sum = 0
     for (let k = 1; k <= beats; k += 1) {
-      sum += at(k * beatHops) - OFF_BEAT_PENALTY * at((k - 0.5) * beatHops)
+      const halfway = at((k - 0.5) * beatHops)
+      const thirds = (at((k - 1 / 3) * beatHops) + at((k - 2 / 3) * beatHops)) / 2
+      sum += at(k * beatHops) - OFF_BEAT_PENALTY * Math.max(halfway, thirds)
     }
-    const score = (sum / beats) * Math.exp(-0.5 * Math.log2(bpm / TYPICAL_BPM) ** 2)
+    const octavesFromTypical = Math.log2(bpm / TYPICAL_BPM) / TYPICAL_SPREAD_OCTAVES
+    const score = (sum / beats) * Math.exp(-0.5 * octavesFromTypical ** 2)
     if (score > bestScore) {
       best = bpm
       bestScore = score
