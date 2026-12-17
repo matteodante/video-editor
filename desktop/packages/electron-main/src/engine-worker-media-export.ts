@@ -200,9 +200,13 @@ export async function handleMediaAndExportMessage(
       reply({ type: 'extractWaveformResult', waveform })
       return true
     }
-    case 'decodeAudioMono16k': {
-      const samples = await addon.decodeAudioMono16k(String(msg.path ?? ''))
-      reply({ type: 'decodeAudioMono16kResult', samples })
+    case 'songBeats': {
+      const beats = await addon.songBeats(
+        String(msg.path ?? ''),
+        String(msg.modelsRoot ?? ''),
+        String(msg.runtimePath ?? ''),
+      )
+      reply({ type: 'songBeatsResult', beats })
       return true
     }
     case 'transcribeMedia': {

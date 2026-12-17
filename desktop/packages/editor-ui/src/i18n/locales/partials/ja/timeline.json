@@ -245,7 +245,7 @@
       "appliedEffectToClips": "クリップにエフェクトを適用しました",
       "selectAvClipFirst": "先にAVクリップを選択してください",
       "beatsAnalysing": "ビートを検出中…",
-      "beatsNone": "このクリップに強い低音のヒットは見つかりませんでした",
+      "beatsNone": "このクリップにビートは見つかりませんでした",
       "beatsMarked_one": "{{count}} 個のビートをマークしました",
       "beatsMarked_other": "{{count}} 個のビートをマークしました",
       "beatsFailed": "このクリップのビートを検出できませんでした"

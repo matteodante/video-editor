@@ -82,7 +82,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Cut on the strong beats of the song, not on every beat: right-click the song and choose **Mark Beats** (a marker on every strong bass hit), or mark them yourself with `M`, then let each clip run from one marker to the next.',
+          text: 'Cut where the bars of the song start, not on every beat: right-click the song and choose **Mark Beats** (a marker on every beat, in another colour where a bar starts), or mark them yourself with `M`, then let each clip run from one bar to a later one.',
         },
       ],
     },
@@ -91,13 +91,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Put your video clips and a song on the timeline, then click **Smooth edit…** (the sparkle button in the timeline toolbar). The editor finds the song’s beats, lays the video clips end to end from the song’s first beat, each cut to the number of bars you choose, and gives each the smooth-edit look: a fast, slow, fast speed ramp with optical-flow slow motion, motion blur and an eased zoom-in. It is the edit of the drone reels in one step.',
+          text: 'Put your video clips and a song on the timeline, then click **Smooth edit…** (the sparkle button in the timeline toolbar). The editor finds the song’s beats, lays the video clips end to end from the song’s first bar, each cut to the number of bars you choose, and gives each the smooth-edit look: a fast, slow, fast speed ramp with optical-flow slow motion, motion blur and an eased zoom-in. It is the edit of the drone reels in one step.',
         },
         {
           kind: 'steps',
           items: [
             'Add the song and the clips to the timeline. If there is no audio clip, the dialog says **Add a song to the timeline first**.',
-            'Click **Smooth edit…**, pick the song if there is more than one, the **shot length** (1, 2 or 4 bars; a bar is four beats) and whether to add a **short crossfade** at each cut.',
+            'Click **Smooth edit…**, pick the song if there is more than one, the **shot length** (1, 2 or 4 bars) and whether to add a **short crossfade** at each cut.',
             'The dialog says how many clips will change. Click **Apply**.',
           ],
         },

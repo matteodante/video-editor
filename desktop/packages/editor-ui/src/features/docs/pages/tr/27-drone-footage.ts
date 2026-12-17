@@ -79,7 +79,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Her vuruşta değil, şarkının güçlü vuruşlarında kesin: şarkıya sağ tıklayın ve **Vuruşları işaretle** seçeneğini seçin (her güçlü bas vuruşuna bir işaretçi) ya da bunları `M` ile kendiniz işaretleyin, sonra her klibin bir işaretçiden diğerine kadar oynamasına izin verin.',
+          text: 'Her vuruşta değil, şarkının ölçülerinin başladığı yerde kesin: şarkıya sağ tıklayın ve **Vuruşları işaretle** seçeneğini seçin (her vuruşa bir işaretçi, ölçünün başladığı yerde başka renkte) ya da bunları `M` ile kendiniz işaretleyin, sonra her klibin bir ölçü başından sonraki bir ölçü başına kadar oynamasına izin verin.',
         },
       ],
     },
@@ -88,13 +88,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Video kliplerini ve bir şarkıyı zaman çizelgesine koy, ardından **Yumuşak kurgu…** düğmesine tıkla (zaman çizelgesi araç çubuğundaki ışıltılı düğme). Editör şarkının vuruşlarını bulur, video kliplerini ilk vuruştan başlayarak arka arkaya dizer, her birini seçtiğin ölçü sayısına göre keser ve her birine yumuşak kurgu görünümünü verir: optik akışlı ağır çekimle hızlı, yavaş, hızlı bir hız rampası, hareket bulanıklığı ve yumuşak bir yakınlaştırma. Drone reel kurgusu tek adımda biter.',
+          text: 'Video kliplerini ve bir şarkıyı zaman çizelgesine koy, ardından **Yumuşak kurgu…** düğmesine tıkla (zaman çizelgesi araç çubuğundaki ışıltılı düğme). Editör şarkının vuruşlarını bulur, video kliplerini ilk ölçüden başlayarak arka arkaya dizer, her birini seçtiğin ölçü sayısına göre keser ve her birine yumuşak kurgu görünümünü verir: optik akışlı ağır çekimle hızlı, yavaş, hızlı bir hız rampası, hareket bulanıklığı ve yumuşak bir yakınlaştırma. Drone reel kurgusu tek adımda biter.',
         },
         {
           kind: 'steps',
           items: [
             'Şarkıyı ve klipleri zaman çizelgesine ekle. Hiç ses klibi yoksa pencerede **Önce zaman çizelgesine bir şarkı ekleyin** yazar.',
-            '**Yumuşak kurgu…** düğmesine tıkla; birden fazla şarkı varsa şarkıyı, **Çekim uzunluğu** değerini (1, 2 veya 4 ölçü; bir ölçü dört vuruştur) ve **Her kesimde kısa çapraz geçiş** seçeneğini isteyip istemediğini seç.',
+            '**Yumuşak kurgu…** düğmesine tıkla; birden fazla şarkı varsa şarkıyı, **Çekim uzunluğu** değerini (1, 2 veya 4 ölçü) ve **Her kesimde kısa çapraz geçiş** seçeneğini isteyip istemediğini seç.',
             'Pencere kaç klibin değişeceğini söyler. **Uygula** düğmesine tıkla.',
           ],
         },

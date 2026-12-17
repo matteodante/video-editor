@@ -245,7 +245,7 @@
       "appliedEffectToClips": "Efecto aplicado a los clips",
       "selectAvClipFirst": "Selecciona primero un clip de audio y vídeo",
       "beatsAnalysing": "Buscando los beats…",
-      "beatsNone": "No se encontraron golpes de bajo fuertes en este clip",
+      "beatsNone": "No se encontraron beats en este clip",
       "beatsMarked_one": "{{count}} beat marcado",
       "beatsMarked_other": "{{count}} beats marcados",
       "beatsFailed": "No se pudieron encontrar los beats de este clip"

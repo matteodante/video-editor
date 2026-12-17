@@ -245,7 +245,7 @@
       "appliedEffectToClips": "Effetto applicato alle clip",
       "selectAvClipFirst": "Seleziona prima una clip audio/video",
       "beatsAnalysing": "Ricerca dei battiti…",
-      "beatsNone": "Nessun colpo di basso marcato trovato in questa clip",
+      "beatsNone": "Nessun battito trovato in questa clip",
       "beatsMarked_one": "Segnato {{count}} battito",
       "beatsMarked_other": "Segnati {{count}} battiti",
       "beatsFailed": "Impossibile trovare i battiti di questa clip"

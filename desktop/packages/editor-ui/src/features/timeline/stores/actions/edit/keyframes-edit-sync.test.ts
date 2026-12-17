@@ -557,7 +557,7 @@ describe('authoritative Rust editorial action dispatch & projection', () => {
 
     const undoBeforePlan = useSessionStore.getState().undoDepth
     const beats = [0, 15, 30, 45, 60, 75, 90, 105, 120]
-    await applySmoothPlan('song-1', beats, 1, { crossfade: false })
+    await applySmoothPlan('song-1', { beats, bars: [0, 60, 120] }, 1, { crossfade: false })
     expect(planSent).toHaveLength(1)
     expect(planSent[0]?.op).toBe('batch')
     if (planSent[0]?.op === 'batch') {

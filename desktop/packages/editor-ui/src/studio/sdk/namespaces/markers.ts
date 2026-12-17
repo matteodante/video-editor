@@ -38,14 +38,12 @@ import {
 } from '@/features/timeline/stores/actions/marker-actions'
 import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import { markBeats } from '@/studio/beats/mark'
-import { requireClip, requireFrame, requireMarker } from '../context'
+import { requireFrame, requireMarker } from '../context'
 import { invalidArgumentError } from '../errors'
 import { transaction } from '../transaction'
 import type {
-  ClipId,
   Frame,
   MarkerAddInput,
-  MarkerBeatsInput,
   MarkerId,
   MarkerInfo,
   MarkerPatch,
@@ -113,22 +111,6 @@ function add(input: MarkerAddInput): MarkerId {
   return transaction('MARKERS_ADD', () => addMarker(frame, color, label)).value
 }
 
-/** Mark the beats of a clip's audio; `markBeats` is the one undo step. */
-async function addBeats(clipId: ClipId, input: MarkerBeatsInput = {}): Promise<Frame[]> {
-  const method = 'markers.addBeats'
-  requireClip(clipId, method, 'clipId')
-  const strength = input?.strength
-  if (strength !== undefined && !(typeof strength === 'number' && strength >= 0 && strength <= 1)) {
-    throw invalidArgumentError({
-      method,
-      argument: 'strength',
-      expectation: 'a number between 0 and 1',
-      value: strength,
-    })
-  }
-  return markBeats(clipId, { strength })
-}
-
 /** Change the fields the patch names on one marker. */
 function update(id: MarkerId, patch: MarkerPatch): void {
   const method = 'markers.update'
@@ -194,5 +176,5 @@ function clearRange(): void {
  * @example const markers = createMarkersApi(); markers.list()
  */
 export function createMarkersApi(): MarkersApi {
-  return { list, add, addBeats, update, remove, clear, range, setIn, setOut, clearRange }
+  return { list, add, addBeats: markBeats, update, remove, clear, range, setIn, setOut, clearRange }
 }

@@ -5,7 +5,7 @@ const page = {
   slug: 'drone-footage',
   title: 'Images de drone\u00a0: stabiliser, étalonner, accélérer, partager',
   description:
-    'Stabilisation gyro et cadrage, profil D-Log M, looks et ciel, rampes de vitesse avec lissage, flou de mouvement et ralenti fluide, marqueurs de temps forts, montage fluide en un clic, exportation pour Instagram Reels, TikTok et YouTube Shorts, et accès des agents.',
+    'Stabilisation gyro et cadrage, profil D-Log M, looks et ciel, rampes de vitesse avec lissage, flou de mouvement et ralenti fluide, marqueurs de temps, montage fluide en un clic, exportation pour Instagram Reels, TikTok et YouTube Shorts, et accès des agents.',
   category: 'Creative Tools',
   related: ['effects-color', 'keyframes', 'export', 'properties'],
   sections: [
@@ -82,7 +82,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Coupez sur les temps forts de la musique, pas sur chaque temps\u00a0: faites un clic droit sur la musique et choisissez **Marquer les temps forts** (un marqueur sur chaque fort coup de basse), ou marquez-les vous-même avec `M`, puis laissez chaque clip courir d’un marqueur au suivant.',
+          text: 'Coupez là où commencent les mesures de la musique, pas sur chaque temps\u00a0: faites un clic droit sur la musique et choisissez **Marquer les temps** (un marqueur sur chaque temps, d’une autre couleur là où commence une mesure), ou marquez-les vous-même avec `M`, puis laissez chaque clip courir d’un début de mesure à un autre.',
         },
       ],
     },
@@ -91,13 +91,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Placez vos clips vidéo et un morceau sur la timeline, puis cliquez sur **Montage fluide…** (le bouton aux étincelles dans la barre de la timeline). L’éditeur trouve les temps forts du morceau, place les clips vidéo bout à bout à partir du premier temps fort, chacun coupé au nombre de mesures choisi, et donne à chacun le look du montage fluide\u00a0: une rampe de vitesse rapide, lente, rapide avec ralenti par flux optique, flou de mouvement et un zoom avant lissé. C’est le montage des reels de drone en une seule étape.',
+          text: 'Placez vos clips vidéo et un morceau sur la timeline, puis cliquez sur **Montage fluide…** (le bouton aux étincelles dans la barre de la timeline). L’éditeur trouve les temps du morceau, place les clips vidéo bout à bout à partir de la première mesure, chacun coupé au nombre de mesures choisi, et donne à chacun le look du montage fluide\u00a0: une rampe de vitesse rapide, lente, rapide avec ralenti par flux optique, flou de mouvement et un zoom avant lissé. C’est le montage des reels de drone en une seule étape.',
         },
         {
           kind: 'steps',
           items: [
             "Ajoutez le morceau et les clips à la timeline. S’il n’y a aucun clip audio, la boîte de dialogue indique **Ajoutez d'abord un morceau à la timeline**.",
-            'Cliquez sur **Montage fluide…**, choisissez le morceau s’il y en a plusieurs, la **Durée du plan** (1, 2 ou 4 mesures\u00a0; une mesure fait quatre temps) et si vous voulez un **Court fondu enchaîné à chaque coupe**.',
+            'Cliquez sur **Montage fluide…**, choisissez le morceau s’il y en a plusieurs, la **Durée du plan** (1, 2 ou 4 mesures) et si vous voulez un **Court fondu enchaîné à chaque coupe**.',
             'La boîte de dialogue indique combien de clips vont changer. Cliquez sur **Appliquer**.',
           ],
         },

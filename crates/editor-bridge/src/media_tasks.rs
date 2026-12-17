@@ -2,7 +2,7 @@ use crate::reason;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -453,25 +453,42 @@ pub fn extract_waveform_file(
     })
 }
 
-pub struct DecodeMono16kTask {
+pub struct SongBeatsTask {
     path: String,
+    models_root: String,
+    runtime_path: String,
 }
 
-impl Task for DecodeMono16kTask {
-    type Output = Vec<f32>;
-    type JsValue = Float32Array;
+impl Task for SongBeatsTask {
+    type Output = String;
+    type JsValue = String;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        editor_media::audio::decode_mono_16k(std::path::Path::new(&self.path))
-            .map_err(|e| reason(e.to_string()))
+        let found = editor_engine::beats::song_beats(
+            Path::new(&self.path),
+            Path::new(&self.models_root),
+            Path::new(&self.runtime_path),
+            &Default::default(),
+        )
+        .map_err(reason)?;
+        serde_json::to_string(&found).map_err(|e| reason(e.to_string()))
     }
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(Float32Array::new(output))
+        Ok(output)
     }
 }
 
-#[napi(js_name = "decodeAudioMono16k")]
-pub fn decode_audio_mono_16k(path: String) -> AsyncTask<DecodeMono16kTask> {
-    AsyncTask::new(DecodeMono16kTask { path })
+/// Finds the beats and bars of a media file; resolves to the JSON of `SongBeats`, or `null` when it has no beat.
+#[napi(js_name = "songBeats")]
+pub fn song_beats(
+    path: String,
+    models_root: String,
+    runtime_path: String,
+) -> AsyncTask<SongBeatsTask> {
+    AsyncTask::new(SongBeatsTask {
+        path,
+        models_root,
+        runtime_path,
+    })
 }

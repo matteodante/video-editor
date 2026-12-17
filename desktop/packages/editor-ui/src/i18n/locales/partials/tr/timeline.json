@@ -245,7 +245,7 @@
       "appliedEffectToClips": "Efekt kliplere uygulandı",
       "selectAvClipFirst": "Önce bir ses/video klibi seçin",
       "beatsAnalysing": "Vuruşlar aranıyor…",
-      "beatsNone": "Bu klipte güçlü bas vuruşu bulunamadı",
+      "beatsNone": "Bu klipte vuruş bulunamadı",
       "beatsMarked_one": "{{count}} vuruş işaretlendi",
       "beatsMarked_other": "{{count}} vuruş işaretlendi",
       "beatsFailed": "Bu klibin vuruşları bulunamadı"

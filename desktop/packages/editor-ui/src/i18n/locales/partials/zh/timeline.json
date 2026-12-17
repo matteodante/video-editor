@@ -245,7 +245,7 @@
       "appliedEffectToClips": "已将效果应用到剪辑",
       "selectAvClipFirst": "请先选择音视频剪辑",
       "beatsAnalysing": "正在查找节拍…",
-      "beatsNone": "此剪辑中未找到明显的低音节拍",
+      "beatsNone": "此剪辑中未找到节拍",
       "beatsMarked_one": "已标记 {{count}} 个节拍",
       "beatsMarked_other": "已标记 {{count}} 个节拍",
       "beatsFailed": "无法找到此剪辑的节拍"

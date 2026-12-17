@@ -106,6 +106,11 @@ export function addMarker(frame: number, color = '#3B82F6', label = ''): string 
   return id
 }
 
+export function addMarkers(added: readonly ProjectMarker[]): void {
+  const next = [...useMarkersStore.getState().markers, ...added]
+  commitMarkers('ADD_MARKERS', next, { count: added.length })
+}
+
 export function updateMarker(id: string, updates: Partial<Omit<ProjectMarker, 'id'>>): void {
   const current = useMarkersStore.getState().markers
   const next = current.map((m) => (m.id === id ? { ...m, ...updates } : m))

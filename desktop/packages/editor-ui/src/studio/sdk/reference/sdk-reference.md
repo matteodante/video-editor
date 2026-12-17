@@ -875,7 +875,7 @@ await studio.clips.applySmoothEdit('c1', { peak: 4, slow: 0.45, zoom: 0.2 })
 smoothEditTimeline(options?: SmoothEditTimelineOptions): Promise<SmoothEditTimelineResult>
 ```
 
-The smooth edit of the whole timeline, cut to a song, in one call: the song's beats are marked (a marker each, if it has none yet); the video clips are laid end to end from the song's first beat in the order they play, each cut to `bars` bars (four beats a bar, each clip keeping the in-point it has, at normal speed before the look); each gets the `applySmoothEdit` look with its default numbers (fast-slow-fast speed ramp with optical-flow slow motion, motion blur, eased zoom); and a quarter-second crossfade is added at each cut when `crossfade` is true. A clip's stabilization stays. Clips with too little footage, clips that cannot take the look and clips that would end after the song are left as they are, after the last shot. Nothing is deleted. Finding the beats takes a few seconds for a three-minute song, so the call is async. One undo step.
+The smooth edit of the whole timeline, cut to a song, in one call: the song's beats are marked (a marker each, if it has none yet); the video clips are laid end to end from the song's first bar in the order they play, each cut to `bars` bars (each clip keeping the in-point it has, at normal speed before the look); each gets the `applySmoothEdit` look with its default numbers (fast-slow-fast speed ramp with optical-flow slow motion, motion blur, eased zoom); and a quarter-second crossfade is added at each cut when `crossfade` is true. A clip's stabilization stays. Clips with too little footage, clips that cannot take the look and clips that would end after the song are left as they are, after the last shot. Nothing is deleted. Finding the beats takes a few seconds for a three-minute song, so the call is async. One undo step.
 
 - Maps to: `smoothEditTimeline (src/studio/smooth-edit/timeline.ts) with MARKERS_ADD_BEATS and SMOOTH_EDIT`
 - Throws: NOT_FOUND, UNSUPPORTED, INVALID_ARGUMENT, CONFLICT, MEDIA_UNAVAILABLE
@@ -1385,18 +1385,18 @@ const id = studio.markers.add({ frame: 120, label: 'take off' })
 ### `studio.markers.addBeats()`
 
 ```ts
-addBeats(clipId: ClipId, input?: MarkerBeatsInput): Promise<Frame[]>
+addBeats(clipId: ClipId): Promise<ClipBeats>
 ```
 
-Put a marker on each strong low-frequency hit (kick, bass pluck) of an audio or video clip's sound, at the project frame where the hit plays: the clip's trim, position, speed and reversal are respected. The clip's audio is decoded and analysed off the main thread, which takes a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames that carry a beat, in order. One undo step.
+Put a marker on each beat of an audio or video clip's sound, at the project frame where it plays: the clip's trim, position, speed and reversal are respected. The beats that start a bar get their own colour. The engine finds them in a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames of the beats and of the bars; both are empty for a sound without a beat. One undo step.
 
-- Maps to: `markBeats (src/studio/beats/mark.ts) with ADD_MARKER (marker-actions.ts:12)`
-- Throws: NOT_FOUND, INVALID_ARGUMENT, UNSUPPORTED, MEDIA_UNAVAILABLE
+- Maps to: `markBeats (src/studio/beats/mark.ts) with ADD_MARKERS (marker-actions.ts)`
+- Throws: NOT_FOUND, UNSUPPORTED, MEDIA_UNAVAILABLE
 
 Example:
 
 ```ts
-const frames = await studio.markers.addBeats('a1', { strength: 0.6 })
+const { bars } = await studio.markers.addBeats('a1')
 ```
 
 ### `studio.markers.update()`
@@ -3345,13 +3345,14 @@ export interface MarkerInfo {
 }
 ```
 
-### `MarkerBeatsInput`
+### `ClipBeats`
 
-Input of `markers.addBeats`.
+Where the beats of a clip's sound play, as `markers.addBeats` returns them.
 
 ```ts
-export interface MarkerBeatsInput {
-    strength?: number;
+export interface ClipBeats {
+    beats: Frame[];
+    bars: Frame[];
 }
 ```
 

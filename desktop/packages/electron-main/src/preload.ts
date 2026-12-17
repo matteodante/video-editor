@@ -46,8 +46,6 @@ import {
   type MediaProbeResult,
   type MediaProxyResult,
   type MediaWaveformResult,
-  type MemoryReservation,
-  type ModelDownloadProgress,
   type MulticamGridLayoutName,
   type MulticamSyncResult,
   type MulticamViewSpec,
@@ -77,7 +75,6 @@ import {
   type SecondMonitorState,
   type ShotColorMatchResult,
   type SolveCameraTrackRequest,
-  type SourceSpan,
   type ScopeEngineFrame,
   type SessionDelta,
   type SessionRecoveredEvent,
@@ -92,9 +89,6 @@ import {
   type TrackMaskRequest,
   type TrackPlanarRequest,
   type TrackPointRequest,
-  type TranscribeProgress,
-  type TranscribeRequest,
-  type TranscriptionModel,
   type TransmitDisplayInfo,
   type TwoPointTrackCurve,
   type ViewportAttachment,
@@ -109,17 +103,8 @@ import {
   type WriteBinaryFileResult,
 } from '@editor/host-bridge'
 import { PLUGIN_WINDOW_CHANNELS } from './plugin-windows'
+import { aiBridge } from './preload-ai'
 import {
-  AI_CANCEL_MODEL_DOWNLOAD_CHANNEL,
-  AI_DOWNLOAD_MODEL_CHANNEL,
-  AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL,
-  AI_MODELS_CHANNEL,
-  AI_REMOVE_MODEL_CHANNEL,
-  AI_PAUSES_CHANNEL,
-  AI_RESERVATION_CHANNEL,
-  AI_TRANSCRIBE_CANCEL_CHANNEL,
-  AI_TRANSCRIBE_CHANNEL,
-  AI_TRANSCRIBE_PROGRESS_CHANNEL,
   AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
   AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL,
   AUDIO_PLUGINS_PROBE_CHANNEL,
@@ -145,7 +130,6 @@ import {
   SECOND_MONITOR_STATE_EVENT_CHANNEL,
   SECOND_MONITOR_TOGGLE_CHANNEL,
   type AudioMonitorCommand,
-  type KeyedProgressEvent,
   type MixerLiveCommand,
   DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
   DOCUMENT_PATCH_CHANNEL,
@@ -299,26 +283,6 @@ export interface ExposeHostBridgeOptions {
   }
 }
 
-/** Routes a channel's progress pushes to the callback of the request with the same key while that request runs. */
-function keyedProgress<T>(channel: string) {
-  const listeners = new Map<string, Set<(progress: T) => void>>()
-  ipcRenderer.on(channel, (_e, event: KeyedProgressEvent<T>) => {
-    for (const cb of listeners.get(String(event?.key)) ?? []) cb(event.progress)
-  })
-  return async <R>(key: string, onProgress: ((progress: T) => void) | undefined, run: () => Promise<R>): Promise<R> => {
-    if (!onProgress) return run()
-    const set = listeners.get(key) ?? new Set()
-    set.add(onProgress)
-    listeners.set(key, set)
-    try {
-      return await run()
-    } finally {
-      set.delete(onProgress)
-      if (set.size === 0) listeners.delete(key)
-    }
-  }
-}
-
 export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBridge {
   const subscribers = new Set<(frame: EngineFrame) => void>()
   const viewportSubscribers = new Map<ViewportKey, Set<(frame: ViewportFrame) => void>>()
@@ -387,8 +351,6 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       for (const cb of [...listeners]) cb(payload)
     },
   )
-  const withTranscribeProgress = keyedProgress<TranscribeProgress>(AI_TRANSCRIBE_PROGRESS_CHANNEL)
-  const withDownloadProgress = keyedProgress<ModelDownloadProgress>(AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL)
   const emitLiveLog = (
     source: LiveLogEventPayload['source'],
     event: string,
@@ -1046,30 +1008,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(CLOUD_AUTH_SET_TOKEN_CHANNEL, token, email) as Promise<void>,
       signOut: () => ipcRenderer.invoke(CLOUD_AUTH_SIGN_OUT_CHANNEL) as Promise<void>,
     },
-    ai: {
-      models: () => ipcRenderer.invoke(AI_MODELS_CHANNEL) as Promise<readonly TranscriptionModel[]>,
-      downloadModel: (modelId: string, onProgress?: (progress: ModelDownloadProgress) => void) =>
-        withDownloadProgress(
-          modelId,
-          onProgress,
-          () => ipcRenderer.invoke(AI_DOWNLOAD_MODEL_CHANNEL, modelId) as Promise<void>,
-        ),
-      cancelModelDownload: (modelId: string) =>
-        ipcRenderer.invoke(AI_CANCEL_MODEL_DOWNLOAD_CHANNEL, modelId) as Promise<void>,
-      removeModel: (modelId: string) => ipcRenderer.invoke(AI_REMOVE_MODEL_CHANNEL, modelId) as Promise<boolean>,
-      reservation: (modelId: string, seconds: number) =>
-        ipcRenderer.invoke(AI_RESERVATION_CHANNEL, modelId, seconds) as Promise<MemoryReservation>,
-      transcribe: (request: TranscribeRequest, onProgress?: (progress: TranscribeProgress) => void) =>
-        withTranscribeProgress(
-          request.jobId,
-          onProgress,
-          () => ipcRenderer.invoke(AI_TRANSCRIBE_CHANNEL, request) as Promise<NativeTranscript>,
-        ),
-      cancelTranscription: (jobId: string) =>
-        ipcRenderer.invoke(AI_TRANSCRIBE_CANCEL_CHANNEL, jobId) as Promise<void>,
-      pauses: (transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan) =>
-        ipcRenderer.invoke(AI_PAUSES_CHANNEL, transcript, minGapSeconds, window) as Promise<readonly SourceSpan[]>,
-    },
+    ai: aiBridge(ipcRenderer),
     captions: {
       openFile: () =>
         ipcRenderer.invoke(CAPTIONS_OPEN_FILE_CHANNEL) as Promise<{

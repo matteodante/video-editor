@@ -259,7 +259,7 @@ export interface EngineAddon {
     path: string,
     samplesPerSecond?: number,
   ): Promise<{ peaks: Float32Array; duration: number; samplesPerSecond: number }>
-  decodeAudioMono16k(path: string): Promise<Float32Array>
+  songBeats(path: string, modelsRoot: string, runtimePath: string): Promise<string>
   transcribeMedia(req: {
     jobId: string
     path: string

@@ -10,19 +10,19 @@ export async function markBeatsFromMenu(clipId: string): Promise<void> {
     i18n.t('timeline.itemActions.beatsAnalysing', { defaultValue: 'Finding the beats…' }),
   )
   try {
-    const frames = await markBeats(clipId)
+    const { beats } = await markBeats(clipId)
     toast.dismiss(progress)
-    if (frames.length === 0) {
+    if (beats.length === 0) {
       toast.info(
         i18n.t('timeline.itemActions.beatsNone', {
-          defaultValue: 'No strong bass hits found in this clip',
+          defaultValue: 'No beat found in this clip',
         }),
       )
       return
     }
     toast.success(
       i18n.t('timeline.itemActions.beatsMarked', {
-        count: frames.length,
+        count: beats.length,
         defaultValue: 'Marked {{count}} beats',
       }),
     )

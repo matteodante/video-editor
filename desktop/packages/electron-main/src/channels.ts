@@ -166,6 +166,7 @@ export const AI_TRANSCRIBE_CHANNEL = 'editor:ai:transcribe'
 export const AI_TRANSCRIBE_CANCEL_CHANNEL = 'editor:ai:cancelTranscription'
 export const AI_TRANSCRIBE_PROGRESS_CHANNEL = 'editor:ai:transcribeProgress'
 export const AI_PAUSES_CHANNEL = 'editor:ai:pauses'
+export const AI_SONG_BEATS_CHANNEL = 'editor:ai:songBeats'
 
 export const CAPTIONS_OPEN_FILE_CHANNEL = 'editor:captions:openFile'
 export const CAPTIONS_FOR_TIMELINE_CHANNEL = 'editor:captions:forTimeline'

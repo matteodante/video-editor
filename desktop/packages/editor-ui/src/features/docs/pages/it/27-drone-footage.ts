@@ -82,7 +82,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Taglia sui battiti forti della canzone, non su ogni battito: fai clic con il tasto destro sulla canzone e scegli **Segna i battiti** (un marcatore su ogni colpo forte di basso), oppure segnali tu con `M`, poi lascia che ogni clip scorra da un marcatore al successivo.',
+          text: 'Taglia dove iniziano le battute della canzone, non su ogni battito: fai clic con il tasto destro sulla canzone e scegli **Segna i battiti** (un marcatore su ogni battito, di un altro colore dove inizia una battuta), oppure segnali tu con `M`, poi lascia che ogni clip scorra da una battuta a una successiva.',
         },
       ],
     },
@@ -91,13 +91,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: "Metti le clip video e una canzone nella timeline, poi fai clic su **Montaggio fluido…** (il pulsante con le scintille nella barra della timeline). L'editor trova i battiti della canzone, mette le clip video una dopo l'altra dal primo battito, ognuna tagliata al numero di battute che scegli, e dà a ognuna il look del montaggio fluido: una rampa di velocità veloce, lenta, veloce con slow motion a flusso ottico, sfocatura di movimento e uno zoom in avanti con andamento. È il montaggio dei reel di droni in un solo passo.",
+          text: "Metti le clip video e una canzone nella timeline, poi fai clic su **Montaggio fluido…** (il pulsante con le scintille nella barra della timeline). L'editor trova i battiti della canzone, mette le clip video una dopo l'altra dalla prima battuta, ognuna tagliata al numero di battute che scegli, e dà a ognuna il look del montaggio fluido: una rampa di velocità veloce, lenta, veloce con slow motion a flusso ottico, sfocatura di movimento e uno zoom in avanti con andamento. È il montaggio dei reel di droni in un solo passo.",
         },
         {
           kind: 'steps',
           items: [
             "Aggiungi la canzone e le clip alla timeline. Se non c'è nessuna clip audio, la finestra dice **Aggiungi prima una canzone alla timeline**.",
-            "Fai clic su **Montaggio fluido…**, scegli la canzone se ce n'è più di una, la **Durata dell'inquadratura** (1, 2 o 4 battute; una battuta sono quattro battiti) e se aggiungere la **Breve dissolvenza incrociata a ogni taglio**.",
+            "Fai clic su **Montaggio fluido…**, scegli la canzone se ce n'è più di una, la **Durata dell'inquadratura** (1, 2 o 4 battute) e se aggiungere la **Breve dissolvenza incrociata a ogni taglio**.",
             'La finestra dice quante clip cambieranno. Fai clic su **Applica**.',
           ],
         },

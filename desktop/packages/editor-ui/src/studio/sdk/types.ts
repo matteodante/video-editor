@@ -591,7 +591,7 @@ export interface SmoothEditResult {
 export interface SmoothEditTimelineOptions {
   /** The audio clip to cut to; default the longest audio clip that is not the sound of a video clip. */
   songId?: ClipId
-  /** Bars per shot: 1, 2 or 4; default 1. A bar is four beats. */
+  /** Bars per shot: 1, 2 or 4; default 1. */
   bars?: 1 | 2 | 4
   /** Whether to add a short crossfade (a quarter of a second) at each cut; default true. */
   crossfade?: boolean
@@ -605,7 +605,7 @@ export interface SmoothEditTimelineResult {
   bars: number
   /** How many beats the song's analysis found. */
   beats: number
-  /** The first beat, where the first shot starts. */
+  /** The first bar, where the first shot starts. */
   firstDownbeat: Frame
   /** The shots, in order, as they stand after the speed ramps. */
   shots: Array<{ clipId: ClipId; from: Frame; durationInFrames: Frame }>
@@ -1141,13 +1141,12 @@ export interface MarkerInfo {
   color: string
 }
 
-/** Input of `markers.addBeats`. */
-export interface MarkerBeatsInput {
-  /**
-   * How strong a hit must be to get a marker, `0..1`: 0 marks every clear low
-   * thump, 1 only the strongest hits of the song. Default 0.5.
-   */
-  strength?: number
+/** Where the beats of a clip's sound play, as `markers.addBeats` returns them. */
+export interface ClipBeats {
+  /** The frames with a beat, in order. */
+  beats: Frame[]
+  /** The ones that start a bar: the strongest places to cut. */
+  bars: Frame[]
 }
 
 /** Input of `markers.add`. */
@@ -2315,8 +2314,8 @@ export interface ClipsApi {
 
   /**
    * The smooth edit of the whole timeline, cut to a song, in one call: the song's beats are marked (a
-   * marker each, if it has none yet); the video clips are laid end to end from the song's first beat in
-   * the order they play, each cut to `bars` bars (four beats a bar, each clip keeping the in-point it has,
+   * marker each, if it has none yet); the video clips are laid end to end from the song's first bar in
+   * the order they play, each cut to `bars` bars (each clip keeping the in-point it has,
    * at normal speed before the look); each gets the `applySmoothEdit` look with its default numbers
    * (fast-slow-fast speed ramp with optical-flow slow motion, motion blur, eased zoom); and a quarter-second
    * crossfade is added at each cut when `crossfade` is true. A clip's stabilization stays. Clips with too
@@ -2327,7 +2326,7 @@ export interface ClipsApi {
    * @throws NOT_FOUND when `songId` is not a clip in the active context
    * @throws UNSUPPORTED when `songId` is not an audio clip of a song
    * @throws INVALID_ARGUMENT when `options` is not an object, `bars` is not 1, 2 or 4, or `crossfade` is not a boolean
-   * @throws CONFLICT when there is no song on the timeline, the song has no beats, or no video clip fits a shot
+   * @throws CONFLICT when there is no song on the timeline, the song has no bars, or no video clip fits a shot
    * @throws MEDIA_UNAVAILABLE when the song's audio cannot be loaded or decoded
    * @example const result = await studio.clips.smoothEditTimeline({ bars: 1, crossfade: true })
    */
@@ -2656,21 +2655,19 @@ export interface MarkersApi {
   add(input: MarkerAddInput): MarkerId
 
   /**
-   * Put a marker on each strong low-frequency hit (kick, bass pluck) of an
-   * audio or video clip's sound, at the project frame where the hit plays: the
-   * clip's trim, position, speed and reversal are respected. The clip's audio
-   * is decoded and analysed off the main thread, which takes a few seconds for
-   * a three-minute song, so the call is async. A frame that already has a
-   * marker keeps it. Resolves with the frames that carry a beat, in order. One
-   * undo step.
-   * @mapsTo markBeats (src/studio/beats/mark.ts) with ADD_MARKER (marker-actions.ts:12)
+   * Put a marker on each beat of an audio or video clip's sound, at the project
+   * frame where it plays: the clip's trim, position, speed and reversal are
+   * respected. The beats that start a bar get their own colour. The engine finds
+   * them in a few seconds for a three-minute song, so the call is async. A frame
+   * that already has a marker keeps it. Resolves with the frames of the beats and
+   * of the bars; both are empty for a sound without a beat. One undo step.
+   * @mapsTo markBeats (src/studio/beats/mark.ts) with ADD_MARKERS (marker-actions.ts)
    * @throws NOT_FOUND when `clipId` is not a clip in the active context
-   * @throws INVALID_ARGUMENT when `input.strength` is not a number between 0 and 1
    * @throws UNSUPPORTED when the clip is not a video or audio clip
    * @throws MEDIA_UNAVAILABLE when the clip's audio cannot be loaded or decoded
-   * @example const frames = await studio.markers.addBeats('a1', { strength: 0.6 })
+   * @example const { bars } = await studio.markers.addBeats('a1')
    */
-  addBeats(clipId: ClipId, input?: MarkerBeatsInput): Promise<Frame[]>
+  addBeats(clipId: ClipId): Promise<ClipBeats>
 
   /**
    * Change a marker's frame, label or colour. One undo step.

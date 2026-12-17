@@ -15,11 +15,6 @@ import {
   type FingerprintedMediaTranscript,
   type TranscriptSourceFingerprint,
 } from '@/infrastructure/storage/workspace-fs/transcripts'
-import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
-import {
-  mediaCacheDir,
-  mediaSourceByFileName,
-} from '@/infrastructure/storage/workspace-fs/paths'
 import { i18n } from '@/i18n'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
@@ -30,10 +25,8 @@ import {
   type TranscriptionFailure,
 } from '@/shared/utils/native-transcript'
 import type { TranscriptionProgressSnapshot } from '@/shared/utils/transcription-progress'
-import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import type {
-  MediaMetadata,
   MediaTranscript,
   MediaTranscriptModel,
   MediaTranscriptSegment,
@@ -54,6 +47,7 @@ import {
   withdrawTranscriptionPrompt,
 } from '../transcription/transcription-prompts'
 import { transcriptionFailureMessage } from '../transcription/transcription-messages'
+import { resolveEngineSource } from './engine-source'
 import { importMediaLibraryService } from './media-library-service-loader'
 import {
   buildSubtitleSegmentForClip,
@@ -92,8 +86,6 @@ const MIN_TRANSCRIPT_CAPTION_WORDS = 2
 const TRANSCRIPT_CAPTION_BREAK_GAP_SECONDS = 0.18
 const TRANSCRIPT_CAPTION_TIMING_VERSION = 4
 const SENTENCE_END_PATTERN = /[.!?。！？]$/
-/** The largest file copied to disk for the engine when the editor holds only its bytes (a file handle, OPFS). */
-const MAX_COPIED_SOURCE_BYTES = 1024 ** 3
 
 type CaptionableClip = AudioItem | VideoItem
 
@@ -159,63 +151,8 @@ interface QueuedTranscriptionJob {
   abort: (() => void) | null
 }
 
-/** The file the engine opens, and how to remove it when it is a copy made for this job. */
-interface TranscriptionSource {
-  absPath: string
-  release(): Promise<void>
-}
-
 function cancelledError(): Error {
   return new TranscriptionCancelledError()
-}
-
-function isAbsolutePath(path: string): boolean {
-  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
-}
-
-/**
- * The absolute path the engine transcribes. Linked files (`path`) and workspace copies (`workspace`) open where they
- * are; for a file the editor holds only as bytes (`handle`, `opfs`), the desktop file path when Electron knows it,
- * else a copy written to the media's workspace cache and removed after the job.
- */
-async function resolveTranscriptionSource(
-  media: MediaMetadata,
-  readFile: () => Promise<Blob | null>,
-): Promise<TranscriptionSource> {
-  const host = window.editorHost
-  const release = async () => {}
-  if (media.storageType === 'path' || media.storageType === 'workspace') {
-    const mapped =
-      buildProjectMediaMap([media], getWorkspaceRoot())[media.id] ??
-      (media.storageType === 'workspace'
-        ? mediaSourceByFileName(media.id, media.fileName).join('/')
-        : undefined)
-    if (!mapped) throw new Error(i18n.t('transcription.errors.noFilePath', { file: media.fileName }))
-    if (isAbsolutePath(mapped)) return { absPath: mapped, release }
-    if (!host?.workspace) throw new Error(i18n.t('transcription.errors.noEngine'))
-    return { absPath: await host.workspace.resolvePath(mapped), release }
-  }
-
-  const blob = await readFile()
-  if (!blob) throw new Error(i18n.t('transcription.errors.unreadable', { file: media.fileName }))
-  const linkedPath = blob instanceof File ? host?.files?.getPathForFile(blob) : undefined
-  if (linkedPath) return { absPath: linkedPath, release }
-
-  const workspace = host?.workspace
-  if (!workspace) throw new Error(i18n.t('transcription.errors.noEngine'))
-  if (blob.size > MAX_COPIED_SOURCE_BYTES) {
-    throw new Error(i18n.t('transcription.errors.tooLargeToCopy', { file: media.fileName }))
-  }
-  const extension = /\.[A-Za-z0-9]{1,8}$/.exec(media.fileName)?.[0] ?? ''
-  const relPath = [...mediaCacheDir(media.id), `transcription-source${extension}`].join('/')
-  await workspace.writeBytes(relPath, new Uint8Array(await blob.arrayBuffer()))
-  return {
-    absPath: await workspace.resolvePath(relPath),
-    release: () =>
-      workspace.remove(relPath).catch((error: unknown) => {
-        logger.warn('Could not remove the copy made for transcription', { mediaId: media.id, error })
-      }),
-  }
 }
 
 /** The engine's stages as the progress the media library shows. */
@@ -800,7 +737,7 @@ class MediaTranscriptionService {
 
     const modelId = await this.installedModel(job, ai)
     this.throwIfCancelled(job)
-    const source = await resolveTranscriptionSource(media, () => mediaLibraryService.getMediaFile(media))
+    const source = await resolveEngineSource(media, 'transcription', () => mediaLibraryService.getMediaFile(media))
     let native: NativeTranscript
     try {
       native = await this.transcribeNative(job, ai, media.fileName, source.absPath, modelId)

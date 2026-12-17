@@ -20,12 +20,17 @@ import {
   getMaxTransitionDurationForHandles,
 } from '@/features/timeline/utils/transition-utils'
 import { toRate } from '@/studio/time'
-import { findBeatFrames } from '@/studio/beats/mark'
+import { findClipBeats, newBeatMarkers } from '@/studio/beats/mark'
 import { toSpeedKeyCommands } from '@/studio/speed/actions'
 import { averageSpeed } from '@/studio/speed/curve'
 import { requireClip } from '@/studio/sdk/context'
 import { studioError, type StudioError } from '@/studio/sdk/errors'
-import type { Frame, SmoothEditTimelineOptions, SmoothEditTimelineResult } from '@/studio/sdk/types'
+import type {
+  ClipBeats,
+  Frame,
+  SmoothEditTimelineOptions,
+  SmoothEditTimelineResult,
+} from '@/studio/sdk/types'
 import {
   buildSmoothMotionBlur,
   buildZoomKeyframeCommands,
@@ -117,7 +122,11 @@ export function startLengthFor(shotFrames: number, sourceFps: number, projectFps
   return guess
 }
 
-export function previewSmoothEdit(songId: string, beats: readonly number[], bars: number): SmoothEditPreview {
+export function previewSmoothEdit(
+  songId: string,
+  bars: readonly number[],
+  barsPerShot: number,
+): SmoothEditPreview {
   const song = useItemsStore.getState().itemById[songId]
   const fps = timelineFps()
   const clips = videoClips()
@@ -127,9 +136,9 @@ export function previewSmoothEdit(songId: string, beats: readonly number[], bars
     .map((clip) => ({ id: clip.id, availableFrames: availableFrames(clip) }))
   const byId = new Map(clips.map((clip) => [clip.id, clip]))
   const plan = planSmoothEdit({
-    beats,
-    songEnd: song === undefined ? 0 : song.from + song.durationInFrames,
     bars,
+    barsPerShot,
+    songEnd: song === undefined ? 0 : song.from + song.durationInFrames,
     clips: planClips,
     footageFor: (shotFrames, clipId) => startLengthFor(shotFrames, sourceRateOf(byId.get(clipId)!), fps),
   })
@@ -142,13 +151,13 @@ function stored(id: string): TimelineItem {
   return item
 }
 
-function emptyPlanError(plan: SmoothPlan, songId: string): StudioError {
+function emptyPlanError(bars: readonly number[], songId: string): StudioError {
   return studioError({
     code: 'CONFLICT',
     method: METHOD,
     message:
-      plan.beatFrames <= 0
-        ? `no beats were found in clip ${JSON.stringify(songId)}, so there is nothing to cut to`
+      bars.length < 2
+        ? `no bars were found in clip ${JSON.stringify(songId)}, so there is nothing to cut to`
         : 'no video clip fits a shot before the end of the song',
     hint: 'Pick a song with a clear beat, put video clips with enough footage on the timeline, or choose shorter shots.',
   })
@@ -215,14 +224,14 @@ function planCrossfade(
 
 export async function applySmoothPlan(
   songId: string,
-  beats: readonly number[],
-  bars: number,
+  beats: ClipBeats,
+  barsPerShot: number,
   options: { crossfade: boolean },
 ): Promise<SmoothEditTimelineResult> {
   const song = requireClip(songId, METHOD, 'songId')
-  const preview = previewSmoothEdit(songId, beats, bars)
+  const preview = previewSmoothEdit(songId, beats.bars, barsPerShot)
   const { plan } = preview
-  if (plan.shots.length === 0) throw emptyPlanError(plan, songId)
+  if (plan.shots.length === 0) throw emptyPlanError(beats.bars, songId)
   const fps = timelineFps()
   const crossfadeFrames = Math.max(1, Math.round(fps * SMOOTH_CROSSFADE_SECONDS))
   const songEnd = song.from + song.durationInFrames
@@ -550,18 +559,10 @@ export async function applySmoothPlan(
   }
 
   const transitionsBefore = useTransitionsStore.getState().transitions
-  const existingMarkers = useMarkersStore.getState().markers
-  const taken = new Set(existingMarkers.map((marker) => marker.frame))
-  const addedMarkers: Array<{ id: string; frame: number; color: string }> = []
-  for (const frame of beats) {
-    if (!taken.has(frame)) {
-      addedMarkers.push({ id: crypto.randomUUID(), frame, color: '#3B82F6' })
-      taken.add(frame)
-    }
-  }
+  const addedMarkers = newBeatMarkers(beats)
   if (addedMarkers.length > 0) {
     const mergedMarkers = [
-      ...existingMarkers.map((marker) => ({
+      ...useMarkersStore.getState().markers.map((marker) => ({
         id: marker.id,
         frame: marker.frame,
         color: marker.color,
@@ -582,7 +583,7 @@ export async function applySmoothPlan(
       composition_id: compositionId,
       commands,
     },
-    { type: 'CLIPS_SMOOTH_EDIT_TIMELINE', payload: { songId, bars } },
+    { type: 'CLIPS_SMOOTH_EDIT_TIMELINE', payload: { songId, bars: barsPerShot } },
   )
   if (delta) {
     useTimelineSettingsStore.getState().markDirty()
@@ -592,9 +593,9 @@ export async function applySmoothPlan(
 
   return {
     songId,
-    bars,
-    beats: beats.length,
-    firstDownbeat: plan.firstDownbeat,
+    bars: barsPerShot,
+    beats: beats.beats.length,
+    firstDownbeat: beats.bars[0]!,
     shots: plan.shots.map((shot) => {
       const item = stored(shot.clipId)
       return { clipId: shot.clipId, from: item.from, durationInFrames: item.durationInFrames }
@@ -638,6 +639,6 @@ export async function smoothEditTimeline(
   const bars = options.bars ?? 1
   const crossfadeOn = options.crossfade ?? true
   const song = resolveSong(options.songId)
-  const beats = await findBeatFrames(song.id, {}, METHOD)
+  const beats = await findClipBeats(song.id, METHOD)
   return applySmoothPlan(song.id, beats, bars, { crossfade: crossfadeOn })
 }

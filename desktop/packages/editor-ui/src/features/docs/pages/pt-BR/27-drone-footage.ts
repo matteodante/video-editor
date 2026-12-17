@@ -82,7 +82,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Corte nas batidas fortes da música, não em todas as batidas: clique com o botão direito na música e escolha **Marcar batidas** (um marcador em cada batida forte de graves), ou marque você mesmo com `M`, e deixe cada clipe correr de um marcador até o seguinte.',
+          text: 'Corte onde começam os compassos da música, não em todas as batidas: clique com o botão direito na música e escolha **Marcar batidas** (um marcador em cada batida, de outra cor onde começa um compasso), ou marque você mesmo com `M`, e deixe cada clipe correr de um compasso até outro adiante.',
         },
       ],
     },
@@ -91,13 +91,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Coloque seus clipes de vídeo e uma música na linha do tempo e clique em **Edição suave…** (o botão com brilhos na barra da linha do tempo). O editor encontra as batidas da música, coloca os clipes de vídeo um após o outro a partir da primeira batida, cada um cortado no número de compassos que você escolher, e dá a cada um o look da edição suave: uma rampa de velocidade rápida, lenta, rápida com câmera lenta por fluxo óptico, desfoque de movimento e um zoom de aproximação suavizado. É a edição dos reels de drone em um só passo.',
+          text: 'Coloque seus clipes de vídeo e uma música na linha do tempo e clique em **Edição suave…** (o botão com brilhos na barra da linha do tempo). O editor encontra as batidas da música, coloca os clipes de vídeo um após o outro a partir do primeiro compasso, cada um cortado no número de compassos que você escolher, e dá a cada um o look da edição suave: uma rampa de velocidade rápida, lenta, rápida com câmera lenta por fluxo óptico, desfoque de movimento e um zoom de aproximação suavizado. É a edição dos reels de drone em um só passo.',
         },
         {
           kind: 'steps',
           items: [
             'Adicione a música e os clipes à linha do tempo. Se não houver nenhum clipe de áudio, a caixa de diálogo diz **Adicione primeiro uma música à linha do tempo**.',
-            'Clique em **Edição suave…**, escolha a música se houver mais de uma, a **Duração do plano** (1, 2 ou 4 compassos; um compasso tem quatro batidas) e se quer uma **Fusão curta em cada corte**.',
+            'Clique em **Edição suave…**, escolha a música se houver mais de uma, a **Duração do plano** (1, 2 ou 4 compassos) e se quer uma **Fusão curta em cada corte**.',
             'A caixa de diálogo diz quantos clipes vão mudar. Clique em **Aplicar**.',
           ],
         },

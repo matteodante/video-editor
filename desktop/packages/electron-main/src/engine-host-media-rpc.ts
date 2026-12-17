@@ -5,6 +5,7 @@ import {
   type JournalStatus,
   type SessionDelta,
   type SessionSnapshot,
+  type SongBeats,
 } from '@editor/host-bridge'
 import { EngineHostCore } from './engine-host-core'
 import type { SubtitleCueInfo, VisionModelInfo } from './engine-host-env'
@@ -155,15 +156,10 @@ export class EngineHostMediaRpc extends EngineHostCore {
     return res.removed === true
   }
 
-  async decodeAudioMono16k(absPath: string): Promise<Float32Array> {
-    const res = await this.request({ type: 'decodeAudioMono16k', path: absPath }, 120000)
-    const samples = res.samples as Float32Array | number[] | Uint8Array | ArrayBuffer
-    if (samples instanceof Float32Array) return samples
-    if (Array.isArray(samples)) return new Float32Array(samples)
-    if (ArrayBuffer.isView(samples)) {
-      return new Float32Array(samples.buffer, samples.byteOffset, Math.floor(samples.byteLength / 4))
-    }
-    return new Float32Array(samples)
+  /** The beats and bars of a media file; `null` when it has no beat. */
+  async songBeats(absPath: string, modelsRoot: string, runtimePath: string): Promise<SongBeats | null> {
+    const res = await this.request({ type: 'songBeats', path: absPath, modelsRoot, runtimePath }, 600000)
+    return JSON.parse(String(res.beats)) as SongBeats | null
   }
 
   async exportCapabilities(): Promise<{ codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }> {

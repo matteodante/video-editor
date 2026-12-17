@@ -88,7 +88,7 @@ import {
   SecondMonitorController,
 } from './second-monitor'
 import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
-import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveOnnxRuntimePath } from './ai-host'
+import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveShippedAi } from './ai-host'
 import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
 import {
@@ -414,7 +414,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       ipcMain,
       getHost: () => host,
       modelsRoot,
-      runtimePath: resolveOnnxRuntimePath({
+      ...resolveShippedAi({
         isPackaged: app.isPackaged,
         resourcesPath: process.resourcesPath,
         shellDir: path.dirname(options.workerScript),

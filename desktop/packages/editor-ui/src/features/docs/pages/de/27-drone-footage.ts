@@ -82,7 +82,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Schneide auf die starken Beats des Songs, nicht auf jeden Beat: Klicke mit der rechten Maustaste auf den Song und wähle **Beats markieren** (ein Marker bei jedem starken Basschlag), oder markiere sie selbst mit `M` und lass dann jeden Clip von einem Marker zum nächsten laufen.',
+          text: 'Schneide dort, wo die Takte des Songs beginnen, nicht auf jeden Beat: Klicke mit der rechten Maustaste auf den Song und wähle **Beats markieren** (ein Marker bei jedem Beat, in einer anderen Farbe am Anfang eines Takts), oder markiere sie selbst mit `M` und lass dann jeden Clip von einem Taktanfang zu einem späteren laufen.',
         },
       ],
     },
@@ -91,13 +91,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Lege deine Videoclips und einen Song auf die Timeline und klicke auf **Weicher Schnitt…** (die Schaltfläche mit den Funken in der Timeline-Leiste). Der Editor findet die Beats des Songs, legt die Videoclips ab dem ersten Beat lückenlos hintereinander, jeden auf die gewählte Zahl von Takten gekürzt, und gibt jedem den Look des weichen Schnitts: eine Geschwindigkeitsrampe schnell, langsam, schnell mit Zeitlupe per optischem Fluss, Bewegungsunschärfe und einen weichen Zoom hinein. So entsteht der Schnitt der Drohnen-Reels in einem Schritt.',
+          text: 'Lege deine Videoclips und einen Song auf die Timeline und klicke auf **Weicher Schnitt…** (die Schaltfläche mit den Funken in der Timeline-Leiste). Der Editor findet die Beats des Songs, legt die Videoclips ab dem ersten Takt lückenlos hintereinander, jeden auf die gewählte Zahl von Takten gekürzt, und gibt jedem den Look des weichen Schnitts: eine Geschwindigkeitsrampe schnell, langsam, schnell mit Zeitlupe per optischem Fluss, Bewegungsunschärfe und einen weichen Zoom hinein. So entsteht der Schnitt der Drohnen-Reels in einem Schritt.',
         },
         {
           kind: 'steps',
           items: [
             'Lege den Song und die Clips auf die Timeline. Gibt es keinen Audioclip, zeigt der Dialog **Füge zuerst einen Song zur Timeline hinzu**.',
-            'Klicke auf **Weicher Schnitt…**, wähle den Song, falls es mehrere gibt, die **Länge der Einstellung** (1, 2 oder 4 Takte; ein Takt sind vier Beats) und ob du eine **Kurze Überblendung an jedem Schnitt** möchtest.',
+            'Klicke auf **Weicher Schnitt…**, wähle den Song, falls es mehrere gibt, die **Länge der Einstellung** (1, 2 oder 4 Takte) und ob du eine **Kurze Überblendung an jedem Schnitt** möchtest.',
             'Der Dialog sagt, wie viele Clips sich ändern. Klicke auf **Anwenden**.',
           ],
         },

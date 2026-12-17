@@ -6,6 +6,7 @@ import type {
   MemoryReservation,
   ModelDownloadProgress,
   NativeTranscript,
+  SongBeats,
   SourceSpan,
   SubtitleCue,
   SubtitleFileFormat,
@@ -21,6 +22,7 @@ import {
   AI_PAUSES_CHANNEL,
   AI_REMOVE_MODEL_CHANNEL,
   AI_RESERVATION_CHANNEL,
+  AI_SONG_BEATS_CHANNEL,
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
@@ -51,32 +53,53 @@ const ONNXRUNTIME_LIBRARY: Partial<Record<NodeJS.Platform, { readonly dir: strin
   win32: { dir: 'windows-x64', lib: 'onnxruntime.dll' },
 }
 
-/**
- * The ONNX Runtime library transcription loads: `EDITOR_ONNXRUNTIME_PATH`, the packaged `<resources>/onnxruntime/<lib>`,
- * or in development the nearest `vendor/onnxruntime/<platform>/<lib>` above the shell, where
- * `scripts/fetch-onnxruntime.sh` writes it beside `vendor/ffmpeg`. The engine fails with "inference runtime missing"
- * when the returned path does not exist.
- */
-export function resolveOnnxRuntimePath(options: {
+interface ShellPlaces {
   readonly isPackaged: boolean
   readonly resourcesPath: string
   readonly shellDir: string
   readonly env?: NodeJS.ProcessEnv
   readonly platform?: NodeJS.Platform
   readonly existsSync?: (p: string) => boolean
-}): string {
-  const override = (options.env ?? process.env).EDITOR_ONNXRUNTIME_PATH?.trim()
-  if (override) return path.resolve(override)
-  const platform = options.platform ?? process.platform
-  const target = ONNXRUNTIME_LIBRARY[platform] ?? { dir: platform, lib: 'libonnxruntime.so' }
-  if (options.isPackaged) return path.join(options.resourcesPath, 'onnxruntime', target.lib)
+}
+
+/** `file` in the nearest `vendor/` above the shell that has it, or beside `vendor/ffmpeg`, where the scripts fetch it. */
+function vendoredPath(options: ShellPlaces, ...file: readonly string[]): string {
   const exists = options.existsSync ?? existsSync
-  const vendored = (root: string) => path.join(root, 'vendor', 'onnxruntime', target.dir, target.lib)
+  const vendored = (root: string) => path.join(root, 'vendor', ...file)
   const shellDir = path.resolve(options.shellDir)
   for (let dir = shellDir; ; dir = path.dirname(dir)) {
     if (exists(vendored(dir)) || exists(path.join(dir, 'vendor', 'ffmpeg'))) return vendored(dir)
     if (path.dirname(dir) === dir) return vendored(shellDir)
   }
+}
+
+/**
+ * The ONNX Runtime library the engine loads: `EDITOR_ONNXRUNTIME_PATH`, the packaged `<resources>/onnxruntime/<lib>`,
+ * or in development the one `scripts/fetch-onnxruntime.sh` writes. The engine fails with "inference runtime missing"
+ * when the returned path does not exist.
+ */
+function resolveOnnxRuntimePath(options: ShellPlaces): string {
+  const override = (options.env ?? process.env).EDITOR_ONNXRUNTIME_PATH?.trim()
+  if (override) return path.resolve(override)
+  const platform = options.platform ?? process.platform
+  const target = ONNXRUNTIME_LIBRARY[platform] ?? { dir: platform, lib: 'libonnxruntime.so' }
+  if (options.isPackaged) return path.join(options.resourcesPath, 'onnxruntime', target.lib)
+  return vendoredPath(options, 'onnxruntime', target.dir, target.lib)
+}
+
+/**
+ * The folder of the models the app ships with: `EDITOR_MODELS_DIR`, the packaged `<resources>/models`, or in
+ * development the one `scripts/fetch-beat-model.sh` writes. Models the user downloads live in `userData` instead.
+ */
+function resolveBundledModelsDir(options: ShellPlaces): string {
+  const override = (options.env ?? process.env).EDITOR_MODELS_DIR?.trim()
+  if (override) return path.resolve(override)
+  return options.isPackaged ? path.join(options.resourcesPath, 'models') : vendoredPath(options, 'models')
+}
+
+/** Where the files the app ships for its local models are: what `registerAiIpc` takes. */
+export function resolveShippedAi(options: ShellPlaces): { runtimePath: string; bundledModelsDir: string } {
+  return { runtimePath: resolveOnnxRuntimePath(options), bundledModelsDir: resolveBundledModelsDir(options) }
 }
 
 /** True when `hostname` is an exact match or subdomain of one of `allowedHosts`. */
@@ -240,15 +263,16 @@ function sendProgress<T>(event: IpcMainInvokeEvent, channel: string, key: string
   if (!event.sender.isDestroyed()) event.sender.send(channel, { key, progress } satisfies KeyedProgressEvent<T>)
 }
 
-/** `AiBridge` over the engine's transcription. `downloadModel` is the only network access. */
+/** `AiBridge` over the engine's local models. `downloadModel` is the only network access. */
 export function registerAiIpc(options: {
   readonly ipcMain: IpcMain
   readonly getHost: () => EngineHost | null
   readonly modelsRoot: string
+  readonly bundledModelsDir: string
   readonly runtimePath: string
   readonly fetch?: typeof fetch
 }): void {
-  const { ipcMain, getHost, modelsRoot, runtimePath } = options
+  const { ipcMain, getHost, modelsRoot, bundledModelsDir, runtimePath } = options
   const downloads = new Map<string, AbortController>()
 
   ipcMain.handle(AI_MODELS_CHANNEL, async (): Promise<TranscriptionModel[]> =>
@@ -326,6 +350,9 @@ export function registerAiIpc(options: {
     AI_PAUSES_CHANNEL,
     (_e, transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan): Promise<SourceSpan[]> =>
       requireHost(getHost).transcriptPauses(JSON.stringify(transcript), minGapSeconds, window),
+  )
+  ipcMain.handle(AI_SONG_BEATS_CHANNEL, (_e, absPath: string): Promise<SongBeats | null> =>
+    requireHost(getHost).songBeats(path.resolve(absPath), bundledModelsDir, runtimePath),
   )
 }
 

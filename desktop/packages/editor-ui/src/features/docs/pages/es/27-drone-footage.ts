@@ -82,7 +82,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Corta en los tiempos fuertes de la canción, no en todos los tiempos: haz clic con el botón derecho en la canción y elige **Marcar beats** (un marcador en cada golpe fuerte de bajo), o márcalos tú mismo con `M`, y deja que cada clip corra de un marcador al siguiente.',
+          text: 'Corta donde empiezan los compases de la canción, no en todos los tiempos: haz clic con el botón derecho en la canción y elige **Marcar beats** (un marcador en cada beat, de otro color donde empieza un compás), o márcalos tú mismo con `M`, y deja que cada clip corra de un compás a otro posterior.',
         },
       ],
     },
@@ -91,13 +91,13 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Pon tus clips de vídeo y una canción en la línea de tiempo y haz clic en **Edición suave…** (el botón con destellos de la barra de la línea de tiempo). El editor encuentra los beats de la canción, coloca los clips de vídeo uno tras otro desde el primer beat, cada uno cortado al número de compases que elijas, y da a cada uno el look de la edición suave: una rampa de velocidad rápida, lenta, rápida con cámara lenta por flujo óptico, desenfoque de movimiento y un zoom de acercamiento suavizado. Es el montaje de los reels de drones en un solo paso.',
+          text: 'Pon tus clips de vídeo y una canción en la línea de tiempo y haz clic en **Edición suave…** (el botón con destellos de la barra de la línea de tiempo). El editor encuentra los beats de la canción, coloca los clips de vídeo uno tras otro desde el primer compás, cada uno cortado al número de compases que elijas, y da a cada uno el look de la edición suave: una rampa de velocidad rápida, lenta, rápida con cámara lenta por flujo óptico, desenfoque de movimiento y un zoom de acercamiento suavizado. Es el montaje de los reels de drones en un solo paso.',
         },
         {
           kind: 'steps',
           items: [
             'Añade la canción y los clips a la línea de tiempo. Si no hay ningún clip de audio, el cuadro de diálogo dice **Añade primero una canción a la línea de tiempo**.',
-            'Haz clic en **Edición suave…**, elige la canción si hay más de una, la **Duración del plano** (1, 2 o 4 compases; un compás son cuatro beats) y si quieres un **Fundido cruzado corto en cada corte**.',
+            'Haz clic en **Edición suave…**, elige la canción si hay más de una, la **Duración del plano** (1, 2 o 4 compases) y si quieres un **Fundido cruzado corto en cada corte**.',
             'El cuadro de diálogo dice cuántos clips cambiarán. Haz clic en **Aplicar**.',
           ],
         },

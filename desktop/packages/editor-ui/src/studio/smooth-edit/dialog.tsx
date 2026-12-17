@@ -16,7 +16,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
-import { findBeatFrames } from '@/studio/beats/mark'
+import { findClipBeats } from '@/studio/beats/mark'
+import type { ClipBeats } from '@/studio/sdk/types'
 import { createLogger } from '@/shared/logging/logger'
 import { SMOOTH_SHOT_BARS, type SmoothShotBars } from './plan'
 import {
@@ -29,17 +30,17 @@ import {
 
 const logger = createLogger('SmoothEdit')
 
-type Beats = { songId: string; frames: number[] } | 'loading' | 'failed'
+type SongState = { songId: string; found: ClipBeats } | 'loading' | 'failed'
 
-function useSongBeats(songId: string | undefined): Beats {
-  const [beats, setBeats] = useState<Beats>('loading')
+function useSongBeats(songId: string | undefined): SongState {
+  const [beats, setBeats] = useState<SongState>('loading')
   useEffect(() => {
     if (songId === undefined) return
     let current = true
     setBeats('loading')
-    findBeatFrames(songId, {}, 'clips.smoothEditTimeline').then(
-      (frames) => {
-        if (current) setBeats({ songId, frames })
+    findClipBeats(songId, 'clips.smoothEditTimeline').then(
+      (found) => {
+        if (current) setBeats({ songId, found })
       },
       (error: unknown) => {
         logger.warn('Finding the beats failed', error)
@@ -54,12 +55,12 @@ function useSongBeats(songId: string | undefined): Beats {
 }
 
 function blockingStatus(
-  beats: Beats,
-  frames: number[] | undefined,
+  song: SongState,
+  beats: ClipBeats | undefined,
   preview: SmoothEditPreview | undefined,
 ): string | undefined {
-  if (beats === 'failed' || (frames !== undefined && frames.length < 2)) return 'noBeats'
-  if (frames === undefined) return 'finding'
+  if (song === 'failed' || (beats !== undefined && beats.bars.length < 2)) return 'noBeats'
+  if (beats === undefined) return 'finding'
   if (preview !== undefined && preview.clipCount === 0) return 'noVideo'
   return undefined
 }
@@ -188,27 +189,27 @@ function Summary({ status, loading, preview }: SummaryProps) {
 
 function useSmoothPlanState(songId: string | undefined, bars: SmoothShotBars) {
   const items = useItemsStore((state) => state.items)
-  const beats = useSongBeats(songId)
-  const frames = typeof beats === 'object' && beats.songId === songId ? beats.frames : undefined
+  const song = useSongBeats(songId)
+  const beats = typeof song === 'object' && song.songId === songId ? song.found : undefined
   const preview = useMemo(
-    () => (songId === undefined || frames === undefined ? undefined : previewSmoothEdit(songId, frames, bars)),
-    [songId, frames, bars, items],
+    () => (songId === undefined || beats === undefined ? undefined : previewSmoothEdit(songId, beats.bars, bars)),
+    [songId, beats, bars, items],
   )
-  const status = blockingStatus(beats, frames, preview)
+  const status = blockingStatus(song, beats, preview)
   const canApply = status === undefined && (preview?.plan.shots.length ?? 0) > 0
-  return { frames, preview, status, canApply }
+  return { beats, preview, status, canApply }
 }
 
 function useApplyEdit(onClose: () => void) {
   const { t } = useTranslation()
   const [applying, setApplying] = useState(false)
-  const apply = (songId: string, frames: number[] | undefined, bars: number, crossfade: boolean) => {
-    if (frames === undefined) return
+  const apply = (songId: string, beats: ClipBeats | undefined, bars: number, crossfade: boolean) => {
+    if (beats === undefined) return
     setApplying(true)
     setTimeout(() => {
       void (async () => {
         try {
-          const result = await applySmoothPlan(songId, frames, bars, { crossfade })
+          const result = await applySmoothPlan(songId, beats, bars, { crossfade })
           toast.success(t('timeline.smoothEdit.done', { count: result.shots.length }))
           onClose()
         } catch (error) {
@@ -259,7 +260,7 @@ function SmoothEditBody({ onClose }: { onClose: () => void }) {
           {t('timeline.smoothEdit.cancel')}
         </Button>
         <Button
-          onClick={() => apply(song.id, plan.frames, bars, crossfade)}
+          onClick={() => apply(song.id, plan.beats, bars, crossfade)}
           disabled={applying || !plan.canApply}
         >
           {applying ? t('timeline.smoothEdit.applying') : t('timeline.smoothEdit.apply')}

@@ -14,10 +14,11 @@ import {
   registerAiIpc,
   registerCaptionsIpc,
   removeEarlierWhisperCache,
-  resolveOnnxRuntimePath,
+  resolveShippedAi,
 } from './ai-host'
 import {
   AI_PAUSES_CHANNEL,
+  AI_SONG_BEATS_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
@@ -26,11 +27,11 @@ import {
 } from './channels'
 import type { EngineHost, VisionModelInfo } from './engine-host'
 
-describe('resolveOnnxRuntimePath', () => {
+describe('resolveShippedAi: the runtime', () => {
   const shellDir = path.resolve('/repo/video-editor/desktop/apps/standalone/dist')
   const dylib = (root: string) => path.join(root, 'vendor/onnxruntime/macos-arm64/libonnxruntime.dylib')
-  const resolve = (existing: readonly string[], overrides: Partial<Parameters<typeof resolveOnnxRuntimePath>[0]> = {}) =>
-    resolveOnnxRuntimePath({
+  const resolve = (existing: readonly string[], overrides: Partial<Parameters<typeof resolveShippedAi>[0]> = {}) =>
+    resolveShippedAi({
       isPackaged: false,
       resourcesPath: path.resolve('/App.app/Contents/Resources'),
       shellDir,
@@ -38,7 +39,7 @@ describe('resolveOnnxRuntimePath', () => {
       platform: 'darwin',
       existsSync: (p) => existing.includes(p),
       ...overrides,
-    })
+    }).runtimePath
 
   it('prefers EDITOR_ONNXRUNTIME_PATH, even when missing', () => {
     expect(resolve([], { env: { EDITOR_ONNXRUNTIME_PATH: '/opt/ort/lib.dylib' }, isPackaged: true })).toBe(
@@ -66,6 +67,24 @@ describe('resolveOnnxRuntimePath', () => {
 
   it('falls back to a path under the shell when nothing is vendored', () => {
     expect(resolve([])).toBe(dylib(shellDir))
+  })
+})
+
+describe('resolveShippedAi: the models', () => {
+  const resolve = (isPackaged: boolean, existing: readonly string[] = [], env: NodeJS.ProcessEnv = {}) =>
+    resolveShippedAi({
+      isPackaged,
+      resourcesPath: path.resolve('/App.app/Contents/Resources'),
+      shellDir: path.resolve('/repo/video-editor/desktop/apps/standalone/dist'),
+      env,
+      existsSync: (p) => existing.includes(p),
+    }).bundledModelsDir
+
+  it('uses the models in the packaged resources, the fetched ones in development, and EDITOR_MODELS_DIR over both', () => {
+    const fetched = path.resolve('/repo/vendor/models')
+    expect(resolve(true)).toBe(path.resolve('/App.app/Contents/Resources/models'))
+    expect(resolve(false, [fetched])).toBe(fetched)
+    expect(resolve(true, [], { EDITOR_MODELS_DIR: '/opt/models' })).toBe(path.resolve('/opt/models'))
   })
 })
 
@@ -449,7 +468,7 @@ describe('registerAiIpc', () => {
         return JSON.stringify({ language: 'en', segments: [{ text: 'hi', start: 0, end: 1, words: [] }] })
       },
     } as unknown as EngineHost
-    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/data/models', runtimePath: '/ort/lib.dylib' })
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/data/models', bundledModelsDir: '/app/models', runtimePath: '/ort/lib.dylib' })
 
     const transcript = await ipc.invoke(AI_TRANSCRIBE_CHANNEL, {
       jobId: 'job-1',
@@ -485,13 +504,28 @@ describe('registerAiIpc', () => {
         return [{ start: 1, end: 2 }]
       },
     } as unknown as EngineHost
-    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/m', runtimePath: '/r' })
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/m', bundledModelsDir: '/b', runtimePath: '/r' })
     const transcript = { segments: [], silences: [{ start: 1, end: 2 }] }
 
     const pauses = await ipc.invoke(AI_PAUSES_CHANNEL, transcript, 0.5, { start: 0, end: 10 })
 
     expect(pauses).toEqual([{ start: 1, end: 2 }])
     expect(calls).toEqual([[JSON.stringify(transcript), 0.5, { start: 0, end: 10 }]])
+  })
+
+  it('finds the beats with the models the app ships with', async () => {
+    const ipc = fakeIpc()
+    const calls: unknown[] = []
+    const host = {
+      songBeats: async (...args: unknown[]) => {
+        calls.push(args)
+        return null
+      },
+    } as unknown as EngineHost
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/m', bundledModelsDir: '/b', runtimePath: '/r' })
+
+    expect(await ipc.invoke(AI_SONG_BEATS_CHANNEL, '/media/song.wav')).toBeNull()
+    expect(calls).toEqual([[path.resolve('/media/song.wav'), '/b', '/r']])
   })
 })
 

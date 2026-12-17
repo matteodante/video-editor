@@ -550,7 +550,7 @@
         {
           "name": "smoothEditTimeline",
           "signature": "smoothEditTimeline(options?: SmoothEditTimelineOptions): Promise<SmoothEditTimelineResult>",
-          "summary": "The smooth edit of the whole timeline, cut to a song, in one call: the song's beats are marked (a marker each, if it has none yet); the video clips are laid end to end from the song's first beat in the order they play, each cut to `bars` bars (four beats a bar, each clip keeping the in-point it has, at normal speed before the look); each gets the `applySmoothEdit` look with its default numbers (fast-slow-fast speed ramp with optical-flow slow motion, motion blur, eased zoom); and a quarter-second crossfade is added at each cut when `crossfade` is true. A clip's stabilization stays. Clips with too little footage, clips that cannot take the look and clips that would end after the song are left as they are, after the last shot. Nothing is deleted. Finding the beats takes a few seconds for a three-minute song, so the call is async. One undo step.",
+          "summary": "The smooth edit of the whole timeline, cut to a song, in one call: the song's beats are marked (a marker each, if it has none yet); the video clips are laid end to end from the song's first bar in the order they play, each cut to `bars` bars (each clip keeping the in-point it has, at normal speed before the look); each gets the `applySmoothEdit` look with its default numbers (fast-slow-fast speed ramp with optical-flow slow motion, motion blur, eased zoom); and a quarter-second crossfade is added at each cut when `crossfade` is true. A clip's stabilization stays. Clips with too little footage, clips that cannot take the look and clips that would end after the song are left as they are, after the last shot. Nothing is deleted. Finding the beats takes a few seconds for a three-minute song, so the call is async. One undo step.",
           "mapsTo": "smoothEditTimeline (src/studio/smooth-edit/timeline.ts) with MARKERS_ADD_BEATS and SMOOTH_EDIT",
           "throws": [
             "NOT_FOUND",
@@ -889,16 +889,15 @@
         },
         {
           "name": "addBeats",
-          "signature": "addBeats(clipId: ClipId, input?: MarkerBeatsInput): Promise<Frame[]>",
-          "summary": "Put a marker on each strong low-frequency hit (kick, bass pluck) of an audio or video clip's sound, at the project frame where the hit plays: the clip's trim, position, speed and reversal are respected. The clip's audio is decoded and analysed off the main thread, which takes a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames that carry a beat, in order. One undo step.",
-          "mapsTo": "markBeats (src/studio/beats/mark.ts) with ADD_MARKER (marker-actions.ts:12)",
+          "signature": "addBeats(clipId: ClipId): Promise<ClipBeats>",
+          "summary": "Put a marker on each beat of an audio or video clip's sound, at the project frame where it plays: the clip's trim, position, speed and reversal are respected. The beats that start a bar get their own colour. The engine finds them in a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames of the beats and of the bars; both are empty for a sound without a beat. One undo step.",
+          "mapsTo": "markBeats (src/studio/beats/mark.ts) with ADD_MARKERS (marker-actions.ts)",
           "throws": [
             "NOT_FOUND",
-            "INVALID_ARGUMENT",
             "UNSUPPORTED",
             "MEDIA_UNAVAILABLE"
           ],
-          "example": "const frames = await studio.markers.addBeats('a1', { strength: 0.6 })"
+          "example": "const { bars } = await studio.markers.addBeats('a1')"
         },
         {
           "name": "update",
@@ -1853,9 +1852,9 @@
       "summary": "A timeline marker (`ProjectMarker`)."
     },
     {
-      "name": "MarkerBeatsInput",
-      "declaration": "export interface MarkerBeatsInput {\n    strength?: number;\n}",
-      "summary": "Input of `markers.addBeats`."
+      "name": "ClipBeats",
+      "declaration": "export interface ClipBeats {\n    beats: Frame[];\n    bars: Frame[];\n}",
+      "summary": "Where the beats of a clip's sound play, as `markers.addBeats` returns them."
     },
     {
       "name": "MarkerAddInput",

@@ -245,7 +245,7 @@
       "appliedEffectToClips": "Applied Effect To Clips",
       "selectAvClipFirst": "Select Av Clip First",
       "beatsAnalysing": "Finding the beats…",
-      "beatsNone": "No strong bass hits found in this clip",
+      "beatsNone": "No beat found in this clip",
       "beatsMarked_one": "Marked {{count}} beat",
       "beatsMarked_other": "Marked {{count}} beats",
       "beatsFailed": "Could not find the beats of this clip"

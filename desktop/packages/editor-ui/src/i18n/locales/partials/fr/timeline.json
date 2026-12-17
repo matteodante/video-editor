@@ -84,7 +84,7 @@
       "regenerateCaptions": "Régénérer les sous-titres",
       "removeFillerWords": "Supprimer les hésitations",
       "removeSilence": "Supprimer le silence",
-      "markBeats": "Marquer les temps forts",
+      "markBeats": "Marquer les temps",
       "reverse": "Inverser",
       "rippleDelete": "Supprimer et fermer l'espace",
       "unlinkClips": "Délier les clips",
@@ -215,9 +215,9 @@
     },
     "smoothEdit": {
       "title": "Montage fluide…",
-      "tooltip": "Montage fluide : coupe les clips vidéo sur les temps forts d'un morceau",
+      "tooltip": "Montage fluide : coupe les clips vidéo en rythme avec un morceau",
       "dialogTitle": "Montage fluide",
-      "description": "Place les clips vidéo bout à bout sur les temps forts du morceau et donne à chacun la rampe de vitesse douce, le flou de mouvement et le zoom.",
+      "description": "Place les clips vidéo bout à bout en rythme avec le morceau et donne à chacun la rampe de vitesse douce, le flou de mouvement et le zoom.",
       "noSong": "Ajoutez d'abord un morceau à la timeline",
       "noSongHint": "Le montage fluide coupe les clips vidéo sur un clip audio de la timeline.",
       "song": "Morceau",
@@ -225,8 +225,8 @@
       "bars_one": "{{count}} mesure",
       "bars_other": "{{count}} mesures",
       "crossfade": "Court fondu enchaîné à chaque coupe",
-      "finding": "Recherche des temps forts…",
-      "noBeats": "Aucun temps fort trouvé dans ce morceau.",
+      "finding": "Recherche des temps…",
+      "noBeats": "Aucun temps trouvé dans ce morceau.",
       "noVideo": "Il n'y a aucun clip vidéo sur la timeline.",
       "willChange_one": "{{count}} clip vidéo sera modifié.",
       "willChange_other": "{{count}} clips vidéo seront modifiés.",
@@ -244,11 +244,11 @@
     "itemActions": {
       "appliedEffectToClips": "Effet appliqué aux clips",
       "selectAvClipFirst": "Sélectionnez d'abord un clip audio et vidéo",
-      "beatsAnalysing": "Recherche des temps forts…",
-      "beatsNone": "Aucun coup de basse marqué dans ce clip",
-      "beatsMarked_one": "{{count}} temps fort marqué",
-      "beatsMarked_other": "{{count}} temps forts marqués",
-      "beatsFailed": "Impossible de trouver les temps forts de ce clip"
+      "beatsAnalysing": "Recherche des temps…",
+      "beatsNone": "Aucun temps trouvé dans ce clip",
+      "beatsMarked_one": "{{count}} temps marqué",
+      "beatsMarked_other": "{{count}} temps marqués",
+      "beatsFailed": "Impossible de trouver les temps de ce clip"
     },
     "joinIndicators": {
       "canJoinNext": "Peut être joint au suivant",
