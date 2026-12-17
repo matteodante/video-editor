@@ -762,8 +762,7 @@ pub fn export_project_with_alpha_hooks(
             options.codec.default_extension(),
             frame_count,
         )?;
-        safety::validate_strict_export_providers(project, range.clone(), hooks)?;
-        safety::validate_strict_shadow_pieces(project, range.clone(), &files)?;
+        safety::validate_strict_export(project, range.clone(), &files, hooks)?;
 
         // Release playback preview RAM cache before allocating export GPU targets.
         evict_preview_cache_for_export(hooks.preview_ram_cache.as_ref());

@@ -1,6 +1,8 @@
 use crate::export::{ExportCodec, ExportHooks, sequence_audio_sidecar_path, sequence_frame_path};
 use crate::render_queue::{RenderQueueJob, RenderQueueJobSpec};
-use crate::scene::{place, resolve_shadow_piece};
+use crate::scene::{
+    describe_shadow_piece, place, resolve_shadow_piece_index, resolve_shadow_piece_path,
+};
 use editor_core::compose::{
     Scene, layer_opacity, pin_layer, pre_pin_shape_frame, shape_frame, shape_frame_with_modifiers,
 };
@@ -83,85 +85,13 @@ pub(crate) fn same_file_path_or_identity(a: &Path, b: &Path) -> bool {
     false
 }
 
-fn is_safe_rel_piece_path(p: &Path) -> bool {
-    let mut has_component = false;
-    for comp in p.components() {
-        match comp {
-            Component::Normal(_) => has_component = true,
-            _ => return false,
-        }
-    }
-    has_component
-}
-
-fn is_single_file_name(name: &str) -> bool {
-    !name.is_empty() && !name.contains('\0') && !name.contains('/') && !name.contains('\\') && {
-        let mut comps = Path::new(name).components();
-        matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none()
-    }
-}
-
 fn resolve_piece_file(
     piece: &ShadowPiece,
     orig_path: Option<&Path>,
     files: &HashMap<String, PathBuf>,
 ) -> Option<PathBuf> {
-    if let Some(rel) = piece.path.as_deref()
-        && is_safe_rel_piece_path(Path::new(rel))
-        && let Some(p) = files.get(rel).filter(|p| p.is_file())
-    {
-        return Some(p.clone());
-    }
-    if !piece.job_id.is_empty()
-        && let Some(p) = files.get(&piece.job_id).filter(|p| p.is_file())
-    {
-        return Some(p.clone());
-    }
-    if let Some(raw) = piece.path.as_deref() {
-        let p = Path::new(raw);
-        if is_safe_rel_piece_path(p)
-            && let Some(orig) = orig_path
-        {
-            let mut dir = orig.parent();
-            for _ in 0..3 {
-                let Some(base) = dir else { break };
-                let candidate = base.join(p);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-                dir = base.parent();
-            }
-        }
-    }
-    if let (Some(name), Some(orig)) = (piece.file_name.as_deref(), orig_path)
-        && is_single_file_name(name)
-        && let Some(dir) = orig.parent()
-    {
-        for sub in [dir.to_path_buf(), dir.join("shadow")] {
-            let candidate = sub.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-fn describe_piece(piece: &ShadowPiece) -> String {
-    if let Some(path) = piece.path.as_deref().filter(|s| !s.is_empty()) {
-        return path.to_string();
-    }
-    if let Some(name) = piece.file_name.as_deref().filter(|s| !s.is_empty()) {
-        return name.to_string();
-    }
-    if !piece.job_id.is_empty() {
-        return format!("job:{}", piece.job_id);
-    }
-    format!(
-        "frames {}..{}",
-        piece.start_frame,
-        piece.start_frame + piece.frames
-    )
+    let lookup = |key: &str| files.get(key).cloned();
+    resolve_shadow_piece_path(piece, orig_path, Some(&lookup))
 }
 
 fn collect_shadow_sources(
@@ -746,62 +676,30 @@ where
     Ok(())
 }
 
-/// Returns the first error `check` gives for a layer an export of `range` reads. The frames are walked only when some
-/// layer of the project is `suspect`.
-fn check_exported_layers(
-    project: &RenderProject,
-    range: std::ops::Range<i64>,
-    suspect: impl Fn(&Layer) -> bool,
-    mut check: impl FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
-) -> Result<(), String> {
-    let nested = project.compositions.values().map(|c| &c.timeline);
-    let mut timelines = std::iter::once(&project.timeline).chain(nested);
-    if !timelines.any(|t| t.layers().iter().any(&suspect)) {
+fn check_layer_providers(layer: &Layer, hooks: &ExportHooks) -> Result<(), String> {
+    let Content::Video {
+        stabilization,
+        input_color,
+        ..
+    } = &layer.content
+    else {
         return Ok(());
+    };
+    if stabilization.as_deref().is_some_and(|s| s.enabled) && hooks.stage_provider.is_none() {
+        return Err(format!(
+            "strict export: clip `{}` enables stabilization, but no stabilization stage provider is registered",
+            layer.id
+        ));
     }
-    let root = Scene::root(project);
-    for frame in range {
-        visit_exported_layers(&root, frame, &mut check)?;
+    if let Some(color_id) = input_color.as_deref().filter(|s| !s.is_empty())
+        && hooks.color_spaces.get(color_id).is_none()
+    {
+        return Err(format!(
+            "strict export: clip `{}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)",
+            layer.id
+        ));
     }
     Ok(())
-}
-
-pub(crate) fn validate_strict_export_providers(
-    project: &RenderProject,
-    range: std::ops::Range<i64>,
-    hooks: &ExportHooks,
-) -> Result<(), String> {
-    let check = |layer: &Layer| {
-        let Content::Video {
-            stabilization,
-            input_color,
-            ..
-        } = &layer.content
-        else {
-            return Ok(());
-        };
-        if stabilization.as_deref().is_some_and(|s| s.enabled) && hooks.stage_provider.is_none() {
-            return Err(format!(
-                "strict export: clip `{}` enables stabilization, but no stabilization stage provider is registered",
-                layer.id
-            ));
-        }
-        if let Some(color_id) = input_color.as_deref().filter(|s| !s.is_empty())
-            && hooks.color_spaces.get(color_id).is_none()
-        {
-            return Err(format!(
-                "strict export: clip `{}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)",
-                layer.id
-            ));
-        }
-        Ok(())
-    };
-    check_exported_layers(
-        project,
-        range,
-        |layer| check(layer).is_err(),
-        |_, layer, _| check(layer),
-    )
 }
 
 fn check_piece_file(
@@ -813,7 +711,7 @@ fn check_piece_file(
     let Some(path) = resolve_piece_file(piece, orig_path, files) else {
         return Err(format!(
             "strict export: missing cleaned shadow piece `{}` for clip `{layer_id}` (job `{}`)",
-            describe_piece(piece),
+            describe_shadow_piece(piece),
             piece.job_id,
         ));
     };
@@ -826,60 +724,97 @@ fn check_piece_file(
     Ok(())
 }
 
-pub(crate) fn validate_strict_shadow_pieces(
+/// Refuses an export before any file is written when a frame of `range` reads a clip whose
+/// stabilization/input-color provider is missing or whose selected cleaned shadow piece cannot
+/// be read. Pre-scans the project once (no frame walk on clean projects; no filesystem checks
+/// inside the frame loop).
+pub(crate) fn validate_strict_export(
     project: &RenderProject,
     range: std::ops::Range<i64>,
     files: &HashMap<String, PathBuf>,
+    hooks: &ExportHooks,
 ) -> Result<(), String> {
-    let check = |layer: &Layer, piece: &ShadowPiece, media_id: &str| {
-        let orig_path = files.get(media_id).map(PathBuf::as_path);
-        check_piece_file(&layer.id, piece, orig_path, files)
-    };
-    check_exported_layers(
-        project,
-        range,
-        |layer| match &layer.content {
-            Content::Video {
+    let mut bad_providers: HashMap<(Option<&str>, &str), String> = HashMap::new();
+    let mut bad_pieces: HashMap<(Option<&str>, &str), HashMap<usize, String>> = HashMap::new();
+    let timelines = std::iter::once((None, &project.timeline)).chain(
+        project
+            .compositions
+            .iter()
+            .map(|(id, comp)| (Some(id.as_str()), &comp.timeline)),
+    );
+    for (comp_id, timeline) in timelines {
+        for layer in timeline.layers() {
+            let key = (comp_id, layer.id.as_str());
+            if let Err(err) = check_layer_providers(layer, hooks) {
+                bad_providers.insert(key, err);
+            }
+            if let Content::Video {
                 media_id,
                 shadow_pieces,
-                ..
-            } => shadow_pieces
-                .iter()
-                .any(|piece| check(layer, piece, media_id).is_err()),
-            _ => false,
-        },
-        |scene, layer, frame| {
-            let Content::Video {
-                media_id,
-                clip,
-                motion_blur,
-                shadow_pieces,
-                shadow_ranges,
                 ..
             } = &layer.content
-            else {
-                return Ok(());
-            };
-            if shadow_pieces.is_empty() {
-                return Ok(());
-            }
-            if let Some(mb) = motion_blur {
-                let planned = plan_retime_frames(clip, mb, scene.fps, frame, None)
-                    .map_err(|e| format!("strict export: motion blur `{}`: {e}", layer.id))?;
-                for idx in planned.needed {
-                    if let Some(piece) = resolve_shadow_piece(shadow_pieces, shadow_ranges, idx) {
-                        check(layer, piece, media_id)?;
+                && !shadow_pieces.is_empty()
+            {
+                let orig_path = files.get(media_id).map(PathBuf::as_path);
+                let mut layer_bad: HashMap<usize, String> = HashMap::new();
+                for (idx, piece) in shadow_pieces.iter().enumerate() {
+                    if let Err(err) = check_piece_file(&layer.id, piece, orig_path, files) {
+                        layer_bad.insert(idx, err);
                     }
                 }
-                return Ok(());
+                if !layer_bad.is_empty() {
+                    bad_pieces.insert(key, layer_bad);
+                }
             }
-            let idx = source_frame(clip, frame, scene.fps).max(0);
-            match resolve_shadow_piece(shadow_pieces, shadow_ranges, idx) {
-                Some(piece) => check(layer, piece, media_id),
-                None => Ok(()),
+        }
+    }
+    if bad_providers.is_empty() && bad_pieces.is_empty() {
+        return Ok(());
+    }
+    let root = Scene::root(project);
+    let mut check = |scene: &Scene<'_>, layer: &Layer, frame: i64| -> Result<(), String> {
+        let key = (scene.comp, layer.id.as_str());
+        if let Some(err) = bad_providers.get(&key) {
+            return Err(err.clone());
+        }
+        let Some(layer_bad) = bad_pieces.get(&key) else {
+            return Ok(());
+        };
+        let Content::Video {
+            clip,
+            motion_blur,
+            shadow_pieces,
+            shadow_ranges,
+            ..
+        } = &layer.content
+        else {
+            return Ok(());
+        };
+        if let Some(mb) = motion_blur {
+            let planned = plan_retime_frames(clip, mb, scene.fps, frame, None)
+                .map_err(|e| format!("strict export: motion blur `{}`: {e}", layer.id))?;
+            for src_idx in planned.needed {
+                if let Some(piece_idx) =
+                    resolve_shadow_piece_index(shadow_pieces, shadow_ranges, src_idx)
+                    && let Some(err) = layer_bad.get(&piece_idx)
+                {
+                    return Err(err.clone());
+                }
             }
-        },
-    )
+            return Ok(());
+        }
+        let src_idx = source_frame(clip, frame, scene.fps).max(0);
+        if let Some(piece_idx) = resolve_shadow_piece_index(shadow_pieces, shadow_ranges, src_idx)
+            && let Some(err) = layer_bad.get(&piece_idx)
+        {
+            return Err(err.clone());
+        }
+        Ok(())
+    };
+    for frame in range {
+        visit_exported_layers(&root, frame, &mut check)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

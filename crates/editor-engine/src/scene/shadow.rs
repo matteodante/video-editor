@@ -12,13 +12,13 @@ pub(super) fn shadow_piece_cache_key(media_id: &str, piece: &ShadowPiece) -> Str
     )
 }
 
-pub(crate) fn resolve_shadow_piece<'a>(
-    shadow_pieces: &'a [ShadowPiece],
+pub(crate) fn resolve_shadow_piece_index(
+    shadow_pieces: &[ShadowPiece],
     shadow_ranges: &[ShadowRange],
     source_frame_idx: i64,
-) -> Option<&'a ShadowPiece> {
-    let mut newest_covering: Option<&ShadowPiece> = None;
-    for piece in shadow_pieces.iter().rev() {
+) -> Option<usize> {
+    let mut newest_covering: Option<usize> = None;
+    for (idx, piece) in shadow_pieces.iter().enumerate().rev() {
         let piece_frame = source_frame_idx - piece.start_frame;
         if piece_frame < 0 || piece_frame >= piece.frames {
             continue;
@@ -30,10 +30,10 @@ pub(crate) fn resolve_shadow_piece<'a>(
                     && source_frame_idx < r.end_frame
             })
         {
-            return Some(piece);
+            return Some(idx);
         }
         if newest_covering.is_none() {
-            newest_covering = Some(piece);
+            newest_covering = Some(idx);
         }
     }
     newest_covering
@@ -48,7 +48,8 @@ fn shadow_piece_at<'a>(
 ) -> Option<&'a ShadowPiece> {
     let source_frame_idx =
         (seconds * (source_rate.num as f64 / source_rate.den as f64)).round() as i64;
-    resolve_shadow_piece(shadow_pieces, shadow_ranges, source_frame_idx)
+    resolve_shadow_piece_index(shadow_pieces, shadow_ranges, source_frame_idx)
+        .map(|i| &shadow_pieces[i])
 }
 
 fn is_safe_rel_piece_path(p: &Path) -> bool {
@@ -69,7 +70,7 @@ fn is_single_file_name(name: &str) -> bool {
     }
 }
 
-fn resolve_shadow_piece_path(
+pub(crate) fn resolve_shadow_piece_path(
     piece: &ShadowPiece,
     orig_path: Option<&Path>,
     lookup: Option<&PathLookupFn<'_>>,
@@ -117,7 +118,7 @@ fn resolve_shadow_piece_path(
     None
 }
 
-fn describe_shadow_piece(piece: &ShadowPiece) -> String {
+pub(crate) fn describe_shadow_piece(piece: &ShadowPiece) -> String {
     if let Some(path) = piece.path.as_deref().filter(|s| !s.is_empty()) {
         return path.to_string();
     }
