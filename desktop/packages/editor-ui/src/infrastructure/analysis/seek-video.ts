@@ -1,5 +1,3 @@
-import type { SceneCut } from './scene-detection-types'
-
 export async function seekVideo(
   video: HTMLVideoElement,
   timeSec: number,
@@ -43,28 +41,4 @@ export async function seekVideo(
       finish(error instanceof Error ? error : new Error(`Video seek failed at ${timeSec}`))
     }
   })
-}
-
-export function deduplicateCuts(cuts: SceneCut[], minGapSec: number): SceneCut[] {
-  if (cuts.length <= 1) return cuts
-
-  const result: SceneCut[] = []
-  let clusterStartTime = cuts[0]!.time
-  let clusterBest = cuts[0]!
-
-  for (let i = 1; i < cuts.length; i++) {
-    const cut = cuts[i]!
-    if (cut.time - clusterStartTime < minGapSec) {
-      if (cut.score > clusterBest.score) {
-        clusterBest = cut
-      }
-    } else {
-      result.push(clusterBest)
-      clusterStartTime = cut.time
-      clusterBest = cut
-    }
-  }
-  result.push(clusterBest)
-
-  return result
 }

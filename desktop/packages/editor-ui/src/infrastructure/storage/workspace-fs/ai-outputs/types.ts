@@ -7,12 +7,11 @@ import type {
   MediaTranscriptSpan,
 } from '@/types/storage'
 
-export type AiOutputKind = 'transcript' | 'captions' | 'scenes'
+export type AiOutputKind = 'transcript' | 'captions'
 
 export interface AiOutputPayloads {
   transcript: TranscriptPayload
   captions: CaptionsPayload
-  scenes: ScenesPayload
 }
 
 export const AI_OUTPUT_SCHEMA_VERSION = 1
@@ -46,23 +45,6 @@ type CaptionsPayload = {
   imageEmbeddingDim?: number
   contentHash?: string
   captions: MediaCaption[]
-}
-
-export interface SceneCutPayload {
-  time: number
-  score: number
-  confidence: number
-  type: 'cut'
-  metrics: unknown
-  verified?: boolean
-}
-
-export interface ScenesPayload {
-  method: 'histogram' | 'adaptive'
-  detectorVersion: number
-  sampleIntervalMs?: number
-  verificationModel?: string
-  cuts: SceneCutPayload[]
 }
 
 export function transcriptFromLegacy(record: MediaTranscript): AiOutput<'transcript'> {

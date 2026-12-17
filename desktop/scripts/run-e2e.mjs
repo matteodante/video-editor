@@ -21,7 +21,7 @@ const SUITES = [
   { name: 'layer-styles', script: 'live-layer-styles.mjs' },
   { name: 'templates', script: 'live-templates.mjs' },
   { name: 'hdr', script: 'live-hdr.mjs' },
-  { name: 'beats', script: 'live-beats.mjs' },
+  { name: 'analysis', script: 'live-analysis.mjs' },
 ]
 
 function parseArgs(argv) {

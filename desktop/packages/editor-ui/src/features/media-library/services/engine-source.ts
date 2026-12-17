@@ -9,6 +9,8 @@ const logger = createLogger('EngineSource')
 /** The largest file copied to disk for the engine when the editor holds only its bytes (a file handle, OPFS). */
 const MAX_COPIED_SOURCE_BYTES = 1024 ** 3
 
+export type EngineJob = 'transcription' | 'beats' | 'scenes'
+
 /** The file the engine opens, and how to remove it when it is a copy made for this job. */
 interface EngineSource {
   absPath: string
@@ -26,7 +28,7 @@ function isAbsolutePath(path: string): boolean {
  */
 export async function resolveEngineSource(
   media: MediaMetadata,
-  job: 'transcription' | 'beats',
+  job: EngineJob,
   readFile: () => Promise<Blob | null>,
 ): Promise<EngineSource> {
   const host = window.editorHost

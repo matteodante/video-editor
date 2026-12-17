@@ -200,6 +200,10 @@ export async function handleMediaAndExportMessage(
       reply({ type: 'extractWaveformResult', waveform })
       return true
     }
+    case 'sceneCuts': {
+      reply({ type: 'sceneCutsResult', cuts: await addon.sceneCuts(String(msg.path ?? '')) })
+      return true
+    }
     case 'songBeats': {
       const beats = await addon.songBeats(
         String(msg.path ?? ''),

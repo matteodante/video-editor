@@ -162,6 +162,12 @@ export class EngineHostMediaRpc extends EngineHostCore {
     return JSON.parse(String(res.beats)) as SongBeats | null
   }
 
+  /** The hard cuts of a video file, in seconds. A long take is read whole, so this can last minutes. */
+  async sceneCuts(absPath: string): Promise<readonly number[]> {
+    const res = await this.request({ type: 'sceneCuts', path: absPath }, 3600000)
+    return res.cuts as number[]
+  }
+
   async exportCapabilities(): Promise<{ codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }> {
     const res = await this.request({ type: 'exportCapabilities' }, 10000)
     return res.capabilities as { codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }

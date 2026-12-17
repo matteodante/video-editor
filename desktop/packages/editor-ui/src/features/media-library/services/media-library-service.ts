@@ -48,7 +48,6 @@ import {
   readAiOutput,
   saveCaptions,
   deleteCaptions,
-  deleteScenes,
   hasMediaSource,
   readMediaSource,
   writeMediaSource,
@@ -429,14 +428,6 @@ class MediaLibraryService {
     }
   }
 
-  private async deleteScenesSafely(mediaId: string): Promise<void> {
-    try {
-      await deleteScenes(mediaId)
-    } catch (error) {
-      logger.warn('Failed to delete scenes:', error)
-    }
-  }
-
   private async deleteThumbnailsSafely(mediaId: string): Promise<void> {
     this.clearThumbnailCache(mediaId)
     try {
@@ -521,7 +512,6 @@ class MediaLibraryService {
 
     await this.deleteTranscriptSafely(media.id)
     await this.deleteCaptionsSafely(media.id)
-    await this.deleteScenesSafely(media.id)
     await this.deleteThumbnailsSafely(media.id)
     await this.clearGifFrameCacheSafely(media.id)
     await this.clearFilmstripCacheSafely(media.id)
@@ -1655,7 +1645,6 @@ class MediaLibraryService {
 
     await this.deleteTranscriptSafely(id)
     await this.deleteCaptionsSafely(id)
-    await this.deleteScenesSafely(id)
   }
 
   async deleteMediaBatch(ids: string[]): Promise<void> {

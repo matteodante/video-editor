@@ -18,6 +18,7 @@ import {
 } from './ai-host'
 import {
   AI_PAUSES_CHANNEL,
+  AI_SCENE_CUTS_CHANNEL,
   AI_SONG_BEATS_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
@@ -526,6 +527,20 @@ describe('registerAiIpc', () => {
 
     expect(await ipc.invoke(AI_SONG_BEATS_CHANNEL, '/media/song.wav')).toBeNull()
     expect(calls).toEqual([[path.resolve('/media/song.wav'), '/b', '/r']])
+  })
+
+  it('asks the engine for the scene cuts of the file at its full path', async () => {
+    const ipc = fakeIpc()
+    const host = { sceneCuts: async (file: string) => (file === path.resolve('/media/take.mp4') ? [1.5, 4] : []) }
+    registerAiIpc({
+      ipcMain: ipc.ipcMain,
+      getHost: () => host as unknown as EngineHost,
+      modelsRoot: '/m',
+      bundledModelsDir: '/b',
+      runtimePath: '/r',
+    })
+
+    expect(await ipc.invoke(AI_SCENE_CUTS_CHANNEL, '/media/take.mp4')).toEqual([1.5, 4])
   })
 })
 

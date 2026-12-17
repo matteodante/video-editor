@@ -95,7 +95,6 @@ vi.mock('@/infrastructure/storage', async () => {
     deleteThumbnailsByMediaId: vi.fn(async () => undefined),
     deleteTranscript: vi.fn(async () => undefined),
     deleteCaptions: vi.fn(async () => undefined),
-    deleteScenes: vi.fn(async () => undefined),
     getTranscriptMediaIds: vi.fn(async () => new Set<string>()),
   }
 })

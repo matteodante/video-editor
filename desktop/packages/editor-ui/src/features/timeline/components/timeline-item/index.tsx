@@ -393,7 +393,6 @@ export const TimelineItem = memo(function TimelineItem({
     getCanLinkSelected,
     getCanUnlinkSelected,
     hasSpeakableText,
-    isSceneDetectionActive,
     isCompositionItem,
     isMotionCompositionItem,
     handleJoinSelected,
@@ -414,7 +413,6 @@ export const TimelineItem = memo(function TimelineItem({
     handleOpenInMotion,
     handleEnterComposition,
     handleDissolveComposition,
-    handleDetectScenes,
     handleRemoveSilence,
     handleRemoveFillers,
     isRemovingFillers,
@@ -423,7 +421,6 @@ export const TimelineItem = memo(function TimelineItem({
     isBroken,
     leftNeighbor,
     rightNeighbor,
-    segmentOverlays,
   })
 
   const {
@@ -610,7 +607,6 @@ export const TimelineItem = memo(function TimelineItem({
           isRemovingFillers,
           isCompositionItem,
           isMotionCompositionItem,
-          isSceneDetectionActive,
           caption,
           getCanJoinSelected,
           getCanLinkSelected,
@@ -632,7 +628,6 @@ export const TimelineItem = memo(function TimelineItem({
           handleOpenInMotion,
           handleEnterComposition,
           handleDissolveComposition,
-          handleDetectScenes,
           handleRippleDelete,
           handleDelete,
         })}

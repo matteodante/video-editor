@@ -20,7 +20,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 76
+export const LARGE_TS_FILE_CAPS_CAP = 75
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -123,7 +123,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/timeline/components/timeline-header.tsx', 867],
   ['packages/editor-ui/src/features/timeline/components/timeline-item/clip-content.tsx', 968],
   ['packages/editor-ui/src/features/timeline/components/timeline-item/index.tsx', 870],
-  ['packages/editor-ui/src/features/timeline/components/timeline-item/item-context-menu.tsx', 842],
   ['packages/editor-ui/src/features/timeline/components/timeline-item/use-fade-editors.ts', 911],
   ['packages/editor-ui/src/features/timeline/components/timeline-media-drop-zone.tsx', 1133],
   ['packages/editor-ui/src/features/timeline/components/timeline-track.tsx', 1274],

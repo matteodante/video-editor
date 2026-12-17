@@ -65,11 +65,8 @@
       "clearKeyframes": "Ana kareleri temizle",
       "consolidateCaptionsToSegment": "Altyazıları segmente birleştir",
       "createCompoundClip": "Bileşik klip oluştur",
-      "detectScenesAi": "YZ ({{model}})",
       "detectScenesAndSplit": "Sahneleri algıla ve böl",
-      "detectScenesFast": "Hızlı (Histogram)",
       "detectingFillers": "Dolgu sözcükleri algılanıyor",
-      "detectingScenes": "Sahneler algılanıyor",
       "detectingSilence": "Sessizlik algılanıyor",
       "dissolveCompoundClip": "Bileşik klibi çöz",
       "extractEmbeddedSubtitles": "Gömülü altyazıları çıkar",
@@ -315,12 +312,11 @@
       "titlePreparing": "Ters oynatma hazırlanıyor"
     },
     "sceneDetection": {
-      "detectingScenes": "Sahneler algılanıyor",
-      "failed": "Başarısız",
-      "noScenesDetected": "Sahne algılanmadı",
-      "noScenesWithinBounds": "Sınırlar içinde sahne yok",
-      "noValidSplitPoints": "Geçerli bölme noktası yok",
-      "splitAtScenes": "Sahnelerde böl"
+      "detectingScenes": "Sahne geçişleri aranıyor…",
+      "failed": "Bu klipte sahne geçişleri aranamadı",
+      "noScenesDetected": "Bu klipte sahne geçişi yok",
+      "splitAtScenes_one": "{{count}} sahne geçişinde bölündü",
+      "splitAtScenes_other": "{{count}} sahne geçişinde bölündü"
     },
     "selectTrackToRemove": "Kaldırılacak parçayı seçin",
     "silenceRemoval": {

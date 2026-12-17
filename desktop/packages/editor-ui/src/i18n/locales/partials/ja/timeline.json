@@ -65,11 +65,8 @@
       "clearKeyframes": "キーフレームをクリア",
       "consolidateCaptionsToSegment": "キャプションをセグメントに統合",
       "createCompoundClip": "複合クリップを作成",
-      "detectScenesAi": "AI ({{model}})",
       "detectScenesAndSplit": "シーンを検出して分割",
-      "detectScenesFast": "高速 (ヒストグラム)",
       "detectingFillers": "フィラーを検出中",
-      "detectingScenes": "シーンを検出中",
       "detectingSilence": "無音を検出中",
       "dissolveCompoundClip": "複合クリップを解除",
       "extractEmbeddedSubtitles": "埋め込み字幕を抽出",
@@ -315,12 +312,11 @@
       "titlePreparing": "準備中"
     },
     "sceneDetection": {
-      "detectingScenes": "シーンを検出中",
-      "failed": "失敗しました",
-      "noScenesDetected": "シーンが検出されませんでした",
-      "noScenesWithinBounds": "範囲内にシーンがありません",
-      "noValidSplitPoints": "有効な分割点がありません",
-      "splitAtScenes": "シーンで分割"
+      "detectingScenes": "シーンの切り替わりを検索中…",
+      "failed": "このクリップではシーンの切り替わりを検索できませんでした",
+      "noScenesDetected": "このクリップにシーンの切り替わりはありません",
+      "splitAtScenes_one": "シーンの切り替わり{{count}}か所で分割しました",
+      "splitAtScenes_other": "シーンの切り替わり{{count}}か所で分割しました"
     },
     "selectTrackToRemove": "削除するトラックを選択",
     "silenceRemoval": {

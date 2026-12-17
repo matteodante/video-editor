@@ -27,7 +27,6 @@ function makeMenuParams(
     reverseMenuShowsUnreverse: false,
     isRemovingFillers: false,
     isCompositionItem: false,
-    isSceneDetectionActive: false,
     caption: {
       canManageCaptions: false,
       transcriptStatus: 'idle',
@@ -56,7 +55,6 @@ function makeMenuParams(
     handleCreatePreComp: noop,
     handleEnterComposition: noop,
     handleDissolveComposition: noop,
-    handleDetectScenes: noop,
     handleRippleDelete: noop,
     handleDelete: noop,
     ...overrides,

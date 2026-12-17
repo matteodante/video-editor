@@ -1,10 +1,10 @@
 import type { TimelineItem as TimelineItemType } from '@/types/timeline'
 import type { AnimatableProperty, PropertyKeyframes } from '@/types/keyframe'
-import type { SceneDetectionMethod, VerificationModel } from '@/features/timeline/deps/analysis'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { isReversingVideoRefused } from '../../stores/actions/item-actions'
 import { markBeatsFromMenu } from '@/studio/beats/menu-action'
+import { splitAtSceneCutsFromMenu } from '@/studio/scenes/menu-action'
 import type { CaptionDialogState } from './use-caption-dialog-state'
 import type { ItemContextMenuProps } from './item-context-menu'
 
@@ -25,7 +25,6 @@ export interface TimelineItemContextMenuParams {
   isRemovingFillers: boolean
   isCompositionItem: boolean
   isMotionCompositionItem?: boolean
-  isSceneDetectionActive: boolean
   caption: CaptionDialogState
   getCanJoinSelected: () => boolean
   getCanLinkSelected: () => boolean
@@ -47,7 +46,6 @@ export interface TimelineItemContextMenuParams {
   handleOpenInMotion?: () => void
   handleEnterComposition: () => void
   handleDissolveComposition: () => void
-  handleDetectScenes: (method: SceneDetectionMethod, verificationModel?: VerificationModel) => void
   handleRippleDelete: () => void
   handleDelete: () => void
 }
@@ -67,7 +65,6 @@ export function buildTimelineItemContextMenuProps({
   isRemovingFillers,
   isCompositionItem,
   isMotionCompositionItem,
-  isSceneDetectionActive,
   caption,
   getCanJoinSelected,
   getCanLinkSelected,
@@ -89,7 +86,6 @@ export function buildTimelineItemContextMenuProps({
   handleOpenInMotion,
   handleEnterComposition,
   handleDissolveComposition,
-  handleDetectScenes,
   handleRippleDelete,
   handleDelete,
 }: TimelineItemContextMenuParams): TimelineItemContextMenuProps {
@@ -140,6 +136,8 @@ export function buildTimelineItemContextMenuProps({
       onRemoveSilence: handleRemoveSilence,
       canMarkBeats: (item.type === 'video' || item.type === 'audio') && !!item.mediaId && !isBroken,
       onMarkBeats: () => void markBeatsFromMenu(item.id),
+      canSplitAtSceneCuts: item.type === 'video' && !!item.mediaId && !isBroken,
+      onSplitAtSceneCuts: () => void splitAtSceneCutsFromMenu(item.id),
       canRemoveFillers:
         (item.type === 'video' || item.type === 'audio') && !!item.mediaId && !isBroken,
       isRemovingFillers,
@@ -166,11 +164,6 @@ export function buildTimelineItemContextMenuProps({
       onDissolveComposition: handleDissolveComposition,
       canCreatePreComp: isSelected,
       onCreatePreComp: handleCreatePreComp,
-    },
-    sceneDetectionActions: {
-      canDetectScenes: item.type === 'video' && !!item.mediaId && !isBroken,
-      isDetectingScenes: isSceneDetectionActive,
-      onDetectScenes: handleDetectScenes,
     },
     destructiveActions: {
       isSelected,

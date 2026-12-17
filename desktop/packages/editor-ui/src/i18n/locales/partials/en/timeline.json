@@ -65,11 +65,8 @@
       "clearKeyframes": "Clear Keyframes",
       "consolidateCaptionsToSegment": "Consolidate Captions To Segment",
       "createCompoundClip": "Create Compound Clip",
-      "detectScenesAi": "AI ({{model}})",
       "detectScenesAndSplit": "Detect Scenes & Split",
-      "detectScenesFast": "Fast (Histogram)",
       "detectingFillers": "Detecting Fillers",
-      "detectingScenes": "Detecting Scenes",
       "detectingSilence": "Detecting Silence",
       "dissolveCompoundClip": "Dissolve Compound Clip",
       "extractEmbeddedSubtitles": "Extract Embedded Subtitles",
@@ -315,12 +312,11 @@
       "titlePreparing": "Preparing reverse playback"
     },
     "sceneDetection": {
-      "detectingScenes": "Detecting Scenes",
-      "failed": "Failed",
-      "noScenesDetected": "No Scenes Detected",
-      "noScenesWithinBounds": "No Scenes Within Bounds",
-      "noValidSplitPoints": "No Valid Split Points",
-      "splitAtScenes": "Split At Scenes"
+      "detectingScenes": "Looking for scene cuts…",
+      "failed": "Could not look for cuts in this clip",
+      "noScenesDetected": "No scene cut found in this clip",
+      "splitAtScenes_one": "Split at {{count}} scene cut",
+      "splitAtScenes_other": "Split at {{count}} scene cuts"
     },
     "selectTrackToRemove": "Select Track To Remove",
     "silenceRemoval": {

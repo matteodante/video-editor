@@ -3,7 +3,6 @@ export {
   createMedia,
   deleteCaptions,
   deleteMedia,
-  deleteScenes,
   deleteThumbnailsByMediaId,
   deleteTranscript,
   getAllMedia,

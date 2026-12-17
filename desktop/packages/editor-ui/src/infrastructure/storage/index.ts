@@ -94,8 +94,6 @@ export {
   saveEmbeddedSubtitleSidecar,
 } from '@/infrastructure/storage/workspace-fs/embedded-subtitles'
 
-export { deleteScenes } from '@/infrastructure/storage/workspace-fs/scenes'
-
 export { readAiOutput } from '@/infrastructure/storage/workspace-fs/ai-outputs'
 
 export {

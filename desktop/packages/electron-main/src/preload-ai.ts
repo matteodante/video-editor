@@ -18,6 +18,7 @@ import {
   AI_PAUSES_CHANNEL,
   AI_REMOVE_MODEL_CHANNEL,
   AI_RESERVATION_CHANNEL,
+  AI_SCENE_CUTS_CHANNEL,
   AI_SONG_BEATS_CHANNEL,
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
@@ -73,5 +74,6 @@ export function aiBridge(ipcRenderer: IpcRenderer): AiBridge {
     pauses: (transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan) =>
       ipcRenderer.invoke(AI_PAUSES_CHANNEL, transcript, minGapSeconds, window) as Promise<readonly SourceSpan[]>,
     songBeats: (absPath: string) => ipcRenderer.invoke(AI_SONG_BEATS_CHANNEL, absPath) as Promise<SongBeats | null>,
+    sceneCuts: (absPath: string) => ipcRenderer.invoke(AI_SCENE_CUTS_CHANNEL, absPath) as Promise<readonly number[]>,
   }
 }

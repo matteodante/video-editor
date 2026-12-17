@@ -31,7 +31,7 @@ normal tools. AI coding agents can read them directly without a browser.
 |           |-- gif-frames/    <- pre-extracted GIF frames
 |           |-- decoded-audio/ <- chunked PCM for preview playback
 |           |-- preview-audio.wav  <- conformed WAV for non-browser codecs
-|           `-- ai/            <- transcripts, captions, scene cuts, ...
+|           `-- ai/            <- transcripts, captions, ...
 `-- content/
     |-- <hash[0:2]>/<hash>/    <- content-addressable source dedup (reserved)
     |   |-- refs.json

@@ -1,12 +1,10 @@
 import type { SongBeats } from '@editor/host-bridge'
-import type { MediaMetadata } from '@/types/storage'
 import type { ProjectMarker, TimelineItem } from '@/types/timeline'
-import { resolveEngineSource } from '@/features/media-library/services/engine-source'
-import { mediaLibraryService } from '@/features/media-library/services/media-library-service'
 import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { addMarkers } from '@/features/timeline/stores/actions/marker-actions'
 import { sourceSecondsToTimelineFrame } from '@/features/timeline/utils/media-item-frames'
+import { askEngine } from '@/studio/ask-engine'
 import { requireClip, requireMedia } from '@/studio/sdk/context'
 import { studioError } from '@/studio/sdk/errors'
 import { transaction } from '@/studio/sdk/transaction'
@@ -21,17 +19,6 @@ function framesOnClip(item: TimelineItem, sourceSeconds: readonly number[], fps:
     .map((seconds) => sourceSecondsToTimelineFrame(item, seconds, fps))
     .filter((frame) => frame >= item.from && frame < item.from + item.durationInFrames)
   return [...new Set(frames)].toSorted((a, b) => a - b)
-}
-
-async function songBeats(media: MediaMetadata): Promise<SongBeats | null> {
-  const ai = window.editorHost?.ai
-  if (!ai) throw new Error('finding beats needs the desktop engine')
-  const source = await resolveEngineSource(media, 'beats', () => mediaLibraryService.getMediaFile(media))
-  try {
-    return await ai.songBeats(source.absPath)
-  } finally {
-    await source.release()
-  }
 }
 
 /** Where the beats and bars of a clip's sound play on the timeline; both lists are empty when it has no beat. */
@@ -49,7 +36,7 @@ export async function findClipBeats(clipId: string, method: string): Promise<Cli
 
   let found: SongBeats | null
   try {
-    found = await songBeats(media)
+    found = await askEngine(media, 'beats', (ai, absPath) => ai.songBeats(absPath))
   } catch (error) {
     throw studioError({
       code: 'MEDIA_UNAVAILABLE',

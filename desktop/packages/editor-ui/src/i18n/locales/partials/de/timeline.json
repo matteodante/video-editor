@@ -65,11 +65,8 @@
       "clearKeyframes": "Keyframes löschen",
       "consolidateCaptionsToSegment": "Untertitel zu Segment zusammenfassen",
       "createCompoundClip": "Compound-Clip erstellen",
-      "detectScenesAi": "KI ({{model}})",
       "detectScenesAndSplit": "Szenen erkennen und teilen",
-      "detectScenesFast": "Schnell (Histogramm)",
       "detectingFillers": "Füllwörter werden erkannt",
-      "detectingScenes": "Szenen werden erkannt",
       "detectingSilence": "Stille wird erkannt",
       "dissolveCompoundClip": "Compound-Clip auflösen",
       "extractEmbeddedSubtitles": "Eingebettete Untertitel extrahieren",
@@ -315,12 +312,11 @@
       "titlePreparing": "Rückwärtswiedergabe wird vorbereitet"
     },
     "sceneDetection": {
-      "detectingScenes": "Szenen werden erkannt",
-      "failed": "Fehlgeschlagen",
-      "noScenesDetected": "Keine Szenen erkannt",
-      "noScenesWithinBounds": "Keine Szenen innerhalb der Grenzen",
-      "noValidSplitPoints": "Keine gültigen Teilungspunkte",
-      "splitAtScenes": "An Szenen teilen"
+      "detectingScenes": "Szenenwechsel werden gesucht…",
+      "failed": "In diesem Clip konnte nicht nach Szenenwechseln gesucht werden",
+      "noScenesDetected": "Kein Szenenwechsel in diesem Clip gefunden",
+      "splitAtScenes_one": "An {{count}} Szenenwechsel geteilt",
+      "splitAtScenes_other": "An {{count}} Szenenwechseln geteilt"
     },
     "selectTrackToRemove": "Spur zum Entfernen auswählen",
     "silenceRemoval": {

@@ -260,6 +260,7 @@ export interface EngineAddon {
     samplesPerSecond?: number,
   ): Promise<{ peaks: Float32Array; duration: number; samplesPerSecond: number }>
   songBeats(path: string, modelsRoot: string, runtimePath: string): Promise<string>
+  sceneCuts(path: string): Promise<number[]>
   transcribeMedia(req: {
     jobId: string
     path: string

@@ -23,11 +23,6 @@ import {
 } from '../../utils/grade-clipboard-ops'
 import { PROPERTY_LABELS, type AnimatableProperty } from '@/types/keyframe'
 import type { PropertyKeyframes } from '@/types/keyframe'
-import {
-  getSceneVerificationModelOptions,
-  type SceneDetectionMethod,
-  type VerificationModel,
-} from '@/features/timeline/deps/analysis'
 import { formatHotkeyBinding } from '@/config/hotkeys'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 import {
@@ -67,13 +62,6 @@ type KeyframeActionsProps = ItemContextMenuSectionProps & {
   onClearPropertyKeyframes?: (property: AnimatableProperty) => void
 }
 
-type SceneDetectionActionsProps = ItemContextMenuSectionProps & {
-  canDetectScenes?: boolean
-  isDetectingScenes?: boolean
-  sceneVerificationModelOptions: ReturnType<typeof getSceneVerificationModelOptions>
-  onDetectScenes?: (method: SceneDetectionMethod, verificationModel?: VerificationModel) => void
-}
-
 type CaptionActionsProps = ItemContextMenuSectionProps & {
   canManageCaptions?: boolean
   hasCaptions?: boolean
@@ -105,6 +93,7 @@ type MediaActionsProps = ItemContextMenuSectionProps & {
   playheadInBounds?: boolean
   canRemoveSilence?: boolean
   canMarkBeats?: boolean
+  canSplitAtSceneCuts?: boolean
   canRemoveFillers?: boolean
   isRemovingFillers?: boolean
   isTextItem?: boolean
@@ -113,6 +102,7 @@ type MediaActionsProps = ItemContextMenuSectionProps & {
   onFreezeFrame?: () => void
   onRemoveSilence?: () => void
   onMarkBeats?: () => void
+  onSplitAtSceneCuts?: () => void
   onRemoveFillers?: () => void
   onGenerateAudioFromText?: () => void
 }
@@ -142,11 +132,6 @@ type KeyframeActionsConfig = Omit<
   keyframedProperties?: PropertyKeyframes[]
 }
 
-type SceneDetectionActionsConfig = Omit<
-  SceneDetectionActionsProps,
-  keyof ItemContextMenuSectionProps | 'sceneVerificationModelOptions'
->
-
 type LayoutActionsConfig = {
   onBentoLayout?: () => void
 }
@@ -160,7 +145,6 @@ export interface ItemContextMenuProps {
   keyframeActions?: KeyframeActionsConfig
   layoutActions?: LayoutActionsConfig
   mediaActions?: MediaActionsConfig
-  sceneDetectionActions?: SceneDetectionActionsConfig
   captionActions?: CaptionActionsConfig
   compositionActions?: CompositionActionsConfig
   /** The clip whose audio channels "Map channels…" maps, when it can have more than one. */
@@ -176,7 +160,6 @@ export const ItemContextMenu = memo(function ItemContextMenu({
   keyframeActions,
   layoutActions,
   mediaActions,
-  sceneDetectionActions,
   captionActions,
   compositionActions,
   channelMapItemId,
@@ -207,7 +190,6 @@ export const ItemContextMenu = memo(function ItemContextMenu({
       keyframeActions={keyframeActions}
       layoutActions={layoutActions}
       mediaActions={mediaActions}
-      sceneDetectionActions={sceneDetectionActions}
       captionActions={captionActions}
       compositionActions={compositionActions}
       channelMapItemId={channelMapItemId}
@@ -253,7 +235,6 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
   keyframeActions,
   layoutActions,
   mediaActions,
-  sceneDetectionActions,
   captionActions,
   compositionActions,
   channelMapItemId,
@@ -272,7 +253,6 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
     if (!keyframeActions?.keyframedProperties) return []
     return keyframeActions.keyframedProperties.filter((p) => p.keyframes.length > 0)
   }, [keyframeActions?.keyframedProperties])
-  const sceneVerificationModelOptions = useMemo(() => getSceneVerificationModelOptions(), [])
 
   useLayoutEffect(() => {
     if (!pendingActivation || !triggerRef.current) {
@@ -308,14 +288,6 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
         />
         {mediaActions && <MediaActions t={t} hotkeys={hotkeys} {...mediaActions} />}
         {channelMapItemId && <MapChannelsMenuItem itemId={channelMapItemId} />}
-        {sceneDetectionActions && (
-          <SceneDetectionActions
-            t={t}
-            hotkeys={hotkeys}
-            sceneVerificationModelOptions={sceneVerificationModelOptions}
-            {...sceneDetectionActions}
-          />
-        )}
         {captionActions && <CaptionActions t={t} hotkeys={hotkeys} {...captionActions} />}
         <GradeActions t={t} />
         {compositionActions && (
@@ -497,6 +469,7 @@ function MediaActions({
   playheadInBounds,
   canRemoveSilence,
   canMarkBeats,
+  canSplitAtSceneCuts,
   canRemoveFillers,
   isRemovingFillers,
   isTextItem,
@@ -505,6 +478,7 @@ function MediaActions({
   onFreezeFrame,
   onRemoveSilence,
   onMarkBeats,
+  onSplitAtSceneCuts,
   onRemoveFillers,
   onGenerateAudioFromText,
 }: MediaActionsProps) {
@@ -552,6 +526,14 @@ function MediaActions({
         <>
           <ContextMenuItem onClick={onMarkBeats}>
             {t('timeline.contextMenu.markBeats', { defaultValue: 'Mark Beats' })}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
+      {canSplitAtSceneCuts && onSplitAtSceneCuts && (
+        <>
+          <ContextMenuItem onClick={onSplitAtSceneCuts}>
+            {t('timeline.contextMenu.detectScenesAndSplit')}
           </ContextMenuItem>
           <ContextMenuSeparator />
         </>
@@ -678,44 +660,6 @@ function ClipProxyActions({
         <ContextMenuItem onClick={handleGenerate}>
           {t('media.card.generateProxy')}
         </ContextMenuItem>
-      )}
-      <ContextMenuSeparator />
-    </>
-  )
-}
-
-function SceneDetectionActions({
-  t,
-  canDetectScenes,
-  isDetectingScenes,
-  sceneVerificationModelOptions,
-  onDetectScenes,
-}: SceneDetectionActionsProps) {
-  if (!canDetectScenes || !onDetectScenes) return null
-
-  return (
-    <>
-      {isDetectingScenes ? (
-        <ContextMenuItem disabled>{t('timeline.contextMenu.detectingScenes')}</ContextMenuItem>
-      ) : (
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            {t('timeline.contextMenu.detectScenesAndSplit')}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent className="w-48">
-            <ContextMenuItem onClick={() => onDetectScenes('histogram')}>
-              {t('timeline.contextMenu.detectScenesFast')}
-            </ContextMenuItem>
-            {sceneVerificationModelOptions.map((option) => (
-              <ContextMenuItem
-                key={option.value}
-                onClick={() => onDetectScenes('adaptive', option.value)}
-              >
-                {t('timeline.contextMenu.detectScenesAi', { model: option.label })}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
       )}
       <ContextMenuSeparator />
     </>

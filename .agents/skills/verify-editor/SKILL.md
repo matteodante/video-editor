@@ -46,7 +46,7 @@ Exits non-zero if any required artifact is missing or `probe` fails.
   - `node desktop/scripts/live-layer-styles.mjs`
   - `node desktop/scripts/live-templates.mjs`
   - `node desktop/scripts/live-hdr.mjs`
-  - `node desktop/scripts/live-beats.mjs`
+  - `node desktop/scripts/live-analysis.mjs`
   - `node desktop/scripts/live-masks.mjs`
   - `node desktop/scripts/editorial-live.mjs`
   - `node desktop/scripts/live-transcript.mjs`

@@ -65,11 +65,8 @@
       "clearKeyframes": "키프레임 지우기",
       "consolidateCaptionsToSegment": "자막을 구간으로 병합",
       "createCompoundClip": "복합 클립 만들기",
-      "detectScenesAi": "AI ({{model}})",
       "detectScenesAndSplit": "장면 감지 및 분할",
-      "detectScenesFast": "빠름 (히스토그램)",
       "detectingFillers": "군더더기 감지 중",
-      "detectingScenes": "장면 감지 중",
       "detectingSilence": "무음 감지 중",
       "dissolveCompoundClip": "복합 클립 해제",
       "extractEmbeddedSubtitles": "내장 자막 추출",
@@ -315,12 +312,11 @@
       "titlePreparing": "준비 중"
     },
     "sceneDetection": {
-      "detectingScenes": "장면 감지 중",
-      "failed": "실패",
-      "noScenesDetected": "감지된 장면 없음",
-      "noScenesWithinBounds": "범위 내 장면 없음",
-      "noValidSplitPoints": "유효한 분할 지점 없음",
-      "splitAtScenes": "장면에서 분할"
+      "detectingScenes": "장면 전환을 찾는 중…",
+      "failed": "이 클립에서 장면 전환을 찾을 수 없었습니다",
+      "noScenesDetected": "이 클립에는 장면 전환이 없습니다",
+      "splitAtScenes_one": "장면 전환 {{count}}곳에서 분할했습니다",
+      "splitAtScenes_other": "장면 전환 {{count}}곳에서 분할했습니다"
     },
     "selectTrackToRemove": "제거할 트랙 선택",
     "silenceRemoval": {

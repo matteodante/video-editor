@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import type { TimelineItem as TimelineItemType } from '@/types/timeline'
@@ -9,17 +9,14 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useClearKeyframesDialogStore } from '@/shared/state/clear-keyframes-dialog'
 import { useTtsGenerateDialogStore } from '@/shared/state/tts-generate-dialog'
 import { getTextItemPlainText } from '@/shared/utils/text-item-spans'
-import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { generateCaptionItemsForClip } from '@/features/timeline/deps/media-transcription-service'
 import type { CaptionGenerationCallbacks } from './transcribe-dialog-controller'
-import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
 import { joinItems, removeItems, rippleDeleteItems } from '../../stores/actions'
 import { useItemsStore } from '../../stores/items-store'
 import {
   insertFreezeFrame,
   linkItems,
   reverseItems,
-  splitItemAtFrames,
   unlinkItems,
 } from '../../stores/actions/item-actions'
 import {
@@ -29,30 +26,14 @@ import {
   openItemsInMotion,
 } from '../../stores/actions/composition-actions'
 import { useCompositionsStore } from '../../stores/compositions-store'
-import {
-  type TimelineItemOverlay,
-  useTimelineItemOverlayStore,
-} from '../../stores/timeline-item-overlay-store'
 import { useSilenceRemovalDialogStore } from '../../stores/silence-removal-dialog-store'
 import { canJoinMultipleItems } from '../../utils/clip-utils'
 import { canLinkSelection, hasLinkedItems } from '../../utils/linked-items'
-import {
-  getSceneVerificationModelLabel,
-  importSceneDetection,
-  SCENE_DETECTOR_VERSION,
-  type SceneDetectionMethod,
-  type VerificationModel,
-} from '../../deps/analysis'
-import { resolveMediaUrl } from '../../deps/media-library-resolver'
 import { useBentoLayoutDialogStore } from '../bento-layout-dialog-store'
 import { createLogger } from '@/shared/logging/logger'
-import { saveScenes } from '@/infrastructure/storage/workspace-fs/scenes'
 import { launchFillerRemoval } from '@/studio/transcription/filler-removal-launcher'
-import { mapSceneCutTimesToTimelineFrames } from '../../utils/scene-cut-frames'
 
 const logger = createLogger('UseTimelineItemActions')
-
-const SCENE_DETECTION_OVERLAY_ID = 'scene-detection'
 
 interface SelectionCapabilities {
   canJoin: boolean
@@ -98,7 +79,6 @@ interface UseTimelineItemActionsParams {
   isBroken: boolean
   leftNeighbor: TimelineItemType | null
   rightNeighbor: TimelineItemType | null
-  segmentOverlays: readonly TimelineItemOverlay[]
 }
 
 export function useTimelineItemActions({
@@ -106,7 +86,6 @@ export function useTimelineItemActions({
   isBroken,
   leftNeighbor,
   rightNeighbor,
-  segmentOverlays,
 }: UseTimelineItemActionsParams) {
   const getCanJoinSelected = useCallback(() => getSelectionCapabilities().canJoin, [])
 
@@ -245,10 +224,6 @@ export function useTimelineItemActions({
     [handleCaptionGeneration],
   )
 
-  const isSceneDetectionActive = segmentOverlays.some(
-    (overlay) => overlay.id === SCENE_DETECTION_OVERLAY_ID,
-  )
-
   const isCompositionItem =
     item.type === 'composition' || (item.type === 'audio' && !!item.compositionId)
   const compositionId = item.compositionId
@@ -258,8 +233,6 @@ export function useTimelineItemActions({
       ? s.compositionById[compositionId]?.editorKind === 'composite-2d'
       : false,
   )
-  const sourceStart = 'sourceStart' in item ? item.sourceStart : undefined
-  const clipFrom = item.from
 
   const handleCreatePreComp = useCallback(() => {
     const ids = useSelectionStore.getState().selectedItemIds
@@ -291,155 +264,7 @@ export function useTimelineItemActions({
     dissolvePreComp(item.id)
   }, [isCompositionItem, item.id])
 
-  const sceneDetectionAbortRef = useRef<AbortController | null>(null)
   const [isRemovingFillers, setIsRemovingFillers] = useState(false)
-
-  useEffect(() => {
-    return () => {
-      sceneDetectionAbortRef.current?.abort()
-    }
-  }, [])
-
-  const handleDetectScenes = useCallback(
-    (method: SceneDetectionMethod, verificationModel?: VerificationModel) => {
-      if (item.type !== 'video' || !item.mediaId || isBroken) {
-        return
-      }
-
-      const mediaId = item.mediaId
-      const clipId = item.id
-      const overlayStore = useTimelineItemOverlayStore.getState()
-
-      const run = async () => {
-        sceneDetectionAbortRef.current?.abort()
-        const abortController = new AbortController()
-        sceneDetectionAbortRef.current = abortController
-        let video: HTMLVideoElement | null = null
-
-        try {
-          overlayStore.upsertOverlay(clipId, {
-            id: SCENE_DETECTION_OVERLAY_ID,
-            label: i18n.t('timeline.sceneDetection.detectingScenes'),
-            progress: 0,
-            tone: 'info',
-          })
-
-          const url = await resolveMediaUrl(mediaId)
-          video = document.createElement('video')
-          video.src = url
-          video.muted = true
-          video.preload = 'auto'
-
-          await new Promise<void>((resolve, reject) => {
-            if (abortController.signal.aborted) {
-              reject(new DOMException('Aborted', 'AbortError'))
-              return
-            }
-            const onAbort = () => {
-              reject(new DOMException('Aborted', 'AbortError'))
-            }
-            abortController.signal.addEventListener('abort', onAbort, { once: true })
-            video!.onloadedmetadata = () => {
-              abortController.signal.removeEventListener('abort', onAbort)
-              resolve()
-            }
-            video!.onerror = () => {
-              abortController.signal.removeEventListener('abort', onAbort)
-              reject(new Error('Failed to load video for scene detection'))
-            }
-          })
-
-          const currentFps = useTimelineSettingsStore.getState().fps
-          const media = useMediaLibraryStore.getState().mediaById[mediaId]
-          const mediaFps = media?.fps ?? currentFps
-          const { detectScenes } = await importSceneDetection()
-          const cuts = await detectScenes(video, {
-            method,
-            verificationModel,
-            mediaId,
-            sourceFps: mediaFps,
-            signal: abortController.signal,
-            onProgress: (progress) => {
-              const modelLabel = progress.verificationModel
-                ? getSceneVerificationModelLabel(progress.verificationModel)
-                : 'AI'
-              const stageLabels = {
-                analyzing: `Analyzing frames (${progress.sceneCuts} candidates)`,
-                classifying: `Classifying cuts (${progress.sceneCuts} candidates)`,
-                'loading-model': `Loading ${modelLabel} model (${progress.percent.toFixed(0)}%)`,
-                verifying: `Verifying cuts (${progress.sceneCuts}/${progress.total} confirmed)`,
-              }
-              const label = stageLabels[progress.stage]
-              useTimelineItemOverlayStore.getState().upsertOverlay(clipId, {
-                id: SCENE_DETECTION_OVERLAY_ID,
-                label,
-                progress: progress.percent,
-                tone: 'info',
-              })
-            },
-          })
-
-          if (cuts.length > 0) {
-            void saveScenes({
-              mediaId,
-              service: method === 'histogram' ? 'scene-detect-histogram' : 'scene-detect-adaptive',
-              model: verificationModel ?? method,
-              method,
-              detectorVersion: SCENE_DETECTOR_VERSION,
-              sampleIntervalMs: method === 'histogram' ? 250 : undefined,
-              verificationModel,
-              cuts,
-            }).catch((error) => logger.warn('Failed to persist scene cuts', error))
-          }
-
-          if (cuts.length === 0) {
-            toast.info(i18n.t('timeline.sceneDetection.noScenesDetected'))
-            return
-          }
-
-          const clipDuration = item.durationInFrames
-          const sourceStartSeconds = (sourceStart ?? 0) / mediaFps
-          const splitFrames = mapSceneCutTimesToTimelineFrames({
-            cuts,
-            sourceStartSeconds,
-            projectFps: currentFps,
-            clipFrom,
-            clipDurationInFrames: clipDuration,
-          })
-
-          if (splitFrames.length === 0) {
-            toast.info(i18n.t('timeline.sceneDetection.noScenesWithinBounds'))
-            return
-          }
-
-          const splitCount = await splitItemAtFrames(clipId, splitFrames)
-
-          if (splitCount > 0) {
-            toast.success(i18n.t('timeline.sceneDetection.splitAtScenes', { count: splitCount }))
-          } else {
-            toast.info(i18n.t('timeline.sceneDetection.noValidSplitPoints'))
-          }
-        } catch (error) {
-          if (error instanceof DOMException && error.name === 'AbortError') {
-            return
-          }
-          toast.error(i18n.t('timeline.sceneDetection.failed'))
-        } finally {
-          if (video) {
-            video.onloadedmetadata = null
-            video.onerror = null
-            video.src = ''
-          }
-          if (sceneDetectionAbortRef.current === abortController) {
-            useTimelineItemOverlayStore.getState().removeOverlay(clipId, SCENE_DETECTION_OVERLAY_ID)
-          }
-        }
-      }
-
-      void run()
-    },
-    [clipFrom, isBroken, item.durationInFrames, item.id, item.mediaId, item.type, sourceStart],
-  )
 
   const handleRemoveSilence = useCallback(() => {
     const selectedItemIds = useSelectionStore.getState().selectedItemIds
@@ -505,7 +330,6 @@ export function useTimelineItemActions({
     getCanLinkSelected,
     getCanUnlinkSelected,
     hasSpeakableText,
-    isSceneDetectionActive,
     isRemovingFillers,
     isCompositionItem,
     isMotionCompositionItem,
@@ -527,7 +351,6 @@ export function useTimelineItemActions({
     handleOpenInMotion,
     handleEnterComposition,
     handleDissolveComposition,
-    handleDetectScenes,
     handleRemoveSilence,
     handleRemoveFillers,
   }

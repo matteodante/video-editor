@@ -65,11 +65,8 @@
       "clearKeyframes": "Cancella fotogrammi chiave",
       "consolidateCaptionsToSegment": "Unisci le didascalie in un segmento",
       "createCompoundClip": "Crea clip composta",
-      "detectScenesAi": "IA ({{model}})",
       "detectScenesAndSplit": "Rileva scene e dividi",
-      "detectScenesFast": "Veloce (istogramma)",
       "detectingFillers": "Ricerca delle parole riempitive",
-      "detectingScenes": "Rilevamento delle scene",
       "detectingSilence": "Rilevamento dei silenzi",
       "dissolveCompoundClip": "Scomponi clip composta",
       "extractEmbeddedSubtitles": "Estrai sottotitoli incorporati",
@@ -315,12 +312,11 @@
       "titlePreparing": "Preparazione della riproduzione inversa"
     },
     "sceneDetection": {
-      "detectingScenes": "Rilevamento delle scene",
-      "failed": "Non riuscito",
-      "noScenesDetected": "Nessuna scena rilevata",
-      "noScenesWithinBounds": "Nessuna scena nell'intervallo",
-      "noValidSplitPoints": "Nessun punto di divisione valido",
-      "splitAtScenes": "Dividi alle scene"
+      "detectingScenes": "Cerco i cambi di scena…",
+      "failed": "Non è stato possibile cercare i cambi di scena in questa clip",
+      "noScenesDetected": "Nessun cambio di scena in questa clip",
+      "splitAtScenes_one": "Clip divisa a {{count}} cambio di scena",
+      "splitAtScenes_other": "Clip divisa a {{count}} cambi di scena"
     },
     "selectTrackToRemove": "Seleziona la traccia da rimuovere",
     "silenceRemoval": {

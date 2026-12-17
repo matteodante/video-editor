@@ -28,8 +28,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/shared/ui/cn'
-import { hasCachedModelEntries, TRANSFORMERS_CACHE_NAME } from '@/shared/utils/local-model-cache'
-import { SCENE_VERIFICATION_MODEL_CACHE_MATCH_FRAGMENTS } from '@/shared/utils/scene-verification-models'
+import {
+  hasCachedModelEntries,
+  LFM_CACHE_MATCH_FRAGMENTS,
+  TRANSFORMERS_CACHE_NAME,
+} from '@/shared/utils/local-model-cache'
 import { importMediaAnalysisService, useMediaLibraryStore } from '../deps/media-library'
 import {
   useSceneBrowserStore,
@@ -99,10 +102,7 @@ export function SceneBrowserPanel({ className }: SceneBrowserPanelProps) {
   const compactScope = headerWidth < 440 || (scope !== null && headerWidth < 560)
 
   const refreshAnalysisModelCache = useCallback(async () => {
-    const cached = await hasCachedModelEntries(
-      TRANSFORMERS_CACHE_NAME,
-      SCENE_VERIFICATION_MODEL_CACHE_MATCH_FRAGMENTS.lfm,
-    )
+    const cached = await hasCachedModelEntries(TRANSFORMERS_CACHE_NAME, LFM_CACHE_MATCH_FRAGMENTS)
     setAnalysisModelCached(cached)
   }, [])
 

@@ -65,11 +65,8 @@
       "clearKeyframes": "清除关键帧",
       "consolidateCaptionsToSegment": "将字幕合并到片段",
       "createCompoundClip": "创建复合剪辑",
-      "detectScenesAi": "AI ({{model}})",
       "detectScenesAndSplit": "检测场景并分割",
-      "detectScenesFast": "快速（直方图）",
       "detectingFillers": "正在检测填充词",
-      "detectingScenes": "正在检测场景",
       "detectingSilence": "正在检测静音",
       "dissolveCompoundClip": "解散复合剪辑",
       "extractEmbeddedSubtitles": "提取内嵌字幕",
@@ -315,12 +312,11 @@
       "titlePreparing": "正在准备"
     },
     "sceneDetection": {
-      "detectingScenes": "正在检测场景",
-      "failed": "失败",
-      "noScenesDetected": "未检测到场景",
-      "noScenesWithinBounds": "范围内没有场景",
-      "noValidSplitPoints": "没有有效分割点",
-      "splitAtScenes": "按场景分割"
+      "detectingScenes": "正在查找场景切换…",
+      "failed": "无法在此片段中查找场景切换",
+      "noScenesDetected": "此片段中没有场景切换",
+      "splitAtScenes_one": "已在 {{count}} 处场景切换分割",
+      "splitAtScenes_other": "已在 {{count}} 处场景切换分割"
     },
     "selectTrackToRemove": "选择要移除的轨道",
     "silenceRemoval": {

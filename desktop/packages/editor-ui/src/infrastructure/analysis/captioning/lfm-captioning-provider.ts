@@ -1,6 +1,6 @@
 import { createLogger } from '@/shared/logging/logger'
 import { createLfmSceneWorker } from '../create-lfm-worker'
-import { seekVideo } from '../scene-detection-utils'
+import { seekVideo } from '../seek-video'
 import type { CaptioningOptions, MediaCaption, MediaCaptioningProvider } from './types'
 
 const log = createLogger('LfmCaptioningProvider')

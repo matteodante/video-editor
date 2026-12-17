@@ -479,6 +479,33 @@ impl Task for SongBeatsTask {
     }
 }
 
+pub struct SceneCutsTask {
+    path: String,
+}
+
+impl Task for SceneCutsTask {
+    type Output = Vec<f64>;
+    type JsValue = Vec<f64>;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let mut footage = editor_engine::scenes::video::VideoFootage::open(Path::new(&self.path))
+            .map_err(reason)?;
+        let report = editor_engine::scenes::analyze(&mut footage, &Default::default(), &mut |_| {})
+            .map_err(reason)?;
+        Ok(report.cuts.iter().map(|cut| cut.at_seconds).collect())
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+/// Finds the hard cuts of a video file, in seconds, each the time of the first picture after the cut.
+#[napi(js_name = "sceneCuts")]
+pub fn scene_cuts(path: String) -> AsyncTask<SceneCutsTask> {
+    AsyncTask::new(SceneCutsTask { path })
+}
+
 /// Finds the beats and bars of a media file; resolves to the JSON of `SongBeats`, or `null` when it has no beat.
 #[napi(js_name = "songBeats")]
 pub fn song_beats(

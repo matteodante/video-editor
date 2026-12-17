@@ -1,11 +1,4 @@
 import {
-  SCENE_VERIFICATION_MODEL_CACHE_DESCRIPTIONS,
-  SCENE_VERIFICATION_MODEL_CACHE_MATCH_FRAGMENTS,
-  SCENE_VERIFICATION_MODEL_IDS,
-  SCENE_VERIFICATION_MODEL_LABELS,
-  type SceneVerificationModelId,
-} from './scene-verification-models'
-import {
   MUSICGEN_MODEL_IDS,
   getMusicgenModelDefinition,
   type MusicgenModelId,
@@ -14,11 +7,13 @@ import { ONNX_MODEL_CACHE_NAME } from './onnx-model-cache'
 
 export const TRANSFORMERS_CACHE_NAME = 'transformers-cache'
 const WHISPER_CACHE_MATCH_FRAGMENTS = ['/onnx-community/whisper-']
+export const LFM_CACHE_MATCH_FRAGMENTS = ['/liquidai/lfm2.5-vl-450m-onnx/']
 const KOKORO_TTS_CACHE_MATCH_FRAGMENTS = ['/onnx-community/kokoro-82m-v1.0-onnx/']
 
 type LocalModelCacheId =
   | 'whisper'
-  | SceneVerificationModelId
+  | 'lfm'
+  | 'gemma'
   | MusicgenModelId
   | 'kokoro-tts'
   | 'parakeet'
@@ -50,15 +45,6 @@ export interface LocalModelCacheSummary extends LocalModelCacheDefinition {
   inspectionState: 'ready' | 'timed-out' | 'error'
 }
 
-const SCENE_VERIFICATION_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] =
-  SCENE_VERIFICATION_MODEL_IDS.map((id) => ({
-    id,
-    label: SCENE_VERIFICATION_MODEL_LABELS[id],
-    description: SCENE_VERIFICATION_MODEL_CACHE_DESCRIPTIONS[id],
-    cacheName: TRANSFORMERS_CACHE_NAME,
-    matchPathFragments: [...SCENE_VERIFICATION_MODEL_CACHE_MATCH_FRAGMENTS[id]],
-  }))
-
 const MUSICGEN_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = MUSICGEN_MODEL_IDS.map(
   (id) => {
     const definition = getMusicgenModelDefinition(id)
@@ -82,7 +68,21 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     matchPathFragments: WHISPER_CACHE_MATCH_FRAGMENTS,
     legacy: true,
   },
-  ...SCENE_VERIFICATION_MODEL_CACHE_DEFINITIONS,
+  {
+    id: 'lfm',
+    label: 'LFM',
+    description: 'LFM 2.5 VL scene-captioning ONNX model files and processor assets.',
+    cacheName: TRANSFORMERS_CACHE_NAME,
+    matchPathFragments: LFM_CACHE_MATCH_FRAGMENTS,
+  },
+  {
+    id: 'gemma',
+    label: 'Gemma',
+    description: 'Gemma files the scene detection of earlier versions downloaded.',
+    cacheName: TRANSFORMERS_CACHE_NAME,
+    matchPathFragments: ['/onnx-community/gemma-4-e4b-it-onnx/'],
+    legacy: true,
+  },
   ...MUSICGEN_MODEL_CACHE_DEFINITIONS,
   {
     id: 'kokoro-tts',

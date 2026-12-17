@@ -65,11 +65,8 @@
       "clearKeyframes": "Limpar keyframes",
       "consolidateCaptionsToSegment": "Consolidar legendas em segmento",
       "createCompoundClip": "Criar clipe composto",
-      "detectScenesAi": "IA ({{model}})",
       "detectScenesAndSplit": "Detectar cenas e dividir",
-      "detectScenesFast": "Rápido (histograma)",
       "detectingFillers": "Detectando bordões",
-      "detectingScenes": "Detectando cenas",
       "detectingSilence": "Detectando silêncio",
       "dissolveCompoundClip": "Dissolver clipe composto",
       "extractEmbeddedSubtitles": "Extrair legendas incorporadas",
@@ -315,12 +312,11 @@
       "titlePreparing": "Preparando"
     },
     "sceneDetection": {
-      "detectingScenes": "Detectando cenas",
-      "failed": "Falhou",
-      "noScenesDetected": "Nenhuma cena detectada",
-      "noScenesWithinBounds": "Nenhuma cena dentro dos limites",
-      "noValidSplitPoints": "Nenhum ponto de divisão válido",
-      "splitAtScenes": "Dividir nas cenas"
+      "detectingScenes": "Procurando cortes de cena…",
+      "failed": "Não foi possível procurar cortes de cena neste clipe",
+      "noScenesDetected": "Nenhum corte de cena neste clipe",
+      "splitAtScenes_one": "Clipe dividido em {{count}} corte de cena",
+      "splitAtScenes_other": "Clipe dividido em {{count}} cortes de cena"
     },
     "selectTrackToRemove": "Selecione a faixa para remover",
     "silenceRemoval": {

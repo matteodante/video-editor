@@ -99,7 +99,7 @@ export interface SongBeats {
   readonly bars: readonly number[]
 }
 
-/** Speech to text and beat finding in the native engine. Nothing here touches the network except `downloadModel`. */
+/** Speech to text, beats and scene cuts in the native engine. Nothing here touches the network except `downloadModel`. */
 export interface AiBridge {
   models(): Promise<readonly TranscriptionModel[]>
   /** Downloads the model's pinned files, verifies each SHA-256 and installs it; refuses (and deletes) a mismatch. */
@@ -122,4 +122,6 @@ export interface AiBridge {
   pauses(transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan): Promise<readonly SourceSpan[]>
   /** The beats and bars of a media file, found by the model the app ships with; `null` when it has no beat. */
   songBeats(absPath: string): Promise<SongBeats | null>
+  /** The hard cuts of a video file, each the time in seconds of the first picture after it (the engine's `scenes`). */
+  sceneCuts(absPath: string): Promise<readonly number[]>
 }

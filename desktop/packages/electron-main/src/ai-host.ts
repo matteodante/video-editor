@@ -22,6 +22,7 @@ import {
   AI_PAUSES_CHANNEL,
   AI_REMOVE_MODEL_CHANNEL,
   AI_RESERVATION_CHANNEL,
+  AI_SCENE_CUTS_CHANNEL,
   AI_SONG_BEATS_CHANNEL,
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
@@ -353,6 +354,9 @@ export function registerAiIpc(options: {
   )
   ipcMain.handle(AI_SONG_BEATS_CHANNEL, (_e, absPath: string): Promise<SongBeats | null> =>
     requireHost(getHost).songBeats(path.resolve(absPath), bundledModelsDir, runtimePath),
+  )
+  ipcMain.handle(AI_SCENE_CUTS_CHANNEL, (_e, absPath: string): Promise<readonly number[]> =>
+    requireHost(getHost).sceneCuts(path.resolve(absPath)),
   )
 }
 

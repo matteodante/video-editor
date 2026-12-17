@@ -5,7 +5,7 @@ const page = {
   slug: 'media',
   title: 'Media Library',
   description:
-    'Import media, inspect files, and generate proxies, transcripts, captions, and AI scene data.',
+    'Import media, inspect files, and generate proxies, transcripts, captions, and AI scene descriptions.',
   category: 'Core Editing',
   related: ['source-monitor', 'timeline', 'scene-browser', 'export'],
   sections: [
@@ -69,7 +69,7 @@ const page = {
             ],
             [
               'Analyze with AI',
-              'Local scene detection and captioning so clips become searchable in the Scene Browser.',
+              'Describes what each clip shows, on this machine, so you can search it in the Scene Browser.',
             ],
           ],
         },

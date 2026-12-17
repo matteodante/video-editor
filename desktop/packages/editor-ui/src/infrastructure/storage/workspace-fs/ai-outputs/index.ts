@@ -1,4 +1,4 @@
-export type { AiOutput, ScenesPayload, SceneCutPayload } from './types'
+export type { AiOutput } from './types'
 export { transcriptFromLegacy, transcriptToLegacy } from './types'
 export {
   readAiOutput,
