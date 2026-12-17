@@ -22,6 +22,9 @@ const TYPICAL_BPM = 120
 const TYPICAL_SPREAD_OCTAVES = 1.4
 const TEMPO_BEATS = 8
 const OFF_BEAT_PENALTY = 0.3
+const GRID_TEMPO_RANGE = 0.015
+const GRID_MAX_SECONDS = 600
+const DRIFT_WINDOW_SECONDS = 20
 
 function normalizeBeatStrength(strength) {
   if (strength === undefined || !Number.isFinite(strength)) return DEFAULT_BEAT_STRENGTH
@@ -359,11 +362,132 @@ function estimateBpm(samples, sampleRate) {
   return best
 }
 
+/** How clearly `onset` pulses at `bpm` (0 to 1) between two hops, and where in the beat, in seconds. */
+function pulseAt(onset, hopSeconds, bpm, from = 0, to = onset.length) {
+  const turn = (2 * Math.PI * hopSeconds * bpm) / 60
+  let re = 0
+  let im = 0
+  let total = 0
+  for (let h = from; h < to; h += 1) {
+    if (onset[h] === 0) continue
+    re += onset[h] * Math.cos(turn * h)
+    im += onset[h] * Math.sin(turn * h)
+    total += onset[h]
+  }
+  if (total === 0) return { clarity: 0, phase: 0 }
+  const beat = 60 / bpm
+  const phase = (Math.atan2(im, re) / (2 * Math.PI)) * beat
+  return { clarity: Math.hypot(re, im) / total, phase: phase < 0 ? phase + beat : phase }
+}
+
+function refineTempo(onset, hopSeconds, bpm) {
+  // Two tempos closer than one beat over the whole length peak together, so this step cannot miss the peak.
+  let step = 60 / (onset.length * hopSeconds) / 8
+  const range = bpm * GRID_TEMPO_RANGE
+  let best = { bpm, ...pulseAt(onset, hopSeconds, bpm) }
+  const consider = (candidate) => {
+    const pulse = pulseAt(onset, hopSeconds, candidate)
+    if (pulse.clarity > best.clarity) best = { bpm: candidate, ...pulse }
+  }
+  for (let offset = step; offset <= range; offset += step) {
+    consider(bpm - offset)
+    consider(bpm + offset)
+  }
+  for (; step > 0.0005; step /= 2) {
+    const centre = best.bpm
+    consider(centre - step / 2)
+    consider(centre + step / 2)
+  }
+  return best
+}
+
+/** Mean onset found every `period` seconds from `phase`, each time the strongest within `reach` seconds. */
+function meanOnsetEvery(onset, hopSeconds, phase, period, reach = 0) {
+  const around = Math.round(reach / hopSeconds)
+  let sum = 0
+  let count = 0
+  for (let time = phase; time < (onset.length - 1) * hopSeconds; time += period) {
+    const hop = Math.round(time / hopSeconds)
+    let strongest = 0
+    for (let h = Math.max(0, hop - around); h <= Math.min(onset.length - 1, hop + around); h += 1) {
+      strongest = Math.max(strongest, onset[h])
+    }
+    sum += strongest
+    count += 1
+  }
+  return count > 0 ? sum / count : 0
+}
+
+/** The furthest the pulse of any stretch lies from the steady grid, leaving out stretches without a clear pulse. */
+function gridDrift(onset, hopSeconds, { bpm, clarity, phase }) {
+  const beat = 60 / bpm
+  const window = Math.round(Math.min(DRIFT_WINDOW_SECONDS / hopSeconds, onset.length / 3))
+  let drift = 0
+  for (let from = 0; from + window <= onset.length; from += Math.ceil(window / 2)) {
+    const local = pulseAt(onset, hopSeconds, bpm, from, from + window)
+    if (local.clarity < clarity / 2) continue
+    const offset = local.phase - phase
+    drift = Math.max(drift, Math.abs(offset - Math.round(offset / beat) * beat))
+  }
+  return drift
+}
+
+/**
+ * The steady beats and bars under a song, from the onsets of its bass (or of the whole band when that pulses more
+ * clearly). The beat is where the onsets pile up once the song is folded on itself beat by beat, and the bar starts on
+ * the beat with the strongest bass, which is a guess: `downbeatConfidence` is its lead over the next one, 0 to 1.
+ * @param {Float32Array} samples Mono audio samples in [-1, 1]
+ * @param {number} sampleRate Sample rate in Hz
+ * @param {{ bpm?: number, firstDownbeat?: number, beatsPerBar?: number }} [known] What is already known of the song.
+ *   `bpm` is refined by up to 1.5%; `firstDownbeat` (seconds) is kept.
+ */
+export function fitBeatGrid(samples, sampleRate, { bpm, firstDownbeat, beatsPerBar = 4 } = {}) {
+  const { low, full, hopSeconds } = envelopes(samples.subarray(0, GRID_MAX_SECONDS * sampleRate), sampleRate)
+  const about = bpm ?? estimateBpm(samples, sampleRate)
+  if (!about || low.length < 2) return null
+  const bass = onsetStrength(low)
+  const fits = [bass, onsetStrength(full)].map((onset) => ({ onset, ...refineTempo(onset, hopSeconds, about) }))
+  const fit = fits[1].clarity > fits[0].clarity ? fits[1] : fits[0]
+  if (fit.clarity === 0) return null
+  const beat = 60 / fit.bpm
+  const bar = beatsPerBar * beat
+
+  let start = firstDownbeat
+  let downbeatConfidence = 1
+  if (start === undefined) {
+    let phase = 0
+    let strongest = -1
+    for (let candidate = 0; candidate < beat; candidate += hopSeconds) {
+      const strength = meanOnsetEvery(fit.onset, hopSeconds, candidate, beat)
+      if (strength > strongest) [phase, strongest] = [candidate, strength]
+    }
+    const byBeat = Array.from({ length: beatsPerBar }, (_, k) => meanOnsetEvery(bass, hopSeconds, phase + k * beat, bar, beat / 8))
+    const [first, second = 0] = [...byBeat].sort((a, b) => b - a)
+    start = phase + byBeat.indexOf(first) * beat
+    downbeatConfidence = first > 0 ? 1 - second / first : 0
+  }
+  return {
+    bpm: fit.bpm,
+    beatsPerBar,
+    beatSeconds: beat,
+    firstDownbeatSeconds: ((start % bar) + bar) % bar,
+    downbeatConfidence,
+    driftSeconds: gridDrift(fit.onset, hopSeconds, fit),
+  }
+}
+
+/** Times of every beat of a grid from the start of the song to `duration`, `every` beats apart. */
+export function gridTimes(grid, duration, every = 1) {
+  const step = every * grid.beatSeconds
+  const first = grid.firstDownbeatSeconds % step
+  return Array.from({ length: Math.max(0, Math.ceil((duration - first) / step)) }, (_, n) => first + n * step)
+}
+
 /**
  * Detect music beats from a WAV, audio, or video file.
  * @param {string} filePath
- * @param {{ strength?: number, fps?: number, addon?: { decodeAudioMono16k?: Function }, editorCliBin?: string, resolveEditorCliBin?: Function }} [options]
- * @returns {Promise<{ bpm: number | null, count: number, timesSeconds: number[], frames: number[] }>}
+ * @param {{ strength?: number, fps?: number, bpm?: number, firstDownbeat?: number, beatsPerBar?: number, addon?: { decodeAudioMono16k?: Function }, editorCliBin?: string, resolveEditorCliBin?: Function }} [options]
+ * @returns {Promise<{ bpm: number | null, count: number, timesSeconds: number[], frames: number[], durationSeconds: number, grid: ReturnType<typeof fitBeatGrid> }>}
  */
 export async function detectBeatsFromFile(filePath, options = {}) {
   const { samples, sampleRate } = await loadMonoAudioFromFile(filePath, {
@@ -372,15 +496,19 @@ export async function detectBeatsFromFile(filePath, options = {}) {
     resolveEditorCliBin: options.resolveEditorCliBin,
   })
   const timesSeconds = detectBeats(samples, sampleRate, { strength: options.strength })
-  const bpm = timesSeconds.length < 2 ? null : estimateBpm(samples, sampleRate)
+  const { bpm, firstDownbeat, beatsPerBar } = options
+  const hasTempo = timesSeconds.length >= 2 || bpm !== undefined
+  const grid = hasTempo ? fitBeatGrid(samples, sampleRate, { bpm, firstDownbeat, beatsPerBar }) : null
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : null
   const frames = fps
     ? Array.from(new Set(timesSeconds.map((t) => Math.round(t * fps)))).sort((a, b) => a - b)
     : []
   return {
-    bpm,
+    bpm: grid && Math.round(grid.bpm * 100) / 100,
     count: timesSeconds.length,
     timesSeconds,
     frames,
+    durationSeconds: samples.length / sampleRate,
+    grid,
   }
 }

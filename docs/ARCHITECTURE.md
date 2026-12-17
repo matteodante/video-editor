@@ -75,7 +75,7 @@ One table of English-only tools over the native Rust engine (zero external `ffmp
 | `catalog` | Lists capabilities, all Session commands (incl. `insertItems`, `patchItems`, `setMarkers`, `setTimelineInOut`, `setUiMeta` with `params`), `cliSubcommands`, GPU/warp effects, transitions, and layer styles (`editor catalog --json`). |
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
-| `beats` | Detects music beats via native 16 kHz PCM decode and inserts sorted markers. |
+| `beats` | Detects bass hits via native 16 kHz PCM decode, fits the steady beat and bar grid under them (`fitBeatGrid`), and inserts sorted markers. |
 | `projects`, `create_project`, `import_media` | List, create and fill projects of the app's library (`library.mjs`; `test/library.test.ts` reads the result back through `workspace-fs`). |
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |
