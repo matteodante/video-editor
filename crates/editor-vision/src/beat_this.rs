@@ -100,16 +100,24 @@ pub fn track(
         let input = Tensor::from_array(([1usize, time, N_MELS], window))?;
         let outputs = network.run(ort::inputs!["spectrogram" => input])?;
         for (name, logits) in [("beat", &mut beat), ("downbeat", &mut downbeat)] {
-            let (_, answer) = outputs[name].try_extract_tensor::<f32>()?;
+            let output = outputs.get(name).ok_or_else(|| {
+                VisionError::InvalidModel(format!("beat model missing '{name}' output"))
+            })?;
+            let (_, answer) = output.try_extract_tensor::<f32>()?;
             if answer.len() != time {
                 return Err(VisionError::InvalidModel(format!(
                     "beat model answered {} values for {time} frames",
                     answer.len()
                 )));
             }
-            for i in BORDER_FRAMES..time - BORDER_FRAMES {
-                if let Some(slot) = logits.get_mut((start + i as isize) as usize) {
-                    *slot = answer[i];
+            let valid_end = time.saturating_sub(BORDER_FRAMES);
+            if let Some(valid) = answer.get(BORDER_FRAMES..valid_end) {
+                for (offset, &value) in valid.iter().enumerate() {
+                    if let Some(slot) =
+                        logits.get_mut((start + (BORDER_FRAMES + offset) as isize) as usize)
+                    {
+                        *slot = value;
+                    }
                 }
             }
         }
@@ -129,7 +137,10 @@ fn log_mel(model: &mut Session, samples: &[f32]) -> Result<Vec<f32>, VisionError
         let stretch = samples[from * HOP..end].to_vec();
         let input = Tensor::from_array(([1usize, stretch.len()], stretch))?;
         let outputs = model.run(ort::inputs!["audio_pcm" => input])?;
-        let (_, values) = outputs["mel_spectrogram"].try_extract_tensor::<f32>()?;
+        let output = outputs.get("mel_spectrogram").ok_or_else(|| {
+            VisionError::InvalidModel("spectrogram model missing 'mel_spectrogram' output".into())
+        })?;
+        let (_, values) = output.try_extract_tensor::<f32>()?;
         let own_values = values
             .get((own - from) * N_MELS..(until - from) * N_MELS)
             .ok_or_else(|| {
@@ -193,7 +204,7 @@ fn peaks(logits: &[f32]) -> Vec<f64> {
     let mut groups: Vec<(f64, f64)> = Vec::new();
     for (i, &value) in logits.iter().enumerate() {
         let around = &logits[i.saturating_sub(PEAK_REACH)..(i + PEAK_REACH + 1).min(logits.len())];
-        if value <= 0.0 || around.iter().any(|&other| other > value) {
+        if !value.is_finite() || value <= 0.0 || around.iter().any(|&other| other > value) {
             continue;
         }
         match groups.last_mut() {
@@ -249,6 +260,28 @@ mod tests {
         logits[21] = 3.0; // ties with 20
         logits[30] = -0.1; // the highest around, but unlikely
         assert_eq!(peaks(&logits), vec![10.0, 20.5]);
+    }
+
+    #[test]
+    fn peaks_ignores_nan_logits() {
+        let mut logits = vec![-5.0; 20];
+        logits[5] = f32::NAN;
+        logits[12] = 2.0;
+        assert_eq!(peaks(&logits), vec![12.0]);
+    }
+
+    #[test]
+    fn beat_this_manifest_pins_lowercase_sha256_and_https_urls() {
+        for file in BEAT_THIS_SMALL.files {
+            assert_eq!(file.sha256.len(), 64, "{}", file.name);
+            assert!(
+                file.sha256
+                    .bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+            );
+            assert!(file.url.starts_with("https://"), "{}", file.url);
+            assert!(file.bytes > 0, "{}", file.name);
+        }
     }
 
     #[test]
