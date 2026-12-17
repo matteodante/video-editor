@@ -22,5 +22,5 @@ Each feature file uses one intro paragraph followed by `Sub-features`, `How to g
 ## Features
 
 - [Render and export](./render-and-export.md) covers GPU frame rendering, `speedCurve` + `motionBlur` retiming, and hardware H.264 export.
-- [MCP stdio session](./mcp-stdio-session.md) covers JSON-RPC `initialize`, `catalog`, `search`, `probe`, `beats`, `run`, `frame`, and `export` over stdio.
+- [MCP stdio session](./mcp-stdio-session.md) covers JSON-RPC `initialize`, `catalog`, `search`, `probe`, `beats`, `run`, `frame`, and `export` over stdio, and the same tools as terminal commands.
 - [Standalone desktop build](./standalone-desktop-build.md) covers addon compilation, Vite UI bundle, Electron main bundle, and CI checks.
