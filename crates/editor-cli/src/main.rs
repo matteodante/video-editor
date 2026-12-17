@@ -17,14 +17,13 @@ use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig}
 use editor_engine::lottie::LottieKit;
 use editor_engine::render_graph::TwoTierNodeCache;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
-use editor_engine::source::backend_for;
+use editor_engine::source::{self, Policy, backend_for};
 use editor_engine::video::Videos;
 use editor_gpu::color::{ChromaFilter, Conversion, LinearToSrgb8, YuvToLinear};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
 use editor_gpu::working::WorkingFormat;
-use editor_media::decode::VideoDecoder;
 use editor_types::{Primaries, Transfer};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1050,12 +1049,9 @@ fn frame(
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
     let backend = backend_for(&importer)?;
-    let mut decoder = VideoDecoder::open(path, backend).map_err(|e| e.to_string())?;
-    let decoded = decoder
-        .frame_at(at)
-        .map_err(|e| e.to_string())?
-        .ok_or("no frame at that time")?;
-    let mut info = decoded.info;
+    let (_decoder, shown) = source::open_at(backend, path, Policy::Fallback, at)?;
+    let decoded = shown.ok_or("no frame at that time")?;
+    let mut info = *decoded.info();
     if let Some(transfer) = assume {
         let mut assumed = Vec::new();
         if info.color.transfer == Transfer::Unspecified {
@@ -1079,9 +1075,7 @@ fn frame(
         Conversion::display_referred(info.format, info.color).map_err(|e| e.to_string())?
     }
     .with_chroma(ChromaFilter::Bilinear);
-    let lease = importer
-        .import_surface(&gpu.device, decoded.surface, info)
-        .map_err(|e| e.0)?;
+    let lease = source::import(&importer, &gpu.device, &gpu.queue, decoded)?;
     let linear = YuvToLinear::output_texture(
         &gpu.device,
         &info,

@@ -224,3 +224,18 @@ fn render_with_cache_dir_refuses_after_a_cleaned_piece_is_deleted() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn frame_reads_a_stream_the_hardware_refuses_after_a_jump() {
+    let open_gops = FIXTURE.replace("30fps.mp4", "30fps-bframes.mp4");
+    let png = std::env::temp_dir().join(format!("editor-open-gops-{}.png", std::process::id()));
+    let output = Command::new(env!("CARGO_BIN_EXE_editor"))
+        .args(["frame", &open_gops, "--at", "1", "--out"])
+        .arg(&png)
+        .output()
+        .expect("run editor");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    std::fs::remove_file(&png).expect("the picture was written");
+    assert!(stderr.contains("1.000000 s"), "{stderr}");
+}

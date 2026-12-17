@@ -210,13 +210,37 @@ fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), DecodeError> {
     Ok(())
 }
 
+/// What `read` makes of the file at `path`: read again in software when the hardware opens the stream and then refuses
+/// its pictures, as VideoToolbox does after a jump into an H.264 open GOP.
+fn read_with_fallback<T>(
+    path: &Path,
+    read: impl Fn(CpuDecoder) -> Result<T, DecodeError>,
+) -> Result<T, DecodeError> {
+    let decoder = CpuDecoder::open(path)?;
+    let hardware = decoder.is_hardware();
+    match read(decoder) {
+        Err(_) if hardware => read(CpuDecoder::open_software(path)?),
+        done => done,
+    }
+}
+
 pub fn extract_thumbnail(
     path: &Path,
     at_seconds: f64,
     max_width: u32,
     max_height: u32,
 ) -> Result<EncodedImage, DecodeError> {
-    let mut dec = CpuDecoder::open(path)?;
+    read_with_fallback(path, |dec| {
+        thumbnail(dec, at_seconds, max_width, max_height)
+    })
+}
+
+fn thumbnail(
+    mut dec: CpuDecoder,
+    at_seconds: f64,
+    max_width: u32,
+    max_height: u32,
+) -> Result<EncodedImage, DecodeError> {
     let clamped = at_seconds.max(0.0);
     let Some(frame) = dec.sample_at(clamped)? else {
         return Err(plain_error("thumbnail", "no decoded video frame found"));
@@ -255,13 +279,22 @@ pub fn extract_filmstrip(
         .map(|w| (w[1].1 - w[0].1).max(0.0))
         .fold(f64::INFINITY, f64::min);
 
-    let mut dec = CpuDecoder::open(path)?;
-    if gop > 0.0 && min_gap >= gop * 1.5 {
-        dec.set_skip_nonkey(true);
-    }
+    let keyframes_only = gop > 0.0 && min_gap >= gop * 1.5;
+    read_with_fallback(path, |mut dec| {
+        dec.set_skip_nonkey(keyframes_only);
+        tiles(dec, &indexed, tile_width, tile_height, out_dir)
+    })
+}
 
-    let mut tiles = Vec::with_capacity(indexed.len());
-    for (orig_idx, ts) in indexed {
+fn tiles(
+    mut dec: CpuDecoder,
+    ascending: &[(usize, f64)],
+    tile_width: u32,
+    tile_height: u32,
+    out_dir: Option<&Path>,
+) -> Result<Vec<FilmstripTile>, DecodeError> {
+    let mut tiles = Vec::with_capacity(ascending.len());
+    for &(orig_idx, ts) in ascending {
         let Some(frame) = dec.sample_at(ts)? else {
             continue;
         };
@@ -293,6 +326,18 @@ pub fn extract_filmstrip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_the_hardware_refuses_after_a_jump_still_gets_its_pictures() {
+        let open_gops = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-engine/tests/fixtures/testsrc2-256x144-30fps-bframes.mp4");
+        let at_one = extract_thumbnail(&open_gops, 1.0, 160, 90).expect("extract_thumbnail");
+        let tiles = extract_filmstrip(&open_gops, &[0.0, 0.5, 1.0, 1.5], 160, 90, None)
+            .expect("extract_filmstrip");
+        assert_eq!(tiles.len(), 4);
+        assert_eq!(tiles[2].png, at_one.png);
+        assert_ne!(tiles[1].png, at_one.png);
+    }
 
     #[test]
     fn extracts_thumbnail_and_filmstrip_from_fixture() {
