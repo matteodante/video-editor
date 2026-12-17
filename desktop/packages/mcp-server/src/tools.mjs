@@ -1453,7 +1453,7 @@ export const MCP_TOOLS = [
     name: 'beats',
     title: 'Find the beats and the tempo of a song',
     description:
-      'Find the tempo, the beats and the bars of a song natively, zero Python/librosa needed, in an audio or video file or a timeline clip, and optionally mark them in project.timeline.markers. To cut on the music, cut at `barFrames`, the timeline frames where the bars start; `beatFrames` are all the beats. A steady song has beat n at `firstDownbeatSeconds + n * beatSeconds`; `steady: false` means it has no fixed tempo, and the frames are then the beats heard one by one. Which beat starts the bar is right for most songs when `downbeatConfidence` is over 0.9 and a guess under 0.7: listen, and pass `firstDownbeat` if it is another one. `bpm: null` means the sound has no beat.',
+      'Find the tempo, the beats and the bars of a song natively, zero Python/librosa needed, in an audio or video file or a timeline clip, and optionally mark them in project.timeline.markers. To cut on the music, cut at `barFrames`, the timeline frames where the bars start; `beatFrames` are all the beats. A steady song has beat n at `firstDownbeatSeconds + n * beatSeconds`; `steady: false` means it has no fixed tempo, and the frames are then the beats heard one by one unless you pass `bpm`, `firstDownbeat` or `beatsPerBar`. Which beat starts the bar is right for most songs when `downbeatConfidence` is over 0.9 and a guess under 0.7: listen, and pass `firstDownbeat` if it is another one. `bpm: null` means the sound has no beat.',
     inputSchema: {
       type: 'object',
       properties: {

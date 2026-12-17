@@ -33,7 +33,7 @@ Use this skill when installing Video Editor, connecting its local MCP server, in
 3. `probe` — Inspect video, audio, or image files natively via Rust (`editor probe`): resolution, exact FPS, codecs, duration, sample rate, channels, decode path. Replaces `ffprobe` / `mediainfo`.
 4. `beats` — Find a song's tempo, beats and bars natively (zero Python/`librosa`), as timeline frames, and optionally write sorted/deduplicated `project.timeline.markers` atomically (supporting `baseRevision` and rotating backups).
    - To cut on the music, cut at `barFrames`, where the bars start. `beatFrames` are all the beats.
-   - `steady: false` means the song has no fixed tempo. The frames are then the beats and bars heard one by one.
+   - `steady: false` means the song has no fixed tempo. The frames are then the beats and bars heard one by one, unless you pass `bpm`, `firstDownbeat` or `beatsPerBar` to lay down a grid anyway.
    - Which beat starts the bar is a guess when `downbeatConfidence` is under 0.7. Listen, and pass `firstDownbeat` (seconds) if it is another one. Pass `bpm` when the song was heard at half or double speed.
    - `writeMarkers: true` marks every beat, with the bars in another colour; `markAt: "bars"` marks only the bars.
 5. `projects`, `create_project`, `import_media` — List the projects of the app's library, create one (`name`, optional `files`, `width`, `height`, `fps`, and `from` to copy a project.json), and link media files to one. What they write shows up in the app: the project on its home page, the files in its media panel. Media files stay where they are. Each answer gives the `projectPath` and the `mediaId`s for `run`.
