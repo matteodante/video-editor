@@ -395,7 +395,7 @@ function builtinGuideEntries() {
         'luma key',
         'green screen',
       ],
-      text: 'Apply 67 native GPU & warp effects via `run` using `addEffect` (`{ op: "addEffect", itemId, effectId, kind, params }`), `updateEffectParam` (`number | boolean | string`), `setEffectEnabled`, `reorderEffects`, and `removeEffect`. Call `catalog({ category: "effects" })` to list every built-in `gpu-*` effect ID, parameter key/type, and 44 transition presentations (`addTransition`). Includes secondary grading (`gpu-hue-curves`, `gpu-color-match`, `gpu-secondary-qualifier`, `gpu-power-window`, `gpu-curves`, `gpu-color-wheels`, `gpu-lut`), upgraded keyers (`gpu-chroma-key`, `gpu-luma-key`), and cross-layer effects (`gpu-displacement-map`, `gpu-set-matte`, `gpu-compound-blur`, `gpu-calculations`). Adjustment layers (`addLayer` with `payload: { kind: "adjustment" }`) grade tracks below them.',
+      text: 'Apply native GPU & warp effects via `run` using `addEffect` (`{ op: "addEffect", itemId, effectId, kind, params }`), `updateEffectParam` (`number | boolean | string`), `setEffectEnabled`, `reorderEffects`, and `removeEffect`. Call `catalog({ category: "effects" })` to list every built-in `gpu-*` effect ID, parameter key/type, and every transition presentation (`addTransition`). Includes secondary grading (`gpu-hue-curves`, `gpu-color-match`, `gpu-secondary-qualifier`, `gpu-power-window`, `gpu-curves`, `gpu-color-wheels`, `gpu-lut`), upgraded keyers (`gpu-chroma-key`, `gpu-luma-key`), and cross-layer effects (`gpu-displacement-map`, `gpu-set-matte`, `gpu-compound-blur`, `gpu-calculations`). Adjustment layers (`addLayer` with `payload: { kind: "adjustment" }`) grade tracks below them.',
     },
     {
       title: 'Color Management (OpenColorIO / ACEScg), Float32 Working Space & HDR PQ/HLG',
@@ -782,11 +782,11 @@ function builtinCapabilities() {
     {
       id: 'gpu-effects-transitions',
       category: 'effects',
-      title: '67 Native WGSL GPU & Warp Effects + 44 Cut Transitions',
+      title: 'Native WGSL GPU & Warp Effects + Cut Transitions',
       tool: 'run',
       aliases: ['gpu effects', 'effects', 'transitions', 'glow', 'blur', 'crt', 'vhs', 'chroma key', 'displacement map', 'set matte', 'compound blur', 'calculations'],
       replaces: ['ffmpeg vf', 'ffmpeg xfade', 'imagemagick'],
-      howTo: 'Call `run` with `addEffect` / `updateEffectParam` / `setEffectEnabled` / `reorderEffects` or `addTransition` (`catalog({ category: "effects" })` lists all 67 effect kinds + params and all 44 transitions).',
+      howTo: 'Call `run` with `addEffect` / `updateEffectParam` / `setEffectEnabled` / `reorderEffects` or `addTransition` (`catalog({ category: "effects" })` lists every effect kind + params and every transition).',
     },
     {
       id: 'warp-puppet-liquify',
@@ -1369,7 +1369,7 @@ export const MCP_TOOLS = [
   {
     name: 'search',
     description:
-      'Search native guides, capabilities, typed Rust Session commands (with parameter schemas), `cli` subcommands (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`), 67 GPU & warp effects, 44 transitions, 6 layer styles, and SDK reference. Empty query returns top guides.',
+      'Search native guides, capabilities, typed Rust Session commands (with parameter schemas), `cli` subcommands (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`), GPU & warp effects, transitions, layer styles, and SDK reference. Empty query returns top guides.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -70,7 +70,7 @@ function ffmpegRuntimeEnv() {
   return env
 }
 
-test('headless 8-tool MCP server speaks initialize, catalog, search, run, frame, export & cli over stdio on schema 2.1', async () => {
+test('headless MCP server speaks initialize, catalog, search, run, frame, export & cli over stdio on schema 2.1', async () => {
   const cli = findEditorCli()
   assert.ok(cli, 'expected built `editor` CLI binary in v2/target/{debug,release}')
 

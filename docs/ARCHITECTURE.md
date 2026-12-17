@@ -41,7 +41,7 @@
 
 ### `editor-core`
 - Pure deterministic domain crate (zero `std::fs`, `std::net`, `std::process`, `std::thread`, or `tokio`).
-- Unified `PropertyRegistry`, authoritative `Session` (113 typed commands, zero `ApplyJsonPatch`, insert-only `InsertItems`, uniform `validate_timeline` + rollback in `commands/dispatch.rs`, `Arc`-shared undo/redo), persisted `SessionUiMeta` (`ui_meta.rs`), non-undoable `ExtensionOverlayMap`, modular `commands/`, `compose/`, `journal`, schema `2.1` JSON (`project/io`) with round-trip tests, content-addressed `render_plan/` (`builder`, `hash`, `sha256`, `kani_proofs`), and pure-Rust `interchange/` (OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
+- Unified `PropertyRegistry`, authoritative `Session` (typed commands, zero `ApplyJsonPatch`, insert-only `InsertItems`, uniform `validate_timeline` + rollback in `commands/dispatch.rs`, `Arc`-shared undo/redo), persisted `SessionUiMeta` (`ui_meta.rs`), non-undoable `ExtensionOverlayMap`, modular `commands/`, `compose/`, `journal`, schema `2.1` JSON (`project/io`) with round-trip tests, content-addressed `render_plan/` (`builder`, `hash`, `sha256`, `kani_proofs`), and pure-Rust `interchange/` (OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
 - Editorial, motion, and 3D models: NLE trim (`commands/nle_trim/`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `loudness.rs`), and SRT/WebVTT/ASS captions.
 
 ### `editor-engine`
@@ -68,11 +68,11 @@
 
 ## Headless MCP server (`desktop/packages/mcp-server`)
 
-English-only stdio server exposing 8 native Rust tools (zero external `ffmpeg`/`ffprobe`/`librosa`):
+English-only stdio server exposing the native Rust tools below (zero external `ffmpeg`/`ffprobe`/`librosa`):
 
 | Tool | Role |
 |---|---|
-| `catalog` | Lists capabilities, all 113 Session commands (incl. `insertItems`, `patchItems`, `setMarkers`, `setTimelineInOut`, `setUiMeta` with `params`), 12 `cliSubcommands`, 67 GPU/warp effects, 44 transitions, and 6 layer styles (`editor catalog --json`). |
+| `catalog` | Lists capabilities, all Session commands (incl. `insertItems`, `patchItems`, `setMarkers`, `setTimelineInOut`, `setUiMeta` with `params`), `cliSubcommands`, GPU/warp effects, transitions, and layer styles (`editor catalog --json`). |
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
 | `beats` | Detects music beats via native 16 kHz PCM decode and inserts sorted markers. |

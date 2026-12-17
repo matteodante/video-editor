@@ -1834,7 +1834,7 @@ pub const MAX_LARGE_RUST_FILE_CAPS: usize = 83;
 pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-audio-host/src/ffi/clap.rs", 947),
     ("crates/editor-bridge/src/playback.rs", 1982),
-    ("crates/editor-cli/src/main.rs", 2527),
+    ("crates/editor-cli/src/main.rs", 2400),
     ("crates/editor-core/src/audio_dsp.rs", 1850),
     ("crates/editor-core/src/commands/mod.rs", 1056),
     ("crates/editor-core/src/commands/multicam.rs", 1195),

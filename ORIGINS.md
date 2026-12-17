@@ -19,6 +19,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-cli/` | `v2` | |
 | `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
 | `crates/editor-cli/src/captions.rs` | `v2` | `editor transcribe`, `editor captions` (a transcript as the timeline plays it, as SRT, WebVTT or ASS) and `editor subtitles` (format conversion) |
+| `crates/editor-cli/src/media.rs` | `v2` | `editor probe` (and its `--record` library form), `thumbnail`, `filmstrip` and `proxy` |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
@@ -212,7 +213,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/engine-worker-media-export.ts` | `v2` | `engine-worker` message handlers for media probing, proxies, waveforms, transcription, export, collect, and render queue with sidecar manifest |
 | `desktop/packages/electron-main/src/engine-worker-plugins-vfx.ts` | `v2` | `engine-worker` message handlers for shot color match, audio/OFX/WASM plugins, interchange, multicam, tracking, and AI roto |
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
-| `desktop/packages/mcp-server/` | `v2` | headless English-only 8-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`) |
+| `desktop/packages/mcp-server/` | `v2` | headless English-only MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
 | `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |
