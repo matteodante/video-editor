@@ -34,6 +34,7 @@ pub mod retime;
 pub mod reverse_audio;
 pub mod roto;
 pub mod scene;
+pub mod scenes;
 pub mod schedule;
 pub mod source;
 pub mod text;

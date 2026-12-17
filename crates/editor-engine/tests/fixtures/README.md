@@ -36,3 +36,17 @@ ffmpeg -f lavfi -i "testsrc2=size=256x144:rate=30" -frames:v 60 \
   -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -video_track_timescale 90000 \
   -movflags +faststart -an testsrc2-256x144-vfr.mp4
 ```
+
+`scenes-320x180-30fps.mp4` (24 KB): 90 still frames, a hard cut, then 90 frames of a picture sliding by 2 of its 320
+pixels a frame (18.75 % of the width a second), with B-frames and no keyframe after the first, for `editor scenes`.
+Made on 17 Dec 2026 with Homebrew's FFmpeg 9.1:
+
+```sh
+ffmpeg -f lavfi -i "mandelbrot=size=320x180:rate=30:start_scale=0.4:end_scale=0.4" \
+  -f lavfi -i "mandelbrot=size=504x180:rate=30:start_x=-0.1011:start_y=-0.9563:start_scale=0.1:end_scale=0.1" \
+  -filter_complex "[0:v]trim=end_frame=1,loop=89:1:0,setpts=N/30/TB[still];[1:v]trim=end_frame=1,loop=89:1:0,setpts=N/30/TB,crop=320:180:n*2:0[pan];[still][pan]concat=n=2,format=yuv420p" \
+  -c:v libx264 -profile:v high -bf 3 -g 250 -sc_threshold 0 -crf 30 \
+  -x264-params "colorprim=bt709:transfer=bt709:colormatrix=bt709:range=tv" \
+  -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart -an \
+  scenes-320x180-30fps.mp4
+```
