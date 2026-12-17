@@ -75,6 +75,27 @@ function buildPulseSamples({ bpm = 120, durationSec = 5.0, sampleRate = 44100 } 
   return { samples, sampleRate }
 }
 
+function buildDrumLoopSamples({ bpm, durationSec = 12, sampleRate = 22050 }) {
+  const samples = new Float32Array(Math.floor(durationSec * sampleRate))
+  let noise = 1
+  const hit = (start, amplitude, waveform) => {
+    for (let i = 0; i < 0.06 * sampleRate && start + i < samples.length; i += 1) {
+      samples[start + i] += amplitude * Math.exp(-i / (0.015 * sampleRate)) * waveform(i)
+    }
+  }
+  const kick = (i) => Math.sin((2 * Math.PI * 80 * i) / sampleRate)
+  const hat = () => {
+    noise = (noise * 16807) % 2147483647
+    return (noise / 2147483647) * 2 - 1
+  }
+  for (let beat = 0; (beat * 60) / bpm < durationSec - 0.1; beat += 1) {
+    const start = Math.round(((beat * 60) / bpm) * sampleRate)
+    if (beat % 2 === 0) hit(start, 0.9, kick)
+    hit(start, 0.3, hat)
+  }
+  return { samples, sampleRate }
+}
+
 function encodeWavPcm16(samples, sampleRate, channels = 1) {
   const bytesPerSample = 2
   const dataBytes = samples.length * channels * bytesPerSample
@@ -504,6 +525,28 @@ test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query
   } finally {
     if (prevGuides === undefined) delete process.env.EDITOR_MCP_EXTRA_GUIDES
     else process.env.EDITOR_MCP_EXTRA_GUIDES = prevGuides
+  }
+})
+
+test('beats reports the tempo of the music, not the spacing of the kick drum', async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-tempo-'))
+  const bpmOf = async ({ samples, sampleRate }) => {
+    const wavPath = path.join(workDir, 'loop.wav')
+    await fs.writeFile(wavPath, encodeWavPcm16(samples, sampleRate))
+    return (await detectBeatsFromFile(wavPath)).bpm
+  }
+  try {
+    for (const bpm of [90, 120, 140]) {
+      const measured = await bpmOf(buildDrumLoopSamples({ bpm }))
+      assert.ok(Math.abs(measured - bpm) <= 1, `kick on every other beat at ${bpm} BPM read as ${measured}`)
+    }
+    for (const bpm of [60, 170]) {
+      const measured = await bpmOf(buildPulseSamples({ bpm, durationSec: 12 }))
+      assert.ok(Math.abs(measured - bpm) <= 1, `kick on every beat at ${bpm} BPM read as ${measured}`)
+    }
+    assert.equal(await bpmOf({ samples: new Float32Array(44100), sampleRate: 22050 }), null)
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true })
   }
 })
 
