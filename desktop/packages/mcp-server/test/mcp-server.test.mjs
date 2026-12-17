@@ -147,7 +147,7 @@ test('headless MCP server speaks initialize, catalog, search, run, frame, export
 
       const list = await call('tools/list', {})
       const names = list.result.tools.map((t) => t.name)
-      assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export', 'cli'])
+      for (const name of ['catalog', 'search', 'run', 'frame', 'export', 'cli']) assert.ok(names.includes(name), name)
 
       const searchRes = await call('tools/call', { name: 'search', arguments: { query: 'tiktok' } })
       assert.ok(!searchRes.result.isError)

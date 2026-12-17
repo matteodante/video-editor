@@ -266,7 +266,8 @@ test('initialize exposes instructions & tools/list includes catalog, probe, and 
 
     const list = await call('tools/list', {})
     const names = list.result.tools.map((t) => t.name)
-    assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export', 'cli'])
+    assert.deepEqual(names, MCP_TOOLS.map((t) => t.name))
+    assert.ok(names.includes('catalog') && names.includes('export'))
   })
 
   await withStdioServer({ EDITOR_MCP_INSTRUCTIONS: 'Custom agent directive' }, async ({ call }) => {

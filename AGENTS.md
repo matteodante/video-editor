@@ -7,7 +7,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - `crates/`: Rust workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-vision`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`, `editor-color`, `editor-audio-host`, `editor-plugins`)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, `ai-host.ts`)
-- `desktop/packages/mcp-server/`: English-only MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`)
+- `desktop/packages/mcp-server/`: one tool table (`src/tools.mjs`) served as an MCP stdio server and as the `video-editor` command line (English only)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
 - `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), `fetch-dxc.sh`, verification scripts, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
@@ -44,7 +44,7 @@ Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these p
 
 - **Project / clip JSON schema**: `crates/editor-core/src/{project/io,ui_meta.rs,commands/}` + `host-bridge/src/session-commands.generated.ts` + `desktop/packages/editor-ui/src/types/timeline.ts` + `features/timeline/stores/{session-patch,session-projection,runtime-media-overlay,session-store}.ts`
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `infrastructure/gpu-effects/` + `features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
-- **New MCP tool or `SessionCommand`**: `crates/editor-core/src/commands/` + `cargo xtask gen-types` (`host-bridge/src/session-commands.generated.ts`) + `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/src/{tools.mjs,mcp-server.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
+- **New MCP tool or `SessionCommand`**: `crates/editor-core/src/commands/` + `cargo xtask gen-types` (`host-bridge/src/session-commands.generated.ts`) + `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/{src/tools.mjs,test/cli.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `config/hotkeys.ts` + `features/settings/components/hotkey-editor-sections.ts` + all 10 `i18n/locales/partials/<lang>/*.json`
 - **Audio mixer**: `crates/editor-core/src/{audio/mixer.rs,commands/audio.rs,loudness.rs}` + `crates/editor-engine/src/{audio_mixer.rs,audio_out.rs}` + `features/audio-mixer/`. Track routing/automation, `audioChannelMap`, and `audioBuses` are engine-owned (`keep_engine_owned`). Never allocate, lock, or do I/O in the `cpal` callback (`assert_no_alloc`).
 - **Expressions & templates**: `crates/editor-core/src/{expression.rs,expression/,graph.rs,template.rs,commands/templates.rs}` + `features/{keyframes,templates}/`. Expressions run only in Rust; Expression Controls are engine-owned; renderers expand instances via `Project::for_render`.

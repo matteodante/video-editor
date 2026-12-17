@@ -1,0 +1,453 @@
+// The project library the desktop app shows on its home page: `index.json`, `projects/<id>/` and `media/<id>/`.
+// The app defines the format (`editor-ui/src/infrastructure/storage/workspace-fs`); `test/library.test.ts` reads what is
+// written here back through the app's own code.
+import crypto from 'node:crypto'
+import { existsSync } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+const FORMAT_VERSION = '1.0'
+const MARKER = '.freecut-workspace.json'
+const TRASHED = '.freecut-trashed.json'
+const DEFAULT_CANVAS = { width: 1920, height: 1080, fps: 30 }
+const THUMBNAIL_WIDTH = 320
+const ID_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+const WORKSPACE_ARG = {
+  type: 'string',
+  description: "The library's folder (defaults to EDITOR_WORKSPACE, then to the folder the desktop app uses)",
+}
+
+export const LIBRARY_TOOLS = [
+  {
+    name: 'projects',
+    title: "List the projects of the app's library",
+    description:
+      "List the projects of the desktop app's library, newest first, with each one's `projectPath` for `run`, `frame` and `export`.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string', description: 'Only projects whose name contains this text (case ignored)' },
+        workspace: WORKSPACE_ARG,
+      },
+    },
+  },
+  {
+    name: 'create_project',
+    title: "Create a project in the app's library",
+    description:
+      "Create a project in the desktop app's library, optionally from an existing project.json and with media files linked to it. Without width, height and fps the canvas follows the first video. Returns the `projectPath` to edit with `run`.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Project name, as the app shows it' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Media files to link to the new project (see `import_media`)' },
+        from: { type: 'string', description: 'Path to a schema 2.1 project.json to copy: its timeline, settings and media' },
+        width: { type: 'number', description: 'Canvas width, 320 to 7680' },
+        height: { type: 'number', description: 'Canvas height, 240 to 4320' },
+        fps: { type: 'number', description: 'Timeline frames per second, 1 to 240 (fractions such as 59.94005994005994 are kept)' },
+        description: { type: 'string', description: 'Optional description' },
+        workspace: WORKSPACE_ARG,
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'import_media',
+    title: 'Link media files to a project of the library',
+    description:
+      'Link video, audio or image files to a project of the library, so they appear in its media panel and their `mediaId` can be used by `run`. Files stay where they are. A file the library already knows keeps its `mediaId`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectPath: { type: 'string', description: 'Path to a library project.json (optional if EDITOR_PROJECT is set)' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Paths of the media files' },
+      },
+      required: ['files'],
+    },
+  },
+]
+
+async function readJson(file) {
+  let text
+  try {
+    text = await fs.readFile(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return null
+    throw err
+  }
+  try {
+    return JSON.parse(text)
+  } catch (err) {
+    throw new Error(`Corrupt JSON at ${file}: ${err.message}`)
+  }
+}
+
+async function writeJson(file, value) {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`
+  try {
+    await fs.writeFile(tmp, JSON.stringify(value, null, 2), 'utf8')
+    await fs.rename(tmp, file)
+  } catch (err) {
+    await fs.rm(tmp, { force: true })
+    throw err
+  }
+}
+
+function appDataDir() {
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support')
+  if (process.platform === 'win32') return process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+  return process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config')
+}
+
+async function appWorkspace(appTitle) {
+  const config = await readJson(path.join(appDataDir(), appTitle, 'workspace-config.json')).catch(() => null)
+  if (typeof config?.activePath === 'string' && existsSync(config.activePath)) return config.activePath
+  return path.join(os.homedir(), 'Documents', `${appTitle} Projects`)
+}
+
+async function resolveWorkspace(explicit) {
+  const named = explicit || process.env.EDITOR_WORKSPACE
+  const root = named
+    ? path.resolve(named)
+    : process.env.EDITOR_APP_TITLE
+      ? await appWorkspace(process.env.EDITOR_APP_TITLE)
+      : null
+  if (!root) {
+    throw new Error('No project library: pass `workspace` or set EDITOR_WORKSPACE.')
+  }
+  if (!existsSync(path.join(root, MARKER))) {
+    throw new Error(`Not a project library: ${root} (the desktop app sets one up the first time it opens the folder).`)
+  }
+  return root
+}
+
+const projectFile = (root, id) => path.join(root, 'projects', id, 'project.json')
+const linksFile = (root, id) => path.join(root, 'projects', id, 'media-links.json')
+const metadataFile = (root, id) => path.join(root, 'media', id, 'metadata.json')
+
+/** The library a project.json belongs to, or null when it is a file of its own. */
+function libraryOf(projectPath) {
+  const dir = path.dirname(projectPath)
+  const root = path.dirname(path.dirname(dir))
+  const isLibrary =
+    path.basename(projectPath) === 'project.json' &&
+    path.basename(path.dirname(dir)) === 'projects' &&
+    existsSync(path.join(root, MARKER))
+  return isLibrary ? { root, id: path.basename(dir) } : null
+}
+
+async function listDirs(dir) {
+  try {
+    return (await fs.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name)
+  } catch (err) {
+    if (err.code === 'ENOENT') return []
+    throw err
+  }
+}
+
+async function readProjects(root) {
+  const projects = []
+  for (const id of await listDirs(path.join(root, 'projects'))) {
+    if (existsSync(path.join(root, 'projects', id, TRASHED))) continue
+    const doc = await readJson(projectFile(root, id)).catch(() => null)
+    if (doc) projects.push(doc)
+  }
+  return projects.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+}
+
+/** The app reads its home page from this index and scans the folders only when it lists nothing. */
+async function addToIndex(root, project) {
+  const file = path.join(root, 'index.json')
+  const index = await readJson(file)
+  const listed = index?.projects?.length ? index.projects : await readProjects(root)
+  const entries = [...listed.filter((p) => p.id !== project.id), project].map(({ id, name, updatedAt }) => ({ id, name, updatedAt }))
+  entries.sort((a, b) => b.updatedAt - a.updatedAt)
+  await writeJson(file, { version: FORMAT_VERSION, updatedAt: Date.now(), projects: entries })
+}
+
+async function linkMedia(root, projectId, mediaIds) {
+  const file = linksFile(root, projectId)
+  const links = (await readJson(file)) ?? { version: FORMAT_VERSION, mediaIds: [] }
+  const known = new Set(links.mediaIds.map((entry) => entry.id))
+  const added = mediaIds.filter((id) => !known.has(id))
+  if (added.length === 0) return
+  const addedAt = Date.now()
+  await writeJson(file, { ...links, mediaIds: [...links.mediaIds, ...added.map((id) => ({ id, addedAt }))] })
+}
+
+async function readLibraryMedia(root) {
+  const records = []
+  for (const id of await listDirs(path.join(root, 'media'))) {
+    const record = await readJson(metadataFile(root, id)).catch(() => null)
+    if (record) records.push(record)
+  }
+  return records
+}
+
+async function statFile(filePath) {
+  let stat = null
+  try {
+    stat = await fs.stat(filePath)
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  if (!stat?.isFile()) throw new Error(`Media file does not exist: ${filePath}`)
+  return { filePath, fileName: path.basename(filePath), fileSize: stat.size, fileLastModified: Math.trunc(stat.mtimeMs) }
+}
+
+const isSameFile = (record, file) =>
+  record.filePath === file.filePath ||
+  (record.fileName === file.fileName &&
+    record.fileSize === file.fileSize &&
+    Math.trunc(record.fileLastModified ?? 0) === file.fileLastModified)
+
+function mediaRecord(id, file, probed) {
+  const now = Date.now()
+  const record = {
+    id,
+    storageType: 'path',
+    ...file,
+    mimeType: probed.mimeType,
+    duration: probed.duration,
+    width: probed.width,
+    height: probed.height,
+    fps: 30,
+    codec: 'unknown',
+    bitrate: 0,
+    audioCodecSupported: true,
+    videoCodecSupported: true,
+    tags: [],
+    createdAt: now,
+    updatedAt: now,
+  }
+  if (probed.mediaType === 'audio') {
+    return {
+      ...record,
+      codec: probed.audioCodec ?? 'unknown',
+      bitrate: probed.bitrate,
+      ...(probed.audioChannels && { audioChannels: probed.audioChannels }),
+    }
+  }
+  if (probed.mediaType !== 'video') return record
+  const fps = probed.fps || 30
+  return {
+    ...record,
+    fps,
+    frameRateMetrics: {
+      underlyingFrameRate: probed.fps || null,
+      bestGuessFrameRate: fps,
+      minFrameRate: probed.minFps || fps,
+      maxFrameRate: probed.maxFps || fps,
+      averageFrameRate: fps,
+      medianFrameRate: fps,
+      frameRateIsConstant: probed.frameRateIsConstant,
+      probedPacketCount: probed.keyframeTimestamps.length,
+    },
+    codec: probed.codec ?? 'unknown',
+    bitrate: probed.bitrate,
+    ...(probed.audioCodec && { audioCodec: probed.audioCodec }),
+    ...(probed.audioChannels && { audioChannels: probed.audioChannels }),
+    audioCodecSupported: probed.audioCodecSupported,
+    ...(probed.droneModel && { droneModel: probed.droneModel }),
+    keyframeTimestamps: probed.keyframeTimestamps,
+    ...(probed.gopInterval > 0 && { gopInterval: probed.gopInterval }),
+  }
+}
+
+async function writeThumbnail(root, id, file, probed, editor) {
+  if (probed.mediaType !== 'video') return undefined
+  const height = Math.max(2, Math.round((THUMBNAIL_WIDTH * probed.height) / probed.width))
+  const out = path.join(root, 'media', id, 'thumbnail.jpg')
+  try {
+    await fs.mkdir(path.dirname(out), { recursive: true })
+    await editor(['thumbnail', file.filePath, '--at', String(Math.min(1, probed.duration / 2)), '--width', String(THUMBNAIL_WIDTH), '--height', String(height), '--out', out])
+    return crypto.randomUUID()
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Reads every file and decides its id, writing nothing, so one bad path leaves the library as it was.
+ * `wanted` entries carry an `id` when a copied timeline already refers to it.
+ */
+async function planMedia(root, wanted, editor) {
+  const library = await readLibraryMedia(root)
+  const planned = []
+  for (const { id, filePath } of wanted) {
+    const file = await statFile(filePath)
+    const known = library.find((record) => (id ? record.id === id : isSameFile(record, file)))
+    if (known && !isSameFile(known, file)) {
+      throw new Error(`Media id "${id}" already names another file in this library: ${known.filePath ?? known.fileName}`)
+    }
+    if (known) {
+      planned.push({ file, record: known, alreadyInLibrary: true })
+      continue
+    }
+    const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
+    if (!probed.mimeType) throw new Error(`Not a video, audio or image file the app can import: ${filePath}`)
+    planned.push({ file, probed, record: mediaRecord(id ?? crypto.randomUUID(), file, probed), alreadyInLibrary: false })
+  }
+  return planned
+}
+
+async function writeMedia(root, planned, editor) {
+  for (const { file, probed, record, alreadyInLibrary } of planned) {
+    if (alreadyInLibrary) continue
+    const thumbnailId = await writeThumbnail(root, record.id, file, probed, editor)
+    await writeJson(metadataFile(root, record.id), { ...record, ...(thumbnailId && { thumbnailId }) })
+    await writeJson(path.join(root, 'media', record.id, 'source.link.json'), { version: 1, ...file })
+  }
+}
+
+function filesArg(files, required) {
+  if (files === undefined && !required) return []
+  if (!Array.isArray(files) || files.length === 0 || !files.every((f) => typeof f === 'string' && f.length > 0)) {
+    throw new Error('`files` must be a list of one or more media file paths.')
+  }
+  return [...new Set(files.map((f) => path.resolve(f)))]
+}
+
+const describeMedia = ({ file, record, alreadyInLibrary }) => ({
+  mediaId: record.id,
+  path: file.filePath,
+  mimeType: record.mimeType,
+  durationSeconds: record.duration,
+  ...(record.width > 0 && { width: record.width, height: record.height }),
+  ...(record.mimeType?.startsWith('video/') && { fps: record.fps }),
+  alreadyInLibrary,
+})
+
+function canvasFor(args, base, media) {
+  const video = media.map((m) => m.record).find((r) => r.mimeType?.startsWith('video/'))
+  const from = base ?? video ?? DEFAULT_CANVAS
+  const canvas = { width: args.width ?? from.width, height: args.height ?? from.height, fps: args.fps ?? from.fps }
+  const within = (key, min, max) => {
+    const value = canvas[key]
+    if (!Number.isFinite(value) || value < min || value > max || (key !== 'fps' && !Number.isInteger(value))) {
+      throw new Error(`\`${key}\` must be ${key === 'fps' ? 'a number' : 'a whole number'} from ${min} to ${max}, not ${value}.`)
+    }
+  }
+  within('width', 320, 7680)
+  within('height', 240, 4320)
+  within('fps', 1, 240)
+  return canvas
+}
+
+async function readSourceProject(from) {
+  const file = path.resolve(from)
+  const doc = await readJson(file)
+  if (!doc) throw new Error(`Project file does not exist: ${file}`)
+  if (doc.schemaVersion !== '2.1') {
+    throw new Error(`Unsupported project schemaVersion ${JSON.stringify(doc.schemaVersion)}; schema "2.1" is required.`)
+  }
+  const media = Object.entries(doc.media ?? {}).map(([id, raw]) => ({ id, filePath: path.resolve(path.dirname(file), raw) }))
+  return { doc, media }
+}
+
+/** The two tracks the app gives a project without any. */
+const newTracks = () =>
+  ['video', 'audio'].map((kind, order) => ({
+    id: `track-${order + 1}`,
+    name: kind === 'video' ? 'V1' : 'A1',
+    kind,
+    height: 44,
+    locked: false,
+    syncLock: true,
+    visible: true,
+    muted: false,
+    solo: false,
+    volume: 0,
+    order,
+    items: [],
+  }))
+
+async function createProject(args, { editor }) {
+  const name = typeof args.name === 'string' ? args.name.trim() : ''
+  if (!name || name.length > 100) throw new Error('`name` is required, up to 100 characters.')
+  const root = await resolveWorkspace(args.workspace)
+  const source = args.from ? await readSourceProject(args.from) : null
+  const files = filesArg(args.files, false).filter((f) => !source?.media.some((m) => m.filePath === f))
+  const media = await planMedia(root, [...(source?.media ?? []), ...files.map((filePath) => ({ filePath }))], editor)
+  const canvas = canvasFor(args, source?.doc.metadata, media)
+  await writeMedia(root, media, editor)
+
+  const { thumbnail: _t, thumbnailId: _i, ...copied } = source?.doc ?? {}
+  const now = Date.now()
+  const id = Array.from(crypto.randomBytes(8), (b) => ID_CHARS[b % ID_CHARS.length]).join('')
+  const project = {
+    ...copied,
+    id,
+    name,
+    description: args.description ?? copied.description ?? '',
+    metadata: { ...copied.metadata, ...canvas },
+    media: Object.fromEntries(media.map(({ file, record }) => [record.id, file.filePath])),
+    timeline: copied.timeline ?? { tracks: newTracks(), items: [] },
+    createdAt: now,
+    updatedAt: now,
+    duration: copied.duration ?? 0,
+    schemaVersion: '2.1',
+    revision: 1,
+  }
+  const projectPath = projectFile(root, id)
+  await writeJson(projectPath, project)
+  await linkMedia(root, id, media.map(({ record }) => record.id))
+  await addToIndex(root, project)
+  return {
+    projectId: id,
+    name,
+    projectPath,
+    ...canvas,
+    tracks: project.timeline.tracks.map((t) => ({ id: t.id, name: t.name, kind: t.kind })),
+    media: media.map(describeMedia),
+  }
+}
+
+async function importMedia(args, { editor, applyCommands, resolveProjectPath }) {
+  const projectPath = await resolveProjectPath(args.projectPath)
+  const library = libraryOf(projectPath)
+  if (!library) {
+    throw new Error(
+      `${projectPath} is not in a project library. Create one with \`create_project\`, or bind the file with \`run\` and \`{ op: "setMediaPath", mediaId, path }\`.`,
+    )
+  }
+  const wanted = filesArg(args.files, true).map((filePath) => ({ filePath }))
+  const media = await planMedia(library.root, wanted, editor)
+  await writeMedia(library.root, media, editor)
+  const bound = (await readJson(projectPath)).media ?? {}
+  const commands = media
+    .filter(({ file, record }) => bound[record.id] !== file.filePath)
+    .map(({ file, record }) => ({ op: 'setMediaPath', mediaId: record.id, path: file.filePath }))
+  const applied = commands.length > 0 ? await applyCommands(projectPath, commands) : null
+  await linkMedia(library.root, library.id, media.map(({ record }) => record.id))
+  return { projectId: library.id, projectPath, ...(applied && { revision: applied.revision }), media: media.map(describeMedia) }
+}
+
+async function listProjects(args) {
+  const root = await resolveWorkspace(args.workspace)
+  const filter = String(args.filter ?? '').trim().toLowerCase()
+  const projects = (await readProjects(root)).filter((p) => String(p.name ?? '').toLowerCase().includes(filter))
+  return {
+    workspace: root,
+    projects: projects.map((p) => ({
+      projectId: p.id,
+      name: p.name,
+      projectPath: projectFile(root, p.id),
+      width: p.metadata?.width,
+      height: p.metadata?.height,
+      fps: p.metadata?.fps,
+      updatedAt: new Date(p.updatedAt ?? 0).toISOString(),
+    })),
+  }
+}
+
+const HANDLERS = { projects: listProjects, create_project: createProject, import_media: importMedia }
+
+/** `host` runs the native `editor` (`editor(args) -> { stdout }`) and applies typed commands to a project file. */
+export async function handleLibraryCall(name, args, host) {
+  const result = await HANDLERS[name](args, host)
+  return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+}

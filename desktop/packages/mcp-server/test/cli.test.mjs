@@ -1,0 +1,210 @@
+// Every tool gives the same answer as a command and as an MCP call.
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { runCli } from '../src/cli.mjs'
+import { MCP_TOOLS, handleToolCall } from '../src/tools.mjs'
+
+const fixtureClip = fileURLToPath(
+  new URL('../../../../crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4', import.meta.url),
+)
+
+/** Four bars of a kick at 120 BPM, 8 kHz mono PCM. */
+function songWav() {
+  const rate = 8000
+  const samples = Buffer.alloc(rate * 8 * 2)
+  for (let beat = 0; beat < 16; beat += 1) {
+    for (let i = 0; i < 400; i += 1) {
+      const at = beat * (rate / 2) + i
+      samples.writeInt16LE(Math.round(28000 * Math.exp(-i / 120) * Math.sin((2 * Math.PI * 80 * i) / rate)), at * 2)
+    }
+  }
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0)
+  head.writeUInt32LE(36 + samples.length, 4)
+  head.write('WAVEfmt ', 8)
+  head.writeUInt32LE(16, 16)
+  head.writeUInt16LE(1, 20)
+  head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(rate, 24)
+  head.writeUInt32LE(rate * 2, 28)
+  head.writeUInt16LE(2, 32)
+  head.writeUInt16LE(16, 34)
+  head.write('data', 36)
+  head.writeUInt32LE(samples.length, 40)
+  return Buffer.concat([head, samples])
+}
+
+async function makeLibrary(dir) {
+  const files = {
+    dir,
+    clip: path.join(dir, 'clip.mp4'),
+    song: path.join(dir, 'song.wav'),
+    out: path.join(dir, 'out.mp4'),
+    projectPath: path.join(dir, 'projects', 'p1', 'project.json'),
+  }
+  await fs.mkdir(path.dirname(files.projectPath), { recursive: true })
+  await fs.writeFile(path.join(dir, '.freecut-workspace.json'), '{}')
+  await fs.copyFile(fixtureClip, files.clip)
+  await fs.writeFile(files.song, songWav())
+  const track = { visible: true, muted: false, solo: false, items: [] }
+  const item = {
+    id: 'v0', trackId: 't0', type: 'video', mediaId: 'm0', from: 0, durationInFrames: 10, sourceWidth: 256, sourceHeight: 144,
+    sourceFps: 30, sourceStart: 0, sourceDuration: 30, speed: 1,
+  }
+  await fs.writeFile(
+    files.projectPath,
+    JSON.stringify({
+      schemaVersion: '2.1', id: 'p1', name: 'First', revision: 1, updatedAt: 1, metadata: { width: 320, height: 240, fps: 30 },
+      media: { m0: files.clip },
+      timeline: { tracks: [{ ...track, id: 't0', kind: 'video', order: 0 }, { ...track, id: 'a0', kind: 'audio', order: 1 }], items: [item] },
+    }),
+  )
+  return files
+}
+
+async function cli(argv, stdinText) {
+  const stdin = new PassThrough()
+  stdin.end(stdinText ?? '')
+  const written = { stdout: '', stderr: '' }
+  const sink = (key) => ({ write: (text) => (written[key] += text) })
+  const code = await runCli(argv, { stdin, stdout: sink('stdout'), stderr: sink('stderr'), program: 'editor-mcp' })
+  return { code, ...written }
+}
+
+async function withLibraries(count, fn) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-cli-'))
+  try {
+    return await fn(...(await Promise.all(Array.from({ length: count }, (_, i) => makeLibrary(path.join(root, `library-${i}`))))))
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
+}
+
+const rename = [{ op: 'setProjectMetadata', metadata: { backgroundColor: '#102030' } }]
+
+/** Tool -> [command line, the same call as tool arguments]. */
+const SAME_CALL = {
+  catalog: () => [['catalog', 'loudness', '--no-include-sdk-methods'], { filter: 'loudness', includeSdkMethods: false }],
+  search: () => [['search', 'optical flow', '--limit', '2'], { query: 'optical flow', limit: 2 }],
+  probe: ({ clip }) => [['probe', clip], { mediaPath: clip }],
+  beats: ({ song }) => [['beats', song], { mediaPath: song }],
+  projects: ({ dir }) => [['projects', '--workspace', dir], { workspace: dir }],
+  create_project: ({ dir, clip, song }) => [
+    ['create-project', 'Flight', clip, song, '--fps=25', '--width=1280', '--height=720', '--workspace', dir],
+    { name: 'Flight', files: [clip, song], fps: 25, width: 1280, height: 720, workspace: dir },
+  ],
+  import_media: ({ song, projectPath }) => [['import_media', song, '--project-path', projectPath], { files: [song], projectPath }],
+  run: ({ projectPath }) => [['run', projectPath, '--commands', JSON.stringify(rename)], { projectPath, commands: rename }],
+  frame: ({ projectPath }) => [['frame', projectPath, '3'], { projectPath, frame: 3 }],
+  export: ({ projectPath, out }) => [
+    ['export', projectPath, out, '--codec', 'av1', '--audio-codec', 'none', '--from', '0', '--to', '2'],
+    { projectPath, outPath: out, codec: 'av1', audioCodec: 'none', from: 0, to: 2 },
+  ],
+  cli: ({ song }) => [['cli', 'loudness', song], { subcommand: 'loudness', args: [song] }],
+}
+
+/** What differs between two runs of one call: the folder, new ids, times. */
+function comparable(text, { dir }) {
+  return text
+    .replaceAll(JSON.stringify(dir).slice(1, -1), '<dir>')
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '<uuid>')
+    .replace(/("projectId": |projects[/\\]+)"?(?!p1)[0-9A-Za-z]{8}/g, '$1<id>')
+    .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>')
+    .replace(/"durationMs": \d+|[\d.]+ frames a second/g, '<speed>')
+}
+
+for (const { name } of MCP_TOOLS) {
+  test(`${name} is the same as a command and as a tool`, async () => {
+    assert.ok(SAME_CALL[name], `add ${name} to SAME_CALL`)
+    await withLibraries(2, async (a, b) => {
+      const asCommand = await cli(SAME_CALL[name](a)[0])
+      const asTool = await handleToolCall(name, SAME_CALL[name](b)[1])
+      assert.equal(asCommand.code, 0, asCommand.stderr)
+      const text = asTool.content.find((part) => part.type === 'text').text
+      const image = asTool.content.find((part) => part.type === 'image')
+      if (image) {
+        const { path: saved, ...meta } = JSON.parse(asCommand.stdout)
+        const { path: _kept, ...expected } = JSON.parse(text)
+        assert.deepEqual(meta, expected)
+        assert.equal((await fs.readFile(saved)).toString('base64'), image.data)
+        await fs.rm(saved)
+        return
+      }
+      assert.equal(comparable(asCommand.stdout, a), `${comparable(text, b)}\n`)
+    })
+  })
+}
+
+test('a native subcommand works without `cli` in front', async () => {
+  await withLibraries(1, async (library) => {
+    const [short, long] = [await cli(['loudness', library.song]), await cli(['cli', 'loudness', library.song])]
+    assert.equal(short.code, 0, short.stderr)
+    assert.equal(comparable(short.stdout, library), comparable(long.stdout, library))
+  })
+})
+
+test('JSON arguments also come from a file or from stdin', async () => {
+  await withLibraries(1, async (library) => {
+    const file = path.join(library.dir, 'commands.json')
+    await fs.writeFile(file, JSON.stringify(rename))
+    const dryRun = async (commands, stdinText) => {
+      const { code, stdout, stderr } = await cli(['run', library.projectPath, '--dry-run', '--commands', commands], stdinText)
+      assert.equal(code, 0, stderr)
+      return comparable(stdout, library)
+    }
+    const inline = await dryRun(JSON.stringify(rename))
+    assert.match(inline, /setProjectMetadata/)
+    assert.equal(await dryRun(`@${file}`), inline)
+    assert.equal(await dryRun('-', JSON.stringify(rename)), inline)
+  })
+})
+
+test('a picture is kept where --out-path says', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const outPath = path.join(dir, 'still.png')
+    const { code, stdout, stderr } = await cli(['frame', projectPath, '0', '--out-path', outPath])
+    assert.equal(code, 0, stderr)
+    assert.equal(JSON.parse(stdout).path, outPath)
+    assert.equal((await fs.readFile(outPath)).subarray(1, 4).toString(), 'PNG')
+  })
+})
+
+test('wrong usage exits 2 and says where to look; a tool that fails exits 1', async () => {
+  const usage = [
+    [['nope'], /unknown command "nope"/],
+    [['probe'], /missing --media-path/],
+    [['probe', 'a.mp4', 'b.mp4'], /unexpected argument "b\.mp4"/],
+    [['probe', '--size', '3'], /unknown flag --size \(--media-path\)/],
+    [['search', 'cut', '--limit', 'many'], /--limit is a number/],
+    [['search', 'cut', '--limit'], /--limit needs a value/],
+    [['run', 'p.json', '--commands', '{"op":1}'], /--commands is a JSON array/],
+    [['run', 'p.json', '--commands', 'cut'], /--commands is not valid JSON/],
+    [['run', 'p.json', '--project-path', 'q.json', '--project-path', 'r.json'], /--project-path is given twice/],
+  ]
+  for (const [argv, message] of usage) {
+    const { code, stdout, stderr } = await cli(argv)
+    assert.equal(code, 2, argv.join(' '))
+    assert.equal(stdout, '')
+    assert.match(stderr, message)
+    assert.match(stderr, /See `editor-mcp.* --help`/)
+  }
+  const failed = await cli(['frame', path.join(os.tmpdir(), 'no-such-project.json'), '0'])
+  assert.equal(failed.code, 1)
+  assert.match(failed.stderr, /no-such-project\.json/)
+})
+
+test('help lists every tool, and every argument of one', async () => {
+  const { stdout } = await cli(['--help'])
+  for (const { name, title } of MCP_TOOLS) {
+    assert.ok(stdout.includes(name.replace('_', '-')) && stdout.includes(title), name)
+  }
+  assert.deepEqual(await cli([]), await cli(['--help']))
+  const frame = await cli(['help', 'frame'])
+  for (const flag of ['--project-path', '--frame', '--out-path']) assert.ok(frame.stdout.includes(flag), flag)
+  assert.deepEqual(await cli(['frame', '--help']), frame)
+})

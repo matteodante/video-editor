@@ -1,0 +1,13 @@
+#!/bin/sh
+# The app's command line. Link it into a folder of your PATH, for example:
+#   ln -s "/Applications/Video Editor.app/Contents/Resources/app/bin/video-editor" /usr/local/bin/video-editor
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+app=$(cd "$(dirname "$self")/.." && pwd -P) || exit 1
+ELECTRON_RUN_AS_NODE=1 exec "$app/../../MacOS/Video Editor" "$app/mcp/launcher.mjs" "$@"

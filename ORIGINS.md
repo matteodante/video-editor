@@ -213,7 +213,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/engine-worker-media-export.ts` | `v2` | `engine-worker` message handlers for media probing, proxies, waveforms, transcription, export, collect, and render queue with sidecar manifest |
 | `desktop/packages/electron-main/src/engine-worker-plugins-vfx.ts` | `v2` | `engine-worker` message handlers for shot color match, audio/OFX/WASM plugins, interchange, multicam, tracking, and AI roto |
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
-| `desktop/packages/mcp-server/` | `v2` | headless English-only MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`) |
+| `desktop/packages/mcp-server/` | `v2` | headless English-only tool table served as an MCP stdio server (`index.mjs`) and as a command line (`cli.mjs`); `library.mjs` reads and writes the app's project library |
+| `desktop/apps/standalone/scripts/bin/` | `v2` | `video-editor` command installed inside the packaged app (macOS/Linux shell and Windows `.cmd`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
 | `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |

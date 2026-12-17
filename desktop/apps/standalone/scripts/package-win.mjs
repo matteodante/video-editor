@@ -227,6 +227,7 @@ copyFileSync(audioWorkerBin, packagedAudioWorker)
 copyFileSync(ofxWorkerBin, packagedOfxWorker)
 
 copyFileSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
+copyFileSync(path.join(standaloneDir, 'scripts/bin/video-editor.cmd'), path.join(binDir, 'video-editor.cmd'))
 copyFileSync(path.join(repoRoot, 'scripts/setup-agent.mjs'), path.join(mcpDir, 'setup-agent.mjs'))
 mkdirSync(path.join(mcpDir, 'skills/video-editor'), { recursive: true })
 copyFileSync(

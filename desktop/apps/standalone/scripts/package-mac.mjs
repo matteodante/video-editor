@@ -280,6 +280,9 @@ chmodSync(packagedOfxWorker, 0o755)
 
 cpSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
 chmodSync(path.join(mcpDir, 'launcher.mjs'), 0o755)
+const packagedCommand = path.join(binDir, 'video-editor')
+cpSync(path.join(standaloneDir, 'scripts/bin/video-editor'), packagedCommand)
+chmodSync(packagedCommand, 0o755)
 cpSync(path.join(repoRoot, 'scripts/setup-agent.mjs'), path.join(mcpDir, 'setup-agent.mjs'))
 chmodSync(path.join(mcpDir, 'setup-agent.mjs'), 0o755)
 mkdirSync(path.join(mcpDir, 'skills/video-editor'), { recursive: true })
@@ -434,6 +437,10 @@ for (const unusedKey of [
 console.log('6/6 Ad-hoc signing, verifying, and scanning bundle...')
 execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], { stdio: 'inherit' })
 execFileSync('codesign', ['--verify', '--deep', '--strict', appBundle], { stdio: 'inherit' })
+const commandOut = execFileSync(packagedCommand, ['probe', fixture], { encoding: 'utf8' })
+if (JSON.parse(commandOut).width !== probed.width) {
+  throw new Error(`Unexpected output of the packaged command: ${commandOut}`)
+}
 scanPackagedBundle(appBundle, { repoRoot })
 
 const bundleBytes = execFileSync('du', ['-sh', appBundle], { encoding: 'utf8' }).trim().split(/\s+/)[0]

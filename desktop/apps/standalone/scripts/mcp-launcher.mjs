@@ -104,6 +104,8 @@ function findSdkReferencePath() {
 
 const env = { ...process.env }
 env.MCP_SERVER_NAME = env.MCP_SERVER_NAME || 'video-editor'
+env.EDITOR_COMMAND_NAME = 'video-editor'
+env.EDITOR_APP_TITLE = 'Video Editor'
 
 const cli = findEditorCli()
 if (cli) env.EDITOR_CLI_BIN = cli
@@ -130,7 +132,7 @@ if (dxcDll) {
   env.EDITOR_DXC_DLL = dxcDll
 }
 
-const child = spawn(process.execPath, [serverEntry], {
+const child = spawn(process.execPath, [serverEntry, ...process.argv.slice(2)], {
   stdio: 'inherit',
   env,
 })

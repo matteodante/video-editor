@@ -8,6 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { detectBeatsFromFile } from './beats.mjs'
+import { LIBRARY_TOOLS, handleLibraryCall } from './library.mjs'
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -1311,6 +1312,7 @@ function mapBeatTimesToFrames(timesSeconds, fps, clip) {
 export const MCP_TOOLS = [
   {
     name: 'catalog',
+    title: 'List every capability, project command, effect and transition',
     description:
       'List all native capabilities, typed Rust Session commands with parameter schemas (`editor catalog --json`), allow-listed `cli` subcommands (`cliSubcommands`), built-in GPU & warp effects with param keys, layer styles, transition presentations, and desktop SDK reference methods. Supports category, namespace, and substring filtering. Call this first instead of shelling out to external CLIs.',
     inputSchema: {
@@ -1368,6 +1370,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'search',
+    title: 'Find a guide, command or effect by words',
     description:
       'Search native guides, capabilities, typed Rust Session commands (with parameter schemas), `cli` subcommands (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`), GPU & warp effects, transitions, layer styles, and SDK reference. Empty query returns top guides.',
     inputSchema: {
@@ -1383,6 +1386,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'probe',
+    title: 'Describe a video, audio or image file',
     description:
       'Inspect a video, audio, or image file natively using the Rust engine (resolution, exact fps, codecs, duration, audio sample rate/channels, decode path). Replaces ffprobe/mediainfo.',
     inputSchema: {
@@ -1395,6 +1399,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'beats',
+    title: 'Find the beats and the tempo of a song',
     description:
       'Detect music beats (low-band onsets) and estimate BPM (onsets of the whole band, 40 to 220) natively, zero Python/librosa needed, from an audio or video file or timeline clip, and optionally write sorted/deduplicated markers into project.timeline.markers.',
     inputSchema: {
@@ -1412,10 +1417,12 @@ export const MCP_TOOLS = [
       },
     },
   },
+  ...LIBRARY_TOOLS,
   {
     name: 'run',
+    title: 'Read or change a project with typed commands',
     description:
-      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers all 113 Session commands: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker/in-out/ui-meta updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`, `setTimelineInOut`, `setUiMeta`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers every Session command: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker/in-out/ui-meta updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`, `setTimelineInOut`, `setUiMeta`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1438,6 +1445,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'frame',
+    title: 'Render one frame of a project to a PNG',
     description:
       'Render a single timeline frame natively via the Rust GPU engine (including 3D scenes, lights, particles, warps, optical flow, vector blur, masks, layer styles, color management/LUTs, GPU/plugin effects, keyframes, and host extensions) and return inline PNG image content.',
     inputSchema: {
@@ -1446,12 +1454,14 @@ export const MCP_TOOLS = [
         frame: { type: 'number', description: 'Timeline frame index (0-based integer)' },
         projectPath: { type: 'string', description: 'Path to project.json (optional if EDITOR_PROJECT is set)' },
         full: { type: 'boolean', description: 'Keep PNG under `<projectDir>/frames/` and return file path metadata as well' },
+        outPath: { type: 'string', description: 'Keep the PNG at this path and return it as well' },
       },
       required: ['frame'],
     },
   },
   {
     name: 'export',
+    title: 'Export a project to a video file or an image sequence',
     description:
       'Export a project or frame range natively via the Rust pipeline (HEVC Main 10 P010/HDR, H.264, ProRes 422/HQ/4444 alpha, WebM VP9 alpha + Opus, OpenEXR 16f/32f & PNG 8/16 sequences, DNxHR HQ/HQX/444, AV1 NVENC/SVT-AV1, AAC/PCM/Opus audio) with all retiming, optical flow, vector blur, 3D, effects, and keyframes.',
     inputSchema: {
@@ -1511,6 +1521,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'cli',
+    title: 'Run another native `editor` subcommand',
     description:
       'Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`) without duplicating MCP wrappers or spawning external tools. Use `run` for project edits (atomic backups) and `frame`/`export` for timeline rendering/export (host addon support).',
     inputSchema: {
@@ -1545,8 +1556,23 @@ export const MCP_TOOLS = [
   },
 ]
 
-export async function handleToolCall(name, args = {}) {
+const libraryHost = {
+  editor: (args) =>
+    execEditorCli(resolveEditorCliBin(), args, { maxBuffer: 10 * 1024 * 1024 }).catch((err) => {
+      throw parseCliStructuredError(err)
+    }),
+  applyCommands: (projectPath, commands) => applyRustCommands(projectPath, commands, { label: 'import_media' }),
+  resolveProjectPath,
+}
+
+/** `onProgress({ done, total })` hears about a long export; the result is the same without it. */
+export async function handleToolCall(name, args = {}, { onProgress } = {}) {
   switch (name) {
+    case 'projects':
+    case 'create_project':
+    case 'import_media':
+      return handleLibraryCall(name, args, libraryHost)
+
     case 'catalog': {
       const category = args.category ? String(args.category).trim().toLowerCase() : 'all'
       const namespace = args.namespace ? String(args.namespace).trim().toLowerCase() : ''
@@ -1966,10 +1992,15 @@ export async function handleToolCall(name, args = {}) {
       const projectPath = await resolveProjectPath(args.projectPath)
       const frame = Math.max(0, Math.floor(Number(args.frame ?? 0)))
       const addon = tryLoadAddon()
-      const full = Boolean(args.full)
-      const outDir = full ? path.join(path.dirname(projectPath), 'frames') : await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-frame-'))
-      if (full) await fs.mkdir(outDir, { recursive: true })
-      const outPath = path.join(outDir, `frame-${frame}-${Date.now()}.png`)
+      const named = typeof args.outPath === 'string' && args.outPath.trim().length > 0 ? path.resolve(args.outPath) : null
+      const keep = named !== null || Boolean(args.full)
+      const outDir = named
+        ? path.dirname(named)
+        : keep
+          ? path.join(path.dirname(projectPath), 'frames')
+          : await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-frame-'))
+      if (keep) await fs.mkdir(outDir, { recursive: true })
+      const outPath = named ?? path.join(outDir, `frame-${frame}-${Date.now()}.png`)
       try {
         const projectJson = await fs.readFile(projectPath, 'utf8')
         if (addon?.renderProjectFrame) {
@@ -1985,7 +2016,7 @@ export async function handleToolCall(name, args = {}) {
         const bytes = await fs.readFile(outPath)
         const dim = readPngDimensions(bytes)
         const base64 = bytes.toString('base64')
-        const meta = full
+        const meta = keep
           ? { path: outPath, bytes: bytes.length, width: dim.width, height: dim.height, frame }
           : { bytes: bytes.length, width: dim.width, height: dim.height, frame }
         return {
@@ -1995,7 +2026,7 @@ export async function handleToolCall(name, args = {}) {
           ],
         }
       } finally {
-        if (!full) {
+        if (!keep) {
           await fs.rm(outDir, { recursive: true, force: true })
         }
       }
@@ -2070,6 +2101,7 @@ export async function handleToolCall(name, args = {}) {
         const jobId = addon.startExport(req)
         let progress = addon.exportProgress(jobId)
         while (progress.status === 'running') {
+          onProgress?.({ done: progress.doneFrames, total: progress.totalFrames })
           await new Promise((r) => setTimeout(r, 40))
           progress = addon.exportProgress(jobId)
         }

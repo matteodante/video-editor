@@ -1,12 +1,12 @@
 ---
 name: video-editor
-description: Control the local Video Editor natively via 8 English-only MCP tools (catalog, search, probe, beats, run, frame, export, cli) on schema 2.1 projects to inspect media, detect music beats, execute typed Rust Session commands (`editor apply` — editorial, 3D, tracking, multicam, audio DSP/plugins, expressions, templates), render PNG frames, export HEVC Main 10 (SDR/HDR), H.264, ProRes 422/4444, WebM VP9 Alpha, DNxHR, AV1, or EXR/PNG sequences, and run allow-listed `editor` CLI utilities (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`).
+description: Control the local Video Editor natively via its MCP tools, or the same tools as `video-editor` commands in a terminal, on schema 2.1 projects to create projects and import media in the app's library, inspect media, detect music beats, execute typed Rust Session commands (`editor apply` — editorial, 3D, tracking, multicam, audio DSP/plugins, expressions, templates), render PNG frames, export HEVC Main 10 (SDR/HDR), H.264, ProRes 422/4444, WebM VP9 Alpha, DNxHR, AV1, or EXR/PNG sequences, and run allow-listed `editor` CLI utilities (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`).
 license: AGPL-3.0-or-later
 ---
 
-# Video Editor MCP Workflow
+# Video Editor Workflow
 
-Use this skill when installing Video Editor, connecting its local MCP server, inspecting media, detecting music beats, editing schema `2.1` projects, grading footage, checking frames, or exporting video with the `video-editor` MCP server or `editor` CLI. Always check native capabilities before spawning external `ffmpeg`, `ffprobe`, or Python/`librosa` commands.
+Use this skill when installing Video Editor, connecting its local MCP server, inspecting media, detecting music beats, editing schema `2.1` projects, grading footage, checking frames, or exporting video with the `video-editor` MCP server or command. Always check native capabilities before spawning external `ffmpeg`, `ffprobe`, or Python/`librosa` commands.
 
 ## Installation & MCP Setup
 
@@ -20,18 +20,20 @@ Use this skill when installing Video Editor, connecting its local MCP server, in
    - **Windows PowerShell command:**
      `$env:ELECTRON_RUN_AS_NODE="1"; & "$env:LOCALAPPDATA\Programs\Video Editor\Video Editor.exe" "$env:LOCALAPPDATA\Programs\Video Editor\resources\app\mcp\setup-agent.mjs"`
    - **From a source checkout:** `node scripts/setup-agent.mjs` (flags: `--clients=claude-code,claude-desktop,cursor,codex`, `--dry-run`, `--uninstall`).
-3. **Bundled native CLI paths** (for direct `editor` CLI invocation if needed):
-   - **macOS:** `/Applications/Video Editor.app/Contents/Resources/app/bin/editor`
-   - **Windows:** `%LOCALAPPDATA%\Programs\Video Editor\resources\app\bin\editor.exe`
+3. **Or use the command line**, which needs no setup: the `video-editor` command inside the app has the same tools (see [From a terminal](#from-a-terminal)).
+   - **macOS:** `/Applications/Video Editor.app/Contents/Resources/app/bin/video-editor`
+   - **Windows:** `%LOCALAPPDATA%\Programs\Video Editor\resources\app\bin\video-editor.cmd`
+   - The raw `editor` binary is in the same folder. It renders without the app's addon, so prefer the command for `frame` and `export`.
 4. **Verify:** restart the AI client so it loads the `video-editor` MCP server, call `catalog` (expect the tools below and non-empty `commands`, `cliSubcommands` and `effects`), and optionally call `probe` on a local media file.
 
-## Available MCP Tools
+## Available Tools
 
 1. `catalog` — List built-in native capabilities, live Rust `Session` commands with exact `params` schemas (`editor catalog --json` / `COMMAND_CATALOG`), all allow-listed `cli` subcommands (`cliSubcommands`), all built-in GPU & warp effects with param keys/types, layer styles (`dropShadow`, `innerShadow`, `outerGlow`, `innerGlow`, `bevel`, `stroke`), transition presentations, and desktop UI `studio.*` SDK reference methods. Supports `category`, `namespace`, `filter`, `includeSdkMethods`, `includeCommands`, and `includeEffects`. Call this first instead of shelling out to external CLIs.
 2. `search` — Search built-in guides, capabilities, Rust `Session` commands (with `params`), `cli` subcommands, GPU & warp effects, transitions, layer styles, and the SDK reference. Pass an empty query `""` to view top guides.
 3. `probe` — Inspect video, audio, or image files natively via Rust (`editor probe`): resolution, exact FPS, codecs, duration, sample rate, channels, decode path. Replaces `ffprobe` / `mediainfo`.
 4. `beats` — Detect music beats natively (low-band onset detector via native Rust audio decode, zero Python/`librosa`), estimate BPM from the onsets of the whole band (40 to 220), map beat timestamps to timeline frames, and optionally write sorted/deduplicated `project.timeline.markers` atomically through `editor apply` (supporting `baseRevision` and rotating backups).
-5. `run` — Execute typed Rust `Session` commands (`command` object or `commands` array) atomically against a `schemaVersion: "2.1"` `project.json` via `editor apply`, with rotating backups under `backups/` and optional `baseRevision` optimistic concurrency (`REVISION_CONFLICT` on stale writes). Supports all `COMMAND_CATALOG` ops:
+5. `projects`, `create_project`, `import_media` — List the projects of the app's library, create one (`name`, optional `files`, `width`, `height`, `fps`, and `from` to copy a project.json), and link media files to one. What they write shows up in the app: the project on its home page, the files in its media panel. Media files stay where they are. Each answer gives the `projectPath` and the `mediaId`s for `run`.
+6. `run` — Execute typed Rust `Session` commands (`command` object or `commands` array) atomically against a `schemaVersion: "2.1"` `project.json` via `editor apply`, with rotating backups under `backups/` and optional `baseRevision` optimistic concurrency (`REVISION_CONFLICT` on stale writes). Supports all `COMMAND_CATALOG` ops:
    - **Timeline, transforms & effects:** `addTrack`, `addLayer`, `insertItems` (strictly insert-only for new items; refuses existing or duplicate IDs), `patchItems` (`{ patchesJson: JSON.stringify([{ id, ...fields, metadataPatch? }]) }` — merges partial field and metadata updates onto existing items without overwriting untouched timing or geometry: `speed`, `motionBlur`, `inputColor`, `stabilization`, `shadowRemoval`, `volume`, `audioFadeIn`/`audioFadeOut`, `audioPitchSemitones`/`audioPitchCents`, `audioDucking`, `trackMatte`, `metadataPatch`), `moveItem`, `trimItem`, `splitClip`, `rippleDelete`, `setTransform`, `setCrop`, `setGuide`, `setBlendMode`, `setMotionBlur`, `setSpeedCurve` (variable speed ramps; auto-mutes embedded audio and recalculates duration), `addTransition`, `setMarkers`, `setTimelineInOut`, `setUiMeta`, `setKeyframe`, `addEffect`, `setItemEffects`, `updateEffectParam` (accepts `number | boolean | string` values for GPU, OpenFX, WASM, and Warp effects), `setEffectEnabled`, `reorderEffects`, `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle`, `removeLayerStyle`, `setTimeRemap`, and `setProjectMetadata` (canvas, fps, background, master bus, `workingFormat`: `float16`/`float32`, and `colorManagement`: OpenColorIO `{config, workingSpace, display, view, hdrView}` or `null`).
    - **3D Compositor & Particles:** `setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `addNull3d`, `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel` (plus 3D GPU particles via `patchItems` with `metadataPatch: { particleSystem: ... }`).
    - **Tracking (2D, Planar, Mask, 3D Camera):** `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, `applyCameraSolve`.
@@ -40,9 +42,25 @@ Use this skill when installing Video Editor, connecting its local MCP server, in
    - **Audio Mixer, DSP & Plugins:** `addAudioBus`, `updateMixerStrip`, `setAudioSend`, `setAutomation`, `recordAutomation`, `mapClipChannels`, `setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`, `addAudioPlugin`, `removeAudioPlugin`, `bypassAudioPlugin`, `setAudioPluginParam`, `reorderAudioPlugins`.
    - **Editorial & Text-Based Cuts:** `insertEdit`, `overwriteEdit`, `rippleTrim`, `rollTrim`, `slipTrim`, `slideTrim`, `deleteSourceRanges` (cut source-time ranges such as transcript sentences or pauses from a clip and its synced sound, rippling `rippleTrackIds`).
    - Also supports `inspect: true` and `dryRun: true`.
-6. `frame` — Render any 0-based `frame` index natively via the Rust GPU engine and inspect the returned PNG before exporting. Set `full: true` to save a full-resolution PNG beside the project.
-7. `export` — Hardware/native-encode the full timeline or a `[from, to)` range: video codecs `hevc` / `hevc_main10` (10-bit P010 + optional HDR PQ/HLG), `h264`, `prores422` / `prores_422`, `prores422hq` / `prores_422_hq`, `prores_4444` (10-bit 4:4:4:4 alpha, macOS), `webm_vp9_alpha`, `dnxhr_hq` / `dnxhr_hqx` / `dnxhr_444`, `av1` (NVENC/SVT-AV1), and RGBA image sequences `exr_16f` / `exr_32f` / `png_8` / `png_16`; alpha modes `none` / `straight` / `premultiplied`; audio `aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`.
-8. `cli` — Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`) directly over MCP (`{ subcommand, args: [...] }`, zero shell interpolation). Dedicated tools (`run`, `frame`, `export`, `probe`, `beats`, `catalog`) remain preferred for their respective workflows.
+7. `frame` — Render any 0-based `frame` index natively via the Rust GPU engine and inspect the returned PNG before exporting. Set `full: true` to save a full-resolution PNG beside the project, or `outPath` to choose the file.
+8. `export` — Hardware/native-encode the full timeline or a `[from, to)` range: video codecs `hevc` / `hevc_main10` (10-bit P010 + optional HDR PQ/HLG), `h264`, `prores422` / `prores_422`, `prores422hq` / `prores_422_hq`, `prores_4444` (10-bit 4:4:4:4 alpha, macOS), `webm_vp9_alpha`, `dnxhr_hq` / `dnxhr_hqx` / `dnxhr_444`, `av1` (NVENC/SVT-AV1), and RGBA image sequences `exr_16f` / `exr_32f` / `png_8` / `png_16`; alpha modes `none` / `straight` / `premultiplied`; audio `aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`.
+9. `cli` — Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`) directly over MCP (`{ subcommand, args: [...] }`, zero shell interpolation). Dedicated tools (`run`, `frame`, `export`, `probe`, `beats`, `catalog`) remain preferred for their respective workflows.
+
+## From a terminal
+
+`video-editor <command> [arguments]` runs the tool of that name and prints the same answer as the MCP call. `--help` lists the commands and `<command> --help` its arguments. The exit code is 0 when done, 1 when the tool refused or failed, 2 for wrong arguments.
+
+- Arguments are the tool's input names in kebab case (`--project-path`, `--no-include-sdk-methods`). Common ones also work by position.
+- Objects and lists are JSON, `@file.json`, or `-` for stdin.
+- `frame` prints the path of the PNG. `export` reports progress on stderr.
+- Native subcommands work without `cli` in front (`video-editor loudness song.wav`).
+
+```sh
+video-editor create-project "Beach" shot1.mp4 shot2.mp4 song.wav
+video-editor run <projectPath> --commands @edits.json
+video-editor frame <projectPath> 120 --out-path still.png
+video-editor export <projectPath> beach.mp4 --codec hevc_main10
+```
 
 ## Native CLI (`editor apply`, `editor catalog`, `editor interchange`)
 
@@ -85,7 +103,7 @@ Six commands make the classic editing moves, each as one undo step. A rejected c
 ## Standard Editing Loop
 
 1. **Discover first**: Call `catalog` or `search` before invoking any external media/audio CLI.
-2. **Inspect media & project state**: Call `probe` (and `beats` for music tracks) on source files, and call `run` with `{ inspect: true }` to inspect `revision`, tracks, clip IDs, frame rates, and durations.
+2. **Inspect media & project state**: For a new edit call `create_project` with the media files. Call `probe` (and `beats` for music tracks) on source files, and call `run` with `{ inspect: true }` to inspect `revision`, tracks, clip IDs, frame rates, and durations.
 3. **Apply clean batch edits**: Group typed Rust `Command`s (`addLayer`, `setTransform`, `addEffect`, `setKeyframe`, `setSpeedCurve`, `setMotionBlur`, `patchItems` for partial item fields such as `inputColor`, `stabilization`, `audioPitchSemitones`/`audioPitchCents`, `audioDucking`, `trackMatte`, or `metadataPatch`) into a `run` call with `commands: [...]`, `baseRevision`, and a clear `label`.
 4. **Verify visually**: Call `frame` on modified timestamps to confirm framing, color, text legibility, motion blur, and transitions.
 5. **Render master**: Call `export` (`hevc` for 10-bit hardware output or `prores422hq` for finishing). Never invoke external `ffmpeg` transcodes when `export` handles the timeline directly.
@@ -97,4 +115,4 @@ Six commands make the classic editing moves, each as one undo step. A rejected c
 - Keep edits reversible: never overwrite source media files on disk.
 - Expressions use After Effects syntax (`wiggle(2, 10)`, `loopOut("pingpong")`, `thisComp.layer("Title").sourceRectAtTime()`, `effect("Accent")("Color")`); positions are in pixels from the composition's top-left and opacity in percent, as in After Effects. A template is a composition whose `setCompositionControls` promotes text strings, colours and Expression Controls; each composition layer of it sets its own values with `setCompositionControlOverride`.
 - Confirm frame rates and resolutions (`project.metadata`) before adding overlays or positioning text.
-- If `projectPath` is not set via `EDITOR_PROJECT`, pass `projectPath` explicitly to `beats`, `run`, `frame`, and `export`.
+- If `projectPath` is not set via `EDITOR_PROJECT`, pass `projectPath` explicitly to `beats`, `import_media`, `run`, `frame`, and `export`.

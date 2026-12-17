@@ -66,9 +66,9 @@
 7. **Pure core, invariants & zero-panic contracts**: `editor-core` is pure, `commands/dispatch.rs` enforces uniform `validate_timeline` + cycle check + atomic rollback at command/batch boundaries, `napi` stays in `editor-bridge`/`editor-addon`, mutable statics and allowlist sizes are capped, 900-line Rust file ratchets and `cargo-machete` (unused Cargo deps, run in `verify` when installed) prevent bloat, direct `.create_texture(` calls outside audited modules are forbidden, non-test `unwrap_used`/`expect_used`/`panic` are denied workspace-wide, and every source file is mapped in [`ORIGINS.md`](../ORIGINS.md).
 8. **Permissive dependencies only**: every external resolved crate must satisfy permissive SPDX licences (exceptions listed in `xtask`); C++ pins in `scripts/ocio-libs.sh` must match [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
-## Headless MCP server (`desktop/packages/mcp-server`)
+## MCP server and command line (`desktop/packages/mcp-server`)
 
-English-only stdio server exposing the native Rust tools below (zero external `ffmpeg`/`ffprobe`/`librosa`):
+One table of English-only tools over the native Rust engine (zero external `ffmpeg`/`ffprobe`/`librosa`), with two ways in. `index.mjs` without arguments and with piped input is the MCP stdio server. With arguments, `cli.mjs` turns each tool into a command and its input schema into flags. The packaged apps install it as `app/bin/video-editor`, with the app's own addon, so a command renders what the app renders. `test/cli.test.mjs` requires every tool to give the same answer both ways.
 
 | Tool | Role |
 |---|---|
@@ -76,9 +76,10 @@ English-only stdio server exposing the native Rust tools below (zero external `f
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
 | `beats` | Detects music beats via native 16 kHz PCM decode and inserts sorted markers. |
+| `projects`, `create_project`, `import_media` | List, create and fill projects of the app's library (`library.mjs`; `test/library.test.ts` reads the result back through `workspace-fs`). |
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |
 | `export` | Runs native hardware export with frame-range slicing and audio muxing. |
 | `cli` | Invokes any allow-listed `editor` CLI subcommand declared in `editor catalog --json` (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`). |
 
-Set `EDITOR_PROJECT=/path/to/project.json` (or pass `projectPath` per call; optional `EDITOR_CLI_BIN` / `EDITOR_ADDON_PATH`).
+Set `EDITOR_PROJECT=/path/to/project.json` (or pass `projectPath` per call; optional `EDITOR_CLI_BIN`, `EDITOR_ADDON_PATH` and `EDITOR_WORKSPACE`, the library's folder).
