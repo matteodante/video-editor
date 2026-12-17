@@ -310,6 +310,7 @@ fn engine_api_render_frame_rgba_resolves_mapped_shadow_pieces() {
         ("media/m/shadow/api-piece.mp4".into(), clip.clone()),
         ("job-api-1".into(), clip),
     ]);
+    let without_piece = HashMap::from([("m".to_owned(), media["m"].clone())]);
     let base_api = editor_engine::api::EngineApi::open(baseline_json, media.clone()).expect("base");
     let swap_api = editor_engine::api::EngineApi::open(swapped_json, media).expect("swap");
 
@@ -325,4 +326,14 @@ fn engine_api_render_frame_rgba_resolves_mapped_shadow_pieces() {
         "EngineApi::render_frame_rgba must resolve shadow piece via media_files map"
     );
     assert_ne!(swap_f12, base_f12);
+
+    let preview =
+        editor_engine::api::EngineApi::open(swapped_json, without_piece).expect("preview");
+    let (_, _, preview_f12) = preview
+        .render_frame_rgba(&gpu, 12, false)
+        .expect("preview f12");
+    assert_eq!(
+        preview_f12, base_f12,
+        "the preview shows the original while a piece is missing"
+    );
 }

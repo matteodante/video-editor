@@ -126,3 +126,36 @@ fn render_writes_a_frame_whose_nested_stabilized_clip_is_not_on_screen() {
     let outer = timeline(items, json!({ "compositions": [nested] }));
     assert_eq!(render("nested", outer, 6), None);
 }
+
+/// A clip whose source frames 10 to 19 play from the cleaned piece at `path`.
+fn cleaned(path: &str, fields: Value) -> Value {
+    let pieces = json!({ "shadowRemoval": {
+        "pieces": [{ "jobId": "job-1", "startFrame": 10, "frames": 10, "path": path }],
+        "ranges": [{ "jobId": "job-1", "startFrame": 10, "endFrame": 20 }]
+    } });
+    timeline(
+        json!([clip("patched", 0, 30, with(pieces, fields))]),
+        json!({}),
+    )
+}
+
+#[test]
+fn render_refuses_a_clip_whose_cleaned_piece_is_missing() {
+    let missing = "shadow/gone.mp4";
+    let blurred = json!({ "motionBlur": { "shutterDegrees": 180 } });
+    for (case, fields) in [("piece", json!({})), ("piece-blurred", blurred)] {
+        let error = render(case, cleaned(missing, fields), 12).expect("refused");
+        assert!(
+            error.contains("patched") && error.contains(missing),
+            "{case}: {error}"
+        );
+    }
+}
+
+#[test]
+fn render_writes_a_frame_that_needs_no_missing_piece() {
+    let outside = cleaned("shadow/gone.mp4", json!({}));
+    assert_eq!(render("piece-outside", outside, 6), None);
+    let found = cleaned("testsrc2-256x144-30fps.mp4", json!({}));
+    assert_eq!(render("piece-found", found, 12), None);
+}

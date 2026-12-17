@@ -13,8 +13,8 @@ pub struct RenderFrameResultJs {
     pub layers: u32,
 }
 
-/// `require_providers` fails on a clip whose stabilization or input color has no provider; without it the clip is
-/// drawn without them, as in the preview.
+/// `require_providers` fails on a clip whose stabilization or input color has no provider, or whose cleaned piece cannot
+/// be read; without it the clip is drawn without them, as in the preview.
 #[napi]
 pub fn render_project_frame(
     project_json: String,
