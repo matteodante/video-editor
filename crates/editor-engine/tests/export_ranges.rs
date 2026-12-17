@@ -302,3 +302,149 @@ fn an_export_checks_motion_blur_neighbours_and_fractional_speed_samples() {
         &[5..10],
     );
 }
+
+#[test]
+fn an_export_checks_clips_read_only_by_cross_layer_effects() {
+    let displace = |target: &str| {
+        json!([{
+            "id": "dm", "enabled": true,
+            "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-displacement-map",
+                "params": {
+                    "layer": target,
+                    "horizontalSource": "luminance",
+                    "verticalSource": "luminance",
+                    "maxHorizontal": 10,
+                    "maxVertical": 10
+                }
+            }
+        }])
+    };
+    let tracks_with_hidden = json!([
+        { "id": "t0", "kind": "video", "order": 1, "visible": true },
+        { "id": "t1", "kind": "video", "order": 0, "visible": true },
+        { "id": "t2", "kind": "video", "order": 2, "visible": false }
+    ]);
+
+    // A visible clip whose effect reads a shaky clip on a hidden track fails on the source's span.
+    let items = json!([
+        clip("reader", 0, 40, json!({ "effects": displace("shaky") })),
+        with(shaky(10, 10), json!({ "trackId": "t2" }))
+    ]);
+    assert_refused(
+        "effect reads hidden clip",
+        json!({ "tracks": tracks_with_hidden, "items": items }),
+        &[10..20],
+    );
+
+    // An adjustment layer's cross-layer effect runs only when something is drawn below it.
+    let adj_items = json!([
+        steady(15, 25),
+        {
+            "id": "adj", "type": "adjustment", "trackId": "t1",
+            "from": 0, "durationInFrames": 40, "effects": displace("shaky")
+        },
+        with(shaky(10, 10), json!({ "trackId": "t2" }))
+    ]);
+    assert_refused(
+        "adjustment reads hidden clip",
+        json!({ "tracks": tracks_with_hidden, "items": adj_items }),
+        &[15..20],
+    );
+
+    // A layer erased by an empty non-inverted Alpha matte skips its effects, so its cross-layer source is not read.
+    let matted_items = json!([
+        clip(
+            "reader",
+            0,
+            40,
+            json!({
+                "effects": displace("shaky"),
+                "trackMatte": { "layerId": "matte", "mode": "alpha" }
+            })
+        ),
+        with(steady(20, 20), json!({ "id": "matte", "trackId": "t1" })),
+        with(shaky(0, 40), json!({ "trackId": "t2" }))
+    ]);
+    assert_refused(
+        "empty alpha matte skips effect",
+        json!({ "tracks": tracks_with_hidden, "items": matted_items }),
+        &[20..40],
+    );
+
+    // Mutual cross-layer references terminate cleanly.
+    let cycle_items = json!([
+        clip("a", 0, 40, json!({ "effects": displace("b") })),
+        clip(
+            "b",
+            0,
+            40,
+            json!({ "trackId": "t1", "effects": displace("a") })
+        )
+    ]);
+    assert_refused(
+        "cross layer cycle",
+        json!({ "tracks": tracks_with_hidden, "items": cycle_items }),
+        &[],
+    );
+}
+
+#[test]
+fn an_export_skips_track_mattes_of_empty_layers_and_checks_3d_compositions() {
+    let matte = json!({ "trackMatte": { "layerId": "shaky", "mode": "luma" } });
+    let sized_0 = json!({ "transform": { "x": 0, "y": 0, "width": 0, "height": 0 } });
+
+    // A 0x0 video clip draws nothing, so its shaky track matte is never read.
+    let items = json!([
+        clip("empty-vid", 0, 40, with(sized_0.clone(), matte.clone())),
+        with(shaky(0, 40), json!({ "trackId": "t1" }))
+    ]);
+    assert_refused("matte of zero-sized video", timeline(items, json!({})), &[]);
+
+    // A 0-opacity shape draws nothing, so its shaky track matte is never read.
+    let shape = with(
+        json!({
+            "id": "invisible", "type": "shape", "trackId": "t0", "from": 0, "durationInFrames": 40,
+            "shapeType": "rectangle", "fillColor": "#ffffff",
+            "transform": { "x": 0, "y": 0, "width": 64, "height": 64, "opacity": 0 }
+        }),
+        matte.clone(),
+    );
+    assert_refused(
+        "matte of zero-opacity shape",
+        timeline(
+            json!([shape, with(shaky(0, 40), json!({ "trackId": "t1" }))]),
+            json!({}),
+        ),
+        &[],
+    );
+
+    // A subtitle layer only draws while a cue is active (0.5s..1.0s => frames 15..30 at 30fps).
+    let sub = with(
+        json!({
+            "id": "sub", "type": "subtitle", "trackId": "t0", "from": 0, "durationInFrames": 40,
+            "text": "", "fontFamily": "Inter", "fontSize": 24, "color": "#ffffff",
+            "cues": [{ "id": "c1", "startSeconds": 0.5, "endSeconds": 1.0, "text": "Hi" }],
+            "transform": { "x": 0, "y": 0, "width": 64, "height": 64, "opacity": 1 }
+        }),
+        matte,
+    );
+    assert_refused(
+        "matte of subtitle cues",
+        timeline(
+            json!([sub, with(shaky(0, 40), json!({ "trackId": "t1" }))]),
+            json!({}),
+        ),
+        &[15..30],
+    );
+
+    // A 3D composition sized 0x0 is still rasterized at >=2x2 by the 3D bin executor, so it reads its child.
+    let comp_3d = compound(
+        0,
+        40,
+        with(sized_0, json!({ "transform3d": { "is3d": true } })),
+    );
+    let nested_3d = nesting(json!([comp_3d]), 30, json!([steady(0, 10), shaky(10, 10)]));
+    assert_refused("3d composition sized 0", nested_3d, &[10..20]);
+}

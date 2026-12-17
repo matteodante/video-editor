@@ -1,8 +1,16 @@
 use crate::export::{ExportCodec, ExportHooks, sequence_audio_sidecar_path, sequence_frame_path};
 use crate::render_queue::{RenderQueueJob, RenderQueueJobSpec};
 use crate::scene::{place, resolve_shadow_piece};
-use editor_core::compose::Scene;
-use editor_core::project::{Content, Draw, Layer, RenderProject, ShadowPiece, Timeline};
+use editor_core::compose::{
+    Scene, layer_opacity, pin_layer, pre_pin_shape_frame, shape_frame, shape_frame_with_modifiers,
+};
+use editor_core::effects::{Effect, layer_ref};
+use editor_core::project::{
+    Content, Draw, Layer, RenderProject, ShadowPiece, Timeline, TrackMatteMode,
+};
+use editor_core::scene3d::scene_has_3d;
+use editor_core::shape::shape_modifiers_from_metadata;
+use editor_core::subtitle::resolve_subtitle_text;
 use editor_core::timeline::motion_blur::plan_retime_frames;
 use editor_core::timeline::video::source_frame;
 use std::collections::HashMap;
@@ -457,45 +465,281 @@ impl RenderQueueJob {
     }
 }
 
+fn effects_have_layer_ref(effects: &[Effect]) -> bool {
+    effects.iter().any(|e| layer_ref(e).is_some())
+}
+
+fn layer_raw_effects(layer: &Layer) -> &[Effect] {
+    layer.live_effects.as_deref().unwrap_or(&layer.effects)
+}
+
+fn media_probe_size(scene: &Scene<'_>, layer: &Layer) -> (u32, u32) {
+    layer
+        .source_size
+        .map(|(w, h)| (w.round().max(1.0) as u32, h.round().max(1.0) as u32))
+        .unwrap_or((
+            scene.canvas.0.round().max(1.0) as u32,
+            scene.canvas.1.round().max(1.0) as u32,
+        ))
+}
+
+/// Whether `draw_layer` emits at least one layer item for a non-composition `layer` at `frame`
+/// (matching `FrameDrawer::draw_layer` so track mattes and effects are visited only when read).
+fn non_comp_draws_output(scene: &Scene<'_>, layer: &Layer, frame: i64, in_3d: bool) -> bool {
+    if let Content::Subtitle(seg) = &layer.content
+        && resolve_subtitle_text(seg, frame, layer.from, scene.fps).is_none()
+    {
+        return false;
+    }
+    if in_3d && layer.transform_3d.is_3d {
+        return !matches!(layer.content, Content::Null);
+    }
+    match &layer.content {
+        Content::Null => false,
+        Content::GltfModel(_) | Content::Composition { .. } => true,
+        Content::Image { .. } | Content::Video { .. } | Content::Lottie { .. } => {
+            let size = media_probe_size(scene, layer);
+            if layer.pin.is_some() {
+                !matches!(pin_layer(scene, layer, Some(size), None, frame), Ok(None))
+            } else {
+                !matches!(place(scene, layer, size, frame), Ok(None))
+            }
+        }
+        Content::Shape(style) => {
+            let modifiers = shape_modifiers_from_metadata(layer.metadata.as_ref());
+            let placed = if layer.pin.is_some() {
+                pre_pin_shape_frame(scene, layer, style, frame)
+            } else if !modifiers.is_empty() {
+                shape_frame_with_modifiers(
+                    scene,
+                    layer,
+                    style,
+                    &[],
+                    &modifiers,
+                    layer.auto_orient,
+                    frame,
+                )
+            } else {
+                shape_frame(scene, layer, style, frame)
+            };
+            !matches!(placed, Ok(None))
+                && (layer.pin.is_none()
+                    || !matches!(pin_layer(scene, layer, None, None, frame), Ok(None)))
+        }
+        Content::Text(_) | Content::Subtitle(_) => {
+            layer_opacity(scene, layer, frame) > 0.0
+                && (layer.pin.is_none()
+                    || !matches!(pin_layer(scene, layer, None, None, frame), Ok(None)))
+        }
+    }
+}
+
+/// Visits the layer `layer` itself and, for a composition, its nested layers at `Scene::inside`.
+/// Returns whether `layer` emits output onto `scene` (which gates its track matte and effects).
+fn visit_layer_body<F>(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    frame: i64,
+    in_3d: bool,
+    need_output: bool,
+    reading: &mut Vec<(usize, String)>,
+    visit: &mut F,
+) -> Result<bool, String>
+where
+    F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
+{
+    visit(scene, layer, frame)?;
+    match &layer.content {
+        Content::Null => Ok(false),
+        Content::Composition { .. } => {
+            let Some((nested, local)) = scene.inside(scene.project, layer, frame) else {
+                return Ok(false);
+            };
+            let size = (nested.canvas.0 as u32, nested.canvas.1 as u32);
+            let bypass_2d_place =
+                in_3d && (layer.transform_3d.is_3d || layer.collapse_transformations);
+            if !bypass_2d_place
+                && layer.pin.is_none()
+                && matches!(place(scene, layer, size, frame), Ok(None))
+            {
+                return Ok(false);
+            }
+            let nested_3d = in_3d && layer.collapse_transformations;
+            visit_exported_layers_inner(&nested, local, nested_3d, reading, visit)?;
+            if bypass_2d_place {
+                return Ok(!layer.collapse_transformations);
+            }
+            if layer.pin.is_some()
+                && matches!(pin_layer(scene, layer, Some(size), None, frame), Ok(None))
+            {
+                return Ok(false);
+            }
+            Ok(true)
+        }
+        _ => Ok(!need_output || non_comp_draws_output(scene, layer, frame, in_3d)),
+    }
+}
+
+/// Visits cross-layer effect inputs referenced by `effects` of `owner_id`, matching
+/// `FrameDrawer::layer_inputs` (including hidden tracks/guide layers and cycle suppression).
+fn visit_effect_inputs<F>(
+    scene: &Scene<'_>,
+    owner_id: &str,
+    effects: &[Effect],
+    frame: i64,
+    reading: &mut Vec<(usize, String)>,
+    visit: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
+{
+    if !effects_have_layer_ref(effects) {
+        return Ok(());
+    }
+    let timeline_ptr = std::ptr::from_ref(scene.timeline) as usize;
+    reading.push((timeline_ptr, owner_id.to_owned()));
+    let mut res = Ok(());
+    for source_id in effects.iter().filter_map(layer_ref) {
+        if reading
+            .iter()
+            .any(|(t, id)| *t == timeline_ptr && id == source_id)
+        {
+            continue;
+        }
+        let Some(source) = scene.timeline.layer(source_id) else {
+            continue;
+        };
+        if !(source.from..source.from + source.duration_in_frames).contains(&frame) {
+            continue;
+        }
+        let src_effects = layer_raw_effects(source);
+        let need_output = effects_have_layer_ref(src_effects);
+        match visit_layer_body(scene, source, frame, false, need_output, reading, visit) {
+            Ok(true) => {
+                if let Err(e) =
+                    visit_effect_inputs(scene, &source.id, src_effects, frame, reading, visit)
+                {
+                    res = Err(e);
+                    break;
+                }
+            }
+            Ok(false) => {}
+            Err(e) => {
+                res = Err(e);
+                break;
+            }
+        }
+    }
+    reading.pop();
+    res
+}
+
+/// Visits one drawn layer (or transition participant) together with its track matte and
+/// cross-layer effect inputs, returning whether the finished layer leaves output on `scene`.
+fn visit_drawn_layer<F>(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    frame: i64,
+    in_3d: bool,
+    track_output: bool,
+    reading: &mut Vec<(usize, String)>,
+    visit: &mut F,
+) -> Result<bool, String>
+where
+    F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
+{
+    let effects = layer_raw_effects(layer);
+    let has_effect_refs = effects_have_layer_ref(effects);
+    let has_matte = scene.timeline.track_matte_of(layer).is_some();
+    let need_output = track_output || has_matte || has_effect_refs;
+    let mut has_output = visit_layer_body(scene, layer, frame, in_3d, need_output, reading, visit)?;
+    if has_output && let Some((matte, mode)) = scene.timeline.track_matte_of(layer) {
+        let matte_active = (matte.from..matte.from + matte.duration_in_frames).contains(&frame);
+        let matte_has_output = if matte_active {
+            let matte_effects = layer_raw_effects(matte);
+            let matte_need_output = effects_have_layer_ref(matte_effects)
+                || matches!(mode, TrackMatteMode::Alpha | TrackMatteMode::Luma);
+            let drawn = visit_layer_body(
+                scene,
+                matte,
+                frame,
+                false,
+                matte_need_output,
+                reading,
+                visit,
+            )?;
+            if drawn {
+                visit_effect_inputs(scene, &matte.id, matte_effects, frame, reading, visit)?;
+            }
+            drawn
+        } else {
+            false
+        };
+        if !matte_has_output && matches!(mode, TrackMatteMode::Alpha | TrackMatteMode::Luma) {
+            has_output = false;
+        }
+    }
+    if has_output && has_effect_refs {
+        visit_effect_inputs(scene, &layer.id, effects, frame, reading, visit)?;
+    }
+    Ok(has_output)
+}
+
 /// Calls `visit` with each layer an export reads to draw `frame` of `scene`, as the drawer chooses them: what the
-/// timeline draws, both sides of a transition, the track matte of each that draws something and, inside a nested
-/// composition, the same at the frame [`Scene::inside`] gives. Layers only an effect reads are left to the drawer,
-/// which refuses them itself.
+/// timeline draws, both sides of a transition, the track matte of each that draws something, layers read by
+/// cross-layer effects on drawn layers/mattes/adjustments, and inside a nested composition the same at [`Scene::inside`].
 fn visit_exported_layers<F>(scene: &Scene<'_>, frame: i64, visit: &mut F) -> Result<(), String>
 where
     F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
 {
-    // Whether the layer draws something, which is when its track matte is read.
-    let mut visit_one = |layer: &Layer| -> Result<bool, String> {
-        visit(scene, layer, frame)?;
-        match &layer.content {
-            Content::Null => Ok(false),
-            Content::Composition { .. } => {
-                let Some((nested, local)) = scene.inside(scene.project, layer, frame) else {
-                    return Ok(false);
-                };
-                let size = (nested.canvas.0 as u32, nested.canvas.1 as u32);
-                if layer.pin.is_none() && matches!(place(scene, layer, size, frame), Ok(None)) {
-                    return Ok(false);
+    let in_3d = scene.timeline.layers().iter().any(|l| {
+        l.transform_3d.is_3d
+            || l.collapse_transformations
+            || matches!(l.content, Content::GltfModel(_))
+    }) && scene_has_3d(scene.project, scene, frame, true);
+    let mut reading = Vec::new();
+    visit_exported_layers_inner(scene, frame, in_3d, &mut reading, visit)
+}
+
+fn visit_exported_layers_inner<F>(
+    scene: &Scene<'_>,
+    frame: i64,
+    in_3d: bool,
+    reading: &mut Vec<(usize, String)>,
+    visit: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
+{
+    let draws = scene.timeline.draws_for_export(frame);
+    let track_output = draws.iter().any(|d| {
+        matches!(
+            d,
+            Draw::Adjustment(adj)
+                if effects_have_layer_ref(adj.live_effects.as_deref().unwrap_or(&adj.effects))
+        )
+    });
+    let mut scene_has_output = false;
+    for draw in &draws {
+        match draw {
+            Draw::Layer(layer) => {
+                if visit_drawn_layer(scene, layer, frame, in_3d, track_output, reading, visit)? {
+                    scene_has_output = true;
                 }
-                visit_exported_layers(&nested, local, visit)?;
-                Ok(true)
             }
-            _ => Ok(true),
-        }
-    };
-    for draw in scene.timeline.draws_for_export(frame) {
-        let drawn = match &draw {
-            Draw::Layer(layer) => vec![*layer],
-            Draw::Transition(t) => vec![&t.left, &t.right],
-            Draw::Adjustment(_) => Vec::new(),
-        };
-        for layer in drawn {
-            if visit_one(layer)?
-                && let Some((matte, _)) = scene.timeline.track_matte_of(layer)
-                && (matte.from..matte.from + matte.duration_in_frames).contains(&frame)
-            {
-                visit_one(matte)?;
+            Draw::Transition(t) => {
+                visit_drawn_layer(scene, &t.left, frame, false, false, reading, visit)?;
+                visit_drawn_layer(scene, &t.right, frame, false, false, reading, visit)?;
+                scene_has_output = true;
+            }
+            Draw::Adjustment(adj) => {
+                if !scene_has_output {
+                    continue;
+                }
+                let effects = adj.live_effects.as_deref().unwrap_or(&adj.effects);
+                if effects.iter().any(|e| e.enabled) {
+                    visit_effect_inputs(scene, &adj.id, effects, frame, reading, visit)?;
+                }
             }
         }
     }
