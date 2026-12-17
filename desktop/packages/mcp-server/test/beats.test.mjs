@@ -85,6 +85,25 @@ test('a trimmed clip gets the beats and bars it plays, marked in two colours', a
   })
 })
 
+test('a project at 59.94 counts frames at 60000/1001 a second, as the app does', async () => {
+  const late = 500.50867
+  assert.notEqual(Math.round(late * 59.94), Math.round((late * 60000) / 1001), 'a beat that tells the two apart')
+  await withSong({ ...WALTZ, beats: [late], bars: [] }, async ({ song, beats }) => {
+    assert.deepEqual((await beats({ mediaPath: song, fps: 59.94 })).beatFrames, [Math.round((late * 60000) / 1001)])
+  })
+})
+
+test('a clip played backwards at double speed gets its beats from its end', async () => {
+  await withSong(WALTZ, async ({ project, beats }) => {
+    const doc = JSON.parse(await fs.readFile(project, 'utf8'))
+    Object.assign(doc.timeline.items[0], { isReversed: true, speed: 2, durationInFrames: 45 })
+    await fs.writeFile(project, JSON.stringify(doc))
+    const { beatFrames, barFrames } = await beats({ projectPath: project, clipId: 'music' })
+    assert.deepEqual(beatFrames, [100, 108, 115, 123, 130, 138])
+    assert.deepEqual(barFrames, [108, 130])
+  })
+})
+
 test('only the bars are marked when asked, with the label and the colour asked for', async () => {
   await withSong(WALTZ, async ({ project, beats, markers }) => {
     await beats({ projectPath: project, clipId: 'music', writeMarkers: true, markAt: 'bars', labelPrefix: 'Drop', color: '#ff5500' })

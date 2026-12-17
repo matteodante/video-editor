@@ -1299,32 +1299,22 @@ function findClipInProject(doc, clipId) {
   return null
 }
 
-function mapBeatTimesToFrames(timesSeconds, fps, clip) {
-  if (!clip) {
-    return Array.from(new Set(timesSeconds.map((t) => Math.round(t * fps)))).sort((a, b) => a - b)
-  }
-  const from = Number.isFinite(clip.from) ? clip.from : 0
-  const duration = Number.isFinite(clip.durationInFrames) ? clip.durationInFrames : null
-  const sourceFps = typeof clip.sourceFps === 'number' && clip.sourceFps > 0 ? clip.sourceFps : fps
-  const sourceStartSec = (typeof clip.sourceStart === 'number' ? clip.sourceStart : 0) / sourceFps
-  const speed = typeof clip.speed === 'number' && clip.speed > 0 ? clip.speed : 1
-  const sourceEndSec =
-    typeof clip.sourceEnd === 'number'
-      ? clip.sourceEnd / sourceFps
-      : duration !== null
-        ? sourceStartSec + (duration / fps) * speed
-        : Number.POSITIVE_INFINITY
+/** The rate that 23.976, 29.97, 47.952, 59.94 and 119.88 stand for, as the app and the engine read them. */
+function exactFps(fps) {
+  return [23.976, 29.97, 47.952, 59.94, 119.88].includes(fps) ? (Math.round(fps) * 1000) / 1001 : fps
+}
 
-  const mapped = new Set()
-  for (const t of timesSeconds) {
-    if (t < sourceStartSec - 1e-6 || t > sourceEndSec + 1e-6) continue
-    const deltaSec = clip.isReversed && Number.isFinite(sourceEndSec) ? sourceEndSec - t : t - sourceStartSec
-    const frame = Math.round(from + (deltaSec / speed) * fps)
-    if (frame < 0) continue
-    if (duration !== null && (frame < from || frame >= from + duration)) continue
-    mapped.add(frame)
-  }
-  return [...mapped].sort((a, b) => a - b)
+/** The timeline frames a clip plays `times` of its media at, or the whole media from frame 0 without a clip. */
+function timelineFrames(times, timelineFps, clip) {
+  const { from = 0, durationInFrames = Infinity, speed = 1, sourceStart = 0 } = clip ?? {}
+  const fps = exactFps(timelineFps)
+  const sourceFps = exactFps(clip?.sourceFps ?? timelineFps)
+  const sourceEnd = clip?.sourceEnd ?? sourceStart + Math.floor((durationInFrames * speed * sourceFps) / fps + 1e-6)
+  const played = clip?.isReversed ? (time) => sourceEnd / sourceFps - time : (time) => time - sourceStart / sourceFps
+  const frames = times
+    .map((time) => Math.round(from + (played(time) * fps) / speed))
+    .filter((frame) => frame >= from && frame < from + durationInFrames)
+  return [...new Set(frames)].sort((a, b) => a - b)
 }
 
 export const MCP_TOOLS = [
@@ -1885,8 +1875,8 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         '--first-downbeat': args.firstDownbeat,
         '--beats-per-bar': args.beatsPerBar,
       })) ?? { bpm: null, beats: [], bars: [] }
-      const beatFrames = mapBeatTimesToFrames(beats, fps, clip)
-      const barFrames = mapBeatTimesToFrames(bars, fps, clip)
+      const beatFrames = timelineFrames(beats, fps, clip)
+      const barFrames = timelineFrames(bars, fps, clip)
 
       let markersWritten = 0
       let revision = typeof projectDoc?.revision === 'number' ? projectDoc.revision : undefined
