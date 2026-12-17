@@ -982,6 +982,8 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                kind: None,
+                name: None,
             }],
         })),
         Some(rev),

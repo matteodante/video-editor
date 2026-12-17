@@ -874,3 +874,67 @@ fn add_track_refuses_a_kind_the_editor_does_not_know() {
     let error = serde_json::from_value::<Command>(command).expect_err("refused");
     assert!(error.to_string().contains("subtitle"), "{error}");
 }
+
+#[test]
+fn insert_and_overwrite_edit_preserve_new_track_kind_and_name() {
+    let edit = |op: &str, scope: Option<&str>, track: Value| -> Command {
+        let command = json!({
+            "op": op,
+            "compositionId": scope,
+            "source": {
+                "mediaId": "m-audio", "kind": "audio",
+                "sourceIn": 0, "sourceOut": 30, "sourceFps": 30, "sourceDuration": 120
+            },
+            "recordIn": 0,
+            "audioTrackId": "added",
+            "audioItemId": "clip-added",
+            "newTracks": [track]
+        });
+        serde_json::from_value(normalize_command_json(command)).expect("edit command")
+    };
+
+    for (op, scope) in [
+        ("insertEdit", None),
+        ("overwriteEdit", None),
+        ("insertEdit", Some("comp-1")),
+    ] {
+        // Explicit kind + name survive undo, redo, save and reload.
+        let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+        let track = json!({
+            "id": "added", "order": 3, "kind": "audio", "name": "Music"
+        });
+        session.apply(edit(op, scope, track), None).expect("apply");
+        let expected = Some((json!("audio"), json!("Music")));
+        assert_eq!(saved_track(&session, scope), expected, "{op} {scope:?}");
+        session.undo(scope).expect("undo");
+        assert_eq!(saved_track(&session, scope), None, "{op} {scope:?}");
+        session.redo(scope).expect("redo");
+        assert_eq!(saved_track(&session, scope), expected, "{op} {scope:?}");
+        let reopened = Session::from_json(&session.to_json().expect("save"), 1).expect("reopen");
+        assert_eq!(saved_track(&reopened, scope), expected, "{op} {scope:?}");
+
+        // Omitting `kind` on an audio target infers `"audio"` without adding a name.
+        let mut inferred = Session::from_json(&rich_project_json(), 1).expect("open inferred");
+        let bare_track = json!({ "id": "added", "order": 3 });
+        inferred
+            .apply(edit(op, scope, bare_track), None)
+            .expect("apply inferred");
+        assert_eq!(
+            saved_track(&inferred, scope),
+            Some((json!("audio"), Value::Null)),
+            "{op} inferred {scope:?}"
+        );
+    }
+
+    // Unknown track kind in newTracks is refused.
+    let bad = json!({
+        "op": "insertEdit",
+        "source": { "mediaId": "m-audio", "kind": "audio", "sourceIn": 0, "sourceOut": 30 },
+        "recordIn": 0,
+        "audioTrackId": "added",
+        "audioItemId": "clip-added",
+        "newTracks": [{ "id": "added", "order": 3, "kind": "subtitle" }]
+    });
+    let err = serde_json::from_value::<Command>(normalize_command_json(bad)).expect_err("refused");
+    assert!(err.to_string().contains("subtitle"), "{err}");
+}

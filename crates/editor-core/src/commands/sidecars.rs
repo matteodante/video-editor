@@ -1,4 +1,4 @@
-use crate::commands::{Command, InverseOp};
+use crate::commands::{Command, InverseOp, TrackKind};
 use crate::project::Project;
 use crate::project::io::{
     ShadowRemovalMap, apply_set_ui_meta, update_ui_meta_from_composition_json,
@@ -29,8 +29,28 @@ pub(crate) fn command_can_add_ui_meta(cmd: &Command) -> bool {
         | Command::PatchItems { .. }
         | Command::UpsertComposition { .. }
         | Command::ImportTemplatePackage { .. } => true,
+        Command::InsertEdit(args) | Command::OverwriteEdit(args) => !args.new_tracks.is_empty(),
         Command::Batch { commands, .. } => commands.iter().any(command_can_add_ui_meta),
         _ => false,
+    }
+}
+
+fn insert_track_display_meta(
+    ui_meta: &mut SessionUiMeta,
+    composition_id: &Option<String>,
+    id: &str,
+    kind: Option<TrackKind>,
+    name: Option<&str>,
+) {
+    let meta = TrackDisplayMeta {
+        name: name.map(str::to_owned),
+        kind: kind.map(|k| k.as_str().to_owned()),
+        ..TrackDisplayMeta::default()
+    };
+    if !meta.is_empty() {
+        ui_meta
+            .tracks
+            .insert((composition_id.clone(), id.to_owned()), meta);
     }
 }
 
@@ -56,15 +76,21 @@ pub(crate) fn apply_ui_meta_step(
             name,
             ..
         } => {
-            let meta = TrackDisplayMeta {
-                name: name.clone(),
-                kind: kind.map(|k| k.as_str().to_owned()),
-                ..TrackDisplayMeta::default()
-            };
-            if !meta.is_empty() {
-                ui_meta
-                    .tracks
-                    .insert((composition_id.clone(), id.clone()), meta);
+            insert_track_display_meta(ui_meta, composition_id, id, *kind, name.as_deref());
+        }
+        Command::InsertEdit(args) | Command::OverwriteEdit(args) => {
+            for track in &args.new_tracks {
+                let kind = track.kind.or_else(|| {
+                    (args.audio_track_id.as_deref() == Some(track.id.as_str()))
+                        .then_some(TrackKind::Audio)
+                });
+                insert_track_display_meta(
+                    ui_meta,
+                    &args.composition_id,
+                    &track.id,
+                    kind,
+                    track.name.as_deref(),
+                );
             }
         }
         Command::SetTimelineInOut {

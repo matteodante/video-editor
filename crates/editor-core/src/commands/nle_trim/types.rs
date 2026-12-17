@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use num_traits::{Signed, ToPrimitive};
 use serde::{Deserialize, Serialize};
 
-pub(super) use crate::commands::{SessionError, default_true, invalid, not_found};
+pub(super) use crate::commands::{SessionError, TrackKind, default_true, invalid, not_found};
 use crate::time::{Fraction, Rate, exact_speed, fraction_to_f64, to_rate};
 
 /// Largest frame number or delta an editorial command accepts (about 297 years at 30 fps).
@@ -82,6 +82,11 @@ pub struct EditNewTrack {
     pub muted: bool,
     #[serde(default)]
     pub volume: f64,
+    /// The track shows as a video track when absent (or `"audio"` when targeted by `audio_track_id`).
+    #[serde(default)]
+    pub kind: Option<TrackKind>,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// Arguments of `insertEdit` and `overwriteEdit`.

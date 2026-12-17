@@ -1251,6 +1251,8 @@ fn insert_and_overwrite_create_missing_tracks_atomically_in_one_undo_step() {
         solo: false,
         muted: false,
         volume: 0.0,
+        kind: None,
+        name: None,
     });
 
     let delta = run(&mut s, Command::InsertEdit(edit));
@@ -1281,6 +1283,8 @@ fn insert_and_overwrite_create_missing_tracks_atomically_in_one_undo_step() {
         solo: false,
         muted: false,
         volume: 0.0,
+        kind: None,
+        name: None,
     });
     assert!(s.apply(Command::OverwriteEdit(bad), None).is_err());
     assert!(!s.project().timeline.tracks.iter().any(|t| t.id == "v-new"));
