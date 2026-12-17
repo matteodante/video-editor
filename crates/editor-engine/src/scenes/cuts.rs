@@ -16,7 +16,7 @@ const RETURN_SCORE: f64 = 10.0;
 /// In a moving shot the picture after a flash is not quite the one before it: coming back this share of the way counts.
 const RETURN_SHARE: f64 = 0.4;
 /// The longest flash, and the shortest shot between two cuts.
-pub const FLASH_SECONDS: f64 = 0.3;
+const FLASH_SECONDS: f64 = 0.3;
 const LOW_SATURATION: f64 = 8.0;
 
 /// A picture's hue, saturation and luma, 0 to 255 each.
@@ -89,34 +89,64 @@ fn hue_saturation_luma(rgb: [u8; 3]) -> [f32; 3] {
     [hue, saturation, 0.299 * r + 0.587 * g + 0.114 * b].map(|v| v * 255.0)
 }
 
-/// Consecutive pictures, to find the hard cuts among them.
+/// Consecutive pictures, to find the hard cuts among them. It keeps no picture longer than a flash lasts.
 #[derive(Default)]
 pub struct Run {
-    pictures: Vec<Features>,
     /// From each picture to the next.
     jumps: Vec<Jump>,
-    last_luma: Option<GrayFrame>,
+    /// The last picture, and its luma.
+    last: Option<(Features, GrayFrame)>,
+    /// The pictures before jumps recent enough to turn out flashes, with the index of each jump.
+    open: Vec<(usize, Features)>,
 }
 
 struct Jump {
+    /// When the picture after the jump is.
+    at: f64,
     score: f64,
     /// The sun comes out or a light goes on: everything changes colour and stays where it was.
     light: bool,
+    /// When the shot before the jump is back, soon enough for a flash.
+    back: Option<f64>,
 }
 
 impl Run {
     pub fn push(&mut self, picture: Picture) {
         let features = Features::of(&picture);
-        if let (Some(before), Some(luma)) = (self.pictures.last(), &self.last_luma) {
+        self.open
+            .retain(|(index, _)| features.seconds <= self.jumps[*index].at + FLASH_SECONDS);
+        for (index, before) in &self.open {
+            let jump = &mut self.jumps[*index];
+            if jump.back.is_none()
+                && before.distance(&features) <= RETURN_SCORE.max(jump.score * RETURN_SHARE)
+            {
+                jump.back = Some(features.seconds);
+            }
+        }
+        if let Some((before, luma)) = self.last.take() {
             let score = before.distance(&features);
             let light = score >= MIN_CONTENT_SCORE
-                && Tracked::new(&even_light(luma))
+                && Tracked::new(&even_light(&luma))
                     .flow_to(&Tracked::new(&even_light(&picture.luma)))
                     .is_sure();
-            self.jumps.push(Jump { score, light });
+            if score >= MIN_CONTENT_SCORE && !light {
+                self.open.push((self.jumps.len(), before));
+            }
+            self.jumps.push(Jump {
+                at: features.seconds,
+                score,
+                light,
+                back: None,
+            });
         }
-        self.pictures.push(features);
-        self.last_luma = Some(picture.luma);
+        self.last = Some((features, picture.luma));
+    }
+
+    /// Whether the pictures to come may still change what the ones so far say.
+    pub fn is_open(&self) -> bool {
+        self.open.iter().any(|(index, _)| {
+            self.jumps[*index].back.is_none() && self.ratio(*index) >= ADAPTIVE_THRESHOLD
+        })
     }
 
     /// Each cut as the time of the first picture after it and a confidence of 0.5 to 1.
@@ -124,34 +154,39 @@ impl Run {
         let mut found: Vec<(f64, f64, f64)> = Vec::new();
         let mut flash_until = f64::NEG_INFINITY;
         for (index, jump) in self.jumps.iter().enumerate() {
-            if jump.score < MIN_CONTENT_SCORE || jump.light {
+            if jump.score < MIN_CONTENT_SCORE || jump.light || jump.at <= flash_until {
                 continue;
             }
-            let ratio = jump.score / typical_around(&self.jumps, index);
+            let ratio = self.ratio(index);
             if ratio < ADAPTIVE_THRESHOLD {
                 continue;
             }
-            let at = self.pictures[index + 1].seconds;
-            if at <= flash_until {
-                continue;
-            }
-            if let Some(end) = flash_end(&self.pictures, index, jump.score) {
-                flash_until = end;
+            if let Some(back) = jump.back {
+                flash_until = back;
                 continue;
             }
             let confidence = 0.5
                 + 0.25 * ((jump.score - MIN_CONTENT_SCORE) / MIN_CONTENT_SCORE).tanh()
                 + 0.25 * ((ratio - ADAPTIVE_THRESHOLD) / ADAPTIVE_THRESHOLD).tanh();
             match found.last_mut() {
-                Some(last) if at - last.0 < FLASH_SECONDS => {
+                Some(last) if jump.at - last.0 < FLASH_SECONDS => {
                     if jump.score > last.2 {
-                        *last = (at, confidence, jump.score);
+                        *last = (jump.at, confidence, jump.score);
                     }
                 }
-                _ => found.push((at, confidence, jump.score)),
+                _ => found.push((jump.at, confidence, jump.score)),
             }
         }
         found.into_iter().map(|(at, sure, _)| (at, sure)).collect()
+    }
+
+    /// How many times larger than the changes around it the jump at `index` is.
+    fn ratio(&self, index: usize) -> f64 {
+        let from = index.saturating_sub(WINDOW);
+        let around = &self.jumps[from..(index + WINDOW + 1).min(self.jumps.len())];
+        let score = self.jumps[index].score;
+        let others = around.iter().map(|jump| jump.score).sum::<f64>() - score;
+        score / (others / (around.len() - 1).max(1) as f64).max(1.0)
     }
 }
 
@@ -165,23 +200,4 @@ fn even_light(luma: &GrayFrame) -> GrayFrame {
         *value = 0.5 + (*value - mean) * 0.2 / spread.max(1e-3);
     }
     even
-}
-
-fn typical_around(jumps: &[Jump], index: usize) -> f64 {
-    let from = index.saturating_sub(WINDOW);
-    let to = (index + WINDOW + 1).min(jumps.len());
-    let others = (to - from - 1).max(1) as f64;
-    let total = jumps[from..to].iter().map(|j| j.score).sum::<f64>() - jumps[index].score;
-    (total / others).max(1.0)
-}
-
-/// The time of the picture where the shot before the jump at `index` is back, when that is soon enough for a flash.
-fn flash_end(pictures: &[Features], index: usize, jump: f64) -> Option<f64> {
-    let before = &pictures[index];
-    let limit = pictures[index + 1].seconds + FLASH_SECONDS;
-    pictures[index + 2..]
-        .iter()
-        .take_while(|p| p.seconds <= limit)
-        .find(|p| before.distance(p) <= RETURN_SCORE.max(jump * RETURN_SHARE))
-        .map(|p| p.seconds)
 }

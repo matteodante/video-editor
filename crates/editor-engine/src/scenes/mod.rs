@@ -118,6 +118,8 @@ pub trait Footage {
 
 /// Share of the work the first pass is, for the progress reported.
 const FIRST_PASS: f64 = 0.7;
+/// How far before two suspect samples reading may start.
+const LEAD_SECONDS: f64 = 0.1;
 
 /// `progress` gets the share of the work done so far, 0 to 1.
 pub fn analyze(
@@ -143,7 +145,7 @@ pub fn analyze(
     })
 }
 
-/// Reads every picture around the links that may hide a cut, with room on both sides to tell a cut from a flash.
+/// Reads every picture between the samples that may have a cut between them.
 fn find_cuts(
     footage: &mut impl Footage,
     samples: &[Sample],
@@ -163,17 +165,27 @@ fn find_cuts(
         // No sample follows the last one to tell what comes after it.
         .chain([[last.pair.to, footage.duration_seconds()]])
     {
-        let (from, to) = (from - cuts::FLASH_SECONDS, to + cuts::FLASH_SECONDS);
+        // A few pictures before, where they cost nothing, tell how much the shot changes anyway.
+        let from = from.min(footage.cheapest_near(from, LEAD_SECONDS));
         match ranges.last_mut() {
             Some(last) if from <= last[1] => last[1] = last[1].max(to),
             _ => ranges.push([from, to]),
         }
     }
+    let count = ranges.len() as f64;
+    let mut ranges = ranges.into_iter().peekable();
     let mut found = Vec::new();
-    for (index, [from, to]) in ranges.iter().enumerate() {
+    while let Some([from, mut to]) = ranges.next() {
         let mut run = cuts::Run::default();
-        let mut next = footage.picture_from(from.max(0.0))?;
-        while let Some(picture) = next.filter(|p| p.seconds <= *to) {
+        let mut next = footage.picture_from(from)?;
+        while let Some(picture) = next {
+            // A run goes on past its end while in doubt, and may reach the next one.
+            while let Some([_, end]) = ranges.next_if(|[start, _]| *start <= picture.seconds) {
+                to = to.max(end);
+            }
+            if picture.seconds > to && !run.is_open() {
+                break;
+            }
             run.push(picture);
             next = footage.next_picture()?;
         }
@@ -181,7 +193,7 @@ fn find_cuts(
             at_seconds: timeline::round(at, 3),
             confidence: timeline::round(confidence, 2),
         }));
-        progress((index + 1) as f64 / ranges.len() as f64);
+        progress(1.0 - ranges.len() as f64 / count);
     }
     Ok(found)
 }

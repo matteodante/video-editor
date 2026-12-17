@@ -47,11 +47,11 @@ impl Step {
         share * 100.0 / (self.to - self.from).max(1e-6)
     }
 
-    /// Whether the two pictures may belong to different shots: the patches of one are not found in the other, and the
-    /// colours changed too. Fast flying alone often loses the patches, but keeps its colours. Two pictures spliced at
-    /// random from the same drone footage pass both tests 98 times in 100.
+    /// Whether the two pictures may belong to different shots: either a good part of the colours changed, or some did
+    /// and the patches of one are not found in the other. Fast flying alone often loses the patches, but keeps its
+    /// colours.
     pub fn may_hide_a_cut(&self) -> bool {
-        self.flow.followed < 0.45 && self.recolored > 0.1
+        self.recolored > 0.3 || (self.recolored > 0.1 && self.flow.followed < 0.45)
     }
 }
 
