@@ -1,103 +1,128 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::path::PathBuf;
-use std::process::{Command, Output};
+use serde_json::{Value, json};
+use std::process::Command;
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4"
 );
 
-struct Rendered {
-    output: Output,
-    dir: PathBuf,
-}
-
-impl Rendered {
-    fn wrote_png(&self) -> bool {
-        self.dir.join("frame.png").exists()
-    }
-
-    fn stderr(&self) -> String {
-        String::from_utf8_lossy(&self.output.stderr).into_owned()
-    }
-}
-
-impl Drop for Rendered {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn render_clip_with(case: &str, clip_fields: serde_json::Value) -> Rendered {
+/// Runs `editor render` on `frame` and returns its error, or `None` when it wrote the PNG.
+fn render(case: &str, timeline: Value, frame: i64) -> Option<String> {
     let dir = std::env::temp_dir().join(format!("editor-render-{case}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    let mut clip = serde_json::json!({
-        "id": "clip-a", "trackId": "t0", "type": "video", "mediaId": "m0",
-        "from": 0, "durationInFrames": 30,
-        "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30,
-        "sourceStart": 0, "sourceDuration": 90, "speed": 1
-    });
-    clip.as_object_mut()
-        .expect("clip object")
-        .extend(clip_fields.as_object().expect("clip fields").clone());
-    let project = serde_json::json!({
+    let project_file = dir.join("project.json");
+    let png = dir.join("frame.png");
+    let project = json!({
         "schemaVersion": "2.1", "id": "render-frame", "name": "Render Frame",
         "metadata": { "width": 256, "height": 144, "fps": 30 },
         "media": { "m0": FIXTURE },
-        "timeline": {
-            "tracks": [{
-                "id": "t0", "kind": "video", "visible": true, "solo": false,
-                "muted": false, "order": 0, "items": []
-            }],
-            "items": [clip], "transitions": [], "keyframes": []
-        }
+        "timeline": timeline
     });
-    let project_file = dir.join("project.json");
     std::fs::write(&project_file, project.to_string()).expect("write project");
     let output = Command::new(env!("CARGO_BIN_EXE_editor"))
         .arg("render")
         .arg(&project_file)
-        .args(["--frame", "6", "--out"])
-        .arg(dir.join("frame.png"))
+        .args(["--frame", &frame.to_string(), "--out"])
+        .arg(&png)
         .output()
         .expect("run editor");
-    Rendered { output, dir }
+    let wrote_png = png.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.success(), wrote_png, "{stderr}");
+    (!wrote_png).then_some(stderr)
 }
 
-#[test]
-fn render_writes_the_frame_of_a_clip_the_cli_can_draw() {
-    let rendered = render_clip_with("plain", serde_json::json!({}));
-    assert!(rendered.output.status.success(), "{}", rendered.stderr());
-    assert!(rendered.wrote_png());
+fn with(mut base: Value, fields: Value) -> Value {
+    base.as_object_mut()
+        .expect("base object")
+        .extend(fields.as_object().expect("fields object").clone());
+    base
+}
+
+fn clip(id: &str, from: i64, frames: i64, fields: Value) -> Value {
+    with(
+        json!({
+            "id": id, "trackId": "t0", "type": "video", "mediaId": "m0",
+            "from": from, "durationInFrames": frames,
+            "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30,
+            "sourceStart": 0, "sourceDuration": 90, "speed": 1
+        }),
+        fields,
+    )
+}
+
+fn timeline(items: Value, fields: Value) -> Value {
+    with(
+        json!({
+            "tracks": [{
+                "id": "t0", "kind": "video", "visible": true, "solo": false,
+                "muted": false, "order": 0, "items": []
+            }],
+            "items": items, "transitions": [], "keyframes": []
+        }),
+        fields,
+    )
+}
+
+fn stabilized() -> Value {
+    json!({ "stabilization": { "enabled": true, "method": "Default" } })
 }
 
 #[test]
 fn render_refuses_a_stabilized_clip_it_cannot_stabilize() {
-    let rendered = render_clip_with(
-        "stabilized",
-        serde_json::json!({ "stabilization": { "enabled": true, "method": "Default" } }),
-    );
-    assert!(!rendered.output.status.success());
-    assert!(!rendered.wrote_png());
-    let stderr = rendered.stderr();
+    let items = json!([clip("shaky", 0, 30, stabilized())]);
+    let error = render("stabilized", timeline(items, json!({})), 6).expect("refused");
     assert!(
-        stderr.contains("clip-a") && stderr.contains("stabilization"),
-        "{stderr}"
+        error.contains("shaky") && error.contains("stabilization"),
+        "{error}"
     );
 }
 
 #[test]
 fn render_refuses_a_clip_in_a_color_space_it_does_not_know() {
-    let rendered = render_clip_with(
-        "unknown-color",
-        serde_json::json!({ "inputColor": "host-log" }),
-    );
-    assert!(!rendered.output.status.success());
-    assert!(!rendered.wrote_png());
-    let stderr = rendered.stderr();
+    let items = json!([clip("flat", 0, 30, json!({ "inputColor": "host-log" }))]);
+    let error = render("unknown-color", timeline(items, json!({})), 6).expect("refused");
     assert!(
-        stderr.contains("clip-a") && stderr.contains("host-log"),
-        "{stderr}"
+        error.contains("flat") && error.contains("host-log"),
+        "{error}"
     );
+}
+
+#[test]
+fn render_refuses_a_stabilized_clip_a_transition_already_shows() {
+    let items = json!([
+        clip("steady", 0, 30, json!({})),
+        clip("shaky", 30, 30, stabilized())
+    ]);
+    let transitions = json!({ "transitions": [{
+        "id": "x", "type": "crossfade", "presentation": "fade", "timing": "linear",
+        "leftClipId": "steady", "rightClipId": "shaky", "trackId": "t0",
+        "durationInFrames": 10, "alignment": 0.5
+    }] });
+    let error = render("transition", timeline(items, transitions), 27).expect("refused");
+    assert!(error.contains("shaky"), "{error}");
+}
+
+#[test]
+fn render_writes_a_frame_whose_nested_stabilized_clip_is_not_on_screen() {
+    let nested = timeline(
+        json!([
+            clip("steady", 0, 13, json!({})),
+            clip("shaky", 13, 30, stabilized())
+        ]),
+        json!({
+            "id": "nested", "name": "Nested", "fps": 30, "width": 256, "height": 144,
+            "durationInFrames": 43
+        }),
+    );
+    let items = json!([{
+        "id": "compound", "trackId": "t0", "type": "composition", "compositionId": "nested",
+        "compositionWidth": 256, "compositionHeight": 144,
+        "from": 0, "durationInFrames": 20, "speed": 2
+    }]);
+    let outer = timeline(items, json!({ "compositions": [nested] }));
+    assert_eq!(render("nested", outer, 6), None);
 }
