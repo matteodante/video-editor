@@ -16,6 +16,11 @@ const DEFAULT_BEAT_STRENGTH = 0.5
 const MIN_LOW_BAND_SHARE = 0.4
 const SHARE_HOPS = 3
 const NATIVE_DECODE_SAMPLE_RATE = 16000
+const MIN_BPM = 40
+const MAX_BPM = 220
+const TYPICAL_BPM = 120
+const TEMPO_BEATS = 8
+const OFF_BEAT_PENALTY = 0.3
 
 function normalizeBeatStrength(strength) {
   if (strength === undefined || !Number.isFinite(strength)) return DEFAULT_BEAT_STRENGTH
@@ -303,21 +308,50 @@ async function loadMonoAudioFromFile(filePath, options = {}) {
   )
 }
 
-function estimateBpm(timesSeconds) {
-  if (!Array.isArray(timesSeconds) || timesSeconds.length < 2) return null
-  const intervals = []
-  for (let i = 1; i < timesSeconds.length; i += 1) {
-    const dt = timesSeconds[i] - timesSeconds[i - 1]
-    if (Number.isFinite(dt) && dt > 0) intervals.push(dt)
+function onsetAutocorrelation(onset, maxLag) {
+  const mean = onset.reduce((sum, value) => sum + value, 0) / onset.length
+  const centred = onset.map((value) => value - mean)
+  const correlation = new Float64Array(maxLag + 1)
+  for (let lag = 0; lag <= maxLag; lag += 1) {
+    let sum = 0
+    for (let h = lag; h < centred.length; h += 1) sum += centred[h] * centred[h - lag]
+    correlation[lag] = sum / (centred.length - lag)
   }
-  if (intervals.length === 0) return null
-  const musical = intervals.filter((dt) => dt >= 0.25 && dt <= 2.0)
-  const pool = musical.length > 0 ? musical : intervals
-  const sorted = [...pool].sort((a, b) => a - b)
-  const mid = Math.floor(sorted.length / 2)
-  const medianDt = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-  if (!(medianDt > 0)) return null
-  return Math.round((60 / medianDt) * 10) / 10
+  return correlation
+}
+
+/**
+ * Tempo whose beats line up best with themselves over the next bars. Off-beats count against it, or half the
+ * tempo would score the same, and between equal scores the tempo closer to `TYPICAL_BPM` wins.
+ */
+function estimateBpm(samples, sampleRate) {
+  const { full, hopSeconds } = envelopes(samples, sampleRate)
+  const longestLag = Math.ceil((TEMPO_BEATS * 60) / MIN_BPM / hopSeconds) + 1
+  const maxLag = Math.min(Math.floor(full.length / 2), longestLag)
+  const correlation = onsetAutocorrelation(onsetStrength(full), maxLag)
+  const at = (lag) => {
+    const below = Math.floor(lag)
+    return correlation[below] + (correlation[below + 1] - correlation[below]) * (lag - below)
+  }
+
+  let best = null
+  let bestScore = 0
+  for (let tenths = MIN_BPM * 10; tenths <= MAX_BPM * 10; tenths += 1) {
+    const bpm = tenths / 10
+    const beatHops = 60 / bpm / hopSeconds
+    const beats = Math.min(TEMPO_BEATS, Math.ceil(maxLag / beatHops) - 1)
+    if (beats < 1) continue
+    let sum = 0
+    for (let k = 1; k <= beats; k += 1) {
+      sum += at(k * beatHops) - OFF_BEAT_PENALTY * at((k - 0.5) * beatHops)
+    }
+    const score = (sum / beats) * Math.exp(-0.5 * Math.log2(bpm / TYPICAL_BPM) ** 2)
+    if (score > bestScore) {
+      best = bpm
+      bestScore = score
+    }
+  }
+  return best
 }
 
 /**
@@ -333,7 +367,7 @@ export async function detectBeatsFromFile(filePath, options = {}) {
     resolveEditorCliBin: options.resolveEditorCliBin,
   })
   const timesSeconds = detectBeats(samples, sampleRate, { strength: options.strength })
-  const bpm = estimateBpm(timesSeconds)
+  const bpm = timesSeconds.length < 2 ? null : estimateBpm(samples, sampleRate)
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : null
   const frames = fps
     ? Array.from(new Set(timesSeconds.map((t) => Math.round(t * fps)))).sort((a, b) => a - b)
