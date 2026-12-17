@@ -12,7 +12,7 @@ pub(super) fn shadow_piece_cache_key(media_id: &str, piece: &ShadowPiece) -> Str
     )
 }
 
-fn resolve_shadow_piece<'a>(
+pub(crate) fn resolve_shadow_piece<'a>(
     shadow_pieces: &'a [ShadowPiece],
     shadow_ranges: &[ShadowRange],
     source_frame_idx: i64,
@@ -40,7 +40,7 @@ fn resolve_shadow_piece<'a>(
 }
 
 /// The cleaned piece shown at `seconds` of a source at `source_rate`; `None` when the original is shown there.
-pub(crate) fn shadow_piece_at<'a>(
+fn shadow_piece_at<'a>(
     shadow_pieces: &'a [ShadowPiece],
     shadow_ranges: &[ShadowRange],
     source_rate: Rate,

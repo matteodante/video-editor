@@ -1,6 +1,9 @@
-use crate::time::{Rate, fraction_to_f64};
+use crate::project::MotionBlurSpec;
+use crate::time::{Rate, fraction_to_f64, to_rate};
 use crate::timeline::position::{ClipTiming, clip_source_position};
+use crate::timeline::video::{VideoClip, source_frame};
 use num_traits::ToPrimitive;
+use std::collections::BTreeSet;
 
 pub const MAX_SHUTTER_DEGREES: f64 = 360.0;
 
@@ -214,6 +217,95 @@ pub fn plan_motion_blur(
         frame_count,
         samples,
         flow_phase: None,
+    })
+}
+
+/// Samples and source frame indices a retimed or motion-blurred clip decodes at one timeline frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RetimeFramePlan {
+    pub samples: Vec<MotionBlurSample>,
+    pub flow_phase: Option<f64>,
+    pub max_source_frames: i64,
+    pub needed: BTreeSet<i64>,
+    pub fast_ramp_preview: bool,
+}
+
+/// Plans the samples and exact source frame indices decoded for `clip` under `mb` at `timeline_frame`.
+/// Export and strict preflight pass `compact_preview = None`; preview passes its ramp compactor.
+pub fn plan_retime_frames(
+    clip: &VideoClip,
+    mb: &MotionBlurSpec,
+    project_fps: f64,
+    timeline_frame: i64,
+    compact_preview: Option<fn(&[MotionBlurSample]) -> Vec<MotionBlurSample>>,
+) -> Result<RetimeFramePlan, PlanError> {
+    let max_source_frames = clip
+        .source_duration
+        .filter(|d| d.is_finite() && *d >= 1.0)
+        .map(|d| d.floor() as i64)
+        .unwrap_or(1_000_000_000);
+    if timeline_frame < clip.from {
+        let pre_idx = source_frame(clip, timeline_frame, project_fps).max(0);
+        return Ok(RetimeFramePlan {
+            samples: vec![MotionBlurSample {
+                source_frame: pre_idx,
+                weight: 1.0,
+                extent: 0.0,
+            }],
+            flow_phase: None,
+            max_source_frames,
+            needed: BTreeSet::from([pre_idx]),
+            fast_ramp_preview: false,
+        });
+    }
+    let clip_frame = timeline_frame - clip.from;
+    let plan = plan_motion_blur(
+        &clip.timing,
+        clip_frame,
+        to_rate(project_fps),
+        mb.shutter_degrees,
+        mb.smooth_slow_motion,
+    )?;
+    let mut samples = restrict_to_source_range(&plan.samples, max_source_frames)?;
+    let flow_phase = plan.flow_phase.filter(|_| samples.len() == 2);
+    let fast_ramp_preview = compact_preview.is_some() && flow_phase.is_none() && samples.len() >= 2;
+    if let Some(compact) = compact_preview
+        && fast_ramp_preview
+    {
+        samples = compact(&samples);
+    }
+    if samples.len() == 1 && flow_phase.is_none() && (samples[0].extent as f32) <= 0.0 {
+        let idx = samples[0].source_frame.max(0);
+        return Ok(RetimeFramePlan {
+            samples,
+            flow_phase: None,
+            max_source_frames,
+            needed: BTreeSet::from([idx]),
+            fast_ramp_preview,
+        });
+    }
+    let mut needed = BTreeSet::new();
+    for s in &samples {
+        needed.insert(s.source_frame.max(0));
+        if !fast_ramp_preview
+            && mb.shutter_degrees > 0.0
+            && flow_phase.is_none()
+            && (s.extent as f32) > 0.0
+        {
+            if s.source_frame > 0 {
+                needed.insert(s.source_frame - 1);
+            }
+            if s.source_frame + 1 < max_source_frames {
+                needed.insert(s.source_frame + 1);
+            }
+        }
+    }
+    Ok(RetimeFramePlan {
+        samples,
+        flow_phase,
+        max_source_frames,
+        needed,
+        fast_ramp_preview,
     })
 }
 

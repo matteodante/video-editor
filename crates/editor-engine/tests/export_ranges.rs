@@ -246,3 +246,59 @@ fn an_export_needs_only_the_cleaned_pieces_it_shows() {
     let nested = nesting(items, 30, cleaned());
     assert_refused("nested pieces", nested, &[0..3, 8..10]);
 }
+
+#[test]
+fn an_export_checks_motion_blur_neighbours_and_fractional_speed_samples() {
+    let missing = |start: i64, frames: i64| {
+        json!({ "sourceStart": 0, "shadowRemoval": { "pieces": [
+            { "jobId": "missing", "startFrame": start, "frames": frames, "path": "shadow/gone.mp4" }
+        ] } })
+    };
+
+    // 180-degree shutter at speed 1 reads neighbour source frames s-1 and s+1 for optical flow,
+    // so a missing piece on source 10..20 breaks timeline frames 9..21 (not only 10..20).
+    let blurred = with(
+        missing(10, 10),
+        json!({ "motionBlur": { "shutterDegrees": 180 } }),
+    );
+    assert_refused(
+        "motion blur neighbours",
+        timeline(json!([clip("blurred", 0, 40, blurred)]), json!({})),
+        &[9..21],
+    );
+
+    // Optical-flow slow motion at 0.5x blends source frames k and k+1 on odd timeline frames,
+    // so a missing piece on source 5..7 breaks timeline frames 9..14 (4.5 through 6.5).
+    let flow = with(
+        missing(5, 2),
+        json!({ "speed": 0.5, "motionBlur": { "shutterDegrees": 0, "smoothSlowMotion": "optical-flow" } }),
+    );
+    assert_refused(
+        "optical flow slow motion",
+        timeline(json!([clip("flow", 0, 40, flow)]), json!({})),
+        &[9..14],
+    );
+
+    // Fractional speed just below 1x with slow-motion blend snaps timeline frame 1 (0.9999995)
+    // to source frame 1 alone, so a missing piece on source frame 0 only blocks timeline frame 0.
+    let snapped = with(
+        missing(0, 1),
+        json!({ "speed": 0.999_999_5, "motionBlur": { "shutterDegrees": 0, "smoothSlowMotion": "blend" } }),
+    );
+    assert_refused(
+        "fractional speed snap",
+        timeline(json!([clip("snapped", 0, 40, snapped)]), json!({})),
+        &[0..1],
+    );
+
+    // Reversed clip playing source 29 down to 0: missing source 20..25 lands on timeline 5..10.
+    let reversed = with(
+        missing(20, 5),
+        json!({ "sourceEnd": 30, "isReversed": true }),
+    );
+    assert_refused(
+        "reversed piece",
+        timeline(json!([clip("rev", 0, 30, reversed)]), json!({})),
+        &[5..10],
+    );
+}

@@ -1,17 +1,15 @@
 use crate::scene::{EffectKit, VideoKit, VideoStageRequest, fetch_video_source_frame};
 use editor_core::project::{MotionBlurSpec, ShadowPiece, ShadowRange, StabilizationSettings};
 use editor_core::time::{Rate, to_rate};
-use editor_core::timeline::motion_blur::{
-    MotionBlurSample, plan_motion_blur, restrict_to_source_range,
-};
-use editor_core::timeline::video::{VideoClip, frame_seconds, source_frame};
+use editor_core::timeline::motion_blur::{MotionBlurSample, plan_retime_frames};
+use editor_core::timeline::video::{VideoClip, frame_seconds};
 use editor_gpu::compositing::Picture;
 use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
 use editor_gpu::effects::flow::{FlowDetail, FlowEdges, FlowSize, GapFlow, OpticalFlow};
 use editor_gpu::pool::TexturePool;
 use editor_gpu::working::{self, WorkingFormat};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, hash_map::DefaultHasher};
+use std::collections::{HashMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
@@ -470,59 +468,22 @@ impl RetimePasses {
             Ok(Some(result))
         };
 
-        if timeline_frame < clip.from {
-            let pre_idx = source_frame(clip, timeline_frame, project_fps);
-            return Ok(decode_and_stage(encoder, pre_idx)?.map(StagedSource::into_retimed));
-        }
-
-        let clip_frame = timeline_frame - clip.from;
-        let plan = plan_motion_blur(
-            &clip.timing,
-            clip_frame,
-            project_rate,
-            mb.shutter_degrees,
-            mb.smooth_slow_motion,
-        )
-        .map_err(|e| format!("motion blur `{layer_id}`: {e}"))?;
-
-        let max_source_frames = clip
-            .source_duration
-            .filter(|d| d.is_finite() && *d >= 1.0)
-            .map(|d| d.floor() as i64)
-            .unwrap_or(1_000_000_000);
-        let mut samples = restrict_to_source_range(&plan.samples, max_source_frames)
+        let compact = self.preview_fast_ramp.then_some(
+            compact_preview_ramp_samples as fn(&[MotionBlurSample]) -> Vec<MotionBlurSample>,
+        );
+        let planned = plan_retime_frames(clip, mb, project_fps, timeline_frame, compact)
             .map_err(|e| format!("motion blur `{layer_id}`: {e}"))?;
-        let flow_phase = plan.flow_phase.filter(|_| samples.len() == 2);
-        let fast_ramp_preview =
-            self.preview_fast_ramp && flow_phase.is_none() && samples.len() >= 2;
-        if fast_ramp_preview {
-            samples = compact_preview_ramp_samples(&samples);
-        }
-
+        let samples = planned.samples;
+        let flow_phase = planned.flow_phase;
+        let max_source_frames = planned.max_source_frames;
+        let fast_ramp_preview = planned.fast_ramp_preview;
         if samples.len() == 1 && flow_phase.is_none() && (samples[0].extent as f32) <= 0.0 {
             return Ok(
                 decode_and_stage(encoder, samples[0].source_frame)?.map(StagedSource::into_retimed)
             );
         }
-
-        let mut needed = BTreeSet::new();
-        for s in &samples {
-            needed.insert(s.source_frame);
-            if !fast_ramp_preview
-                && mb.shutter_degrees > 0.0
-                && flow_phase.is_none()
-                && (s.extent as f32) > 0.0
-            {
-                if s.source_frame > 0 {
-                    needed.insert(s.source_frame - 1);
-                }
-                if s.source_frame + 1 < max_source_frames {
-                    needed.insert(s.source_frame + 1);
-                }
-            }
-        }
         let mut staged: HashMap<i64, StagedSource> = HashMap::new();
-        for idx in needed {
+        for idx in planned.needed {
             if let Some(frame) = decode_and_stage(encoder, idx)? {
                 if frame.offline {
                     return Ok(Some(frame.into_retimed()));

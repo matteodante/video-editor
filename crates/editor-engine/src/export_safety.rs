@@ -1,10 +1,10 @@
 use crate::export::{ExportCodec, ExportHooks, sequence_audio_sidecar_path, sequence_frame_path};
 use crate::render_queue::{RenderQueueJob, RenderQueueJobSpec};
-use crate::scene::{place, shadow_piece_at};
+use crate::scene::{place, resolve_shadow_piece};
 use editor_core::compose::Scene;
 use editor_core::project::{Content, Draw, Layer, RenderProject, ShadowPiece, Timeline};
-use editor_core::time::to_rate;
-use editor_core::timeline::video::source_seconds;
+use editor_core::timeline::motion_blur::plan_retime_frames;
+use editor_core::timeline::video::source_frame;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -608,6 +608,7 @@ pub(crate) fn validate_strict_shadow_pieces(
             let Content::Video {
                 media_id,
                 clip,
+                motion_blur,
                 shadow_pieces,
                 shadow_ranges,
                 ..
@@ -615,9 +616,21 @@ pub(crate) fn validate_strict_shadow_pieces(
             else {
                 return Ok(());
             };
-            let source_rate = to_rate(clip.source_fps.unwrap_or(scene.fps).max(1.0));
-            let seconds = source_seconds(clip, frame, scene.fps);
-            match shadow_piece_at(shadow_pieces, shadow_ranges, source_rate, seconds) {
+            if shadow_pieces.is_empty() {
+                return Ok(());
+            }
+            if let Some(mb) = motion_blur {
+                let planned = plan_retime_frames(clip, mb, scene.fps, frame, None)
+                    .map_err(|e| format!("strict export: motion blur `{}`: {e}", layer.id))?;
+                for idx in planned.needed {
+                    if let Some(piece) = resolve_shadow_piece(shadow_pieces, shadow_ranges, idx) {
+                        check(layer, piece, media_id)?;
+                    }
+                }
+                return Ok(());
+            }
+            let idx = source_frame(clip, frame, scene.fps).max(0);
+            match resolve_shadow_piece(shadow_pieces, shadow_ranges, idx) {
                 Some(piece) => check(layer, piece, media_id),
                 None => Ok(()),
             }
