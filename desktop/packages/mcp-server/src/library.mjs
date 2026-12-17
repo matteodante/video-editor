@@ -113,10 +113,18 @@ export const LIBRARY_TOOLS = [
   },
 ]
 
+class CorruptJsonError extends Error {}
+
+/** A corrupt file counts as missing; one that cannot be read right now does not. */
+const skipCorrupt = (err) => {
+  if (err instanceof CorruptJsonError) return null
+  throw err
+}
+
 async function readJson(file) {
   let text
   try {
-    text = await fs.readFile(file, 'utf8')
+    text = await retryOnBusy(() => fs.readFile(file, 'utf8'))
   } catch (err) {
     if (err.code === 'ENOENT') return null
     throw err
@@ -124,7 +132,7 @@ async function readJson(file) {
   try {
     return JSON.parse(text)
   } catch (err) {
-    throw new Error(`Corrupt JSON at ${file}: ${err.message}`)
+    throw new CorruptJsonError(`Corrupt JSON at ${file}: ${err.message}`)
   }
 }
 
@@ -192,11 +200,12 @@ async function listDirs(dir) {
   }
 }
 
-async function readProjects(root) {
+/** `unreadable(id)` stands in for a project whose file cannot be read right now. */
+async function readProjects(root, unreadable = () => null) {
   const projects = []
   for (const id of await listDirs(path.join(root, 'projects'))) {
     if (existsSync(path.join(root, 'projects', id, TRASHED))) continue
-    const doc = await readJson(projectFile(root, id)).catch(() => null)
+    const doc = await readJson(projectFile(root, id)).catch(skipCorrupt).catch(() => unreadable(id))
     if (doc) projects.push({ ...doc, id: doc.id ?? id })
   }
   return projects.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
@@ -206,7 +215,9 @@ async function readProjects(root) {
 async function refreshIndex(root) {
   const file = path.join(root, 'index.json')
   await withFileLock(file, async () => {
-    const entries = (await readProjects(root)).map(({ id, name, updatedAt }) => ({
+    const listed = (await readJson(file).catch(skipCorrupt))?.projects ?? []
+    const projects = await readProjects(root, (id) => listed.find((entry) => entry.id === id))
+    const entries = projects.map(({ id, name, updatedAt }) => ({
       id,
       name: name ?? '',
       updatedAt: updatedAt ?? 0,
@@ -215,13 +226,16 @@ async function refreshIndex(root) {
   })
 }
 
+async function readLinks(root, projectId) {
+  const links = await readJson(linksFile(root, projectId))
+  return Array.isArray(links?.mediaIds) ? links : { version: FORMAT_VERSION, mediaIds: [] }
+}
+
 async function linkMedia(root, projectId, mediaIds) {
   if (mediaIds.length === 0) return
   const file = linksFile(root, projectId)
   await withFileLock(file, async () => {
-    const existing = await readJson(file).catch(() => null)
-    const links =
-      existing && Array.isArray(existing.mediaIds) ? existing : { version: FORMAT_VERSION, mediaIds: [] }
+    const links = await readLinks(root, projectId)
     const known = new Set(links.mediaIds.map((entry) => entry.id))
     const added = mediaIds.filter((id) => !known.has(id))
     if (added.length === 0) return
@@ -233,7 +247,7 @@ async function linkMedia(root, projectId, mediaIds) {
 async function readLibraryMedia(root) {
   const records = []
   for (const id of await listDirs(path.join(root, 'media'))) {
-    const record = await readJson(metadataFile(root, id)).catch(() => null)
+    const record = await readJson(metadataFile(root, id)).catch(skipCorrupt)
     if (record) records.push(record)
   }
   return records
@@ -510,6 +524,7 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath }) 
   if (doc.schemaVersion !== '2.1') {
     throw new Error(`Unsupported project schemaVersion ${JSON.stringify(doc.schemaVersion)}; schema "2.1" is required.`)
   }
+  await readLinks(library.root, library.id) // refuses a corrupt file before anything is written
   const wanted = filesArg(args.files, true).map((filePath) => ({ filePath }))
   const media = await planMedia(library.root, wanted, editor)
   await writeMedia(library.root, media, editor)

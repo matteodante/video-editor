@@ -1,5 +1,5 @@
 // What `library.mjs` writes, read back by the desktop app's own code on a real folder.
-import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -164,16 +164,34 @@ test('concurrent project creations keep every project in index.json', async () =
   expect(new Set(listed)).toEqual(new Set(['old', ...created.map((c) => c.projectId)]))
 })
 
-test('corrupt index.json and media-links.json recover cleanly without losing existing projects', async () => {
+test('a corrupt index.json is rebuilt from the project folders', async () => {
   const old = { id: 'old', name: 'Old', description: '', metadata: { width: 1920, height: 1080, fps: 30 }, createdAt: 1, updatedAt: 1, duration: 0, schemaVersion: '2.1', revision: 1 } as unknown as Project
   await appCreateProject(old)
   await writeFile(path.join(workspace, 'index.json'), '{not json')
   const made = await call('create_project', { name: 'Recovered', workspace })
   expect((await getAllProjects()).map((p) => p.id)).toEqual([made.projectId, 'old'])
+})
 
-  await writeFile(path.join(workspace, 'projects', made.projectId, 'media-links.json'), '{not json')
-  await call('import_media', { files: [clip], projectPath: made.projectPath })
-  expect((await getMediaForProject(made.projectId)).map((m) => m.fileName)).toEqual(['clip.mp4'])
+test('import_media refuses a corrupt media-links.json before it changes anything', async () => {
+  const made = await call('create_project', { name: 'Flight', files: [clip], workspace })
+  const links = path.join(workspace, 'projects', made.projectId, 'media-links.json')
+  await writeFile(links, '{"mediaIds": [{"id": "lost"')
+  const before = { project: await readFile(made.projectPath, 'utf8'), media: await readdir(path.join(workspace, 'media')) }
+  await expect(call('import_media', { files: [song], projectPath: made.projectPath })).rejects.toThrow(/Corrupt JSON at .*media-links\.json/)
+  expect(await readFile(links, 'utf8')).toBe('{"mediaIds": [{"id": "lost"')
+  expect(await readFile(made.projectPath, 'utf8')).toBe(before.project)
+  expect(await readdir(path.join(workspace, 'media'))).toEqual(before.media)
+})
+
+test('a project that cannot be read is never dropped from index.json', async () => {
+  const made = await call('create_project', { name: 'Locked', workspace })
+  // A folder where the file should be fails to read on every system, root included.
+  await rename(made.projectPath, `${made.projectPath}.away`)
+  await mkdir(made.projectPath)
+  const second = await call('create_project', { name: 'Second', workspace })
+  await rmdir(made.projectPath)
+  await rename(`${made.projectPath}.away`, made.projectPath)
+  expect(new Set((await getAllProjects()).map((p) => p.id))).toEqual(new Set([made.projectId, second.projectId]))
 })
 
 test('a video smaller than the minimum canvas falls back to default dimensions unless explicit sizes are given', async () => {
