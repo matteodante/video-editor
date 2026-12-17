@@ -11,6 +11,7 @@ use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
 use editor_core::session::Session;
 use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig};
+use editor_engine::export::{ExportHooks, validate_strict_export_providers};
 use editor_engine::lottie::LottieKit;
 use editor_engine::render_graph::TwoTierNodeCache;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
@@ -790,7 +791,13 @@ fn render(
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
     let project = editor_core::project::RenderProject::parse(&json).map_err(|e| e.0)?;
+    validate_strict_export_providers(&project, frame..frame + 1, &ExportHooks::default())?;
     let resolved_media = resolve_project_media(project_file, &project, media);
+    let file_of = |media_id: &String| {
+        resolved_media.get(media_id).ok_or_else(|| {
+            format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
+        })
+    };
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
     let mut videos_used = HashMap::new();
@@ -805,17 +812,11 @@ fn render(
     for layer in layers {
         match &layer.content {
             Content::Video { media_id, .. } => {
-                let file = resolved_media.get(media_id).ok_or_else(|| {
-                    format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
-                })?;
-                videos_used.insert(media_id.clone(), file.clone());
+                videos_used.insert(media_id.clone(), file_of(media_id)?.clone());
             }
             Content::Image { media_id, .. } => {
                 if !pictures.contains_key(media_id) {
-                    let file = resolved_media.get(media_id).ok_or_else(|| {
-                        format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
-                    })?;
-                    let (rgba, size) = editor_media::picture::read_picture(file)?;
+                    let (rgba, size) = editor_media::picture::read_picture(file_of(media_id)?)?;
                     pictures.insert(
                         media_id.clone(),
                         (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
@@ -823,10 +824,7 @@ fn render(
                 }
             }
             Content::Lottie { media_id, .. } => {
-                let file = resolved_media.get(media_id).ok_or_else(|| {
-                    format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
-                })?;
-                lottie_files.insert(media_id.clone(), file.clone());
+                lottie_files.insert(media_id.clone(), file_of(media_id)?.clone());
             }
             _ => continue,
         }

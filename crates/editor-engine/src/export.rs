@@ -32,6 +32,7 @@ use std::time::Instant;
 
 #[path = "export_safety.rs"]
 pub(crate) mod safety;
+pub use safety::validate_strict_export_providers;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "export_sequence_io.rs"]
 mod sequence_io;
