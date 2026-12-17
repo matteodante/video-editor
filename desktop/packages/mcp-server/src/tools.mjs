@@ -1396,7 +1396,7 @@ export const MCP_TOOLS = [
   {
     name: 'beats',
     description:
-      'Detect music beats and estimate BPM natively (low-band onset detector, zero Python/librosa needed) from an audio or video file or timeline clip, and optionally write sorted/deduplicated markers into project.timeline.markers.',
+      'Detect music beats (low-band onsets) and estimate BPM (onsets of the whole band, 40 to 220) natively, zero Python/librosa needed, from an audio or video file or timeline clip, and optionally write sorted/deduplicated markers into project.timeline.markers.',
     inputSchema: {
       type: 'object',
       properties: {
