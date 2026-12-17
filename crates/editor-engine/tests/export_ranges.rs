@@ -213,6 +213,27 @@ fn an_export_is_refused_where_only_a_transition_shows_a_clip() {
 }
 
 #[test]
+fn an_export_is_accepted_where_the_layer_that_would_show_a_clip_draws_nothing() {
+    let sized_0 = json!({ "transform": { "x": 0, "y": 0, "width": 0, "height": 0 } });
+    let items = json!([compound(0, 40, sized_0)]);
+    let unseen = nesting(items, 30, json!([shaky(0, 43)]));
+    assert_refused("composition sized 0", unseen, &[]);
+
+    // At speed 2 the composition has nothing left to show from frame 22.
+    let matte = json!({ "trackMatte": { "layerId": "shaky", "mode": "luma" } });
+    let items = json!([
+        compound(0, 40, with(matte.clone(), json!({ "speed": 2 }))),
+        with(
+            json!({ "id": "null", "type": "null", "trackId": "t1", "from": 0, "durationInFrames": 40 }),
+            matte
+        ),
+        with(shaky(0, 40), json!({ "trackId": "t1" }))
+    ]);
+    let matted = nesting(items, 30, json!([steady(0, 43)]));
+    assert_refused("matte of an ended composition", matted, &[0..22]);
+}
+
+#[test]
 fn an_export_needs_only_the_cleaned_pieces_it_shows() {
     let pieces = json!({ "sourceStart": 0, "shadowRemoval": { "pieces": [
         { "jobId": "replaced", "startFrame": 0, "frames": 20, "path": "shadow/gone.mp4" },

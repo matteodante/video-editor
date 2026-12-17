@@ -1,6 +1,6 @@
 use crate::export::{ExportCodec, ExportHooks, sequence_audio_sidecar_path, sequence_frame_path};
 use crate::render_queue::{RenderQueueJob, RenderQueueJobSpec};
-use crate::scene::shadow_piece_at;
+use crate::scene::{place, shadow_piece_at};
 use editor_core::compose::Scene;
 use editor_core::project::{Content, Draw, Layer, RenderProject, ShadowPiece, Timeline};
 use editor_core::time::to_rate;
@@ -458,17 +458,30 @@ impl RenderQueueJob {
 }
 
 /// Calls `visit` with each layer an export reads to draw `frame` of `scene`, as the drawer chooses them: what the
-/// timeline draws, both sides of a transition, the track matte of each and, inside a nested composition, the same at
-/// the frame [`Scene::inside`] gives. Layers only an effect reads are left to the drawer, which refuses them itself.
+/// timeline draws, both sides of a transition, the track matte of each that draws something and, inside a nested
+/// composition, the same at the frame [`Scene::inside`] gives. Layers only an effect reads are left to the drawer,
+/// which refuses them itself.
 fn visit_exported_layers<F>(scene: &Scene<'_>, frame: i64, visit: &mut F) -> Result<(), String>
 where
     F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
 {
-    let mut visit_one = |layer: &Layer| {
+    // Whether the layer draws something, which is when its track matte is read.
+    let mut visit_one = |layer: &Layer| -> Result<bool, String> {
         visit(scene, layer, frame)?;
-        match scene.inside(scene.project, layer, frame) {
-            Some((nested, local)) => visit_exported_layers(&nested, local, visit),
-            None => Ok(()),
+        match &layer.content {
+            Content::Null => Ok(false),
+            Content::Composition { .. } => {
+                let Some((nested, local)) = scene.inside(scene.project, layer, frame) else {
+                    return Ok(false);
+                };
+                let size = (nested.canvas.0 as u32, nested.canvas.1 as u32);
+                if layer.pin.is_none() && matches!(place(scene, layer, size, frame), Ok(None)) {
+                    return Ok(false);
+                }
+                visit_exported_layers(&nested, local, visit)?;
+                Ok(true)
+            }
+            _ => Ok(true),
         }
     };
     for draw in scene.timeline.draws_for_export(frame) {
@@ -478,8 +491,8 @@ where
             Draw::Adjustment(_) => Vec::new(),
         };
         for layer in drawn {
-            visit_one(layer)?;
-            if let Some((matte, _)) = scene.timeline.track_matte_of(layer)
+            if visit_one(layer)?
+                && let Some((matte, _)) = scene.timeline.track_matte_of(layer)
                 && (matte.from..matte.from + matte.duration_in_frames).contains(&frame)
             {
                 visit_one(matte)?;
