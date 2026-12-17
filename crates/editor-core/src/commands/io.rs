@@ -1,6 +1,7 @@
 //! Command JSON as the CLI and the bridge send it, renamed to the fields [`super::Command`]'s serde
 //! schema reads.
 
+use serde::Deserialize;
 use serde_json::Value;
 
 /// Normalize camelCase JSON command aliases (`itemId`, `splitFrame`, `patch`, etc.)
@@ -146,4 +147,13 @@ fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
         ("crossScope", "cross_scope"),
     ];
     FIELD_ALIASES
+}
+
+/// A field that may be absent (`None`), `null` (`Some(None)`) or a value.
+pub(super) fn double_option_of<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }

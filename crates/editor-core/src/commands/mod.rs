@@ -7,11 +7,12 @@ use editor_types::property::PropertyId;
 pub use catalog::{COMMAND_CATALOG, CommandMeta};
 pub use dispatch::apply_compat_json_patch_preview;
 pub(crate) use dispatch::{apply_inverse, execute, validate_timeline_invariants};
+use io::double_option_of;
 pub use io::normalize_command_json;
 pub use types::{
     ChangeKind, CommandPropertyValue, CropPatch, DuplicateItemSpec, EffectParamValue,
     MotionBlurPatch, MoveItemTarget, NewLayerKind, NewLayerSpec, NewTransitionSpec, SessionDelta,
-    SessionError, TransformPatch, TransitionBreakage, TransitionBreakageReason,
+    SessionError, TrackKind, TransformPatch, TransitionBreakage, TransitionBreakageReason,
     TransitionPropertySpec,
 };
 pub(crate) use types::{InverseOp, InversePair, RemovedItemSnapshot, TrackSnapshot};
@@ -61,6 +62,11 @@ pub enum Command {
         solo: bool,
         muted: bool,
         volume: f64,
+        /// The track shows as a video track when this is absent.
+        #[serde(default)]
+        kind: Option<TrackKind>,
+        #[serde(default)]
+        name: Option<String>,
     },
     RemoveTrack {
         composition_id: Option<String>,
@@ -1044,13 +1050,4 @@ pub(in crate::commands) fn check_floats_finite(
 
 pub(in crate::commands) fn default_true() -> bool {
     true
-}
-
-/// A field that may be absent (`None`), `null` (`Some(None)`) or a value.
-fn double_option_of<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    Option::<T>::deserialize(d).map(Some)
 }

@@ -98,6 +98,8 @@ fn upsert_composition_undo_redo_preserves_all_edits_ui_meta_and_stacks() {
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                kind: None,
+                name: None,
             },
             None,
         )
@@ -520,6 +522,8 @@ fn precomp_batch_and_create_composition_undo_redo_preserve_inner_edits() {
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                kind: None,
+                name: None,
             },
             None,
         )
@@ -823,6 +827,8 @@ fn batch_validates_once_at_end_and_rolls_back_atomically_on_failure() {
                         solo: false,
                         muted: false,
                         volume: 0.0,
+                        kind: None,
+                        name: None,
                     },
                     Command::MoveItem {
                         composition_id: None,
@@ -1068,6 +1074,8 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                kind: None,
+                name: None,
             },
             None,
         )

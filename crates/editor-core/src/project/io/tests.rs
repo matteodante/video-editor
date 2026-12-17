@@ -3071,6 +3071,8 @@ fn wave4_p2_hardening_spatial_text_kf_transitions_3d_and_multicam() {
             solo: false,
             muted: false,
             volume: 0.0,
+            kind: None,
+            name: None,
         },
         None,
     )

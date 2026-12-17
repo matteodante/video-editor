@@ -6,7 +6,7 @@ use crate::project::io::{
     update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
     update_ui_meta_from_tracks_json,
 };
-use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta};
+use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, TrackDisplayMeta};
 
 pub(crate) fn command_can_add_shadow_removals(cmd: &Command) -> bool {
     match cmd {
@@ -21,7 +21,8 @@ pub(crate) fn command_can_add_shadow_removals(cmd: &Command) -> bool {
 
 pub(crate) fn command_can_add_ui_meta(cmd: &Command) -> bool {
     match cmd {
-        Command::SetTimelineInOut { .. }
+        Command::AddTrack { .. }
+        | Command::SetTimelineInOut { .. }
         | Command::SetUiMeta { .. }
         | Command::SetTracks { .. }
         | Command::InsertItems { .. }
@@ -48,6 +49,24 @@ pub(crate) fn apply_ui_meta_step(
         return;
     }
     match cmd {
+        Command::AddTrack {
+            composition_id,
+            id,
+            kind,
+            name,
+            ..
+        } => {
+            let meta = TrackDisplayMeta {
+                name: name.clone(),
+                kind: kind.map(|k| k.as_str().to_owned()),
+                ..TrackDisplayMeta::default()
+            };
+            if !meta.is_empty() {
+                ui_meta
+                    .tracks
+                    .insert((composition_id.clone(), id.clone()), meta);
+            }
+        }
         Command::SetTimelineInOut {
             composition_id,
             in_point,

@@ -28,6 +28,7 @@ pub(in crate::commands) fn exec(
             solo,
             muted,
             volume,
+            ..
         } => {
             if !order.is_finite() || !volume.is_finite() {
                 return Err(SessionError::Invalid {

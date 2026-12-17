@@ -14,8 +14,8 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "addTrack",
         domain: "track",
-        description: "Add a track to a timeline or subcomposition",
-        params: "{ id, order, visible, solo, muted, volume, compositionId? }",
+        description: "Add a track to a timeline or subcomposition; without `kind` it shows as a video track",
+        params: "{ id, order, visible, solo, muted, volume, kind?: \"video\"|\"audio\", name?, compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {

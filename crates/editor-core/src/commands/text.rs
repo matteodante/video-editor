@@ -676,6 +676,8 @@ mod tests {
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                kind: None,
+                name: None,
             },
             None,
         )

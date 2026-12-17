@@ -70,6 +70,7 @@ export interface TextPathVertexSpec { readonly position: readonly [number, numbe
 export type TextSelectorSpec = { readonly type: 'range'; readonly id: string; readonly mode?: string | null; readonly basedOn?: string | null; readonly units?: string | null; readonly start?: number; readonly end?: number; readonly offset?: number; readonly shape?: string | null; readonly smoothness?: number; readonly easeHigh?: number; readonly easeLow?: number; readonly randomizeOrder?: boolean; readonly randomSeed?: number; readonly amount?: number } | { readonly type: 'wiggly'; readonly id: string; readonly mode?: string | null; readonly basedOn?: string | null; readonly maxAmount?: number; readonly minAmount?: number; readonly wigglesPerSecond?: number; readonly correlation?: number; readonly temporalPhase?: number; readonly spatialPhase?: number; readonly lockDimensions?: boolean; readonly randomSeed?: number }
 export interface TimelineMarker { readonly id: string; readonly frame: number; readonly label?: string | null; readonly color?: string | null }
 export type TrackDirection = 'forward' | 'backward' | 'bidirectional'
+export type TrackKind = 'video' | 'audio'
 export interface TrackPathVertex { readonly position: readonly [number, number]; readonly inHandle: readonly [number, number]; readonly outHandle: readonly [number, number] }
 export interface TrackPointSample { readonly frame: number; readonly position: readonly [number, number]; readonly confidence: number; readonly occluded: boolean }
 export interface Transform3dPatch { readonly is3d?: boolean | null; readonly position?: readonly [number, number, number] | null; readonly scale?: readonly [number, number, number] | null; readonly anchor?: readonly [number, number, number] | null; readonly rotation?: readonly [number, number, number] | null; readonly orientation?: readonly [number, number, number] | null; readonly collapseTransformations?: boolean | null }
@@ -81,7 +82,7 @@ export interface TwoPointTrackCurve { readonly referenceFrame: number; readonly 
 export interface VoiceIsolationConfig { readonly enabled?: boolean; readonly amount?: number }
 
 export type EditorCommand =
-  | { readonly op: 'addTrack'; readonly composition_id?: string | null; readonly id: string; readonly order: number; readonly visible: boolean; readonly solo: boolean; readonly muted: boolean; readonly volume: number }
+  | { readonly op: 'addTrack'; readonly composition_id?: string | null; readonly id: string; readonly order: number; readonly visible: boolean; readonly solo: boolean; readonly muted: boolean; readonly volume: number; readonly kind?: TrackKind | null; readonly name?: string | null }
   | { readonly op: 'removeTrack'; readonly composition_id?: string | null; readonly id: string }
   | { readonly op: 'updateTrack'; readonly composition_id?: string | null; readonly id: string; readonly order?: number | null; readonly visible?: boolean | null; readonly solo?: boolean | null; readonly muted?: boolean | null; readonly volume?: number | null; readonly locked?: boolean | null; readonly sync_locked?: boolean | null }
   | { readonly op: 'addLayer'; readonly composition_id?: string | null; readonly spec: NewLayerSpec }

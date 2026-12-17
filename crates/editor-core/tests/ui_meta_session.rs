@@ -1,4 +1,6 @@
-use editor_core::commands::{Command, DuplicateItemSpec, SessionError};
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use editor_core::commands::{Command, DuplicateItemSpec, SessionError, normalize_command_json};
 use editor_core::project::Project;
 use editor_core::session::Session;
 use serde_json::{Value, json};
@@ -777,4 +779,98 @@ fn import_template_package_multi_comp_preserves_order_and_meta() {
             .iter()
             .all(|c| c["id"] != "title-card" && c["id"] != "badge")
     );
+}
+
+fn add_track(fields: Value) -> Command {
+    let mut command = json!({
+        "op": "addTrack", "id": "added", "order": 2,
+        "visible": true, "solo": false, "muted": false, "volume": 0
+    });
+    command
+        .as_object_mut()
+        .expect("command object")
+        .extend(fields.as_object().expect("fields object").clone());
+    serde_json::from_value(normalize_command_json(command)).expect("addTrack")
+}
+
+/// The `kind` and `name` of the track `added` in the saved project, on the root timeline or in `comp-1`.
+fn saved_track(session: &Session, composition_id: Option<&str>) -> Option<(Value, Value)> {
+    let saved: Value = serde_json::from_str(&session.to_json().expect("save")).expect("parse save");
+    let timeline = &saved["timeline"];
+    let scope = match composition_id {
+        None => timeline,
+        Some(_) => &timeline["compositions"][0],
+    };
+    let track = scope["tracks"]
+        .as_array()
+        .expect("tracks")
+        .iter()
+        .find(|t| t["id"] == "added")?;
+    Some((track["kind"].clone(), track["name"].clone()))
+}
+
+#[test]
+fn add_track_keeps_its_kind_and_name_through_undo_redo_and_reload() {
+    let audio = Some((json!("audio"), json!("Music")));
+    for scope in [None, Some("comp-1")] {
+        let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+        let typed = json!({ "kind": "audio", "name": "Music", "compositionId": scope });
+        session.apply(add_track(typed), None).expect("add");
+        assert_eq!(saved_track(&session, scope), audio, "{scope:?}");
+
+        session.undo(scope).expect("undo");
+        assert_eq!(saved_track(&session, scope), None, "{scope:?}");
+        session.redo(scope).expect("redo");
+        assert_eq!(saved_track(&session, scope), audio, "{scope:?}");
+
+        let reopened = Session::from_json(&session.to_json().expect("save"), 1).expect("reopen");
+        assert_eq!(saved_track(&reopened, scope), audio, "{scope:?}");
+    }
+}
+
+#[test]
+fn an_undone_add_track_leaves_nothing_for_the_next_track_with_its_id() {
+    let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+    let typed = json!({ "kind": "audio", "name": "Music" });
+    session.apply(add_track(typed), None).expect("add");
+    assert_eq!(
+        saved_track(&session, None),
+        Some((json!("audio"), json!("Music")))
+    );
+    session.undo(None).expect("undo");
+    session
+        .apply(add_track(json!({})), None)
+        .expect("add again");
+    assert_eq!(
+        saved_track(&session, None),
+        Some((json!("video"), Value::Null))
+    );
+}
+
+#[test]
+fn add_track_sets_the_kind_in_a_project_without_any_display_metadata() {
+    let bare = json!({
+        "schemaVersion": "2.1",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [] }
+    });
+    let mut session = Session::from_json(&bare.to_string(), 1).expect("open");
+    assert!(session.ui_meta().is_empty());
+    session
+        .apply(add_track(json!({ "kind": "audio" })), None)
+        .expect("add");
+    assert_eq!(
+        saved_track(&session, None),
+        Some((json!("audio"), Value::Null))
+    );
+}
+
+#[test]
+fn add_track_refuses_a_kind_the_editor_does_not_know() {
+    let command = json!({
+        "op": "addTrack", "id": "added", "order": 2, "kind": "subtitle",
+        "visible": true, "solo": false, "muted": false, "volume": 0
+    });
+    let error = serde_json::from_value::<Command>(command).expect_err("refused");
+    assert!(error.to_string().contains("subtitle"), "{error}");
 }
