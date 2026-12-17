@@ -4,7 +4,7 @@ use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
 use editor_gpu::device::{Gpu, allocated_bytes};
-use editor_gpu::interop::live_leases;
+use editor_gpu::interop::{live_leases, poll_and_trim_after_close};
 use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use editor_media::decode::live_decoders;
 use std::collections::HashMap;
@@ -81,8 +81,10 @@ impl FramePresenter for Slots {
     }
 }
 
+/// Opens, plays and closes the project as the app does: the GPU gives the last frames back once it is done with them.
 fn open_play_close(clip: &Path) {
     let gpu = Gpu::new(false).expect("the GPU");
+    let device = gpu.device.clone();
     let targets = (0..3)
         .map(|_| {
             let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -134,6 +136,7 @@ fn open_play_close(clip: &Path) {
         .expect("play again");
     std::thread::sleep(Duration::from_millis(50));
     drop(playback);
+    poll_and_trim_after_close(Some(device));
 }
 
 #[test]
