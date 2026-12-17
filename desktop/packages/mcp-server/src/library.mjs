@@ -13,6 +13,50 @@ const TRASHED = '.freecut-trashed.json'
 const DEFAULT_CANVAS = { width: 1920, height: 1080, fps: 30 }
 const THUMBNAIL_WIDTH = 320
 const ID_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+const BUSY_RETRY_DELAYS_MS = [15, 30, 60, 100, 150]
+const LOCK_STALE_MS = 30_000
+const LOCK_TIMEOUT_MS = 5_000
+
+const sameFsPath = (a, b) =>
+  typeof a === 'string' && typeof b === 'string' && (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
+
+async function retryOnBusy(fn) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fn()
+    } catch (err) {
+      if ((err?.code !== 'EBUSY' && err?.code !== 'EPERM') || attempt >= BUSY_RETRY_DELAYS_MS.length) throw err
+      await new Promise((r) => setTimeout(r, BUSY_RETRY_DELAYS_MS[attempt]))
+    }
+  }
+}
+
+async function withFileLock(targetFile, fn) {
+  const lockPath = `${targetFile}.lock`
+  await fs.mkdir(path.dirname(lockPath), { recursive: true })
+  const deadline = Date.now() + LOCK_TIMEOUT_MS
+  let handle = null
+  while (!handle) {
+    try {
+      handle = await fs.open(lockPath, 'wx')
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err
+      const stat = await fs.stat(lockPath).catch(() => null)
+      if (stat && Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
+        await retryOnBusy(() => fs.rm(lockPath, { force: true })).catch(() => {})
+        continue
+      }
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for library lock: ${lockPath}`)
+      await new Promise((r) => setTimeout(r, 15))
+    }
+  }
+  try {
+    return await fn()
+  } finally {
+    await handle.close().catch(() => {})
+    await retryOnBusy(() => fs.rm(lockPath, { force: true })).catch(() => {})
+  }
+}
 
 const WORKSPACE_ARG = {
   type: 'string',
@@ -89,9 +133,9 @@ async function writeJson(file, value) {
   const tmp = `${file}.${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`
   try {
     await fs.writeFile(tmp, JSON.stringify(value, null, 2), 'utf8')
-    await fs.rename(tmp, file)
+    await retryOnBusy(() => fs.rename(tmp, file))
   } catch (err) {
-    await fs.rm(tmp, { force: true })
+    await fs.rm(tmp, { force: true }).catch(() => {})
     throw err
   }
 }
@@ -153,29 +197,37 @@ async function readProjects(root) {
   for (const id of await listDirs(path.join(root, 'projects'))) {
     if (existsSync(path.join(root, 'projects', id, TRASHED))) continue
     const doc = await readJson(projectFile(root, id)).catch(() => null)
-    if (doc) projects.push(doc)
+    if (doc) projects.push({ ...doc, id: doc.id ?? id })
   }
   return projects.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 }
 
 /** The app reads its home page from this index and scans the folders only when it lists nothing. */
-async function addToIndex(root, project) {
+async function refreshIndex(root) {
   const file = path.join(root, 'index.json')
-  const index = await readJson(file)
-  const listed = index?.projects?.length ? index.projects : await readProjects(root)
-  const entries = [...listed.filter((p) => p.id !== project.id), project].map(({ id, name, updatedAt }) => ({ id, name, updatedAt }))
-  entries.sort((a, b) => b.updatedAt - a.updatedAt)
-  await writeJson(file, { version: FORMAT_VERSION, updatedAt: Date.now(), projects: entries })
+  await withFileLock(file, async () => {
+    const entries = (await readProjects(root)).map(({ id, name, updatedAt }) => ({
+      id,
+      name: name ?? '',
+      updatedAt: updatedAt ?? 0,
+    }))
+    await writeJson(file, { version: FORMAT_VERSION, updatedAt: Date.now(), projects: entries })
+  })
 }
 
 async function linkMedia(root, projectId, mediaIds) {
+  if (mediaIds.length === 0) return
   const file = linksFile(root, projectId)
-  const links = (await readJson(file)) ?? { version: FORMAT_VERSION, mediaIds: [] }
-  const known = new Set(links.mediaIds.map((entry) => entry.id))
-  const added = mediaIds.filter((id) => !known.has(id))
-  if (added.length === 0) return
-  const addedAt = Date.now()
-  await writeJson(file, { ...links, mediaIds: [...links.mediaIds, ...added.map((id) => ({ id, addedAt }))] })
+  await withFileLock(file, async () => {
+    const existing = await readJson(file).catch(() => null)
+    const links =
+      existing && Array.isArray(existing.mediaIds) ? existing : { version: FORMAT_VERSION, mediaIds: [] }
+    const known = new Set(links.mediaIds.map((entry) => entry.id))
+    const added = mediaIds.filter((id) => !known.has(id))
+    if (added.length === 0) return
+    const addedAt = Date.now()
+    await writeJson(file, { ...links, mediaIds: [...links.mediaIds, ...added.map((id) => ({ id, addedAt }))] })
+  })
 }
 
 async function readLibraryMedia(root) {
@@ -199,7 +251,7 @@ async function statFile(filePath) {
 }
 
 const isSameFile = (record, file) =>
-  record.filePath === file.filePath ||
+  sameFsPath(record.filePath, file.filePath) ||
   (record.fileName === file.fileName &&
     record.fileSize === file.fileSize &&
     Math.trunc(record.fileLastModified ?? 0) === file.fileLastModified)
@@ -259,11 +311,13 @@ function mediaRecord(id, file, probed) {
 
 async function writeThumbnail(root, id, file, probed, editor) {
   if (probed.mediaType !== 'video') return undefined
-  const height = Math.max(2, Math.round((THUMBNAIL_WIDTH * probed.height) / probed.width))
+  const aspect = probed.width > 0 && probed.height > 0 ? probed.height / probed.width : 9 / 16
+  const height = Math.max(2, Math.round(THUMBNAIL_WIDTH * aspect))
+  const at = Math.min(1, Math.max(0, (probed.duration ?? 0) / 2))
   const out = path.join(root, 'media', id, 'thumbnail.jpg')
   try {
     await fs.mkdir(path.dirname(out), { recursive: true })
-    await editor(['thumbnail', file.filePath, '--at', String(Math.min(1, probed.duration / 2)), '--width', String(THUMBNAIL_WIDTH), '--height', String(height), '--out', out])
+    await editor(['thumbnail', file.filePath, '--at', String(at), '--width', String(THUMBNAIL_WIDTH), '--height', String(height), '--out', out])
     return crypto.randomUUID()
   } catch {
     return undefined
@@ -289,7 +343,9 @@ async function planMedia(root, wanted, editor) {
     }
     const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
     if (!probed.mimeType) throw new Error(`Not a video, audio or image file the app can import: ${filePath}`)
-    planned.push({ file, probed, record: mediaRecord(id ?? crypto.randomUUID(), file, probed), alreadyInLibrary: false })
+    const record = mediaRecord(id ?? crypto.randomUUID(), file, probed)
+    library.push(record)
+    planned.push({ file, probed, record, alreadyInLibrary: false })
   }
   return planned
 }
@@ -308,7 +364,12 @@ function filesArg(files, required) {
   if (!Array.isArray(files) || files.length === 0 || !files.every((f) => typeof f === 'string' && f.length > 0)) {
     throw new Error('`files` must be a list of one or more media file paths.')
   }
-  return [...new Set(files.map((f) => path.resolve(f)))]
+  const unique = []
+  for (const f of files) {
+    const resolved = path.resolve(f)
+    if (!unique.some((existing) => sameFsPath(existing, resolved))) unique.push(resolved)
+  }
+  return unique
 }
 
 const describeMedia = ({ file, record, alreadyInLibrary }) => ({
@@ -321,13 +382,28 @@ const describeMedia = ({ file, record, alreadyInLibrary }) => ({
   alreadyInLibrary,
 })
 
+const inRange = (value, min, max, whole) =>
+  Number.isFinite(value) && value >= min && value <= max && (!whole || Number.isInteger(value))
+
 function canvasFor(args, base, media) {
   const video = media.map((m) => m.record).find((r) => r.mimeType?.startsWith('video/'))
-  const from = base ?? video ?? DEFAULT_CANVAS
-  const canvas = { width: args.width ?? from.width, height: args.height ?? from.height, fps: args.fps ?? from.fps }
+  const inferred =
+    !base && video
+      ? {
+          width: inRange(video.width, 320, 7680, true) ? video.width : DEFAULT_CANVAS.width,
+          height: inRange(video.height, 240, 4320, true) ? video.height : DEFAULT_CANVAS.height,
+          fps: inRange(video.fps, 1, 240, false) ? video.fps : DEFAULT_CANVAS.fps,
+        }
+      : null
+  const from = base ?? inferred ?? DEFAULT_CANVAS
+  const canvas = {
+    width: args.width ?? from.width ?? DEFAULT_CANVAS.width,
+    height: args.height ?? from.height ?? DEFAULT_CANVAS.height,
+    fps: args.fps ?? from.fps ?? DEFAULT_CANVAS.fps,
+  }
   const within = (key, min, max) => {
     const value = canvas[key]
-    if (!Number.isFinite(value) || value < min || value > max || (key !== 'fps' && !Number.isInteger(value))) {
+    if (!inRange(value, min, max, key !== 'fps')) {
       throw new Error(`\`${key}\` must be ${key === 'fps' ? 'a number' : 'a whole number'} from ${min} to ${max}, not ${value}.`)
     }
   }
@@ -335,6 +411,21 @@ function canvasFor(args, base, media) {
   within('height', 240, 4320)
   within('fps', 1, 240)
   return canvas
+}
+
+async function reserveProjectId(root) {
+  const projectsDir = path.join(root, 'projects')
+  await fs.mkdir(projectsDir, { recursive: true })
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const id = Array.from(crypto.randomBytes(8), (b) => ID_CHARS[b % ID_CHARS.length]).join('')
+    try {
+      await fs.mkdir(path.join(projectsDir, id))
+      return id
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err
+    }
+  }
+  throw new Error('Could not allocate an unused project id.')
 }
 
 async function readSourceProject(from) {
@@ -370,14 +461,14 @@ async function createProject(args, { editor }) {
   if (!name || name.length > 100) throw new Error('`name` is required, up to 100 characters.')
   const root = await resolveWorkspace(args.workspace)
   const source = args.from ? await readSourceProject(args.from) : null
-  const files = filesArg(args.files, false).filter((f) => !source?.media.some((m) => m.filePath === f))
+  const files = filesArg(args.files, false).filter((f) => !source?.media.some((m) => sameFsPath(m.filePath, f)))
   const media = await planMedia(root, [...(source?.media ?? []), ...files.map((filePath) => ({ filePath }))], editor)
   const canvas = canvasFor(args, source?.doc.metadata, media)
   await writeMedia(root, media, editor)
 
   const { thumbnail: _t, thumbnailId: _i, ...copied } = source?.doc ?? {}
   const now = Date.now()
-  const id = Array.from(crypto.randomBytes(8), (b) => ID_CHARS[b % ID_CHARS.length]).join('')
+  const id = await reserveProjectId(root)
   const project = {
     ...copied,
     id,
@@ -395,13 +486,13 @@ async function createProject(args, { editor }) {
   const projectPath = projectFile(root, id)
   await writeJson(projectPath, project)
   await linkMedia(root, id, media.map(({ record }) => record.id))
-  await addToIndex(root, project)
+  await refreshIndex(root)
   return {
     projectId: id,
     name,
     projectPath,
     ...canvas,
-    tracks: project.timeline.tracks.map((t) => ({ id: t.id, name: t.name, kind: t.kind })),
+    tracks: (project.timeline?.tracks ?? []).map((t) => ({ id: t.id, name: t.name, kind: t.kind })),
     media: media.map(describeMedia),
   }
 }
@@ -414,12 +505,17 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath }) 
       `${projectPath} is not in a project library. Create one with \`create_project\`, or bind the file with \`run\` and \`{ op: "setMediaPath", mediaId, path }\`.`,
     )
   }
+  const doc = await readJson(projectPath)
+  if (!doc) throw new Error(`Project file does not exist: ${projectPath}`)
+  if (doc.schemaVersion !== '2.1') {
+    throw new Error(`Unsupported project schemaVersion ${JSON.stringify(doc.schemaVersion)}; schema "2.1" is required.`)
+  }
   const wanted = filesArg(args.files, true).map((filePath) => ({ filePath }))
   const media = await planMedia(library.root, wanted, editor)
   await writeMedia(library.root, media, editor)
-  const bound = (await readJson(projectPath)).media ?? {}
+  const bound = doc.media ?? {}
   const commands = media
-    .filter(({ file, record }) => bound[record.id] !== file.filePath)
+    .filter(({ file, record }) => !sameFsPath(bound[record.id], file.filePath))
     .map(({ file, record }) => ({ op: 'setMediaPath', mediaId: record.id, path: file.filePath }))
   const applied = commands.length > 0 ? await applyCommands(projectPath, commands) : null
   await linkMedia(library.root, library.id, media.map(({ record }) => record.id))

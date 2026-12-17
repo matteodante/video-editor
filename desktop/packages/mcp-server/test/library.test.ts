@@ -1,5 +1,5 @@
 // What `library.mjs` writes, read back by the desktop app's own code on a real folder.
-import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -26,6 +26,7 @@ const SONG = {
   audioCodec: 'pcm_s24le', audioCodecSupported: true, audioChannels: 2, droneModel: null, frameRateIsConstant: true,
   minFps: 0, maxFps: 0, gopInterval: 0, keyframeTimestamps: [],
 }
+const TINY_VIDEO = { ...VIDEO, width: 256, height: 144, fps: 24 }
 
 let dir: string
 let workspace: string
@@ -36,7 +37,17 @@ const host = {
   editor: async (args: string[]) => {
     if (args[0] === 'thumbnail') await writeFile(args[args.indexOf('--out') + 1]!, 'picture')
     const file = args.at(-1)!
-    return { stdout: JSON.stringify(file.endsWith('.txt') ? { mediaType: 'image', mimeType: '' } : file.endsWith('.wav') ? SONG : VIDEO) }
+    return {
+      stdout: JSON.stringify(
+        file.endsWith('.txt')
+          ? { mediaType: 'image', mimeType: '' }
+          : file.endsWith('.wav')
+            ? SONG
+            : file.endsWith('tiny.mp4')
+              ? TINY_VIDEO
+              : VIDEO,
+      ),
+    }
   },
   applyCommands: async (projectPath: string, commands: Array<{ mediaId: string; path: string }>) => {
     const doc = JSON.parse(await readFile(projectPath, 'utf8'))
@@ -141,4 +152,41 @@ test.each([
 
 test('a folder that is no library is refused', async () => {
   await expect(call('create_project', { name: 'Flight', workspace: dir })).rejects.toThrow(/Not a project library/)
+})
+
+test('concurrent project creations keep every project in index.json', async () => {
+  const existing = { id: 'old', name: 'Old', description: '', metadata: { width: 1920, height: 1080, fps: 30 }, createdAt: 1, updatedAt: 1, duration: 0, schemaVersion: '2.1', revision: 1 } as unknown as Project
+  await appCreateProject(existing)
+  const created = await Promise.all(
+    Array.from({ length: 5 }, (_, i) => call('create_project', { name: `Parallel ${i}`, workspace })),
+  )
+  const listed = (await getAllProjects()).map((p) => p.id)
+  expect(new Set(listed)).toEqual(new Set(['old', ...created.map((c) => c.projectId)]))
+})
+
+test('corrupt index.json and media-links.json recover cleanly without losing existing projects', async () => {
+  const old = { id: 'old', name: 'Old', description: '', metadata: { width: 1920, height: 1080, fps: 30 }, createdAt: 1, updatedAt: 1, duration: 0, schemaVersion: '2.1', revision: 1 } as unknown as Project
+  await appCreateProject(old)
+  await writeFile(path.join(workspace, 'index.json'), '{not json')
+  const made = await call('create_project', { name: 'Recovered', workspace })
+  expect((await getAllProjects()).map((p) => p.id)).toEqual([made.projectId, 'old'])
+
+  await writeFile(path.join(workspace, 'projects', made.projectId, 'media-links.json'), '{not json')
+  await call('import_media', { files: [clip], projectPath: made.projectPath })
+  expect((await getMediaForProject(made.projectId)).map((m) => m.fileName)).toEqual(['clip.mp4'])
+})
+
+test('a video smaller than the minimum canvas falls back to default dimensions unless explicit sizes are given', async () => {
+  const tiny = path.join(dir, 'tiny.mp4')
+  await writeFile(tiny, 'tiny')
+  const made = await call('create_project', { name: 'Tiny', files: [tiny], workspace })
+  expect(made).toMatchObject({ width: 1920, height: 1080, fps: 24 })
+  await expect(call('create_project', { name: 'Bad', width: 256, workspace })).rejects.toThrow(/width/)
+})
+
+test('import_media into an invalid project file leaves media/ untouched', async () => {
+  const made = await call('create_project', { name: 'Broken', workspace })
+  await writeFile(made.projectPath, JSON.stringify({ schemaVersion: '1.0', id: made.projectId }))
+  await expect(call('import_media', { files: [clip], projectPath: made.projectPath })).rejects.toThrow(/schemaVersion/)
+  expect(await readdir(path.join(workspace, 'media')).catch(() => [])).toEqual([])
 })
