@@ -1888,12 +1888,18 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       }
       const markAt = args.markAt ?? 'hits'
       if (!['hits', 'beats', 'bars'].includes(markAt)) throw new Error('`beats` `markAt` is "hits", "beats" or "bars".')
+      const bpm = within('bpm', 40, 220)
+      const firstDownbeat = within('firstDownbeat', 0, Number.MAX_SAFE_INTEGER)
+      const beatsPerBar = within('beatsPerBar', 1, 16, true)
+      if (!existsSync(mediaPath)) {
+        throw new Error(`Audio/media file does not exist: ${mediaPath}`)
+      }
       const { heard, beatModel } = await hearBeats(mediaPath)
       const detected = await detectBeatsFromFile(mediaPath, {
         strength,
-        bpm: within('bpm', 40, 220),
-        firstDownbeat: within('firstDownbeat', 0, Number.MAX_SAFE_INTEGER),
-        beatsPerBar: within('beatsPerBar', 1, 16, true),
+        bpm,
+        firstDownbeat,
+        beatsPerBar,
         fps,
         heard,
         addon: tryLoadAddon(),
@@ -2221,6 +2227,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         apply: 'Use the dedicated `run` MCP tool instead (preserves rotating backups and revision checks).',
         probe: 'Use the dedicated `probe` MCP tool instead.',
         'audio-pcm': 'Use the dedicated `beats` MCP tool instead.',
+        'beat-track': 'Use the dedicated `beats` MCP tool instead.',
         render: 'Use the dedicated `frame` MCP tool instead (routes through host addon when loaded).',
         export: 'Use the dedicated `export` MCP tool instead (routes through host addon when loaded).',
       }

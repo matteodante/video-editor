@@ -81,6 +81,23 @@ test('what is known of the song wins over the guess', () => {
   assert.equal(grid.downbeatConfidence, 1)
 })
 
+test('duplicate beat timestamps do not hang or produce a non-finite tempo', () => {
+  const samples = song({ bpm: 120, first: 0.2, seconds: 10 })
+  assert.equal(fitBeatGrid(samples, RATE, { heard: { beats: [1, 1, 1, 1], downbeats: [1] } }), null)
+  const mixed = fitBeatGrid(samples, RATE, { heard: { beats: [1, 1, 1, 1, 1.5], downbeats: [1] } })
+  assert.ok(mixed === null || Number.isFinite(mixed.bpm))
+})
+
+test('passing half the tempo still fits the grid when the model heard double speed', () => {
+  const samples = song({ bpm: 75, first: 0.3, seconds: 60, beatsPerBar: 3 })
+  const beats = Array.from({ length: 148 }, (_, n) => 0.3 + n * (60 / 150))
+  const heard = { beats, downbeats: beats.filter((_, n) => n % 3 === 0) }
+  const grid = fitBeatGrid(samples, RATE, { heard, bpm: 75 })
+  assert.ok(Math.abs(grid.bpm - 75) < 0.05, `${grid.bpm}`)
+  assert.equal(grid.steady, true)
+  assert.ok(grid.driftSeconds < 0.02, `${grid.driftSeconds}`)
+})
+
 test('the beats a model heard give the bar, the meter and the tempo, and the sound the exact time', () => {
   // A waltz whose loudest kick is on the second beat, so the bass alone starts the bar there.
   const beat = 60 / 150
@@ -166,6 +183,37 @@ test('the tool marks the bars where the trimmed clip plays them', async () => {
     markers.forEach((m, i) => assert.ok(Math.abs(m.frame - expected[i]) <= 1, `${m.frame}`))
     await assert.rejects(call({ bpm: 20 }), /`bpm` must be a number from 40 to 220/)
   } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('invalid beats parameters fail before invoking the beat model', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-beat-validate-'))
+  const prevModels = process.env.EDITOR_MODELS_DIR
+  const prevRuntime = process.env.EDITOR_ONNXRUNTIME_PATH
+  const prevCli = process.env.EDITOR_CLI_BIN
+  try {
+    const modelsDir = path.join(dir, 'models')
+    const runtime = path.join(dir, 'runtime.lib')
+    const marker = path.join(dir, 'ran.txt')
+    const fakeCli = path.join(dir, 'fake-cli.mjs')
+    const mediaPath = path.join(dir, 'song.wav')
+    await fs.mkdir(path.join(modelsDir, 'beat-this-small'), { recursive: true })
+    await fs.writeFile(runtime, '')
+    await fs.writeFile(mediaPath, wav16(song({ bpm: 120, first: 0.5, seconds: 4 })))
+    await fs.writeFile(fakeCli, `#!/usr/bin/env node\nimport fs from 'node:fs'\nfs.writeFileSync(${JSON.stringify(marker)}, 'ran')\nprocess.stdout.write('{"beats":[],"downbeats":[]}')\n`)
+    await fs.chmod(fakeCli, 0o755)
+    process.env.EDITOR_MODELS_DIR = modelsDir
+    process.env.EDITOR_ONNXRUNTIME_PATH = runtime
+    process.env.EDITOR_CLI_BIN = fakeCli
+    await assert.rejects(handleToolCall('beats', { mediaPath, bpm: 20 }), /`bpm` must be a number from 40 to 220/)
+    await assert.rejects(fs.access(marker), /ENOENT/, 'beat-track must not run on invalid bpm')
+  } finally {
+    process.env.EDITOR_MODELS_DIR = prevModels
+    if (prevRuntime === undefined) delete process.env.EDITOR_ONNXRUNTIME_PATH
+    else process.env.EDITOR_ONNXRUNTIME_PATH = prevRuntime
+    if (prevCli === undefined) delete process.env.EDITOR_CLI_BIN
+    else process.env.EDITOR_CLI_BIN = prevCli
     await fs.rm(dir, { recursive: true, force: true })
   }
 })

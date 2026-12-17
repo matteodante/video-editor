@@ -336,11 +336,10 @@ function onsetAutocorrelation(onset, maxLag) {
  * beats count against it, or a half or a third of the true tempo would fit as well. Music often fits several
  * tempos, so the score also leans towards `TYPICAL_BPM`.
  */
-function estimateBpm(samples, sampleRate) {
-  const { full, hopSeconds } = envelopes(samples, sampleRate)
+function estimateBpm(onset, hopSeconds) {
   const longestLag = Math.ceil((TEMPO_BEATS * 60) / MIN_BPM / hopSeconds) + 1
-  const maxLag = Math.min(Math.floor(full.length / 2), longestLag)
-  const correlation = onsetAutocorrelation(onsetStrength(full), maxLag)
+  const maxLag = Math.min(Math.floor(onset.length / 2), longestLag)
+  const correlation = onsetAutocorrelation(onset, maxLag)
   const at = (lag) => {
     const below = Math.floor(lag)
     return correlation[below] + (correlation[below + 1] - correlation[below]) * (lag - below)
@@ -388,9 +387,13 @@ function pulseAt(onset, hopSeconds, bpm, from = 0, to = onset.length) {
 }
 
 function refineTempo(onset, hopSeconds, bpm, range = bpm * GRID_TEMPO_RANGE) {
+  if (!(bpm > 0) || !Number.isFinite(bpm) || !(range >= 0) || !Number.isFinite(range)) {
+    return { bpm: 0, clarity: 0, phase: 0 }
+  }
   // Two tempos closer than one beat over the whole length peak together, so this step cannot miss the peak.
   let step = Math.min(range, 60 / (onset.length * hopSeconds) / 8)
   let best = { bpm, ...pulseAt(onset, hopSeconds, bpm) }
+  if (!(step > 0)) return best
   const consider = (candidate) => {
     if (Math.abs(candidate - bpm) > range) return
     const pulse = pulseAt(onset, hopSeconds, candidate)
@@ -411,9 +414,10 @@ function refineTempo(onset, hopSeconds, bpm, range = bpm * GRID_TEMPO_RANGE) {
 /** Mean onset found every `period` seconds from `phase`, each time the strongest within `reach` seconds. */
 function meanOnsetEvery(onset, hopSeconds, phase, period, reach = 0) {
   const around = Math.round(reach / hopSeconds)
+  const start = phase < 0 ? ((phase % period) + period) % period : phase
   let sum = 0
   let count = 0
-  for (let time = phase; time < (onset.length - 1) * hopSeconds; time += period) {
+  for (let time = start; time < (onset.length - 1) * hopSeconds; time += period) {
     const hop = Math.round(time / hopSeconds)
     let strongest = 0
     for (let h = Math.max(0, hop - around); h <= Math.min(onset.length - 1, hop + around); h += 1) {
@@ -428,7 +432,7 @@ function meanOnsetEvery(onset, hopSeconds, phase, period, reach = 0) {
 /** The furthest the pulse of any stretch lies from the steady grid, leaving out stretches without a clear pulse. */
 function gridDrift(onset, hopSeconds, { bpm, clarity, phase }) {
   const beat = 60 / bpm
-  const window = Math.round(Math.min(DRIFT_WINDOW_SECONDS / hopSeconds, onset.length / 3))
+  const window = Math.max(1, Math.round(Math.min(DRIFT_WINDOW_SECONDS / hopSeconds, onset.length / 3)))
   let drift = 0
   for (let from = 0; from + window <= onset.length; from += Math.ceil(window / 2)) {
     const local = pulseAt(onset, hopSeconds, bpm, from, from + window)
@@ -442,16 +446,24 @@ function gridDrift(onset, hopSeconds, { bpm, clarity, phase }) {
 /** Beats as impulses, so they can be folded like onsets. A downbeat also being a beat counts twice. */
 function beatImpulses({ beats, downbeats }, length, hopSeconds) {
   const impulses = new Float32Array(length)
-  for (const time of [...beats, ...downbeats]) impulses[Math.floor(time / hopSeconds)] += 1
+  for (const time of [...beats, ...downbeats]) {
+    const hop = Math.floor(time / hopSeconds)
+    if (hop >= 0 && hop < length) impulses[hop] += 1
+  }
   return impulses
 }
 
 /** Mean tempo of the beats heard, leaving out the gaps where one was missed or added. */
 function tempoOfBeats(beats) {
-  const gaps = beats.slice(1).map((time, i) => time - beats[i])
+  const gaps = beats
+    .slice(1)
+    .map((time, i) => time - beats[i])
+    .filter((gap) => gap > 0 && Number.isFinite(gap))
+  if (gaps.length === 0) return null
   const median = [...gaps].sort((a, b) => a - b)[gaps.length >> 1]
   const usual = gaps.filter((gap) => Math.abs(gap - median) <= 0.15 * median)
-  return (60 * usual.length) / usual.reduce((sum, gap) => sum + gap, 0)
+  const sum = usual.reduce((acc, gap) => acc + gap, 0)
+  return sum > 0 ? (60 * usual.length) / sum : null
 }
 
 /** Time between `from` and `to` where the onsets pile up once the song is folded on itself beat by beat. */
@@ -497,10 +509,13 @@ function pulseOfSound(sound, bpm, beatsPerBar = 4) {
 }
 
 /** Tempo, beat and bar from the beats and downbeats a model heard; the sound places them within one model step. */
-function pulseOfBeats(heard, sound, bpm, beatsPerBar) {
+function pulseOfBeats(heard, sound, bpm, beatsPerBar, bpmOverride) {
   const { bass, hopSeconds } = sound
   const impulses = beatImpulses(heard, bass.length, hopSeconds)
   const near = refineTempo(impulses, hopSeconds, bpm)
+  // When the caller overrides a double-speed model reading with half the tempo, even and odd beats cancel in
+  // `impulses`, so fit from the sound at the requested tempo instead of locking onto a sidelobe.
+  if (bpmOverride && near.clarity < 0.3) return pulseOfSound(sound, bpm, beatsPerBar)
   const pulse = clearestPulse(sound, near.bpm, (near.bpm * MODEL_STEP_SECONDS) / (bass.length * hopSeconds))
   const beat = 60 / pulse.bpm
   const heardPulse = { bpm: pulse.bpm, ...pulseAt(impulses, hopSeconds, pulse.bpm) }
@@ -536,14 +551,15 @@ function pulseOfBeats(heard, sound, bpm, beatsPerBar) {
  */
 export function fitBeatGrid(samples, sampleRate, { bpm, firstDownbeat, beatsPerBar, heard } = {}) {
   const { low, full, hopSeconds } = envelopes(samples.subarray(0, GRID_MAX_SECONDS * sampleRate), sampleRate)
-  const inReach = (time) => time < low.length * hopSeconds
-  const beats = heard?.beats.filter(inReach) ?? []
-  const about = bpm ?? (beats.length >= MIN_HEARD_BEATS ? tempoOfBeats(beats) : estimateBpm(samples, sampleRate))
-  if (!about || low.length < 2) return null
+  if (low.length < 2) return null
   const sound = { bass: onsetStrength(low), band: onsetStrength(full), hopSeconds }
+  const inReach = (time) => time >= 0 && time < low.length * hopSeconds
+  const beats = heard?.beats.filter(inReach) ?? []
+  const about = bpm ?? (beats.length >= MIN_HEARD_BEATS ? tempoOfBeats(beats) : estimateBpm(sound.band, hopSeconds))
+  if (!(about > 0) || !Number.isFinite(about)) return null
   const pulse =
     beats.length >= MIN_HEARD_BEATS
-      ? pulseOfBeats({ beats, downbeats: heard.downbeats.filter(inReach) }, sound, about, beatsPerBar)
+      ? pulseOfBeats({ beats, downbeats: (heard.downbeats ?? []).filter(inReach) }, sound, about, beatsPerBar, bpm !== undefined)
       : pulseOfSound(sound, about, beatsPerBar)
   if (pulse.clarity === 0) return null
   const beat = 60 / pulse.bpm
