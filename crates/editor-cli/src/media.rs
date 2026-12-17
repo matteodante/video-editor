@@ -165,12 +165,17 @@ pub fn probe(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Beats and first beats of a bar, in seconds.
-pub fn beat_track(path: &Path, models: &Path, runtime: &Path) -> Result<(), String> {
-    let times = editor_engine::beats::track_beats(path, models, runtime)?;
+/// Prints the beats and bars of a file as JSON, or `null` when it has no beat.
+pub fn beats(
+    path: &Path,
+    models: &Path,
+    runtime: &Path,
+    known: &editor_engine::beats::KnownSong,
+) -> Result<(), String> {
+    let found = editor_engine::beats::song_beats(path, models, runtime, known)?;
     println!(
         "{}",
-        serde_json::to_string(&times).map_err(|e| e.to_string())?
+        serde_json::to_string(&found).map_err(|e| e.to_string())?
     );
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! The beat model on a synthetic song. A file of its own: the ONNX Runtime stays loaded in the process, which the
 //! transcription tests of the library refuse.
 
-use editor_engine::beats::track_beats;
+use editor_engine::beats::{KnownSong, song_beats};
 use std::path::Path;
 
 const RATE: usize = 44_100;
@@ -41,7 +41,7 @@ fn song_wav(beat: f64, first: f64, seconds: usize) -> Vec<u8> {
 }
 
 #[test]
-fn the_model_hears_the_beats_and_bars_of_a_song() {
+fn the_beats_and_bars_of_a_song_are_found() {
     let runtime = if cfg!(target_os = "windows") {
         "onnxruntime/windows-x64/onnxruntime.dll"
     } else {
@@ -58,28 +58,33 @@ fn the_model_hears_the_beats_and_bars_of_a_song() {
     let (beat, first, seconds) = (0.5, 0.31, 40);
     let file = std::env::temp_dir().join(format!("editor-beats-{}-song.wav", std::process::id()));
     std::fs::write(&file, song_wav(beat, first, seconds)).unwrap();
-    let heard = track_beats(&file, &vendor.join("models"), &vendor.join(runtime));
+    let found = song_beats(
+        &file,
+        &vendor.join("models"),
+        &vendor.join(runtime),
+        &KnownSong::default(),
+    );
     let _ = std::fs::remove_file(&file);
-    let heard = heard.unwrap();
+    let found = found.unwrap().expect("beats");
 
-    let off = |time: f64, period: f64| {
-        let turns = (time - first) / period;
-        (turns - turns.round()).abs() * period
+    assert!((found.bpm - 60.0 / beat).abs() < 0.05, "{found:?}");
+    assert!(found.steady, "{found:?}");
+    assert_eq!(found.beats_per_bar, 4);
+    assert!(
+        (found.first_downbeat_seconds - first).abs() < 0.01,
+        "{found:?}"
+    );
+}
+
+#[test]
+fn what_the_caller_says_of_the_song_is_checked_before_the_model_is_looked_for() {
+    let known = KnownSong {
+        bpm: Some(20.0),
+        ..KnownSong::default()
     };
-    let played = (seconds as f64 - first) / beat;
-    assert!(
-        (heard.beats.len() as f64 - played).abs() <= 2.0,
-        "{heard:?}"
-    );
-    assert!(
-        heard.beats.iter().all(|&t| off(t, beat) < 0.04),
-        "{heard:?}"
-    );
-    let on_the_bar = heard
-        .downbeats
-        .iter()
-        .filter(|&&t| off(t, 4.0 * beat) < 0.04)
-        .count();
-    assert!(on_the_bar * 10 >= heard.downbeats.len() * 9, "{heard:?}");
-    assert!(on_the_bar as f64 >= played / 4.0 * 0.9, "{heard:?}");
+    let nowhere = Path::new("/nonexistent");
+    let error = song_beats(nowhere, nowhere, nowhere, &known).unwrap_err();
+    assert!(error.contains("from 40 to 220"), "{error}");
+    let error = song_beats(nowhere, nowhere, nowhere, &KnownSong::default()).unwrap_err();
+    assert!(error.contains("beat-this-small"), "{error}");
 }

@@ -1,0 +1,118 @@
+// The `beats` tool over a stand-in for `editor beats`; the analysis itself is tested in `editor-engine`.
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { findBeatModel } from '../src/beat-model.mjs'
+import { handleToolCall, resolveEditorCliBin } from '../src/tools.mjs'
+
+/** Two beats a second in bars of three, from 0.5 s: the bars start at 0.5 s, 2 s, 3.5 s and so on. */
+const WALTZ = {
+  bpm: 120, beatsPerBar: 3, beatSeconds: 0.5, firstDownbeatSeconds: 0.5, downbeatConfidence: 0.95, driftSeconds: 0, steady: true,
+  beats: Array.from({ length: 30 }, (_, n) => 0.5 + n * 0.5),
+  bars: Array.from({ length: 10 }, (_, n) => 0.5 + n * 1.5),
+}
+
+/** Runs `fn` with a project whose clip plays the song from second 4 on frame 100, and an engine that heard `heard`. */
+async function withSong(heard, fn) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-beats-'))
+  const saved = { ...process.env }
+  try {
+    const files = { song: path.join(dir, 'song.wav'), project: path.join(dir, 'project.json'), asked: path.join(dir, 'asked.json') }
+    const engine = path.join(dir, 'engine.mjs')
+    const runtime = path.join(dir, 'runtime.lib')
+    await fs.writeFile(
+      engine,
+      `#!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] !== 'beats') process.exit(spawnSync(${JSON.stringify(resolveEditorCliBin())}, args, { stdio: 'inherit' }).status)
+writeFileSync(${JSON.stringify(files.asked)}, JSON.stringify(args))
+console.log(${JSON.stringify(JSON.stringify(heard))})
+`,
+      { mode: 0o755 },
+    )
+    await fs.mkdir(path.join(dir, 'models/beat-this-small'), { recursive: true })
+    await fs.writeFile(runtime, '')
+    await fs.writeFile(files.song, '')
+    const item = {
+      id: 'music', trackId: 'a0', type: 'audio', mediaId: 'm0', from: 100, durationInFrames: 90, sourceStart: 120, sourceDuration: 900,
+      sourceFps: 30, speed: 1,
+    }
+    await fs.writeFile(
+      files.project,
+      JSON.stringify({
+        schemaVersion: '2.1', id: 'p', name: 'p', revision: 1, metadata: { width: 1920, height: 1080, fps: 30 },
+        media: { m0: files.song },
+        timeline: {
+          tracks: [{ id: 'a0', kind: 'audio', visible: true, muted: false, solo: false, order: 0, items: [] }],
+          items: [item],
+          markers: [],
+        },
+      }),
+    )
+    Object.assign(process.env, { EDITOR_CLI_BIN: engine, EDITOR_MODELS_DIR: path.join(dir, 'models'), EDITOR_ONNXRUNTIME_PATH: runtime })
+    const beats = async (args) => JSON.parse((await handleToolCall('beats', args)).content[0].text)
+    const markers = async () => JSON.parse(await fs.readFile(files.project, 'utf8')).timeline.markers
+    await fn({ ...files, beats, markers })
+  } finally {
+    for (const key of ['EDITOR_CLI_BIN', 'EDITOR_MODELS_DIR', 'EDITOR_ONNXRUNTIME_PATH']) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+}
+
+test('a trimmed clip gets the beats and bars it plays, marked in two colours', async () => {
+  await withSong(WALTZ, async ({ project, beats, markers }) => {
+    const call = { projectPath: project, clipId: 'music', writeMarkers: true }
+    const found = await beats({ ...call, baseRevision: 1 })
+    assert.deepEqual(found, {
+      bpm: 120, beatsPerBar: 3, beatSeconds: 0.5, firstDownbeatSeconds: 0.5, downbeatConfidence: 0.95, driftSeconds: 0, steady: true,
+      fps: 30, beatFrames: [100, 115, 130, 145, 160, 175], barFrames: [130, 175], markersWritten: 6, revision: 2,
+    })
+    const written = await markers()
+    assert.deepEqual(written.map((marker) => marker.frame), found.beatFrames)
+    const colours = new Map(written.map((marker) => [marker.frame, marker.color]))
+    assert.equal(colours.get(130), colours.get(175))
+    assert.notEqual(colours.get(130), colours.get(100))
+
+    assert.equal((await beats(call)).markersWritten, 0, 'a frame with a marker keeps it')
+    await assert.rejects(beats({ ...call, baseRevision: 1 }), (error) => error?.code === 'REVISION_CONFLICT')
+  })
+})
+
+test('only the bars are marked when asked, with the label and the colour asked for', async () => {
+  await withSong(WALTZ, async ({ project, beats, markers }) => {
+    await beats({ projectPath: project, clipId: 'music', writeMarkers: true, markAt: 'bars', labelPrefix: 'Drop', color: '#ff5500' })
+    assert.deepEqual(
+      (await markers()).map(({ frame, label, color }) => ({ frame, label, color })),
+      [{ frame: 130, label: 'Drop 1', color: '#ff5500' }, { frame: 175, label: 'Drop 2', color: '#ff5500' }],
+    )
+  })
+})
+
+test('what is known of the song reaches the engine', async () => {
+  await withSong(WALTZ, async ({ song, asked, beats }) => {
+    await beats({ mediaPath: song, bpm: 75, firstDownbeat: 0.6, beatsPerBar: 3 })
+    const args = JSON.parse(await fs.readFile(asked, 'utf8'))
+    assert.deepEqual(args.slice(-6), ['--bpm', '75', '--first-downbeat', '0.6', '--beats-per-bar', '3'])
+  })
+})
+
+test('a sound without a beat has no tempo and no frames', async () => {
+  await withSong(null, async ({ song, beats }) => {
+    assert.deepEqual(await beats({ mediaPath: song }), { bpm: null, fps: 30, beatFrames: [], barFrames: [], markersWritten: 0 })
+  })
+})
+
+test('without the model, or without its runtime, the tool says so', async () => {
+  await withSong(WALTZ, async ({ song, beats }) => {
+    assert.deepEqual(findBeatModel(), { modelsDir: process.env.EDITOR_MODELS_DIR, runtime: process.env.EDITOR_ONNXRUNTIME_PATH })
+    await fs.rm(process.env.EDITOR_ONNXRUNTIME_PATH)
+    await assert.rejects(beats({ mediaPath: song }), /beat model is not installed/)
+  })
+})

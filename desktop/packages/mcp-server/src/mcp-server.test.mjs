@@ -8,7 +8,6 @@ import readline from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { detectBeats, detectBeatsFromFile, parseWavBuffer } from './beats.mjs'
 import {
   MCP_TOOLS,
   assertGenericCliFallbackAllowed,
@@ -75,27 +74,6 @@ function buildPulseSamples({ bpm = 120, durationSec = 5.0, sampleRate = 44100 } 
   return { samples, sampleRate }
 }
 
-function buildDrumLoopSamples({ bpm, durationSec = 12, sampleRate = 22050 }) {
-  const samples = new Float32Array(Math.floor(durationSec * sampleRate))
-  let noise = 1
-  const hit = (start, amplitude, waveform) => {
-    for (let i = 0; i < 0.06 * sampleRate && start + i < samples.length; i += 1) {
-      samples[start + i] += amplitude * Math.exp(-i / (0.015 * sampleRate)) * waveform(i)
-    }
-  }
-  const kick = (i) => Math.sin((2 * Math.PI * 80 * i) / sampleRate)
-  const hat = () => {
-    noise = (noise * 16807) % 2147483647
-    return (noise / 2147483647) * 2 - 1
-  }
-  for (let beat = 0; (beat * 60) / bpm < durationSec - 0.1; beat += 1) {
-    const start = Math.round(((beat * 60) / bpm) * sampleRate)
-    if (beat % 2 === 0) hit(start, 0.9, kick)
-    hit(start, 0.3, hat)
-  }
-  return { samples, sampleRate }
-}
-
 function encodeWavPcm16(samples, sampleRate, channels = 1) {
   const bytesPerSample = 2
   const dataBytes = samples.length * channels * bytesPerSample
@@ -121,55 +99,6 @@ function encodeWavPcm16(samples, sampleRate, channels = 1) {
       buf.writeInt16LE(intVal, off)
       off += 2
     }
-  }
-  return buf
-}
-
-function encodeWavFloat32(samples, sampleRate) {
-  const dataBytes = samples.length * 4
-  const buf = Buffer.alloc(44 + dataBytes)
-  buf.write('RIFF', 0, 'ascii')
-  buf.writeUInt32LE(36 + dataBytes, 4)
-  buf.write('WAVE', 8, 'ascii')
-  buf.write('fmt ', 12, 'ascii')
-  buf.writeUInt32LE(16, 16)
-  buf.writeUInt16LE(3, 20)
-  buf.writeUInt16LE(1, 22)
-  buf.writeUInt32LE(sampleRate, 24)
-  buf.writeUInt32LE(sampleRate * 4, 28)
-  buf.writeUInt16LE(4, 32)
-  buf.writeUInt16LE(32, 34)
-  buf.write('data', 36, 'ascii')
-  buf.writeUInt32LE(dataBytes, 40)
-  for (let i = 0; i < samples.length; i += 1) {
-    buf.writeFloatLE(samples[i], 44 + i * 4)
-  }
-  return buf
-}
-
-function encodeWavPcm24(samples, sampleRate) {
-  const dataBytes = samples.length * 3
-  const buf = Buffer.alloc(44 + dataBytes)
-  buf.write('RIFF', 0, 'ascii')
-  buf.writeUInt32LE(36 + dataBytes, 4)
-  buf.write('WAVE', 8, 'ascii')
-  buf.write('fmt ', 12, 'ascii')
-  buf.writeUInt32LE(16, 16)
-  buf.writeUInt16LE(1, 20)
-  buf.writeUInt16LE(1, 22)
-  buf.writeUInt32LE(sampleRate, 24)
-  buf.writeUInt32LE(sampleRate * 3, 28)
-  buf.writeUInt16LE(3, 32)
-  buf.writeUInt16LE(24, 34)
-  buf.write('data', 36, 'ascii')
-  buf.writeUInt32LE(dataBytes, 40)
-  for (let i = 0; i < samples.length; i += 1) {
-    const val = Math.round(Math.max(-1, Math.min(1, samples[i])) * 8388607)
-    const u = val < 0 ? val + 0x1000000 : val
-    const off = 44 + i * 3
-    buf[off] = u & 0xff
-    buf[off + 1] = (u >> 8) & 0xff
-    buf[off + 2] = (u >> 16) & 0xff
   }
   return buf
 }
@@ -526,154 +455,6 @@ test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query
   } finally {
     if (prevGuides === undefined) delete process.env.EDITOR_MCP_EXTRA_GUIDES
     else process.env.EDITOR_MCP_EXTRA_GUIDES = prevGuides
-  }
-})
-
-test('beats reports the tempo of the music, not the spacing of the kick drum', async () => {
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-tempo-'))
-  const bpmOf = async ({ samples, sampleRate }) => {
-    const wavPath = path.join(workDir, 'loop.wav')
-    await fs.writeFile(wavPath, encodeWavPcm16(samples, sampleRate))
-    return (await detectBeatsFromFile(wavPath)).bpm
-  }
-  try {
-    for (const bpm of [90, 120, 140]) {
-      const measured = await bpmOf(buildDrumLoopSamples({ bpm }))
-      assert.ok(Math.abs(measured - bpm) <= 1, `kick on every other beat at ${bpm} BPM read as ${measured}`)
-    }
-    for (const bpm of [40, 60, 170, 220]) {
-      const measured = await bpmOf(buildPulseSamples({ bpm, durationSec: 12 }))
-      assert.ok(Math.abs(measured - bpm) <= 1, `kick on every beat at ${bpm} BPM read as ${measured}`)
-    }
-    assert.equal(await bpmOf({ samples: new Float32Array(44100), sampleRate: 22050 }), null)
-  } finally {
-    await fs.rm(workDir, { recursive: true, force: true })
-  }
-})
-
-test('beats detects 120 BPM WAV pulse accurately and writes atomic markers with backup', async () => {
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-beats-'))
-  try {
-    const { samples, sampleRate } = buildPulseSamples({ bpm: 120, durationSec: 5.0 })
-    const wav16 = encodeWavPcm16(samples, sampleRate, 2)
-    const wavPath = path.join(workDir, 'pulse-120bpm.wav')
-    await fs.writeFile(wavPath, wav16)
-
-    // Verify 24-bit PCM and 32-bit float WAV parsers too.
-    const parsed24 = parseWavBuffer(encodeWavPcm24(samples.subarray(0, 1000), sampleRate))
-    assert.equal(parsed24.sampleRate, sampleRate)
-    assert.equal(parsed24.samples.length, 1000)
-    const parsedF32 = parseWavBuffer(encodeWavFloat32(samples.subarray(0, 1000), sampleRate))
-    assert.equal(parsedF32.sampleRate, sampleRate)
-    assert.ok(Math.abs(parsedF32.samples[10] - samples[10]) < 1e-5)
-
-    // Pure-JS direct check
-    const rawBeats = detectBeats(samples, sampleRate, { strength: 0.5 })
-    assert.ok(rawBeats.length >= 8 && rawBeats.length <= 10, `got ${rawBeats.length} beats`)
-
-    // File helper check
-    const fileResult = await detectBeatsFromFile(wavPath, { fps: 30, strength: 0.5 })
-    assert.ok(fileResult.bpm !== null && Math.abs(fileResult.bpm - 120) <= 2, `expected ~120 BPM, got ${fileResult.bpm}`)
-    assert.equal(fileResult.count, fileResult.frames.length)
-
-    // Tool call with clipId + writeMarkers: true
-    const projectPath = path.join(workDir, 'project.json')
-    const proj = makeBaseProject({ m0: wavPath, a_song: wavPath })
-    proj.timeline.items.push({
-      id: 'a1',
-      trackId: 'a0',
-      from: 0,
-      durationInFrames: 150,
-      type: 'audio',
-      mediaId: 'a_song',
-      sourceStart: 0,
-      sourceDuration: 150,
-      speed: 1,
-    })
-    await fs.writeFile(projectPath, JSON.stringify(proj, null, 2), 'utf8')
-
-    const res = await handleToolCall('beats', {
-      clipId: 'a1',
-      projectPath,
-      writeMarkers: true,
-      baseRevision: 1,
-      labelPrefix: 'Drop',
-      color: '#ff5500',
-    })
-    const payload = JSON.parse(res.content[0].text)
-    assert.equal(payload.fps, 30)
-    assert.equal(payload.revision, 2)
-    assert.ok(Math.abs(payload.bpm - 120) <= 2)
-    assert.ok(payload.markersWritten >= 8)
-    assert.equal(payload.markersWritten, payload.frames.length)
-
-    const updated = JSON.parse(await fs.readFile(projectPath, 'utf8'))
-    assert.equal(updated.revision, 2)
-    assert.equal(updated.timeline.markers.length, payload.markersWritten)
-    assert.equal(updated.timeline.markers[0].label, 'Drop 1')
-    assert.equal(updated.timeline.markers[0].color, '#ff5500')
-    for (let i = 1; i < updated.timeline.markers.length; i += 1) {
-      assert.ok(updated.timeline.markers[i].frame > updated.timeline.markers[i - 1].frame)
-    }
-
-    // Stale baseRevision on beats marker write is rejected cleanly.
-    await assert.rejects(
-      handleToolCall('beats', {
-        clipId: 'a1',
-        projectPath,
-        writeMarkers: true,
-        baseRevision: 1,
-      }),
-      (err) => err?.code === 'REVISION_CONFLICT',
-    )
-
-    // Running again with writeMarkers: true deduplicates existing marker frames.
-    const res2 = await handleToolCall('beats', {
-      clipId: 'a1',
-      projectPath,
-      writeMarkers: true,
-      baseRevision: 2,
-    })
-    const payload2 = JSON.parse(res2.content[0].text)
-    assert.equal(payload2.markersWritten, 0)
-
-    const backups = await fs.readdir(path.join(workDir, 'backups'))
-    assert.equal(backups.length, 1)
-
-    // Verify native addon and native `editor audio-pcm` decode paths for non-WAV files (zero external ffmpeg).
-    const pulse16k = buildPulseSamples({ bpm: 120, durationSec: 5.0, sampleRate: 16000 }).samples
-    const fakeMp4Path = path.join(workDir, 'pulse-120bpm.mp4')
-    await fs.writeFile(fakeMp4Path, 'non-wav-container-stub')
-
-    const addonDecoded = await detectBeatsFromFile(fakeMp4Path, {
-      fps: 30,
-      addon: { decodeAudioMono16k: async () => pulse16k },
-    })
-    assert.ok(addonDecoded.bpm !== null && Math.abs(addonDecoded.bpm - 120) <= 2, `addon BPM ${addonDecoded.bpm}`)
-
-    const f32Path = path.join(workDir, 'fixture-16k.f32')
-    await fs.writeFile(f32Path, Buffer.from(pulse16k.buffer, pulse16k.byteOffset, pulse16k.byteLength))
-    const mockCli = path.join(workDir, 'mock-editor-audio.mjs')
-    await fs.writeFile(
-      mockCli,
-      `#!/usr/bin/env node\nimport * as fs from 'node:fs/promises'\nconst args = process.argv.slice(2)\nif (args[0] !== 'audio-pcm') process.exit(2)\nconst outIdx = args.indexOf('--out')\nawait fs.copyFile(${JSON.stringify(f32Path)}, args[outIdx + 1])\nconsole.log(JSON.stringify({ sampleRate: 16000 }))\n`,
-      { mode: 0o755 },
-    )
-    const prevCli = process.env.EDITOR_CLI_BIN
-    process.env.EDITOR_CLI_BIN = mockCli
-    try {
-      const cliRes = await handleToolCall('beats', { mediaPath: fakeMp4Path, fps: 30 })
-      const cliPayload = JSON.parse(cliRes.content[0].text)
-      assert.ok(cliPayload.bpm !== null && Math.abs(cliPayload.bpm - 120) <= 2, `CLI BPM ${cliPayload.bpm}`)
-    } finally {
-      if (prevCli === undefined) delete process.env.EDITOR_CLI_BIN
-      else process.env.EDITOR_CLI_BIN = prevCli
-    }
-
-    const beatsSource = await fs.readFile(path.join(here, 'beats.mjs'), 'utf8')
-    assert.doesNotMatch(beatsSource, /\bffmpeg\b/i)
-  } finally {
-    await fs.rm(workDir, { recursive: true, force: true })
   }
 })
 

@@ -34,7 +34,7 @@
 ### `editor-vision`
 - Single ONNX Runtime environment per process loaded from pinned `vendor/onnxruntime/<platform>/` (`ort` without download features, telemetry off; zero HTTP crates).
 - SHA-256 verified `ModelStore` supporting Whisper base speech-to-text (`TranscriptProvider`) and opt-in Apache-2.0 SAM 2.1 Hiera Tiny segmentation (`RotoProvider`) with `MemoryBudget` reservation checks.
-- `beat_this.rs` runs the "Beat This!" small model (MIT, 11 MB, shipped in the apps' `models/` resources) over a song's 22.05 kHz mono mix and returns the beats and downbeats heard; `editor beat-track` prints them for the `beats` tool.
+- `beat_this.rs` runs the "Beat This!" small model (MIT, 11 MB, shipped in the apps' `models/` resources) over a song's 22.05 kHz mono mix and returns the beats and downbeats heard. `editor-engine::beats::song_beats` fits the steady beat and bar grid to them; it is the one beat analysis, behind Mark Beats and the smooth edit in the app (`AiBridge.songBeats`), `editor beats` and the `beats` tool. A missing model is an error.
 
 ### `editor-audio-host` and `editor-plugins`
 - `editor-audio-host`: Out-of-process crash-isolated CLAP 1.2, VST3 (>= 3.8.0 MIT), and AudioUnit host (`editor-audio-worker`) over shared memory with automatic per-bus PDC and native editor windows.
@@ -51,7 +51,7 @@
 - Modular `playback/` scheduler (`control`, `kits`, `maker`, `producer`), keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
-- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `audio-pcm`).
+- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `beats`).
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView` viewport hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - Desktop shell (`editor-ui` + `electron-main`): desktop-first 1B architecture (zero browser-legacy storage/fallbacks), dockable workspaces, Icon-Tab 2A inspector, and native preflight/file pickers.
@@ -76,7 +76,7 @@ One table of English-only tools over the native Rust engine (zero external `ffmp
 | `catalog` | Lists capabilities, all Session commands (incl. `insertItems`, `patchItems`, `setMarkers`, `setTimelineInOut`, `setUiMeta` with `params`), `cliSubcommands`, GPU/warp effects, transitions, and layer styles (`editor catalog --json`). |
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
-| `beats` | Detects bass hits via native 16 kHz PCM decode, fits the steady beat and bar grid of the song (`fitBeatGrid`) to the beats the beat model hears (to the bass when the model is not installed), and inserts sorted markers. |
+| `beats` | Finds the tempo, beats and bars of a song through `editor beats`, maps them to timeline frames and inserts sorted markers. |
 | `projects`, `create_project`, `import_media` | List, create and fill projects of the app's library (`library.mjs`; `test/library.test.ts` reads the result back through `workspace-fs`). |
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |

@@ -11,6 +11,7 @@ use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
 use editor_core::session::Session;
+use editor_engine::beats::KnownSong;
 use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig};
 use editor_engine::lottie::LottieKit;
 use editor_engine::render_graph::TwoTierNodeCache;
@@ -74,6 +75,15 @@ where
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     run_with_cli_stack(move || run_cli(args))
+}
+
+fn number<T: std::str::FromStr>(value: Option<String>, name: &str) -> Result<Option<T>, String> {
+    value
+        .map(|v| {
+            v.parse()
+                .map_err(|_| format!("{name} wants a number, got {v:?}"))
+        })
+        .transpose()
 }
 
 fn run_cli(args: Vec<String>) -> ExitCode {
@@ -202,19 +212,23 @@ fn run_cli(args: Vec<String>) -> ExitCode {
             .map_err(CliError::from),
             None => Err(CliError::from("subtitles needs --out <file.srt|.vtt|.ass>")),
         },
-        Some("audio-pcm") if args.len() >= 2 => match flag("--out") {
-            Some(out) => {
-                audio_pcm(Path::new(&args[1]), &PathBuf::from(out)).map_err(CliError::from)
-            }
-            None => Err(CliError::from("audio-pcm needs --out <file.f32>")),
-        },
-        Some("beat-track") if args.len() >= 2 => match (flag("--models"), flag("--runtime")) {
-            (Some(models), Some(runtime)) => {
-                media::beat_track(Path::new(&args[1]), Path::new(&models), Path::new(&runtime))
-                    .map_err(CliError::from)
-            }
+        Some("beats") if args.len() >= 2 => match (flag("--models"), flag("--runtime")) {
+            (Some(models), Some(runtime)) => (|| -> Result<(), String> {
+                let known = KnownSong {
+                    bpm: number(flag("--bpm"), "--bpm")?,
+                    first_downbeat: number(flag("--first-downbeat"), "--first-downbeat")?,
+                    beats_per_bar: number(flag("--beats-per-bar"), "--beats-per-bar")?,
+                };
+                media::beats(
+                    Path::new(&args[1]),
+                    Path::new(&models),
+                    Path::new(&runtime),
+                    &known,
+                )
+            })()
+            .map_err(CliError::from),
             _ => Err(CliError::from(
-                "beat-track needs --models <dir> and --runtime <ONNX Runtime library>",
+                "beats needs --models <dir> and --runtime <ONNX Runtime library>",
             )),
         },
         Some("thumbnail") if args.len() >= 2 => match (flag("--at"), flag("--out")) {
@@ -436,7 +450,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe [--record] <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor beat-track <media> --models <dir> --runtime <onnxruntime library>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe [--record] <file>\n       editor waveform <file> [--rate R]\n       editor beats <media> --models <dir> --runtime <onnxruntime library> [--bpm <tempo>] [--first-downbeat <seconds>] [--beats-per-bar <n>]\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]
        editor interchange <export|import> <input> --out <output> [--format otio|fcpxml|edl|aaf] [--name <title>] [--drop-frame] [--sample-rate <hz>] [--fps <fps>] [--width W --height H]";
 
 fn resolve_project_media(
@@ -1212,34 +1226,6 @@ fn loudness(path: &Path) -> Result<(), String> {
         "truePeakDb": num(meter.true_peak_db()),
     });
     println!("{out}");
-    Ok(())
-}
-
-fn audio_pcm(path: &Path, out: &Path) -> Result<(), String> {
-    use std::io::Write;
-
-    let samples = editor_media::audio::decode_mono_16k(path).map_err(|e| e.to_string())?;
-    if let Some(parent) = out.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    let file = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let mut writer = std::io::BufWriter::new(file);
-    for sample in &samples {
-        writer
-            .write_all(&sample.to_le_bytes())
-            .map_err(|e| format!("{}: {e}", out.display()))?;
-    }
-    writer
-        .flush()
-        .map_err(|e| format!("{}: {e}", out.display()))?;
-    let bytes = samples.len() * std::mem::size_of::<f32>();
-    println!(
-        "{{\"sampleRate\":16000,\"samples\":{},\"bytes\":{}}}",
-        samples.len(),
-        bytes
-    );
     Ok(())
 }
 

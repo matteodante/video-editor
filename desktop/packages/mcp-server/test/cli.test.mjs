@@ -6,6 +6,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { findBeatModel } from '../src/beat-model.mjs'
 import { runCli } from '../src/cli.mjs'
 import { MCP_TOOLS, handleToolCall } from '../src/tools.mjs'
 
@@ -119,7 +120,8 @@ function comparable(text, { dir }) {
 }
 
 for (const { name } of MCP_TOOLS) {
-  test(`${name} is the same as a command and as a tool`, async () => {
+  const skip = name === 'beats' && !findBeatModel() && 'the beat model is not fetched'
+  test(`${name} is the same as a command and as a tool`, { skip }, async () => {
     assert.ok(SAME_CALL[name], `add ${name} to SAME_CALL`)
     await withLibraries(2, async (a, b) => {
       const asCommand = await cli(SAME_CALL[name](a)[0])

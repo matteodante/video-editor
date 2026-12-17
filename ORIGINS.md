@@ -19,7 +19,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-cli/` | `v2` | |
 | `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
 | `crates/editor-cli/src/captions.rs` | `v2` | `editor transcribe`, `editor captions` (a transcript as the timeline plays it, as SRT, WebVTT or ASS) and `editor subtitles` (format conversion) |
-| `crates/editor-cli/src/media.rs` | `v2` | `editor probe` (and its `--record` library form), `beat-track`, `thumbnail`, `filmstrip` and `proxy` |
+| `crates/editor-cli/src/media.rs` | `v2` | `editor probe` (and its `--record` library form), `beats`, `thumbnail`, `filmstrip` and `proxy` |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
@@ -106,7 +106,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
 | `crates/editor-bridge/src/captions.rs` | `v2` | SRT, WebVTT and ASS read and written for the desktop shell, and project transcripts mapped onto the cut timeline as captions |
 | `crates/editor-bridge/src/transcribe.rs` | `v2` | engine-process calls for local transcription and the model store (`transcribeMedia`, `visionModels`, `visionInstallPart`, `visionRemoveModel`) |
-| `crates/editor-engine/src/beats.rs` | `v2` | beats and bars of a media file: native 22.05 kHz mono decode and the beat model of `editor-vision` |
+| `crates/editor-engine/src/beats.rs` | `v2` | beats and bars of a media file, the one analysis of the app, the CLI and the MCP tools: native 22.05 kHz mono decode, the beat model of `editor-vision` and the grid |
+| `crates/editor-engine/src/beats/grid.rs` (and `grid/tests.rs`) | `v2` | steady beat and bar grid fitted to the beats the model heard and to the onsets of the sound |
 | `crates/editor-engine/src/transcript.rs` | `v2` | local transcription of a media file: native 16 kHz decode, the `MemoryBudget` inference ceiling, Whisper from `editor-vision`, returned in source seconds |
 | `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
 | `crates/editor-engine/examples/transcribe_stages.rs` | `v2` | memory diagnosis: physical footprint and peak after the encoder, the first decoder pass and the greedy loop of one 30 s window |
