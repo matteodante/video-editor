@@ -931,14 +931,6 @@ mod tests {
                 retime: Some(retime),
                 require_providers: false,
             };
-            let lotties = crate::lottie::LottieKit::new(HashMap::new());
-            let lottie_frames = |id: &str,
-                                 timing: &editor_core::lottie::LottieTiming,
-                                 local: i64,
-                                 fps: f64,
-                                 size: (u32, u32)| {
-                lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
-            };
             let drawer = FrameDrawer {
                 device: &gpu.device,
                 queue: Some(&gpu.queue),
@@ -948,7 +940,7 @@ mod tests {
                 pictures: &|_| None,
                 place: &place,
                 text: None,
-                lottie: Some(&lottie_frames),
+                lottie: None,
                 transitions: None,
                 effects: None,
                 pin: None,
