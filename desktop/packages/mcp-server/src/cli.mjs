@@ -1,5 +1,6 @@
 // The command line over the same tool table the MCP server exposes: every tool is a command, its input schema is the
 // list of flags, and `handleToolCall` does the work for both.
+import crypto from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,7 @@ const POSITIONAL = {
   run: ['projectPath'],
   frame: ['projectPath', 'frame'],
   export: ['projectPath', 'outPath'],
+  cli: ['subcommand', 'args'],
 }
 
 class UsageError extends Error {}
@@ -75,13 +77,20 @@ async function parseValue(key, prop, text, stdin) {
     if (text !== 'true' && text !== 'false') throw new UsageError(`${flag} is true or false, not "${text}"`)
     return text === 'true'
   }
+  let raw
+  try {
+    raw = await readValue(text, stdin)
+  } catch (err) {
+    throw new UsageError(`${flag} could not read ${text.slice(1)}: ${err.message}`)
+  }
   let value
   try {
-    value = JSON.parse(await readValue(text, stdin))
+    value = JSON.parse(raw)
   } catch (err) {
     throw new UsageError(`${flag} is not valid JSON: ${err.message}`)
   }
-  if (Array.isArray(value) !== (prop.type === 'array')) throw new UsageError(`${flag} is a JSON ${prop.type}`)
+  const matchesType = prop.type === 'array' ? Array.isArray(value) : typeof value === 'object' && value !== null && !Array.isArray(value)
+  if (!matchesType) throw new UsageError(`${flag} is a JSON ${prop.type}`)
   return value
 }
 
@@ -113,6 +122,7 @@ async function parseArgs(tool, argv, stdin) {
         throw new UsageError(`unknown flag --${flag} (${Object.keys(properties).map((k) => `--${kebab(k)}`).join(', ')})`)
       }
       if (negated) {
+        if (inline !== undefined) throw new UsageError(`--${flag} takes no value`)
         await set(key, 'false')
         continue
       }
@@ -146,7 +156,7 @@ async function printResult(name, result, stdout) {
     let text = part.text
     const meta = image ? JSON.parse(text) : null
     if (meta && !meta.path) {
-      const file = path.join(os.tmpdir(), `${name}-${process.pid}-${Date.now()}.png`)
+      const file = path.join(os.tmpdir(), `${name}-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.png`)
       await fs.writeFile(file, Buffer.from(image.data, 'base64'))
       text = JSON.stringify({ path: file, ...meta })
     }
@@ -156,12 +166,25 @@ async function printResult(name, result, stdout) {
 
 function progressLine(stderr) {
   let last = -1
-  return ({ done, total }) => {
-    const percent = total > 0 ? Math.floor((100 * done) / total) : 0
-    if (percent === last) return
-    last = percent
-    if (stderr.isTTY) stderr.write(`\r${percent}% (${done}/${total} frames)`)
-    else if (percent % 10 === 0) stderr.write(`${percent}% (${done}/${total} frames)\n`)
+  let wroteTty = false
+  return {
+    update({ done, total }) {
+      const percent = total > 0 ? Math.floor((100 * done) / total) : 0
+      if (stderr.isTTY) {
+        if (percent === last) return
+        last = percent
+        wroteTty = true
+        stderr.write(`\r${percent}% (${done}/${total} frames)`)
+      } else {
+        const bucket = Math.floor(percent / 10)
+        if (bucket === last) return
+        last = bucket
+        stderr.write(`${percent}% (${done}/${total} frames)\n`)
+      }
+    },
+    finish() {
+      if (wroteTty) stderr.write('\n')
+    },
   }
 }
 
@@ -179,17 +202,33 @@ export async function runCli(argv, { stdin = process.stdin, stdout = process.std
     stdout.write(`${toolUsage(program, tool)}\n`)
     return 0
   }
+  const progress = progressLine(stderr)
   try {
     const native = tool === undefined || tool.name === 'cli'
-    const [subcommand, ...args] = tool ? rest : argv
     const name = native ? 'cli' : tool.name
-    const input = native ? { subcommand, args } : await parseArgs(tool, rest, stdin)
-    await printResult(name, await handleToolCall(name, input, { onProgress: progressLine(stderr) }), stdout)
+    let input
+    if (tool === undefined) {
+      input = { subcommand: command, args: rest }
+    } else if (tool.name === 'cli') {
+      if (rest.length === 0) throw new UsageError('missing <subcommand>')
+      const usesFlags = /^--(subcommand|args)(=|$)/.test(rest[0])
+      input = usesFlags ? await parseArgs(tool, rest, stdin) : { subcommand: rest[0], args: rest.slice(1) }
+    } else {
+      input = await parseArgs(tool, rest, stdin)
+    }
+    let result
+    try {
+      result = await handleToolCall(name, input, { onProgress: progress.update })
+    } finally {
+      progress.finish()
+    }
+    await printResult(name, result, stdout)
     return 0
   } catch (err) {
     const wrongCommand = tool === undefined && err.code === 'UNSUPPORTED_SUBCOMMAND'
-    const isUsage = err instanceof UsageError || wrongCommand
-    const code = typeof err.code === 'string' && !wrongCommand ? ` [${err.code}]` : ''
+    const wrongSubcommand = tool?.name === 'cli' && err.code === 'UNSUPPORTED_SUBCOMMAND'
+    const isUsage = err instanceof UsageError || wrongCommand || wrongSubcommand
+    const code = typeof err.code === 'string' && !wrongCommand && !wrongSubcommand ? ` [${err.code}]` : ''
     stderr.write(`${program}: ${wrongCommand ? `unknown command "${command}"` : `${err.message}${code}`}\n`)
     if (isUsage) stderr.write(`See \`${[program, ...(tool ? [kebab(tool.name)] : []), '--help'].join(' ')}\`.\n`)
     return isUsage ? 2 : 1

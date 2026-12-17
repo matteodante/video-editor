@@ -113,7 +113,7 @@ function comparable(text, { dir }) {
   return text
     .replaceAll(JSON.stringify(dir).slice(1, -1), '<dir>')
     .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '<uuid>')
-    .replace(/("projectId": |projects[/\\]+)"?(?!p1)[0-9A-Za-z]{8}/g, '$1<id>')
+    .replace(/("projectId": |projects[/\\]+)"?(?!p1\b)[0-9A-Za-z]{8}/g, '$1<id>')
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>')
     .replace(/"durationMs": \d+|[\d.]+ frames a second/g, '<speed>')
 }
@@ -142,9 +142,15 @@ for (const { name } of MCP_TOOLS) {
 
 test('a native subcommand works without `cli` in front', async () => {
   await withLibraries(1, async (library) => {
-    const [short, long] = [await cli(['loudness', library.song]), await cli(['cli', 'loudness', library.song])]
+    const [short, long, flagged] = [
+      await cli(['loudness', library.song]),
+      await cli(['cli', 'loudness', library.song]),
+      await cli(['cli', '--subcommand', 'loudness', '--args', library.song]),
+    ]
     assert.equal(short.code, 0, short.stderr)
+    assert.equal(flagged.code, 0, flagged.stderr)
     assert.equal(comparable(short.stdout, library), comparable(long.stdout, library))
+    assert.equal(comparable(flagged.stdout, library), comparable(long.stdout, library))
   })
 })
 
@@ -177,13 +183,19 @@ test('a picture is kept where --out-path says', async () => {
 test('wrong usage exits 2 and says where to look; a tool that fails exits 1', async () => {
   const usage = [
     [['nope'], /unknown command "nope"/],
+    [['cli'], /missing --subcommand|missing <subcommand>/],
+    [['cli', 'nope'], /Unknown or disallowed `cli` subcommand/],
     [['probe'], /missing --media-path/],
     [['probe', 'a.mp4', 'b.mp4'], /unexpected argument "b\.mp4"/],
     [['probe', '--size', '3'], /unknown flag --size \(--media-path\)/],
     [['search', 'cut', '--limit', 'many'], /--limit is a number/],
     [['search', 'cut', '--limit'], /--limit needs a value/],
+    [['run', 'p.json', '--command', 'null'], /--command is a JSON object/],
+    [['run', 'p.json', '--command', '123'], /--command is a JSON object/],
     [['run', 'p.json', '--commands', '{"op":1}'], /--commands is a JSON array/],
     [['run', 'p.json', '--commands', 'cut'], /--commands is not valid JSON/],
+    [['run', 'p.json', '--commands', `@${path.join(os.tmpdir(), 'no-such-commands.json')}`], /could not read/i],
+    [['run', 'p.json', '--no-dry-run=true'], /--no-dry-run takes no value/],
     [['run', 'p.json', '--project-path', 'q.json', '--project-path', 'r.json'], /--project-path is given twice/],
   ]
   for (const [argv, message] of usage) {
@@ -207,4 +219,6 @@ test('help lists every tool, and every argument of one', async () => {
   const frame = await cli(['help', 'frame'])
   for (const flag of ['--project-path', '--frame', '--out-path']) assert.ok(frame.stdout.includes(flag), flag)
   assert.deepEqual(await cli(['frame', '--help']), frame)
+  const cliHelp = await cli(['cli', '--help'])
+  assert.match(cliHelp.stdout, /usage: editor-mcp cli <subcommand> \[args\.\.\.\]/)
 })
