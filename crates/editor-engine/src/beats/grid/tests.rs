@@ -5,6 +5,8 @@ const RATE: u32 = 22_050;
 struct Song {
     bpm: f64,
     end_bpm: f64,
+    /// When the song jumps to another tempo, and to which.
+    change: Option<(f64, f64)>,
     first: f64,
     seconds: f64,
     beats_per_bar: usize,
@@ -15,6 +17,7 @@ impl Song {
         Self {
             bpm,
             end_bpm: bpm,
+            change: None,
             first,
             seconds,
             beats_per_bar,
@@ -23,7 +26,11 @@ impl Song {
 
     fn beats(&self) -> Vec<f64> {
         let next = |time: &f64| {
-            Some(time + 60.0 / (self.bpm + (self.end_bpm - self.bpm) * time / self.seconds))
+            let bpm = match self.change {
+                Some((at, bpm)) if *time >= at => bpm,
+                _ => self.bpm + (self.end_bpm - self.bpm) * time / self.seconds,
+            };
+            Some(time + 60.0 / bpm)
         };
         std::iter::successors(Some(self.first), next)
             .take_while(|&time| time < self.seconds)
@@ -141,6 +148,25 @@ fn a_song_that_speeds_up_keeps_the_beats_heard_unless_it_is_described() {
     let found = song.fit(&heard, &known).expect("beats");
     for pair in found.beats.windows(2) {
         assert!((pair[1] - pair[0] - found.beat_seconds).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_song_that_changes_tempo_keeps_the_beats_heard() {
+    // Two songs one after the other, and a long one that changes after the minutes the grid is fitted on.
+    for (bpm, at, then, seconds) in [(120.0, 90.0, 90.0, 180.0), (120.0, 610.0, 126.0, 700.0)] {
+        let song = Song {
+            change: Some((at, then)),
+            ..Song::steady(bpm, 0.25, seconds, 4)
+        };
+        let heard = heard(&song);
+        let found = song.fit(&heard, &KnownSong::default()).expect("beats");
+        let drift = found.drift_seconds;
+        assert!(!found.steady, "{bpm} then {then} at {at} s: {drift} s off");
+        assert_eq!(
+            (&found.beats, &found.bars),
+            (&heard.beats, &heard.downbeats)
+        );
     }
 }
 

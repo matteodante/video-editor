@@ -15,6 +15,8 @@ const TEMPO_RANGE: f64 = 0.015;
 /// A song straying further than this from its grid is heard off the beat.
 const STEADY_SECONDS: f64 = 0.05;
 const MIN_HEARD_BEATS: usize = 4;
+/// Beats a stretch needs to have a tempo of its own.
+const MIN_STRETCH_BEATS: usize = 8;
 /// Beats in a bar, the usual ones first.
 const METERS: [u32; 2] = [4, 3];
 const FITTED_SECONDS: usize = 600;
@@ -63,7 +65,7 @@ impl Onsets {
 
     /// Those of the bass and of the whole band.
     fn of_sound(samples: &[f32], rate: u32) -> [Self; 2] {
-        let hop = ((f64::from(rate) * HOP_SECONDS).round() as usize).max(1);
+        let hop = hop_samples(rate);
         let alpha = 1.0 - (-TAU * BASS_HZ / f64::from(rate)).exp();
         let (mut first, mut second) = (0.0, 0.0);
         let (bass, band): (Vec<f64>, Vec<f64>) = samples
@@ -178,20 +180,50 @@ impl Onsets {
             .map_or(from, |(phase, _)| phase)
     }
 
-    /// The furthest the pulse of any stretch lies from `pulse`, leaving out stretches without a clear one.
+    /// The furthest the pulse of any stretch lies from `pulse`. A stretch without a clear pulse at that tempo is half a
+    /// beat off when its beats keep a tempo of their own, and left out otherwise.
     fn drift(&self, pulse: &Pulse) -> f64 {
         let hops = self.strength.len();
         let window = ((DRIFT_WINDOW_SECONDS / self.hop).min(hops as f64 / 3.0) as usize).max(1);
         (0..=hops - window)
             .step_by(window.div_ceil(2))
-            .map(|from| self.pulse(pulse.bpm, from..from + window))
-            .filter(|local| local.clarity >= pulse.clarity / 2.0)
-            .map(|local| {
-                let beats = (local.phase - pulse.phase) / pulse.beat();
-                (beats - beats.round()).abs() * pulse.beat()
+            .map(|from| {
+                let stretch = from..from + window;
+                let local = self.pulse(pulse.bpm, stretch.clone());
+                if local.clarity >= pulse.clarity / 2.0 {
+                    let beats = (local.phase - pulse.phase) / pulse.beat();
+                    (beats - beats.round()).abs() * pulse.beat()
+                } else if self.keeps_another_tempo(stretch, pulse) {
+                    pulse.beat() / 2.0
+                } else {
+                    0.0
+                }
             })
             .fold(0.0, f64::max)
     }
+
+    /// Whether the beats of a stretch pulse clearly at a tempo of their own, which is not that of `pulse`, its half or
+    /// its double.
+    fn keeps_another_tempo(&self, stretch: Range<usize>, pulse: &Pulse) -> bool {
+        let times: Vec<f64> = stretch
+            .clone()
+            .filter(|&h| self.strength[h] > 0.0)
+            .map(|h| h as f64 * self.hop)
+            .collect();
+        if times.len() < MIN_STRETCH_BEATS {
+            return false;
+        }
+        tempo_of(&times).is_some_and(|tempo| {
+            [0.5, 1.0, 2.0]
+                .iter()
+                .all(|multiple| (tempo / (multiple * pulse.bpm) - 1.0).abs() > TEMPO_RANGE)
+                && self.pulse(tempo, stretch).clarity >= pulse.clarity / 2.0
+        })
+    }
+}
+
+fn hop_samples(rate: u32) -> usize {
+    ((f64::from(rate) * HOP_SECONDS).round() as usize).max(1)
 }
 
 /// Mean tempo of the beats heard, leaving out the gaps where one was missed or added.
@@ -300,7 +332,9 @@ pub(super) fn fit(
         .first_downbeat
         .unwrap_or(phase + start as f64 * pulse.beat())
         .rem_euclid(bar_seconds);
-    let drift_seconds = impulses.drift(&placed);
+    // The grid is fitted on the first minutes of the song and laid over all of it, so it is held to every beat heard.
+    let whole = Onsets::of_beats(heard, samples.len() / hop_samples(rate), hop);
+    let drift_seconds = whole.drift(&placed);
     let steady = drift_seconds <= STEADY_SECONDS;
     let (beats, bars) = if steady || *known != KnownSong::default() {
         let end = samples.len() as f64 / f64::from(rate);
