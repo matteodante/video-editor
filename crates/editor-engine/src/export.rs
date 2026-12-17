@@ -32,7 +32,6 @@ use std::time::Instant;
 
 #[path = "export_safety.rs"]
 pub(crate) mod safety;
-pub use safety::validate_strict_export_providers;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "export_sequence_io.rs"]
 mod sequence_io;
@@ -1004,6 +1003,7 @@ pub fn export_project_with_alpha_hooks(
             stages: hooks.stage_provider.as_deref(),
             queue: Some(&gpu.queue),
             retime: Some(&retime),
+            require_providers: false,
         };
         let pool = compositor.pool().clone();
         let effects = crate::kits::Effects::with_pool_and_color_spaces(
@@ -1622,6 +1622,7 @@ fn export_rgba_pipeline(
         stages: hooks.stage_provider.as_deref(),
         queue: Some(&gpu.queue),
         retime: Some(&retime),
+        require_providers: false,
     };
     let pool = compositor.pool().clone();
     let effects = crate::kits::Effects::with_pool_and_color_spaces(

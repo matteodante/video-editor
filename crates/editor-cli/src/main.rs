@@ -11,7 +11,6 @@ use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
 use editor_core::session::Session;
 use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig};
-use editor_engine::export::{ExportHooks, validate_strict_export_providers};
 use editor_engine::lottie::LottieKit;
 use editor_engine::render_graph::TwoTierNodeCache;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
@@ -791,7 +790,6 @@ fn render(
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
     let project = editor_core::project::RenderProject::parse(&json).map_err(|e| e.0)?;
-    validate_strict_export_providers(&project, frame..frame + 1, &ExportHooks::default())?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let file_of = |media_id: &String| {
         resolved_media.get(media_id).ok_or_else(|| {
@@ -850,6 +848,7 @@ fn render(
         stages: None,
         queue: Some(&gpu.queue),
         retime: Some(&retime),
+        require_providers: true,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let compositor = Compositor::new(&gpu.device, format, working);

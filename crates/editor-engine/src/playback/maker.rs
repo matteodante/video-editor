@@ -249,6 +249,7 @@ impl Maker for ProjectMaker<'_> {
             stages: self.stage_provider.as_deref(),
             queue: Some(self.queue),
             retime: Some(&self.retime),
+            require_providers: false,
         };
         let pictures = &self.pictures;
         let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);

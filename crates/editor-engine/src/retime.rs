@@ -929,6 +929,7 @@ mod tests {
                 stages: None,
                 queue: Some(&gpu.queue),
                 retime: Some(retime),
+                require_providers: false,
             };
             let lotties = crate::lottie::LottieKit::new(HashMap::new());
             let lottie_frames = |id: &str,

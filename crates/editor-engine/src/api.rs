@@ -902,6 +902,7 @@ impl EngineApi {
             stages: self.stage_provider.as_deref(),
             queue: Some(&gpu.queue),
             retime: Some(&retime),
+            require_providers: false,
         };
         let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
         let compositor = Compositor::new(&gpu.device, format, working);

@@ -95,6 +95,8 @@ pub struct VideoKit<'a> {
     pub stages: Option<&'a dyn ClipStageProvider>,
     pub queue: Option<&'a wgpu::Queue>,
     pub retime: Option<&'a RetimePasses>,
+    /// Fails on a clip whose stabilization or input color has no provider, instead of drawing it without them.
+    pub require_providers: bool,
 }
 
 pub struct TransitionKit<'a> {

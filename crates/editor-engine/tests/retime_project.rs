@@ -178,6 +178,7 @@ fn render_project_pixels(
         stages: None,
         queue: Some(&gpu.queue),
         retime: Some(&retime),
+        require_providers: false,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,

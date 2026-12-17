@@ -1,4 +1,4 @@
-use super::kits::VideoStageRequest;
+use super::kits::{VideoKit, VideoStageRequest};
 use super::look::{apply_inline_look, color_kit_hash};
 use super::shadow::fetch_video_source_frame;
 use super::{FrameDrawer, Source};
@@ -20,6 +20,33 @@ use editor_types::property::PropertyId;
 use std::rc::Rc;
 
 impl<'a, 'k> FrameDrawer<'a, 'k> {
+    fn check_providers(
+        &self,
+        kit: &VideoKit<'_>,
+        layer_id: &str,
+        stabilization: Option<&StabilizationSettings>,
+        input_color: Option<&str>,
+    ) -> Result<(), String> {
+        if kit.stages.is_none() && stabilization.is_some_and(|s| s.enabled) {
+            return Err(format!(
+                "clip `{layer_id}` enables stabilization, but no stabilization stage provider is registered"
+            ));
+        }
+        let unregistered = input_color.filter(|id| {
+            !id.is_empty()
+                && self
+                    .effects
+                    .and_then(|fx| fx.chain.color_spaces().get(id))
+                    .is_none()
+        });
+        match unregistered {
+            Some(color_id) => Err(format!(
+                "clip `{layer_id}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)"
+            )),
+            None => Ok(()),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn finish_media_layer(
         &self,
@@ -223,6 +250,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     )
                 };
 
+                if kit.require_providers || omit_guide_layers {
+                    self.check_providers(
+                        kit,
+                        &layer.id,
+                        stabilization.as_deref(),
+                        input_color.as_deref(),
+                    )?;
+                }
                 let _resolved_path = kit.resolved_path.and_then(|f| f(media_id));
                 let framing = stabilization.as_deref().and_then(resolve_framing);
 
@@ -329,12 +364,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                                     staged_size = Some(out_dim);
                                 }
                             }
-                            (_, None, _, _) if omit_guide_layers => {
-                                return Err(format!(
-                                    "strict export: clip `{}` enables stabilization, but no stabilization stage provider is registered",
-                                    layer.id
-                                ));
-                            }
                             _ if omit_guide_layers => {
                                 return Err(format!(
                                     "strict export: clip `{}` enables stabilization, but required stabilization inputs are unavailable",
@@ -383,11 +412,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             _backing_texture = None;
                             signal = Self::declared_signal(space.as_ref());
                         }
-                    } else if omit_guide_layers {
-                        return Err(format!(
-                            "strict export: clip `{}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)",
-                            layer.id
-                        ));
                     }
                 }
                 if input_color_applied

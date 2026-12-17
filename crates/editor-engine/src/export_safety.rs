@@ -533,7 +533,7 @@ fn walk_active_layers<'a>(
     Ok(())
 }
 
-pub fn validate_strict_export_providers(
+pub(crate) fn validate_strict_export_providers(
     project: &RenderProject,
     range: std::ops::Range<i64>,
     hooks: &ExportHooks,

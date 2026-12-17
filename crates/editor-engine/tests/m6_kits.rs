@@ -1210,6 +1210,7 @@ fn hdr_pq_clip_with_cube_look_applies_look_after_color_managed_input_transform()
         stages: None,
         queue: Some(&gpu.queue),
         retime: None,
+        require_providers: false,
     };
 
     let format = wgpu::TextureFormat::Rgba16Float;
