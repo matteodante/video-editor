@@ -435,6 +435,7 @@ test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query
       ['rsmb', /shutterDegrees|vector motion blur/i],
       ['beat', /beats|bpm/i],
       ['rhythm', /beats|bpm/i],
+      ['dead time', /subcommand: "scenes"/],
       ['shadow', /shadowRemoval/i],
       ['gyroflow', /setStabilization/i],
     ]) {

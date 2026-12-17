@@ -1,6 +1,6 @@
 ---
 name: video-editor
-description: Control the local Video Editor natively via its MCP tools, or the same tools as `video-editor` commands in a terminal, on schema 2.1 projects to create projects and import media in the app's library, inspect media, detect music beats, execute typed Rust Session commands (`editor apply` — editorial, 3D, tracking, multicam, audio DSP/plugins, expressions, templates), render PNG frames, export HEVC Main 10 (SDR/HDR), H.264, ProRes 422/4444, WebM VP9 Alpha, DNxHR, AV1, or EXR/PNG sequences, and run allow-listed `editor` CLI utilities (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`).
+description: Control the local Video Editor natively via its MCP tools, or the same tools as `video-editor` commands in a terminal, on schema 2.1 projects to create projects and import media in the app's library, inspect media, detect music beats, execute typed Rust Session commands (`editor apply` — editorial, 3D, tracking, multicam, audio DSP/plugins, expressions, templates), render PNG frames, export HEVC Main 10 (SDR/HDR), H.264, ProRes 422/4444, WebM VP9 Alpha, DNxHR, AV1, or EXR/PNG sequences, and run allow-listed `editor` CLI utilities (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `frame`).
 license: AGPL-3.0-or-later
 ---
 
@@ -48,7 +48,7 @@ Use this skill when installing Video Editor, connecting its local MCP server, in
    - Also supports `inspect: true` and `dryRun: true`.
 7. `frame` — Render any 0-based `frame` index natively via the Rust GPU engine and inspect the returned PNG before exporting. Set `full: true` to save a full-resolution PNG beside the project, or `outPath` to choose the file. It fails when a `shadowRemoval` piece it needs is missing.
 8. `export` — Hardware/native-encode the full timeline or a `[from, to)` range: video codecs `hevc` / `hevc_main10` (10-bit P010 + optional HDR PQ/HLG), `h264`, `prores422` / `prores_422`, `prores422hq` / `prores_422_hq`, `prores_4444` (10-bit 4:4:4:4 alpha, macOS), `webm_vp9_alpha`, `dnxhr_hq` / `dnxhr_hqx` / `dnxhr_444`, `av1` (NVENC/SVT-AV1), and RGBA image sequences `exr_16f` / `exr_32f` / `png_8` / `png_16`; alpha modes `none` / `straight` / `premultiplied`; audio `aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`.
-9. `cli` — Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`) directly over MCP (`{ subcommand, args: [...] }`, zero shell interpolation). Dedicated tools (`run`, `frame`, `export`, `probe`, `beats`, `catalog`) remain preferred for their respective workflows.
+9. `cli` — Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `frame`) directly over MCP (`{ subcommand, args: [...] }`, zero shell interpolation). Dedicated tools (`run`, `frame`, `export`, `probe`, `beats`, `catalog`) remain preferred for their respective workflows.
 
 ## From a terminal
 
@@ -107,7 +107,7 @@ Six commands make the classic editing moves, each as one undo step. A rejected c
 ## Standard Editing Loop
 
 1. **Discover first**: Call `catalog` or `search` before invoking any external media/audio CLI.
-2. **Inspect media & project state**: For a new edit call `create_project` with the media files. Call `probe` (and `beats` for music tracks) on source files, and call `run` with `{ inspect: true }` to inspect `revision`, tracks, clip IDs, frame rates, and durations.
+2. **Inspect media & project state**: For a new edit call `create_project` with the media files. Call `probe` (and `beats` for music tracks) on source files. On a long take call `cli` with `scenes` first: it says where the dead time, the hard cuts and the best-moving stretches are. Then call `run` with `{ inspect: true }` to inspect `revision`, tracks, clip IDs, frame rates, and durations.
 3. **Apply clean batch edits**: Group typed Rust `Command`s (`addLayer`, `setTransform`, `addEffect`, `setKeyframe`, `setSpeedCurve`, `setMotionBlur`, `patchItems` for partial item fields such as `inputColor`, `stabilization`, `audioPitchSemitones`/`audioPitchCents`, `audioDucking`, `trackMatte`, or `metadataPatch`) into a `run` call with `commands: [...]`, `baseRevision`, and a clear `label`.
 4. **Verify visually**: Call `frame` on modified timestamps to confirm framing, color, text legibility, motion blur, and transitions.
 5. **Render master**: Call `export` (`hevc` for 10-bit hardware output or `prores422hq` for finishing). Never invoke external `ffmpeg` transcodes when `export` handles the timeline directly.

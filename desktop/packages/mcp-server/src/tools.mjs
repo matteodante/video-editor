@@ -344,6 +344,22 @@ function builtinGuideEntries() {
       text: 'Use the native `beats` MCP tool (pass `mediaPath`, or `clipId` + `projectPath`) to find the tempo, the beats and the bars of a song as timeline frames; `writeMarkers: true` also marks them in `project.timeline.markers`. To cut on the music, cut at `barFrames`, where the bars start. You can also replace markers directly via `run` with `{ op: "setMarkers", markers: [{ id, frame, label?, color? }] }`. Never shell out to librosa or python.',
     },
     {
+      title: 'Dead Time, Scene Cuts & Best Stretches of a Take',
+      source: 'guide',
+      location: 'guide://editorial/scenes',
+      aliases: [
+        'scenes',
+        'scene detection',
+        'cut detection',
+        'dead time',
+        'still',
+        'highlights',
+        'best moments',
+        'pyscenedetect',
+      ],
+      text: 'Before cutting a long take, call `cli` with `{ subcommand: "scenes", args: ["<file>"] }` (in a terminal, `scenes <file>`). `segments` covers the whole file: `still` is dead time and `dark` is near black, so keep the `moving` ones. `cuts` are the hard cuts already in the file. `best` ranks windows of `--clip` seconds (default 6, up to `--count` 10) by how smooth and sharp their movement is: it does not know what the shot is of, so look at a `frame` of each before you keep it. Times are seconds of the file: a clip that starts there has `sourceStart` = seconds x the fps of the file.',
+    },
+    {
       title: 'Editorial 3/4-Point Editing & Ripple/Roll/Slip/Slide Trims',
       source: 'guide',
       location: 'guide://editorial/nle-trim',
@@ -927,6 +943,15 @@ function builtinCapabilities() {
       howTo: 'Call `cli` with `{ subcommand: "interchange", args: ["export", "<project.json>", "--out", "<file.otio|.fcpxml|.edl|.aaf>"] }` (or `"import"`) and `{ subcommand: "render-queue", args: ["list"|"enqueue"|"run"|"cancel"|"retry"|"remove"|"clear-completed", "--store", "<render-queue.json>", ...] }`.',
     },
     {
+      id: 'dead-time-and-scene-cuts',
+      category: 'media',
+      title: 'Dead Time, Hard Cuts & Best Stretches of a Video',
+      tool: 'cli',
+      aliases: ['scenes', 'scene detection', 'cut detection', 'dead time', 'highlights', 'best moments'],
+      replaces: ['pyscenedetect', 'ffmpeg scene filter', 'ffmpeg freezedetect', 'ffmpeg blackdetect'],
+      howTo: 'Call `cli` with `{ subcommand: "scenes", args: ["<file>", "--min-still", "2", "--clip", "6", "--count", "10"] }`; only the file is required.',
+    },
+    {
       id: 'cli-media-utilities',
       category: 'media',
       title: 'Native CLI Media Utilities (Proxy, Thumbnail, Filmstrip, Waveform, Source Frame)',
@@ -1380,7 +1405,7 @@ export const MCP_TOOLS = [
     name: 'search',
     title: 'Find a guide, command or effect by words',
     description:
-      'Search native guides, capabilities, typed Rust Session commands (with parameter schemas), `cli` subcommands (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`), GPU & warp effects, transitions, layer styles, and SDK reference. Empty query returns top guides.',
+      'Search native guides, capabilities, typed Rust Session commands (with parameter schemas), `cli` subcommands (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `frame`), GPU & warp effects, transitions, layer styles, and SDK reference. Empty query returns top guides.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1534,7 +1559,7 @@ export const MCP_TOOLS = [
     name: 'cli',
     title: 'Run another native `editor` subcommand',
     description:
-      'Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`) without duplicating MCP wrappers or spawning external tools. Use `run` for project edits (atomic backups) and `frame`/`export` for timeline rendering/export (host addon support).',
+      'Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `frame`) without duplicating MCP wrappers or spawning external tools. Use `run` for project edits (atomic backups) and `frame`/`export` for timeline rendering/export (host addon support).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1552,6 +1577,7 @@ export const MCP_TOOLS = [
             'proxy',
             'thumbnail',
             'filmstrip',
+            'scenes',
             'waveform',
             'frame',
           ],
