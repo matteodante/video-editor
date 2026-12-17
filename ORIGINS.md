@@ -133,6 +133,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/inpaint.rs` | `v2` | pluggable `InpaintProvider` trait and deterministic cache/cancellation seam for mask-driven object removal |
 | `crates/editor-engine/tests/keyer_roto.rs` | `v2` | GPU chroma/luma keyer goldens and mock RotoProvider/InpaintProvider cache, invalidation, and cancellation tests |
 | `crates/editor-engine/tests/audio_plugin_host.rs` | `v2` | out-of-process audio plugin host 1,024-sample parallel PDC alignment and SIGSEGV crash-recovery integration tests |
+| `crates/editor-engine/tests/beat_model.rs` | `v2` | beats and bars the beat model hears in a synthetic song; skipped when the model or the ONNX Runtime is not fetched |
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
