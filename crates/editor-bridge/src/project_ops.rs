@@ -13,12 +13,15 @@ pub struct RenderFrameResultJs {
     pub layers: u32,
 }
 
+/// `require_providers` fails on a clip whose stabilization or input color has no provider; without it the clip is
+/// drawn without them, as in the preview.
 #[napi]
 pub fn render_project_frame(
     project_json: String,
     frame: u32,
     out_path: String,
     media: Option<HashMap<String, String>>,
+    require_providers: Option<bool>,
 ) -> Result<RenderFrameResultJs> {
     use editor_core::lottie::LottieTiming;
     use editor_core::project::Content;
@@ -104,7 +107,7 @@ pub fn render_project_frame(
         stages: stage_provider.as_deref(),
         queue: Some(&gpu.queue),
         retime: Some(&retime),
-        require_providers: false,
+        require_providers: require_providers.unwrap_or(false),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let compositor = Compositor::new(&gpu.device, format, working);
