@@ -364,9 +364,9 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                                     staged_size = Some(out_dim);
                                 }
                             }
-                            _ if omit_guide_layers => {
+                            _ if omit_guide_layers || kit.require_providers => {
                                 return Err(format!(
-                                    "strict export: clip `{}` enables stabilization, but required stabilization inputs are unavailable",
+                                    "clip `{}` enables stabilization, but required stabilization inputs are unavailable",
                                     layer.id
                                 ));
                             }

@@ -337,3 +337,191 @@ fn engine_api_render_frame_rgba_resolves_mapped_shadow_pieces() {
         "the preview shows the original while a piece is missing"
     );
 }
+
+#[test]
+fn strict_render_does_not_hit_preview_cache_for_missing_shadow_piece() {
+    use editor_engine::disk_cache::DiskCacheConfig;
+    use editor_engine::kits::Effects;
+    use editor_engine::render_graph::TwoTierNodeCache;
+
+    let gpu = Gpu::new(true).expect("gpu");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let dir = std::env::temp_dir().join(format!("editor-shadow-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache_dir = dir.join("cache");
+    std::fs::create_dir_all(&cache_dir).expect("mkdir");
+
+    let effected_missing = Project::parse(
+        r##"{"schemaVersion":"2.1","id":"p","name":"p",
+          "metadata":{"width":256,"height":144,"fps":30,"backgroundColor":"#000000"},
+          "timeline":{"tracks":[{"id":"t0","kind":"video","visible":true,"order":0,"items":[]}],
+            "items":[{"id":"v","trackId":"t0","from":0,"durationInFrames":30,"type":"video","mediaId":"m",
+              "sourceWidth":256,"sourceHeight":144,"sourceFps":30,"sourceStart":0,"sourceDuration":60,"speed":1,
+              "effects":[{"id":"fx","enabled":true,"effect":{"type":"gpu-effect","gpuEffectType":"gpu-contrast","params":{"amount":1.1}}}],
+              "shadowRemoval":{"ranges":[],"pieces":[{"jobId":"j1","path":"shadow/gone.mp4","startFrame":10,"frames":10}]}}],
+            "transitions":[],"keyframes":[],"compositions":[]}}"##,
+    )
+    .expect("parse");
+    let media = HashMap::from([("m".into(), clip)]);
+
+    let run = |cache: &TwoTierNodeCache, require_providers: bool| -> Result<(), String> {
+        let importer = Importer::new(&gpu).expect("importer");
+        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media.clone());
+        let format = wgpu::TextureFormat::Rgba32Float;
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+        let pool = compositor.pool().clone();
+        let effects = Effects::with_pool(&gpu.device, format, WorkingFormat::Float16, pool)?;
+        let effect_kit = effects.kit();
+        let frames =
+            |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
+        let from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, s: f64| {
+            videos.frame_from_path(e, l, k, p, s)
+        };
+        let orig = |m: &str| videos.original_path(m);
+        let kit = VideoKit {
+            frames: &frames,
+            frame_from_path: Some(&from_path),
+            original_path: Some(&orig),
+            resolved_path: None,
+            stages: None,
+            queue: Some(&gpu.queue),
+            retime: None,
+            require_providers,
+        };
+        let drawer = FrameDrawer {
+            device: &gpu.device,
+            queue: Some(&gpu.queue),
+            compositor: &compositor,
+            format,
+            project: &effected_missing,
+            pictures: &|_| None,
+            place: &place,
+            text: None,
+            lottie: None,
+            transitions: None,
+            effects: Some(&effect_kit),
+            pin: None,
+            video: Some(&kit),
+            media_paths: Some(&media),
+            node_cache: Some(cache),
+            color: None,
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let res = drawer.layers(&mut encoder, 12);
+        if res.is_ok() {
+            gpu.queue.submit([encoder.finish()]);
+            videos.retire(&gpu.queue);
+            cache.flush_pending_disk_writes(&gpu.device)?;
+        } else {
+            drop(encoder);
+            videos.abandon();
+        }
+        res.map(|_| ())
+    };
+
+    let preview_cache = TwoTierNodeCache::open(
+        32 * 1024 * 1024,
+        Some(DiskCacheConfig::with_dir(&cache_dir, 64 * 1024 * 1024)),
+    )
+    .expect("cache");
+    run(&preview_cache, false).expect("preview caches fallback");
+    let strict_cache = TwoTierNodeCache::open(
+        32 * 1024 * 1024,
+        Some(DiskCacheConfig::with_dir(&cache_dir, 64 * 1024 * 1024)),
+    )
+    .expect("cache2");
+    let err = run(&strict_cache, true)
+        .expect_err("strict render must refuse instead of hitting preview cache");
+    assert!(err.contains("shadow/gone.mp4"), "{err}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn strict_render_refuses_stabilized_clip_when_stabilization_inputs_are_missing() {
+    use editor_engine::retime::RetimePasses;
+    use editor_engine::scene::{ClipStageProvider, StageOutput, VideoStageRequest};
+    use editor_gpu::pool::TexturePool;
+
+    struct NoopStage;
+    impl ClipStageProvider for NoopStage {
+        fn apply_video_stage(
+            &self,
+            _device: &wgpu::Device,
+            _queue: &wgpu::Queue,
+            _encoder: &mut wgpu::CommandEncoder,
+            _pool: &TexturePool,
+            _format: wgpu::TextureFormat,
+            _source_texture: &wgpu::Texture,
+            _req: &VideoStageRequest<'_>,
+        ) -> Result<StageOutput, String> {
+            Ok(None)
+        }
+    }
+
+    let gpu = Gpu::new(true).expect("gpu");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let media = HashMap::from([("m".into(), clip)]);
+    let stage = NoopStage;
+
+    for (case, mb) in [
+        ("direct", ""),
+        ("retime", r#","motionBlur":{"shutterDegrees":180}"#),
+    ] {
+        let project = Project::parse(&format!(
+            r##"{{"schemaVersion":"2.1","id":"p","name":"p",
+              "metadata":{{"width":256,"height":144,"fps":30,"backgroundColor":"#000000"}},
+              "timeline":{{"tracks":[{{"id":"t0","kind":"video","visible":true,"order":0,"items":[]}}],
+                "items":[{{"id":"shaky","trackId":"t0","from":0,"durationInFrames":30,"type":"video","mediaId":"m",
+                  "sourceWidth":256,"sourceHeight":144,"sourceFps":30,"sourceStart":0,"sourceDuration":60,"speed":1,
+                  "stabilization":{{"enabled":true,"method":"Default"}}{mb}}}],
+                "transitions":[],"keyframes":[],"compositions":[]}}}}"##
+        ))
+        .expect("parse stab");
+        let importer = Importer::new(&gpu).expect("importer");
+        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media.clone());
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+        let retime = RetimePasses::new(WorkingFormat::Float16);
+        let frames =
+            |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
+        let kit = VideoKit {
+            frames: &frames,
+            frame_from_path: None,
+            original_path: None,
+            resolved_path: None,
+            stages: Some(&stage),
+            queue: Some(&gpu.queue),
+            retime: Some(&retime),
+            require_providers: true,
+        };
+        let drawer = FrameDrawer {
+            device: &gpu.device,
+            queue: Some(&gpu.queue),
+            compositor: &compositor,
+            format,
+            project: &project,
+            pictures: &|_| None,
+            place: &place,
+            text: None,
+            lottie: None,
+            transitions: None,
+            effects: None,
+            pin: None,
+            video: Some(&kit),
+            media_paths: None,
+            node_cache: None,
+            color: None,
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let err = drawer.layers(&mut encoder, 12).map(|_| ()).expect_err(case);
+        drop(encoder);
+        videos.abandon();
+        assert!(
+            err.contains("shaky") && err.contains("stabilization"),
+            "{case}: {err}"
+        );
+    }
+}

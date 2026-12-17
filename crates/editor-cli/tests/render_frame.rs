@@ -159,3 +159,68 @@ fn render_writes_a_frame_that_needs_no_missing_piece() {
     let found = cleaned("testsrc2-256x144-30fps.mp4", json!({}));
     assert_eq!(render("piece-found", found, 12), None);
 }
+
+#[test]
+fn render_with_cache_dir_refuses_after_a_cleaned_piece_is_deleted() {
+    let dir = std::env::temp_dir().join(format!("editor-render-cache-del-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let shadow_dir = dir.join("shadow");
+    let cache_dir = dir.join("cache");
+    std::fs::create_dir_all(&shadow_dir).expect("mkdir shadow");
+    std::fs::create_dir_all(&cache_dir).expect("mkdir cache");
+    let media_copy = dir.join("source.mp4");
+    let piece_copy = shadow_dir.join("clean.mp4");
+    std::fs::copy(FIXTURE, &media_copy).expect("copy source");
+    std::fs::copy(FIXTURE, &piece_copy).expect("copy piece");
+
+    let fx = json!({
+        "effects": [{
+            "id": "fx1", "enabled": true,
+            "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-contrast", "params": { "amount": 1.1 } }
+        }]
+    });
+    let project_file = dir.join("project.json");
+    let project = json!({
+        "schemaVersion": "2.1", "id": "render-cache-del", "name": "Render Cache Del",
+        "metadata": { "width": 256, "height": 144, "fps": 30 },
+        "media": { "m0": media_copy },
+        "timeline": cleaned("shadow/clean.mp4", fx)
+    });
+    std::fs::write(&project_file, project.to_string()).expect("write project");
+
+    let run = |png: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_editor"))
+            .arg("render")
+            .arg(&project_file)
+            .args(["--frame", "12", "--out"])
+            .arg(png)
+            .arg("--cache-dir")
+            .arg(&cache_dir)
+            .output()
+            .expect("run editor")
+    };
+
+    let png1 = dir.join("frame1.png");
+    let out1 = run(&png1);
+    assert!(
+        out1.status.success() && png1.exists(),
+        "{}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+
+    std::fs::remove_file(&piece_copy).expect("delete piece");
+
+    let png2 = dir.join("frame2.png");
+    let out2 = run(&png2);
+    let stderr2 = String::from_utf8_lossy(&out2.stderr);
+    assert!(
+        !out2.status.success() && !png2.exists(),
+        "deleted cleaned piece must not hit stale cache: {stderr2}"
+    );
+    assert!(
+        stderr2.contains("patched") && stderr2.contains("shadow/clean.mp4"),
+        "{stderr2}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

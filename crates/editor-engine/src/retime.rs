@@ -382,36 +382,44 @@ impl RetimePasses {
             if !offline
                 && let Some(stab) = stabilization
                 && stab.enabled
-                && let (Some(src_tex), Some(stages), Some(queue), Some(original)) =
-                    (texture.as_deref(), kit.stages, kit.queue, orig_path)
             {
-                let req = VideoStageRequest {
-                    layer_id,
-                    media_id,
-                    original_path: original,
-                    source_frame: idx as f64,
-                    source_rate: clip
-                        .source_fps
-                        .map(to_rate)
-                        .unwrap_or_else(|| Rate::new(project_rate.num, project_rate.den)),
-                    input_size: size,
-                    project_size,
-                    framing,
-                    settings: stab,
-                };
-                if let Some((out_pic, out_dim)) = stages.apply_video_stage(
-                    device,
-                    queue,
-                    encoder,
-                    pool,
-                    self.format,
-                    src_tex,
-                    &req,
-                )? {
-                    picture = Rc::new(out_pic);
-                    texture = None;
-                    size = out_dim;
-                    staged = true;
+                match (texture.as_deref(), kit.stages, kit.queue, orig_path) {
+                    (Some(src_tex), Some(stages), Some(queue), Some(original)) => {
+                        let req = VideoStageRequest {
+                            layer_id,
+                            media_id,
+                            original_path: original,
+                            source_frame: idx as f64,
+                            source_rate: clip
+                                .source_fps
+                                .map(to_rate)
+                                .unwrap_or_else(|| Rate::new(project_rate.num, project_rate.den)),
+                            input_size: size,
+                            project_size,
+                            framing,
+                            settings: stab,
+                        };
+                        if let Some((out_pic, out_dim)) = stages.apply_video_stage(
+                            device,
+                            queue,
+                            encoder,
+                            pool,
+                            self.format,
+                            src_tex,
+                            &req,
+                        )? {
+                            picture = Rc::new(out_pic);
+                            texture = None;
+                            size = out_dim;
+                            staged = true;
+                        }
+                    }
+                    _ if strict_export || kit.require_providers => {
+                        return Err(format!(
+                            "clip `{layer_id}` enables stabilization, but required stabilization inputs are unavailable"
+                        ));
+                    }
+                    _ => {}
                 }
             }
             let mut input_color_applied = false;

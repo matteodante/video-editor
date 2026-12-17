@@ -70,6 +70,33 @@ impl fmt::Display for ContentHash {
 /// `.ocio` config file so edits to the `.ocio` file invalidate every colour-managed render node.
 pub const COLOR_CONFIG_FINGERPRINT_KEY: &str = "__color_config__";
 
+/// Key inside `media_fingerprints` holding the host file fingerprint of a resolved cleaned shadow
+/// piece so deleting or replacing a piece on disk invalidates cached render nodes.
+pub fn shadow_piece_fingerprint_key(media_id: &str, piece: &crate::project::ShadowPiece) -> String {
+    format!(
+        "__shadow__:{media_id}:{}:{}:{}",
+        piece.job_id, piece.start_frame, piece.frames
+    )
+}
+
+fn hash_shadow_piece_with_fp(
+    h: &mut sha256::Sha256,
+    media_id: &str,
+    sp: &crate::project::ShadowPiece,
+    fps: &std::collections::HashMap<String, MediaFingerprint>,
+) {
+    hash::hash_shadow_piece(h, sp);
+    if let Some(fp) = fps.get(&shadow_piece_fingerprint_key(media_id, sp)) {
+        h.u8(1);
+        h.str(&fp.path);
+        h.u64_le(fp.byte_len);
+        h.u64_le(fp.modified_unix_secs);
+        h.u32_le(fp.modified_nanos);
+    } else {
+        h.u8(0);
+    }
+}
+
 /// Host file fingerprint passed cleanly across the pure `editor-core` boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaFingerprint {

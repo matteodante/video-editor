@@ -2,9 +2,9 @@ use super::hash::{
     hash_clip_look, hash_crop, hash_effects, hash_embedded_audio, hash_expression_inputs,
     hash_foreign_reads, hash_item_dependencies, hash_item_keyframes, hash_layer_styles,
     hash_mask_layer, hash_metadata_value, hash_motion_blur, hash_motion_layers,
-    hash_motion_modifiers, hash_parent_chain, hash_pin, hash_reference, hash_shadow_piece,
-    hash_shadow_range, hash_shape_style, hash_stabilization, hash_subtitle, hash_text_style,
-    hash_transform_3d, hash_transform_override, hash_transform_props, hash_transition_timing,
+    hash_motion_modifiers, hash_parent_chain, hash_pin, hash_reference, hash_shadow_range,
+    hash_shape_style, hash_stabilization, hash_subtitle, hash_text_style, hash_transform_3d,
+    hash_transform_override, hash_transform_props, hash_transition_timing,
 };
 use super::sha256::Sha256;
 use super::{
@@ -937,7 +937,7 @@ impl<'a> GraphBuilder<'a> {
                 hash_motion_blur(&mut h, motion_blur.as_ref());
                 h.u64_le(shadow_pieces.len() as u64);
                 for sp in shadow_pieces {
-                    hash_shadow_piece(&mut h, sp);
+                    super::hash_shadow_piece_with_fp(&mut h, media_id, sp, self.media_fingerprints);
                 }
                 h.u64_le(shadow_ranges.len() as u64);
                 for sr in shadow_ranges {
