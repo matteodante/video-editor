@@ -129,11 +129,16 @@ pub fn analyze(
 ) -> Result<Report, String> {
     let duration = timeline::round(footage.duration_seconds(), 3);
     let samples = samples::read(footage, &mut |share| progress(share * FIRST_PASS))?;
-    let cuts = find_cuts(footage, &samples, &mut |share| {
+    let (cuts, last_picture) = find_cuts(footage, &samples, &mut |share| {
         progress(FIRST_PASS + share * (1.0 - FIRST_PASS));
     })?;
     let at: Vec<f64> = cuts.iter().map(|cut| cut.at_seconds).collect();
-    let timeline = Timeline::new(samples, duration);
+    let frame = 1.0 / footage.fps().max(1.0);
+    let pictured = [
+        samples.first().map_or(0.0, |sample| sample.seconds),
+        last_picture.map_or(duration, |seconds| seconds + frame),
+    ];
+    let timeline = Timeline::new(samples, duration, pictured);
     let segments = timeline.segments(&at, options);
     let best = timeline.best(&segments, options);
     Ok(Report {
@@ -145,15 +150,17 @@ pub fn analyze(
     })
 }
 
-/// Reads every picture between the samples that may have a cut between them.
+/// Reads every picture between the samples that may have a cut between them, and to the end: the cuts, and the time
+/// of the last picture.
 fn find_cuts(
     footage: &mut impl Footage,
     samples: &[Sample],
     progress: &mut dyn FnMut(f64),
-) -> Result<Vec<Cut>, String> {
+) -> Result<(Vec<Cut>, Option<f64>), String> {
     let Some(last) = samples.last() else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
+    let mut last_picture = last.pair.to;
     let steps = samples
         .iter()
         .flat_map(|s| [Some(&s.pair), s.link.as_ref()]);
@@ -186,6 +193,7 @@ fn find_cuts(
             if picture.seconds > to && !run.is_open() {
                 break;
             }
+            last_picture = last_picture.max(picture.seconds);
             run.push(picture);
             next = footage.next_picture()?;
         }
@@ -195,5 +203,5 @@ fn find_cuts(
         }));
         progress(1.0 - ranges.len() as f64 / count);
     }
-    Ok(found)
+    Ok((found, Some(last_picture)))
 }

@@ -386,3 +386,73 @@ fn footage_too_short_to_compare_two_pictures_is_one_segment() {
     assert_eq!(report.cuts, []);
     assert_eq!(report.best, []);
 }
+
+/// A file that lasts longer than its pictures: they start at `first` (an MPEG-TS clock that does not start at 0) and
+/// stop at the drawing's own end, while the sound runs on to `duration`. The engine shows the nearest picture, frozen.
+struct Pictureless {
+    drawn: Drawn,
+    first: f64,
+    duration: f64,
+}
+
+impl Footage for Pictureless {
+    fn duration_seconds(&self) -> f64 {
+        self.duration
+    }
+
+    fn fps(&self) -> f64 {
+        self.drawn.fps
+    }
+
+    fn picture_from(&mut self, seconds: f64) -> Result<Option<Picture>, String> {
+        self.drawn.picture_from(seconds.max(self.first))
+    }
+
+    fn next_picture(&mut self) -> Result<Option<Picture>, String> {
+        self.drawn.next_picture()
+    }
+}
+
+#[test]
+fn time_without_pictures_of_its_own_is_dead_time_and_never_shortlisted() {
+    for (first, last, duration) in [(0.0, 4.0, 10.0), (5.0, 12.0, 12.0), (3.0, 9.0, 14.0)] {
+        let footage = Pictureless {
+            drawn: Drawn::new(last, 30.0, |at| view(pan(at, 20.0), 1)),
+            first,
+            duration,
+        };
+        let options = Options {
+            clip_seconds: 2.0,
+            ..Options::default()
+        };
+        let mut footage = footage;
+        let report = analyze(&mut footage, &options, &mut |_| {}).expect("analyze");
+        let what = format!("pictures from {first} to {last} in {duration} s");
+        assert_covers(&report);
+        assert!(!report.best.is_empty(), "{what}");
+        for window in &report.best {
+            assert!(window.start_seconds >= first - 1e-6, "{what}: {window:?}");
+            assert!(window.end_seconds <= last + 1e-6, "{what}: {window:?}");
+        }
+        let still = |from: f64, to: f64| {
+            report.segments.iter().any(|s| {
+                s.kind == Kind::Still
+                    && s.start_seconds <= from + 1e-6
+                    && to - 1e-6 <= s.end_seconds
+                    && s.motion == 0.0
+            })
+        };
+        if first > 0.0 {
+            assert!(still(0.0, first), "{what}: {:?}", report.segments);
+        }
+        if duration > last {
+            assert!(still(last, duration), "{what}: {:?}", report.segments);
+        }
+        let moving = report.segments.iter().filter(|s| s.kind == Kind::Moving);
+        assert_near(
+            moving.map(|s| s.end_seconds - s.start_seconds).sum(),
+            last - first,
+            0.05,
+        );
+    }
+}

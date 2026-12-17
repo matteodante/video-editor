@@ -1,7 +1,7 @@
 //! From samples and cuts to segments that cover the footage, and from the moving ones to a shortlist of windows.
 
 use super::motion::{MIN_PATCHES, quantile};
-use super::samples::Sample;
+use super::samples::{STEP_SECONDS, Sample};
 use super::{Kind, Options, Segment, Window};
 
 /// Below this the picture barely moves, in percent of its width per second: at this speed a point takes 50 seconds to
@@ -125,14 +125,35 @@ pub struct Timeline {
     samples: Vec<Sample>,
     readings: Vec<Reading>,
     duration: f64,
+    /// From the first picture to the end of the last one. A file can last longer: its clock starts late (MPEG-TS) or
+    /// its sound runs on, and that time shows the nearest picture frozen.
+    pictured: [f64; 2],
 }
 
 impl Timeline {
-    pub fn new(samples: Vec<Sample>, duration: f64) -> Self {
+    /// `pictured` is the time from the first picture to the end of the last one; gaps of under a sample step at either
+    /// end of the file are frame timing, not time without pictures.
+    pub fn new(samples: Vec<Sample>, duration: f64, pictured: [f64; 2]) -> Self {
+        let [first, last] = pictured;
+        let pictured = if first < last && first <= duration {
+            // Down to the millisecond, so that the first sample stays inside.
+            let first = (first * 1000.0 + 1e-6).floor() / 1000.0;
+            [
+                if first >= STEP_SECONDS { first } else { 0.0 },
+                if duration - last >= STEP_SECONDS {
+                    round(last, 3)
+                } else {
+                    duration
+                },
+            ]
+        } else {
+            [0.0, duration]
+        };
         Self {
             readings: samples.iter().map(reading).collect(),
             samples,
             duration,
+            pictured,
         }
     }
 
@@ -152,16 +173,27 @@ impl Timeline {
         }
     }
 
-    /// Splits the footage at `cuts` (ascending, in seconds) and wherever it starts or stops moving.
+    /// Splits the footage at `cuts` (ascending, in seconds) and wherever it starts or stops moving. Time without
+    /// pictures of its own, before the first or after the last, is dead time once it lasts `min_still_seconds`.
     pub fn segments(&self, cuts: &[f64], options: &Options) -> Vec<Segment> {
-        let mut edges = vec![0.0];
-        edges.extend(
-            cuts.iter()
-                .copied()
-                .filter(|&at| at > 0.0 && at < self.duration),
-        );
-        edges.push(self.duration);
+        let [first, last] = self.pictured;
+        let from = if first >= options.min_still_seconds {
+            first
+        } else {
+            0.0
+        };
+        let to = if self.duration - last >= options.min_still_seconds {
+            last
+        } else {
+            self.duration
+        };
+        let mut edges = vec![from];
+        edges.extend(cuts.iter().copied().filter(|&at| at > from && at < to));
+        edges.push(to);
         let mut segments = Vec::new();
+        if from > 0.0 {
+            segments.push(self.frozen(0.0, from));
+        }
         for shot in edges.windows(2) {
             for (from, to, kind) in self.runs(shot[0], shot[1], options) {
                 let stretch = self.stretch(from, to);
@@ -175,7 +207,23 @@ impl Timeline {
                 });
             }
         }
+        if to < self.duration {
+            segments.push(self.frozen(to, self.duration));
+        }
         segments
+    }
+
+    /// Time without pictures of its own, which shows the nearest one frozen.
+    fn frozen(&self, from: f64, to: f64) -> Segment {
+        let stretch = self.stretch(from, to);
+        Segment {
+            start_seconds: from,
+            end_seconds: to,
+            kind: Kind::Still,
+            motion: 0.0,
+            sharpness: round(stretch.sharpness(), 3),
+            brightness: round(stretch.typical(|_, s| s.look.brightness), 3),
+        }
     }
 
     /// One shot's runs of the same kind, after the ones too short to count became `Moving`.
@@ -226,23 +274,23 @@ impl Timeline {
         merged
     }
 
-    /// The best windows of `options.clip_seconds` that fit inside the moving `segments`, none over another.
+    /// The best windows of `options.clip_seconds` that fit inside the moving `segments` and the pictures, none over
+    /// another.
     pub fn best(&self, segments: &[Segment], options: &Options) -> Vec<Window> {
+        let [first, last] = self.pictured;
         let mut windows: Vec<Window> = Vec::new();
         for segment in segments.iter().filter(|s| s.kind == Kind::Moving) {
-            let last_start = round(segment.end_seconds - options.clip_seconds, 3);
-            if last_start < segment.start_seconds {
+            let segment_start = segment.start_seconds.max(first);
+            let last_start = round(segment.end_seconds.min(last) - options.clip_seconds, 3);
+            if last_start < segment_start {
                 continue;
             }
             let starts = self
                 .readings
                 .iter()
                 .map(|r| round(r.from, 3))
-                .filter(|&at| at > segment.start_seconds && at < last_start);
-            for start in [segment.start_seconds, last_start]
-                .into_iter()
-                .chain(starts)
-            {
+                .filter(|&at| at > segment_start && at < last_start);
+            for start in [segment_start, last_start].into_iter().chain(starts) {
                 let end = round(start + options.clip_seconds, 3);
                 let stretch = self.stretch(start, end);
                 windows.push(Window {
