@@ -2,6 +2,27 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.9",
+      "date": "2026-12-18",
+      "groups": {
+        "added": [
+          {
+            "title": "Shared MCP and terminal commands (`video-editor <tool>`) with native library management (`projects`, `create_project`, `import_media`), typed `addTrack` / `insertEdit` / `overwriteEdit` track kinds and names, and `editor scenes` analysis for dead time, hard cuts, and best stretches"
+          }
+        ],
+        "changed": [
+          {
+            "title": "Unified beat and bar detection in the Rust engine with the bundled Beat This! model across Mark Beats, Smooth Edit, CLI, and MCP, and replaced the JavaScript scene-cut detectors and verification workers with the engine's scene analysis (supporting speed curves and reversed clips)"
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Hardened strict render and export preflight to refuse missing cleaned pieces, stabilization, or color inputs upfront (including motion blur, slow motion, transitions, and isolated render caches) without blocking unrelated timeline ranges, and added software fallback for macOS H.264 open-GOP thumbnails and frames"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.8",
       "date": "2026-12-15",
       "groups": {
