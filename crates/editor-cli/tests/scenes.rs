@@ -107,8 +107,16 @@ fn a_file_without_video_is_refused_with_its_reason() {
     assert!(audio.contains("it is an audio file"), "{audio}");
     let text = refused(text);
     assert!(text.contains("Invalid data"), "{text}");
-    let missing = refused(dir.join("missing.mp4"));
-    assert!(missing.contains("No such file"), "{missing}");
+    let missing_path = dir.join("missing.mp4");
+    let os_missing = std::fs::File::open(&missing_path)
+        .expect_err("missing file should not open")
+        .to_string();
+    let missing = refused(missing_path);
+    assert!(
+        missing.contains("missing.mp4")
+            && (missing.contains(&os_missing) || missing.contains("No such file")),
+        "{missing}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
