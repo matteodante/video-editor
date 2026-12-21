@@ -482,7 +482,6 @@ pub(super) fn plan_split_items<'a>(
         }
     }
     let mut draft = Draft::load(tl, tracks, ctx, ids);
-    let mut left_cut_count_by_group: HashMap<String, usize> = HashMap::new();
     let mut left_cut_ids_by_group: HashMap<String, Vec<String>> = HashMap::new();
     let cut_source_ids: HashSet<String> = cuts_by_item.keys().map(|k| (*k).to_owned()).collect();
     for (item_id, mut cuts) in cuts_by_item {
@@ -496,7 +495,6 @@ pub(super) fn plan_split_items<'a>(
             }
         }
         if let Some(group) = draft.item(item_id)?.link().map(str::to_owned) {
-            *left_cut_count_by_group.entry(group.clone()).or_insert(0) += 1;
             left_cut_ids_by_group
                 .entry(group)
                 .or_default()
@@ -509,17 +507,14 @@ pub(super) fn plan_split_items<'a>(
     }
     draft.relink_split_halves(tl, req.split_groups)?;
     // Remap captionSource.clipId for captions whose clip was split onto whichever half spans them.
-    let mut pieces_by_orig: HashMap<String, Vec<(i64, i64, String)>> = HashMap::new();
+    let mut pieces_by_orig = SplitPieces::new();
     for entry in &draft.entries {
-        let orig = match &entry.origin {
-            Origin::Existing if cut_source_ids.contains(entry.item.id()) => {
-                Some(entry.item.id().to_owned())
-            }
-            Origin::SplitFrom(src) if cut_source_ids.contains(src) => Some(src.clone()),
-            _ => None,
-        };
-        if let Some(orig) = orig {
-            pieces_by_orig.entry(orig).or_default().push((
+        if let Some(orig) = entry
+            .piece_of
+            .as_ref()
+            .filter(|id| cut_source_ids.contains(*id))
+        {
+            pieces_by_orig.entry(orig.clone()).or_default().push((
                 entry.item.start(),
                 entry.item.end(),
                 entry.item.id().to_owned(),
@@ -551,22 +546,7 @@ pub(super) fn plan_split_items<'a>(
             }
         }
     }
-    // If only one item from a linked group was split (e.g. linked selection off), unlink both
-    // that lone left half and its right halves from the untouched partner.
-    for (group, count) in left_cut_count_by_group {
-        if count == 1
-            && let Some(item_ids) = left_cut_ids_by_group.get(&group)
-        {
-            for id in item_ids {
-                draft.item_mut(id)?.set_link(None);
-                for entry in &mut draft.entries {
-                    if matches!(&entry.origin, Origin::SplitFrom(orig) if orig == id) {
-                        entry.item.set_link(None);
-                    }
-                }
-            }
-        }
-    }
+    draft.relink_split_edits(tl, left_cut_ids_by_group, &pieces_by_orig)?;
     Ok(draft)
 }
 

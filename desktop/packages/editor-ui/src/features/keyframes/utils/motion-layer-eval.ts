@@ -12,6 +12,7 @@ import type {
   MotionLayerTrack,
 } from '@/types/motion'
 import type { ResolvedTransform } from '@/types/transform'
+import { rescaleTransformAnchor } from '@/shared/utils/transform-anchor'
 import { resolveKeyframedScalarValue } from './session-evaluation'
 import type { MotionContribution } from './motion-modifier-eval'
 
@@ -184,7 +185,7 @@ export function applyMotionAnimationLayers(
 ): ResolvedTransform {
   if (!layers || layers.length === 0) return resolved
   const contribution = evaluateMotionAnimationLayers(layers, frame)
-  return {
+  return rescaleTransformAnchor(resolved, {
     ...resolved,
     x: resolved.x + contribution.dx,
     y: resolved.y + contribution.dy,
@@ -192,7 +193,7 @@ export function applyMotionAnimationLayers(
     width: Math.max(1, resolved.width * contribution.scaleWidth),
     height: Math.max(1, resolved.height * contribution.scaleHeight),
     opacity: clamp(resolved.opacity + contribution.dOpacity, 0, 1),
-  }
+  })
 }
 
 export function removeMotionAnimationLayers(
@@ -202,7 +203,7 @@ export function removeMotionAnimationLayers(
 ): ResolvedTransform {
   if (!layers || layers.length === 0) return resolved
   const contribution = evaluateMotionAnimationLayers(layers, frame)
-  return {
+  return rescaleTransformAnchor(resolved, {
     ...resolved,
     x: resolved.x - contribution.dx,
     y: resolved.y - contribution.dy,
@@ -212,5 +213,5 @@ export function removeMotionAnimationLayers(
     height:
       contribution.scaleHeight === 0 ? resolved.height : resolved.height / contribution.scaleHeight,
     opacity: clamp(resolved.opacity - contribution.dOpacity, 0, 1),
-  }
+  })
 }

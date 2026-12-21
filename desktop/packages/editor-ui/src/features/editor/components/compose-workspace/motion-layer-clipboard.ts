@@ -1,9 +1,10 @@
 import { toast } from 'sonner'
 import {
-  addItemsOnNewTracks,
   duplicateItemsWithTrackChanges,
+  pasteTimelineItems,
   removeItems,
-  setTracks,
+  useKeyframeSelectionStore,
+  useKeyframesStore,
   wouldCreateCompositionCycle,
 } from '@/features/editor/deps/timeline-motion'
 import { getLinkedAudioCompanion } from '@/shared/utils/linked-media'
@@ -11,12 +12,11 @@ import { useClipboardStore } from '@/shared/state/clipboard'
 import { usePlaybackStore } from '@/shared/state/playback'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 
-type ClipboardTimelineItem = Omit<TimelineItem, 'id'>
 type CompositionById = Parameters<typeof wouldCreateCompositionCycle>[0]['compositionById']
 
 function clipboardHasLinkedPair(
-  items: ClipboardTimelineItem[],
-  item: ClipboardTimelineItem,
+  items: TimelineItem[],
+  item: TimelineItem,
 ): boolean {
   return items.some(
     (candidate) =>
@@ -26,7 +26,7 @@ function clipboardHasLinkedPair(
   )
 }
 
-function createPastedLinkedGroupIds(items: ClipboardTimelineItem[]): Map<string, string> {
+function createPastedLinkedGroupIds(items: TimelineItem[]): Map<string, string> {
   const result = new Map<string, string>()
   for (const item of items) {
     if (!item.linkedGroupId || result.has(item.linkedGroupId)) continue
@@ -36,7 +36,7 @@ function createPastedLinkedGroupIds(items: ClipboardTimelineItem[]): Map<string,
 }
 
 function wouldSkipPastedComposition(
-  item: ClipboardTimelineItem,
+  item: TimelineItem,
   activeCompositionId: string | null,
   compositionById: CompositionById,
 ): boolean {
@@ -50,7 +50,7 @@ function wouldSkipPastedComposition(
 }
 
 function createPastedLayerTrack(params: {
-  item: ClipboardTimelineItem
+  item: TimelineItem
   sourceTrack: TimelineTrack | undefined
   trackId: string
   order: number
@@ -82,7 +82,7 @@ function createPastedLayerTrack(params: {
 }
 
 function createPastedLayer(params: {
-  item: ClipboardTimelineItem
+  item: TimelineItem
   index: number
   pasteFrame: number
   maxOrder: number
@@ -97,7 +97,6 @@ function createPastedLayer(params: {
     return null
   }
   const trackId = crypto.randomUUID()
-  const itemId = crypto.randomUUID()
   return {
     track: createPastedLayerTrack({
       item: params.item,
@@ -109,8 +108,6 @@ function createPastedLayer(params: {
     }),
     item: {
       ...params.item,
-      id: itemId,
-      originId: itemId,
       trackId,
       from: Math.max(0, params.pasteFrame + params.item.from),
       linkedGroupId: params.item.linkedGroupId
@@ -202,9 +199,15 @@ export function createMotionLayerClipboardCommands(
     const itemIdSet = new Set(deps.expandLayerItemIds(itemIds))
     const copiedItems = deps.items.filter((item) => itemIdSet.has(item.id))
     if (copiedItems.length === 0) return
+    useKeyframeSelectionStore.getState().clearClipboard()
     useClipboardStore
       .getState()
-      .copyItems(copiedItems, usePlaybackStore.getState().currentFrame, 'copy')
+      .copyItems(
+        copiedItems,
+        usePlaybackStore.getState().currentFrame,
+        'copy',
+        useKeyframesStore.getState().keyframesByItemId,
+      )
     toast.success(itemIds.length === 1 ? 'Copied layer' : `Copied ${itemIds.length} layers`)
   }
 
@@ -263,23 +266,24 @@ export function createMotionLayerClipboardCommands(
       return pasted ? [pasted] : []
     })
     if (pastedLayers.length === 0) return
-    const newItems = pastedLayers.map((layer) => layer.item)
-    addItemsOnNewTracks(
-      newItems,
+    pasteTimelineItems(
+      pastedLayers.map((layer) => layer.item),
+      clipboard,
       [...deps.tracks, ...pastedLayers.map((layer) => layer.track)],
-    )
-    const visiblePastedItems = getVisibleLinkedItems(newItems)
-    deps.selectItems(visiblePastedItems.map((item) => item.id))
-    toast.success(
-      visiblePastedItems.length === 1
-        ? 'Pasted layer'
-        : `Pasted ${visiblePastedItems.length} layers`,
+      (newItems) => {
+        const visiblePastedItems = getVisibleLinkedItems(newItems)
+        deps.selectItems(visiblePastedItems.map((item) => item.id))
+        toast.success(
+          visiblePastedItems.length === 1
+            ? 'Pasted layer'
+            : `Pasted ${visiblePastedItems.length} layers`,
+        )
+      },
     )
   }
 
   const remove = (itemIds: string[], trackIds: string[]): void => {
     const expandedItemIds = deps.expandLayerItemIds(itemIds)
-    removeItems(expandedItemIds)
     const expandedItemIdSet = new Set(expandedItemIds)
     const removedTrackIds = new Set([
       ...trackIds,
@@ -287,8 +291,7 @@ export function createMotionLayerClipboardCommands(
         .filter((item) => expandedItemIdSet.has(item.id))
         .map((item) => item.trackId),
     ])
-    setTracks(deps.tracks.filter((track) => !removedTrackIds.has(track.id)))
-    deps.selectItems([])
+    removeItems(expandedItemIds, [...removedTrackIds], () => deps.selectItems([]))
   }
 
   return { copy, duplicate, paste, delete: remove }

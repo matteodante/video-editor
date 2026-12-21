@@ -26,9 +26,11 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
+| `crates/editor-core/src/commands/effects/animation.rs` | `v2` | remove animation targets with a deleted effect and restore them on undo |
 | `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |
 | `crates/editor-core/src/commands/timeline/` | `v2` | timeline track, layer, split, trim, transform, and transition commands, inverse undo/redo handlers, and unit tests (`mod.rs`, `exec.rs`, `inverse.rs`, `items.rs`, `split.rs`, `transitions.rs`, `tests.rs`) |
 | `crates/editor-core/tests/mixer_commands.rs` | `v2` | the mixer commands end to end: buses, sends, undo, automation, multichannel clip mapping |
+| `crates/editor-core/tests/crop_animation.rs` | `v2` | animated crop placement, inspector patches, feathering and undo after save |
 | `crates/editor-core/tests/schema_roundtrip.rs` | `v2` | schema `2.1` full item/property round-trip through `patchItems`, `Session::to_json`, `Project::parse`, undo/redo, and structure-command timeline invariant enforcement |
 | `crates/editor-core/tests/ui_meta_session.rs` | `v2` | `SessionUiMeta`, `SetTimelineInOut`, `SetUiMeta`, split/duplicate/delete syncing, and non-undoable `set_item_extension_overlay` tests |
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
@@ -227,6 +229,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/mcp-server/` | `v2` | headless English-only tool table served as an MCP stdio server (`index.mjs`) and as a command line (`cli.mjs`); `library.mjs` reads and writes the app's project library |
 | `desktop/apps/standalone/scripts/bin/` | `v2` | `video-editor` command installed inside the packaged app (macOS/Linux shell and Windows `.cmd`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
+| `desktop/scripts/e2e-track-sync.mjs` | `v2` | mouse-driven track history, save coherence and frame parity on ruler and playhead release |
+| `desktop/scripts/e2e-clip-geometry.mjs` | `v2` | animated crop and resize during drag, after release, undo, reload and export |
 | `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
 | `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |
 | `desktop/scripts/e2e-ui-sync-and-presets.mjs` | `v2` | CDP live E2E check of built-in effect/text presets, keyframe UI scrub & auto-keyframe edits, and cross-panel Edit/Motion/Color/Audio sync |
@@ -275,6 +279,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-link-reverse-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-move-delete-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-duplicate-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/motion-clipboard.test.ts` | `v2` | Motion layer clipboard, shared tracks and animation history regressions |
+| `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-keyframe-selection.test.ts` | `v2` | Motion keyframe retiming and collision tests |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-lifecycle-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-precomp-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-dissolve-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
@@ -344,6 +350,13 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/main.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
+| `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.tsx` | `v2` | isolated native before and split previews for paused color grading |
+| `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.test.ts` | `v2` | isolation, bypass and cancellation tests for grade comparisons |
+| `desktop/packages/editor-ui/src/features/preview/components/crop-gizmo.test.tsx` | `v2` | mirrored crop handles and transient preview ownership during mouse gestures |
+| `desktop/packages/editor-ui/src/shared/utils/transform-anchor.ts` | `v2` | animated axis detection and pivot compensation matching the render graph during resize |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/video-section.test.tsx` | `v2` | crop inspector live values and undo for animated and selected clips |
+| `desktop/packages/editor-ui/src/features/effects/utils/grade-presets.test.ts` | `v2` | grade replacement and spatial effect order tests |
+| `desktop/packages/editor-ui/src/features/effects/components/color-grade-section.test.tsx` | `v2` | grade selection actions, clipboard order and session undo/redo |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview-open-session.ts` | `v2` | preview engine open/retry and session delta scheduling extracted from `video-preview.tsx` |
 | `desktop/packages/editor-ui/src/features/preview/components/source-viewer-picture.tsx` | `v2` | Source Monitor picture drawn by the keyed `source` viewer through `<VideoViewport/>` |
 | `desktop/packages/editor-ui/src/features/preview/components/trim-preview-overlay.tsx` | `v2` | 2-up dynamic trim preview over the program monitor: outgoing `trim-out` and incoming `trim-in` viewers side by side |

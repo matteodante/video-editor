@@ -4,43 +4,36 @@ import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
 import { notifyRefusedChange } from '../../session-refusal'
 import { reportSessionTransitionBreakages } from '../shared'
-import { getSynchronizedLinkedCounterpartPairForEdit } from '../linked-edit'
+import { canJoinMultipleItems, groupJoinSelection } from '../../../utils/clip-utils'
+import {
+  getEditLockedTrackIds,
+  getMatchingSynchronizedLinkedCounterpart,
+  getSynchronizedLinkedItems,
+} from '../../../utils/linked-items'
 import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
 
 export async function joinItems(itemIds: string[]): Promise<void> {
   const { items, tracks } = useItemsStore.getState()
-  const itemsToJoin = items
-    .filter((item) => itemIds.includes(item.id))
-    .toSorted((left, right) => left.from - right.from)
-  if (itemsToJoin.length < 2) return
-
-  const first = itemsToJoin[0]!
-  if (!itemsToJoin.every((item) => item.type === first.type && item.trackId === first.trackId)) {
-    return
-  }
-
-  const groups: string[][] = [itemsToJoin.map((item) => item.id)]
-  if (itemsToJoin.length === 2) {
-    const [leftItem, rightItem] = itemsToJoin
-    if (leftItem && rightItem) {
-      const counterpartPair = getSynchronizedLinkedCounterpartPairForEdit(
-        items,
-        leftItem.id,
-        rightItem.id,
-        isLinkedSelectionEnabled(),
+  const ids = new Set(itemIds)
+  const lockedTrackIds = getEditLockedTrackIds(tracks)
+  const selected = groupJoinSelection(items.filter((item) => ids.has(item.id)), lockedTrackIds)
+  const primary = selected[0]
+  if (!primary) return
+  const groups = selected.map((group) => group.map((item) => item.id))
+  if (isLinkedSelectionEnabled()) {
+    const included = new Set(selected.map((group) => group[0]!.trackId))
+    for (const partner of getSynchronizedLinkedItems(items, primary[0]!.id)) {
+      if (included.has(partner.trackId) || lockedTrackIds.includes(partner.trackId)) continue
+      const matches = primary.map((item) =>
+        getMatchingSynchronizedLinkedCounterpart(items, item.id, partner.trackId, partner.type),
       )
-      if (counterpartPair) {
-        const pair = [counterpartPair.leftCounterpart, counterpartPair.rightCounterpart].toSorted(
-          (a, b) => a.from - b.from,
-        )
-        if (pair[0]!.type === pair[1]!.type && pair[0]!.trackId === pair[1]!.trackId) {
-          groups.push(pair.map((item) => item.id))
-        }
+      if (matches.every((item) => item !== null) && canJoinMultipleItems(matches)) {
+        groups.push(matches.map((item) => item.id))
+        included.add(partner.trackId)
       }
     }
   }
 
-  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
   const transitionsBefore = useTransitionsStore.getState().transitions
   try {
     const delta = await useSessionStore.getState().dispatchCommand(

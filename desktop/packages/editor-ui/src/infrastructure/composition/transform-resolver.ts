@@ -42,6 +42,8 @@ export function resolveTransform(
     anchorX,
     anchorY,
     rotation: transform?.rotation ?? 0,
+    ...(transform?.flipHorizontal && { flipHorizontal: true }),
+    ...(transform?.flipVertical && { flipVertical: true }),
     opacity: transform?.opacity ?? 1,
     cornerRadius: transform?.cornerRadius ?? 0,
   }

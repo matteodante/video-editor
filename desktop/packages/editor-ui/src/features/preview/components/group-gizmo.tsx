@@ -2,6 +2,7 @@ import { useMemo, useCallback, useState, useRef, useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { resolveAnimatedTextItem } from '@/features/preview/deps/keyframes'
 import {
+  useItemsStore,
   useKeyframesStore,
   useTimelineSettingsStore,
 } from '@/features/preview/deps/timeline-store'
@@ -15,6 +16,8 @@ import type {
   GroupTransformState,
 } from '../types/gizmo'
 import { useVisualTransforms } from '../hooks/use-visual-transform'
+import { resolveGizmoWorldPreviewAsLocal } from '../utils/gizmo-world-preview'
+import { prepareScaleStartTransform } from '../utils/transform-calculations'
 import { useEscapeCancel } from '../hooks/use-drag-interaction'
 import { GizmoHandles } from './gizmo-handles'
 import { screenToCanvas, getEffectiveScale, getScaleCursor } from '../utils/coordinate-transform'
@@ -50,6 +53,7 @@ interface GroupGizmoProps {
   onTransformEnd: (
     transforms: Map<string, Transform>,
     operation: 'move' | 'resize' | 'rotate',
+    startTransforms: ReadonlyMap<string, Transform>,
     textUpdates?: ReadonlyMap<string, GroupScaledTextProperties>,
   ) => void
   onItemClick?: (itemId: string) => void
@@ -120,6 +124,8 @@ export function GroupGizmo({
         anchorX: resolved.anchorX,
         anchorY: resolved.anchorY,
         rotation: resolved.rotation,
+        flipHorizontal: resolved.flipHorizontal,
+        flipVertical: resolved.flipVertical,
         opacity: resolved.opacity,
         cornerRadius: resolved.cornerRadius,
       })
@@ -133,12 +139,20 @@ export function GroupGizmo({
       textUpdates?: ReadonlyMap<string, GroupScaledTextProperties>,
     ): Record<string, ItemPreview> => {
       const record: Record<string, ItemPreview> = {}
+      const { itemById } = useItemsStore.getState()
       for (const [id, transform] of transforms) {
-        record[id] = { transform, properties: textUpdates?.get(id) }
+        const local = itemById[id]?.transformParent
+          ? resolveGizmoWorldPreviewAsLocal({
+              itemId: id, worldPreviewTransform: transform, worldPreviews: transforms,
+              frame: animationFrame, canvas: { ...projectSize, fps },
+              getItem: key => itemById[key], getKeyframes: key => keyframesByItemId[key],
+            })
+          : transform
+        record[id] = { transform: local, properties: textUpdates?.get(id) }
       }
       return record
     },
-    [],
+    [animationFrame, projectSize, fps, keyframesByItemId],
   )
 
   const setPreviewTransforms = useCallback(
@@ -246,7 +260,7 @@ export function GroupGizmo({
       const finalTransforms = previewTransformsRef.current ?? itemTransforms
       if (transformsChanged(startTransformsRef.current, finalTransforms)) {
         flushSync(() => {
-          onTransformEnd(finalTransforms, operation, previewTextUpdatesRef.current ?? undefined)
+          onTransformEnd(finalTransforms, operation, startTransformsRef.current, previewTextUpdatesRef.current ?? undefined)
         })
       }
 
@@ -358,9 +372,9 @@ export function GroupGizmo({
             scale,
             otherItemBounds,
           )
-          deltaX += snap.deltaX
-          deltaY += snap.deltaY
-          snapLines = snap.snapLines
+          snapLines = snap.snapLines.filter((line) => line.type === 'vertical' ? deltaX !== 0 : deltaY !== 0)
+          if (deltaX !== 0) deltaX += snap.deltaX
+          if (deltaY !== 0) deltaY += snap.deltaY
         }
         snapLinesRef.current = snapLines
         setSnapLines(snapLines)
@@ -425,9 +439,14 @@ export function GroupGizmo({
       e.preventDefault()
 
       const point = toCanvasPoint(e)
+      const scaleStarts = new Map(itemTransforms)
+      for (const item of items) {
+        const initial = itemTransforms.get(item.id)
+        if (initial) scaleStarts.set(item.id, prepareScaleStartTransform(initial, item, keyframesByItemId[item.id], undefined))
+      }
       const groupState = initializeGroupState(
         items.map((i) => i.id),
-        itemTransforms,
+        scaleStarts,
         projectSize.width,
         projectSize.height,
       )
@@ -519,6 +538,7 @@ export function GroupGizmo({
     [
       items,
       resolvedItems,
+      keyframesByItemId,
       itemTransforms,
       projectSize,
       toCanvasPoint,
@@ -551,6 +571,7 @@ export function GroupGizmo({
       onTransformStart()
       document.body.style.cursor = 'crosshair'
 
+      let previousDelta = 0
       let finished = false
       const cleanupListeners = () => {
         window.removeEventListener('mousemove', handleMouseMove)
@@ -561,7 +582,8 @@ export function GroupGizmo({
       const handleMouseMove = (moveEvent: MouseEvent) => {
         if (finished) return
         const movePoint = toCanvasPoint(moveEvent)
-        let rotationDelta = calculateGroupRotationDelta(groupState, point, movePoint)
+        let rotationDelta = calculateGroupRotationDelta(groupState, point, movePoint, previousDelta)
+        previousDelta = rotationDelta
 
         const { snappingEnabled } = useGizmoStore.getState()
         if (snappingEnabled && !moveEvent.altKey) {

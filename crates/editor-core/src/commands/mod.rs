@@ -606,10 +606,9 @@ pub enum Command {
     ImportTemplatePackage {
         package_json: String,
     },
-    /// Fields: [`EditArgs`].
     InsertEdit(Box<EditArgs>),
-    /// Fields: [`EditArgs`].
     OverwriteEdit(Box<EditArgs>),
+    /// Set `linked_selection` to false for a solo ripple, roll, slip or slide.
     RippleTrim {
         #[serde(default)]
         composition_id: Option<String>,
@@ -618,13 +617,14 @@ pub enum Command {
         delta: i64,
         #[serde(default)]
         linked_item_ids: Vec<String>,
+        #[serde(default = "default_true")]
+        linked_selection: bool,
         #[serde(default)]
         sync_locked_track_ids: Vec<String>,
         #[serde(default)]
         locked_track_ids: Vec<String>,
         #[serde(default)]
         split_ids: BTreeMap<String, String>,
-        /// See [`SplitGroups`].
         #[serde(default)]
         split_group_ids: SplitGroups,
         #[serde(default)]
@@ -638,6 +638,8 @@ pub enum Command {
         delta: i64,
         #[serde(default)]
         linked_edits: Vec<RollPair>,
+        #[serde(default = "default_true")]
+        linked_selection: bool,
         #[serde(default)]
         locked_track_ids: Vec<String>,
         #[serde(default)]
@@ -650,6 +652,8 @@ pub enum Command {
         delta: i64,
         #[serde(default)]
         linked_item_ids: Vec<String>,
+        #[serde(default = "default_true")]
+        linked_selection: bool,
         #[serde(default)]
         locked_track_ids: Vec<String>,
         #[serde(default)]
@@ -662,13 +666,13 @@ pub enum Command {
         delta: i64,
         #[serde(default)]
         linked_item_ids: Vec<String>,
+        #[serde(default = "default_true")]
+        linked_selection: bool,
         #[serde(default)]
         locked_track_ids: Vec<String>,
         #[serde(default)]
         media_durations: BTreeMap<String, f64>,
-        /// The `originId` of the slid clips and their neighbours, by item id: display data the
-        /// session does not keep. Pieces of one clip share it, and only a slide between pieces of
-        /// one origin keeps the picture continuous. An item left out has none.
+        /// Optional overrides of stored `originId` values for through-edit continuity.
         #[serde(default)]
         origin_ids: BTreeMap<String, String>,
     },
@@ -678,7 +682,6 @@ pub enum Command {
         cuts: Vec<SplitCut>,
         #[serde(default)]
         locked_track_ids: Vec<String>,
-        /// See [`SplitGroups`].
         #[serde(default)]
         split_group_ids: SplitGroups,
     },

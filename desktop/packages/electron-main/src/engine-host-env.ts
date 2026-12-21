@@ -59,11 +59,11 @@ export function ensureWindowsAddonRuntimeEnv(
     .split(';')
     .map((entry) => entry.trim())
     .filter(Boolean)
-  const currentSet = new Set(currentEntries.map((entry) => entry.toLowerCase()))
-  const missing = runtimeDirs.filter((dir) => !currentSet.has(dir.toLowerCase()))
-  if (missing.length > 0) {
-    env[pathKey] = [...missing, ...currentEntries].join(';')
-  }
+  // Keep the verified FFmpeg directory ahead of the CLI's duplicate DLLs,
+  // even when a launcher already put one (or both) of them on PATH.
+  const runtimeKeys = new Set(runtimeDirs.map((dir) => dir.toLowerCase()))
+  const rest = currentEntries.filter((entry) => !runtimeKeys.has(entry.toLowerCase()))
+  env[pathKey] = [...runtimeDirs, ...rest].join(';')
 
   if (!env.EDITOR_FFMPEG_LIBDIR) {
     const ffmpegDir = runtimeDirs.find((dir) => fileExists(pathApi.join(dir, 'avcodec-63.dll')))

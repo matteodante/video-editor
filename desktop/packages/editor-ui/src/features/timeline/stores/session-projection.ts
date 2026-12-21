@@ -15,6 +15,8 @@ import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
+import { getDefaultActiveTrackId } from '../utils/default-active-track'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { sanitizeInOutPoints } from '../utils/in-out-points'
@@ -396,6 +398,56 @@ export function hydrateKeyframesWithSeparated(
   return converted
 }
 
+// The keyframe selection store dispatches commands. Let it register its cleanup
+// without importing the command layer here or firing during an in-flight drag.
+type ReconcileKeys = (items: Record<string, TimelineItem>) => void
+let reconcileSelectedKeyframes: ReconcileKeys | undefined
+export function registerKeyframeSelectionReconciler(reconcile: ReconcileKeys) {
+  reconcileSelectedKeyframes = reconcile
+}
+
+// History, command rejection and external edits can all remove selection targets.
+// Reconcile only after all stores reflect the same snapshot. Selecting a fallback
+// through setActiveTrack would also clear valid clip or transition selections.
+export function reconcileTimelineSelection(): void {
+  const { tracks, itemById } = useItemsStore.getState()
+  reconcileSelectedKeyframes?.(itemById)
+  const state = useSelectionStore.getState()
+  const trackIds = new Set(tracks.map(track => track.id))
+  const selectedTrackIds = state.selectedTrackIds.filter(id => trackIds.has(id))
+  const selectedItemIds = state.selectedItemIds.filter(id => Object.hasOwn(itemById, id))
+  const lostActive = state.activeTrackId !== null && !trackIds.has(state.activeTrackId)
+  const lostTransition = state.selectedTransitionId !== null &&
+    !useTransitionsStore.getState().transitions.some(t => t.id === state.selectedTransitionId)
+  const lostMarker = state.selectedMarkerId !== null &&
+    !useMarkersStore.getState().markers.some(m => m.id === state.selectedMarkerId)
+  const lostItems = selectedItemIds.length !== state.selectedItemIds.length
+  const lostTracks = selectedTrackIds.length !== state.selectedTrackIds.length
+  const expandedKeyframeLanes = new Set([...state.expandedKeyframeLanes].filter(id => Object.hasOwn(itemById, id)))
+  const lostLanes = expandedKeyframeLanes.size !== state.expandedKeyframeLanes.size
+  if (!lostActive && !lostTransition && !lostMarker && !lostItems && !lostTracks && !lostLanes) return
+
+  const activeTrackId = lostActive
+    ? selectedTrackIds[0] ?? getDefaultActiveTrackId(tracks)
+    : state.activeTrackId
+  if (lostActive && activeTrackId && selectedTrackIds.length === 0) selectedTrackIds.push(activeTrackId)
+  const lostSelection = lostTransition || lostMarker ||
+    (state.selectionType === 'item' && !selectedItemIds.length) ||
+    (state.selectionType === 'track' && !selectedTrackIds.length)
+  useSelectionStore.setState({
+    ...(lostActive && { activeTrackId }),
+    ...((lostActive || lostTracks) && { selectedTrackId: activeTrackId ?? selectedTrackIds[0] ?? null, selectedTrackIds }),
+    ...(lostLanes && { expandedKeyframeLanes }),
+    ...(lostItems && {
+      selectedItemIds,
+      selectedItemIdSet: new Set(selectedItemIds),
+    }),
+    ...(lostTransition && { selectedTransitionId: null }),
+    ...(lostMarker && { selectedMarkerId: null }),
+    ...(lostSelection && { selectionType: null }),
+  })
+}
+
 export function projectSessionJsonToStores(
   jsonStr: string,
   displayMeta?: UiDisplayMeta | null,
@@ -601,6 +653,7 @@ export function projectSessionJsonToStores(
     rawScope?.autoMark === 'in' || rawScope?.autoMark === 'out' ? rawScope.autoMark : null
   useMarkersStore.getState().setMarkers(Array.isArray(rawScope?.markers) ? rawScope.markers : [])
   useMarkersStore.getState().setInOutPoints(sanitized.inPoint, sanitized.outPoint, rawAutoMark)
+  reconcileTimelineSelection()
 
   usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
   useMixerStore.getState().setBuses(raw.timeline?.audioBuses ?? [])

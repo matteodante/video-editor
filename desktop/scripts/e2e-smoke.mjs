@@ -556,7 +556,8 @@ export async function withElectronSession({ userDataDir, workspaceDir, cacheDir,
         EDITOR_WORKSPACE: workspaceDir,
         EDITOR_CACHE_DIR: cacheDir,
       }),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      // Diagnostics are read from live.jsonl. Unread pipes can block Electron on long runs.
+      stdio: 'ignore',
     },
   )
 
@@ -581,11 +582,19 @@ export async function withElectronSession({ userDataDir, workspaceDir, cacheDir,
     await cdp.send('Page.enable')
     await cdp.send('HeapProfiler.enable')
 
-    const result = await run(cdp, liveLogPath, child.pid)
+    let result
+    try {
+      result = await run(cdp, liveLogPath, child.pid)
+    } catch (error) {
+      // Capture the actual selection and viewport before tearing down a failed session.
+      if (outDir) await cdp.capturePng('session-failure.png').catch(() => {})
+      throw error
+    }
     const consoleErrors = [...cdp.consoleErrors]
     const exceptions = [...cdp.exceptions]
 
-    await cdp.evalValue('window.close()')
+    // Let Runtime.evaluate reply before the window tears down its CDP connection.
+    await cdp.evalValue('void setTimeout(() => window.close(), 100)')
     cdp.close()
     cdp = null
 

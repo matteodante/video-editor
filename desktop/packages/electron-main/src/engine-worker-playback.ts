@@ -303,8 +303,19 @@ export function handlePlaybackMessage(
     case 'stopPlayback':
       if (state.playback) {
         state.playbackStopping = true
-        state.playback.stopForClose?.()
-        setTimeout(() => reply({ type: 'stoppedPlayback' }), 0)
+        const playback = state.playback
+        playback.stopForClose?.()
+        // Yield for queued native frame callbacks and releases from Chromium.
+        // Keep the timeout bounded and let reportClose expose any real leak.
+        const deadline = performance.now() + 500
+        const drained = () => {
+          if (state.playback === playback && playback.held > 0 && performance.now() < deadline) {
+            setTimeout(drained, 5)
+          } else {
+            reply({ type: 'stoppedPlayback' })
+          }
+        }
+        setTimeout(drained, 0)
       } else {
         reply({ type: 'stoppedPlayback' })
       }

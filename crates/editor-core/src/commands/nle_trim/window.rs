@@ -9,10 +9,7 @@ use crate::project::{
     AdjustmentLayer, Content, Controller, EmbeddedAudio, Layer, MaskLayer, Timeline,
 };
 use crate::subtitle::SubtitleCue;
-use crate::time::{
-    Fraction, Rate, exact_speed, fraction_to_f64, nearest_fraction_of, rate_ratio,
-    timeline_to_source_frames,
-};
+use crate::time::{Fraction, Rate, exact_speed, fraction_to_f64, nearest_fraction_of, rate_ratio};
 use crate::timeline::position::{Remainder, clip_source_base, clip_source_offset};
 use crate::timeline::speed::{MAX_RAMP_SEGMENT_FRAMES, SpeedCurve};
 use crate::timeline::video::VideoClip;
@@ -453,38 +450,36 @@ pub(in crate::commands) fn retime_video(
     Ok(())
 }
 
-/// The frames of its composition a composition clip moves through in `frames` of its own timeline
-/// frames (negative goes back), rounded toward zero as a UI trim rounds them.
+/// Whole composition frames advanced, including any fractional carry from earlier trims.
 pub(super) fn composition_frames(
     l: &Layer,
     frames: i64,
     ctx: Ctx<'_>,
 ) -> Result<i64, SessionError> {
-    let Content::Composition {
-        id,
-        speed,
-        source_fps,
-        ..
-    } = &l.content
-    else {
-        return Ok(0);
-    };
-    if !(speed.is_finite() && *speed > 0.0) {
-        return Err(invalid(format!(
-            "clip `{}` has invalid speed {speed}",
-            l.id
-        )));
-    }
-    let inner = ctx.inner_fps(*source_fps, id);
-    Ok(timeline_to_source_frames(frames as f64, *speed, ctx.fps, inner) as i64)
+    let (start, step) = composition_window(l, ctx)?;
+    Ok(floor_i64(&start.add(&step.mul(&frac(frames))))? - floor_i64(&start)?)
 }
 
 /// The first composition frame a composition clip shows and the composition frames it advances
 /// per timeline frame.
-pub(super) fn composition_window(l: &Layer, ctx: Ctx<'_>) -> Result<(f64, f64), SessionError> {
+fn composition_window(l: &Layer, ctx: Ctx<'_>) -> Result<(Fraction, Fraction), SessionError> {
+    let Content::Composition { id, .. } = &l.content else {
+        return Err(invalid(format!(
+            "item `{}` is not a composition clip",
+            l.id
+        )));
+    };
+    composition_window_at(l, ctx.rate, ctx.inner_fps(None, id))
+}
+
+fn composition_window_at(
+    l: &Layer,
+    parent: Rate,
+    inner_fps: f64,
+) -> Result<(Fraction, Fraction), SessionError> {
     let Content::Composition {
-        id,
         source_start,
+        remainder,
         speed,
         source_fps,
         ..
@@ -501,8 +496,48 @@ pub(super) fn composition_window(l: &Layer, ctx: Ctx<'_>) -> Result<(f64, f64), 
             l.id
         )));
     }
-    let inner = ctx.inner_fps(*source_fps, id);
-    Ok((*source_start as f64, *speed * inner / ctx.fps))
+    let inner = rate_of(
+        source_fps.unwrap_or(inner_fps),
+        "composition clip source fps",
+    )?;
+    let window =
+        crate::timeline::precomp::source_window(*source_start, *remainder, *speed, parent, inner);
+    if !window.1.num.is_positive() {
+        return Err(invalid(format!(
+            "clip `{}` has speed too small to edit",
+            l.id
+        )));
+    }
+    Ok(window)
+}
+
+fn write_composition_start(l: &mut Layer, start: &Fraction) -> Result<(), SessionError> {
+    if start.num.is_negative() {
+        return Err(invalid(format!(
+            "clip `{}` would start before composition frame 0",
+            l.id
+        )));
+    }
+    if let Content::Composition {
+        source_start,
+        remainder,
+        ..
+    } = &mut l.content
+    {
+        *source_start = floor_i64(start)?;
+        *remainder = source_remainder(&start.sub(&frac(*source_start)))?;
+    }
+    Ok(())
+}
+
+pub(in crate::commands) fn retime_composition(
+    l: &mut Layer,
+    advance: i64,
+    parent: Rate,
+    inner_fps: f64,
+) -> Result<(), SessionError> {
+    let (start, step) = composition_window_at(l, parent, inner_fps)?;
+    write_composition_start(l, &start.add(&step.mul(&frac(advance))))
 }
 
 /// Drops the cues before `offset` seconds and moves the rest that much earlier, as a start trim
@@ -697,20 +732,9 @@ impl AnyItem {
                             frames,
                         )?;
                     }
-                    Content::Composition { .. } if advance != 0 => {
-                        let moved = composition_frames(l, advance, ctx)?;
-                        if let Content::Composition { source_start, .. } = &mut l.content {
-                            let next = source_start
-                                .checked_add(moved)
-                                .filter(|next| *next >= 0)
-                                .ok_or_else(|| {
-                                    invalid(format!(
-                                        "clip `{}` would start before its composition's frame 0",
-                                        l.id
-                                    ))
-                                })?;
-                            *source_start = next;
-                        }
+                    Content::Composition { id, .. } if advance != 0 => {
+                        let inner = ctx.inner_fps(None, id);
+                        retime_composition(l, advance, ctx.rate, inner)?;
                     }
                     Content::Subtitle(segment) => {
                         if advance != 0 {
@@ -781,29 +805,11 @@ impl AnyItem {
                         &window.step_at(0),
                     ))?))
                 }
-                Content::Composition {
-                    id,
-                    source_start,
-                    speed,
-                    source_fps,
-                    ..
-                } => {
-                    // The most frames back whose composition frames still fit before `source_start`.
-                    let back = |n: i64| composition_frames(l, -n, ctx).map(|m| -m);
-                    let step = speed * ctx.inner_fps(*source_fps, id) / ctx.fps;
-                    let estimate = ((*source_start + 1) as f64 / step).ceil();
-                    let mut n = if estimate.is_finite() {
-                        (estimate as i64).clamp(0, FRAME_LIMIT)
-                    } else {
-                        0
-                    };
-                    while n > 0 && back(n)? > *source_start {
-                        n -= 1;
-                    }
-                    while n < FRAME_LIMIT && back(n + 1)? <= *source_start {
-                        n += 1;
-                    }
-                    Ok(Some(n))
+                Content::Composition { .. } => {
+                    let (start, step) = composition_window(l, ctx)?;
+                    Ok(Some(
+                        floor_i64(&frac_div(&start, &step))?.clamp(0, FRAME_LIMIT),
+                    ))
                 }
                 _ => Ok(None),
             },
@@ -932,15 +938,13 @@ impl AnyItem {
                 }
                 Content::Composition { id, .. } => {
                     let (start, step) = composition_window(l, ctx)?;
-                    let r = fraction_to_f64(ratio);
-                    let lo_f = -start / r;
-                    let last = start + (frames - 1) as f64 * step;
-                    let hi_f = ctx.compositions.get(id).map(|c| (c.1 as f64 - last) / r);
-                    let to_frac_ceil =
-                        |v: f64| Fraction::new((v * 1_000_000.0).ceil() as i64, 1_000_000i64);
-                    let to_frac_floor =
-                        |v: f64| Fraction::new((v * 1_000_000.0).floor() as i64, 1_000_000i64);
-                    Ok((to_frac_ceil(lo_f), hi_f.map(to_frac_floor)))
+                    let lo = frac_div(&start.mul(&frac(-1)), ratio);
+                    let last = start.add(&step.mul(&frac(frames - 1)));
+                    let hi = ctx
+                        .compositions
+                        .get(id)
+                        .map(|c| frac_div(&frac(c.1).sub(&last), ratio));
+                    Ok((lo, hi))
                 }
                 _ => Err(invalid(format!(
                     "item `{}` has no source media to slip",
@@ -1004,13 +1008,12 @@ impl AnyItem {
                 }
                 Content::Composition { id, .. } => {
                     let (start, step) = composition_window(l, ctx)?;
-                    let r = fraction_to_f64(ratio);
-                    let lo = (-start / r - EPS).ceil() as i64;
-                    let last = start + (frames - 1) as f64 * step;
-                    let hi = ctx
-                        .compositions
-                        .get(id)
-                        .map(|c| ((c.1 as f64 - last) / r - EPS).ceil() as i64 - 1);
+                    let lo = ceil_i64(&frac_div(&start.mul(&frac(-1)), ratio))?;
+                    let last = start.add(&step.mul(&frac(frames - 1)));
+                    let hi = match ctx.compositions.get(id) {
+                        Some(c) => Some(ceil_i64(&frac_div(&frac(c.1).sub(&last), ratio))? - 1),
+                        None => None,
+                    };
                     Ok((lo, hi))
                 }
                 _ => Err(invalid(format!(
@@ -1089,15 +1092,9 @@ impl AnyItem {
                     } else {
                         set_curve_source_end(clip, ctx.rate)?;
                     }
-                } else if let Content::Composition { source_start, .. } = &mut l.content {
-                    let start = frac(*source_start).add(by);
-                    if start.num.is_negative() {
-                        return Err(invalid(format!(
-                            "clip `{}` would start before composition frame 0",
-                            l.id
-                        )));
-                    }
-                    *source_start = floor_i64(&start)?;
+                } else if let Content::Composition { .. } = &l.content {
+                    let (start, _) = composition_window(l, ctx)?;
+                    write_composition_start(l, &start.add(by))?;
                 }
                 Ok(())
             }

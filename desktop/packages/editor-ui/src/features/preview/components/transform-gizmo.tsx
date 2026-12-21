@@ -14,10 +14,10 @@ import { useEscapeCancel } from '../hooks/use-drag-interaction'
 import { GizmoHandles } from './gizmo-handles'
 import {
   getEffectiveScale,
+  getDisplayAnchor,
   transformToScreenBounds,
   screenToCanvas,
   getScaleCursor,
-  getScreenTransformOrigin,
 } from '../utils/coordinate-transform'
 import {
   attachWindowTransformInteraction,
@@ -28,8 +28,13 @@ import { notifyOnBlockedMouseDragIntent } from '../utils/mouse-drag-intent'
 import { getSourceDimensions, hasCornerPin } from '@/features/preview/deps/composition-runtime'
 import { expandTextTransformForPreview } from '../utils/text-layout'
 import { calculateMediaCropLayout, resolveCropSettings } from '@/shared/utils/media-crop'
-import { calculateCropFromDrag, type CropEdge } from '../utils/crop-gizmo'
-import { attachWindowAnchorInteraction } from '../utils/anchor-gizmo'
+import {
+  calculateCropFromDrag,
+  clearCropPreview,
+  cropHandleRect,
+  sourceCropEdge,
+  type CropEdge,
+} from '../utils/crop-gizmo'
 import { prepareScaleStartTransform } from '../utils/transform-calculations'
 
 const CROP_EVAL_PROPERTIES = [
@@ -47,6 +52,7 @@ interface TransformGizmoProps {
   onTransformEnd: (
     transform: Transform,
     operation: 'move' | 'resize' | 'rotate' | 'anchor',
+    startTransform: Transform,
   ) => void
   onCropEnd: (edge: CropEdge, ratio: number) => void
   isPlaying?: boolean
@@ -77,21 +83,17 @@ export function TransformGizmo({
   const clearInteraction = useGizmoStore((s) => s.clearInteraction)
   const cancelInteraction = useGizmoStore((s) => s.cancelInteraction)
   const setPropertiesPreviewNew = useGizmoStore((s) => s.setPropertiesPreviewNew)
-  const setTransformPreview = useGizmoStore((s) => s.setTransformPreview)
-  const replaceItemPreview = useGizmoStore((s) => s.replaceItemPreview)
+  const startAnchor = useGizmoStore((s) => s.startAnchor)
   const [activeCropEdge, setActiveCropEdge] = useState<CropEdge | null>(null)
-  const [isAnchorDragging, setIsAnchorDragging] = useState(false)
   const cancelTransformInteractionRef = useRef<
     ((options?: { suppressNextRelease?: boolean }) => void) | null
   >(null)
   const cancelCropInteractionRef = useRef<((suppressNextRelease?: boolean) => void) | null>(null)
-  const cancelAnchorInteractionRef = useRef<((suppressNextRelease?: boolean) => void) | null>(null)
   const transformNodeRef = useRef<HTMLDivElement>(null)
   const acknowledgedHandoffRef = useRef<number | null>(null)
 
   const isTransformInteracting = activeGizmo?.itemId === item.id
-  const isInteracting =
-    isTransformInteracting || activeCropEdge !== null || isAnchorDragging
+  const isInteracting = isTransformInteracting || activeCropEdge !== null
 
   const { transform: animatedTransform, relativeFrame } = useAnimatedTransform(
     item,
@@ -112,6 +114,8 @@ export function TransformGizmo({
       anchorX: animatedTransform.anchorX,
       anchorY: animatedTransform.anchorY,
       rotation: animatedTransform.rotation,
+      flipHorizontal: animatedTransform.flipHorizontal ?? item.transform?.flipHorizontal,
+      flipVertical: animatedTransform.flipVertical ?? item.transform?.flipVertical,
       opacity: animatedTransform.opacity,
       cornerRadius: animatedTransform.cornerRadius,
     }
@@ -224,7 +228,12 @@ export function TransformGizmo({
     )
   }, [cropSessionEvaluated, globalFrame, item.crop, itemKeyframes, relativeFrame, sourceDimensions])
 
-  const currentCrop = itemPreview?.properties?.crop ?? animatedCrop
+  const currentCrop =
+    itemPreview?.properties && 'crop' in itemPreview.properties
+      ? itemPreview.properties.crop
+      : animatedCrop
+  const flipHorizontal = currentTransform.flipHorizontal ?? item.transform?.flipHorizontal ?? false
+  const flipVertical = currentTransform.flipVertical ?? item.transform?.flipVertical ?? false
 
   const cropLayout = useMemo(() => {
     if (!sourceDimensions || hasCornerPin(item.cornerPin)) return null
@@ -270,9 +279,10 @@ export function TransformGizmo({
     return bounds
   }, [currentTransform, coordParams, item, itemPreview])
 
-  const transformOrigin = useMemo(() => {
-    return getScreenTransformOrigin(currentTransform, coordParams)
-  }, [coordParams, currentTransform])
+  const pivot = getDisplayAnchor(currentTransform)
+  const scale = getEffectiveScale(coordParams)
+  const pivotX = (screenBounds.width - currentTransform.width * scale) / 2 + pivot.x * scale
+  const pivotY = (screenBounds.height - currentTransform.height * scale) / 2 + pivot.y * scale
 
   const toCanvasPoint = useCallback(
     (e: React.MouseEvent | MouseEvent) => {
@@ -392,21 +402,17 @@ export function TransformGizmo({
     ],
   )
 
-  const handleRotateStart = useCallback(
-    (e: React.MouseEvent) => {
+  const handlePivotStart = useCallback(
+    (e: React.MouseEvent, operation: 'anchor' | 'rotate') => {
       e.stopPropagation()
       e.preventDefault()
       const point = toCanvasPoint(e)
       const startTransformSnapshot = { ...currentTransform }
-      const interactionId = startRotate(
-        item.id,
-        point,
-        currentTransform,
-        strokeWidth,
-        item.type,
-      )
+      const interactionId = operation === 'anchor'
+        ? startAnchor(item.id, point, currentTransform)
+        : startRotate(item.id, point, currentTransform, strokeWidth, item.type)
       onTransformStart()
-      document.body.style.cursor = 'crosshair'
+      document.body.style.cursor = operation === 'anchor' ? 'move' : 'crosshair'
 
       cancelTransformInteractionRef.current = attachWindowTransformInteraction({
         toCanvasPoint,
@@ -414,7 +420,7 @@ export function TransformGizmo({
         startTransform: startTransformSnapshot,
         endInteraction,
         onTransformEnd,
-        operation: 'rotate',
+        operation,
         afterFinish: () => {
           cancelTransformInteractionRef.current = null
           requestAnimationFrame(() => {
@@ -431,6 +437,7 @@ export function TransformGizmo({
       currentTransform,
       toCanvasPoint,
       startRotate,
+      startAnchor,
       updateInteraction,
       endInteraction,
       clearInteraction,
@@ -441,27 +448,18 @@ export function TransformGizmo({
   )
 
   const handleCropStart = useCallback(
-    (edge: CropEdge, e: React.MouseEvent) => {
+    (visibleEdge: CropEdge, e: React.MouseEvent) => {
       if (!cropLayout || !sourceDimensions) return
       e.stopPropagation()
       e.preventDefault()
 
       const startPoint = toCanvasPoint(e)
       const startCrop = resolveCropSettings(currentCrop)
-      const previousPreview = useGizmoStore.getState().preview?.[item.id] ?? null
+      const edge = sourceCropEdge(visibleEdge, flipHorizontal, flipVertical)
       let latestCrop: CropSettings = startCrop
       let latestMouseEvent: MouseEvent | null = null
       let animationFrame: number | null = null
       let finished = false
-
-      const restorePreview = (deferred: boolean) => {
-        const restore = () => replaceItemPreview(item.id, previousPreview)
-        if (!deferred) {
-          restore()
-          return
-        }
-        requestAnimationFrame(() => requestAnimationFrame(restore))
-      }
 
       const updateFromEvent = (moveEvent: MouseEvent) => {
         latestCrop = calculateCropFromDrag({
@@ -470,8 +468,8 @@ export function TransformGizmo({
           startPoint,
           currentPoint: toCanvasPoint(moveEvent),
           rotation: currentTransform.rotation,
-          flipHorizontal: currentTransform.flipHorizontal ?? item.transform?.flipHorizontal,
-          flipVertical: currentTransform.flipVertical ?? item.transform?.flipVertical,
+          flipHorizontal,
+          flipVertical,
           mediaRect: cropLayout.mediaRect,
           sourceDimension:
             edge === 'left' || edge === 'right' ? sourceDimensions.width : sourceDimensions.height,
@@ -493,6 +491,7 @@ export function TransformGizmo({
       const removeListeners = () => {
         window.removeEventListener('mousemove', handleMouseMove)
         window.removeEventListener('mouseup', handleMouseUp)
+        window.removeEventListener('blur', handleBlur)
         cancelCropInteractionRef.current = null
       }
 
@@ -510,11 +509,12 @@ export function TransformGizmo({
         document.body.style.cursor = ''
         setActiveCropEdge(null)
 
-        if (commit && Math.abs(latestCrop[edge]! - startCrop[edge]) > 0.000001) {
-          onCropEnd(edge, latestCrop[edge]!)
-          restorePreview(true)
-        } else {
-          restorePreview(false)
+        try {
+          if (commit && Math.abs(latestCrop[edge]! - startCrop[edge]) > 0.000001) {
+            onCropEnd(edge, latestCrop[edge]!)
+          }
+        } finally {
+          clearCropPreview(item.id, latestCrop)
         }
       }
 
@@ -534,6 +534,7 @@ export function TransformGizmo({
         finish(true)
       }
 
+      const handleBlur = () => finish(false)
       cancelCropInteractionRef.current = (suppressNextRelease = false) =>
         finish(false, suppressNextRelease)
       setActiveCropEdge(edge)
@@ -544,71 +545,32 @@ export function TransformGizmo({
       )
       window.addEventListener('mousemove', handleMouseMove)
       window.addEventListener('mouseup', handleMouseUp)
+      window.addEventListener('blur', handleBlur)
     },
     [
       cropLayout,
       currentCrop,
       currentTransform.rotation,
+      flipHorizontal,
+      flipVertical,
       item.id,
       onCropEnd,
       onTransformStart,
-      replaceItemPreview,
       setPropertiesPreviewNew,
       sourceDimensions,
       toCanvasPoint,
     ],
   )
 
-  const handleAnchorStart = useCallback(
-    (event: React.MouseEvent) => {
-      event.stopPropagation()
-      event.preventDefault()
-
-      const startPoint = toCanvasPoint(event)
-      const startTransform = { ...currentTransform }
-      const previousPreview = useGizmoStore.getState().preview?.[item.id] ?? null
-
-      const restorePreview = (deferred: boolean) => {
-        const restore = () => replaceItemPreview(item.id, previousPreview)
-        if (deferred) requestAnimationFrame(() => requestAnimationFrame(restore))
-        else restore()
-      }
-
-      setIsAnchorDragging(true)
-      onTransformStart()
-      document.body.style.cursor = 'move'
-      cancelAnchorInteractionRef.current = attachWindowAnchorInteraction({
-        startTransform,
-        startPoint,
-        toCanvasPoint,
-        setPreview: (transform) => setTransformPreview({ [item.id]: transform }),
-        restorePreview,
-        onCommit: (transform) => onTransformEnd(transform, 'anchor'),
-        onFinish: () => {
-          cancelAnchorInteractionRef.current = null
-          document.body.style.cursor = ''
-          setIsAnchorDragging(false)
-        },
-      })
-    },
-    [
-      currentTransform,
-      item.id,
-      onTransformEnd,
-      onTransformStart,
-      replaceItemPreview,
-      setTransformPreview,
-      toCanvasPoint,
-    ],
-  )
-
   useEffect(
     () => () => {
-      cancelTransformInteractionRef.current?.()
+      if (cancelTransformInteractionRef.current) {
+        cancelTransformInteractionRef.current()
+        if (useGizmoStore.getState().activeGizmo?.itemId === item.id) cancelInteraction()
+      }
       cancelCropInteractionRef.current?.(false)
-      cancelAnchorInteractionRef.current?.(false)
     },
-    [],
+    [item.id, cancelInteraction],
   )
 
   useEscapeCancel(
@@ -616,10 +578,6 @@ export function TransformGizmo({
     useCallback(() => {
       if (cancelCropInteractionRef.current) {
         cancelCropInteractionRef.current(true)
-        return
-      }
-      if (cancelAnchorInteractionRef.current) {
-        cancelAnchorInteractionRef.current(true)
         return
       }
       if (cancelTransformInteractionRef.current) {
@@ -643,7 +601,7 @@ export function TransformGizmo({
         width: screenBounds.width,
         height: screenBounds.height,
         transform: `rotate(${currentTransform.rotation}deg)`,
-        transformOrigin,
+        transformOrigin: `${pivotX}px ${pivotY}px`,
         opacity: isPlaying ? 0 : 1,
         zIndex: 100,
         pointerEvents: 'auto',
@@ -667,15 +625,16 @@ export function TransformGizmo({
         translateBlocked={translateBlocked}
         translateBlockedLabel={translateBlockedLabel}
         onScaleStart={handleScaleStart}
-        onRotateStart={handleRotateStart}
+        onRotateStart={(event) => handlePivotStart(event, 'rotate')}
         cropRect={
           cropLayout
-            ? {
-                left: cropLayout.cropViewportRect.x * getEffectiveScale(coordParams),
-                top: cropLayout.cropViewportRect.y * getEffectiveScale(coordParams),
-                width: cropLayout.cropViewportRect.width * getEffectiveScale(coordParams),
-                height: cropLayout.cropViewportRect.height * getEffectiveScale(coordParams),
-              }
+            ? cropHandleRect(
+                cropLayout.cropViewportRect,
+                currentTransform,
+                flipHorizontal,
+                flipVertical,
+                getEffectiveScale(coordParams),
+              )
             : undefined
         }
         onCropStart={cropLayout ? handleCropStart : undefined}
@@ -685,18 +644,14 @@ export function TransformGizmo({
         aria-label="Move anchor point"
         title="Move anchor point"
         data-testid="anchor-point-handle"
-        className="absolute z-20 h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-primary bg-background shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+        className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-primary bg-background shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
         style={{
-          left:
-            (screenBounds.width - currentTransform.width * getEffectiveScale(coordParams)) / 2 +
-            (currentTransform.anchorX ?? currentTransform.width / 2) *
-              getEffectiveScale(coordParams),
-          top:
-            (screenBounds.height - currentTransform.height * getEffectiveScale(coordParams)) / 2 +
-            (currentTransform.anchorY ?? currentTransform.height / 2) *
-              getEffectiveScale(coordParams),
+          // Above the translate surface in DOM order, below resize and crop handles.
+          zIndex: 101,
+          left: pivotX,
+          top: pivotY,
         }}
-        onMouseDown={handleAnchorStart}
+        onMouseDown={(event) => handlePivotStart(event, 'anchor')}
       >
         <span className="pointer-events-none absolute left-1/2 top-[-3px] h-[16px] w-px -translate-x-1/2 bg-primary" />
         <span className="pointer-events-none absolute left-[-3px] top-1/2 h-px w-[16px] -translate-y-1/2 bg-primary" />

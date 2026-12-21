@@ -59,13 +59,19 @@ function toMatrix(transform: TransformReference): AffineMatrix {
   const radians = (transform.rotation * Math.PI) / 180
   const cosine = Math.cos(radians)
   const sine = Math.sin(radians)
+  // Match graph::matrix. The affine translation is the rendered centre after
+  // rotating and reflecting about the pivot, not the stored X/Y.
+  const fx = transform.flipHorizontal ? -1 : 1
+  const fy = transform.flipVertical ? -1 : 1
+  const ox = (transform.anchorX ?? transform.width / 2) - transform.width / 2
+  const oy = (transform.anchorY ?? transform.height / 2) - transform.height / 2
   return {
-    a: cosine * transform.width,
-    b: sine * transform.width,
-    c: -sine * transform.height,
-    d: cosine * transform.height,
-    e: transform.x,
-    f: transform.y,
+    a: cosine * fx * transform.width,
+    b: sine * fx * transform.width,
+    c: -sine * fy * transform.height,
+    d: cosine * fy * transform.height,
+    e: transform.x + ox - cosine * fx * ox + sine * fy * oy,
+    f: transform.y + oy - sine * fx * ox - cosine * fy * oy,
   }
 }
 
@@ -75,15 +81,22 @@ function applyMatrix(local: ResolvedTransform, matrix: AffineMatrix): ResolvedTr
   const height = Math.max(MIN_DIMENSION, Math.abs(determinant) / width)
   const scaleX = width / Math.max(MIN_DIMENSION, local.width)
   const scaleY = height / Math.max(MIN_DIMENSION, local.height)
+  const u = local.width > MIN_DIMENSION ? local.anchorX / local.width - 0.5 : 0
+  const v = local.height > MIN_DIMENSION ? local.anchorY / local.height - 0.5 : 0
+  const rotationY = (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI
+  const rotationX = (Math.atan2(-matrix.b, -matrix.a) * 180) / Math.PI
+  const flipHorizontal = determinant < 0 && Math.abs(rotationX) <= Math.abs(rotationY)
   return {
     ...local,
-    x: matrix.e,
-    y: matrix.f,
+    x: matrix.e + matrix.a * u + matrix.c * v - width * u,
+    y: matrix.f + matrix.b * u + matrix.d * v - height * v,
     width,
     height,
     anchorX: local.anchorX * scaleX,
     anchorY: local.anchorY * scaleY,
-    rotation: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
+    rotation: flipHorizontal ? rotationX : rotationY,
+    flipHorizontal,
+    flipVertical: determinant < 0 && !flipHorizontal,
     cornerRadius: local.cornerRadius * Math.sqrt(scaleX * scaleY),
   }
 }
@@ -107,6 +120,10 @@ function toTransformReference(transform: ResolvedTransform): TransformReference 
     width: transform.width,
     height: transform.height,
     rotation: transform.rotation,
+    ...(transform.anchorX !== transform.width / 2 && { anchorX: transform.anchorX }),
+    ...(transform.anchorY !== transform.height / 2 && { anchorY: transform.anchorY }),
+    ...(transform.flipHorizontal && { flipHorizontal: true }),
+    ...(transform.flipVertical && { flipVertical: true }),
   }
 }
 

@@ -15,6 +15,7 @@ import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { useSelectionStore } from '@/shared/state/selection'
 import { resolveCornerPinTargetRect, withCornerPinReferenceSize } from '@/features/preview/deps/composition-runtime'
 import { GizmoOverlay } from '@/features/preview/components/gizmo-overlay'
+import { GradeComparisonFrame } from './grade-comparison-frame'
 import { MaskEditorContainer } from '@/features/preview/components/mask-editor-container'
 import { CornerPinContainer } from '@/features/preview/components/corner-pin-container'
 import { PowerWindowOverlayContainer } from '@/features/preview/components/power-window-overlay'
@@ -23,7 +24,7 @@ import { TextPathOverlayContainer } from '@/features/preview/components/text-pat
 import { VfxOverlaysContainer } from '@/features/preview/components/vfx-overlays-container'
 import { useTransformStableItemsSnapshot } from '@/features/preview/hooks/use-transform-stable-items-snapshot'
 import { usePreviewViewModel } from '@/features/preview/hooks/use-preview-view-model'
-import { mergeLiveItemPreview } from '@/features/preview/hooks/use-preview-composition-model'
+import { mergeLiveItemPreview, withLiveCropPreview } from '@/features/preview/hooks/use-preview-composition-model'
 import { useGizmoStore } from '@/features/preview/stores/gizmo-store'
 import { useCornerPinStore } from '@/features/preview/stores/corner-pin-store'
 import { useMaskEditorStore } from '@/features/preview/stores/mask-editor-store'
@@ -342,7 +343,7 @@ export function buildVideoPreviewDocument(
   )
   const materializedTimeline = materializeVirtualTranscriptCaptionsOnTimeline(
     {
-      ...timeline,
+      ...withLiveCropPreview(timeline, gizmo.preview),
       items,
       masterBusDb: playback.masterBusDb,
       busAudioEq: playback.busAudioEq ?? null,
@@ -1155,6 +1156,7 @@ const PreviewBase = memo(function PreviewBase({
   }, [host, stream, ready, emit])
 
   const onPresented = (presented: Presented) => {
+    ;(window as unknown as { __m3Presented: Presented }).__m3Presented = presented
     record('presented', { ...presented, abs: performance.timeOrigin + presented.at, arrivedAbs: performance.timeOrigin + presented.arrived })
     notePresentedRef.current?.(presented.n)
     const playback = usePlaybackStore.getState()
@@ -1309,6 +1311,7 @@ const PreviewBase = memo(function PreviewBase({
                 onError={(message) => log(`viewport: ${message}`)}
               />
             )}
+            {stream && !stream.hdr && <GradeComparisonFrame buildDocument={buildDocument} />}
           </div>
           {overlays}
           {brokenMediaCount > 0 && (

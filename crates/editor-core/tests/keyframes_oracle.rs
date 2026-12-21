@@ -345,8 +345,44 @@ fn crop(v: &Value) -> Option<CropSettings> {
     })
 }
 
+// The legacy fixture clamped against edges that later lanes replaced and
+// discarded a static feather when there were no static insets. Keep all other
+// expectations bit-for-bit. These fixture ramps are linear from frame 0 to 10.
+fn corrected_crop(case: &Value, frame: f64, mut expected: CropSettings) -> CropSettings {
+    let props = case["keyframes"]["properties"].as_array().unwrap();
+    let has = |name: &str| props.iter().any(|lane| lane["property"] == name);
+    if !has("cropSoftness")
+        && let Some(s) = case["crop"]["softness"].as_f64()
+    {
+        expected.softness = Some(s);
+    }
+    if has("cropLeft") && has("cropRight") && expected.left != expected.right {
+        // Both horizontal lanes in the fixture move identically. Once the pair
+        // exceeds the allowed total, each edge must occupy exactly half of it.
+        let left = props.iter().find(|p| p["property"] == "cropLeft").unwrap();
+        let right = props.iter().find(|p| p["property"] == "cropRight").unwrap();
+        assert_eq!(left["keyframes"], right["keyframes"]);
+        let keys = &left["keyframes"];
+        let start = f(&keys[0]["value"]);
+        let px = start + (f(&keys[1]["value"]) - start) * (frame / 10.0).min(1.0);
+        let edge = (px / f(&case["dims"]["width"])).min(1.0);
+        assert!(edge >= 0.4995);
+        let half = edge * (0.999 / (2.0 * edge));
+        expected.left = Some(half);
+        expected.right = Some(half);
+    } else if has("cropLeft") && !has("cropRight") && case["crop"]["right"] == 0.6 {
+        // The 64px ramp overrides the base left edge. Only the original right
+        // inset and the animated left inset participate in the final constraint.
+        let x = (64.0 * (frame / 10.0).min(1.0) / f(&case["dims"]["width"])).min(1.0);
+        let factor = (0.999 / (x + 0.6)).min(1.0);
+        expected.left = Some(x * factor);
+        expected.right = Some(0.6 * factor);
+    }
+    expected
+}
+
 #[test]
-fn an_items_crop_equals_0_1_11() {
+fn an_items_crop_matches_legacy_except_for_animated_edge_and_feather_fixes() {
     let fx = fixture();
     for case in fx["crop"].as_array().unwrap() {
         let (_, k) = parse_item_keyframes_json(&to_v21_kf(&case["keyframes"]).to_string())
@@ -367,6 +403,7 @@ fn an_items_crop_equals_0_1_11() {
             match (got, crop(want)) {
                 (None, None) => {}
                 (Some(g), Some(w)) => {
+                    let w = corrected_crop(case, f(frame), w);
                     for (a, b) in [
                         (g.left, w.left),
                         (g.right, w.right),

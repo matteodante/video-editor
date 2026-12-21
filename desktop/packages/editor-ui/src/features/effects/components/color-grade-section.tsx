@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import {
   Palette,
   CircleOff,
@@ -13,34 +14,37 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
-import type { ItemEffect, GpuEffect } from '@/types/effects'
+import type { ItemEffect } from '@/types/effects'
 import {
-  addEffects,
-  applyAutoKeyframeOperations,
+  copyGradeFromItem,
+  getActiveSessionCompositionId,
+  pasteGradeToItems,
   removeEffect,
   setItemEffects,
   toggleEffect,
-  updateEffect,
+  useSessionStore,
 } from '@/features/effects/deps/timeline-contract'
-import { useGizmoStore, useThrottledFrame } from '@/features/effects/deps/preview-contract'
-import { useGradeClipboardStore, type GradeClipboardEntry } from '@/shared/state/grade-clipboard'
+import { useGizmoStore, useHdrCapabilities, useThrottledFrame } from '@/features/effects/deps/preview-contract'
+import { isColorGradeEntry, useGradeClipboardStore } from '@/shared/state/grade-clipboard'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { usePreviewCacheStore } from '@/shared/state/preview-cache'
+import { getHostBridge } from '@/studio/desktop/bridge'
 import { PropertySection } from '@/shared/ui/property-controls'
 import { cn } from '@/shared/ui/cn'
 import { GpuWheelsPanel, GpuCurvesPanel } from './panels'
 import {
   getGpuEffect,
   getGpuEffectDefaultParams,
-  isColorGradeEffectType,
 } from '@/infrastructure/gpu-effects'
 import { useUserPresetsStore } from '../stores/user-presets-store'
-import { getAutoKeyframeOperation } from '@/features/effects/deps/keyframes-contract'
+import { commitEffectParams, editEffectSelection } from '../utils/effect-selection'
 import type { AnimatableProperty } from '@/types/keyframe'
 import { useKeyframesByItemId } from '../hooks/use-keyframes-by-item-id'
 import {
   getGpuEffectKeyframeProperty,
   getResolvedGpuEffectForFrame,
 } from '../utils/effect-keyframes'
-import { applyGradePresetToEffectStack, hasGradePresetEffects } from '../utils/grade-presets'
+import { applyGradePresetToEffectStack, hasGradePresetEffects, snapshotGradeAtFrame } from '../utils/grade-presets'
 
 type GradeEffectType = 'gpu-color-wheels' | 'gpu-curves'
 type EffectParams = Record<string, number | boolean | string>
@@ -57,61 +61,12 @@ function findGradeEntry(item: TimelineItem, type: GradeEffectType): ItemEffect |
   )
 }
 
-function isColorGradeEntry(entry: ItemEffect): boolean {
-  return entry.effect.type === 'gpu-effect' && isColorGradeEffectType(entry.effect.gpuEffectType)
-}
-
 function itemHasGrade(item: TimelineItem): boolean {
   return (item.effects ?? []).some(isColorGradeEntry)
 }
 
 function itemHasEnabledGrade(item: TimelineItem): boolean {
   return (item.effects ?? []).some((entry) => entry.enabled && isColorGradeEntry(entry))
-}
-
-function cloneGpuEffect(effect: GpuEffect): GpuEffect {
-  return { ...effect, params: { ...effect.params } }
-}
-
-function copyGradeEntries(item: TimelineItem): GradeClipboardEntry[] {
-  return (item.effects ?? []).filter(isColorGradeEntry).map((entry) => ({
-    effect: cloneGpuEffect(entry.effect),
-    enabled: entry.enabled,
-  }))
-}
-
-function buildPastedGradeEffects(grade: GradeClipboardEntry[]): ItemEffect[] {
-  return grade.map((entry) => ({
-    id: crypto.randomUUID(),
-    effect: cloneGpuEffect(entry.effect),
-    enabled: entry.enabled,
-  }))
-}
-
-function replaceColorEffectsInPlace(
-  effects: ItemEffect[] | undefined,
-  grade: GradeClipboardEntry[],
-): ItemEffect[] {
-  const pastedEffects = buildPastedGradeEffects(grade)
-  let inserted = false
-  const nextEffects: ItemEffect[] = []
-
-  for (const entry of effects ?? []) {
-    if (!isColorGradeEntry(entry)) {
-      nextEffects.push(entry)
-      continue
-    }
-    if (!inserted) {
-      nextEffects.push(...pastedEffects)
-      inserted = true
-    }
-  }
-
-  if (!inserted) {
-    nextEffects.push(...pastedEffects)
-  }
-
-  return nextEffects
 }
 
 interface ColorGradeSectionProps {
@@ -182,67 +137,14 @@ export const ColorGradeSection = memo(function ColorGradeSection({
       const pending = pendingParamsRef.current[type]
       pendingParamsRef.current[type] = undefined
 
-      const createUpdates: Array<{ itemId: string; effects: GpuEffect[] }> = []
-      const autoOperations = visualItems.flatMap((item) => {
-        const entry = findGradeEntry(item, type)
-        if (!entry || entry.effect.type !== 'gpu-effect') return []
-        const itemKeyframeState = keyframesByItemId.get(item.id) ?? undefined
-        return Object.entries(updates).flatMap(([paramKey, paramValue]) => {
-          if (typeof paramValue !== 'number') return []
-          const property = getGpuEffectKeyframeProperty(entry, paramKey)
-          const operation =
-            property &&
-            getAutoKeyframeOperation(item, itemKeyframeState, property, paramValue, currentFrame)
-          return operation ? [operation] : []
-        })
-      })
-
-      if (autoOperations.length > 0) {
-        applyAutoKeyframeOperations(autoOperations)
-      }
-
-      visualItems.forEach((item) => {
-        const entry = findGradeEntry(item, type)
-        if (entry && entry.effect.type === 'gpu-effect') {
-          const fallbackUpdates = { ...updates }
-          for (const [paramKey, paramValue] of Object.entries(updates)) {
-            const property =
-              typeof paramValue === 'number' ? getGpuEffectKeyframeProperty(entry, paramKey) : null
-            const autoHandled =
-              property &&
-              autoOperations.some(
-                (operation) => operation.itemId === item.id && operation.property === property,
-              )
-            if (autoHandled) delete fallbackUpdates[paramKey]
-          }
-          if (Object.keys(fallbackUpdates).length === 0) return
-          updateEffect(item.id, entry.id, {
-            effect: { ...entry.effect, params: { ...entry.effect.params, ...fallbackUpdates } },
-          })
-          return
-        }
-        createUpdates.push({
-          itemId: item.id,
-          effects: [
-            {
-              type: 'gpu-effect',
-              gpuEffectType: type,
-              params: { ...getGpuEffectDefaultParams(type), ...pending, ...updates },
-            },
-          ],
-        })
-      })
-      if (createUpdates.length > 0) {
-        addEffects(createUpdates)
-      }
+      commitEffectParams(visualItems, (item) => findGradeEntry(item, type), updates, currentFrame, () => ({
+        type: 'gpu-effect',
+        gpuEffectType: type,
+        params: { ...getGpuEffectDefaultParams(type), ...pending, ...updates },
+      }))
       queueMicrotask(() => clearPreview())
     },
-    [
-      clearPreview,
-      currentFrame,
-      keyframesByItemId,
-      visualItems,
-    ],
+    [clearPreview, currentFrame, visualItems],
   )
 
   const liveParams = useCallback(
@@ -320,29 +222,27 @@ export const ColorGradeSection = memo(function ColorGradeSection({
       const type = resolveGradeType(effectId)
       if (!type) return
       pendingParamsRef.current[type] = undefined
-      visualItems.forEach((item) => {
-        const entry = findGradeEntry(item, type)
-        if (entry && entry.effect.type === 'gpu-effect') {
-          updateEffect(item.id, entry.id, {
-            effect: { ...entry.effect, params: getGpuEffectDefaultParams(type) },
-          })
-        }
-      })
+      commitEffectParams(
+        visualItems, (item) => findGradeEntry(item, type), getGpuEffectDefaultParams(type), currentFrame,
+      )
       queueMicrotask(() => clearPreview())
     },
-    [clearPreview, resolveGradeType, visualItems],
+    [clearPreview, currentFrame, resolveGradeType, visualItems],
   )
 
   const handleToggle = useCallback(
     (effectId: string) => {
       const type = resolveGradeType(effectId)
       if (!type) return
-      visualItems.forEach((item) => {
-        const entry = findGradeEntry(item, type)
-        if (entry) toggleEffect(item.id, entry.id)
+      const enabled = !displayEntries[type].enabled
+      editEffectSelection('TOGGLE_EFFECT', () => {
+        for (const item of visualItems) {
+          const entry = findGradeEntry(item, type)
+          if (entry && entry.enabled !== enabled) toggleEffect(item.id, entry.id)
+        }
       })
     },
-    [resolveGradeType, visualItems],
+    [displayEntries, resolveGradeType, visualItems],
   )
 
   const handleRemove = useCallback(
@@ -350,9 +250,11 @@ export const ColorGradeSection = memo(function ColorGradeSection({
       const type = resolveGradeType(effectId)
       if (!type) return
       pendingParamsRef.current[type] = undefined
-      visualItems.forEach((item) => {
-        const entry = findGradeEntry(item, type)
-        if (entry) removeEffect(item.id, entry.id)
+      editEffectSelection('REMOVE_EFFECT', () => {
+        for (const item of visualItems) {
+          const entry = findGradeEntry(item, type)
+          if (entry) removeEffect(item.id, entry.id)
+        }
       })
     },
     [resolveGradeType, visualItems],
@@ -372,20 +274,14 @@ export const ColorGradeSection = memo(function ColorGradeSection({
   const loadUserPresets = useUserPresetsStore((s) => s.loadPresets)
   const removeUserPreset = useUserPresetsStore((s) => s.removePreset)
   const [presetNameDraft, setPresetNameDraft] = useState<string | null>(null)
-  const gradeEffects = useMemo(
-    () =>
-      (displayItem?.effects ?? [])
-        .filter(
-          (entry) =>
-            entry.enabled &&
-            entry.effect.type === 'gpu-effect' &&
-            isColorGradeEffectType(entry.effect.gpuEffectType),
-        )
-        .map((entry) => entry.effect),
-    [displayItem],
-  )
+  const canSavePreset = displayItem && itemHasEnabledGrade(displayItem)
   const canCopyGrade = useMemo(() => visualItems.some(itemHasGrade), [visualItems])
-  const canCompareGrade = useMemo(() => visualItems.some(itemHasEnabledGrade), [visualItems])
+  const hasEnabledGrade = useMemo(() => visualItems.some(itemHasEnabledGrade), [visualItems])
+  const hdrCapable = useHdrCapabilities().pq
+  const pausedSdr = usePlaybackStore((s) => !s.isPlaying && !(s.hdrView && hdrCapable))
+  const rendering = usePreviewCacheStore((s) => s.active)
+  const canCompareGrade = hasEnabledGrade && pausedSdr && !rendering &&
+    Boolean(getHostBridge()?.media?.renderProjectFrame)
   const gradePresets = useMemo(
     () => userPresets.filter((preset) => hasGradePresetEffects(preset.effects)),
     [userPresets],
@@ -396,17 +292,33 @@ export const ColorGradeSection = memo(function ColorGradeSection({
   }, [loadUserPresets])
 
   useEffect(() => {
-    if (colorGradeComparisonMode === 'split' && !canCompareGrade) {
+    if (colorGradeComparisonMode !== 'off' && !canCompareGrade) {
       setColorGradeComparisonMode('off')
     }
   }, [canCompareGrade, colorGradeComparisonMode, setColorGradeComparisonMode])
 
+  useEffect(() => () => setColorGradeComparisonMode('off'), [setColorGradeComparisonMode])
+
   const handleSavePreset = useCallback(() => {
     const name = presetNameDraft?.trim()
-    if (!name || gradeEffects.length === 0) return
-    void addPreset(name, gradeEffects)
+    if (!name || !displayItem || !canSavePreset) return
+    const compositionId = getActiveSessionCompositionId()
+    const session = getHostBridge()?.session
+    const frame = usePlaybackStore.getState().currentFrame
+    void snapshotGradeAtFrame(
+      displayItem,
+      keyframesByItemId.get(displayItem.id) ?? undefined,
+      frame,
+      async (properties, atFrame) => {
+        if (!session?.evaluateItemAtFrame) return null
+        await useSessionStore.getState().flush()
+        return session.evaluateItemAtFrame(displayItem.id, atFrame, properties, compositionId)
+      },
+    )
+      .then((effects) => addPreset(name, effects))
+      .catch(() => toast.error(t('editor.animatePresets.saveFailed')))
     setPresetNameDraft(null)
-  }, [addPreset, gradeEffects, presetNameDraft])
+  }, [addPreset, canSavePreset, displayItem, keyframesByItemId, presetNameDraft, t])
 
   const handleApplyGradePreset = useCallback(
     (presetId: string) => {
@@ -427,23 +339,12 @@ export const ColorGradeSection = memo(function ColorGradeSection({
 
   const handleCopyGrade = useCallback(() => {
     const sourceItem = visualItems.find(itemHasGrade)
-    if (!sourceItem) return
-    const grade = copyGradeEntries(sourceItem)
-    if (grade.length === 0) return
-    useGradeClipboardStore.getState().setGrade(grade)
+    if (sourceItem) copyGradeFromItem(sourceItem.id)
   }, [visualItems])
 
   const handlePasteGrade = useCallback(() => {
-    const grade = useGradeClipboardStore.getState().grade
-    if (!grade || grade.length === 0) return
-    setItemEffects(
-      visualItems.map((item) => ({
-        itemId: item.id,
-        effects: replaceColorEffectsInPlace(item.effects, grade),
-      })),
-    )
-    queueMicrotask(() => clearPreview())
-  }, [clearPreview, visualItems])
+    if (pasteGradeToItems(itemIds)) queueMicrotask(() => clearPreview())
+  }, [clearPreview, itemIds])
 
   const wheelsDefinition = getGpuEffect('gpu-color-wheels')
   const curvesDefinition = getGpuEffect('gpu-curves')
@@ -465,7 +366,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     displayItem ? (keyframesByItemId.get(displayItem.id) ?? undefined) : undefined,
     currentFrame,
   )
-  const splitCompareTitle = canCompareGrade
+  const splitCompareTitle = hasEnabledGrade
     ? t('effects.colorPanel.compareSplitTooltip')
     : t('effects.colorPanel.compareSplitDisabledTooltip')
 
@@ -482,6 +383,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="icon"
         className="h-6 w-7"
         onClick={() => setColorGradeComparisonMode('off')}
+        data-testid="grade-compare-after"
         title={t('effects.colorPanel.compareAfterTooltip')}
         data-tooltip={t('effects.colorPanel.compareAfterTooltip')}
         aria-label={t('effects.colorPanel.compareAfterTooltip')}
@@ -494,6 +396,8 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="icon"
         className="h-6 w-7"
         onClick={() => setColorGradeComparisonMode('before')}
+        data-testid="grade-compare-before"
+        disabled={!canCompareGrade}
         title={t('effects.colorPanel.compareBeforeTooltip')}
         data-tooltip={t('effects.colorPanel.compareBeforeTooltip')}
         aria-label={t('effects.colorPanel.compareBeforeTooltip')}
@@ -506,6 +410,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="icon"
         className="h-6 w-7"
         onClick={() => setColorGradeComparisonMode('split')}
+        data-testid="grade-compare-split"
         disabled={!canCompareGrade}
         title={splitCompareTitle}
         data-tooltip={splitCompareTitle}
@@ -526,6 +431,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="sm"
         className="h-7 px-1 text-xs"
         onClick={() => setColorGradeComparisonMode('off')}
+        data-testid="grade-compare-after"
         title={t('effects.colorPanel.compareAfterTooltip')}
         aria-label={t('effects.colorPanel.compareAfterTooltip')}
         aria-pressed={colorGradeComparisonMode === 'off'}
@@ -538,6 +444,8 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="sm"
         className="h-7 px-1 text-xs"
         onClick={() => setColorGradeComparisonMode('before')}
+        data-testid="grade-compare-before"
+        disabled={!canCompareGrade}
         title={t('effects.colorPanel.compareBeforeTooltip')}
         aria-label={t('effects.colorPanel.compareBeforeTooltip')}
         aria-pressed={colorGradeComparisonMode === 'before'}
@@ -550,6 +458,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="sm"
         className="h-7 px-1 text-xs"
         onClick={() => setColorGradeComparisonMode('split')}
+        data-testid="grade-compare-split"
         disabled={!canCompareGrade}
         title={splitCompareTitle}
         aria-label={splitCompareTitle}
@@ -605,7 +514,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="icon"
         className="h-6 w-6"
         onClick={() => setPresetNameDraft((current) => (current === null ? '' : null))}
-        disabled={gradeEffects.length === 0}
+        disabled={!canSavePreset}
         title={savePresetLabel}
         data-tooltip={savePresetLabel}
         aria-label={savePresetLabel}
@@ -654,7 +563,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
         size="sm"
         className="h-7 shrink-0 px-2"
         onClick={() => setPresetNameDraft((current) => (current === null ? '' : null))}
-        disabled={gradeEffects.length === 0}
+        disabled={!canSavePreset}
         title={savePresetLabel}
         aria-label={savePresetLabel}
       >

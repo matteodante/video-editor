@@ -1,10 +1,12 @@
 import type { CropSettings } from '@/types/transform'
 import {
+  clampCropEdgePixels,
   resolveCropSettings,
   type Rect,
   type ResolvedCropSettings,
 } from '@/shared/utils/media-crop'
-import type { Point } from '../types/gizmo'
+import { useGizmoStore } from '../stores/gizmo-store'
+import type { Point, Transform } from '../types/gizmo'
 
 export type CropEdge = 'left' | 'right' | 'top' | 'bottom'
 
@@ -15,7 +17,44 @@ export const CROP_EDGE_PROPERTY = {
   bottom: 'cropBottom',
 } as const
 
-const MIN_VISIBLE_RATIO = 0.001
+export function clearCropPreview(itemId: string, expected: CropSettings) {
+  const store = useGizmoStore.getState()
+  const preview = store.preview?.[itemId]
+  if (preview?.properties?.crop !== expected) return
+
+  const { properties, ...rest } = preview
+  const { crop: _crop, ...otherProperties } = properties
+  if (Object.keys(otherProperties).length) {
+    store.replaceItemPreview(itemId, { ...rest, properties: otherProperties })
+  } else {
+    store.replaceItemPreview(itemId, Object.keys(rest).length ? rest : null)
+  }
+}
+
+export function sourceCropEdge(edge: CropEdge, flipHorizontal: boolean, flipVertical: boolean) {
+  if (edge === 'left' || edge === 'right') {
+    return flipHorizontal ? (edge === 'left' ? 'right' : 'left') : edge
+  }
+  return flipVertical ? (edge === 'top' ? 'bottom' : 'top') : edge
+}
+
+// The parent already rotates the handles. Mirror in local space around the same anchor as Rust.
+export function cropHandleRect(
+  rect: Rect,
+  transform: Transform,
+  flipHorizontal: boolean,
+  flipVertical: boolean,
+  scale: number,
+) {
+  const anchorX = transform.anchorX ?? transform.width / 2
+  const anchorY = transform.anchorY ?? transform.height / 2
+  return {
+    left: (flipHorizontal ? 2 * anchorX - rect.x - rect.width : rect.x) * scale,
+    top: (flipVertical ? 2 * anchorY - rect.y - rect.height : rect.y) * scale,
+    width: rect.width * scale,
+    height: rect.height * scale,
+  }
+}
 
 export function calculateCropFromDrag({
   edge,
@@ -76,12 +115,10 @@ export function calculateCropFromDrag({
         : edge === 'top'
           ? localDeltaY
           : -localDeltaY
+  if (Math.abs(signedDelta) < 1e-8) return crop
   const startInset = crop[edge] * dimension
-  const maxInset = Math.max(0, (1 - opposite - MIN_VISIBLE_RATIO) * dimension)
-  const nextInset = Math.min(maxInset, Math.max(0, startInset + signedDelta))
-  const requestedSourcePixels = Math.round((nextInset / dimension) * sourceDimension)
-  const maxSourcePixels = Math.max(0, Math.floor((1 - opposite) * sourceDimension) - 1)
-  const nextSourcePixels = Math.min(maxSourcePixels, Math.max(0, requestedSourcePixels))
+  const requestedSourcePixels = ((startInset + signedDelta) / dimension) * sourceDimension
+  const nextSourcePixels = clampCropEdgePixels(requestedSourcePixels, sourceDimension, opposite)
 
   return { ...crop, [edge]: nextSourcePixels / sourceDimension }
 }

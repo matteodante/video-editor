@@ -415,6 +415,8 @@ describe('EngineHost', () => {
     await host.open(baseOpenParams())
     const child = forkedChildren[0]!
     await host.close()
+    // A native frame may be queued even when the host has no recorded slots.
+    expect(child.posted.slice(-2).map((m) => m.type)).toEqual(['stopPlayback', 'close'])
     expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(1)
     await host.close()
     expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(1)
@@ -850,6 +852,20 @@ describe('EngineHost', () => {
       existsSync: (p) => existing.has(p),
     })
     expect(winEnv.Path).toBe(`${appDir};${binDir};C:\\Windows\\System32`)
+
+    // The launcher already prepends the application directory. Inserting only
+    // the missing bin/ would load its copy of avcodec ahead of the verified one.
+    const inherited: NodeJS.ProcessEnv = {
+      PATH: `C:\\Tools;${appDir.toUpperCase()};${appDir};C:\\Windows\\System32`,
+      EDITOR_FFMPEG_LIBDIR: appDir,
+    }
+    ensureWindowsAddonRuntimeEnv(addonPath, {
+      platform: 'win32',
+      execPath: `${appDir}\\Video Editor.exe`,
+      env: inherited,
+      existsSync: (p) => existing.has(p),
+    })
+    expect(inherited.PATH).toBe(`${appDir};${binDir};C:\\Tools;C:\\Windows\\System32`)
 
     const macEnv: NodeJS.ProcessEnv = { PATH: '/usr/bin' }
     ensureWindowsAddonRuntimeEnv('/Applications/Video Editor.app/Contents/Resources/app/dist/editor_bridge.node', {

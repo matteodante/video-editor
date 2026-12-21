@@ -23,6 +23,7 @@ import {
   applyMarkerInOutSnapshot,
   getSessionBridge,
   mergeDisplayMeta,
+  markProjectionCurrent,
   projectSessionOrThrow,
 } from './session-store-helpers'
 
@@ -329,7 +330,7 @@ export function createSessionHistoryActions(
               applyMarkerInOutSnapshot(popped.uiCompanion.before)
               popped.uiCompanion.undo?.()
             }
-            runtime.projectionStale = false
+            markProjectionCurrent(runtime)
             runtime.lastAcceptedDoc = projected
             runtime.lastProjectedRevision = delta.revision
             runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterUndo)
@@ -513,7 +514,7 @@ export function createSessionHistoryActions(
               applyMarkerInOutSnapshot(popped.uiCompanion.after)
               popped.uiCompanion.redo?.()
             }
-            runtime.projectionStale = false
+            markProjectionCurrent(runtime)
             runtime.lastAcceptedDoc = projected
             runtime.lastProjectedRevision = delta.revision
             runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterRedo)

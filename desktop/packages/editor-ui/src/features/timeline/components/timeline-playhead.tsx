@@ -420,13 +420,13 @@ export function TimelinePlayhead({
       scrubClientXRef.current = e.clientX
     }
 
-    const finishDrag = (resumePlayback: boolean) => {
+    const finishDrag = (resumePlayback: boolean, clientX = scrubClientXRef.current) => {
+      if (!isDraggingRef.current) return
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current)
         rafIdRef.current = null
       }
 
-      const clientX = scrubClientXRef.current
       const scrollContainer = scrubScrollContainerRef.current
       const coordinateSurface = scrubCoordinateSurfaceRef.current
       const bounds =
@@ -436,9 +436,15 @@ export function TimelinePlayhead({
           clientX - bounds.left + (coordinateSurface ? 0 : (scrollContainer?.scrollLeft ?? 0))
         let frame = Math.max(0, Math.round(pixelsToFrameRef.current(pointerX)))
         if (maxFrameRef.current !== undefined) frame = Math.min(frame, maxFrameRef.current)
-        setScrubFrameRef.current(frame)
+        usePlaybackStore.getState().finishScrub(frame)
+      } else {
+        setPreviewFrameRef.current(null)
       }
 
+      // A round trip within one throttle interval can leave the store unchanged.
+      // Restore both DOM cursors even when no subscriber was notified.
+      const committedFrame = usePlaybackStore.getState().currentFrame
+      for (const element of scrubPlayheadElementsRef.current) updatePlayheadPosition(element, committedFrame)
       isDraggingRef.current = false
       scrubClientXRef.current = null
       scrubAnimationTimeRef.current = null
@@ -447,7 +453,6 @@ export function TimelinePlayhead({
       scrubScrollBoundsRef.current = null
       scrubCoordBoundsRef.current = null
       scrubPlayheadElementsRef.current = []
-      setPreviewFrameRef.current(null)
       mainTimelineScrubActiveRef.current = false
       endTimelineSkimmerScrub(skimmerScrubOwner)
       setIsDragging(false)
@@ -461,7 +466,7 @@ export function TimelinePlayhead({
         usePlaybackStore.getState().cancelPlaybackScrubResume()
       }
     }
-    const handleMouseUp = () => finishDrag(true)
+    const handleMouseUp = (event: MouseEvent) => finishDrag(true, event.clientX)
     const handleWindowBlur = () => finishDrag(false)
 
     document.addEventListener('mousemove', handleMouseMove)

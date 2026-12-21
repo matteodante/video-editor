@@ -5,15 +5,13 @@ import { Sparkles, Plus, Eye, EyeOff, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
 import type { ItemEffect, GpuEffect, VisualEffect } from '@/types/effects'
-import { EFFECT_PRESETS } from '@/types/effects'
+import { EFFECT_PRESETS, getMappedSelectionEffectEntry } from '@/types/effects'
 import {
   addEffect,
   addEffects,
-  applyAutoKeyframeOperations,
   removeEffect,
   setItemEffects,
   toggleEffect,
-  updateEffect,
   useItemsStore,
 } from '@/features/effects/deps/timeline-contract'
 import {
@@ -38,17 +36,15 @@ import { ensureSecondaryColorEffectsRegistered } from '../utils/secondary-color-
 import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { useGpuEffectPreviewData } from '../hooks/use-gpu-effect-preview-data'
 import { EffectThumbnail } from './effect-thumbnail'
-import { getMappedSelectionEffectEntry } from '../utils/effect-selection'
+import { commitEffectParams, editEffectSelection } from '../utils/effect-selection'
 import { useUserPresetsStore } from '../stores/user-presets-store'
-import { getAutoKeyframeOperation } from '@/features/effects/deps/keyframes-contract'
-import { buildEffectAnimatableProperty, type AnimatableProperty } from '@/types/keyframe'
+import type { AnimatableProperty } from '@/types/keyframe'
 import {
   getEffectCategoryLabel,
   getEffectDefinitionName,
 } from '@/features/effects/utils/effect-i18n'
 import {
   getGpuEffectKeyframeProperty,
-  getGpuEffectKeyframeValue,
   getResolvedGpuEffectForFrame,
 } from '@/features/effects/utils/effect-keyframes'
 import { useKeyframesByItemId } from '../hooks/use-keyframes-by-item-id'
@@ -137,13 +133,10 @@ export const EffectsSection = memo(function EffectsSection({
   const handleAddGpuEffect = useCallback(
     (gpuEffectId: string) => {
       const defaults = getGpuEffectDefaultParams(gpuEffectId)
-      itemIds.forEach((id) => {
-        addEffect(id, {
-          type: 'gpu-effect',
-          gpuEffectType: gpuEffectId,
-          params: defaults,
-        } as GpuEffect)
-      })
+      addEffects(itemIds.map((itemId) => ({
+        itemId,
+        effects: [{ type: 'gpu-effect', gpuEffectType: gpuEffectId, params: defaults }],
+      })))
 
       if (gpuEffectId === 'gpu-power-window' && itemIds.length === 1) {
         const itemId = itemIds[0]!
@@ -164,183 +157,19 @@ export const EffectsSection = memo(function EffectsSection({
   const { gpuCategories, triggerPreviews } = useGpuEffectPreviewData()
   const [hoveredPickerKey, setHoveredPickerKey] = useState<string | null>(null)
 
+  const handleGpuParamsBatchChange = useCallback(
+    (effectId: string, updates: GpuEffect['params']) => {
+      commitEffectParams(visualItems, (item) => getMappedEffectEntry(item, effectId), updates, currentFrame)
+      queueMicrotask(() => clearPreview())
+    },
+    [clearPreview, currentFrame, getMappedEffectEntry, visualItems],
+  )
+
   const handleGpuParamChange = useCallback(
     (effectId: string, paramKey: string, value: number | boolean | string) => {
-      const effect = effects.find((e) => e.id === effectId)
-      if (!effect || effect.effect.type !== 'gpu-effect') return
-
-      const displayKeyframeValue = getGpuEffectKeyframeValue(effect, paramKey, value)
-      const autoOperations =
-        displayKeyframeValue !== null
-          ? visualItems.flatMap((item) => {
-              const targetEffect = getMappedEffectEntry(item, effectId)
-              if (!targetEffect || targetEffect.effect.type !== 'gpu-effect') {
-                return []
-              }
-
-              const keyframeValue = getGpuEffectKeyframeValue(targetEffect, paramKey, value)
-              const property = getGpuEffectKeyframeProperty(targetEffect, paramKey)
-              if (keyframeValue === null || !property) {
-                return []
-              }
-
-              const itemKeyframeState = keyframesByItemId.get(item.id) ?? undefined
-              const operation = getAutoKeyframeOperation(
-                item,
-                itemKeyframeState ?? undefined,
-                property,
-                keyframeValue,
-                currentFrame,
-              )
-              return operation ? [operation] : []
-            })
-          : []
-
-      if (autoOperations.length > 0) {
-        applyAutoKeyframeOperations(autoOperations)
-      }
-
-      visualItems.forEach((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (!targetEffect || targetEffect.effect.type !== 'gpu-effect') {
-          return
-        }
-
-        const property = buildEffectAnimatableProperty(
-          targetEffect.effect.gpuEffectType,
-          targetEffect.id,
-          paramKey,
-        )
-        const autoHandled =
-          displayKeyframeValue !== null &&
-          autoOperations.some(
-            (operation) => operation.itemId === item.id && operation.property === property,
-          )
-        if (autoHandled) {
-          return
-        }
-
-        updateEffect(item.id, targetEffect.id, {
-          effect: {
-            ...targetEffect.effect,
-            params: { ...targetEffect.effect.params, [paramKey]: value },
-          },
-        })
-      })
-      queueMicrotask(() => clearPreview())
+      handleGpuParamsBatchChange(effectId, { [paramKey]: value })
     },
-    [
-      clearPreview,
-      currentFrame,
-      effects,
-      getMappedEffectEntry,
-      keyframesByItemId,
-      visualItems,
-    ],
-  )
-
-  const handleGpuParamsBatchChange = useCallback(
-    (effectId: string, updates: Record<string, number | boolean | string>) => {
-      const effect = effects.find((e) => e.id === effectId)
-      if (!effect || effect.effect.type !== 'gpu-effect') return
-
-      const autoOperations = visualItems.flatMap((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (!targetEffect || targetEffect.effect.type !== 'gpu-effect') {
-          return []
-        }
-
-        const itemKeyframeState = keyframesByItemId.get(item.id) ?? undefined
-
-        return Object.entries(updates).flatMap(([paramKey, paramValue]) => {
-          const keyframeValue = getGpuEffectKeyframeValue(targetEffect, paramKey, paramValue)
-          const property = getGpuEffectKeyframeProperty(targetEffect, paramKey)
-          if (keyframeValue === null || !property) {
-            return []
-          }
-
-          const operation = getAutoKeyframeOperation(
-            item,
-            itemKeyframeState ?? undefined,
-            property,
-            keyframeValue,
-            currentFrame,
-          )
-          return operation ? [operation] : []
-        })
-      })
-
-      if (autoOperations.length > 0) {
-        applyAutoKeyframeOperations(autoOperations)
-      }
-
-      visualItems.forEach((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (!targetEffect || targetEffect.effect.type !== 'gpu-effect') {
-          return
-        }
-
-        const fallbackUpdates = { ...updates }
-        for (const [paramKey, paramValue] of Object.entries(updates)) {
-          const property = buildEffectAnimatableProperty(
-            targetEffect.effect.gpuEffectType,
-            targetEffect.id,
-            paramKey,
-          )
-          const autoHandled =
-            getGpuEffectKeyframeValue(targetEffect, paramKey, paramValue) !== null &&
-            autoOperations.some(
-              (operation) => operation.itemId === item.id && operation.property === property,
-            )
-          if (autoHandled) {
-            delete fallbackUpdates[paramKey]
-          }
-        }
-
-        if (Object.keys(fallbackUpdates).length === 0) {
-          return
-        }
-
-        updateEffect(item.id, targetEffect.id, {
-          effect: {
-            ...targetEffect.effect,
-            params: { ...targetEffect.effect.params, ...fallbackUpdates },
-          },
-        })
-      })
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      clearPreview,
-      currentFrame,
-      effects,
-      getMappedEffectEntry,
-      keyframesByItemId,
-      visualItems,
-    ],
-  )
-
-  const handleGpuParamLiveChange = useCallback(
-    (effectId: string, paramKey: string, value: number | boolean | string) => {
-      const previews: Record<string, ItemEffect[]> = {}
-      visualItems.forEach((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (!targetEffect) return
-        previews[item.id] = (item.effects ?? []).map((entry) => {
-          if (entry.id !== targetEffect.id || entry.effect.type !== 'gpu-effect') return entry
-          const entryGpu = entry.effect as GpuEffect
-          return {
-            ...entry,
-            effect: {
-              ...entryGpu,
-              params: { ...entryGpu.params, [paramKey]: value },
-            },
-          }
-        })
-      })
-      setEffectsPreviewNew(previews)
-    },
-    [getMappedEffectEntry, setEffectsPreviewNew, visualItems],
+    [handleGpuParamsBatchChange],
   )
 
   const handleGpuParamsBatchLiveChange = useCallback(
@@ -366,21 +195,19 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, setEffectsPreviewNew, visualItems],
   )
 
+  const handleGpuParamLiveChange = useCallback(
+    (effectId: string, paramKey: string, value: number | boolean | string) => {
+      handleGpuParamsBatchLiveChange(effectId, { [paramKey]: value })
+    },
+    [handleGpuParamsBatchLiveChange],
+  )
+
   const handleResetGpuEffect = useCallback(
     (effectId: string) => {
-      visualItems.forEach((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (!targetEffect || targetEffect.effect.type !== 'gpu-effect') {
-          return
-        }
-
-        const defaults = getGpuEffectDefaultParams(targetEffect.effect.gpuEffectType)
-        updateEffect(item.id, targetEffect.id, {
-          effect: { ...targetEffect.effect, params: defaults },
-        })
-      })
+      const entry = effects.find((effect) => effect.id === effectId)
+      if (entry) handleGpuParamsBatchChange(effectId, getGpuEffectDefaultParams(entry.effect.gpuEffectType))
     },
-    [getMappedEffectEntry, visualItems],
+    [effects, handleGpuParamsBatchChange],
   )
 
   const handleApplyPreset = useCallback(
@@ -397,16 +224,26 @@ export const EffectsSection = memo(function EffectsSection({
     [itemIds],
   )
 
-  const handleToggle = useCallback(
-    (effectId: string) => {
-      visualItems.forEach((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (targetEffect) {
-          toggleEffect(item.id, targetEffect.id)
+  const setEffectsEnabled = useCallback(
+    (entries: ItemEffect[], enabled: boolean) => {
+      editEffectSelection('TOGGLE_EFFECT', () => {
+        for (const item of visualItems) {
+          for (const effect of entries) {
+            const target = getMappedEffectEntry(item, effect.id)
+            if (target && target.enabled !== enabled) toggleEffect(item.id, target.id)
+          }
         }
       })
     },
     [getMappedEffectEntry, visualItems],
+  )
+
+  const handleToggle = useCallback(
+    (effectId: string) => {
+      const entry = effects.find((effect) => effect.id === effectId)
+      if (entry) setEffectsEnabled([entry], !entry.enabled)
+    },
+    [effects, setEffectsEnabled],
   )
 
   const allEffectsEnabled = useMemo(
@@ -415,16 +252,8 @@ export const EffectsSection = memo(function EffectsSection({
   )
 
   const handleToggleAll = useCallback(() => {
-    const newEnabled = !allEffectsEnabled
-    visualItems.forEach((item) => {
-      effects.forEach((effect) => {
-        const targetEffect = getMappedEffectEntry(item, effect.id)
-        if (targetEffect && targetEffect.enabled !== newEnabled) {
-          toggleEffect(item.id, targetEffect.id)
-        }
-      })
-    })
-  }, [allEffectsEnabled, effects, getMappedEffectEntry, visualItems])
+    setEffectsEnabled(effects, !allEffectsEnabled)
+  }, [allEffectsEnabled, effects, setEffectsEnabled])
 
   const handleMoveEffect = useCallback(
     (effectId: string, direction: -1 | 1) => {
@@ -457,10 +286,10 @@ export const EffectsSection = memo(function EffectsSection({
 
   const handleRemove = useCallback(
     (effectId: string) => {
-      visualItems.forEach((item) => {
-        const targetEffect = getMappedEffectEntry(item, effectId)
-        if (targetEffect) {
-          removeEffect(item.id, targetEffect.id)
+      editEffectSelection('REMOVE_EFFECT', () => {
+        for (const item of visualItems) {
+          const targetEffect = getMappedEffectEntry(item, effectId)
+          if (targetEffect) removeEffect(item.id, targetEffect.id)
         }
       })
     },

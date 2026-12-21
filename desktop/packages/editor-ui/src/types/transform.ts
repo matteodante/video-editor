@@ -30,6 +30,8 @@ export interface ResolvedTransform {
   anchorX: number
   anchorY: number
   rotation: number
+  flipHorizontal?: boolean
+  flipVertical?: boolean
   opacity: number
   cornerRadius: number
 }
@@ -37,7 +39,7 @@ export interface ResolvedTransform {
 export type TransformReference = Pick<
   ResolvedTransform,
   'x' | 'y' | 'width' | 'height' | 'rotation'
->
+> & Partial<Pick<ResolvedTransform, 'anchorX' | 'anchorY' | 'flipHorizontal' | 'flipVertical'>>
 
 export interface TransformParentBinding {
   parentItemId?: string

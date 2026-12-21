@@ -4,6 +4,7 @@ import { useItemsStore } from '../stores/items-store'
 import { setTracks } from '../stores/actions'
 import { getTrackKind } from '@/features/timeline/utils/classic-tracks'
 import { isTrackSyncLockActive } from '../utils/track-sync-lock'
+import { getRemovableTrackIds } from '../utils/track-removal'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 
 function clampTrackVolume(volume: number): number {
@@ -24,22 +25,17 @@ export function useTimelineTracks() {
     []
   )
 
-  const removeTrack = useCallback(
-    (id: string) => {
-      const currentTracks = useItemsStore.getState().tracks
-      setTracks(currentTracks.filter((track) => track.id !== id))
-    },
-    []
-  )
-
   const removeTracks = useCallback(
     (ids: string[]) => {
       const currentTracks = useItemsStore.getState().tracks
-      const idsSet = new Set(ids)
+      const idsSet = new Set(getRemovableTrackIds(currentTracks, ids))
+      if (!idsSet.size) return
       setTracks(currentTracks.filter((track) => !idsSet.has(track.id)))
     },
     []
   )
+
+  const removeTrack = useCallback((id: string) => removeTracks([id]), [removeTracks])
 
   const insertTrack = useCallback(
     (track: TimelineTrack, beforeTrackId: string | null = null) => {
@@ -89,10 +85,12 @@ export function useTimelineTracks() {
   const reorderTracks = useCallback(
     (trackIds: string[]) => {
       const currentTracks = useItemsStore.getState().tracks
+      // A stale drag must never turn a reorder into a destructive replacement.
+      if (trackIds.length !== currentTracks.length || new Set(trackIds).size !== trackIds.length) return
       const reordered = trackIds
         .map((id) => currentTracks.find((t) => t.id === id))
         .filter((t): t is TimelineTrack => t !== undefined)
-      setTracks(reordered)
+      if (reordered.length === currentTracks.length) setTracks(reordered)
     },
     []
   )

@@ -12,10 +12,8 @@ import {
   expandTextTransformToFitContent,
   hasCornerPin,
 } from '@/features/keyframes/deps/composition-runtime-contract'
-import { resolveAnimatedTransform } from '../utils/animated-transform-resolver'
+import { resolveLocalMotionTransform } from '../utils/animated-transform-resolver'
 import { resolveAnimatedTextItem } from '../utils/animated-text-item'
-import { applyMotionModifiers } from '../utils/motion-modifier-eval'
-import { applyMotionAnimationLayers } from '../utils/motion-layer-eval'
 import {
   useSessionEvaluatedItem,
 } from '../utils/session-evaluation'
@@ -45,20 +43,11 @@ function resolveLocalAnimatedTransform(params: {
   const { item, canvas, animationFrame, itemKeyframes, itemsById, keyframesByItemId } = params
   const relativeFrame = animationFrame - item.from
   const baseResolved = resolveTransform(item, canvas, getSourceDimensions(item))
-  const resolved = itemKeyframes
-    ? resolveAnimatedTransform(baseResolved, itemKeyframes, relativeFrame, {
-        globalFrame: animationFrame,
-        canvas,
-        getItem: (itemId) => itemsById.get(itemId),
-        getKeyframes: (itemId) => keyframesByItemId.get(itemId),
-      })
-    : baseResolved
-  const layered = applyMotionAnimationLayers(resolved, item.motionLayers, relativeFrame)
-  const modulated = applyMotionModifiers(layered, item.motionModifiers, {
-    frame: relativeFrame,
-    fps: canvas.fps,
-    frameWidth: canvas.width,
-    frameHeight: canvas.height,
+  const modulated = resolveLocalMotionTransform(item, baseResolved, itemKeyframes, relativeFrame, canvas, {
+    globalFrame: animationFrame,
+    canvas,
+    getItem: (itemId) => itemsById.get(itemId),
+    getKeyframes: (itemId) => keyframesByItemId.get(itemId),
   })
   if (item.type !== 'text' || hasCornerPin(item.cornerPin)) return modulated
   return expandTextTransformToFitContent(
@@ -85,17 +74,8 @@ export function useAnimatedTransform(
 
   const transform = useMemo(() => {
     if (sessionEvaluated?.world) {
-      return {
-        x: sessionEvaluated.world.x,
-        y: sessionEvaluated.world.y,
-        width: sessionEvaluated.world.width,
-        height: sessionEvaluated.world.height,
-        anchorX: sessionEvaluated.world.anchorX,
-        anchorY: sessionEvaluated.world.anchorY,
-        rotation: sessionEvaluated.world.rotation,
-        opacity: sessionEvaluated.world.opacity,
-        cornerRadius: sessionEvaluated.world.cornerRadius,
-      }
+      // The evaluated world orientation includes inherited and cancelled reflections.
+      return { ...sessionEvaluated.world }
     }
     const canvas = { width: projectSize.width, height: projectSize.height, fps: 30 }
     const itemsById = new Map(allItems.map((candidate) => [candidate.id, candidate]))

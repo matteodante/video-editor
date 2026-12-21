@@ -1,8 +1,25 @@
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
-import { isLegacyLinkedPair, isMediaPair } from '@/shared/utils/linked-media'
+import { normalizeOptionalFps } from '@/shared/timeline/item-clamps'
+import { isCompositionAudioItem, isLegacyLinkedPair, isMediaPair } from '@/shared/utils/linked-media'
 import { applyMovePreview, type PreviewItemUpdate } from './item-edit-preview'
 import { getSourceProperties } from './source-calculations'
 import { useItemsStore } from '../stores/items-store'
+import { useCompositionsStore } from '../stores/compositions-store'
+import { resolveEffectiveTrackStates } from './group-utils'
+
+export function getEditLockedTrackIds(tracks: readonly TimelineTrack[]): string[] {
+  return resolveEffectiveTrackStates([...tracks])
+    .filter((track) => track.locked)
+    .map((track) => track.id)
+}
+
+/** Match the trim command when calculating slip/slide previews and movement limits. */
+export function getTrimPreviewItems(items: TimelineItem[], anchorId: string): TimelineItem[] {
+  const members = getSynchronizedLinkedItems(items, anchorId)
+  if (members.length <= 1) return members
+  const locked = getEditLockedTrackIds(useItemsStore.getState().tracks)
+  return members.filter((item) => item.id === anchorId || !locked.includes(item.trackId))
+}
 
 export function getLinkedItems(items: TimelineItem[], itemId: string): TimelineItem[] {
   if (items === useItemsStore.getState().items) {
@@ -146,7 +163,20 @@ function sameSourceEnd(a: TimelineItem, b: TimelineItem): boolean {
   const ea = exactSourceEnd(a)
   const eb = exactSourceEnd(b)
   if (ea === null && eb === null) return true
-  if (ea === null || eb === null) return false
+  if (ea === null || eb === null) {
+    // Rust stores no Out on a composition wrapper. Its matching audio has a derived Out.
+    // With equal In, duration and speed, the same composition rate determines both ends.
+    const wrapper = ea === null ? a : b
+    const audio = ea === null ? b : a
+    if (
+      wrapper.type !== 'composition' ||
+      !isCompositionAudioItem(audio) ||
+      audio.compositionId !== wrapper.compositionId ||
+      audio.isReversed
+    ) return false
+    const fps = useCompositionsStore.getState().compositionById[wrapper.compositionId]?.fps
+    return normalizeOptionalFps(wrapper.sourceFps ?? fps) === normalizeOptionalFps(audio.sourceFps ?? fps)
+  }
   // Video items store integer floor `sourceEnd` while projected audio derives fractional `sourceEnd`
   // (e.g. 23 vs 23.2 for 24 fps in 30 fps); allow sub-frame rounding difference when types differ.
   if (Math.abs(ea - eb) <= 1e-3) return true

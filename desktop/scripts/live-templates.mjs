@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { cleanupScratchDir } from './e2e-parity-helpers.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -26,7 +27,7 @@ import {
 } from './e2e-smoke.mjs'
 
 const PROJECT_ID = 'live-templates'
-const PARTIALS = path.join(path.dirname(new URL(import.meta.url).pathname), '../packages/editor-ui/src/i18n/locales/partials')
+const PARTIALS = path.join(import.meta.dirname, '../packages/editor-ui/src/i18n/locales/partials')
 const FPS = 30
 const FRAMES = 90
 const [W, H] = [1920, 1080]
@@ -665,7 +666,7 @@ async function main() {
     console.log(JSON.stringify({ passed, outDir, checks, swatches, frames, reports, shots }, null, 2))
     if (!passed) process.exitCode = 1
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true })
+    cleanupScratchDir(scratch)
   }
 }
 

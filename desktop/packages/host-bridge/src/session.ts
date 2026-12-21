@@ -261,6 +261,8 @@ export interface EvaluatedTransformSnapshot {
   readonly anchorX: number
   readonly anchorY: number
   readonly rotation: number
+  readonly flipHorizontal?: boolean
+  readonly flipVertical?: boolean
   readonly opacity: number
   readonly cornerRadius: number
 }

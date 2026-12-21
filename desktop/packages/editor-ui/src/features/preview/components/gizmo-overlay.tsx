@@ -70,7 +70,6 @@ import type { ResolvedTransform, TransformProperties } from '@/types/transform'
 import { normalizeCropSettings } from '@/shared/utils/media-crop'
 import { getSourceDimensions, resolveTransform } from '@/features/preview/deps/composition-runtime'
 import {
-  buildGizmoAnchorCommit,
   buildGizmoTransformCommit,
   resolveEditableGizmoTransform,
   resolveGizmoCommitParentWorld,
@@ -129,6 +128,8 @@ function toResolvedTransform(transform: Transform): ResolvedTransform {
     anchorX: transform.anchorX ?? transform.width / 2,
     anchorY: transform.anchorY ?? transform.height / 2,
     rotation: transform.rotation,
+    flipHorizontal: transform.flipHorizontal,
+    flipVertical: transform.flipVertical,
     opacity: transform.opacity,
     cornerRadius: transform.cornerRadius ?? 0,
   }
@@ -845,15 +846,15 @@ export function GizmoOverlay({
     (
       itemId: string,
       transform: Transform,
-      operation: 'move' | 'resize' | 'rotate' | 'anchor' = 'move',
+      operation: 'move' | 'resize' | 'rotate' | 'anchor',
+      startTransform: Transform,
     ) => {
       const currentFrame = usePlaybackStore.getState().currentFrame
       const item = visualItems.find((i) => i.id === itemId)
       if (!item) return
       const itemsById = new Map(visualItems.map((candidate) => [candidate.id, candidate]))
-      const editableTransform = resolveEditableGizmoTransform({
+      const context = {
         item,
-        visualTransform: toResolvedTransform(transform),
         parentVisualTransform: resolveGizmoCommitParentWorld({
           item,
           canvas: { width: projectSize.width, height: projectSize.height, fps },
@@ -865,12 +866,14 @@ export function GizmoOverlay({
         fps,
         frameWidth: projectSize.width,
         frameHeight: projectSize.height,
-      })
+      }
       const itemKeyframes = useKeyframesStore.getState().keyframesByItemId[itemId]
       const commit = buildGizmoTransformCommit({
         item,
         itemKeyframes,
-        transform: editableTransform,
+        startTransform: resolveEditableGizmoTransform({ ...context, visualTransform: toResolvedTransform(startTransform) }),
+        transform: resolveEditableGizmoTransform({ ...context, visualTransform: toResolvedTransform(transform) }),
+        editingAnchor: operation === 'anchor',
         baseTransform: resolveTransform(
           item,
           { width: projectSize.width, height: projectSize.height, fps },
@@ -878,27 +881,14 @@ export function GizmoOverlay({
         ),
         currentFrame,
       })
-      const anchorCommit =
-        operation === 'anchor'
-          ? buildGizmoAnchorCommit({
-              item,
-              itemKeyframes,
-              transform: editableTransform,
-              currentFrame,
-            })
-          : null
-      const baseProps = anchorCommit
-        ? anchorCommit.transformProps
-        : commit.shouldUpdateBase
-          ? commit.transformProps
-          : {}
+      const baseProps = commit.transformProps
       const transformProps =
         operation === 'resize' && transform.aspectRatioLocked === false
           ? { ...baseProps, aspectRatioLocked: false }
           : baseProps
       updateItemTransform(itemId, transformProps, {
         operation: operation === 'anchor' ? 'transform' : operation,
-        autoKeyframeOperations: anchorCommit?.autoOps ?? commit.autoOps,
+        autoKeyframeOperations: commit.autoOps,
       })
 
       setOtherItemBounds([])
@@ -964,6 +954,7 @@ export function GizmoOverlay({
     (
       transforms: Map<string, Transform>,
       operation: 'move' | 'resize' | 'rotate',
+      startTransforms: ReadonlyMap<string, Transform>,
       textUpdates?: ReadonlyMap<string, GroupScaledTextProperties>,
     ) => {
       const currentFrame = usePlaybackStore.getState().currentFrame
@@ -985,19 +976,25 @@ export function GizmoOverlay({
               getItem: (candidateId) => itemsById.get(candidateId),
               getKeyframes: (candidateId) => keyframesByItemId[candidateId],
             })
-        const editableTransform = resolveEditableGizmoTransform({
+        const start = startTransforms.get(itemId)
+        if (!start) continue
+        const startParent = parentId ? startTransforms.get(parentId) : undefined
+        const context = {
           item,
-          visualTransform: toResolvedTransform(transform),
           parentVisualTransform: parentWorld,
           relativeFrame: currentFrame - item.from,
           fps,
           frameWidth: projectSize.width,
           frameHeight: projectSize.height,
-        })
+        }
         const commit = buildGizmoTransformCommit({
           item,
           itemKeyframes: useKeyframesStore.getState().keyframesByItemId[itemId],
-          transform: editableTransform,
+          startTransform: resolveEditableGizmoTransform({
+            ...context, visualTransform: toResolvedTransform(start),
+            parentVisualTransform: startParent ? toResolvedTransform(startParent) : parentWorld,
+          }),
+          transform: resolveEditableGizmoTransform({ ...context, visualTransform: toResolvedTransform(transform) }),
           baseTransform: resolveTransform(
             item,
             { width: projectSize.width, height: projectSize.height, fps },
@@ -1180,7 +1177,7 @@ export function GizmoOverlay({
         startTransform: startTransformSnapshot,
         endInteraction,
         onTransformEnd: (finalTransform, operation) => {
-          handleTransformEnd(itemId, finalTransform, operation)
+          handleTransformEnd(itemId, finalTransform, operation, startTransformSnapshot)
         },
         operation: 'move',
         afterFinish: () => {
@@ -1331,6 +1328,8 @@ export function GizmoOverlay({
                   anchorX: resolved.anchorX,
                   anchorY: resolved.anchorY,
                   rotation: resolved.rotation,
+                  flipHorizontal: resolved.flipHorizontal,
+                  flipVertical: resolved.flipVertical,
                   opacity: resolved.opacity,
                   cornerRadius: resolved.cornerRadius,
                 }}
@@ -1351,8 +1350,8 @@ export function GizmoOverlay({
             item={selectedItems[0]}
             coordParams={coordParams}
             onTransformStart={handleTransformStart}
-            onTransformEnd={(transform, operation) =>
-              handleTransformEnd(selectedItems[0]!.id, transform, operation)
+            onTransformEnd={(transform, operation, startTransform) =>
+              handleTransformEnd(selectedItems[0]!.id, transform, operation, startTransform)
             }
             onCropEnd={(edge, ratio) => handleCropEnd(selectedItems[0]!.id, edge, ratio)}
             isPlaying={isPlaying}

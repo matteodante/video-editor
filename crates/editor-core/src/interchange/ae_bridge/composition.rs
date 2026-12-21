@@ -462,6 +462,7 @@ pub(super) fn convert_composition(
                     width: f64::from(pw),
                     height: f64::from(ph),
                     source_start: src_start,
+                    remainder: None,
                     speed,
                     source_fps: Some(pfps),
                 }

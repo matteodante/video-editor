@@ -50,7 +50,7 @@ pub use types::{
 pub(crate) use transitions::NleUndo;
 
 pub(super) use transitions::{repair_cut_transitions, repair_timeline_transitions};
-pub(super) use window::retime_video;
+pub(super) use window::{retime_composition, retime_video};
 
 use draft::{
     IdAlloc, effective_linked_items, effective_locked_tracks, effective_origin_ids,
@@ -108,6 +108,7 @@ pub(super) fn exec(
             edge,
             delta: frames,
             linked_item_ids,
+            linked_selection,
             sync_locked_track_ids,
             locked_track_ids,
             split_ids,
@@ -116,7 +117,11 @@ pub(super) fn exec(
             ..
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
-            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, true);
+            let linked = if *linked_selection {
+                effective_linked_items(tl, item_id, linked_item_ids, &locked, true)
+            } else {
+                Vec::new()
+            };
             let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
             plan_ripple(
                 tl,
@@ -139,13 +144,17 @@ pub(super) fn exec(
             right_item_id,
             delta: frames,
             linked_edits,
+            linked_selection,
             locked_track_ids,
             media_durations,
             ..
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
-            let owned_pairs =
-                effective_roll_pairs(tl, left_item_id, right_item_id, linked_edits, &locked);
+            let owned_pairs = if *linked_selection {
+                effective_roll_pairs(tl, left_item_id, right_item_id, linked_edits, &locked)
+            } else {
+                vec![(left_item_id.clone(), right_item_id.clone())]
+            };
             let pairs: Vec<(&str, &str)> = owned_pairs
                 .iter()
                 .map(|(l, r)| (l.as_str(), r.as_str()))
@@ -166,12 +175,17 @@ pub(super) fn exec(
             item_id,
             delta: frames,
             linked_item_ids,
+            linked_selection,
             locked_track_ids,
             media_durations,
             ..
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
-            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, false);
+            let linked = if *linked_selection {
+                effective_linked_items(tl, item_id, linked_item_ids, &locked, false)
+            } else {
+                Vec::new()
+            };
             plan_slip(
                 tl,
                 &MemberRequest {
@@ -189,13 +203,18 @@ pub(super) fn exec(
             item_id,
             delta: frames,
             linked_item_ids,
+            linked_selection,
             locked_track_ids,
             media_durations,
             origin_ids,
             ..
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
-            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, true);
+            let linked = if *linked_selection {
+                effective_linked_items(tl, item_id, linked_item_ids, &locked, true)
+            } else {
+                Vec::new()
+            };
             let origins = effective_origin_ids(tl, origin_ids);
             plan_slide(
                 tl,

@@ -26,7 +26,7 @@ interface MotionSelectionDragEntry {
   ref: KeyframeRef
   storage: MotionSelectionStorage
   initialFrame: number
-  availableFrames: readonly number[]
+  occupiedFrames: readonly number[]
 }
 
 export interface MotionSelectionDragState {
@@ -140,86 +140,21 @@ function collectMotionSelectionEntries(
       ref,
       storage: resolved.storage,
       initialFrame: resolved.frame,
-      availableFrames: [],
+      occupiedFrames: [],
     })
   }
   return entries
 }
 
-function groupSelectedStorageIds(
-  entries: readonly MotionSelectionDragEntry[],
-): Map<string, Set<string>> {
-  const selectedIdsByGroup = new Map<string, Set<string>>()
-  for (const entry of entries) {
-    const groupKey = getStorageGroupKey(entry.ref.itemId, entry.storage)
-    const selectedIds = selectedIdsByGroup.get(groupKey) ?? new Set<string>()
-    selectedIds.add(entry.storage.keyframeId)
-    selectedIdsByGroup.set(groupKey, selectedIds)
+function lowerBound(frames: readonly number[], target: number): number {
+  let low = 0
+  let high = frames.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (frames[mid]! < target) low = mid + 1
+    else high = mid
   }
-  return selectedIdsByGroup
-}
-
-function findPreviousUnselectedFrame(
-  keyframes: ReturnType<typeof getStorageKeyframes>,
-  entryIndex: number,
-  selectedIds: ReadonlySet<string>,
-): number | null {
-  for (let index = entryIndex - 1; index >= 0; index -= 1) {
-    const keyframe = keyframes[index]
-    if (keyframe && !selectedIds.has(keyframe.id)) return keyframe.frame
-  }
-  return null
-}
-
-function findNextUnselectedFrame(
-  keyframes: ReturnType<typeof getStorageKeyframes>,
-  entryIndex: number,
-  selectedIds: ReadonlySet<string>,
-): number | null {
-  for (let index = entryIndex + 1; index < keyframes.length; index += 1) {
-    const keyframe = keyframes[index]
-    if (keyframe && !selectedIds.has(keyframe.id)) return keyframe.frame
-  }
-  return null
-}
-
-function addEntryConstraints(
-  entry: MotionSelectionDragEntry,
-  item: TimelineItem,
-  itemKeyframes: ItemKeyframes,
-  selectedIds: ReadonlySet<string>,
-): { minDeltaFrames: number; maxDeltaFrames: number } {
-  const propertyKeyframes = getStorageKeyframes(itemKeyframes, entry.storage).toSorted(
-    (left, right) => left.frame - right.frame,
-  )
-  const entryIndex = propertyKeyframes.findIndex(
-    (keyframe) => keyframe.id === entry.storage.keyframeId,
-  )
-  const occupiedFrames = new Set(
-    propertyKeyframes
-      .filter((keyframe) => !selectedIds.has(keyframe.id))
-      .map((keyframe) => keyframe.frame),
-  )
-  entry.availableFrames = Array.from(
-    { length: Math.max(1, item.durationInFrames) },
-    (_, frame) => frame,
-  ).filter((frame) => !occupiedFrames.has(frame))
-
-  const previousFrame = findPreviousUnselectedFrame(propertyKeyframes, entryIndex, selectedIds)
-  const nextFrame = findNextUnselectedFrame(propertyKeyframes, entryIndex, selectedIds)
-  return {
-    minDeltaFrames:
-      previousFrame === null
-        ? -entry.initialFrame
-        : Math.max(-entry.initialFrame, previousFrame + 1 - entry.initialFrame),
-    maxDeltaFrames:
-      nextFrame === null
-        ? Math.max(0, item.durationInFrames - 1) - entry.initialFrame
-        : Math.min(
-            Math.max(0, item.durationInFrames - 1) - entry.initialFrame,
-            nextFrame - 1 - entry.initialFrame,
-          ),
-  }
+  return low
 }
 
 export function buildMotionSelectionDragState(
@@ -229,17 +164,34 @@ export function buildMotionSelectionDragState(
 ): MotionSelectionDragState | null {
   const entries = collectMotionSelectionEntries(selection, keyframesByItemId, itemById)
   if (entries.length === 0) return null
-  const selectedStorageIdsByGroup = groupSelectedStorageIds(entries)
   let minDeltaFrames = -Infinity
   let maxDeltaFrames = Infinity
-  for (const entry of entries) {
-    const item = itemById[entry.ref.itemId]!
-    const itemKeyframes = keyframesByItemId[entry.ref.itemId]!
-    const groupKey = getStorageGroupKey(entry.ref.itemId, entry.storage)
-    const selectedIds = selectedStorageIdsByGroup.get(groupKey) ?? new Set<string>()
-    const constraints = addEntryConstraints(entry, item, itemKeyframes, selectedIds)
-    minDeltaFrames = Math.max(minDeltaFrames, constraints.minDeltaFrames)
-    maxDeltaFrames = Math.min(maxDeltaFrames, constraints.maxDeltaFrames)
+  for (const group of groupMotionSelectionEntries(entries).values()) {
+    const first = group[0]!
+    const item = itemById[first.ref.itemId]!
+    const itemKeyframes = keyframesByItemId[first.ref.itemId]!
+    const selectedIds = new Set(group.map((entry) => entry.storage.keyframeId))
+    const stationary = getStorageKeyframes(itemKeyframes, first.storage)
+      .filter((key) => !selectedIds.has(key.id))
+      .map((key) => key.frame)
+      .sort((a, b) => a - b)
+    const lastFrame = Math.max(0, item.durationInFrames - 1)
+    // Share one sparse list per lane. Enumerating all free frames for every
+    // selected key can exhaust renderer memory on long compositions.
+    const occupied = stationary.filter((frame, index) =>
+      Number.isInteger(frame) && frame >= 0 && frame <= lastFrame && frame !== stationary[index - 1])
+    for (const entry of group) {
+      entry.occupiedFrames = occupied
+      const next = lowerBound(stationary, entry.initialFrame)
+      // Join can leave subframe keys less than one frame apart. Bound the
+      // integer displacement strictly between neighbours and keep zero valid.
+      const previousDelta = (stationary[next - 1] ?? -Infinity) - entry.initialFrame
+      const nextDelta = (stationary[next] ?? Infinity) - entry.initialFrame
+      const min = Math.max(Math.ceil(-entry.initialFrame), Math.floor(previousDelta) + 1)
+      const max = Math.min(Math.floor(lastFrame - entry.initialFrame), Math.ceil(nextDelta) - 1)
+      minDeltaFrames = Math.max(minDeltaFrames, Math.min(0, min))
+      maxDeltaFrames = Math.min(maxDeltaFrames, Math.max(0, max))
+    }
   }
 
   return {
@@ -250,23 +202,30 @@ export function buildMotionSelectionDragState(
   }
 }
 
+// The i-th occupied frame has occupied[i] - i free frames before it. Find
+// how many such obstacles precede the requested index in the free-frame list.
+function freeFrameAt(occupied: readonly number[], index: number): number {
+  let low = 0
+  let high = occupied.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (occupied[mid]! - mid <= index) low = mid + 1
+    else high = mid
+  }
+  return index + low
+}
+
 function findClosestFrameIndex(
-  frames: readonly number[],
+  occupied: readonly number[],
   targetFrame: number,
   minIndex: number,
   maxIndex: number,
 ): number {
-  let low = minIndex
-  let high = maxIndex
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-    if ((frames[middle] ?? targetFrame) < targetFrame) low = middle + 1
-    else high = middle
-  }
-  const upperIndex = Math.max(minIndex, Math.min(maxIndex, low))
+  const before = Math.ceil(targetFrame) - lowerBound(occupied, targetFrame)
+  const upperIndex = Math.max(minIndex, Math.min(maxIndex, before))
   const lowerIndex = Math.max(minIndex, upperIndex - 1)
-  const upperDistance = Math.abs((frames[upperIndex] ?? targetFrame) - targetFrame)
-  const lowerDistance = Math.abs((frames[lowerIndex] ?? targetFrame) - targetFrame)
+  const upperDistance = Math.abs(freeFrameAt(occupied, upperIndex) - targetFrame)
+  const lowerDistance = Math.abs(freeFrameAt(occupied, lowerIndex) - targetFrame)
   return lowerDistance <= upperDistance ? lowerIndex : upperIndex
 }
 
@@ -328,24 +287,26 @@ function buildRetimedFrameMap(
   const nextFrameByStorageKey = new Map<string, number>()
   for (const entries of entriesByGroup.values()) {
     const sortedEntries = entries.toSorted((left, right) => left.initialFrame - right.initialFrame)
-    const availableFrames = sortedEntries[0]?.availableFrames ?? []
+    const occupied = sortedEntries[0]!.occupiedFrames
+    const item = itemById[sortedEntries[0]!.ref.itemId]!
+    const availableCount = Math.max(1, item.durationInFrames) - occupied.length
+    if (availableCount < sortedEntries.length) continue
     let previousAvailableIndex = -1
     for (let index = 0; index < sortedEntries.length; index += 1) {
       const entry = sortedEntries[index]!
-      const item = itemById[entry.ref.itemId]!
       const initialAbsoluteFrame = item.from + entry.initialFrame
       const targetLocalFrame =
         pivotFrame + Math.round((initialAbsoluteFrame - pivotFrame) * scale) - item.from
       const availableIndex = findClosestFrameIndex(
-        availableFrames,
+        occupied,
         targetLocalFrame,
         previousAvailableIndex + 1,
-        availableFrames.length - (sortedEntries.length - index),
+        availableCount - (sortedEntries.length - index),
       )
       previousAvailableIndex = availableIndex
       nextFrameByStorageKey.set(
         getStorageKey(entry.ref.itemId, entry.storage),
-        availableFrames[availableIndex] ?? entry.initialFrame,
+        freeFrameAt(occupied, availableIndex),
       )
     }
   }

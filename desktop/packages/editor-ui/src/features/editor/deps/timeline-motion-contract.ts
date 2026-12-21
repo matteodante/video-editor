@@ -40,6 +40,7 @@ export {
   addItemOnNewTrack,
   addItemsOnNewTracks,
   duplicateItemsWithTrackChanges,
+  pasteTimelineItems,
   moveItems,
   removeItems,
   setTransformParents,

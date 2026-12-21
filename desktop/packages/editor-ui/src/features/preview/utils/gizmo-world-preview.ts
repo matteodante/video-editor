@@ -14,6 +14,8 @@ function toResolvedTransform(transform: Transform): ResolvedTransform {
     anchorX: transform.anchorX ?? transform.width / 2,
     anchorY: transform.anchorY ?? transform.height / 2,
     rotation: transform.rotation,
+    flipHorizontal: transform.flipHorizontal,
+    flipVertical: transform.flipVertical,
     opacity: transform.opacity,
     cornerRadius: transform.cornerRadius ?? 0,
     ...(transform.aspectRatioLocked !== undefined
@@ -25,6 +27,7 @@ function toResolvedTransform(transform: Transform): ResolvedTransform {
 export function resolveGizmoWorldPreviewAsLocal({
   itemId,
   worldPreviewTransform,
+  worldPreviews,
   canvas,
   frame,
   getItem,
@@ -33,6 +36,7 @@ export function resolveGizmoWorldPreviewAsLocal({
 }: {
   itemId: string
   worldPreviewTransform: Transform
+  worldPreviews?: ReadonlyMap<string, Transform>
   canvas: CanvasSettings
   frame: number
   getItem: (itemId: string) => TimelineItem | undefined
@@ -44,6 +48,10 @@ export function resolveGizmoWorldPreviewAsLocal({
   if (!item?.transformParent) return worldPreview
 
   const parentId = item.transformParent.parentItemId
+  const parentPreview = parentId ? worldPreviews?.get(parentId) : undefined
+  if (parentPreview) {
+    return worldToLocalTransform(worldPreview, item.transformParent, toResolvedTransform(parentPreview))
+  }
   const parent = parentId ? getItem(parentId) : undefined
   const parentWorld = parent
     ? resolveItemTransformAtFrame(parent, {

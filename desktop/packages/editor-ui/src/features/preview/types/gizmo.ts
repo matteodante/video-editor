@@ -1,6 +1,6 @@
 export type GizmoHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate'
 
-type GizmoMode = 'idle' | 'translate' | 'scale' | 'rotate'
+type GizmoMode = 'idle' | 'translate' | 'scale' | 'rotate' | 'anchor'
 
 export interface Transform {
   x: number
@@ -9,6 +9,9 @@ export interface Transform {
   height: number
   anchorX?: number
   anchorY?: number
+  // During an animated resize, Rust scales the unanimated pivot with the image.
+  scaleAnchorX?: boolean
+  scaleAnchorY?: boolean
   rotation: number
   flipHorizontal?: boolean
   flipVertical?: boolean
@@ -70,5 +73,4 @@ export interface GroupTransformState {
   groupCenter: Point
   itemTransforms: Map<string, Transform>
   itemOffsets: Map<string, Point>
-  itemRotations: Map<string, number>
 }

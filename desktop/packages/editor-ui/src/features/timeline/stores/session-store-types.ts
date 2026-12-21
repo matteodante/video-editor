@@ -283,6 +283,7 @@ export interface SessionRuntime {
   refusedOpen: { journalPath: string; media?: Record<string, string> } | null
   editsWithoutSession: number
   refusalEpoch: number
+  rollbackPending: boolean
   recoveryEpoch: number
   sessionGeneration: number
   lastAcceptedDoc: CanonicalProjectDoc | null
@@ -317,6 +318,7 @@ export function createSessionRuntime(): SessionRuntime {
     refusedOpen: null,
     editsWithoutSession: 0,
     refusalEpoch: 0,
+    rollbackPending: false,
     recoveryEpoch: 0,
     sessionGeneration: 0,
     lastAcceptedDoc: null,

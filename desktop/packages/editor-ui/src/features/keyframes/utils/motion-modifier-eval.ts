@@ -1,4 +1,5 @@
 import type { ResolvedTransform } from '@/types/transform'
+import { rescaleTransformAnchor } from '@/shared/utils/transform-anchor'
 import type {
   MotionModifier,
   MotionModifierChannel,
@@ -239,7 +240,7 @@ export function applyMotionModifiers(
     return resolved
   }
 
-  return {
+  return rescaleTransformAnchor(resolved, {
     ...resolved,
     x: resolved.x + c.dx,
     y: resolved.y + c.dy,
@@ -247,7 +248,7 @@ export function applyMotionModifiers(
     width: Math.max(1, resolved.width * c.scaleWidth),
     height: Math.max(1, resolved.height * c.scaleHeight),
     opacity: clamp(resolved.opacity + c.dOpacity, 0, 1),
-  }
+  })
 }
 
 export function removeMotionModifiers(
@@ -257,7 +258,7 @@ export function removeMotionModifiers(
 ): ResolvedTransform {
   if (!modifiers || modifiers.length === 0) return resolved
   const contribution = evaluateMotionModifiers(modifiers, ctx)
-  return {
+  return rescaleTransformAnchor(resolved, {
     ...resolved,
     x: resolved.x - contribution.dx,
     y: resolved.y - contribution.dy,
@@ -271,7 +272,7 @@ export function removeMotionModifiers(
         ? resolved.height
         : resolved.height / contribution.scaleHeight,
     opacity: clamp(resolved.opacity - contribution.dOpacity, 0, 1),
-  }
+  })
 }
 
 export function createMotionModifier(

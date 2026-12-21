@@ -189,6 +189,7 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
             width,
             height,
             source_start,
+            remainder,
             speed,
             source_fps,
         } => {
@@ -197,6 +198,12 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
             m.insert("compositionWidth".into(), json!(*width));
             m.insert("compositionHeight".into(), json!(*height));
             m.insert("sourceStart".into(), json!(*source_start));
+            if let Some(rem) = remainder {
+                m.insert(
+                    "sourceFrameOffset".into(),
+                    json!({ "num": rem.num, "den": rem.den }),
+                );
+            }
             m.insert("speed".into(), json!(*speed));
             if let Some(fps) = source_fps {
                 m.insert("sourceFps".into(), json!(*fps));

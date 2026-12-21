@@ -8,12 +8,13 @@ import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useSessionStore } from '../../session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { splitAllItemsAtFrame, splitItem } from './split-actions'
-import { trimItemStart } from './trim-actions'
+import { rippleTrimItem, trimItemStart } from './trim-actions'
 import { joinItems } from './join-actions'
 import { rateStretchItem, rateStretchItems, resetSpeedWithRipple } from './rate-stretch-actions'
 import { closeGapAtPosition, rippleDeleteItems } from '../item-actions'
 import { useEditorStore } from '@/shared/state/editor'
 import { getSynchronizedLinkedItems } from '../../../utils/linked-items'
+import { canJoinMultipleItems } from '../../../utils/clip-utils'
 import { smoothEditClip } from '@/studio/smooth-edit/action'
 import { applySmoothPlan } from '@/studio/smooth-edit/timeline'
 import { useMarkersStore } from '../../markers-store'
@@ -259,6 +260,67 @@ describe('authoritative Rust editorial action dispatch & projection', () => {
     expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['p1', 'a1'])
   })
 
+  it.each(['video', 'audio', 'both'])('joins three linked sections in one undo step from %s selection', async (selection) => {
+    useItemsStore.getState().setTracks([makeTrack(), makeTrack('a1', 'audio', 1)])
+    const video = [0, 30, 60].map((from, index) => makeVideo({
+      id: `v${index}`, from, durationInFrames: 30, sourceStart: from, sourceEnd: from + 30,
+      linkedGroupId: `g${index}`, originId: 'v0',
+    }))
+    const audio: AudioItem[] = video.map((clip, index) => ({
+      ...clip, type: 'audio', trackId: 'a1', id: `a${index}`, originId: 'a0',
+    }))
+    const all = [...video, ...audio]
+    useItemsStore.getState().setItems(all)
+    const selected = selection === 'video' ? video : selection === 'audio' ? audio : all
+    const sent = installDispatchSpy(() => ({ items: [] }))
+    expect(canJoinMultipleItems(selected)).toBe(true)
+    expect(canJoinMultipleItems([...video, ...audio.slice(1)])).toBe(false)
+    expect(canJoinMultipleItems([...video, ...audio.map((clip) => ({ ...clip, linkedGroupId: undefined }))])).toBe(false)
+    await joinItems(selected.map((clip) => clip.id).reverse())
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      op: 'joinItems',
+      groups: expect.arrayContaining([['v0', 'v1', 'v2'], ['a0', 'a1', 'a2']]),
+    })
+  })
+
+  it.each(['locked', 'locked group', 'different takes'])('joins the video alone when linked audio is ineligible (%s)', async (reason) => {
+    const tracks = [
+      makeTrack(),
+      { ...makeTrack('a1', 'audio', 1), parentTrackId: 'group', locked: reason === 'locked' },
+      { ...makeTrack('group', 'audio', 2), isGroup: true, locked: reason === 'locked group' },
+    ]
+    useItemsStore.getState().setTracks(tracks)
+    const video = [0, 30].map((from, index) => makeVideo({
+      id: `v${index}`, from, durationInFrames: 30, sourceStart: from, sourceEnd: from + 30,
+      linkedGroupId: `g${index}`, originId: 'v0',
+    }))
+    const audio: AudioItem[] = video.map((clip, index) => ({
+      ...clip, type: 'audio', trackId: 'a1', id: `a${index}`,
+      originId: reason === 'different takes' ? `a${index}` : 'a0',
+    }))
+    const all = [...video, ...audio]
+    useItemsStore.getState().setItems(all)
+    const sent = installDispatchSpy(() => ({ items: all }))
+    for (const selection of [video, all]) {
+      useItemsStore.getState().setTracks(tracks)
+      useItemsStore.getState().setItems(all)
+      await joinItems(selection.map((clip) => clip.id))
+      expect(sent.at(-1)).toMatchObject({
+        op: 'joinItems', groups: [['v0', 'v1']],
+        locked_track_ids: reason === 'different takes' ? [] : ['a1'],
+      })
+    }
+    expect(sent).toHaveLength(2)
+    expect(canJoinMultipleItems(all)).toBe(true)
+    expect(canJoinMultipleItems(audio, ['a1'])).toBe(false)
+    expect(canJoinMultipleItems(all, ['a1'])).toBe(true)
+    useItemsStore.getState().setTracks(tracks)
+    useItemsStore.getState().setItems(all)
+    await joinItems(['a0', 'a1'])
+    expect(sent).toHaveLength(2)
+  })
+
   it('dispatches rateStretch for both rateStretchItem and resetSpeedWithRipple', async () => {
     const clip = makeVideo({ id: 'v1', from: 10, durationInFrames: 30, sourceStart: 0, sourceEnd: 60, speed: 2 })
     useItemsStore.getState().setItems([clip])
@@ -334,6 +396,67 @@ describe('authoritative Rust editorial action dispatch & projection', () => {
       linked_selection: true,
     })
   })
+
+  it.each([
+    ['composition', 24, 30],
+    ['composition', 24000 / 1001, 30000 / 1001],
+    ['reverse', 24, 30],
+  ] as const)(
+    'keeps %s audio linked on the next ripple after a fractional %f-in-%f trim',
+    async (kind, sourceFps, fps) => {
+      const reversed = kind === 'reverse'
+      const timing = {
+        from: 0, durationInFrames: 29, linkedGroupId: 'av', sourceFps, speed: 1,
+        ...(reversed ? { isReversed: true, mediaId: 'm1' } : { compositionId: 'inner' }),
+      }
+      const picture = {
+        ...timing, id: 'picture', trackId: 'v1',
+        ...(reversed
+          ? { type: 'video', sourceStart: 0.8, sourceEnd: 24, sourceDuration: 24 }
+          : {
+              type: 'composition', compositionWidth: 640, compositionHeight: 360,
+              sourceFps: undefined, sourceStart: 0, sourceFrameOffset: { num: 4, den: 5 },
+            }),
+      }
+      const audio = { ...timing, id: 'sound', type: 'audio', trackId: 'a1', mediaId: reversed ? 'm1' : '', sourceStart: 0.8 }
+      const items = [picture, audio]
+      const previous = useEditorStore.getState().linkedSelectionEnabled
+      useEditorStore.setState({ linkedSelectionEnabled: true })
+      try {
+        projectSessionJsonToStores(JSON.stringify({
+          schemaVersion: '2.1',
+          metadata: { width: 1280, height: 720, fps },
+          timeline: {
+            tracks: [makeTrack('v1'), makeTrack('a1', 'audio', 1)], items,
+            compositions: reversed ? [] : [{
+              id: 'inner', width: 640, height: 360, fps: sourceFps, durationInFrames: 24,
+              tracks: [], items: [], transitions: [], keyframes: [],
+            }],
+          },
+        }))
+        const projected = useItemsStore.getState().items
+        expect(getSynchronizedLinkedItems(projected, 'sound').map((i) => i.id).sort())
+          .toEqual(['picture', 'sound'])
+        const visual = projected.find((i) => i.id === 'picture')
+        expect(visual?.sourceStart).toBe(reversed ? 0.8 : 0)
+        if (!reversed) {
+          expect(visual?.sourceFrameOffset).toEqual({ num: 4, den: 5 })
+          for (const patch of [{ compositionId: 'other' }, { sourceFps: 30 }]) {
+            const mismatched = projected.map((i) => (i.type === 'audio' ? { ...i, ...patch } : i))
+            expect(getSynchronizedLinkedItems(mismatched, 'picture').map((i) => i.id)).toEqual(['picture'])
+          }
+        }
+        const slipped = projected.map((i) => (i.id === 'sound' ? { ...i, sourceStart: 1 } : i))
+        expect(getSynchronizedLinkedItems(slipped, 'picture').map((i) => i.id)).toEqual(['picture'])
+        const sent = installDispatchSpy(() => ({ items }))
+        await rippleTrimItem('picture', 'end', -1)
+        expect(sent[0]).toMatchObject({ op: 'rippleTrim', linked_item_ids: ['sound'] })
+        expect(sent[0]).not.toHaveProperty('linked_selection', false)
+      } finally {
+        useEditorStore.setState({ linkedSelectionEnabled: previous })
+      }
+    },
+  )
 
   it('keeps consecutive 24-in-30 A/V trims synchronized via rational sourceEnd', () => {
     const vid = makeVideo({

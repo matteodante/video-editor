@@ -12,6 +12,10 @@ import {
 } from '@/features/keyframes/deps/timeline'
 import { useThrottledFrame } from '@/features/keyframes/deps/preview-contract'
 import type { AnimatableProperty, ItemKeyframes, Keyframe } from '@/types/keyframe'
+import { buildEffectAnimatableProperty, parseEffectAnimatableProperty } from '@/types/keyframe'
+import { getMappedSelectionEffectEntry, type ItemEffect } from '@/types/effects'
+import { getResolvedAnimatedEffectParamValue } from '../utils/effect-animatable-properties'
+import { colorStringToKeyframeValue } from '../utils/color-keyframes'
 import type { TimelineItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -29,6 +33,8 @@ interface KeyframeToggleProps {
 
 interface KeyframeToggleTargetState {
   itemId: string
+  property: AnimatableProperty
+  effectValue?: number
   item: Pick<TimelineItem, 'from' | 'durationInFrames'> | undefined
   relativeFrame: number
   propertyKeyframes: ItemKeyframes['properties'][number] | undefined
@@ -48,20 +54,33 @@ function buildTargetStates(
   itemIds: string[],
   selectedItemBounds: Array<number | undefined>,
   selectedItemKeyframes: Array<ItemKeyframes | undefined>,
+  selectedEffects: Array<ItemEffect[] | undefined>,
   currentFrame: number,
   property: AnimatableProperty,
   transitions: Transition[],
 ): KeyframeToggleTargetState[] {
-  return itemIds.map((itemId, index) => {
+  const parsed = selectedEffects.length ? parseEffectAnimatableProperty(property) : null
+  return itemIds.flatMap((itemId, index) => {
     const from = selectedItemBounds[index * 2]
     const durationInFrames = selectedItemBounds[index * 2 + 1]
     const item =
       from === undefined || durationInFrames === undefined ? undefined : { from, durationInFrames }
     const itemKeyframes = selectedItemKeyframes[index]
     const relativeFrame = item ? currentFrame - item.from : 0
-    const propertyKeyframes = itemKeyframes?.properties.find((entry) => entry.property === property)
+    let target = property
+    let effectValue: number | undefined
+    if (parsed) {
+      const effect = getMappedSelectionEffectEntry(selectedEffects[0], selectedEffects[index], parsed.effectId)
+      if (!effect || effect.effect.gpuEffectType !== parsed.gpuEffectType) return []
+      target = buildEffectAnimatableProperty(parsed.gpuEffectType, effect.id, parsed.paramKey)
+      const value = getResolvedAnimatedEffectParamValue(effect, itemKeyframes, relativeFrame, parsed.paramKey)
+      effectValue = (typeof value === 'string' ? colorStringToKeyframeValue(value) : value) ?? undefined
+    }
+    const propertyKeyframes = itemKeyframes?.properties.find((entry) => entry.property === target)
     return {
       itemId,
+      property: target,
+      effectValue,
       item,
       relativeFrame,
       propertyKeyframes,
@@ -77,7 +96,6 @@ function buildTargetStates(
 
 function toggleTargetKeyframes(
   states: KeyframeToggleTargetState[],
-  property: AnimatableProperty,
   currentValue: number,
   getCurrentValue: (() => number) | undefined,
   currentValuesByItemId: Readonly<Record<string, number>> | undefined,
@@ -90,7 +108,7 @@ function toggleTargetKeyframes(
     removeKeyframesAction(
       states.flatMap((state) =>
         state.keyframeAtFrame
-          ? [{ itemId: state.itemId, property, keyframeId: state.keyframeAtFrame.id }]
+          ? [{ itemId: state.itemId, property: state.property, keyframeId: state.keyframeAtFrame.id }]
           : [],
       ),
     )
@@ -105,9 +123,9 @@ function toggleTargetKeyframes(
         : [
             {
               itemId: state.itemId,
-              property,
+              property: state.property,
               frame: state.relativeFrame,
-              value: currentValuesByItemId?.[state.itemId] ?? resolvedCurrentValue,
+              value: currentValuesByItemId?.[state.itemId] ?? state.effectValue ?? resolvedCurrentValue,
             },
           ],
     ),
@@ -301,6 +319,12 @@ export function KeyframeToggle({
   const selectedItemKeyframes = useKeyframesStore(
     useShallow(useCallback((s) => itemIds.map((itemId) => s.keyframesByItemId[itemId]), [itemIds])),
   )
+  const selectedEffects = useItemsStore(
+    useShallow(useCallback((s) =>
+      itemIds.length > 1 && property.startsWith('effect:')
+        ? itemIds.map((id) => s.itemById[id]?.effects)
+        : [], [itemIds, property])),
+  )
   const selectedItemBounds = useItemsStore(
     useShallow(
       useCallback(
@@ -324,11 +348,12 @@ export function KeyframeToggle({
         itemIds,
         selectedItemBounds,
         selectedItemKeyframes,
+        selectedEffects,
         currentFrame,
         property,
         transitions,
       ),
-    [currentFrame, itemIds, property, selectedItemBounds, selectedItemKeyframes, transitions],
+    [currentFrame, itemIds, property, selectedItemBounds, selectedItemKeyframes, selectedEffects, transitions],
   )
 
   const transitionBlockedRange = targetStates.find(
@@ -353,7 +378,6 @@ export function KeyframeToggle({
 
     toggleTargetKeyframes(
       targetStates,
-      property,
       currentValue,
       getCurrentValue,
       currentValuesByItemId,
@@ -364,7 +388,6 @@ export function KeyframeToggle({
     disabled,
     isInTransition,
     isOutsideBounds,
-    property,
     targetStates,
     currentValuesByItemId,
     currentValue,

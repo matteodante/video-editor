@@ -1326,10 +1326,11 @@ describe('engine-worker renderProjectFrame & preload', () => {
     }
   })
 
-  it('releases residual TSFN video and scope frames locally while playbackStopping and defers stoppedPlayback by one tick', async () => {
+  it('waits for delayed TSFN video releases before confirming stoppedPlayback', async () => {
     let onFrame: ((frame: Record<string, unknown>) => void) | null = null
     let onScopeFrame: ((frame: Record<string, unknown>) => void) | null = null
     const releasedVideo: Array<[number, number]> = []
+    let queuedFrames = 1
     const releasedScopes: Array<[number, number]> = []
     const posted: Array<Record<string, unknown>> = []
     const replies: Array<Record<string, unknown>> = []
@@ -1350,7 +1351,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
         surfaceIds: [1, 2, 3, 4],
         scopeSurfaceIds: [10, 11],
       },
-      held: 0,
+      get held() { return queuedFrames },
       gpuErrors: 0,
       releaseErrors: 0,
       failure: null,
@@ -1361,6 +1362,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
         onScopeFrame = cb
       }),
       release: vi.fn((slot: number, gen: number) => {
+        queuedFrames--
         releasedVideo.push([slot, gen])
       }),
       releaseScope: vi.fn((slot: number, gen: number) => {
@@ -1440,6 +1442,8 @@ describe('engine-worker renderProjectFrame & preload', () => {
       expect(play).not.toHaveBeenCalled()
       expect(seek).not.toHaveBeenCalled()
 
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(replies.filter((r) => r.type === 'stoppedPlayback')).toHaveLength(0)
       onFrame!({ n: 6, tick: 2, revision: 1, request: 1, slot: 2, generation: 7, readyMs: 2 })
       onScopeFrame!({ mode: 'waveform', slot: 1, generation: 3 })
       expect(releasedVideo).toEqual([[2, 7]])
@@ -1447,8 +1451,8 @@ describe('engine-worker renderProjectFrame & preload', () => {
       expect(posted.filter((m) => m.type === 'frame')).toHaveLength(1)
       expect(posted.filter((m) => m.type === 'scopeFrame')).toHaveLength(0)
 
-      await new Promise((resolve) => setTimeout(resolve, 10))
-      expect(replies.filter((r) => r.type === 'stoppedPlayback')).toHaveLength(1)
+      await vi.waitFor(() => expect(replies.filter((r) => r.type === 'stoppedPlayback')).toHaveLength(1))
+      expect(mockPlayback.held).toBe(0)
     } finally {
       if (ctx.state.cachePollTimer !== null) clearInterval(ctx.state.cachePollTimer)
     }

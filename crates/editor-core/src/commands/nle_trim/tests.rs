@@ -329,6 +329,7 @@ fn ripple(item: &str, edge: TrimEdge, delta: i64, linked: &[&str], sync: &[&str]
         edge,
         delta,
         linked_item_ids: strings(linked),
+        linked_selection: true,
         sync_locked_track_ids: strings(sync),
         locked_track_ids: Vec::new(),
         split_ids: BTreeMap::new(),
@@ -343,6 +344,7 @@ pub(super) fn roll(left: &str, right: &str, delta: i64, linked: &[(&str, &str)])
         left_item_id: left.into(),
         right_item_id: right.into(),
         delta,
+        linked_selection: true,
         linked_edits: linked
             .iter()
             .map(|(l, r)| RollPair {
@@ -361,6 +363,7 @@ fn slip(item: &str, delta: i64, linked: &[&str]) -> Command {
         item_id: item.into(),
         delta,
         linked_item_ids: strings(linked),
+        linked_selection: true,
         locked_track_ids: Vec::new(),
         media_durations: BTreeMap::new(),
     }
@@ -372,6 +375,7 @@ fn slide(item: &str, delta: i64, linked: &[&str]) -> Command {
         item_id: item.into(),
         delta,
         linked_item_ids: strings(linked),
+        linked_selection: true,
         locked_track_ids: Vec::new(),
         media_durations: BTreeMap::new(),
         origin_ids: BTreeMap::new(),
@@ -1139,6 +1143,7 @@ fn ripple_clamps_to_the_media_and_to_one_frame() {
         edge: TrimEdge::End,
         delta: 100,
         linked_item_ids: Vec::new(),
+        linked_selection: true,
         sync_locked_track_ids: Vec::new(),
         locked_track_ids: Vec::new(),
         split_ids: BTreeMap::new(),
@@ -1745,6 +1750,35 @@ fn roll_moves_the_edit_point_of_clips_a_transition_overlaps() {
     assert_eq!(spans(&s, "v1"), vec![at("a", 0, 120), at("b", 110, 190)]);
     assert_eq!(spans(&s, "a1"), vec![at("xa", 0, 120), at("xb", 110, 190)]);
     assert_eq!(audio_item(&s, "xb").source_start_exact, 320.0);
+}
+
+#[test]
+fn repeated_single_frame_trims_keep_the_nested_picture_in_sync_with_its_sound() {
+    let raw = doc_with_inner(&[
+        composition_clip("cc", "v1", 0, 100, "g"),
+        composition_sound("cs", "a1", 0, 100, "g"),
+    ])
+    .replace(r#""id": "inner", "fps": 30"#, r#""id": "inner", "fps": 24"#);
+    let mut s = Session::from_json(&raw, 1).expect("parse");
+    let picture = |s: &Session, frame| {
+        crate::compose::Scene::root(s.project())
+            .inside(s.project(), layer(s, "cc"), frame)
+            .expect("visible precomp")
+            .1
+    };
+    let original = (0..100).map(|f| picture(&s, f)).collect::<Vec<_>>();
+    for _ in 0..5 {
+        run(&mut s, ripple("cc", TrimEdge::Start, 1, &["cs"], &[]));
+    }
+    assert_eq!(audio_item(&s, "cs").source_start_exact, 4.0);
+    assert_eq!(picture(&s, 0), 4);
+    for f in 0..95 {
+        assert_eq!(picture(&s, f), original[f as usize + 5]);
+    }
+    run(&mut s, ripple("cc", TrimEdge::Start, -4, &["cs"], &[]));
+    for f in 0..99 {
+        assert_eq!(picture(&s, f), original[f as usize + 1]);
+    }
 }
 
 #[test]
@@ -2968,6 +3002,48 @@ fn a_transition_moves_to_the_clip_that_takes_the_place_of_its_gone_clip() {
 }
 
 #[test]
+fn replacement_transitions_respect_available_media() {
+    let fresh =
+        || Session::from_json(&crossfaded(&three_stills(), 10, None, FPS), 1).expect("parse");
+    let mut s = fresh();
+    let delta = run(&mut s, overwrite_with(0, video_source(900, 1000, FPS)));
+    assert!(transitions_of(&s).is_empty());
+    assert_eq!(
+        delta.transition_breakages[0].reason,
+        TransitionBreakageReason::InsufficientHandle
+    );
+
+    let mut s = fresh();
+    run(&mut s, overwrite_with(0, video_source(898, 998, FPS)));
+    assert_eq!(transitions_of(&s), vec![joined("t", "n", "b", 4.0)]);
+}
+
+#[test]
+fn deleting_the_middle_clip_leaves_one_transition_at_the_new_cut() {
+    let mut s = Session::from_json(
+        &doc(
+            &three_stills(),
+            &attachments(&[("ab", "a", "b", 10), ("bc", "b", "c", 8)], &[]),
+        ),
+        1,
+    )
+    .expect("parse");
+    let delta = run(
+        &mut s,
+        Command::RippleDeleteItems {
+            composition_id: None,
+            item_ids: strings(&["b"]),
+            sync_locked_track_ids: vec![],
+            locked_track_ids: vec![],
+            linked_selection: true,
+        },
+    );
+    assert_eq!(transitions_of(&s), vec![joined("ab", "a", "c", 10.0)]);
+    assert_eq!(delta.transition_breakages.len(), 1);
+    assert_eq!(delta.transition_breakages[0].transition_id, "bc");
+}
+
+#[test]
 fn a_transition_on_a_clip_that_cannot_hold_one_goes_once_an_edit_touches_it() {
     let items = [text_clip("a", 0, 100), image("b", "v1", 100, 100)];
     let mut s = Session::from_json(&crossfaded(&items, 10, None, FPS), 1).expect("parse");
@@ -3134,6 +3210,7 @@ fn slide_of_origins(item: &str, delta: i64, linked: &[&str], origins: &[(&str, &
         item_id,
         delta,
         linked_item_ids,
+        linked_selection: true,
         locked_track_ids,
         media_durations,
         origin_ids: pairs_map(origins),
@@ -3634,8 +3711,7 @@ fn session_owned_track_locks_and_sync_locks_drive_insert_and_ripple_without_ui_o
     assert_eq!(track_flags(&s, "a1"), (false, true));
 }
 
-#[test]
-fn session_owned_linked_groups_drive_ripple_roll_slip_and_slide_without_ui_overrides() {
+fn linked_edit_session() -> Session {
     let linked_video = |id: &str, from: i64, dur: i64, start: i64, grp: &str| {
         video(id, "v1", from, dur, start, 30.0, 1000).replace(
             r#""sourceFps""#,
@@ -3648,14 +3724,213 @@ fn session_owned_linked_groups_drive_ripple_roll_slip_and_slide_without_ui_overr
             &format!(r#""linkedGroupId": "{grp}", "sourceFps""#),
         )
     };
-    let mut s = session(&[
+    session(&[
         linked_video("v-a", 0, 100, 100, "g-a"),
         linked_audio("a-a", 0, 100, 100, "g-a"),
         linked_video("v-b", 100, 100, 200, "g-b"),
         linked_audio("a-b", 100, 100, 200, "g-b"),
         linked_video("v-c", 200, 100, 300, "g-c"),
         linked_audio("a-c", 200, 100, 300, "g-c"),
-    ]);
+    ])
+}
+
+#[test]
+fn splitting_the_exposed_video_of_an_l_cut_keeps_the_audio_with_its_piece() {
+    let mut s = linked_edit_session();
+    run(
+        &mut s,
+        serde_json::from_str(
+            r#"{"op":"edgeTrim","item_id":"a-a","edge":"start","delta":30,"linked_item_ids":[]}"#,
+        )
+        .expect("trim only audio"),
+    );
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![SplitCut {
+                item_id: "v-a".into(),
+                frame: 15,
+                new_item_id: Some("video-tail".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(layer(&s, "v-a").linked_group_id, None);
+    assert_eq!(layer(&s, "video-tail").linked_group_id, group("g-a"));
+    assert_eq!(audio_item(&s, "a-a").linked_group_id, group("g-a"));
+}
+
+#[test]
+fn scene_cuts_before_late_audio_keep_the_link_even_if_sound_outlasts_picture() {
+    let mut s = linked_edit_session();
+    for (item, edge, delta) in [("a-a", "start", 30), ("v-a", "end", -20)] {
+        run(
+            &mut s,
+            serde_json::from_value(serde_json::json!({
+                "op": "edgeTrim", "item_id": item, "edge": edge, "delta": delta,
+                "linked_item_ids": []
+            }))
+            .expect("stagger sound and picture"),
+        );
+    }
+    let cuts = [10, 20].map(|frame| SplitCut {
+        item_id: "v-a".into(),
+        frame,
+        new_item_id: Some(format!("v-{frame}")),
+    });
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: cuts.into(),
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(layer(&s, "v-a").linked_group_id, None);
+    assert_eq!(layer(&s, "v-10").linked_group_id, None);
+    assert_eq!(layer(&s, "v-20").linked_group_id, group("g-a"));
+    assert_eq!(audio_item(&s, "a-a").linked_group_id, group("g-a"));
+}
+
+#[test]
+fn scene_cuts_preserve_links_on_both_sides_of_the_shared_cut_only() {
+    let mut s = linked_edit_session();
+    for (edge, delta) in [("start", 30), ("end", -20)] {
+        run(
+            &mut s,
+            serde_json::from_value(serde_json::json!({
+                "op": "edgeTrim", "item_id": "a-a", "edge": edge, "delta": delta,
+                "linked_item_ids": []
+            }))
+            .expect("trim only audio"),
+        );
+    }
+    let cuts = [
+        ("v-a", 90, "tail"),
+        ("v-a", 50, "v-right"),
+        ("a-a", 50, "a-right"),
+        ("v-a", 15, "v-left"),
+    ]
+    .into_iter()
+    .map(|(id, frame, new)| SplitCut {
+        item_id: id.into(),
+        frame,
+        new_item_id: Some(new.into()),
+    })
+    .collect();
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts,
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(layer(&s, "v-a").linked_group_id, None);
+    assert_eq!(layer(&s, "tail").linked_group_id, None);
+    assert_eq!(layer(&s, "v-left").linked_group_id, group("g-a"));
+    assert_eq!(audio_item(&s, "a-a").linked_group_id, group("g-a"));
+    let right = &layer(&s, "v-right").linked_group_id;
+    assert!(right.is_some() && *right != group("g-a"));
+    assert_eq!(*right, audio_item(&s, "a-right").linked_group_id);
+}
+
+#[test]
+fn anchor_only_slide_preview_matches_a_solo_commit_with_tighter_audio_handles() {
+    let mut s = linked_edit_session();
+    run(
+        &mut s,
+        serde_json::from_str(
+            r#"{"op":"edgeTrim","item_id":"a-c","edge":"end","delta":-95,"linked_item_ids":[]}"#,
+        )
+        .expect("shorten audio neighbour"),
+    );
+    let bounds = |members: &[String]| {
+        slide_preview_bounds(
+            s.project(),
+            None,
+            "v-b",
+            members,
+            &[],
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+        .expect("preview bounds")
+    };
+    assert_eq!(bounds(&[]).1, 4);
+    let solo_limit = bounds(&strings(&["v-b"])).1;
+    assert_eq!(solo_limit, 99);
+    run(
+        &mut s,
+        serde_json::from_str(
+            r#"{"op":"slideTrim","item_id":"v-b","delta":500,"linked_selection":false}"#,
+        )
+        .expect("solo slide"),
+    );
+    assert_eq!(layer(&s, "v-b").from, 100 + solo_limit);
+    assert_eq!(audio_item(&s, "a-b").from, 100);
+}
+
+#[test]
+fn solo_trims_leave_linked_audio_alone() {
+    // Same payloads as the timeline sends for solo trims. The audio track is outside the ripple.
+    for (wire, expected_from, expected_duration, expected_source) in [
+        (
+            r#"{"op":"rippleTrim","item_id":"v-b","edge":"end","delta":10,"linked_selection":false,"sync_locked_track_ids":["v2"]}"#,
+            100,
+            110,
+            200,
+        ),
+        (
+            r#"{"op":"rollTrim","left_item_id":"v-a","right_item_id":"v-b","delta":10,"linked_selection":false}"#,
+            110,
+            90,
+            210,
+        ),
+        (
+            r#"{"op":"slipTrim","item_id":"v-b","delta":10,"linked_selection":false}"#,
+            100,
+            100,
+            210,
+        ),
+        (
+            r#"{"op":"slideTrim","item_id":"v-b","delta":10,"linked_selection":false}"#,
+            110,
+            100,
+            200,
+        ),
+    ] {
+        let mut s = linked_edit_session();
+        let before = s.project().timeline.audio.clone();
+        run(&mut s, serde_json::from_str(wire).expect("parse solo trim"));
+        let video = layer(&s, "v-b");
+        assert_eq!(
+            (video.from, video.duration_in_frames),
+            (expected_from, expected_duration)
+        );
+        assert_eq!(source_at(&s, "v-b", video.from), expected_source);
+        assert_eq!(s.project().timeline.audio, before, "{wire}");
+    }
+}
+
+#[test]
+fn legacy_trim_with_empty_partners_still_follows_stored_links() {
+    let mut s = linked_edit_session();
+    let command = serde_json::from_str(
+        r#"{"op":"slipTrim","item_id":"v-b","delta":10,"linked_item_ids":[]}"#,
+    )
+    .expect("legacy slip");
+    run(&mut s, command);
+    assert_eq!(audio_item(&s, "a-b").source_start_exact, 210.0);
+}
+
+#[test]
+fn session_owned_linked_groups_drive_ripple_roll_slip_and_slide_without_ui_overrides() {
+    let mut s = linked_edit_session();
     let initial_json = s.to_json().expect("initial");
 
     // 1. RippleTrim with empty linked_item_ids trims both v-a and linked a-a.
@@ -4543,6 +4818,72 @@ fn insert_freeze_frame_splits_shifts_copies_transform_and_undoes_cleanly() {
 }
 
 #[test]
+fn joining_split_pieces_keeps_local_animation_edits_without_reviving_stale_keys() {
+    let mut s = Session::from_json(
+        &doc(
+            &[image("a", "v1", 0, 100)],
+            &attachments(&[], &[("a", &[-5, 10, 20, 60, 110])]),
+        ),
+        1,
+    )
+    .expect("animated still");
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![SplitCut {
+                item_id: "a".into(),
+                frame: 50,
+                new_item_id: Some("b".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    for (item, frame) in [("a", 20.0), ("b", 10.0)] {
+        run(
+            &mut s,
+            Command::RemoveKeyframe {
+                composition_id: None,
+                item_id: item.into(),
+                property: "opacity".into(),
+                frame,
+            },
+        );
+    }
+    for (item, frame) in [("a", 10.0), ("b", 5.25), ("b", 5.375)] {
+        run(
+            &mut s,
+            Command::SetKeyframe {
+                composition_id: None,
+                item_id: item.into(),
+                property: "opacity".into(),
+                frame,
+                value: crate::commands::CommandPropertyValue::Scalar(0.75),
+                easing: "linear".into(),
+            },
+        );
+    }
+    run(
+        &mut s,
+        Command::JoinItems {
+            composition_id: None,
+            groups: vec![strings(&["a", "b"])],
+            locked_track_ids: vec![],
+        },
+    );
+    assert_eq!(
+        key_frames(&s, "a"),
+        Some(vec![-5.0, 10.0, 55.25, 55.375, 110.0])
+    );
+    let lane = &s.project().timeline.keyframes["a"].lanes[0];
+    assert_eq!(
+        lane.keyframes[1].value,
+        editor_types::property::PropertyValue::Scalar(0.75)
+    );
+}
+
+#[test]
 fn join_items_merges_keyframes_coalesces_speed_curves_and_drops_internal_transition() {
     let raw = r##"{
         "schemaVersion": "2.1",
@@ -4755,6 +5096,73 @@ fn set_speed_curve_mutes_embedded_audio_ripples_overlap_and_undoes() {
 
     s.undo(None).expect("undo");
     assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn ripple_delete_closes_only_vacated_frames_at_overlapping_transitions() {
+    let raw = doc(
+        &[
+            image("left", "v1", 0, 100),
+            image("mid", "v1", 90, 100),
+            image("right", "v1", 180, 100),
+            image("tail", "v1", 280, 100),
+            video("sync", "v2", 0, 380, 0, 30.0, 500),
+        ],
+        &attachments(
+            &[("a", "left", "mid", 10), ("b", "mid", "right", 10)],
+            &[("left", &[5]), ("right", &[10])],
+        ),
+    );
+    for (deleted, new_cut, old_cut) in [
+        (vec!["mid"], 100, 180),
+        (vec!["mid", "right"], 100, 280),
+        (vec!["left", "mid"], 0, 180),
+    ] {
+        let mut s = Session::from_json(&raw, 1).expect("crossfades");
+        run(
+            &mut s,
+            Command::RippleDeleteItems {
+                composition_id: None,
+                item_ids: strings(&deleted),
+                sync_locked_track_ids: strings(&["v2"]),
+                locked_track_ids: vec![],
+                linked_selection: true,
+            },
+        );
+        if !deleted.contains(&"left") {
+            assert_eq!(key_frames(&s, "left"), Some(vec![5.0]));
+            assert_eq!(layer(&s, "left").duration_in_frames, 100);
+        }
+        if !deleted.contains(&"right") {
+            assert_eq!(key_frames(&s, "right"), Some(vec![10.0]));
+            assert_eq!(layer(&s, "right").from, new_cut);
+        }
+        assert_eq!(layer(&s, "tail").from, 280 - (old_cut - new_cut));
+        let sync = if new_cut == 0 { "sync" } else { "sync-r" };
+        assert_eq!(source_at(&s, sync, new_cut), old_cut);
+    }
+}
+
+#[test]
+fn ripple_delete_does_not_overwrite_unselected_audio_under_linked_follower() {
+    let mut s = session(&[
+        image("cut", "v1", 0, 50),
+        video("next", "v1", 50, 100, 0, 30.0, 500)
+            .replace(r#""sourceFps""#, r#""linkedGroupId":"g","sourceFps""#),
+        audio("next-a", "a1", 50, 100, 0, 30.0)
+            .replace(r#""sourceFps""#, r#""linkedGroupId":"g","sourceFps""#),
+        audio("intro", "a1", 0, 50, 0, 30.0),
+    ]);
+    refuse(
+        &mut s,
+        Command::RippleDeleteItems {
+            composition_id: None,
+            item_ids: strings(&["cut"]),
+            sync_locked_track_ids: strings(&["v2"]),
+            locked_track_ids: vec![],
+            linked_selection: true,
+        },
+    );
 }
 
 #[test]
@@ -6114,6 +6522,19 @@ fn split_then_join_roundtrips_reversed_fractional_curved_and_nested_fps_composit
         }
     }"##;
     let mut s_comp = Session::from_json(raw_comp, 1).expect("parse comp");
+    let assert_right_frames = |s: &Session| {
+        let scene = crate::compose::Scene::root(s.project());
+        let right = layer(s, "c-item-r");
+        let comp = &s.project().compositions["sub-60"];
+        for f in 3..10 {
+            let expected = 3 * f / 2;
+            assert_eq!(scene.inside(s.project(), right, f).unwrap().1, expected);
+            assert_eq!(
+                crate::timeline::precomp::natural_time_seconds(FPS, right, comp, f),
+                Some(expected as f64 / comp.fps),
+            );
+        }
+    };
     run(
         &mut s_comp,
         Command::SplitItems {
@@ -6127,6 +6548,7 @@ fn split_then_join_roundtrips_reversed_fractional_curved_and_nested_fps_composit
             split_group_ids: None,
         },
     );
+    assert_right_frames(&s_comp);
     run(
         &mut s_comp,
         Command::JoinItems {
@@ -6136,6 +6558,16 @@ fn split_then_join_roundtrips_reversed_fractional_curved_and_nested_fps_composit
         },
     );
     assert_eq!(layer(&s_comp, "c-item").duration_in_frames, 10);
+    run(
+        &mut s_comp,
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "c-item".into(),
+            new_item_id: "c-item-r".into(),
+            split_frame: 3,
+        },
+    );
+    assert_right_frames(&s_comp);
 }
 
 #[test]

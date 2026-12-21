@@ -881,6 +881,7 @@ impl<'a> GraphBuilder<'a> {
                 width,
                 height,
                 source_start,
+                remainder,
                 speed,
                 source_fps,
                 ..
@@ -892,6 +893,10 @@ impl<'a> GraphBuilder<'a> {
                 h.f64_le(cw);
                 h.f64_le(ch);
                 h.i64_le(*source_start);
+                if let Some(r) = remainder {
+                    h.i64_le(r.num);
+                    h.i64_le(r.den);
+                }
                 h.f64_le(*speed);
                 h.option_f64(*source_fps);
             }
@@ -959,18 +964,8 @@ impl<'a> GraphBuilder<'a> {
                 h.f64_le(model.ibl_intensity);
                 h.bool(model.casts_shadows);
                 h.bool(model.receives_shadows);
-                if let Some(m) = model.metallic_override {
-                    h.u8(1);
-                    h.f64_le(m);
-                } else {
-                    h.u8(0);
-                }
-                if let Some(r) = model.roughness_override {
-                    h.u8(1);
-                    h.f64_le(r);
-                } else {
-                    h.u8(0);
-                }
+                h.option_f64(model.metallic_override);
+                h.option_f64(model.roughness_override);
                 for c in model.base_color_tint {
                     h.f64_le(c);
                 }

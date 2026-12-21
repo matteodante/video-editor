@@ -28,7 +28,7 @@ import {
 import { useCompositionsStore } from '../../stores/compositions-store'
 import { useSilenceRemovalDialogStore } from '../../stores/silence-removal-dialog-store'
 import { canJoinMultipleItems } from '../../utils/clip-utils'
-import { canLinkSelection, hasLinkedItems } from '../../utils/linked-items'
+import { canLinkSelection, getEditLockedTrackIds, hasLinkedItems } from '../../utils/linked-items'
 import { useBentoLayoutDialogStore } from '../bento-layout-dialog-store'
 import { createLogger } from '@/shared/logging/logger'
 import { launchFillerRemoval } from '@/studio/transcription/filler-removal-launcher'
@@ -43,6 +43,7 @@ interface SelectionCapabilities {
 
 let cachedSelectionIds: string[] | null = null
 let cachedSelectionItems: TimelineItemType[] | null = null
+let cachedTracks: ReturnType<typeof useItemsStore.getState>['tracks'] | null = null
 let cachedSelectionCapabilities: SelectionCapabilities = {
   canJoin: false,
   canLink: false,
@@ -54,7 +55,7 @@ function getSelectionCapabilities(): SelectionCapabilities {
   const itemsState = useItemsStore.getState()
   const items = itemsState.items
 
-  if (selectedItemIds === cachedSelectionIds && items === cachedSelectionItems) {
+  if (selectedItemIds === cachedSelectionIds && items === cachedSelectionItems && itemsState.tracks === cachedTracks) {
     return cachedSelectionCapabilities
   }
 
@@ -64,8 +65,9 @@ function getSelectionCapabilities(): SelectionCapabilities {
 
   cachedSelectionIds = selectedItemIds
   cachedSelectionItems = items
+  cachedTracks = itemsState.tracks
   cachedSelectionCapabilities = {
-    canJoin: selectedItems.length >= 2 && canJoinMultipleItems(selectedItems),
+    canJoin: selectedItems.length >= 2 && canJoinMultipleItems(selectedItems, getEditLockedTrackIds(itemsState.tracks)),
     canLink: selectedItemIds.length >= 2 && canLinkSelection(items, selectedItemIds),
     canUnlink:
       selectedItemIds.length > 0 && selectedItemIds.some((id) => hasLinkedItems(items, id)),
@@ -95,15 +97,7 @@ export function useTimelineItemActions({
 
   const handleJoinSelected = useCallback(() => {
     const selectedItemIds = useSelectionStore.getState().selectedItemIds
-    if (selectedItemIds.length >= 2) {
-      const itemById = useItemsStore.getState().itemById
-      const selectedItems = selectedItemIds
-        .map((id) => itemById[id])
-        .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== undefined)
-      if (canJoinMultipleItems(selectedItems)) {
-        joinItems(selectedItemIds)
-      }
-    }
+    if (getSelectionCapabilities().canJoin) joinItems(selectedItemIds)
   }, [])
 
   const handleJoinLeft = useCallback(() => {

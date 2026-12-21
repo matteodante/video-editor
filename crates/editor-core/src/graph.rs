@@ -1419,26 +1419,19 @@ fn layer_property(
         }
         PropertyId::TimeRemap => {
             let base = match &layer.content {
-                Content::Composition {
-                    id: comp_id,
-                    source_start,
-                    speed,
-                    source_fps,
-                    ..
-                } => {
+                Content::Composition { id: comp_id, .. } => {
                     if let Some(t) = layer.time_remap {
                         t
                     } else if let Some(comp) = scope.project.compositions.get(comp_id)
                         && comp.fps.is_finite()
                         && comp.fps > 0.0
                     {
-                        let natural = crate::compose::composition_frame(
-                            *source_start,
+                        let natural = crate::timeline::precomp::natural_frame(
+                            layer,
+                            comp,
                             relative.round() as i64,
-                            *speed,
                             c.fps,
-                            source_fps.unwrap_or(comp.fps),
-                        );
+                        )?;
                         natural as f64 / comp.fps
                     } else {
                         0.0

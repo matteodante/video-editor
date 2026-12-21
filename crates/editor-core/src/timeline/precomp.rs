@@ -21,7 +21,10 @@ use crate::compose::{Scene, composition_frame, layer_node};
 use crate::graph;
 use crate::keyframes::interpolate;
 use crate::project::{Composition, Content, Layer, Project, Timeline};
+use crate::time::{Fraction, Rate, exact_speed, rate_ratio, to_rate};
+use crate::timeline::position::Remainder;
 use editor_types::property::PropertyId;
+use num_traits::ToPrimitive;
 
 /// The longest side, in pixels, a magnified nested composition is drawn at (every supported GPU's texture limit).
 pub const MAX_NESTED_CANVAS: f64 = 8192.0;
@@ -66,6 +69,61 @@ pub fn draws_vectors(project: &Project, composition: &Composition) -> bool {
     walk(project, composition, 0)
 }
 
+/// Exact source anchor and per-frame advance shared by editorial operations and playback.
+pub(crate) fn source_window(
+    start: i64,
+    remainder: Option<Remainder>,
+    speed: f64,
+    parent: Rate,
+    source: Rate,
+) -> (Fraction, Fraction) {
+    let anchor = Fraction::integer(start);
+    let anchor = match remainder {
+        Some(r) => anchor.add(&Fraction::new(r.num, r.den)),
+        None => anchor,
+    };
+    (anchor, exact_speed(speed).mul(&rate_ratio(source, parent)))
+}
+
+pub(crate) fn natural_frame(
+    layer: &Layer,
+    composition: &Composition,
+    relative: i64,
+    fps: f64,
+) -> Option<i64> {
+    let Content::Composition {
+        source_start,
+        remainder,
+        speed,
+        source_fps,
+        ..
+    } = &layer.content
+    else {
+        return None;
+    };
+    let inner = source_fps.unwrap_or(composition.fps);
+    if remainder.is_none() || *speed <= 0.0 || !speed.is_finite() || to_rate(fps).num <= 0 {
+        return Some(composition_frame(
+            *source_start,
+            relative,
+            *speed,
+            fps,
+            inner,
+        ));
+    }
+    let (anchor, step) = source_window(
+        *source_start,
+        *remainder,
+        *speed,
+        to_rate(fps),
+        to_rate(inner),
+    );
+    anchor
+        .add(&step.mul(&Fraction::integer(relative)))
+        .floor()
+        .to_i64()
+}
+
 /// The frame of `composition` that the composition layer `layer` shows at the parent's `frame`, or `None` when it
 /// shows none (outside the nested composition without Time Remapping).
 pub fn nested_frame(
@@ -74,23 +132,8 @@ pub fn nested_frame(
     composition: &Composition,
     frame: i64,
 ) -> Option<i64> {
-    let Content::Composition {
-        source_start,
-        speed,
-        source_fps,
-        ..
-    } = &layer.content
-    else {
-        return None;
-    };
     let relative = frame - layer.from;
-    let natural = composition_frame(
-        *source_start,
-        relative,
-        *speed,
-        scene.fps,
-        source_fps.unwrap_or(composition.fps),
-    );
+    let natural = natural_frame(layer, composition, relative, scene.fps)?;
     let lane = scene
         .timeline
         .keyframes(&layer.id)
@@ -130,15 +173,6 @@ pub fn natural_time_seconds(
     composition: &Composition,
     frame: i64,
 ) -> Option<f64> {
-    let Content::Composition {
-        source_start,
-        speed,
-        source_fps,
-        ..
-    } = &layer.content
-    else {
-        return None;
-    };
     if composition.duration_in_frames <= 0 || !composition.fps.is_finite() || composition.fps <= 0.0
     {
         return None;
@@ -146,13 +180,7 @@ pub fn natural_time_seconds(
     let last_layer_frame = layer.from + (layer.duration_in_frames - 1).max(0);
     let clamped_frame = frame.clamp(layer.from, last_layer_frame);
     let relative = clamped_frame - layer.from;
-    let natural = composition_frame(
-        *source_start,
-        relative,
-        *speed,
-        scene_fps,
-        source_fps.unwrap_or(composition.fps),
-    );
+    let natural = natural_frame(layer, composition, relative, scene_fps)?;
     let last_nested = (composition.duration_in_frames - 1).max(0);
     Some(natural.clamp(0, last_nested) as f64 / composition.fps)
 }

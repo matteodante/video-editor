@@ -7,6 +7,7 @@ import type {
   FlipDirection,
 } from '@/types/transition'
 import type { TimelineItem } from '@/types/timeline'
+import type { ItemKeyframes } from '@/types/keyframe'
 
 interface TransitionClipboard {
   presentation: TransitionPresentation
@@ -15,11 +16,11 @@ interface TransitionClipboard {
   durationInFrames: number
 }
 
-interface ItemsClipboard {
-  items: Omit<TimelineItem, 'id'>[]
+export interface ItemsClipboard {
+  items: TimelineItem[]
   referenceFrame: number
   copyType: 'cut' | 'copy'
-  originalIds: string[]
+  keyframes: ItemKeyframes[]
 }
 
 interface ClipboardState {
@@ -31,7 +32,12 @@ interface ClipboardActions {
   copyTransition: (data: TransitionClipboard) => void
   clearTransitionClipboard: () => void
   hasTransitionClipboard: () => boolean
-  copyItems: (items: TimelineItem[], referenceFrame: number, copyType: 'cut' | 'copy') => void
+  copyItems: (
+    items: TimelineItem[],
+    referenceFrame: number,
+    copyType: 'cut' | 'copy',
+    keyframesByItemId?: Readonly<Record<string, ItemKeyframes>>,
+  ) => void
   clearItemsClipboard: () => void
   hasItemsClipboard: () => boolean
 }
@@ -54,26 +60,23 @@ export const useClipboardStore = create<ClipboardStore>((set, get) => ({
     return get().transitionClipboard !== null
   },
 
-  copyItems: (items, referenceFrame, copyType) => {
+  copyItems: (items, referenceFrame, copyType, keyframesByItemId) => {
     if (items.length === 0) return
 
     const minFrom = Math.min(...items.map((item) => item.from))
 
-    const serializedItems = items.map((item) => {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { id, ...rest } = item
-      return {
-        ...rest,
-        from: item.from - minFrom,
-      }
+    // Keep source IDs for references between copied layers. Paste assigns fresh IDs.
+    const keyframes = items.flatMap((item) => {
+      const animation = keyframesByItemId?.[item.id]
+      return animation ? [structuredClone(animation)] : []
     })
 
     set({
       itemsClipboard: {
-        items: serializedItems,
+        items: items.map((item) => ({ ...item, from: item.from - minFrom })),
         referenceFrame,
         copyType,
-        originalIds: items.map((item) => item.id),
+        keyframes,
       },
     })
   },

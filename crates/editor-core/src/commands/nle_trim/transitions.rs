@@ -417,12 +417,6 @@ pub(super) fn max_transition_frames(
 pub(super) enum Repair {
     Keep,
     Resize(f64),
-    /// A clip of it is gone and the clip next to the other one takes its place: the left clip
-    /// when `left` holds, else the right one.
-    Rejoin {
-        left: bool,
-        id: String,
-    },
     Drop(TransitionBreakageReason, &'static str, Vec<String>),
 }
 
@@ -449,12 +443,26 @@ pub(super) fn neighbour_for(
     joins.then(|| (*id).to_owned())
 }
 
-pub(super) fn repair(
-    t: &Transition,
+/// Try the neighbour of the surviving clip. The replacement still has to pass the same
+/// duration and media handle checks as a transition whose original clips both survived.
+fn rejoin_missing(
+    t: &mut Transition,
     clips: &HashMap<&str, Joined<'_>>,
     by_track: &HashMap<&str, Vec<(&str, &Joined<'_>)>>,
-    ctx: Ctx<'_>,
-) -> Repair {
+) -> Option<String> {
+    match (
+        clips.get(t.left_clip_id.as_str()),
+        clips.get(t.right_clip_id.as_str()),
+    ) {
+        (None, Some(right)) => neighbour_for(&t.right_clip_id, right, true, by_track)
+            .map(|id| std::mem::replace(&mut t.left_clip_id, id)),
+        (Some(left), None) => neighbour_for(&t.left_clip_id, left, false, by_track)
+            .map(|id| std::mem::replace(&mut t.right_clip_id, id)),
+        _ => None,
+    }
+}
+
+pub(super) fn repair(t: &Transition, clips: &HashMap<&str, Joined<'_>>, ctx: Ctx<'_>) -> Repair {
     let both = || vec![t.left_clip_id.clone(), t.right_clip_id.clone()];
     let (left, right) = match (
         clips.get(t.left_clip_id.as_str()),
@@ -462,16 +470,6 @@ pub(super) fn repair(
     ) {
         (Some(left), Some(right)) => (left, right),
         (left, right) => {
-            let rejoined = match (left, right) {
-                (None, Some(right)) => neighbour_for(&t.right_clip_id, right, true, by_track)
-                    .map(|id| Repair::Rejoin { left: true, id }),
-                (Some(left), None) => neighbour_for(&t.left_clip_id, left, false, by_track)
-                    .map(|id| Repair::Rejoin { left: false, id }),
-                _ => None,
-            };
-            if let Some(rejoined) = rejoined {
-                return rejoined;
-            }
             let mut gone = Vec::new();
             if left.is_none() {
                 gone.push(t.left_clip_id.clone());
@@ -599,6 +597,7 @@ pub(super) fn repair_transitions(
         for clips in by_track.values_mut() {
             clips.sort_by_key(|(_, clip)| clip.from);
         }
+        let mut rejoined_cuts = HashSet::new();
         tl.transitions
             .iter()
             .filter_map(|t| {
@@ -633,18 +632,24 @@ pub(super) fn repair_transitions(
                 {
                     return Some(t);
                 }
-                match repair(&t, &clips, &by_track, ctx) {
+                let replaced = rejoin_missing(&mut t, &clips, &by_track);
+                let mut decision = repair(&t, &clips, ctx);
+                // Removing B from A-B-C can move both transitions onto A-C.
+                // Keep the first viable transition in document order.
+                if let Some(gone) = replaced
+                    && !matches!(decision, Repair::Drop(..))
+                    && !rejoined_cuts.insert((t.left_clip_id.clone(), t.right_clip_id.clone()))
+                {
+                    decision = Repair::Drop(
+                        TransitionBreakageReason::ClipDeleted,
+                        "Transition removed: replacement cut already has a transition",
+                        vec![gone],
+                    );
+                }
+                match decision {
                     Repair::Keep => Some(t),
                     Repair::Resize(frames) => {
                         t.duration_in_frames = frames;
-                        Some(t)
-                    }
-                    Repair::Rejoin { left: true, id } => {
-                        t.left_clip_id = id;
-                        Some(t)
-                    }
-                    Repair::Rejoin { left: false, id } => {
-                        t.right_clip_id = id;
                         Some(t)
                     }
                     Repair::Drop(reason, message, affected_clip_ids) => {

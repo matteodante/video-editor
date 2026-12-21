@@ -79,13 +79,35 @@ function scopeItemIds(doc: CanonicalProjectDoc, composition?: string): Set<strin
   return new Set(items.map((item) => String(item.id)))
 }
 
+export function markProjectionCurrent(runtime: SessionRuntime): void {
+  runtime.projectionStale = false
+  runtime.rollbackPending = false
+}
+
+/** Snapshot replacements and inserts cannot be rebased across a refused edit.
+ * The old UI can still be visible while the rollback snapshot IPC is in flight.
+ */
+export function shouldDropAfterRefusal(
+  runtime: SessionRuntime,
+  queuedEpoch: number | null,
+  command: EditorCommand,
+  context: string,
+): boolean {
+  if (queuedEpoch === runtime.refusalEpoch) return false
+  // Inserts queued before the refusal already carry their original revision
+  // guard. Only suppress inserts captured inside the rollback window itself.
+  if (commandNeedsProjectedSnapshot(command, queuedEpoch === null)) return true
+  return runtime.lastAcceptedDoc !== null &&
+    commandReferencesMissingTarget(command, runtime.lastAcceptedDoc, activeCompositionArg(context))
+}
+
 /**
- * Returns true if `command` targets an item id that does not exist in `acceptedDoc` (and is not
- * created earlier within the same batch). Used when a preceding queued edit was refused by Rust so
+ * Returns true for a missing item id (unless created earlier
+ * within the same batch). Used when a preceding queued edit was refused by Rust so
  * dependent edits (e.g., dragging a clip whose paste was refused) are dropped cleanly instead of
  * failing a second time on the bridge.
  */
-export function commandReferencesMissingTarget(
+function commandReferencesMissingTarget(
   command: EditorCommand,
   acceptedDoc: CanonicalProjectDoc,
   defaultCompId: string | undefined,
@@ -440,9 +462,11 @@ export function activeCompositionArg(activeContextKey: string): string | undefin
   return activeContextKey === ROOT_HISTORY_CONTEXT ? undefined : activeContextKey
 }
 
-function commandContainsInsertItems(command: EditorCommand): boolean {
-  if (command.op === 'insertItems') return true
-  if (command.op === 'batch') return command.commands.some(commandContainsInsertItems)
+function commandNeedsProjectedSnapshot(command: EditorCommand, includeInserts = true): boolean {
+  // setTracks replaces the complete list. Rebasing it onto an unseen undo
+  // can prune the just-restored track and all its clips as "orphans".
+  if ((includeInserts && command.op === 'insertItems') || command.op === 'setTracks') return true
+  if (command.op === 'batch') return command.commands.some((sub) => commandNeedsProjectedSnapshot(sub, includeInserts))
   return false
 }
 
@@ -590,7 +614,7 @@ export function captureInsertProjectionGuard(
   command: EditorCommand,
   explicitBaseRevision?: number,
 ): InsertProjectionGuard | null {
-  if (explicitBaseRevision !== undefined || !commandContainsInsertItems(command)) {
+  if (explicitBaseRevision !== undefined || !commandNeedsProjectedSnapshot(command)) {
     return null
   }
   const hasUnprojectedAuthoritative =

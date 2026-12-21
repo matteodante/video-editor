@@ -1,71 +1,44 @@
-import type { ItemEffect, VisualEffect } from '@/types/effects'
+import type { ItemEffect } from '@/types/effects'
+import {
+  ANIMATION_CORE_VERSION, buildEffectAnimatableProperty, parseEffectAnimatableProperty,
+  type ItemKeyframes, type PropertyKeyframes,
+} from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
-import { isColorGradeEffectType } from '@/infrastructure/gpu-effects'
-import { useGradeClipboardStore, type GradeClipboardEntry } from '@/shared/state/grade-clipboard'
+import {
+  isColorGradeEntry, replaceGradeInStack, useGradeClipboardStore, type GradeClipboardEntry,
+} from '@/shared/state/grade-clipboard'
 import { useItemsStore } from '../stores/items-store'
+import { useKeyframesStore } from '../stores/keyframes-store'
+import { useSessionStore } from '../stores/session-store'
 import { setItemEffects } from '../stores/actions/effect-actions'
-
-function isColorGradeEntry(entry: ItemEffect): boolean {
-  return entry.effect.type === 'gpu-effect' && isColorGradeEffectType(entry.effect.gpuEffectType)
-}
+import { submitKeyframesMutation } from '../stores/actions/keyframe-actions'
 
 export function itemHasColorGrade(item: TimelineItem | undefined): boolean {
   if (!item || item.type === 'audio') return false
   return (item.effects ?? []).some(isColorGradeEntry)
 }
 
-function cloneVisualEffect(effect: VisualEffect): VisualEffect {
-  return { ...effect, params: { ...effect.params } }
-}
-
-function cloneGradeEntry(entry: ItemEffect): GradeClipboardEntry {
+function cloneGradeEntry(entry: ItemEffect, animation?: ItemKeyframes): GradeClipboardEntry {
   return {
-    effect: cloneVisualEffect(entry.effect),
+    effect: structuredClone(entry.effect),
     enabled: entry.enabled,
+    lanes: animation?.properties.flatMap(({ property, keyframes }) => {
+      const parsed = parseEffectAnimatableProperty(property)
+      if (!parsed || parsed.effectId !== entry.id ||
+          parsed.gpuEffectType !== entry.effect.gpuEffectType || !keyframes.length) return []
+      return [{ paramKey: parsed.paramKey, keyframes: structuredClone(keyframes) }]
+    }),
   }
-}
-
-function buildPastedGradeEffects(grade: GradeClipboardEntry[]): ItemEffect[] {
-  return grade.map((entry) => ({
-    id: crypto.randomUUID(),
-    effect: cloneVisualEffect(entry.effect),
-    enabled: entry.enabled,
-  }))
-}
-
-function replaceColorEffectsInPlace(
-  effects: ItemEffect[],
-  grade: GradeClipboardEntry[],
-): ItemEffect[] {
-  const pastedEffects = buildPastedGradeEffects(grade)
-  let inserted = false
-  const nextEffects: ItemEffect[] = []
-
-  for (const entry of effects) {
-    if (!isColorGradeEntry(entry)) {
-      nextEffects.push(entry)
-      continue
-    }
-    if (!inserted) {
-      nextEffects.push(...pastedEffects)
-      inserted = true
-    }
-  }
-
-  if (!inserted) {
-    nextEffects.push(...pastedEffects)
-  }
-
-  return nextEffects
 }
 
 export function copyGradeFromItem(itemId: string): boolean {
   const item = useItemsStore.getState().itemById[itemId]
   if (!item || item.type === 'audio') return false
 
+  const animation = useKeyframesStore.getState().keyframesByItemId[itemId]
   const grade = (item.effects ?? [])
     .filter(isColorGradeEntry)
-    .map((entry) => cloneGradeEntry(entry))
+    .map((entry) => cloneGradeEntry(entry, animation))
   if (grade.length === 0) return false
 
   useGradeClipboardStore.getState().setGrade(grade)
@@ -78,18 +51,53 @@ export function pasteGradeToItems(itemIds: string[]): boolean {
 
   const { itemById } = useItemsStore.getState()
   const updates: Array<{ itemId: string; effects: ItemEffect[] }> = []
+  const animations = new Map<string, PropertyKeyframes[]>()
 
-  for (const itemId of itemIds) {
+  for (const itemId of new Set(itemIds)) {
     const item = itemById[itemId]
     if (!item || item.type === 'audio') continue
 
-    updates.push({
-      itemId,
-      effects: replaceColorEffectsInPlace(item.effects ?? [], grade),
+    // Keep an existing instance of the same kind and ordinal, including its unrelated lanes
+    // and links. Only incoming animated properties replace their entire destination lane.
+    const available = (item.effects ?? []).filter(isColorGradeEntry)
+    const lanes: PropertyKeyframes[] = []
+    const ids = grade.map(({ effect, lanes: copied }) => {
+      const index = available.findIndex((entry) => entry.effect.gpuEffectType === effect.gpuEffectType)
+      const id = index < 0 ? crypto.randomUUID() : available.splice(index, 1)[0]!.id
+      for (const { paramKey, keyframes } of copied ?? []) {
+        lanes.push({
+          property: buildEffectAnimatableProperty(effect.gpuEffectType, id, paramKey),
+          keyframes: structuredClone(keyframes).map((key) => ({ ...key, id: crypto.randomUUID() })),
+        })
+      }
+      return id
     })
+    if (lanes.length) animations.set(itemId, lanes)
+    updates.push({ itemId, effects: replaceGradeInStack(item.effects, grade, (index) => ids[index]!) })
   }
 
   if (updates.length === 0) return false
-  setItemEffects(updates)
+  useSessionStore.getState().runInTransaction('paste-grade', { type: 'SET_ITEM_EFFECTS' }, () => {
+    // Submit animation first so Rust can clean up references to removed effects in the same edit.
+    if (animations.size) submitKeyframesMutation('PASTE_GRADE', animations.keys(), () => {
+      const store = useKeyframesStore.getState()
+      const next = new Map(store.keyframes.map((entry) => [entry.itemId, entry]))
+      for (const [itemId, lanes] of animations) {
+        const existing = next.get(itemId)
+        const replaced = new Set(lanes.map((lane) => lane.property))
+        next.set(itemId, {
+          ...existing,
+          itemId,
+          animationVersion: ANIMATION_CORE_VERSION,
+          properties: [
+            ...(existing?.properties ?? []).filter((lane) => !replaced.has(lane.property)),
+            ...lanes,
+          ],
+        })
+      }
+      store.setKeyframes([...next.values()])
+    })
+    setItemEffects(updates)
+  })
   return true
 }

@@ -24,6 +24,9 @@ import {
 } from './session-evaluation'
 import { getShapeAnimatableBaseValue } from './shape-animatable-properties'
 import { getVectorPropertyKeyframes, interpolateVectorPropertyValue } from './vector-interpolation'
+import { rescaleTransformAnchor } from '@/shared/utils/transform-anchor'
+import { applyMotionAnimationLayers } from './motion-layer-eval'
+import { applyMotionModifiers } from './motion-modifier-eval'
 
 const ANIMATABLE_TRANSFORM_PROPERTIES: TransformAnimatableProperty[] = [
   'x',
@@ -526,6 +529,30 @@ export function resolveAnimatedTransform(
   }
 
   return vectorAnimation.result
+}
+
+export function resolveLocalMotionTransform(
+  item: TimelineItem,
+  base: ResolvedTransform,
+  keys: ItemKeyframes | undefined,
+  frame: number,
+  canvas: CanvasSettings,
+  context?: LinkedPropertyEvaluationContext,
+): ResolvedTransform {
+  // graph::local has already evaluated keyframes, motion layers and modifiers.
+  const cached = context && getCachedSessionEvaluatedTransform(item.id, context.globalFrame, 'local')
+  if (cached) return { ...base, ...cached }
+
+  const animated = keys && hasKeyframeAnimation(keys)
+    ? rescaleTransformAnchor(base, resolveAnimatedTransform(base, keys, frame, context), keys)
+    : base
+  const layered = applyMotionAnimationLayers(animated, item.motionLayers, frame)
+  return applyMotionModifiers(layered, item.motionModifiers, {
+    frame,
+    fps: canvas.fps,
+    frameWidth: canvas.width,
+    frameHeight: canvas.height,
+  })
 }
 
 export function hasKeyframeAnimation(itemKeyframes: ItemKeyframes | undefined): boolean {

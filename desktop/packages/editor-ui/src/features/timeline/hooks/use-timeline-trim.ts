@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
+import { resolveEffectiveTrackStates } from '../utils/group-utils'
 import type { TimelineItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { commitPreviewFrameToCurrentFrame } from '@/shared/state/playback'
@@ -38,7 +39,8 @@ import {
   expandSelectionWithLinkedItems,
   filterUnlockedItemIds,
   getSynchronizedLinkedCounterpartPair,
-  getSynchronizedLinkedItems,
+  getEditLockedTrackIds,
+  getTrimPreviewItems,
 } from '../utils/linked-items'
 import {
   applyMovePreview,
@@ -561,6 +563,7 @@ function buildRollingCounterpartUpdates(options: {
       : getSynchronizedLinkedCounterpartPair(allItems, neighborId, currentItemId)
     : null
   if (!counterpartPair) return []
+  if (getEditLockedTrackIds(useItemsStore.getState().tracks).includes(counterpartPair.leftCounterpart.trackId)) return []
   return [
     applyTrimEndPreview(counterpartPair.leftCounterpart, deltaFrames, fps),
     applyTrimStartPreview(counterpartPair.rightCounterpart, deltaFrames, fps),
@@ -711,11 +714,7 @@ function buildRippleLinkedUpdates(options: {
     transitions,
     tracks,
   } = options
-  // Partners on locked tracks stay put, as the committed `rippleTrim` leaves them.
-  const lockedTrackIds = new Set(tracks.filter((track) => track.locked).map((track) => track.id))
-  const synchronizedItems = (
-    linkedSelectionEnabled ? getSynchronizedLinkedItems(allItems, currentItem.id) : [currentItem]
-  ).filter((item) => item.id === currentItem.id || !lockedTrackIds.has(item.trackId))
+  const synchronizedItems = linkedSelectionEnabled ? getTrimPreviewItems(allItems, currentItem.id) : [currentItem]
   const rippleShift = computeRippleShift(handle, deltaFrames)
   return [
     ...buildRippleCompanionUpdates(synchronizedItems, currentItem, handle, deltaFrames, fps),
@@ -831,7 +830,7 @@ function resolveTrimItemIds(
     : baseTrimItemIds
   const unlockedTrimItemIds = filterUnlockedItemIds(
     allItems,
-    useItemsStore.getState().tracks,
+    resolveEffectiveTrackStates(useItemsStore.getState().tracks),
     expandedTrimItemIds,
   )
   const verticallyAlignedTrimItemIds = filterVerticallyAlignedTrimItemIds(
@@ -995,7 +994,6 @@ export function useTimelineTrim(
   trimStateRef.current = trimState
 
   const altKeyRef = useRef(false)
-
   const shiftKeyRef = useRef(false)
 
   /** Generation of this hook's latest drag (`beginEditPreviewDrag`). */
@@ -1055,7 +1053,7 @@ export function useTimelineTrim(
       const allItems = useItemsStore.getState().items
       const transitions = useTransitionsStore.getState().transitions
       const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
-      const tracks = useItemsStore.getState().tracks
+      const tracks = resolveEffectiveTrackStates(useItemsStore.getState().tracks)
       const currentItem = getItemFromStore()
       const normalTrimItems = resolveNormalTrimItems(allItems, currentItem, drag.trimmedItemIds)
       const neighborId = isRollingEdit
@@ -1358,7 +1356,9 @@ export function useTimelineTrim(
       }
       const trimmedItemIds = resolveTrimItemIds(currentItem, handle, allItems)
       dragGenerationRef.current = beginEditPreviewDrag()
-
+      // The window key listeners mount after the press and miss keys already held.
+      altKeyRef.current = e.altKey
+      shiftKeyRef.current = e.shiftKey
       magneticSnapTargetsRef.current = getMagneticSnapTargets()
       setDragState({
         isDragging: true,

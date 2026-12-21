@@ -18,7 +18,8 @@ import {
 import { roundFrame } from '../items-store-normalize'
 import { buildLinkedLeftShiftUpdates, expandIdsWithLinkedItems } from './linked-edit'
 import { isTrackSyncLockEnabled } from '../../utils/track-sync-lock'
-import { pruneEmptyLayerGroupHierarchy } from '../../utils/group-utils'
+import { pruneEmptyLayerGroupHierarchy, resolveEffectiveTrackStates } from '../../utils/group-utils'
+import { reconcileTimelineSelection } from '../session-projection'
 
 function isLinkedSelectionEnabled(): boolean {
   return useEditorStore.getState().linkedSelectionEnabled
@@ -32,18 +33,35 @@ function pruneLayerGroupsAfterItemRemoval(): void {
   }
 }
 
-export function removeItems(ids: string[]): void {
+export function removeItems(
+  ids: string[],
+  pruneEmptyTrackIds: readonly string[] = [],
+  afterCommitUi?: () => void,
+): void {
   const initialStore = useItemsStore.getState()
+  const locked = new Set(resolveEffectiveTrackStates(initialStore.tracks).filter((t) => t.locked).map((t) => t.id))
+  const editable = (id: string) => {
+    const item = initialStore.itemById[id]
+    return item !== undefined && !locked.has(item.trackId)
+  }
+  // A stale selection on a locked track must not delete its unlocked partner. A linked
+  // partner or caption on a locked track must also survive expansion of an editable selection.
   const expandedIds = expandIdsWithLinkedItems(
     initialStore.items,
-    ids,
+    ids.filter(editable),
     isLinkedSelectionEnabled(),
-  )
+  ).filter(editable)
   if (expandedIds.length === 0) return
 
   const expandedSet = new Set(expandedIds)
   const remainingItems = initialStore.items.filter((item) => !expandedSet.has(item.id))
-  const prunedTracks = pruneEmptyLayerGroupHierarchy(initialStore.tracks, remainingItems)
+  // A Motion row represents one item, even when several rows share a track.
+  const removable = new Set(pruneEmptyTrackIds)
+  for (const item of remainingItems) removable.delete(item.trackId)
+  const retainedTracks = removable.size
+    ? initialStore.tracks.filter((track) => locked.has(track.id) || track.isGroup || !removable.has(track.id))
+    : initialStore.tracks
+  const prunedTracks = pruneEmptyLayerGroupHierarchy(retainedTracks, remainingItems)
   const compId = getActiveSessionCompositionId()
   const commands: EditorCommand[] = [
     {
@@ -64,6 +82,7 @@ export function removeItems(ids: string[]): void {
 
   submitTyped('REMOVE_ITEMS', commands, {
     payload: { ids: expandedIds },
+    afterCommitUi,
     optimisticApply: () => {
       useItemsStore.getState()._removeItems(expandedIds)
 
@@ -71,8 +90,10 @@ export function removeItems(ids: string[]): void {
 
       useKeyframesStore.getState()._removeKeyframesForItems(expandedIds)
 
-      pruneLayerGroupsAfterItemRemoval()
-
+      if (prunedTracks.length !== initialStore.tracks.length) {
+        useItemsStore.getState().setTracks(prunedTracks)
+      }
+      reconcileTimelineSelection()
       useTimelineSettingsStore.getState().markDirty()
     },
   })
@@ -86,7 +107,8 @@ export async function rippleDeleteItems(
 ): Promise<void> {
   const { items, tracks } = useItemsStore.getState()
   const linkedSelectionEnabled = isLinkedSelectionEnabled()
-  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const effective = resolveEffectiveTrackStates(tracks)
+  const lockedTrackIds = effective.filter((track) => track.locked).map((track) => track.id)
   const lockedTrackSet = new Set(lockedTrackIds)
   const requestedIds = new Set(ids)
   const itemById = new Map(items.map((item) => [item.id, item]))
@@ -97,7 +119,7 @@ export async function rippleDeleteItems(
   })
   if (expandedIds.length === 0) return
 
-  const syncLockedTrackIds = tracks
+  const syncLockedTrackIds = effective
     .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
     .map((track) => track.id)
   const transitionsBefore = useTransitionsStore.getState().transitions
@@ -152,8 +174,9 @@ export async function closeGapAtPosition(
   if (gapEnd <= gapStart) return
   if (!trackItems.some((item) => item.from >= gapEnd)) return
 
-  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
-  const syncLockedTrackIds = tracks
+  const effective = resolveEffectiveTrackStates(tracks)
+  const lockedTrackIds = effective.filter((track) => track.locked).map((track) => track.id)
+  const syncLockedTrackIds = effective
     .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
     .map((track) => track.id)
   const transitionsBefore = useTransitionsStore.getState().transitions

@@ -590,6 +590,7 @@ export function PropertyRowValueInput({
   return (
     <Input
       type={isColor ? 'text' : 'number'}
+      data-dopesheet-property={property}
       autoComplete="off"
       data-bwignore="true"
       value={valueDrafts[property] ?? ''}

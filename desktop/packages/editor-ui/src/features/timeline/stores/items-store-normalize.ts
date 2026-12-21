@@ -134,7 +134,7 @@ function normalizeSourceFrameOffsetField(item: TimelineItem): void {
     delete item.sourceFrameOffset
     return
   }
-  const mapped = item.type === 'video' && item.compositionId === undefined
+  const mapped = item.type === 'composition' || (item.type === 'video' && item.compositionId === undefined)
   const remainder = mapped ? normalizeSourceRemainder(item.sourceFrameOffset) : undefined
   if (remainder === undefined) {
     delete item.sourceFrameOffset

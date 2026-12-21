@@ -1,7 +1,12 @@
 import type { Transform, Point, BoundingBox, GroupTransformState } from '../types/gizmo'
-import { rotatePoint, getTransformCenter } from './coordinate-transform'
+import { getTransformAnchor, rotatePoint, getTransformCenter, unwrapRotation } from './coordinate-transform'
 
 const MIN_SIZE = 20
+
+function visibleCenter(transform: Transform, width: number, height: number) {
+  const centre = getTransformCenter(transform, width, height)
+  return rotatePoint(centre, getTransformAnchor(transform, width, height), transform.rotation)
+}
 
 export function calculateGroupBounds(
   transforms: Map<string, Transform>,
@@ -33,8 +38,9 @@ export function calculateGroupBounds(
       { x: center.x - halfWidth, y: center.y + halfHeight },
     ]
 
+    const anchor = getTransformAnchor(transform, canvasWidth, canvasHeight)
     for (const corner of corners) {
-      const rotated = rotatePoint(corner, center, transform.rotation)
+      const rotated = rotatePoint(corner, anchor, transform.rotation)
       minX = Math.min(minX, rotated.x)
       minY = Math.min(minY, rotated.y)
       maxX = Math.max(maxX, rotated.x)
@@ -65,17 +71,14 @@ export function initializeGroupState(
   }
 
   const itemOffsets = new Map<string, Point>()
-  const itemRotations = new Map<string, number>()
 
   for (const [id, transform] of transforms) {
-    const itemCenter = getTransformCenter(transform, canvasWidth, canvasHeight)
+    const itemCenter = visibleCenter(transform, canvasWidth, canvasHeight)
 
     itemOffsets.set(id, {
       x: itemCenter.x - groupCenter.x,
       y: itemCenter.y - groupCenter.y,
     })
-
-    itemRotations.set(id, transform.rotation)
   }
 
   return {
@@ -84,7 +87,6 @@ export function initializeGroupState(
     groupCenter,
     itemTransforms: new Map(transforms),
     itemOffsets,
-    itemRotations,
   }
 }
 
@@ -135,12 +137,24 @@ export function applyGroupScale(
     const newCenterX = groupCenter.x + newOffsetX
     const newCenterY = groupCenter.y + newOffsetY
 
-    result.set(id, {
+    const width = Math.max(MIN_SIZE, startTransform.width * clampedScaleX)
+    const height = Math.max(MIN_SIZE, startTransform.height * clampedScaleY)
+    const resized = {
       ...startTransform,
-      x: newCenterX - canvasWidth / 2,
-      y: newCenterY - canvasHeight / 2,
-      width: Math.max(MIN_SIZE, startTransform.width * clampedScaleX),
-      height: Math.max(MIN_SIZE, startTransform.height * clampedScaleY),
+      width,
+      height,
+      anchorX: startTransform.scaleAnchorX && startTransform.width > 0
+        ? (startTransform.anchorX ?? startTransform.width / 2) * (width / startTransform.width)
+        : startTransform.anchorX ?? width / 2,
+      anchorY: startTransform.scaleAnchorY && startTransform.height > 0
+        ? (startTransform.anchorY ?? startTransform.height / 2) * (height / startTransform.height)
+        : startTransform.anchorY ?? height / 2,
+    }
+    const center = visibleCenter(resized, canvasWidth, canvasHeight)
+    result.set(id, {
+      ...resized,
+      x: startTransform.x + newCenterX - center.x,
+      y: startTransform.y + newCenterY - center.y,
     })
   }
 
@@ -154,31 +168,17 @@ export function applyGroupRotation(
   canvasHeight: number,
 ): Map<string, Transform> {
   const result = new Map<string, Transform>()
-  const { groupCenter, itemOffsets, itemTransforms, itemRotations } = groupState
+  const { groupCenter, itemTransforms } = groupState
 
   for (const [id, startTransform] of itemTransforms) {
-    const offset = itemOffsets.get(id)!
-    const startRotation = itemRotations.get(id)!
-
-    const itemCenter: Point = {
-      x: groupCenter.x + offset.x,
-      y: groupCenter.y + offset.y,
-    }
-
-    const rotatedCenter = rotatePoint(itemCenter, groupCenter, rotationDelta)
-
-    const newX = rotatedCenter.x - canvasWidth / 2
-    const newY = rotatedCenter.y - canvasHeight / 2
-
-    let newRotation = startRotation + rotationDelta
-    while (newRotation > 180) newRotation -= 360
-    while (newRotation < -180) newRotation += 360
+    const anchor = getTransformAnchor(startTransform, canvasWidth, canvasHeight)
+    const rotatedAnchor = rotatePoint(anchor, groupCenter, rotationDelta)
 
     result.set(id, {
       ...startTransform,
-      x: newX,
-      y: newY,
-      rotation: newRotation,
+      x: startTransform.x + rotatedAnchor.x - anchor.x,
+      y: startTransform.y + rotatedAnchor.y - anchor.y,
+      rotation: startTransform.rotation + rotationDelta,
     })
   }
 
@@ -206,6 +206,7 @@ export function calculateGroupRotationDelta(
   groupState: GroupTransformState,
   startPoint: Point,
   currentPoint: Point,
+  previousDelta = 0,
 ): number {
   const { groupCenter } = groupState
 
@@ -215,5 +216,5 @@ export function calculateGroupRotationDelta(
   const currentAngle =
     Math.atan2(currentPoint.y - groupCenter.y, currentPoint.x - groupCenter.x) * (180 / Math.PI)
 
-  return currentAngle - startAngle
+  return unwrapRotation(currentAngle - startAngle, previousDelta)
 }

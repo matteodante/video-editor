@@ -295,21 +295,44 @@ pub(in crate::commands) fn exec(
             split_frame,
             new_item_id,
         } => {
-            let effective_fps = match composition_id.as_deref() {
-                Some(cid) => project
-                    .compositions
-                    .get(cid)
-                    .map(|c| c.fps)
-                    .unwrap_or(project_fps),
-                None => project_fps,
-            };
+            let parent = composition_id
+                .as_ref()
+                .and_then(|id| project.compositions.get(id));
+            let effective_fps = parent.map_or(project_fps, |c| c.fps);
+            let scope = parent.map_or(&project.timeline, |c| &c.timeline);
+            let nested_id = scope
+                .layers
+                .iter()
+                .find(|l| l.id == *item_id)
+                .and_then(|l| match &l.content {
+                    Content::Composition { id, .. } => Some(id),
+                    _ => None,
+                })
+                .or_else(|| {
+                    scope
+                        .audio
+                        .iter()
+                        .find(|a| a.id == *item_id)?
+                        .composition_id
+                        .as_ref()
+                });
+            let inner_fps = nested_id
+                .and_then(|id| project.compositions.get(id))
+                .map_or(effective_fps, |c| c.fps);
             let tl = timeline_mut(project, composition_id.as_deref())?;
             if has_item_id(tl, new_item_id) {
                 return Err(SessionError::Invalid {
                     reason: format!("item `{new_item_id}` already exists"),
                 });
             }
-            let split_restore = split_item(tl, item_id, *split_frame, new_item_id, effective_fps)?;
+            let split_restore = split_item(
+                tl,
+                item_id,
+                *split_frame,
+                new_item_id,
+                effective_fps,
+                inner_fps,
+            )?;
             if let Some(mut keys) = tl.keyframes.get(item_id).cloned() {
                 let shift = (*split_frame - split_restore.full_span.0) as f64;
                 for lane in &mut keys.lanes {

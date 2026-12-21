@@ -46,13 +46,14 @@ import type {
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
 import type { TimelineItem } from '@/types/timeline'
 
+const pendingCutPastes = new WeakSet<KeyframeClipboard>()
+
 interface UseKeyframeDragCommandsParams {
   selectedItemForEditor: TimelineItem | null
   selectedItemKeyframes: ItemKeyframes | null
   selectedEditorKeyframes: Array<{ ref: KeyframeRef; keyframe: Keyframe }>
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
   allAvailableProperties: AnimatableProperty[]
-  availableProperties: AnimatableProperty[]
   transitionBlockedRanges: ReturnType<typeof getTransitionBlockedRanges>
   vectorBaseTransform: ResolvedTransform | null
   relativeFrame: number
@@ -60,7 +61,6 @@ interface UseKeyframeDragCommandsParams {
   allItemsById: Record<string, TimelineItem>
   allKeyframesByItemId: Record<string, ItemKeyframes>
   keyframeClipboard: KeyframeClipboard | null
-  isKeyframeClipboardCut: boolean
   t: TFunction
   _updateKeyframe: (
     itemId: string,
@@ -114,7 +114,10 @@ function insertVectorPastePayloads({
       baseTransform,
       canvas,
       getItem: (itemId) => allItemsById[itemId],
-      getKeyframes: (itemId) => allKeyframesByItemId[itemId],
+      // Each promotion updates the draft, while the React snapshot stays unchanged.
+      getKeyframes: (itemId) => itemId === item.id
+        ? useKeyframesStore.getState().keyframesByItemId[itemId]
+        : allKeyframesByItemId[itemId],
     })
     if (insertedRef) insertedRefs.push(insertedRef)
   }
@@ -157,7 +160,6 @@ export function useKeyframeDragCommands({
   selectedEditorKeyframes,
   keyframesByProperty,
   allAvailableProperties,
-  availableProperties,
   transitionBlockedRanges,
   vectorBaseTransform,
   relativeFrame,
@@ -165,7 +167,6 @@ export function useKeyframeDragCommands({
   allItemsById,
   allKeyframesByItemId,
   keyframeClipboard,
-  isKeyframeClipboardCut,
   t,
   _updateKeyframe,
   ensureVectorKeyframeForLiveEdit,
@@ -490,31 +491,41 @@ export function useKeyframeDragCommands({
     [applyVectorKeyframeUpdates, selectedEditorKeyframes],
   )
 
-  const handlePasteKeyframes = useCallback(() => {
+  const handlePasteKeyframes = useCallback(async () => {
     if (!selectedItemForEditor) return
-    if (!keyframeClipboard?.keyframes.length) return
+    const pending = useKeyframeSelectionStore.getState().pendingCut
+    const clipboard = pending ?? keyframeClipboard
+    if (!clipboard?.keyframes.length) return
+    if (pending) await useSessionStore.getState().flush()
+    const selection = useKeyframeSelectionStore.getState()
+    if (clipboard !== selection.clipboard || pendingCutPastes.has(clipboard)) return
+    const { isCut } = selection
 
     const anchorFrame = Math.max(
       0,
       Math.min(selectedItemForEditor.durationInFrames - 1, relativeFrame),
     )
     const pastePlan = buildKeyframePastePlan({
-      clipboard: keyframeClipboard,
+      clipboard,
       item: selectedItemForEditor,
       anchorFrame,
-      availableProperties,
+      availableProperties: allAvailableProperties,
       blockedRanges: transitionBlockedRanges,
       supportsVectors: Boolean(vectorBaseTransform),
+      baseTransform: vectorBaseTransform,
       itemKeyframes: selectedItemKeyframes,
     })
-    const skippedCount = pastePlan.skippedUnsupported + pastePlan.skippedBlocked
+    const skippedCount = pastePlan.skippedUnsupported + pastePlan.skippedBlocked +
+      pastePlan.skippedOutside + pastePlan.skippedCollision
     const skipReasons = buildPasteSkipReasons(
       t,
       pastePlan.skippedUnsupported,
       pastePlan.skippedBlocked,
+      pastePlan.skippedOutside,
+      pastePlan.skippedCollision,
     )
 
-    if (isKeyframeClipboardCut && skippedCount > 0) {
+    if (isCut && skippedCount > 0) {
       toast.warning(t('timeline.keyframeEditor.unableToPasteCut'), {
         description: t('timeline.keyframeEditor.unableToPasteCutDescription', {
           reasons: skipReasons.join('. '),
@@ -530,48 +541,45 @@ export function useKeyframeDragCommands({
       return
     }
 
-    const insertedVectorRefs = insertVectorPastePayloads({
-      vectorPayloads: pastePlan.vectorPayloads,
-      item: selectedItemForEditor,
-      baseTransform: vectorBaseTransform,
-      canvas,
-      allItemsById,
-      allKeyframesByItemId,
-    })
-
-    const insertedIds = timelineActions.addKeyframes(pastePlan.scalarPayloads)
-    const insertedRefs = insertedIds.map((keyframeId, index) => ({
-      itemId: selectedItemForEditor.id,
-      property: pastePlan.scalarPayloads[index]!.property,
-      keyframeId,
-    }))
-
-    const nextSelection = [...insertedVectorRefs, ...insertedRefs]
-    if (nextSelection.length > 0) {
-      selectKeyframes(nextSelection)
-    } else {
-      clearKeyframeSelection()
-    }
-
-    if (isKeyframeClipboardCut) {
-      clearKeyframeClipboard()
-    }
-
-    reportPasteOutcome({
-      t,
-      isCut: isKeyframeClipboardCut,
-      pastedCount: nextSelection.length,
-      skippedCount,
-      skipReasons,
-    })
+    if (isCut) pendingCutPastes.add(clipboard)
+    timelineActions.submitKeyframesMutation(
+      'ADD_KEYFRAMES',
+      [selectedItemForEditor.id],
+      () => {
+        const insertedVectorRefs = insertVectorPastePayloads({
+          vectorPayloads: pastePlan.vectorPayloads,
+          item: selectedItemForEditor,
+          baseTransform: vectorBaseTransform,
+          canvas,
+          allItemsById,
+          allKeyframesByItemId,
+        })
+        const ids = useKeyframesStore.getState()._addKeyframes(pastePlan.scalarPayloads)
+        const insertedRefs = ids.map((keyframeId, index) => ({
+          itemId: selectedItemForEditor.id,
+          property: pastePlan.scalarPayloads[index]!.property,
+          keyframeId,
+        }))
+        return [...insertedVectorRefs, ...insertedRefs]
+      },
+      { count: pastePlan.scalarPayloads.length + pastePlan.vectorPayloads.length },
+      (nextSelection) => {
+        if (isCut && useKeyframeSelectionStore.getState().clipboard === clipboard) {
+          clearKeyframeClipboard()
+        }
+        if (nextSelection.length > 0) selectKeyframes(nextSelection)
+        else clearKeyframeSelection()
+        reportPasteOutcome({ t, isCut, pastedCount: nextSelection.length, skippedCount, skipReasons })
+      },
+    )
+    if (isCut) void useSessionStore.getState().flush().then(() => pendingCutPastes.delete(clipboard))
   }, [
-    availableProperties,
+    allAvailableProperties,
     allItemsById,
     allKeyframesByItemId,
     canvas,
     clearKeyframeClipboard,
     clearKeyframeSelection,
-    isKeyframeClipboardCut,
     keyframeClipboard,
     relativeFrame,
     selectKeyframes,

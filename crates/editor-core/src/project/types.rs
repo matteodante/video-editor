@@ -182,6 +182,7 @@ pub enum Content {
         width: f64,
         height: f64,
         source_start: i64,
+        remainder: Option<crate::timeline::position::Remainder>,
         speed: f64,
         source_fps: Option<f64>,
     },

@@ -3,7 +3,7 @@ import type { BoundingBox, GizmoState, GizmoHandle, Transform, Point } from '../
 import type { ItemEffect } from '@/types/effects'
 import type { ShapeItem, TimelineItem } from '@/types/timeline'
 import type { CropSettings } from '@/types/transform'
-import { calculateTransform } from '../utils/transform-calculations'
+import { calculateTransform, resizeAroundPivot } from '../utils/transform-calculations'
 import { applySnapping, applyScaleSnapping, type SnapLine } from '../utils/canvas-snap-utils'
 
 type ColorGradeComparisonMode = 'off' | 'before' | 'split'
@@ -194,6 +194,8 @@ interface GizmoStoreActions {
     strokeWidth?: number,
   ) => number
 
+  startAnchor: (itemId: string, startPoint: Point, transform: Transform) => number
+
   startRotate: (
     itemId: string,
     startPoint: Point,
@@ -318,6 +320,28 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
     return interactionId
   },
 
+  startAnchor: (itemId, startPoint, transform) => {
+    const interactionId = createGizmoInteractionId()
+    set({
+      activeGizmo: {
+        interactionId,
+        mode: 'anchor',
+        activeHandle: null,
+        startPoint,
+        startTransform: { ...transform },
+        currentPoint: startPoint,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        itemId,
+      },
+      previewTransform: { ...transform },
+      presentationHandoff: null,
+      snapLines: [],
+    })
+    return interactionId
+  },
+
   startRotate: (itemId, startPoint, transform, strokeWidth, itemType) => {
     const interactionId = createGizmoInteractionId()
     set({
@@ -345,6 +369,13 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
   updateInteraction: (currentPoint, shiftKey, ctrlKey = false, altKey = false) => {
     const { activeGizmo, canvasSize, canvasScale, snappingEnabled, otherItemBounds } = get()
     if (!activeGizmo) return
+    const { startPoint, startTransform } = activeGizmo
+    const previousRotation = get().previewTransform?.rotation ?? startTransform.rotation
+    if (currentPoint.x === startPoint.x && currentPoint.y === startPoint.y &&
+        (activeGizmo.mode !== 'rotate' || Math.abs(previousRotation - startTransform.rotation) < 180)) {
+      set({ previewTransform: { ...startTransform }, snapLines: [] })
+      return
+    }
 
     const isEdgeHandle =
       activeGizmo.mode === 'scale' &&
@@ -370,16 +401,30 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
       canvasSize.width,
       canvasSize.height,
       ctrlKey,
+      previousRotation,
     )
 
+    if (activeGizmo.mode === 'anchor') {
+      // The centre correction keeps the image stationary. Snapping either component
+      // of it independently would translate the image as the pivot is dragged.
+      set({ activeGizmo: { ...activeGizmo, currentPoint }, previewTransform: newTransform })
+      return
+    }
+
     const { snapLines: currentSnapLines } = get()
+    const raw = newTransform
+    const resize = (width: number, height: number) => resizeAroundPivot(
+      startTransform,
+      activeGizmo.activeHandle!,
+      raw.width === startTransform.width ? raw.width : width,
+      raw.height === startTransform.height ? raw.height : height,
+      ctrlKey,
+    )
     let snapLines: SnapLine[] = []
     const strokeExpansion = activeGizmo.strokeWidth ?? 0
     if (snappingEnabled && !altKey && activeGizmo.mode === 'rotate') {
       const step = 15
-      let snapped = Math.round(newTransform.rotation / step) * step
-      while (snapped > 180) snapped -= 360
-      while (snapped <= -180) snapped += 360
+      const snapped = Math.round(newTransform.rotation / step) * step
       newTransform = { ...newTransform, rotation: snapped }
     } else if (snappingEnabled && !altKey && activeGizmo.mode !== 'rotate') {
       const snapResult =
@@ -400,17 +445,28 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
               currentSnapLines,
               strokeExpansion,
               canvasScale,
-              !effectiveAspectLocked ? false : true,
+              effectiveAspectLocked,
+              resize,
             )
       newTransform = snapResult.transform
       snapLines = snapResult.snapLines
-    } else {
+      if (activeGizmo.mode === 'translate') {
+        if (raw.x === startTransform.x) {
+          newTransform.x = raw.x
+          snapLines = snapLines.filter((line) => line.type !== 'vertical')
+        }
+        if (raw.y === startTransform.y) {
+          newTransform.y = raw.y
+          snapLines = snapLines.filter((line) => line.type !== 'horizontal')
+        }
+      }
+    } else if (activeGizmo.mode === 'scale') {
+      newTransform = resize(Math.round(raw.width), Math.round(raw.height))
+    } else if (activeGizmo.mode !== 'rotate') {
       newTransform = {
         ...newTransform,
-        x: Math.round(newTransform.x),
-        y: Math.round(newTransform.y),
-        width: Math.round(newTransform.width),
-        height: Math.round(newTransform.height),
+        x: newTransform.x === startTransform.x ? startTransform.x : Math.round(newTransform.x),
+        y: newTransform.y === startTransform.y ? startTransform.y : Math.round(newTransform.y),
       }
     }
 

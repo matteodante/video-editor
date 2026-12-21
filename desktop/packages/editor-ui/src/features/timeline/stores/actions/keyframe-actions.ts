@@ -32,7 +32,10 @@ import {
   serializeItemKeyframesForSession,
   submitTyped,
 } from './shared'
-import { buildEasingConfig, cleanupTrimmedKeyframes } from '@/features/timeline/deps/keyframes'
+import {
+  buildEasingConfig, cleanupTrimmedKeyframes, findStoredVectorKeyframe,
+  getStoredVectorKeyframeId, getVectorPropertyProxy,
+} from '@/features/timeline/deps/keyframes'
 import {
   hasTransformParentDependency,
   isTransformParentInheritedProperty,
@@ -71,11 +74,12 @@ function changedKeyframeItemIds(before: Map<string, string | null>): string[] {
   return changed
 }
 
-function submitKeyframesMutation<T>(
+export function submitKeyframesMutation<T>(
   type: string,
   touchedIds: Iterable<string>,
   mutate: () => T,
   payload?: Record<string, unknown>,
+  afterCommitUi?: (result: T) => void,
 ): T {
   const before = snapshotItemKeyframesJson(touchedIds)
   const result = mutate()
@@ -84,6 +88,7 @@ function submitKeyframesMutation<T>(
   const compId = getActiveSessionCompositionId()
   submitTyped(type, buildSetItemKeyframesCommands(changedIds, compId), {
     payload,
+    afterCommitUi: afterCommitUi ? () => afterCommitUi(result) : undefined,
     optimisticApply: () => {
       useTimelineSettingsStore.getState().markDirty()
     },
@@ -725,18 +730,6 @@ export function removeKeyframes(refs: KeyframeRef[]): void {
   )
 }
 
-function resolveVectorPropertyForEasyEase(
-  property: AnimatableProperty,
-): { property: VectorAnimatableProperty; axis: 'x' | 'y' } | null {
-  if (property === 'x') return { property: 'position', axis: 'x' }
-  if (property === 'y') return { property: 'position', axis: 'y' }
-  if (property === 'width') return { property: 'scale', axis: 'x' }
-  if (property === 'height') return { property: 'scale', axis: 'y' }
-  if (property === 'anchorX') return { property: 'anchor', axis: 'x' }
-  if (property === 'anchorY') return { property: 'anchor', axis: 'y' }
-  return null
-}
-
 export function applyEasyEaseToKeyframes(refs: readonly KeyframeRef[]): number {
   if (refs.length === 0) return 0
 
@@ -771,16 +764,11 @@ export function applyEasyEaseToKeyframes(refs: readonly KeyframeRef[]): number {
           continue
         }
 
-        const vectorMapping = resolveVectorPropertyForEasyEase(ref.property)
+        const vectorMapping = getVectorPropertyProxy(ref.property)
         if (!vectorMapping) continue
 
-        const storedId =
-          vectorMapping.axis === 'y' && ref.keyframeId.endsWith(':y')
-            ? ref.keyframeId.slice(0, -2)
-            : ref.keyframeId
-        const vectorKeyframe = itemKeyframes.vectorProperties
-          ?.find((candidate) => candidate.property === vectorMapping.property)
-          ?.keyframes.find((candidate) => candidate.id === storedId)
+        const storedId = getStoredVectorKeyframeId(ref.keyframeId, vectorMapping.axis)
+        const vectorKeyframe = findStoredVectorKeyframe(itemKeyframes, vectorMapping.property, storedId)
 
         if (!vectorKeyframe) continue
         const vectorKey = `${ref.itemId}:${vectorMapping.property}:${storedId}`

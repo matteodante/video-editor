@@ -2,13 +2,16 @@ import { useHotkeys } from 'react-hotkeys-hook'
 import { toast } from 'sonner'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore } from '../../stores/items-store'
+import { useSessionStore } from '../../stores/session-store'
+import { useKeyframesStore } from '../../stores/keyframes-store'
 import { useTransitionsStore } from '../../stores/transitions-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { addItems, duplicateItems, removeItems, updateTransition } from '../../stores/actions'
+import { pasteTimelineItems, duplicateItems, removeItems, updateTransition } from '../../stores/actions'
+import { expandIdsWithLinkedItems } from '../../stores/actions/linked-edit'
 import { useZoomStore } from '../../stores/zoom-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
-import { useClipboardStore } from '@/shared/state/clipboard'
+import { useClipboardStore, type ItemsClipboard } from '@/shared/state/clipboard'
 import { useCompositionNavigationStore } from '../../stores/composition-navigation-store'
 import { useCompositionsStore } from '../../stores/compositions-store'
 import { useKeyframeSelectionStore } from '../../stores/keyframe-selection-store'
@@ -21,12 +24,24 @@ import {
   wouldCreateCompositionCycle,
 } from '../../utils/composition-graph'
 import { findNearestAvailableGroupShift } from '../../utils/collision-utils'
+import { createClassicTrack } from '../../utils/classic-tracks'
+import { resolveEffectiveTrackStates } from '../../utils/group-utils'
+import { findCompatibleTrackForItemType } from '../../utils/track-item-compatibility'
 import {
   expandItemIdsWithAttachedCaptions,
   expandSelectionWithLinkedItems,
   filterUnlockedItemIds,
 } from '../../utils/linked-items'
 import { handleTranscriptClipboardCopy } from '../../utils/transcript-copy-bridge'
+
+// A fast Ctrl+V must wait for the corresponding cut, including on refusal.
+let pendingItemCut: { accepted?: ItemsClipboard | null } | undefined
+
+function clipboardSelection(items: TimelineItem[], selectedIds: string[]): TimelineItem[] {
+  const linked = useEditorStore.getState().linkedSelectionEnabled
+  const ids = new Set(expandIdsWithLinkedItems(items, selectedIds, linked))
+  return items.filter((item) => ids.has(item.id))
+}
 
 function revealPastedItems(itemIds: readonly string[]): void {
   if (itemIds.length === 0 || typeof window === 'undefined' || typeof document === 'undefined') {
@@ -150,7 +165,6 @@ export function useClipboardShortcuts() {
   const selectedTransitionId = useSelectionStore((s) => s.selectedTransitionId)
   const selectedKeyframes = useKeyframeSelectionStore((s) => s.selectedKeyframes)
   const selectItems = useSelectionStore((s) => s.selectItems)
-  const clearItemSelection = useSelectionStore((s) => s.clearItemSelection)
   const activeTrackId = useSelectionStore((s) => s.activeTrackId)
   const items = useItemsStore((s) => s.items)
   const transitions = useTransitionsStore((s) => s.transitions)
@@ -158,7 +172,6 @@ export function useClipboardShortcuts() {
   const copyTransition = useClipboardStore((s) => s.copyTransition)
   const transitionClipboard = useClipboardStore((s) => s.transitionClipboard)
   const copyItems = useClipboardStore((s) => s.copyItems)
-  const itemsClipboard = useClipboardStore((s) => s.itemsClipboard)
   const clipboardHotkeyOptions = {
     ...HOTKEY_OPTIONS,
     eventListenerOptions: { capture: true } as const,
@@ -175,6 +188,7 @@ export function useClipboardShortcuts() {
         event.preventDefault()
         const transition = transitions.find((t: Transition) => t.id === selectedTransitionId)
         if (transition) {
+          useKeyframeSelectionStore.getState().clearClipboard()
           copyTransition({
             presentation: transition.presentation,
             direction: transition.direction,
@@ -188,9 +202,10 @@ export function useClipboardShortcuts() {
       if (selectedItemIds.length > 0) {
         event.preventDefault()
         const currentFrame = usePlaybackStore.getState().currentFrame
-        const selectedItems = items.filter((item) => selectedItemIds.includes(item.id))
+        const selectedItems = clipboardSelection(items, selectedItemIds)
         if (selectedItems.length > 0) {
-          copyItems(selectedItems, currentFrame, 'copy')
+          useKeyframeSelectionStore.getState().clearClipboard()
+          copyItems(selectedItems, currentFrame, 'copy', useKeyframesStore.getState().keyframesByItemId)
           toast.success(
             selectedItems.length === 1 ? 'Copied 1 item' : `Copied ${selectedItems.length} items`,
           )
@@ -219,24 +234,56 @@ export function useClipboardShortcuts() {
       if (selectedItemIds.length > 0) {
         event.preventDefault()
         const currentFrame = usePlaybackStore.getState().currentFrame
-        const selectedItems = items.filter((item) => selectedItemIds.includes(item.id))
+        const selectedItems = clipboardSelection(items, selectedItemIds)
         if (selectedItems.length > 0) {
-          copyItems(selectedItems, currentFrame, 'cut')
-          removeItems(selectedItemIds)
-          clearItemSelection()
-          toast.success(
-            selectedItems.length === 1 ? 'Cut 1 item' : `Cut ${selectedItems.length} items`,
-          )
+          const ids = selectedItems.map((item) => item.id)
+          const unlockedIds = filterUnlockedItemIds(items, resolveEffectiveTrackStates(tracks), ids)
+          if (unlockedIds.length !== ids.length) return
+          const before = useClipboardStore.getState()
+          const keys = useKeyframesStore.getState().keyframesByItemId
+          const cut: NonNullable<typeof pendingItemCut> = {}
+          pendingItemCut = cut
+          removeItems(selectedItemIds, [], () => {
+            if (pendingItemCut !== cut || useClipboardStore.getState() !== before) return
+            useKeyframeSelectionStore.getState().clearClipboard()
+            copyItems(selectedItems, currentFrame, 'cut', keys)
+            cut.accepted = useClipboardStore.getState().itemsClipboard
+            toast.success(
+              selectedItems.length === 1 ? 'Cut 1 item' : `Cut ${selectedItems.length} items`,
+            )
+          })
+          const afterRemoval = useSelectionStore.getState().selectedItemIds
+          void useSessionStore.getState().flush().then(() => {
+            if (pendingItemCut !== cut) return
+            pendingItemCut = undefined
+            // Removing the clips optimistically also prunes their selection.
+            // Restore it only on rollback and only if the user hasn't moved on.
+            const selection = useSelectionStore.getState()
+            const { itemById } = useItemsStore.getState()
+            if (!cut.accepted && selection.selectedItemIds === afterRemoval &&
+                !selection.selectionType && selectedItemIds.every(id => itemById[id])) {
+              selection.selectItems(selectedItemIds)
+            }
+          })
         }
       }
     },
     { ...clipboardHotkeyOptions, enabled: selectedKeyframes.length === 0 },
-    [selectedItemIds, items, copyItems, removeItems, clearItemSelection, selectedKeyframes.length],
+    [selectedItemIds, items, tracks, copyItems, removeItems, selectedKeyframes.length],
   )
 
   useHotkeys(
     hotkeys.PASTE,
-    (event) => {
+    async (event) => {
+      if (useKeyframeSelectionStore.getState().pendingCut) return
+      const currentFrame = usePlaybackStore.getState().currentFrame
+      const cut = pendingItemCut
+      if (cut) {
+        event.preventDefault()
+        await useSessionStore.getState().flush()
+        if (!cut.accepted || cut.accepted !== useClipboardStore.getState().itemsClipboard) return
+      }
+      const itemsClipboard = useClipboardStore.getState().itemsClipboard
       if (selectedTransitionId && transitionClipboard) {
         event.preventDefault()
         updateTransition(selectedTransitionId, {
@@ -250,10 +297,7 @@ export function useClipboardShortcuts() {
       }
       if (itemsClipboard && itemsClipboard.items.length > 0) {
         event.preventDefault()
-        const currentFrame = usePlaybackStore.getState().currentFrame
         const storeItems = useItemsStore.getState().items
-        const newItemIds: string[] = []
-        const newItems: TimelineItem[] = []
         const usedTrackIds = new Set<string>()
         const linkedGroupMap = new Map<string, string>()
 
@@ -264,10 +308,10 @@ export function useClipboardShortcuts() {
             ? itemsClipboard.items
             : itemsClipboard.items.filter(
                 (item) =>
-                  !isCompositionWrapperItem(item as TimelineItem) ||
+                  !isCompositionWrapperItem(item) ||
                   !wouldCreateCompositionCycle({
                     parentCompositionId: activeCompositionId,
-                    insertedCompositionId: (item as { compositionId: string }).compositionId,
+                    insertedCompositionId: item.compositionId,
                     compositionById,
                   }),
               )
@@ -277,68 +321,38 @@ export function useClipboardShortcuts() {
         const orderedPasteItems = [...pasteItems].sort((a, b) => a.from - b.from)
         const minCopiedFrom = orderedPasteItems[0]?.from ?? 0
 
-        const findNextAvailableSpace = (
-          trackId: string,
-          startFrame: number,
-          duration: number,
-        ): number => {
-          const trackItems = [...storeItems, ...newItems]
-            .filter((item) => item.trackId === trackId)
-            .sort((a, b) => a.from - b.from)
-
-          let candidateFrame = startFrame
-
-          for (const item of trackItems) {
-            const itemEnd = item.from + item.durationInFrames
-            if (candidateFrame < itemEnd && candidateFrame + duration > item.from) {
-              candidateFrame = itemEnd
+        const targets = new Map<string, string>()
+        const available = resolveEffectiveTrackStates(tracks)
+        const nextTracks = [...tracks]
+        const positioned = orderedPasteItems.map((itemData) => {
+          let targetTrackId = targets.get(itemData.trackId)
+          if (!targetTrackId) {
+            let target = findCompatibleTrackForItemType({
+              tracks: available.filter((track) => !usedTrackIds.has(track.id)),
+              items: storeItems,
+              itemType: itemData.type,
+              preferredTrackId: preserveSourceTracks
+                ? itemData.trackId
+                : activeTrackId ?? itemData.trackId,
+            })
+            if (!target) {
+              target = createClassicTrack({
+                tracks: nextTracks,
+                kind: itemData.type === 'audio' ? 'audio' : 'video',
+                order: itemData.type === 'audio'
+                  ? Math.max(-1, ...nextTracks.map((track) => track.order)) + 1
+                  : Math.min(1, ...nextTracks.map((track) => track.order)) - 1,
+              })
+              nextTracks.push(target)
             }
+            targetTrackId = target.id
+            targets.set(itemData.trackId, targetTrackId)
+            usedTrackIds.add(targetTrackId)
           }
-
-          return candidateFrame
-        }
-
-        const hasSpaceAt = (trackId: string, startFrame: number, duration: number): boolean => {
-          const trackItems = [...storeItems, ...newItems].filter((item) => item.trackId === trackId)
-          for (const item of trackItems) {
-            const itemEnd = item.from + item.durationInFrames
-            if (startFrame < itemEnd && startFrame + duration > item.from) {
-              return false
-            }
-          }
-          return true
-        }
-
-        for (const itemData of orderedPasteItems) {
-          const newId = crypto.randomUUID()
-          newItemIds.push(newId)
-
-          let targetTrackId = preserveSourceTracks ? itemData.trackId : activeTrackId
-          if (!targetTrackId || !tracks.some((t) => t.id === targetTrackId)) {
-            targetTrackId = itemData.trackId
-          }
-          const trackExists = tracks.some((t) => t.id === targetTrackId)
-          if (!trackExists && tracks.length > 0) {
-            targetTrackId = tracks[0]!.id
-          }
-
-          const relativeOffset = Math.max(0, itemData.from - minCopiedFrom)
-          const desiredFrom = currentFrame + relativeOffset
-          const duration = itemData.durationInFrames
-
-          let newFrom: number
-          if (hasSpaceAt(targetTrackId, desiredFrom, duration)) {
-            newFrom = desiredFrom
-          } else {
-            newFrom = findNextAvailableSpace(targetTrackId, desiredFrom, duration)
-          }
-
-          const newItem = {
+          return {
             ...itemData,
-            id: newId,
-            from: newFrom,
+            from: currentFrame + itemData.from - minCopiedFrom,
             trackId: targetTrackId,
-            originId: newId,
             linkedGroupId: itemData.linkedGroupId
               ? (linkedGroupMap.get(itemData.linkedGroupId) ??
                 linkedGroupMap
@@ -346,41 +360,35 @@ export function useClipboardShortcuts() {
                   .get(itemData.linkedGroupId))
               : undefined,
           }
-
-          newItems.push(newItem as TimelineItem)
-          usedTrackIds.add(targetTrackId)
-        }
-
-        if (newItems.length > 0) {
-          addItems(newItems)
-        }
-
-        if (newItemIds.length > 0) {
-          selectItems(newItemIds)
-          revealPastedItems(newItemIds)
-          const activeTrack = activeTrackId
-            ? tracks.find((track) => track.id === activeTrackId)
-            : null
-          const usedTracks = tracks.filter((track) => usedTrackIds.has(track.id))
-          const pasteTitle =
-            newItemIds.length === 1 ? 'Pasted 1 item' : `Pasted ${newItemIds.length} items`
-
-          if (activeTrack) {
-            toast.success(pasteTitle, {
-              description: `Active Track: ${activeTrack.name.replace(/^Track\s+/i, '')}`,
-            })
-          } else if (usedTracks.length === 1) {
-            toast.success(pasteTitle, {
-              description: `Track: ${usedTracks[0]!.name.replace(/^Track\s+/i, '')}`,
-            })
-          } else {
-            toast.success(pasteTitle)
-          }
-
-          if (itemsClipboard.copyType === 'cut') {
-            useClipboardStore.getState().clearItemsClipboard()
-          }
-        }
+        })
+        // Move the entire group together, preserving audio sync and layer offsets.
+        const shift = findNearestAvailableGroupShift(
+          positioned.map(({ id, from, trackId, durationInFrames }) =>
+            ({ id, proposedFrom: from, trackId, durationInFrames })),
+          storeItems,
+          { preferForwardOnly: true },
+        )
+        if (shift === null) return
+        pasteTimelineItems(
+          positioned.map((item) => ({ ...item, from: item.from + shift })),
+          itemsClipboard,
+          nextTracks.length !== tracks.length ? nextTracks : undefined,
+          (newItems) => {
+            const newItemIds = newItems.map((item) => item.id)
+            selectItems(newItemIds)
+            revealPastedItems(newItemIds)
+            const usedTracks = nextTracks.filter((track) => usedTrackIds.has(track.id))
+            const pasteTitle =
+              newItemIds.length === 1 ? 'Pasted 1 item' : `Pasted ${newItemIds.length} items`
+            if (usedTracks.length === 1) {
+              toast.success(pasteTitle, {
+                description: `Track: ${usedTracks[0]!.name.replace(/^Track\s+/i, '')}`,
+              })
+            } else {
+              toast.success(pasteTitle)
+            }
+          },
+        )
       }
     },
     { ...clipboardHotkeyOptions, enabled: selectedKeyframes.length === 0 },
@@ -388,9 +396,8 @@ export function useClipboardShortcuts() {
       selectedTransitionId,
       transitionClipboard,
       updateTransition,
-      itemsClipboard,
       tracks,
-      addItems,
+      pasteTimelineItems,
       selectItems,
       activeTrackId,
       selectedKeyframes.length,

@@ -182,6 +182,27 @@ pub(super) fn flag(
     }
 }
 
+pub(super) fn parse_source_frame_offset(
+    value: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<crate::timeline::position::Remainder>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let s_what = format!("{what}'s `sourceFrameOffset`");
+    let obj = object(v, &s_what)?;
+    warn_unknown_keys(obj, &["num", "den"], &s_what, warnings);
+    let num = whole_frames(obj, "num", &s_what)?;
+    let den = whole_frames(obj, "den", &s_what)?;
+    if den < 1 || num < 0 || num >= den {
+        return Err(refuse(format!(
+            "{s_what} must have 0 <= num < den and den >= 1, got {num}/{den}"
+        )));
+    }
+    Ok((num > 0).then_some(crate::timeline::position::Remainder { num, den }))
+}
+
 pub(super) fn whole_frames(
     map: &Map<String, Value>,
     key: &str,

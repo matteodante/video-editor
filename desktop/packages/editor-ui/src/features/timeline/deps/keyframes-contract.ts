@@ -54,6 +54,7 @@ export {
   getEditorVectorKeyframeId,
   getStoredVectorKeyframeId,
   getVectorPropertyProxy,
+  VECTOR_PROPERTY_PAIRS,
   toVectorScalePercent,
   type VectorPropertyProxy,
 } from '@/features/keyframes/utils/vector-proxy'

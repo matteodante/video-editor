@@ -810,13 +810,12 @@ fn ycbcr_codes(xy: vec2<i32>) -> vec3<f32> {
     let lin = vec3<f32>(dot(p.from2020_0.xyz, lin2020), dot(p.from2020_1.xyz, lin2020), dot(p.from2020_2.xyz, lin2020));
     let rgb_prime = vec3<f32>(from_linear(lin.x), from_linear(lin.y), from_linear(lin.z));
     let ycc = vec3<f32>(dot(p.rgb_to_ycbcr0.xyz, rgb_prime), dot(p.rgb_to_ycbcr1.xyz, rgb_prime), dot(p.rgb_to_ycbcr2.xyz, rgb_prime));
-    let codes = vec3<f32>(p.range.x + p.range.y * ycc.x, p.range.z + p.range.w * ycc.y, p.range.z + p.range.w * ycc.z);
-    return clamp(floor(codes + vec3<f32>(0.5)), vec3<f32>(0.0), vec3<f32>(p.code.w));
+    return vec3<f32>(p.range.x + p.range.y * ycc.x, p.range.z + p.range.w * ycc.y, p.range.z + p.range.w * ycc.z);
 }
 
 // A code as the word the plane stores (P010: the 10-bit code in the high bits, code << 6).
 fn word(code: f32) -> u32 {
-    return u32(code) * u32(p.code.y);
+    return u32(clamp(floor(code + 0.5), 0.0, p.code.w)) * u32(p.code.y);
 }
 
 @fragment
@@ -827,8 +826,13 @@ fn luma(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
 
 @fragment
 fn chroma(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    let c = ycbcr_codes(vec2<i32>(pos.xy) * vec2<i32>(p.step.xy));
-    return vec4<u32>(word(c.y), word(c.z), 0u, 1u);
+    let xy = vec2<i32>(pos.xy) * vec2<i32>(p.step.xy);
+    var c = ycbcr_codes(xy).yz;
+    // Left-sited 4:2:0 samples lie between rows. Average before quantisation, keeping a lone last row.
+    if p.step.y > 1.0 && xy.y + 1 < i32(textureDimensions(linear_image).y) {
+        c = 0.5 * (c + ycbcr_codes(xy + vec2<i32>(0, 1)).yz);
+    }
+    return vec4<u32>(word(c.x), word(c.y), 0u, 1u);
 }
 "#;
 
@@ -1552,14 +1556,23 @@ mod tests {
 
     #[test]
     fn p210_422_roundtrip_preserves_chroma() {
-        let Ok(gpu) = crate::device::Gpu::new(false) else {
-            return;
-        };
+        assert_chroma_rows(PixelFormat::P210, &[[300, 700], [760, 260], [400, 600]]);
+    }
+
+    #[test]
+    fn left_sited_420_averages_row_pairs_and_preserves_an_unpaired_last_row() {
+        assert_chroma_rows(PixelFormat::P010, &[[530, 480], [400, 600]]);
+        assert_chroma_rows(PixelFormat::Nv12, &[[133, 120], [100, 150]]);
+    }
+
+    fn assert_chroma_rows(format: PixelFormat, expected: &[[u16; 2]]) {
+        let gpu = crate::device::Gpu::new(true).expect("the GPU");
         let importer = crate::interop::Importer::new(&gpu).unwrap();
         let yuv_to_lin = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
         let lin_to_yuv = LinearToYuv::new(&gpu.device);
 
-        let (w, h) = (4u32, 2u32);
+        // P210 input gives the two adjacent rows independent, sharply different chroma.
+        let (w, h) = (3u32, 3u32);
         let info = FrameInfo {
             pts: 0,
             time_base: editor_types::Rational::new(1, 30).unwrap(),
@@ -1569,23 +1582,13 @@ mod tests {
             color: bt709_limited(),
         };
         let conv = Conversion::for_frame(PixelFormat::P210, info.color).unwrap();
-        let y_word = (500u16 << 6).to_le_bytes();
-        let row0_cb = (300u16 << 6).to_le_bytes();
-        let row0_cr = (700u16 << 6).to_le_bytes();
-        let row1_cb = (760u16 << 6).to_le_bytes();
-        let row1_cr = (260u16 << 6).to_le_bytes();
-        let luma_in: Vec<u8> = std::iter::repeat_n(y_word, (w * h) as usize)
-            .flatten()
+        let word = |code: u16| (code << 6).to_le_bytes();
+        let luma_in = word(500).repeat((w * h) as usize);
+        let chroma_in = [[300, 700], [760, 260], [400, 600]]
+            .into_iter()
+            .flat_map(|row| row.repeat(w.div_ceil(2) as usize))
+            .flat_map(word)
             .collect();
-        let mut chroma_in = Vec::with_capacity((w * h * 2) as usize);
-        for _ in 0..(w / 2) {
-            chroma_in.extend_from_slice(&row0_cb);
-            chroma_in.extend_from_slice(&row0_cr);
-        }
-        for _ in 0..(w / 2) {
-            chroma_in.extend_from_slice(&row1_cb);
-            chroma_in.extend_from_slice(&row1_cr);
-        }
         let lease = importer
             .upload(&gpu.device, &gpu.queue, &[luma_in, chroma_in], info)
             .unwrap();
@@ -1596,43 +1599,39 @@ mod tests {
             wgpu::TextureUsages::TEXTURE_BINDING,
         );
 
-        let out_luma = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("p210 out luma"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R16Uint,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let out_chroma = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("p210 out chroma"),
-            size: wgpu::Extent3d {
-                width: w / 2,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rg16Uint,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let plane = |width, height, format| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("chroma edge test"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        use wgpu::TextureFormat as F;
+        let (luma, chroma) = match format {
+            PixelFormat::Nv12 => (F::R8Uint, F::Rg8Uint),
+            PixelFormat::P010 | PixelFormat::P210 => (F::R16Uint, F::Rg16Uint),
+        };
+        let rows = format.chroma_height(h);
+        assert_eq!(rows as usize, expected.len());
+        let out_chroma = plane(w.div_ceil(2), rows, chroma);
         let out_planes = crate::interop::Planes {
-            luma: crate::interop::Plane::whole(out_luma.clone()),
+            luma: crate::interop::Plane::whole(plane(w, h, luma)),
             chroma: crate::interop::Plane::whole(out_chroma.clone()),
         };
 
         let bytes_per_row = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("p210 chroma readback"),
-            size: (bytes_per_row * h) as u64,
+            label: Some("chroma readback"),
+            size: (bytes_per_row * rows) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -1644,8 +1643,8 @@ mod tests {
             &mut enc,
             &linear,
             &out_planes,
-            PixelFormat::P210,
-            &conv,
+            format,
+            &Conversion::for_frame(format, info.color).unwrap(),
         );
         enc.copy_texture_to_buffer(
             out_chroma.as_image_copy(),
@@ -1654,7 +1653,7 @@ mod tests {
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(bytes_per_row),
-                    rows_per_image: Some(h),
+                    rows_per_image: Some(rows),
                 },
             },
             out_chroma.size(),
@@ -1667,31 +1666,27 @@ mod tests {
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         rx.recv().unwrap().unwrap();
         let mapped = readback.slice(..).get_mapped_range().unwrap();
-        let row0_out_cb = u16::from_le_bytes([mapped[0], mapped[1]]) >> 6;
-        let row0_out_cr = u16::from_le_bytes([mapped[2], mapped[3]]) >> 6;
-        let r1 = bytes_per_row as usize;
-        let row1_out_cb = u16::from_le_bytes([mapped[r1], mapped[r1 + 1]]) >> 6;
-        let row1_out_cr = u16::from_le_bytes([mapped[r1 + 2], mapped[r1 + 3]]) >> 6;
+        let bytes = format.bytes_per_sample() as usize;
+        let tolerance = if format == PixelFormat::Nv12 { 1 } else { 2 };
+        for (y, target) in expected.iter().enumerate() {
+            for x in 0..w.div_ceil(2) as usize {
+                for (i, &want) in target.iter().enumerate() {
+                    let idx = y * bytes_per_row as usize + (2 * x + i) * bytes;
+                    let got = if bytes == 1 {
+                        u16::from(mapped[idx])
+                    } else {
+                        u16::from_le_bytes([mapped[idx], mapped[idx + 1]]) >> 6
+                    };
+                    assert!(
+                        got.abs_diff(want) <= tolerance,
+                        "{format:?} ({x},{y}) channel {i}: got {got}, expected {want}"
+                    );
+                }
+            }
+        }
         drop(mapped);
         readback.unmap();
         lease.retire(&gpu.queue);
-
-        assert!(
-            (row0_out_cb as i32 - 300).abs() <= 2,
-            "row0 Cb={row0_out_cb}"
-        );
-        assert!(
-            (row0_out_cr as i32 - 700).abs() <= 2,
-            "row0 Cr={row0_out_cr}"
-        );
-        assert!(
-            (row1_out_cb as i32 - 760).abs() <= 2,
-            "row1 Cb={row1_out_cb}"
-        );
-        assert!(
-            (row1_out_cr as i32 - 260).abs() <= 2,
-            "row1 Cr={row1_out_cr}"
-        );
     }
 
     #[test]

@@ -20,10 +20,12 @@ import {
   clickBackToProjects,
   clickButtonByText,
   clickTestId,
+  clickTimelineItem,
   compareFrameParity,
   compareSampleGrids,
   readVisibleTimecodeFrame,
   verifyProjectCoherence,
+  cleanupScratchDir,
 } from './e2e-parity-helpers.mjs'
 
 const PROJECT_ID = 'e2e-workspaces-timelines'
@@ -551,27 +553,7 @@ async function main() {
         await cdp.keyChord({ key: '1', code: 'Digit1', keyCode: 49, modifiers: ALT_MOD })
         await assertWorkspaceTab(cdp, 'edit', 'Alt+1 hotkey to Edit')
 
-        const doubleClickItem = async (itemId, label) => {
-          const readRect = () =>
-            cdp.evalValue(`(() => {
-              const el = document.querySelector('[data-item-id="${itemId}"]');
-              if (!el) return null;
-              el.scrollIntoView({ block: 'center', inline: 'center' });
-              const r = el.getBoundingClientRect();
-              if (r.width <= 0 || r.height <= 0) return null;
-              const cx = r.left + r.width / 2;
-              const cy = r.top + r.height / 2;
-              const top = document.elementFromPoint(cx, cy);
-              return top && (el === top || el.contains(top)) ? { x: cx, y: cy } : null;
-            })()`)
-          await waitFor(label, readRect)
-          await sleep(120)
-          const settled = await waitFor(`${label} settled`, readRect)
-          await cdp.click(settled.x, settled.y, 1)
-          await sleep(25)
-          await cdp.click(settled.x, settled.y, 2)
-        }
-        await doubleClickItem('comp-wrap-1', 'comp-wrap-1 DOM element')
+        await clickTimelineItem(cdp, 'comp-wrap-1', true)
         await assertWorkspaceTab(cdp, 'motion', 'double-click compound clip to Motion')
 
         await clickTestId(cdp, 'motion-in-main-badge')
@@ -606,7 +588,7 @@ async function main() {
             await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
             await sleep(120)
           } else if (op.kind === 'dblclick') {
-            await doubleClickItem('comp-wrap-1', 'comp-wrap-1 for chaos dblclick')
+            await clickTimelineItem(cdp, 'comp-wrap-1', true)
           }
           await assertWorkspaceTab(cdp, op.id, `chaos[${i}] ${op.kind}->${op.id}`)
         }
@@ -636,7 +618,7 @@ async function main() {
           return s.metaWidth === 360 && s.metaHeight === 640 ? s : null
         })
 
-        await doubleClickItem('comp-wrap-1', 'comp-wrap-1 for Motion swap')
+        await clickTimelineItem(cdp, 'comp-wrap-1', true)
         await assertWorkspaceTab(cdp, 'motion', 'enter Motion for swap')
         await cdp.evalValue(`window.__m3Select?.([])`)
         await sleep(150)
@@ -986,7 +968,7 @@ async function main() {
       process.exitCode = 1
     }
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 

@@ -30,8 +30,8 @@ import {
   trackDragJustDroppedRef,
 } from '../hooks/use-track-drag'
 import { createClassicTrack, getAdjacentTrackOrder, getTrackKind } from '../utils/classic-tracks'
-import { getEmptyTrackIdsForRemoval } from '../utils/track-removal'
-import { createLogger } from '@/shared/logging/logger'
+import { getEmptyTrackIdsForRemoval, getRemovableTrackIds } from '../utils/track-removal'
+import { resolveEffectiveTrackStates } from '../utils/group-utils'
 import { EDITOR_LAYOUT_CSS_VALUES, getEditorLayout } from '@/config/editor-layout'
 import { useTrackHeightResize } from '../hooks/use-track-height-resize'
 import { resizeTracksOfKindByDelta } from '../utils/track-resize'
@@ -56,7 +56,6 @@ import { KeyframeGraphPanel } from './keyframe-graph-panel'
 import { SpeedCurvePanel, useSpeedCurvePanelStore } from '@/studio/speed/panel'
 import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
 
-const logger = createLogger('Timeline')
 
 const TRACK_SIZE_OPTIONS = [
   { id: 'compact', icon: Rows4, labelKey: 'timeline.trackSize.compact' },
@@ -89,23 +88,16 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
   const selectedTrackIdsSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds])
 
   const visibleTracks = tracks
+  const deletableTrackIds = useMemo(() => {
+    const layers = resolveEffectiveTrackStates(tracks)
+    return new Set(layers.filter((t) => layers.length > 1 && !t.locked).map((t) => t.id))
+  }, [tracks])
   const canDeleteEmptyTracks = useItemsStore(
-    useCallback(
-      (s) => {
-        let emptyTrackCount = 0
-
-        for (const track of tracks) {
-          if ((s.itemsByTrackId[track.id]?.length ?? 0) === 0) {
-            emptyTrackCount += 1
-          }
-        }
-
-        if (emptyTrackCount === 0) return false
-        if (emptyTrackCount < tracks.length) return true
-        return tracks.length > 1
-      },
-      [tracks],
-    ),
+    (s) => s.tracks.some((t) => deletableTrackIds.has(t.id) && !s.itemsByTrackId[t.id]?.length),
+  )
+  const removableTrackIds = useMemo(
+    () => getRemovableTrackIds(tracks, selectedTrackIds.length ? selectedTrackIds : activeTrackId ? [activeTrackId] : []),
+    [tracks, selectedTrackIds, activeTrackId],
   )
   const videoTracks = useMemo(
     () => visibleTracks.filter((track) => getTrackKind(track) === 'video'),
@@ -595,44 +587,20 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     }
   }, [])
 
-  const syncTrackSelectionAfterRemoval = useCallback(
-    (removedTrackIds: string[], fallbackTrackId: string | null) => {
-      const removedTrackIdsSet = new Set(removedTrackIds)
-      const selectionState = useSelectionStore.getState()
-      const remainingSelectedTrackIds = selectionState.selectedTrackIds.filter(
-        (trackId) => !removedTrackIdsSet.has(trackId),
-      )
-
-      if (remainingSelectedTrackIds.length > 0) {
-        selectionState.selectTracks(remainingSelectedTrackIds)
-        return
-      }
-
-      if (selectionState.activeTrackId && !removedTrackIdsSet.has(selectionState.activeTrackId)) {
-        return
-      }
-
-      selectionState.setActiveTrack(fallbackTrackId)
-    },
-    [],
-  )
-
   const addVideoTrackToTop = useCallback(() => {
+    const tracks = useItemsStore.getState().tracks
     const newTrack = createClassicTrack({ tracks, kind: 'video', order: 0 })
 
     addTrack(newTrack)
-
-    setTimeout(() => {
-      setActiveTrack(newTrack.id)
-    }, 0)
-  }, [addTrack, setActiveTrack, tracks])
+    setActiveTrack(newTrack.id)
+  }, [addTrack, setActiveTrack])
 
   const appendAudioTrackToSection = useCallback(() => {
+    const tracks = useItemsStore.getState().tracks
     const audioAnchorTrack =
-      audioTracks[audioTracks.length - 1] ??
-      videoTracks[videoTracks.length - 1] ??
-      tracks[tracks.length - 1] ??
-      null
+      tracks.findLast((track) => getTrackKind(track) === 'audio') ??
+      tracks.findLast((track) => getTrackKind(track) === 'video') ??
+      tracks.at(-1)
 
     const newTrack = createClassicTrack({
       tracks,
@@ -641,11 +609,8 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     })
 
     setTimelineTracks([...tracks, newTrack])
-
-    setTimeout(() => {
-      setActiveTrack(newTrack.id)
-    }, 0)
-  }, [audioTracks, setActiveTrack, setTimelineTracks, tracks, videoTracks])
+    setActiveTrack(newTrack.id)
+  }, [setActiveTrack, setTimelineTracks])
 
   const ActiveTrackSizeIcon =
     TRACK_SIZE_OPTIONS.find((option) => option.id === trackSizePreset)?.icon ?? Rows3
@@ -654,56 +619,13 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     applyTrackSizePreset(preset.id)
   }, [])
 
-  const handleDeleteTrack = useCallback(
-    (trackId: string) => {
-      if (tracks.length <= 1) {
-        logger.warn('Cannot remove all tracks')
-        return
-      }
-
-      removeTracks([trackId])
-
-      const remainingTracks = tracks.filter((track) => track.id !== trackId)
-      syncTrackSelectionAfterRemoval([trackId], remainingTracks[0]?.id ?? null)
-    },
-    [removeTracks, syncTrackSelectionAfterRemoval, tracks],
-  )
-
   const handleDeleteEmptyTracks = useCallback(
     (contextTrackId: string) => {
-      const emptyTrackIds = getEmptyTrackIdsForRemoval(
-        tracks,
-        useItemsStore.getState().itemsByTrackId,
-        contextTrackId,
-      )
-      if (emptyTrackIds.length === 0) return
-
-      const removedTrackIdsSet = new Set(emptyTrackIds)
-      removeTracks(emptyTrackIds)
-
-      const remainingTracks = tracks.filter((track) => !removedTrackIdsSet.has(track.id))
-      syncTrackSelectionAfterRemoval(emptyTrackIds, remainingTracks[0]?.id ?? null)
+      const { tracks, itemsByTrackId } = useItemsStore.getState()
+      removeTracks(getEmptyTrackIdsForRemoval(tracks, itemsByTrackId, contextTrackId))
     },
-    [removeTracks, syncTrackSelectionAfterRemoval, tracks],
+    [removeTracks],
   )
-
-  const handleRemoveTracks = useCallback(() => {
-    const tracksToRemove =
-      selectedTrackIds.length > 0 ? [...selectedTrackIds] : activeTrackId ? [activeTrackId] : []
-
-    if (tracksToRemove.length === 0) return
-
-    const tracksToRemoveSet = new Set(tracksToRemove)
-    if (tracksToRemoveSet.size >= tracks.length) {
-      logger.warn('Cannot remove all tracks')
-      return
-    }
-
-    removeTracks(tracksToRemove)
-
-    const remainingTrack = tracks.find((t) => !tracksToRemoveSet.has(t.id))
-    syncTrackSelectionAfterRemoval(tracksToRemove, remainingTrack?.id ?? null)
-  }, [activeTrackId, removeTracks, selectedTrackIds, syncTrackSelectionAfterRemoval, tracks])
 
   const videoDropIndicatorIndex =
     isTrackDragging && dropIndicatorIndex >= 0 && dropIndicatorIndex <= videoTracks.length
@@ -774,7 +696,7 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
                   track={track}
                   isActive={activeTrackId === track.id}
                   isSelected={selectedTrackIdsSet.has(track.id)}
-                  canDeleteTrack={tracks.length > 1}
+                  canDeleteTrack={deletableTrackIds.has(track.id)}
                   canDeleteEmptyTracks={canDeleteEmptyTracks}
                   onToggleLock={() => toggleTrackLock(track.id)}
                   onToggleSyncLock={() => toggleTrackSyncLock(track.id)}
@@ -783,11 +705,13 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
                   onCloseGaps={() => closeAllGapsOnTrack(track.id)}
                   onAddVideoTrack={addVideoTrackToTop}
                   onAddAudioTrack={appendAudioTrackToSection}
-                  onDeleteTrack={() => handleDeleteTrack(track.id)}
+                  onDeleteTrack={() => removeTracks([track.id])}
                   onDeleteEmptyTracks={() => handleDeleteEmptyTracks(track.id)}
                   onSelect={(e) => {
                     if (trackDragJustDroppedRef.current) return
+                    const { activeTrackId } = useSelectionStore.getState()
                     if (e.shiftKey && activeTrackId) {
+                      const visibleTracks = useItemsStore.getState().tracks
                       const startIdx = visibleTracks.findIndex((t) => t.id === activeTrackId)
                       const endIdx = visibleTracks.findIndex((t) => t.id === track.id)
                       if (startIdx !== -1 && endIdx !== -1) {
@@ -927,15 +851,15 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
                 variant="ghost"
                 size="icon"
                 className="h-6 w-6"
-                onClick={handleRemoveTracks}
-                disabled={tracks.length === 0 || (!activeTrackId && selectedTrackIds.length === 0)}
+                onClick={() => removeTracks(removableTrackIds)}
+                disabled={removableTrackIds.length === 0}
                 title={
                   tracks.length === 0
                     ? t('timeline.noTracksToRemove')
                     : !activeTrackId && selectedTrackIds.length === 0
                       ? t('timeline.selectTrackToRemove')
                       : selectedTrackIds.length > 0
-                        ? t('timeline.removeSelectedTracks', { count: selectedTrackIds.length })
+                        ? t('timeline.removeSelectedTracks', { count: removableTrackIds.length })
                         : t('timeline.removeActiveTrack')
                 }
               >

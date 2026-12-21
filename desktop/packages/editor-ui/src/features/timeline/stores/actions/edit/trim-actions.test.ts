@@ -12,6 +12,7 @@ import { i18nReady } from '@/i18n'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useSelectionStore } from '@/shared/state/selection'
+import { useEditorStore } from '@/shared/state/editor'
 import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from '../../../test-helpers'
 import { useItemsStore } from '../../items-store'
 import { useSessionStore } from '../../session-store'
@@ -26,6 +27,8 @@ import {
   trimItemStart,
 } from './trim-actions'
 import { splitAllItemsAtFrame, splitItem, splitItemAtFrames } from './split-actions'
+import { getTrimPreviewItems } from '../../../utils/linked-items'
+import { removeItems } from '../item-move-delete-actions'
 
 const sessionTracks = [
   { id: 'v1', order: 0, visible: true, muted: false, solo: false, volume: 0 },
@@ -231,7 +234,7 @@ describe('trim actions dispatch session commands', () => {
 
     // Ten seconds at the clips' own 25 fps; at the 30 fps timeline rate for an item without one.
     expect(sent[0]).toMatchObject({ item_id: 'c2', linked_item_ids: ['c2a'], media_durations: { m2: 250 } })
-    expect(sent[1]).toMatchObject({ item_id: 'music', linked_item_ids: [], media_durations: { m3: 300 } })
+    expect(sent[1]).toMatchObject({ item_id: 'music', linked_selection: false, media_durations: { m3: 300 } })
   })
 
   it('sends nothing for a zero delta', async () => {
@@ -315,6 +318,102 @@ describe('trim actions dispatch session commands', () => {
       delta: -5,
       break_transition_ids: ['x1'],
     })
+  })
+
+  it('keeps locked audio safe on direct delete and when its video is deleted', async () => {
+    const { items, tracks } = useItemsStore.getState()
+    useItemsStore.getState().setTracks(tracks.map((track) => ({ ...track, locked: track.id === 'a1' })))
+    const sent = installBridge(() => ({ revision: 2, items: items.filter((item) => item.id !== 'c1'), affected: ['c1'] }))
+    removeItems(['c1a'])
+    await useSessionStore.getState().flush()
+    expect(sent).toHaveLength(0)
+    removeItems(['c1'])
+    expect(useItemsStore.getState().itemById.c1a).toBeDefined()
+    await useSessionStore.getState().flush()
+    expect(sent).toMatchObject([{ op: 'removeItems', item_ids: ['c1'] }])
+    expect(useItemsStore.getState().itemById.c1a).toBeDefined()
+  })
+
+  it('never sends a razor snap outside the clicked clip to an unrelated neighbour', async () => {
+    const items = [
+      makeTimelineVideoItem({ id: 'target', trackId: 'v1', from: 0, durationInFrames: 30 }),
+      makeTimelineVideoItem({ id: 'other', trackId: 'v1', from: 30, durationInFrames: 30 }),
+    ]
+    useItemsStore.getState().setItems(items)
+    const sent = installBridge(() => ({ revision: 2, items, affected: [] }))
+    await expect(splitItem('target', 31)).resolves.toBeNull()
+    expect(sent).toHaveLength(0)
+  })
+
+  it('cuts the exposed section of a linked clip when its audio starts later', async () => {
+    const items = [
+      makeTimelineVideoItem({ id: 'video', trackId: 'v1', from: 0, durationInFrames: 90, linkedGroupId: 'g' }),
+      makeTimelineAudioItem({ id: 'audio', trackId: 'a1', from: 30, durationInFrames: 60, linkedGroupId: 'g' }),
+    ]
+    useItemsStore.getState().setItems(items)
+    const sent = installBridge(() => ({ revision: 2, items, affected: [] }))
+    await splitItem('video', 15)
+    expect(sent[0]).toMatchObject({ op: 'splitItems', cuts: [{ itemId: 'video', frame: 15 }] })
+  })
+
+  it('keeps locked audio out of the slide preview and the committed slide', async () => {
+    const { items, tracks } = useItemsStore.getState()
+    expect(getTrimPreviewItems(items, 'c1').map((item) => item.id)).toEqual(['c1', 'c1a'])
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'group', name: 'Group', order: 3, isGroup: true, locked: true }),
+      ...tracks.map((track) => track.id === 'a1' ? { ...track, parentTrackId: 'group' } : track),
+    ])
+    expect(getTrimPreviewItems(items, 'c1').map((item) => item.id)).toEqual(['c1'])
+    const sent = installBridge(() => ({ revision: 2, items, affected: [] }))
+    await slideItem('c1', 10)
+    expect(sent[0]).toMatchObject({ op: 'slideTrim', linked_selection: false, locked_track_ids: ['a1'] })
+  })
+
+  it('cuts scenes before, inside and after linked audio in a single edit', async () => {
+    const items = [
+      makeTimelineVideoItem({ id: 'v', trackId: 'v1', from: 0, durationInFrames: 90, linkedGroupId: 'g' }),
+      makeTimelineAudioItem({ id: 'a', trackId: 'a1', from: 30, durationInFrames: 40, linkedGroupId: 'g' }),
+    ]
+    useItemsStore.getState().setItems(items)
+    const sent = installBridge(() => ({ revision: 2, items, affected: [] }))
+    await expect(splitItemAtFrames('v', [15, 50, 80, 90, 50])).resolves.toBe(3)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ op: 'splitItems', cuts: [
+      { itemId: 'v', frame: 80 }, { itemId: 'v', frame: 50 },
+      { itemId: 'a', frame: 50 }, { itemId: 'v', frame: 15 },
+    ] })
+  })
+
+  it.each(['single', 'all', 'multi'])('respects inherited track locks in %s blade edits', async (mode) => {
+    const { items, tracks } = useItemsStore.getState()
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'group', name: 'Group', order: 3, isGroup: true, locked: true }),
+      ...tracks.map((track) => track.id === 'v1' ? track : { ...track, parentTrackId: 'group' }),
+    ])
+    const sent = installBridge(() => ({ revision: 2, items, affected: [] }))
+    await expect(splitItemAtFrames('c1a', [5])).resolves.toBe(0)
+    if (mode === 'single') await splitItem('c1', 10)
+    else if (mode === 'all') await splitAllItemsAtFrame(10)
+    else await splitItemAtFrames('c1', [10])
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      op: 'splitItems', locked_track_ids: ['a1', 'v2'], cuts: [{ itemId: 'c1', frame: 10 }],
+    })
+  })
+
+  it('cuts every unlocked item with split all even when linked selection is off', async () => {
+    const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
+    useEditorStore.setState({ linkedSelectionEnabled: false })
+    try {
+      const sent = installBridge(() => ({ revision: 2, items: [], affected: [] }))
+      await splitAllItemsAtFrame(45)
+      expect(sent).toHaveLength(1)
+      const command = sent[0]
+      if (command?.op !== 'splitItems') throw new Error('Expected splitItems')
+      expect(command.cuts.map((cut) => cut.itemId).sort()).toEqual(['c1', 'c1a', 't1'])
+    } finally {
+      useEditorStore.setState({ linkedSelectionEnabled })
+    }
   })
 
   it('dispatches splitItem, splitAllItemsAtFrame, and splitItemAtFrames as authoritative Rust splitItems commands with display seeds', async () => {

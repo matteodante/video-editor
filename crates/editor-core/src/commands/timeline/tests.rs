@@ -397,6 +397,7 @@ fn split_clip_cuts_left_source_end_enabling_transition_handles_and_slide_continu
                 item_id: "clip-m".into(),
                 delta: 15,
                 linked_item_ids: Vec::new(),
+                linked_selection: true,
                 locked_track_ids: Vec::new(),
                 media_durations: BTreeMap::new(),
                 origin_ids: BTreeMap::new(),

@@ -20,7 +20,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 75
+export const LARGE_TS_FILE_CAPS_CAP = 72
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -98,7 +98,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/text-animator/text-animator-panel.tsx', 931],
   ['packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx', 1013],
   ['packages/editor-ui/src/features/editor/services/supertonic-tts-service.ts', 1134],
-  ['packages/editor-ui/src/features/effects/components/color-grade-section.tsx', 805],
   ['packages/editor-ui/src/features/effects/components/effects-section.tsx', 1042],
   ['packages/editor-ui/src/features/effects/components/panels/gpu-wheels-panel.tsx', 1311],
   ['packages/editor-ui/src/features/export/components/export-dialog.tsx', 950],
@@ -133,9 +132,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/timeline/hooks/use-timeline-trim.ts', 1417],
   ['packages/editor-ui/src/features/timeline/services/filmstrip-cache.ts', 2290],
   ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 1396],
-  ['packages/editor-ui/src/features/timeline/stores/actions/keyframe-actions.ts', 805],
   ['packages/editor-ui/src/features/timeline/stores/keyframes-store.ts', 1487],
-  ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 810],
   ['packages/editor-ui/src/features/timeline/stores/timeline-persistence-save.ts', 886],
   ['packages/editor-ui/src/infrastructure/audio/audio-decode-cache.ts', 1214],
   ['packages/editor-ui/src/infrastructure/audio/audio-scene.ts', 806],

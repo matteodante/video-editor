@@ -32,7 +32,7 @@ import {
 import { computeClampedSlipDelta } from '../utils/slip-utils'
 import {
   getMatchingSynchronizedLinkedCounterpart,
-  getSynchronizedLinkedItems,
+  getTrimPreviewItems,
 } from '../utils/linked-items'
 import {
   canAddTransition,
@@ -407,7 +407,7 @@ function resolveSlipDelta(options: {
 
   const sourceClamped = clampSlipDelta(sourceFramesDelta)
   const synchronizedItems = options.linkedSelectionEnabled
-    ? getSynchronizedLinkedItems(allItems, currentItem.id)
+    ? getTrimPreviewItems(allItems, currentItem.id)
     : [currentItem]
   let transitionClamped = sourceClamped
   for (const synchronizedItem of synchronizedItems) {
@@ -486,7 +486,7 @@ function buildSlipLinkedUpdates(options: {
 }): PreviewItemUpdate[] {
   const { linkedSelectionEnabled, allItems, currentItem, clamped } = options
   if (!linkedSelectionEnabled) return []
-  return getSynchronizedLinkedItems(allItems, currentItem.id)
+  return getTrimPreviewItems(allItems, currentItem.id)
     .filter((linkedItem) => linkedItem.id !== currentItem.id)
     .map((linkedItem) => applySlipPreview(linkedItem, clamped))
 }
@@ -723,7 +723,7 @@ function resolveSlideCounterparts(options: {
   const synchronizedCounterpart = slideContext
     ? slideContext.synchronizedCounterpart
     : linkedSelectionEnabled
-      ? (getSynchronizedLinkedItems(allItems, storeItem.id).find(
+      ? (getTrimPreviewItems(allItems, storeItem.id).find(
           (candidate) => candidate.id !== storeItem.id,
         ) ?? null)
       : null
@@ -862,7 +862,7 @@ export function useTimelineSlipSlide(
       const itemsById = new Map(allItems.map((candidate) => [candidate.id, candidate]))
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       const synchronizedItems = linkedSelectionEnabled
-        ? getSynchronizedLinkedItems(allItems, currentItem.id)
+        ? getTrimPreviewItems(allItems, currentItem.id)
         : [currentItem]
       const synchronizedCounterpart =
         synchronizedItems.find((candidate) => candidate.id !== currentItem.id) ?? null
@@ -1049,7 +1049,7 @@ export function useTimelineSlipSlide(
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       if (linkedSelectionEnabled) {
         const allItems = useItemsStore.getState().items
-        const companions = getSynchronizedLinkedItems(allItems, currentItem.id).filter(
+        const companions = getTrimPreviewItems(allItems, currentItem.id).filter(
           (c) => c.id !== currentItem.id,
         )
         if (companions.length > 0) {
@@ -1130,7 +1130,7 @@ export function useTimelineSlipSlide(
 
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       const participants = linkedSelectionEnabled
-        ? getSynchronizedLinkedItems(allItems, currentItem.id)
+        ? getTrimPreviewItems(allItems, currentItem.id)
         : [currentItem]
 
       for (const participant of participants) {

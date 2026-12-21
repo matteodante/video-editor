@@ -1,13 +1,12 @@
-import type {
-  AutoKeyframeOperation,
-} from '@/features/preview/deps/keyframes'
+import type { AutoKeyframeOperation } from '@/features/preview/deps/keyframes'
 import {
   getAutoKeyframeOperation,
   getVectorAutoKeyframeOperation,
+  isAutoKeyframeEnabled,
   removeMotionAnimationLayers,
   removeMotionModifiers,
 } from '@/features/preview/deps/keyframes'
-import type { ItemKeyframes, TransformAnimatableProperty } from '@/types/keyframe'
+import type { ItemKeyframes, TransformAnimatableProperty, VectorAnimatableProperty } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import type {
   CanvasSettings,
@@ -16,9 +15,7 @@ import type {
 } from '@/types/transform'
 import { worldToLocalTransform } from '@/shared/utils/transform-parenting'
 import { resolveItemTransformAtFrame } from '@/features/preview/deps/composition-runtime'
-
-const SCALAR_GIZMO_PROPERTIES = ['x', 'y', 'width', 'height', 'rotation'] as const
-const ANCHOR_GIZMO_PROPERTIES = ['x', 'y', 'anchorX', 'anchorY'] as const
+import { hasAnimatedTransformAxis } from '@/shared/utils/transform-anchor'
 
 export function resolveGizmoCommitParentWorld(params: {
   item: TimelineItem
@@ -72,167 +69,107 @@ export function resolveEditableGizmoTransform(params: {
   )
 }
 
-export function buildGizmoTransformCommit(params: {
+type Axis = 'x' | 'y'
+type Dimension = 'width' | 'height'
+type Anchor = 'anchorX' | 'anchorY'
+
+const AXES = [
+  ['x', 'width', 'anchorX'],
+  ['y', 'height', 'anchorY'],
+] as const
+
+interface GizmoCommitParams {
   item: TimelineItem
   itemKeyframes: ItemKeyframes | undefined
   transform: ResolvedTransform
+  startTransform: ResolvedTransform
   baseTransform: ResolvedTransform
   currentFrame: number
-}): {
-  autoOps: AutoKeyframeOperation[]
-  transformProps: Partial<TransformProperties>
-  shouldUpdateBase: boolean
-} {
-  const propertyValues: Record<TransformAnimatableProperty, number> = {
-    x: params.transform.x,
-    y: params.transform.y,
-    width: params.transform.width,
-    height: params.transform.height,
-    anchorX: params.transform.anchorX,
-    anchorY: params.transform.anchorY,
-    rotation: params.transform.rotation,
-    opacity: params.transform.opacity,
-    cornerRadius: params.transform.cornerRadius,
-  }
-  const autoKeyframedProps = new Set<TransformAnimatableProperty>()
-  const autoOps: AutoKeyframeOperation[] = []
-
-  const positionLane = params.itemKeyframes?.vectorProperties?.find(
-    (lane) => lane.property === 'position' && lane.keyframes.length > 0,
-  )
-  if (positionLane) {
-    const operation = getVectorAutoKeyframeOperation(
-      params.item,
-      params.itemKeyframes,
-      'position',
-      { x: params.transform.x, y: params.transform.y },
-      params.currentFrame,
-    )
-    if (operation) {
-      autoOps.push(operation)
-      autoKeyframedProps.add('x')
-      autoKeyframedProps.add('y')
-    }
-  }
-
-  const scaleLane = params.itemKeyframes?.vectorProperties?.find(
-    (lane) => lane.property === 'scale' && lane.keyframes.length > 0,
-  )
-  if (scaleLane) {
-    const operation = getVectorAutoKeyframeOperation(
-      params.item,
-      params.itemKeyframes,
-      'scale',
-      {
-        x:
-          params.baseTransform.width === 0
-            ? 100
-            : (params.transform.width / params.baseTransform.width) * 100,
-        y:
-          params.baseTransform.height === 0
-            ? 100
-            : (params.transform.height / params.baseTransform.height) * 100,
-      },
-      params.currentFrame,
-    )
-    if (operation) {
-      autoOps.push(operation)
-      autoKeyframedProps.add('width')
-      autoKeyframedProps.add('height')
-    }
-  }
-
-  for (const property of SCALAR_GIZMO_PROPERTIES) {
-    if (
-      (positionLane && (property === 'x' || property === 'y')) ||
-      (scaleLane && (property === 'width' || property === 'height'))
-    ) {
-      continue
-    }
-    const operation = getAutoKeyframeOperation(
-      params.item,
-      params.itemKeyframes,
-      property,
-      propertyValues[property],
-      params.currentFrame,
-    )
-    if (!operation) continue
-    autoOps.push(operation)
-    autoKeyframedProps.add(property)
-  }
-
-  const transformProps: Partial<TransformProperties> = {
-    cornerRadius: params.transform.cornerRadius,
-  }
-  for (const property of SCALAR_GIZMO_PROPERTIES) {
-    if (!autoKeyframedProps.has(property)) transformProps[property] = params.transform[property]
-  }
-
-  return {
-    autoOps,
-    transformProps,
-    shouldUpdateBase: Object.keys(transformProps).length > 1 || autoKeyframedProps.size === 0,
-  }
+  editingAnchor?: boolean
 }
 
-export function buildGizmoAnchorCommit(params: {
-  item: TimelineItem
-  itemKeyframes: ItemKeyframes | undefined
-  transform: ResolvedTransform
-  currentFrame: number
-}): {
-  autoOps: AutoKeyframeOperation[]
-  transformProps: Partial<TransformProperties>
-} {
-  const values = {
-    x: params.transform.x,
-    y: params.transform.y,
-    anchorX: params.transform.anchorX,
-    anchorY: params.transform.anchorY,
+function hasVectorLane(keys: ItemKeyframes | undefined, property: VectorAnimatableProperty) {
+  return keys?.vectorProperties?.some((lane) => lane.property === property && lane.keyframes.length > 0)
+}
+
+function hasScalarLane(keys: ItemKeyframes | undefined, property: TransformAnimatableProperty) {
+  return keys?.properties.some((lane) => lane.property === property && lane.keyframes.length > 0)
+}
+
+// Invert ResolvedTransform::rescale_anchor before writing position or a static pivot.
+// During animated scaling, Rust pins an unanimated pivot by shifting the displayed
+// centre. Saving that shifted centre as a position key would apply the offset twice.
+function storedAxis(
+  params: GizmoCommitParams,
+  visual: ResolvedTransform,
+  axis: Axis,
+  dimension: Dimension,
+  anchor: Anchor,
+  final: boolean,
+) {
+  const { item, itemKeyframes: keys, baseTransform: base } = params
+  const sizeKeyed = hasAnimatedTransformAxis(keys, dimension) ||
+    (final && changed(visual[dimension], params.startTransform[dimension]) && isAutoKeyframeEnabled(item.id, dimension))
+  const pivotChanged = final && params.editingAnchor && changed(visual[anchor], params.startTransform[anchor])
+  const explicit = hasAnimatedTransformAxis(keys, anchor) ||
+    (pivotChanged && isAutoKeyframeEnabled(item.id, anchor))
+  if (!sizeKeyed || explicit || Math.abs(visual[dimension]) <= 1e-9 || Math.abs(base[dimension]) <= 1e-9) {
+    return { position: visual[axis], anchor: visual[anchor] }
   }
-  const autoKeyframedProps = new Set<(typeof ANCHOR_GIZMO_PROPERTIES)[number]>()
+  const baseAnchor = pivotChanged
+    ? visual[anchor] * (base[dimension] / visual[dimension])
+    : base[anchor]
+  const baseOffset = baseAnchor - base[dimension] / 2
+  const scaledOffset = baseOffset * (visual[dimension] / base[dimension])
+  return { position: visual[axis] + scaledOffset - baseOffset, anchor: baseAnchor }
+}
+
+function changed(a: number, b: number) {
+  return Math.abs(a - b) > 1e-6
+}
+
+export function buildGizmoTransformCommit(params: GizmoCommitParams) {
+  const { item, itemKeyframes: keys, baseTransform: base, currentFrame } = params
+  const before = { ...params.startTransform }
+  const after = { ...params.transform }
+  for (const [axis, dimension, anchor] of AXES) {
+    const start = storedAxis(params, before, axis, dimension, anchor, false)
+    const end = storedAxis(params, after, axis, dimension, anchor, true)
+    before[axis] = start.position
+    after[axis] = end.position
+    before[anchor] = start.anchor
+    after[anchor] = end.anchor
+  }
+
   const autoOps: AutoKeyframeOperation[] = []
-
-  for (const vectorProperty of ['position', 'anchor'] as const) {
-    const lane = params.itemKeyframes?.vectorProperties?.find(
-      (candidate) => candidate.property === vectorProperty && candidate.keyframes.length > 0,
-    )
-    if (!lane) continue
-    const components =
-      vectorProperty === 'position'
-        ? (['x', 'y'] as const)
-        : (['anchorX', 'anchorY'] as const)
-    const operation = getVectorAutoKeyframeOperation(
-      params.item,
-      params.itemKeyframes,
-      vectorProperty,
-      { x: values[components[0]], y: values[components[1]] },
-      params.currentFrame,
-    )
-    if (!operation) continue
-    autoOps.push(operation)
-    autoKeyframedProps.add(components[0])
-    autoKeyframedProps.add(components[1])
-  }
-
-  for (const property of ANCHOR_GIZMO_PROPERTIES) {
-    if (autoKeyframedProps.has(property)) continue
-    const operation = getAutoKeyframeOperation(
-      params.item,
-      params.itemKeyframes,
-      property,
-      values[property],
-      params.currentFrame,
-    )
-    if (!operation) continue
-    autoOps.push(operation)
-    autoKeyframedProps.add(property)
-  }
-
   const transformProps: Partial<TransformProperties> = {}
-  for (const property of ANCHOR_GIZMO_PROPERTIES) {
-    if (!autoKeyframedProps.has(property)) transformProps[property] = values[property]
+  function scalar(property: TransformAnimatableProperty) {
+    if (!changed(before[property], after[property])) return
+    const op = getAutoKeyframeOperation(item, keys, property, after[property], currentFrame)
+    if (op) autoOps.push(op)
+    else if (!hasScalarLane(keys, property)) transformProps[property] = after[property]
+  }
+  function pair(property: VectorAnimatableProperty, x: Axis | Dimension | Anchor, y: Axis | Dimension | Anchor) {
+    if (!changed(before[x], after[x]) && !changed(before[y], after[y])) return
+    if (!hasVectorLane(keys, property)) {
+      scalar(x)
+      scalar(y)
+      return
+    }
+    const value = property === 'scale'
+      ? { x: base.width ? after.width / base.width * 100 : 100, y: base.height ? after.height / base.height * 100 : 100 }
+      : { x: after[x], y: after[y] }
+    const op = getVectorAutoKeyframeOperation(item, keys, property, value, currentFrame)
+    if (op) autoOps.push(op)
   }
 
-  return { autoOps, transformProps }
+  // Inserting even the same value between two keys changes the easing curve.
+  pair('position', 'x', 'y')
+  if (params.editingAnchor) {
+    pair('anchor', 'anchorX', 'anchorY')
+  } else {
+    pair('scale', 'width', 'height')
+    scalar('rotation')
+  }
+  return { autoOps, transformProps, shouldUpdateBase: Object.keys(transformProps).length > 0 }
 }

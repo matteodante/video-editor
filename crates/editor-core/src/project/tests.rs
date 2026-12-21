@@ -300,6 +300,7 @@ fn reads_sub_compositions_and_their_layers() {
             width: 160.0,
             height: 90.0,
             source_start: 2,
+            remainder: None,
             speed: 2.0,
             source_fps: None,
         }

@@ -23,6 +23,7 @@ import {
   assertColorExpectations,
   assertFullFrameParity,
   assertWorkspaceTab,
+  expandMotionLayer,
   captureDirectPreviewPng,
   captureLiveViewportPng,
   cleanupScratchDir,
@@ -32,6 +33,7 @@ import {
   compareFrameParity,
   dispatchOrThrow,
   exportAndExtractFrames,
+  bt709Source,
   findFfmpeg,
   samplePngRegions,
   saveAndWaitRevision,
@@ -83,10 +85,10 @@ function generateSyntheticVideos(scratchDir) {
     ffmpeg,
     [
       '-y',
-      '-f', 'lavfi', '-i', 'color=c=0xe62020:s=320x180:r=30:d=3',
-      '-f', 'lavfi', '-i', 'color=c=0x20c820:s=320x180:r=30:d=3',
-      '-f', 'lavfi', '-i', 'color=c=0x2040e6:s=320x180:r=30:d=3',
-      '-f', 'lavfi', '-i', 'color=c=0xe6d020:s=320x180:r=30:d=3',
+      '-f', 'lavfi', '-i', bt709Source('color=c=0xe62020:s=320x180:r=30:d=3'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x20c820:s=320x180:r=30:d=3'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x2040e6:s=320x180:r=30:d=3'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0xe6d020:s=320x180:r=30:d=3'),
       '-filter_complex', '[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[v]',
       '-map', '[v]',
       '-c:v', 'libx264',
@@ -104,7 +106,7 @@ function generateSyntheticVideos(scratchDir) {
     ffmpeg,
     [
       '-y',
-      '-f', 'lavfi', '-i', 'color=c=0x20d0e0:s=640x360:r=30:d=3',
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x20d0e0:s=640x360:r=30:d=3'),
       '-c:v', 'libx264',
       '-crf', '10',
       '-pix_fmt', 'yuv420p',
@@ -368,7 +370,7 @@ async function readDopesheetInput(cdp, ariaLabelPattern) {
   return waitFor(`dopesheet input ${ariaLabelPattern}`, () =>
     cdp.evalValue(`(() => {
       const re = new RegExp(${JSON.stringify(ariaLabelPattern)}, 'i');
-      const el = Array.from(document.querySelectorAll('input[aria-label]')).find(
+      const el = Array.from(document.querySelectorAll('[data-testid="motion-dopesheet-shell-co-center"] input[aria-label]')).find(
         (i) => !i.disabled && re.test(i.getAttribute('aria-label') || ''),
       );
       if (!el) return null;
@@ -389,13 +391,16 @@ async function assertLiveAndDirectRegions(cdp, expectations, label) {
     return vp && vp.width >= 32 && vp.height >= 32 && vp.nonBlackPct >= 20 ? vp : null
   }, 5000)
   await sleep(120)
-  const directBuf = await captureDirectPreviewPng(cdp)
+  // A non-black canvas can still show the preceding revision after undo.
+  const directRes = await waitFor(`${label}: presented pixels`, async () => {
+    const directBuf = await captureDirectPreviewPng(cdp)
+    return assertColorExpectations(
+      await samplePngRegions(cdp, directBuf, expectations),
+      expectations,
+      `${label} direct-webgpu`,
+    )
+  }, 5000)
   const { pngBuffer: liveBuf, rect } = await captureLiveViewportPng(cdp)
-  const directRes = assertColorExpectations(
-    await samplePngRegions(cdp, directBuf, expectations),
-    expectations,
-    `${label} direct-webgpu`,
-  )
   const viewportExpectations = expectations.map((e) => {
     if (!e.rgb) return e
     const luma = 0.2126 * e.rgb[0] + 0.7152 * e.rgb[1] + 0.0722 * e.rgb[2]
@@ -754,19 +759,7 @@ async function main() {
 
         // Motion f20: check Dopesheet AND Properties UI both read Opacity 50% AND live Motion pixels match 50% red-over-green!
         await cdp.evalValue(`window.__m3Select?.(['co-center'])`)
-        await sleep(180)
-        const expandBtn = await waitFor('Motion layer expand button', () =>
-          cdp.evalValue(`(() => {
-            const cell = document.querySelector('[data-testid="motion-layer-name-cell-co-center"]') ||
-              document.querySelector('[data-testid^="motion-layer-name-cell-"]');
-            const btn = cell?.querySelector('button[aria-label*="Expand"], button[aria-label*="expand"], button[aria-label*="Espandi"]');
-            if (!btn) return null;
-            const r = btn.getBoundingClientRect();
-            return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-          })()`),
-        )
-        await cdp.click(expandBtn.x, expandBtn.y, 1)
-        await sleep(220)
+        await expandMotionLayer(cdp, 'co-center')
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(260)
         const motionDopeOp = (await readDopesheetInput(cdp, 'Opacity')).num

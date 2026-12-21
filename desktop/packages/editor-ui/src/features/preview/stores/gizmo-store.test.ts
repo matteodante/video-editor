@@ -23,6 +23,88 @@ describe('useGizmoStore edge and free resize deformation', () => {
     cornerRadius: 0,
   }
 
+  it('does not snap the untouched position axis onto a nearby guide', () => {
+    const store = useGizmoStore.getState()
+    store.setSnappingEnabled(true)
+    store.startTranslate('clip', { x: 540, y: 960 }, { ...baseTransform, y: 1.75 })
+    store.updateInteraction({ x: 560, y: 960 }, false)
+    expect(store.endInteraction()).toMatchObject({ x: 20, y: 1.75 })
+  })
+
+  it('keeps an offset pivot fixed when snapping the resized edge', () => {
+    const store = useGizmoStore.getState()
+    store.setSnappingEnabled(true)
+    const start = { ...baseTransform, anchorX: 100, height: 200.25 }
+    store.startScale('clip', 'e', { x: 740, y: 960 }, start, 'video')
+    store.updateInteraction({ x: 774, y: 960 }, false)
+    const next = store.endInteraction()!
+    expect(next.x + next.anchorX! - next.width / 2).toBeCloseTo(-100)
+    expect(next.height).toBe(200.25)
+    expect(next.x + next.width / 2).toBeCloseTo(270)
+  })
+
+  it('does not replace local width by rotated screen bounds when an edge aligns', () => {
+    const store = useGizmoStore.getState()
+    store.setSnappingEnabled(true)
+    const start = { ...baseTransform, height: 540, rotation: 90 }
+    store.startScale('clip', 'e', { x: 540, y: 1160 }, start, 'video')
+    store.updateInteraction({ x: 540, y: 1260 }, false)
+    expect(store.endInteraction()).toMatchObject({ width: 600, height: 540 })
+  })
+
+  it('keeps the mirrored image stationary when dragging the pivot', () => {
+    const store = useGizmoStore.getState()
+    const start = { ...baseTransform, flipHorizontal: true }
+    store.startAnchor('clip', { x: 540, y: 960 }, start)
+    store.updateInteraction({ x: 550, y: 960 }, false)
+    expect(store.endInteraction()).toMatchObject({ x: 20, anchorX: 190 })
+  })
+
+  it('moves a rotated pivot in world space without snapping or restoring over a newer drag', () => {
+    const store = useGizmoStore.getState()
+    store.setSnappingEnabled(true)
+    const start = { ...baseTransform, rotation: 90, anchorX: 100, anchorY: 75 }
+    const interaction = store.startAnchor('clip', { x: 440, y: 935 }, start)
+    store.updateInteraction({ x: 440, y: 940.25 }, false)
+    const pivot = store.endInteraction()!
+    expect(pivot.anchorX).toBeCloseTo(105.25)
+    expect(pivot.anchorY).toBeCloseTo(75)
+    expect(pivot.x).toBeCloseTo(-5.25)
+    expect(pivot.y).toBeCloseTo(5.25)
+    expect(useGizmoStore.getState().preview?.clip).toBeUndefined()
+    store.startTranslate('clip', { x: 0, y: 0 }, pivot)
+    store.updateInteraction({ x: 100, y: 100 }, false)
+    const moved = store.endInteraction()
+    store.clearInteraction(interaction)
+    expect(store.endInteraction()).toBe(moved)
+  })
+
+  it('keeps animated subpixel values on the untouched axes and on click without drag', () => {
+    const store = useGizmoStore.getState()
+    const start = { ...baseTransform, width: 400.25, height: 200.5, x: 8.25, y: 1.75, rotation: 725 }
+    const point = { x: 740, y: 960 }
+    store.startTranslate('clip', point, start)
+    store.updateInteraction(point, false)
+    expect(store.endInteraction()).toEqual(start)
+    store.updateInteraction({ x: 750, y: 960 }, false)
+    expect(store.endInteraction()).toMatchObject({ y: 1.75, width: 400.25, height: 200.5 })
+    store.setSnappingEnabled(true)
+    store.startRotate('clip', point, start)
+    store.updateInteraction(point, false)
+    expect(store.endInteraction()).toEqual(start)
+  })
+
+  it.each([true, false])('keeps all turns when the drag crosses 180° (snap=%s)', (snap) => {
+    const store = useGizmoStore.getState()
+    store.setSnappingEnabled(snap)
+    const start = { ...baseTransform, rotation: 540 }
+    store.startRotate('clip', { x: 740, y: 960 }, start)
+    for (const [x, y] of [[540, 1160], [340, 960], [540, 760], [740, 960], [540, 1160]] as const) {
+      store.updateInteraction({ x, y }, false)
+    }
+    expect(store.endInteraction()?.rotation).toBeCloseTo(990)
+  })
+
   it('deforms freely along one axis on edge handles without Shift and locks with Shift', () => {
     useGizmoStore.getState().startScale('clip-1', 'e', { x: 740, y: 960 }, baseTransform, 'video')
     useGizmoStore.getState().updateInteraction({ x: 840, y: 960 }, false)

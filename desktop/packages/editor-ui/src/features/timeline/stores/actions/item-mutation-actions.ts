@@ -1,4 +1,5 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
@@ -7,6 +8,7 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { getActiveSessionCompositionId } from '../session-store'
 import {
   applyTransitionRepairs,
+  serializeItemKeyframesForSession,
   serializeItemPatchesForSession,
   serializeItemsForSession,
   serializeTracksForSession,
@@ -278,6 +280,8 @@ export function addItemsOnNewTracks(items: TimelineItem[], tracks: TimelineTrack
 
 export interface TimelineItemsCommit {
   items?: readonly TimelineItem[]
+  insertedKeyframes?: readonly ItemKeyframes[]
+  afterCommitUi?: () => void
   removeIds?: readonly string[]
   tracks?: readonly TimelineTrack[]
   patches?: ReadonlyArray<{ id: string; updates: Partial<TimelineItem> }>
@@ -285,6 +289,8 @@ export interface TimelineItemsCommit {
 
 export function commitTimelineItems({
   items = [],
+  insertedKeyframes = [],
+  afterCommitUi,
   removeIds = [],
   tracks,
   patches = [],
@@ -353,9 +359,18 @@ export function commitTimelineItems({
       items_json: serializeItemsForSession(placedItems),
       repair_transitions: false,
     })
+    for (const animation of insertedKeyframes) {
+      commands.push({
+        op: 'setItemKeyframes',
+        composition_id: compId,
+        item_id: animation.itemId,
+        keyframes_json: serializeItemKeyframesForSession(animation),
+      })
+    }
   }
 
   submitTyped('COMMIT_TIMELINE_ITEMS', commands, {
+    afterCommitUi,
     payload: {
       count: items.length,
       removed: removedIds.length,
@@ -376,6 +391,10 @@ export function commitTimelineItems({
       }
       if (placedItems.length > 0) {
         store._addItems(placedItems)
+        if (insertedKeyframes.length > 0) {
+          const keys = useKeyframesStore.getState()
+          keys.setKeyframes([...keys.keyframes, ...insertedKeyframes])
+        }
       }
       useTimelineSettingsStore.getState().markDirty()
     },

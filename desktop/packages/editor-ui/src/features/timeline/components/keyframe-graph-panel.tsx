@@ -171,7 +171,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   const selectKeyframe = useKeyframeSelectionStore((s) => s.selectKeyframe)
   const selectKeyframes = useKeyframeSelectionStore((s) => s.selectKeyframes)
   const clearKeyframeSelection = useKeyframeSelectionStore((s) => s.clearSelection)
-  const keyframeClipboard = useKeyframeSelectionStore((s) => s.clipboard)
+  const keyframeClipboard = useKeyframeSelectionStore((s) => s.pendingCut ?? s.clipboard)
   const isKeyframeClipboardCut = useKeyframeSelectionStore((s) => s.isCut)
   const copySelectedKeyframes = useKeyframeSelectionStore((s) => s.copySelectedKeyframes)
   const cutSelectedKeyframes = useKeyframeSelectionStore((s) => s.cutSelectedKeyframes)
@@ -376,7 +376,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     selectedEditorKeyframes,
     keyframesByProperty,
     allAvailableProperties,
-    availableProperties,
     transitionBlockedRanges,
     vectorBaseTransform,
     relativeFrame,
@@ -384,7 +383,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     allItemsById,
     allKeyframesByItemId,
     keyframeClipboard,
-    isKeyframeClipboardCut,
     t,
     _updateKeyframe,
     ensureVectorKeyframeForLiveEdit,

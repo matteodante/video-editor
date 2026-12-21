@@ -9,8 +9,8 @@ use super::super::{
 };
 use super::audio::{audio_ducking_from_value, audio_eq_from_item_map, audio_item, channel_map};
 use super::helpers::{
-    LOTTIE_ITEM_KEYS, flag, number, object, opt_metadata, parse_mask_vertices, required_number,
-    string, warn_unknown_keys, whole_frames,
+    LOTTIE_ITEM_KEYS, flag, number, object, opt_metadata, parse_mask_vertices,
+    parse_source_frame_offset, required_number, string, warn_unknown_keys, whole_frames,
 };
 use super::keyframes::{parse_motion_layers_with_warnings, parse_motion_modifiers_with_warnings};
 use super::properties::{
@@ -69,6 +69,7 @@ const IMAGE_ITEM_KEYS: &[&str] = &["speed"];
 
 const COMPOSITION_ITEM_KEYS: &[&str] = &[
     "compositionId",
+    "sourceFrameOffset",
     "compositionWidth",
     "compositionHeight",
     "compositionControlOverrides",
@@ -520,27 +521,6 @@ fn parse_motion_blur(
     }))
 }
 
-fn parse_source_frame_offset(
-    value: Option<&Value>,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<Option<crate::timeline::position::Remainder>, ProjectError> {
-    let Some(v) = value.filter(|v| !v.is_null()) else {
-        return Ok(None);
-    };
-    let s_what = format!("{what}'s `sourceFrameOffset`");
-    let obj = object(v, &s_what)?;
-    warn_unknown_keys(obj, &["num", "den"], &s_what, warnings);
-    let num = whole_frames(obj, "num", &s_what)?;
-    let den = whole_frames(obj, "den", &s_what)?;
-    if den < 1 || num < 0 || num >= den {
-        return Err(refuse(format!(
-            "{s_what} must have 0 <= num < den and den >= 1, got {num}/{den}"
-        )));
-    }
-    Ok((num > 0).then_some(crate::timeline::position::Remainder { num, den }))
-}
-
 fn video_content(
     map: &Map<String, Value>,
     what: &str,
@@ -766,7 +746,11 @@ fn lottie_content(map: &Map<String, Value>, what: &str) -> Result<Content, Proje
     })
 }
 
-fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
+fn composition_content(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Content, ProjectError> {
     let size = |key: &str| -> Result<f64, ProjectError> {
         let v = required_number(map, key, what)?;
         if v.fract() != 0.0 || v < 1.0 {
@@ -791,6 +775,7 @@ fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, 
         width: size("compositionWidth")?,
         height: size("compositionHeight")?,
         source_start: start as i64,
+        remainder: parse_source_frame_offset(map.get("sourceFrameOffset"), what, warnings)?,
         speed: number(map, "speed", what)?.unwrap_or(1.0),
         source_fps: number(map, "sourceFps", what)?,
     })
@@ -1065,7 +1050,7 @@ pub(super) fn item(
     let layer_styles = parse_layer_styles(map, &what, warnings)?;
     let live = live_preview(map, &what, kind == "shape", true, warnings)?;
     let content = match kind {
-        "composition" => composition_content(map, &what)?,
+        "composition" => composition_content(map, &what, warnings)?,
         "text" => Content::Text(text_style(map, &what, warnings)?),
         "shape" => Content::Shape(Box::new(shape_style(
             map,

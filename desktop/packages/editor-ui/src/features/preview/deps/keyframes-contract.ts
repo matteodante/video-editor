@@ -1,4 +1,5 @@
 export { useAnimatedTransform } from '@/features/keyframes/hooks/use-animated-transform'
+export { isAutoKeyframeEnabled } from '@/features/keyframes/stores/auto-keyframe-store'
 export { resolveAnimatedCrop } from '@/features/keyframes/utils/animated-crop-resolver'
 export { useSessionEvaluatedItem } from '@/features/keyframes/utils/session-evaluation'
 export {

@@ -1,46 +1,12 @@
 import type { GizmoState, GizmoHandle, Transform, Point } from '../types/gizmo'
 import type { TimelineItem } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
-import { rotatePoint, getAngleFromCenter, getTransformAnchor } from './coordinate-transform'
+import { isAutoKeyframeEnabled } from '@/features/preview/deps/keyframes-contract'
+import { calculateAnchorDrag } from './anchor-gizmo'
+import { hasAnimatedTransformAxis } from '@/shared/utils/transform-anchor'
+import { rotatePoint, getAngleFromCenter, getTransformAnchor, getTransformCenter, getDisplayAnchor, unwrapRotation } from './coordinate-transform'
 
 const MIN_SIZE = 20
-
-function hasAnimatedAnchorAxis(
-  item: TimelineItem,
-  itemKeyframes: ItemKeyframes | undefined,
-  axis: 'anchorX' | 'anchorY',
-): boolean {
-  if (
-    itemKeyframes?.properties.some(
-      (property) => property.property === axis && property.keyframes.length > 0,
-    ) ||
-    itemKeyframes?.vectorProperties?.some(
-      (property) => property.property === 'anchor' && property.keyframes.length > 0,
-    )
-  ) {
-    return true
-  }
-
-  const controlsAxis = (property: string): boolean => property === axis || property === 'anchor'
-  if (
-    itemKeyframes?.propertyLinks?.some(
-      (link) => link.enabled && controlsAxis(link.targetProperty),
-    ) ||
-    itemKeyframes?.expressions?.some(
-      (expression) => expression.enabled && controlsAxis(expression.targetProperty),
-    )
-  ) {
-    return true
-  }
-
-  return (
-    item.motionLayers?.some(
-      (layer) =>
-        layer.enabled &&
-        layer.tracks.some((track) => track.property === axis && track.keyframes.length > 0),
-    ) ?? false
-  )
-}
 
 export function prepareScaleStartTransform(
   currentTransform: Transform,
@@ -51,11 +17,15 @@ export function prepareScaleStartTransform(
   const result = { ...currentTransform }
 
   for (const axis of ['anchorX', 'anchorY'] as const) {
-    const isExplicit =
-      item.transform?.[axis] !== undefined ||
-      propertiesPreview?.[axis] !== undefined ||
-      hasAnimatedAnchorAxis(item, itemKeyframes, axis)
-    if (!isExplicit) result[axis] = undefined
+    if (hasAnimatedTransformAxis(itemKeyframes, axis) || propertiesPreview?.[axis] !== undefined) continue
+    if (item.transform?.[axis] === undefined) {
+      result[axis] = undefined
+      continue
+    }
+    const dimension = axis === 'anchorX' ? 'width' : 'height'
+    if (hasAnimatedTransformAxis(itemKeyframes, dimension) || isAutoKeyframeEnabled(item.id, dimension)) {
+      result[axis === 'anchorX' ? 'scaleAnchorX' : 'scaleAnchorY'] = true
+    }
   }
 
   return result
@@ -68,8 +38,11 @@ export function calculateTransform(
   canvasWidth: number,
   canvasHeight: number,
   cornerAnchored: boolean = false,
+  previousRotation = gizmo.startTransform.rotation,
 ): Transform {
   switch (gizmo.mode) {
+    case 'anchor':
+      return calculateAnchorDrag(gizmo.startTransform, gizmo.startPoint, currentPoint)
     case 'translate':
       return calculateTranslation(gizmo.startTransform, gizmo.startPoint, currentPoint)
     case 'scale':
@@ -90,6 +63,7 @@ export function calculateTransform(
         currentPoint,
         canvasWidth,
         canvasHeight,
+        previousRotation,
       )
     default:
       return gizmo.startTransform
@@ -114,8 +88,7 @@ function calculateScale(
   canvasHeight: number,
   cornerAnchored: boolean = false,
 ): Transform {
-  const centerX = canvasWidth / 2 + start.x
-  const centerY = canvasHeight / 2 + start.y
+  const { x: centerX, y: centerY } = getTransformCenter(start, canvasWidth, canvasHeight)
   const anchor = getTransformAnchor(start, canvasWidth, canvasHeight)
 
   const localStart = rotatePoint(startPoint, anchor, -start.rotation)
@@ -184,10 +157,22 @@ function calculateScale(
     }
   }
 
+  return resizeAroundPivot(start, handle, newWidth, newHeight, cornerAnchored)
+}
+
+export function resizeAroundPivot(
+  start: Transform,
+  handle: GizmoHandle,
+  newWidth: number,
+  newHeight: number,
+  cornerAnchored: boolean,
+): Transform {
   const startAnchorX = start.anchorX ?? start.width / 2
   const startAnchorY = start.anchorY ?? start.height / 2
-  const nextAnchorX = start.anchorX ?? newWidth / 2
-  const nextAnchorY = start.anchorY ?? newHeight / 2
+  const nextAnchorX = start.scaleAnchorX && start.width > 0
+    ? startAnchorX * (newWidth / start.width) : start.anchorX ?? newWidth / 2
+  const nextAnchorY = start.scaleAnchorY && start.height > 0
+    ? startAnchorY * (newHeight / start.height) : start.anchorY ?? newHeight / 2
 
   const rad = (start.rotation * Math.PI) / 180
   const cos = Math.cos(rad)
@@ -196,16 +181,20 @@ function calculateScale(
   let localShiftX = 0
   let localShiftY = 0
   if (cornerAnchored) {
-    if (affectsRight) {
-      localShiftX = (0 - startAnchorX) - (0 - nextAnchorX)
-    } else if (affectsLeft) {
-      localShiftX = (start.width - startAnchorX) - (newWidth - nextAnchorX)
+    const from = getDisplayAnchor(start)
+    const to = getDisplayAnchor({
+      ...start, width: newWidth, height: newHeight, anchorX: nextAnchorX, anchorY: nextAnchorY,
+    })
+    if (handle.includes('e')) {
+      localShiftX = to.x - from.x
+    } else if (handle.includes('w')) {
+      localShiftX = (start.width - from.x) - (newWidth - to.x)
     }
 
-    if (affectsBottom) {
-      localShiftY = (0 - startAnchorY) - (0 - nextAnchorY)
-    } else if (affectsTop) {
-      localShiftY = (start.height - startAnchorY) - (newHeight - nextAnchorY)
+    if (handle.includes('s')) {
+      localShiftY = to.y - from.y
+    } else if (handle.includes('n')) {
+      localShiftY = (start.height - from.y) - (newHeight - to.y)
     }
   }
 
@@ -228,6 +217,8 @@ function calculateScale(
     y: newY,
     width: newWidth,
     height: newHeight,
+    ...(start.scaleAnchorX && { anchorX: nextAnchorX }),
+    ...(start.scaleAnchorY && { anchorY: nextAnchorY }),
   }
 }
 
@@ -237,6 +228,7 @@ function calculateRotation(
   currentPoint: Point,
   canvasWidth: number,
   canvasHeight: number,
+  previousRotation: number,
 ): Transform {
   const center = getTransformAnchor(start, canvasWidth, canvasHeight)
 
@@ -244,12 +236,8 @@ function calculateRotation(
   const currentAngle = getAngleFromCenter(currentPoint, center)
   const deltaAngle = currentAngle - startAngle
 
-  let newRotation = start.rotation + deltaAngle
-  while (newRotation > 180) newRotation -= 360
-  while (newRotation < -180) newRotation += 360
-
   return {
     ...start,
-    rotation: newRotation,
+    rotation: unwrapRotation(start.rotation + deltaAngle, previousRotation),
   }
 }

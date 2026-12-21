@@ -5,7 +5,7 @@ import {
   cropRatioToPixels,
   cropSignedPixelsToRatio,
   cropSignedRatioToPixels,
-  normalizeCropSettings,
+  resolveCropSettings,
 } from '@/shared/utils/media-crop'
 import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 
@@ -50,7 +50,7 @@ function setCropPropertyValue(
   property: CropAnimatableProperty,
   value: number,
   dimensions: CropSourceDimensions,
-): CropSettings | undefined {
+): CropSettings {
   const nextCrop = { ...crop }
   const width = Math.max(1, dimensions.width)
   const height = Math.max(1, dimensions.height)
@@ -76,7 +76,7 @@ function setCropPropertyValue(
       break
   }
 
-  return normalizeCropSettings(nextCrop)
+  return nextCrop
 }
 
 export function resolveAnimatedCrop(
@@ -86,7 +86,8 @@ export function resolveAnimatedCrop(
   dimensions: CropSourceDimensions,
   globalFrame?: number,
 ): CropSettings | undefined {
-  let resolvedCrop = normalizeCropSettings(crop)
+  // Match Rust: an animated edge replaces the base before either edge is constrained.
+  let resolvedCrop = crop
 
   for (const property of CROP_ANIMATABLE_PROPERTIES) {
     const keyframes = getPropertyKeyframes(itemKeyframes, property)
@@ -101,5 +102,5 @@ export function resolveAnimatedCrop(
     resolvedCrop = setCropPropertyValue(resolvedCrop, property, animatedValue, dimensions)
   }
 
-  return resolvedCrop
+  return resolvedCrop ? resolveCropSettings(resolvedCrop) : undefined
 }

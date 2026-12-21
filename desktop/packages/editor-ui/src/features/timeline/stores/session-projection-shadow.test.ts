@@ -392,7 +392,7 @@ describe('shadowRemoval runtime metadata across session projection', () => {
     expect(snap.timeline.separatedVectorProperties).toEqual({ 'clip-1': ['position'] })
   })
 
-  it('persists renameCompoundClip, dragged in/out range, and separatedVectorProperties across Rust projections and reloads', async () => {
+  it('persists compound clip offsets and names, in/out and separated properties across projections and reloads', async () => {
     useCompositionsStore.getState().setCompositions([
       {
         id: 'comp-1',
@@ -413,6 +413,7 @@ describe('shadowRemoval runtime metadata across session projection', () => {
       {
         id: 'ci-root',
         type: 'composition',
+        sourceFrameOffset: { num: 4, den: 5 },
         trackId: 't1',
         from: 120,
         durationInFrames: 60,
@@ -439,6 +440,7 @@ describe('shadowRemoval runtime metadata across session projection', () => {
     projectSessionJsonToStores(afterRenameJson, captureUiDisplayMeta())
     expect(useCompositionsStore.getState().getComposition('comp-1')?.name).toBe('Intro Titles')
     expect(useItemsStore.getState().itemById['ci-root']?.label).toBe('Intro Titles')
+    expect(useItemsStore.getState().itemById['ci-root']?.sourceFrameOffset).toEqual({ num: 4, den: 5 })
 
     setInOutPointsWithoutHistory(40, 90)
     setInOutPoints(40, 90)
@@ -467,6 +469,8 @@ describe('shadowRemoval runtime metadata across session projection', () => {
     expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties).toEqual(['scale'])
 
     await hydrateTimelineStoresFromProject(JSON.parse(separatedJson) as Project)
+    expect(buildCanonicalProjectSnapshot()!.timeline.items.find(i => i.id === 'ci-root')?.sourceFrameOffset)
+      .toEqual({ num: 4, den: 5 })
     expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties).toEqual(['scale'])
   })
 

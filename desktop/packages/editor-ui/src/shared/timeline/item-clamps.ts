@@ -44,7 +44,7 @@ export function roundDuration(value: number, fallback = 1): number {
   return Math.max(1, Math.round(value))
 }
 
-function normalizeOptionalFps(value: number | undefined): number | undefined {
+export function normalizeOptionalFps(value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined
   return Math.round(value * 1000) / 1000
 }
@@ -209,7 +209,11 @@ export function applyOptionalClamps(
   const fractionalSource = options?.preserveFractionalSource ?? target.type === 'audio'
   const clampSource = fractionalSource ? clampNonNegativeNumber : roundFrame
   if (target.sourceStart !== undefined) {
-    target.sourceStart = clampSource(target.sourceStart as number)
+    // Reverse clips store their fractional Out in sourceFrameOffset and their In directly.
+    const clampStart = target.type === 'video' && target.isReversed === true
+      ? clampNonNegativeNumber
+      : clampSource
+    target.sourceStart = clampStart(target.sourceStart as number)
   }
   if (target.sourceEnd !== undefined) {
     target.sourceEnd = clampSource(target.sourceEnd as number)

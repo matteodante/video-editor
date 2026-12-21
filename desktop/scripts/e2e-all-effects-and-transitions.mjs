@@ -721,6 +721,7 @@ async function main() {
           outDir,
           mediaArgs,
           tag: 'combo-20',
+          minLiveNonBlackPoints: 15,
           exportedFramePng: framePngs[20],
         })
         const parityTransitionMid = await compareFrameParity({
@@ -731,6 +732,7 @@ async function main() {
           outDir,
           mediaArgs,
           tag: 'combo-trans',
+          minLiveNonBlackPoints: 15,
         })
         const exportParity = {
           exportVsOffline: parityFrame20.fullFrame.exportVsOffline,
@@ -750,6 +752,7 @@ async function main() {
           outDir,
           mediaArgs,
           tag: 'combo-20-reloaded',
+          minLiveNonBlackPoints: 15,
           exportedFramePng: framePngs[20],
         })
 

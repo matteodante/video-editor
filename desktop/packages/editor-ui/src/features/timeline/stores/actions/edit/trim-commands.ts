@@ -3,7 +3,7 @@ import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { DisplayMetaSeed } from '../../session-store'
 import { seedSplitRightHalves, splitLinkGroupIds } from '../../display-meta-seed'
 import { isTrackSyncLockEnabled } from '../../../utils/track-sync-lock'
-import { getAttachedCaptionItemIds } from '../../../utils/linked-items'
+import { getAttachedCaptionItemIds, getEditLockedTrackIds } from '../../../utils/linked-items'
 import {
   getSynchronizedLinkedCounterpartPairForEdit,
   getSynchronizedLinkedItemsForEdit,
@@ -32,10 +32,6 @@ function findItem(items: readonly TimelineItem[], id: string): TimelineItem | un
   return items.find((item) => item.id === id)
 }
 
-function lockedTrackIds(tracks: readonly TimelineTrack[]): string[] {
-  return tracks.filter((track) => track.locked).map((track) => track.id)
-}
-
 /**
  * The anchor's synchronized linked partners the edit carries along, as the old store actions
  * resolved them (only when linked selection is on). Partners on locked tracks stay where they
@@ -49,6 +45,14 @@ function linkedPartners(
   return getSynchronizedLinkedItemsForEdit(ctx.items, anchorId, ctx.linkedSelectionEnabled).filter(
     (item) => item.id !== anchorId && !locked.includes(item.trackId),
   )
+}
+
+// Older trim commands (including recovery journals) use [] to infer partners from stored
+// groups. Explicitly request a solo edit when no synchronized, unlocked partner was chosen.
+function trimPartners(partners: readonly TimelineItem[]) {
+  return partners.length
+    ? { linked_item_ids: partners.map((item) => item.id) }
+    : { linked_selection: false }
 }
 
 /**
@@ -100,11 +104,13 @@ export function buildRippleTrimCommand(
   const anchor = findItem(ctx.items, itemId)
   if (frames === 0 || !anchor) return null
 
-  const locked = lockedTrackIds(ctx.tracks)
+  const locked = getEditLockedTrackIds(ctx.tracks)
   const partners = linkedPartners(ctx, itemId, locked)
   const memberTracks = new Set([anchor, ...partners].map((item) => item.trackId))
   const syncLocked = ctx.tracks
-    .filter((track) => isTrackSyncLockEnabled(track) && !memberTracks.has(track.id))
+    .filter((track) =>
+      !track.isGroup && !locked.includes(track.id) && isTrackSyncLockEnabled(track) && !memberTracks.has(track.id),
+    )
     .map((track) => track.id)
 
   const editPoint = edge === 'start' ? anchor.from : anchor.from + anchor.durationInFrames
@@ -127,7 +133,7 @@ export function buildRippleTrimCommand(
       item_id: itemId,
       edge,
       delta: frames,
-      linked_item_ids: partners.map((item) => item.id),
+      ...trimPartners(partners),
       sync_locked_track_ids: syncLocked,
       locked_track_ids: locked,
       split_ids: splitIds,
@@ -153,7 +159,7 @@ export function buildRollTrimCommand(
   const right = findItem(ctx.items, rightId)
   if (frames === 0 || !left || !right) return null
 
-  const locked = lockedTrackIds(ctx.tracks)
+  const locked = getEditLockedTrackIds(ctx.tracks)
   const counterparts = getSynchronizedLinkedCounterpartPairForEdit(
     ctx.items,
     leftId,
@@ -170,9 +176,9 @@ export function buildRollTrimCommand(
       left_item_id: leftId,
       right_item_id: rightId,
       delta: frames,
-      linked_edits: pair
-        ? [{ leftItemId: pair.leftCounterpart.id, rightItemId: pair.rightCounterpart.id }]
-        : [],
+      ...(pair
+        ? { linked_edits: [{ leftItemId: pair.leftCounterpart.id, rightItemId: pair.rightCounterpart.id }] }
+        : { linked_selection: false }),
       locked_track_ids: locked,
       media_durations: mediaDurations(
         ctx,
@@ -196,7 +202,7 @@ export function buildSlipTrimCommand(
   const anchor = findItem(ctx.items, itemId)
   if (frames === 0 || !anchor) return null
 
-  const locked = lockedTrackIds(ctx.tracks)
+  const locked = getEditLockedTrackIds(ctx.tracks)
   const partners = linkedPartners(ctx, itemId, locked)
   return {
     command: {
@@ -204,7 +210,7 @@ export function buildSlipTrimCommand(
       composition_id: ctx.compositionId,
       item_id: itemId,
       delta: frames,
-      linked_item_ids: partners.map((item) => item.id),
+      ...trimPartners(partners),
       locked_track_ids: locked,
       media_durations: mediaDurations(ctx, [anchor, ...partners]),
     },
@@ -225,7 +231,7 @@ export function buildSlideTrimCommand(
   const anchor = findItem(ctx.items, itemId)
   if (frames === 0 || !anchor) return null
 
-  const locked = lockedTrackIds(ctx.tracks)
+  const locked = getEditLockedTrackIds(ctx.tracks)
   const members = [anchor, ...linkedPartners(ctx, itemId, locked)]
   const neighbours = members.flatMap((member) => abuttingItems(ctx.items, member))
   return {
@@ -234,7 +240,7 @@ export function buildSlideTrimCommand(
       composition_id: ctx.compositionId,
       item_id: itemId,
       delta: frames,
-      linked_item_ids: members.slice(1).map((item) => item.id),
+      ...trimPartners(members.slice(1)),
       locked_track_ids: locked,
       media_durations: mediaDurations(ctx, [...members, ...neighbours]),
     },
@@ -264,7 +270,7 @@ export function buildEdgeTrimCommand(
   const breakIds = options.breakTransitionIds ?? []
   if ((frames === 0 && breakIds.length === 0) || !anchor) return null
 
-  const locked = lockedTrackIds(ctx.tracks)
+  const locked = getEditLockedTrackIds(ctx.tracks)
   const itemById = new Map(ctx.items.map((item) => [item.id, item]))
   let partners: TimelineItem[]
   if (options.itemIds !== undefined) {

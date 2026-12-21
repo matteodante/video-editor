@@ -1,5 +1,6 @@
 import type { TimelineTrack } from '@/types/timeline'
-import { useSelectionStore } from '@/shared/state/selection'
+import { pruneEmptyLayerGroups } from '../../utils/group-utils'
+import { reconcileTimelineSelection } from '../session-projection'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { getActiveSessionCompositionId } from '../session-store'
@@ -7,7 +8,10 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useTransitionsStore } from '../transitions-store'
 import { serializeTracksForSession, submitTyped } from './shared'
 
-export function setTracks(tracks: TimelineTrack[]): void {
+export function setTracks(requested: TimelineTrack[]): void {
+  const tracks = pruneEmptyLayerGroups(requested)
+  const nextIds = new Set(tracks.map(track => track.id))
+  const removingTracks = useItemsStore.getState().tracks.some(track => !nextIds.has(track.id))
   const compositionId = getActiveSessionCompositionId()
   submitTyped(
     'SET_TRACKS',
@@ -15,7 +19,7 @@ export function setTracks(tracks: TimelineTrack[]): void {
       op: 'setTracks',
       composition_id: compositionId,
       tracks_json: serializeTracksForSession(tracks),
-      prune_orphans: true,
+      prune_orphans: removingTracks,
     },
     {
       payload: { count: tracks.length },
@@ -33,15 +37,8 @@ export function setTracks(tracks: TimelineTrack[]): void {
           useItemsStore.getState()._removeItems(orphanedIds)
           useTransitionsStore.getState()._removeTransitionsForItems(orphanedIds)
           useKeyframesStore.getState()._removeKeyframesForItems(orphanedIds)
-
-          const orphanedSet = new Set(orphanedIds)
-          const selection = useSelectionStore.getState()
-          const nextSelectedIds = selection.selectedItemIds.filter((id) => !orphanedSet.has(id))
-          if (nextSelectedIds.length !== selection.selectedItemIds.length) {
-            selection.selectItems(nextSelectedIds)
-          }
         }
-
+        reconcileTimelineSelection()
         useTimelineSettingsStore.getState().markDirty()
       },
     },

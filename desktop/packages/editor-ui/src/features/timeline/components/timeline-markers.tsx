@@ -549,15 +549,19 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       scrubMouseClientXRef.current = e.clientX
     }
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (event: MouseEvent | FocusEvent) => {
+      if (!isScrubActiveRef.current) return
       cancelHoverPreviewRaf()
       isScrubActiveRef.current = false
       if (scrubRAFIdRef.current !== null) {
         cancelAnimationFrame(scrubRAFIdRef.current)
         scrubRAFIdRef.current = null
       }
-      const finalFrame = getFrameFromClientX(scrubMouseClientXRef.current)
-      setScrubFrameRef.current(finalFrame)
+      // The final move can be coalesced into mouseup. Blur has no pointer coordinates.
+      const clientX = 'clientX' in event ? event.clientX : scrubMouseClientXRef.current
+      invalidateContainerLeft()
+      const finalFrame = getFrameFromClientX(clientX)
+      usePlaybackStore.getState().finishScrub(finalFrame)
       const finalTimelineX = Math.round(frameToPixelsNow(finalFrame))
       for (const element of scrubPlayheadElementsRef.current) {
         element.style.transform = `translate3d(${finalTimelineX}px, 0, 0)`
@@ -566,7 +570,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       scrubViewportRectRef.current = null
       scrubPlayheadElementsRef.current = []
       setIsDragging(false)
-      setPreviewFrameRef.current(null)
       mainTimelineScrubActiveRef.current = false
       endTimelineSkimmerScrub(skimmerScrubOwner)
     }
@@ -590,7 +593,7 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       scrubAnimationTimeRef.current = null
       scrubPlayheadElementsRef.current = []
     }
-  }, [getFrameFromClientX, isDragging])
+  }, [getFrameFromClientX, invalidateContainerLeft, isDragging])
 
   useEffect(() => () => rangeDragCleanupRef.current?.(), [])
 

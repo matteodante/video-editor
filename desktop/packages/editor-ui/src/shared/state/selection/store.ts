@@ -89,6 +89,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
     }),
   selectTrack: (id) =>
     set({
+      selectedTransitionId: null,
       selectedTrackId: id,
       activeTrackId: id,
       selectedTrackIds: id ? [id] : [],
@@ -102,9 +103,10 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
     set((state) => {
       const newSelectedIds = append ? Array.from(new Set([...state.selectedTrackIds, ...ids])) : ids
       return {
+        selectedTransitionId: null,
         selectedTrackIds: newSelectedIds,
-        activeTrackId: ids[0] || null,
-        selectedTrackId: ids[0] || null,
+        activeTrackId: ids[0] ?? newSelectedIds[0] ?? null,
+        selectedTrackId: ids[0] ?? newSelectedIds[0] ?? null,
         selectedItemIds: [],
         selectedItemIdSet: new Set<string>(),
         expandedKeyframeLanes: new Set<string>(),
@@ -114,6 +116,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
     }),
   setActiveTrack: (id) =>
     set({
+      selectedTransitionId: null,
       activeTrackId: id,
       selectedTrackId: id,
       selectedTrackIds: id ? [id] : [],
@@ -131,6 +134,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
         : [...state.selectedTrackIds, id]
 
       return {
+        selectedTransitionId: null,
         selectedTrackIds: newSelectedIds,
         activeTrackId: newSelectedIds[0] || null,
         selectedTrackId: newSelectedIds[0] || null,

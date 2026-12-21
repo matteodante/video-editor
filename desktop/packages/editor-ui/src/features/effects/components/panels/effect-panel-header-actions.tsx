@@ -34,6 +34,7 @@ function EffectPanelHeaderActions({
   const toggleLabel = enabled ? t('effects.panel.disableEffect') : t('effects.panel.enableEffect')
   const removeLabel = t('effects.panel.removeEffect')
   const editInColorLabel = t('effects.panel.editInColor')
+  const isPlaceholder = effectId.startsWith('__grade:')
 
   return (
     <>
@@ -62,7 +63,7 @@ function EffectPanelHeaderActions({
         onClick={() => onReset(effectId)}
         title={resetLabel}
         aria-label={resetLabel}
-        disabled={isDefault}
+        disabled={isDefault || isPlaceholder}
       >
         <RotateCcw className="w-3 h-3" />
       </Button>
@@ -71,6 +72,7 @@ function EffectPanelHeaderActions({
         size="icon"
         className="h-6 w-6 flex-shrink-0"
         onClick={() => onToggle(effectId)}
+        disabled={isPlaceholder}
         title={toggleLabel}
         aria-label={toggleLabel}
       >
@@ -85,6 +87,7 @@ function EffectPanelHeaderActions({
         size="icon"
         className="h-6 w-6 flex-shrink-0"
         onClick={() => onRemove(effectId)}
+        disabled={isPlaceholder}
         title={removeLabel}
         aria-label={removeLabel}
       >

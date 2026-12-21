@@ -3,16 +3,23 @@ import type {
   KeyframeRef,
   KeyframeClipboard,
   AnimatableProperty,
-  Keyframe,
-  VectorAnimatableProperty,
   ItemKeyframes,
 } from '@/types/keyframe'
+import {
+  findStoredVectorKeyframe,
+  getStoredVectorKeyframeId,
+  getVectorPropertyProxy,
+} from '@/features/timeline/deps/keyframes-contract'
+import { useClipboardStore } from '@/shared/state/clipboard'
 import { useKeyframesStore } from './keyframes-store'
-import { removeKeyframes, removeVectorKeyframe } from './actions/keyframe-actions'
+import { useSessionStore } from './session-store'
+import { registerKeyframeSelectionReconciler } from './session-projection'
+import { submitKeyframesMutation } from './actions/keyframe-actions'
 
 interface KeyframeSelectionState {
   selectedKeyframes: KeyframeRef[]
   clipboard: KeyframeClipboard | null
+  pendingCut: KeyframeClipboard | null
   isCut: boolean
 }
 
@@ -46,45 +53,71 @@ function refInArray(ref: KeyframeRef, arr: KeyframeRef[]): boolean {
   return arr.some((r) => refsEqual(r, ref))
 }
 
-function getVectorSelectionMapping(property: AnimatableProperty): {
-  property: VectorAnimatableProperty
-  axis: 'x' | 'y'
-} | null {
-  if (property === 'x') return { property: 'position', axis: 'x' }
-  if (property === 'y') return { property: 'position', axis: 'y' }
-  if (property === 'width') return { property: 'scale', axis: 'x' }
-  if (property === 'height') return { property: 'scale', axis: 'y' }
-  if (property === 'anchorX') return { property: 'anchor', axis: 'x' }
-  if (property === 'anchorY') return { property: 'anchor', axis: 'y' }
-  return null
-}
-
-function getStoredVectorId(keyframeId: string, axis: 'x' | 'y'): string {
-  return axis === 'y' && keyframeId.endsWith(':y') ? keyframeId.slice(0, -2) : keyframeId
-}
-
 function resolveSelectedKeyframe(
   itemKeyframes: ItemKeyframes,
   ref: KeyframeRef,
-): Keyframe | undefined {
+): KeyframeClipboard['keyframes'][number] | undefined {
   const scalarKeyframe = itemKeyframes.properties
     .find((property) => property.property === ref.property)
     ?.keyframes.find((keyframe) => keyframe.id === ref.keyframeId)
-  if (scalarKeyframe) return scalarKeyframe
-
-  const vector = getVectorSelectionMapping(ref.property)
-  if (!vector) return undefined
-  const vectorKeyframe = itemKeyframes.vectorProperties
-    ?.find((candidate) => candidate.property === vector.property)
-    ?.keyframes.find((candidate) => candidate.id === getStoredVectorId(ref.keyframeId, vector.axis))
-  if (!vectorKeyframe) return undefined
-  return {
-    id: ref.keyframeId,
-    frame: vectorKeyframe.frame,
-    value: vectorKeyframe.value[vector.axis],
-    easing: vectorKeyframe.easing,
-    easingConfig: vectorKeyframe.easingConfig,
+  if (scalarKeyframe) {
+    const { frame, value, easing, easingConfig } = scalarKeyframe
+    return { property: ref.property, frame, value, easing, easingConfig }
   }
+
+  const vector = getVectorPropertyProxy(ref.property)
+  if (!vector) return undefined
+  const storedId = getStoredVectorKeyframeId(ref.keyframeId, vector.axis)
+  const vectorKeyframe = findStoredVectorKeyframe(itemKeyframes, vector.property, storedId)
+  if (!vectorKeyframe) return undefined
+  const { frame, value, easing, easingConfig, spatial, temporalEase } = vectorKeyframe
+  return {
+    property: ref.property,
+    frame,
+    value: value[vector.axis],
+    easing,
+    easingConfig,
+    vector: { value, spatial, temporalEase },
+  }
+}
+
+function snapshotKeyframes(selectedKeyframes: KeyframeRef[]): KeyframeClipboard | undefined {
+  if (selectedKeyframes.length === 0) return
+
+  const keyframesState = useKeyframesStore.getState()
+
+  const keyframes: KeyframeClipboard['keyframes'] = []
+  const sourceRefs: KeyframeRef[] = []
+  const storedVectors = new Set<string>()
+  let minFrame = Infinity
+
+  for (const ref of selectedKeyframes) {
+    const itemKeyframes = keyframesState.getKeyframesForItem(ref.itemId)
+    if (!itemKeyframes) continue
+
+    const keyframe = resolveSelectedKeyframe(itemKeyframes, ref)
+    if (!keyframe) continue
+
+    if (keyframe.vector) {
+      const proxy = getVectorPropertyProxy(ref.property)!
+      const key = `${ref.itemId}:${proxy.property}:${getStoredVectorKeyframeId(ref.keyframeId, proxy.axis)}`
+      if (storedVectors.has(key)) continue
+      storedVectors.add(key)
+    }
+    keyframes.push(keyframe)
+    sourceRefs.push({ ...ref })
+    minFrame = Math.min(minFrame, keyframe.frame)
+  }
+
+  if (keyframes.length === 0) return
+
+  const clipboard: KeyframeClipboard = {
+    keyframes: keyframes.map((key) => ({ ...key, frame: key.frame - minFrame })),
+    sourceItemId: sourceRefs[0]?.itemId,
+    originFrame: minFrame,
+    sourceRefs,
+  }
+  return structuredClone(clipboard)
 }
 
 export const useKeyframeSelectionStore = create<
@@ -92,6 +125,7 @@ export const useKeyframeSelectionStore = create<
 >()((set, get) => ({
   selectedKeyframes: [],
   clipboard: null,
+  pendingCut: null,
   isCut: false,
 
   selectKeyframe: (ref) =>
@@ -153,7 +187,7 @@ export const useKeyframeSelectionStore = create<
 
     const propKeyframes = itemKeyframes.properties.find((p) => p.property === property)
     if (!propKeyframes) {
-      const vector = getVectorSelectionMapping(property)
+      const vector = getVectorPropertyProxy(property)
       const vectorProperty = vector
         ? itemKeyframes.vectorProperties?.find(
             (candidate) => candidate.property === vector.property,
@@ -210,80 +244,54 @@ export const useKeyframeSelectionStore = create<
   },
 
   copySelectedKeyframes: () => {
-    const { selectedKeyframes } = get()
-    if (selectedKeyframes.length === 0) return
+    const clipboard = snapshotKeyframes(get().selectedKeyframes)
+    if (!clipboard) return
 
-    const keyframesState = useKeyframesStore.getState()
-
-    const keyframeData: Array<{
-      ref: KeyframeRef
-      keyframe: Keyframe
-    }> = []
-    let minFrame = Infinity
-
-    for (const ref of selectedKeyframes) {
-      const itemKeyframes = keyframesState.getKeyframesForItem(ref.itemId)
-      if (!itemKeyframes) continue
-
-      const keyframe = resolveSelectedKeyframe(itemKeyframes, ref)
-      if (!keyframe) continue
-
-      keyframeData.push({ ref, keyframe })
-      minFrame = Math.min(minFrame, keyframe.frame)
-    }
-
-    if (keyframeData.length === 0) return
-
-    const clipboard: KeyframeClipboard = {
-      keyframes: keyframeData.map(({ ref, keyframe }) => ({
-        property: ref.property,
-        frame: keyframe.frame - minFrame,
-        value: keyframe.value,
-        easing: keyframe.easing,
-        easingConfig: keyframe.easingConfig,
-      })),
-      sourceItemId: selectedKeyframes[0]?.itemId,
-      originFrame: minFrame,
-      sourceRefs: keyframeData.map(({ ref }) => ({ ...ref })),
-    }
-
-    set({ clipboard, isCut: false })
+    useClipboardStore.getState().clearItemsClipboard()
+    useClipboardStore.getState().clearTransitionClipboard()
+    set({ clipboard, pendingCut: null, isCut: false })
   },
 
   cutSelectedKeyframes: () => {
     const state = get()
-    if (state.selectedKeyframes.length === 0) return
-
-    state.copySelectedKeyframes()
-    const scalarRefs: KeyframeRef[] = []
-    const removedVectorKeys = new Set<string>()
-    const keyframesState = useKeyframesStore.getState()
-    for (const ref of state.selectedKeyframes) {
-      const vector = getVectorSelectionMapping(ref.property)
-      const storedId = vector ? getStoredVectorId(ref.keyframeId, vector.axis) : ''
-      const hasVectorKeyframe = vector
-        ? keyframesState
-            .getKeyframesForItem(ref.itemId)
-            ?.vectorProperties?.find((candidate) => candidate.property === vector.property)
-            ?.keyframes.some((candidate) => candidate.id === storedId)
-        : false
-      if (vector && hasVectorKeyframe) {
-        const key = `${ref.itemId}:${vector.property}:${storedId}`
-        if (!removedVectorKeys.has(key)) {
-          removeVectorKeyframe(ref.itemId, vector.property, storedId)
-          removedVectorKeys.add(key)
+    const clipboard = snapshotKeyframes(state.selectedKeyframes)
+    if (!clipboard) return
+    set({ pendingCut: clipboard })
+    const refs = clipboard.sourceRefs
+    submitKeyframesMutation('REMOVE_KEYFRAMES', new Set(refs.map((ref) => ref.itemId)), () => {
+      const store = useKeyframesStore.getState()
+      const scalarRefs: KeyframeRef[] = []
+      for (const [index, ref] of refs.entries()) {
+        if (!clipboard.keyframes[index]?.vector) {
+          scalarRefs.push(ref)
+          continue
         }
-      } else {
-        scalarRefs.push(ref)
+        const proxy = getVectorPropertyProxy(ref.property)!
+        store._removeVectorKeyframe(
+          ref.itemId,
+          proxy.property,
+          getStoredVectorKeyframeId(ref.keyframeId, proxy.axis),
+        )
       }
-    }
-    if (scalarRefs.length > 0) removeKeyframes(scalarRefs)
-    set({ selectedKeyframes: [], isCut: true })
+      store._removeKeyframes(scalarRefs)
+    }, { count: refs.length }, () => {
+      if (get().pendingCut !== clipboard) return
+      useClipboardStore.getState().clearItemsClipboard()
+      useClipboardStore.getState().clearTransitionClipboard()
+      set({
+        clipboard, pendingCut: null, isCut: true,
+        ...(get().selectedKeyframes === state.selectedKeyframes ? { selectedKeyframes: [] } : {}),
+      })
+    })
+    void useSessionStore.getState().flush().then(() => {
+      if (get().pendingCut === clipboard) set({ pendingCut: null })
+    })
   },
 
   clearClipboard: () =>
     set({
       clipboard: null,
+      pendingCut: null,
       isCut: false,
     }),
 
@@ -307,3 +315,31 @@ export const useKeyframeSelectionStore = create<
     return get().clipboard !== null && get().clipboard!.keyframes.length > 0
   },
 }))
+
+registerKeyframeSelectionReconciler((itemById) => {
+  const { selectedKeyframes, selectKeyframes } = useKeyframeSelectionStore.getState()
+  if (!selectedKeyframes.length) return
+  const { keyframesByItemId } = useKeyframesStore.getState()
+  // Index only selected lanes, once per lane even after a large marquee selection.
+  const idsByLane = new Map<object, Set<string>>()
+  function contains(keys: readonly { id: string }[] | undefined, id: string) {
+    if (!keys) return false
+    let ids = idsByLane.get(keys)
+    if (!ids) {
+      ids = new Set(keys.map(k => k.id))
+      idsByLane.set(keys, ids)
+    }
+    return ids.has(id)
+  }
+  const kept = selectedKeyframes.filter(({ itemId, property, keyframeId }) => {
+    const item = keyframesByItemId[itemId]
+    if (!item || !Object.hasOwn(itemById, itemId)) return false
+    const scalar = item.properties.find(p => p.property === property)
+    if (contains(scalar?.keyframes, keyframeId)) return true
+    const proxy = getVectorPropertyProxy(property)
+    if (!proxy) return false
+    const vector = item.vectorProperties?.find(p => p.property === proxy.property)
+    return contains(vector?.keyframes, getStoredVectorKeyframeId(keyframeId, proxy.axis))
+  })
+  if (kept.length !== selectedKeyframes.length) selectKeyframes(kept)
+})

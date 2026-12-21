@@ -6,6 +6,7 @@ import {
   makeTimelineVideoItem,
 } from '../../../test-helpers'
 import {
+  buildEdgeTrimCommand,
   buildRippleTrimCommand,
   buildRollTrimCommand,
   buildSlideTrimCommand,
@@ -105,7 +106,7 @@ describe('buildRippleTrimCommand', () => {
     const built = buildRippleTrimCommand(context({ linkedSelectionEnabled: false }), 'c1', 'end', 10)
 
     expect(built?.command).toMatchObject({
-      linked_item_ids: [],
+      linked_selection: false,
       sync_locked_track_ids: ['a1', 'v2'],
     })
   })
@@ -116,7 +117,7 @@ describe('buildRippleTrimCommand', () => {
     const built = buildRippleTrimCommand({ ...ctx, tracks }, 'c1', 'end', 10)
 
     expect(built?.command).toMatchObject({
-      linked_item_ids: [],
+      linked_selection: false,
       sync_locked_track_ids: ['v2'],
       locked_track_ids: ['a1', 'v3'],
     })
@@ -148,8 +149,50 @@ describe('buildRollTrimCommand', () => {
   it('rolls one edit point with linked selection off', () => {
     const built = buildRollTrimCommand(context({ linkedSelectionEnabled: false }), 'c1', 'c2', -4)
 
-    expect(built?.command).toMatchObject({ delta: -4, linked_edits: [] })
+    expect(built?.command).toMatchObject({ delta: -4, linked_selection: false })
   })
+})
+
+describe('solo trim selection', () => {
+  it('excludes inherited locks from both linked partners and sync-locked ripple tracks', () => {
+    const ctx = context()
+    ctx.tracks = [
+      makeTimelineTrack({ id: 'group', name: 'Group', order: 5, isGroup: true, locked: true }),
+      ...ctx.tracks.map((track) => track.id === 'a1' ? { ...track, parentTrackId: 'group' } : track),
+    ]
+    expect(buildEdgeTrimCommand(ctx, 'c1', 'end', -10)?.command).toMatchObject({
+      linked_item_ids: [], locked_track_ids: ['a1', 'v3'],
+    })
+    const ripple = buildRippleTrimCommand(ctx, 'c1', 'end', 10)
+    expect(ripple?.command).toMatchObject({ sync_locked_track_ids: ['v2'] })
+    for (const edit of [ripple, buildRollTrimCommand(ctx, 'c1', 'c2', 10), buildSlipTrimCommand(ctx, 'c1', 10), buildSlideTrimCommand(ctx, 'c1', 10)]) {
+      expect(edit?.command).toMatchObject({ linked_selection: false, locked_track_ids: ['a1', 'v3'] })
+    }
+  })
+
+  it.each(['disabled', 'locked', 'out of sync', 'unlinked'])(
+    'does not let the session rediscover an excluded partner (%s)',
+    (reason) => {
+      const ctx = context({ linkedSelectionEnabled: reason !== 'disabled' })
+      if (reason === 'locked') {
+        ctx.tracks = ctx.tracks.map((track) => track.id === 'a1' ? { ...track, locked: true } : track)
+      } else if (reason === 'out of sync') {
+        ctx.items = ctx.items.map((item) => item.id === 'c1a' ? { ...item, from: 1 } : item)
+      } else if (reason === 'unlinked') {
+        ctx.items = ctx.items.filter((item) => item.id !== 'c1a')
+      }
+      for (const edit of [
+        buildRippleTrimCommand(ctx, 'c1', 'end', 10),
+        buildRollTrimCommand(ctx, 'c1', 'c2', 10),
+        buildSlipTrimCommand(ctx, 'c1', 10),
+        buildSlideTrimCommand(ctx, 'c1', 10),
+      ]) {
+        expect(edit?.command).toMatchObject({ linked_selection: false })
+        expect(edit?.command).not.toHaveProperty('linked_item_ids')
+        expect(edit?.command).not.toHaveProperty('linked_edits')
+      }
+    },
+  )
 })
 
 describe('buildSlipTrimCommand', () => {

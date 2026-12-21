@@ -16,6 +16,8 @@ import {
 import {
   SAMPLE_GRID,
   assertWorkspaceTab,
+  expandMotionLayer,
+  cleanupScratchDir,
   clickBackToProjects,
   clickTestId,
   compareFrameParity,
@@ -34,6 +36,16 @@ const FIXTURE = path.resolve(
 )
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
 const ALT_MOD = 1
+
+// Switching workspaces can briefly detach the preview while the next surface opens.
+async function readPreviewGrid(cdp, previous) {
+  return waitFor('fresh live preview sample grid', async () => {
+    const values = await sampleDirectPreview(cdp, SAMPLE_GRID)
+    if (values?.length !== SAMPLE_GRID.length) return null
+    if (previous && compareSampleGrids(values, previous).meanAbsDiff === 0) return null
+    return values
+  })
+}
 
 function parseArgs(argv) {
   let outDir = path.join(os.tmpdir(), `editor-e2e-ui-sync-${Date.now()}`)
@@ -262,12 +274,11 @@ async function readPropertyRowNumberInput(cdp, rowLabelPattern, inputIndex = 0) 
   )
 }
 
-async function readDopesheetInput(cdp, ariaLabelPattern) {
-  return waitFor(`dopesheet input ${ariaLabelPattern}`, () =>
+async function readDopesheetInput(cdp, property) {
+  return waitFor(`dopesheet input ${property}`, () =>
     cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(ariaLabelPattern)}, 'i');
-      const inputs = Array.from(document.querySelectorAll('input[aria-label]'));
-      const el = inputs.find((i) => !i.disabled && re.test(i.getAttribute('aria-label') || ''));
+      const shell = document.querySelector('[data-testid="motion-dopesheet-shell-comp-v0"]');
+      const el = shell?.querySelector('input[data-dopesheet-property="${property.toLowerCase()}"]:enabled');
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center' });
       const r = el.getBoundingClientRect();
@@ -283,8 +294,8 @@ async function readDopesheetInput(cdp, ariaLabelPattern) {
   )
 }
 
-async function setDopesheetInput(cdp, ariaLabelPattern, textValue) {
-  const input = await readDopesheetInput(cdp, ariaLabelPattern)
+async function setDopesheetInput(cdp, property, textValue) {
+  const input = await readDopesheetInput(cdp, property)
   await cdp.click(input.x, input.y, 1)
   await sleep(60)
   await cdp.evalValue(`document.activeElement?.select?.()`)
@@ -376,7 +387,7 @@ async function main() {
         await cdp.evalValue(`window.__m3Select?.([])`)
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(300)
-        const baseDirect = await sampleDirectPreview(cdp, SAMPLE_GRID)
+        const baseDirect = await readPreviewGrid(cdp)
 
         // Phase 1: Built-in Effect Presets from left Effects sidebar + Color workspace Effects sync
         await clickTestId(cdp, 'sidebar-tab-effects')
@@ -391,7 +402,7 @@ async function main() {
         )
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(300)
-        const crtDirect = await sampleDirectPreview(cdp, SAMPLE_GRID)
+        const crtDirect = await readPreviewGrid(cdp, baseDirect)
         const crtPixelDiff = compareSampleGrids(crtDirect, baseDirect).meanAbsDiff
 
         // Verify Color workspace Effects dock shows the same preset effects on the selected CRT adjustment layer
@@ -425,7 +436,7 @@ async function main() {
         )
         await sleep(250)
         const afterUndoCrtDiff = compareSampleGrids(
-          await sampleDirectPreview(cdp, SAMPLE_GRID),
+          await readPreviewGrid(cdp, crtDirect),
           baseDirect,
         ).meanAbsDiff
 
@@ -470,7 +481,7 @@ async function main() {
         )
         await sleep(250)
         const textPresetDiff = compareSampleGrids(
-          await sampleDirectPreview(cdp, SAMPLE_GRID),
+          await readPreviewGrid(cdp, baseDirect),
           baseDirect,
         ).meanAbsDiff
         await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
@@ -540,7 +551,7 @@ async function main() {
           const rot = await readPropertyRowSlider(cdp, '^Rotation$')
           const op = await readPropertyRowSlider(cdp, '^Opacity$')
           const posX = await readPropertyRowNumberInput(cdp, '^Position$', 0)
-          const direct = await sampleDirectPreview(cdp, SAMPLE_GRID)
+          const direct = await readPreviewGrid(cdp)
           const meanLuma =
             direct.reduce((s, p) => s + 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2], 0) /
             direct.length
@@ -575,7 +586,7 @@ async function main() {
         })
         await sleep(220)
         const rotEditPixelDiff = compareSampleGrids(
-          await sampleDirectPreview(cdp, SAMPLE_GRID),
+          await readPreviewGrid(cdp, editF20.direct),
           editF20.direct,
         ).meanAbsDiff
 
@@ -612,25 +623,7 @@ async function main() {
         await cdp.click(compRect.x, compRect.y, 2)
         await assertWorkspaceTab(cdp, 'motion', 'enter Motion via double-click')
         await cdp.evalValue(`window.__m3Select?.(['comp-v0'])`)
-        await sleep(200)
-
-        const expandBtn = await waitFor('Motion layer expand button', () =>
-          cdp.evalValue(`(() => {
-            const cell = document.querySelector('[data-testid^="motion-layer-name-cell-"]');
-            if (!cell) return null;
-            const btn = cell.querySelector('button[aria-label*="Expand"], button[aria-label*="expand"], button[aria-label*="Espandi"]');
-            if (!btn) return null;
-            const r = btn.getBoundingClientRect();
-            return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-          })()`),
-        )
-        await cdp.click(expandBtn.x, expandBtn.y, 1)
-        await sleep(220)
-        const hasOpInput = await cdp.evalValue(`Boolean(document.querySelector('input[aria-label*="Opacity" i]'))`)
-        if (!hasOpInput) {
-          await clickCardByText(cdp, '^Transform$', 'Transform group toggle')
-          await sleep(180)
-        }
+        await expandMotionLayer(cdp, 'comp-v0')
 
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(220)
@@ -866,7 +859,7 @@ async function main() {
       process.exitCode = 1
     }
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 

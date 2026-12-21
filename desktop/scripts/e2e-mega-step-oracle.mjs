@@ -35,11 +35,14 @@ import {
   clickBackToProjects,
   clickButtonByText,
   clickTestId,
+  clickTimelineItem,
+  gizmoMovePoint,
   compareFrameParity,
   comparePngFullFrame,
   dispatchOrThrow,
   exportAndExtractFrames,
   extractStereoPcmF32,
+  bt709Source,
   findFfmpeg,
   getLiveSessionProject,
   samplePngRegions,
@@ -185,10 +188,10 @@ function generateMegaSyntheticAssets(scratchDir) {
     ffmpeg,
     [
       '-y',
-      '-f', 'lavfi', '-i', 'color=c=0xe62020:s=320x180:r=30:d=4',
-      '-f', 'lavfi', '-i', 'color=c=0x20c820:s=320x180:r=30:d=4',
-      '-f', 'lavfi', '-i', 'color=c=0x2040e6:s=320x180:r=30:d=4',
-      '-f', 'lavfi', '-i', 'color=c=0xe6d020:s=320x180:r=30:d=4',
+      '-f', 'lavfi', '-i', bt709Source('color=c=0xe62020:s=320x180:r=30:d=4'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x20c820:s=320x180:r=30:d=4'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x2040e6:s=320x180:r=30:d=4'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0xe6d020:s=320x180:r=30:d=4'),
       '-filter_complex', '[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[v]',
       '-map', '[v]',
       '-c:v', 'libx264',
@@ -206,7 +209,7 @@ function generateMegaSyntheticAssets(scratchDir) {
     ffmpeg,
     [
       '-y',
-      '-f', 'lavfi', '-i', 'color=c=0x20d0e0:s=640x360:r=30:d=4',
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x20d0e0:s=640x360:r=30:d=4'),
       '-c:v', 'libx264',
       '-crf', '10',
       '-pix_fmt', 'yuv420p',
@@ -222,7 +225,7 @@ function generateMegaSyntheticAssets(scratchDir) {
     ffmpeg,
     [
       '-y',
-      '-f', 'lavfi', '-i', "color=c=black:s=320x180:r=30:d=3,geq=r='min(255,30+N*2)':g='max(0,220-N*2)':b='128'",
+      '-f', 'lavfi', '-i', "color=c=black:s=320x180:r=30:d=3,geq=r='min(255,30+N*2)':g='max(0,220-N*2)':b='128',scale=out_color_matrix=bt709,format=yuv420p",
       '-c:v', 'libx264',
       '-crf', '8',
       '-pix_fmt', 'yuv420p',
@@ -575,29 +578,6 @@ async function getElementRect(cdp, selector, label) {
   )
 }
 
-async function clickTimelineItem(cdp, itemId, doubleClick = false) {
-  const rect = await waitFor(`timeline item ${itemId}`, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector('[data-item-id="${itemId}"]');
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = el.getBoundingClientRect();
-      if (r.width <= 4 || r.height <= 4) return null;
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      const top = document.elementFromPoint(cx, cy);
-      return top && (el === top || el.contains(top)) ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, x: cx, y: cy } : null;
-    })()`),
-  )
-  await sleep(50)
-  await cdp.click(rect.x, rect.y, 1)
-  if (doubleClick) {
-    await sleep(50)
-    await cdp.click(rect.x, rect.y, 2)
-  }
-  await sleep(140)
-  return rect
-}
 
 async function getItemFromSession(cdp, itemId, compositionId = null) {
   const { doc } = await getLiveSessionProject(cdp)
@@ -719,7 +699,7 @@ async function main() {
         await clickTimelineItem(cdp, 'mover-bezier')
         await sleep(160)
         const canvasScale = (await getElementRect(cdp, '[data-engine-preview] canvas', 'preview canvas')).width / 640
-        const bzGizmo = await getElementRect(cdp, '[data-gizmo="border"]', 'mover-bezier gizmo')
+        const bzGizmo = await gizmoMovePoint(cdp, 'mover-bezier gizmo')
         await mouseDrag(cdp, bzGizmo.x, bzGizmo.y, bzGizmo.x - 100, bzGizmo.y - 40, 8)
         const expectedMoverY = 80 - 40 / canvasScale
         const moverAfterDrag = await waitFor('mover-bezier moved by 2D gizmo', async () => {
@@ -727,7 +707,7 @@ async function main() {
           return item && Math.abs(item.transform.y - expectedMoverY) < 8 ? item.transform : null
         })
         // Verify Esc-cancel preserves selection
-        const bzGizmo2 = await getElementRect(cdp, '[data-gizmo="border"]', 'mover-bezier gizmo pre-esc')
+        const bzGizmo2 = await gizmoMovePoint(cdp, 'mover-bezier gizmo pre-esc')
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bzGizmo2.x, y: bzGizmo2.y, buttons: 0 })
         await sleep(20)
         await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bzGizmo2.x, y: bzGizmo2.y, button: 'left', clickCount: 1, buttons: 1 })
@@ -859,7 +839,7 @@ async function main() {
         await sleep(200)
         await cdp.evalValue(`window.__m3Select?.(['cm-box'])`)
         await sleep(160)
-        const mGizmo = await getElementRect(cdp, '[data-gizmo="border"]', 'Motion cm-box gizmo')
+        const mGizmo = await gizmoMovePoint(cdp, 'Motion cm-box gizmo')
         await mouseDrag(cdp, mGizmo.x, mGizmo.y, mGizmo.x + 60, mGizmo.y - 35, 8)
         await waitFor('cm-box moved in Motion', async () => {
           const item = await getItemFromSession(cdp, 'cm-box', 'comp-mega')

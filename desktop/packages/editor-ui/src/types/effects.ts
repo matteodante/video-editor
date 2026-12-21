@@ -27,6 +27,19 @@ export interface ItemEffect {
   audioPulse?: AudioPulseModulation
 }
 
+/** Match the same occurrence of an effect across a selection. Instance IDs are local to a clip. */
+export function getMappedSelectionEffectEntry(
+  displayEffects: readonly ItemEffect[] | undefined,
+  itemEffects: readonly ItemEffect[] | undefined,
+  displayEffectId: string,
+): ItemEffect | null {
+  const display = displayEffects?.find((entry) => entry.id === displayEffectId)
+  if (!display || !displayEffects || !itemEffects) return null
+  const matches = (entry: ItemEffect) => entry.effect.gpuEffectType === display.effect.gpuEffectType
+  const occurrence = displayEffects.filter(matches).indexOf(display)
+  return itemEffects.filter(matches)[occurrence] ?? null
+}
+
 interface EffectPreset {
   id: string
   name: string

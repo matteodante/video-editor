@@ -837,7 +837,7 @@ pub(crate) fn crop_property_pixels(
     property: &PropertyId,
     dims: (f64, f64),
 ) -> Option<f64> {
-    let resolved = normalize_crop(crop).unwrap_or_default();
+    let resolved = crop.copied().unwrap_or_default();
     let width = 1f64.max(dims.0);
     let height = 1f64.max(dims.1);
     let reference = 1f64.max(dims.0.min(dims.1));
@@ -858,10 +858,12 @@ pub fn animated_crop(
     frame: f64,
     dims: (f64, f64),
 ) -> Option<CropSettings> {
-    let mut resolved = normalize_crop(crop);
     let Some(keyframes) = keyframes else {
-        return resolved;
+        return normalize_crop(crop);
     };
+    // Apply every animated edge before clamping opposite pairs. A static feather can belong
+    // entirely to animated edges, and an overridden base edge must not constrain another lane.
+    let mut resolved = crop.copied().unwrap_or_default();
     let width = 1f64.max(dims.0);
     let height = 1f64.max(dims.1);
     let reference = 1f64.max(dims.0.min(dims.1));
@@ -870,27 +872,21 @@ pub fn animated_crop(
         if lane.is_empty() {
             continue;
         }
-        let c = resolved.unwrap_or_default();
         let (ratio, dimension, signed) = match property {
-            PropertyId::CropLeft => (c.left, width, false),
-            PropertyId::CropRight => (c.right, width, false),
-            PropertyId::CropTop => (c.top, height, false),
-            PropertyId::CropBottom => (c.bottom, height, false),
-            _ => (c.softness, reference, true),
+            PropertyId::CropLeft => (&mut resolved.left, width, false),
+            PropertyId::CropRight => (&mut resolved.right, width, false),
+            PropertyId::CropTop => (&mut resolved.top, height, false),
+            PropertyId::CropBottom => (&mut resolved.bottom, height, false),
+            _ => (&mut resolved.softness, reference, true),
         };
-        let base = ratio_to_pixels(ratio, dimension, signed);
-        let value = pixels_to_ratio(interpolate(lane, frame, base), dimension, signed);
-        let mut next = resolved.unwrap_or_default();
-        match property {
-            PropertyId::CropLeft => next.left = Some(value),
-            PropertyId::CropRight => next.right = Some(value),
-            PropertyId::CropTop => next.top = Some(value),
-            PropertyId::CropBottom => next.bottom = Some(value),
-            _ => next.softness = Some(value),
-        }
-        resolved = normalize_crop(Some(&next));
+        let base = ratio_to_pixels(*ratio, dimension, signed);
+        *ratio = Some(pixels_to_ratio(
+            interpolate(lane, frame, base),
+            dimension,
+            signed,
+        ));
     }
-    resolved
+    normalize_crop(Some(&resolved))
 }
 
 #[cfg(test)]

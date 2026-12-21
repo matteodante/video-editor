@@ -15,7 +15,7 @@ import {
 import { useSelectionStore } from '@/shared/state/selection'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { canJoinMultipleItems } from '@/features/timeline/utils/clip-utils'
-import { canLinkSelection, hasLinkedItems } from '@/features/timeline/utils/linked-items'
+import { canLinkSelection, getEditLockedTrackIds, hasLinkedItems } from '@/features/timeline/utils/linked-items'
 import {
   insertFreezeFrame,
   linkItems,
@@ -293,7 +293,7 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
 
       if (selectedItems.length < 2) return
 
-      if (canJoinMultipleItems(selectedItems)) {
+      if (canJoinMultipleItems(selectedItems, getEditLockedTrackIds(useItemsStore.getState().tracks))) {
         event.preventDefault()
         joinItems(selectedItemIds)
       }

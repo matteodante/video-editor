@@ -382,20 +382,13 @@ fn exec_create(
 
     let tl = timeline_mut(project, composition_id.as_deref())?;
     if !replace_item_ids.is_empty() {
-        tl.layers
-            .retain(|l| !replace_item_ids.iter().any(|id| id == &l.id));
-        tl.masks
-            .retain(|m| !replace_item_ids.iter().any(|id| id == &m.id));
-        tl.controllers
-            .retain(|c| !replace_item_ids.iter().any(|id| id == &c.id));
-        tl.adjustments
-            .retain(|a| !replace_item_ids.iter().any(|id| id == &a.id));
-        tl.audio
-            .retain(|a| !replace_item_ids.iter().any(|id| id == &a.id));
-        tl.cameras
-            .retain(|c| !replace_item_ids.iter().any(|id| id == &c.id));
-        tl.lights
-            .retain(|l| !replace_item_ids.iter().any(|id| id == &l.id));
+        tl.layers.retain(|l| !replace_item_ids.contains(&l.id));
+        tl.masks.retain(|m| !replace_item_ids.contains(&m.id));
+        tl.controllers.retain(|c| !replace_item_ids.contains(&c.id));
+        tl.adjustments.retain(|a| !replace_item_ids.contains(&a.id));
+        tl.audio.retain(|a| !replace_item_ids.contains(&a.id));
+        tl.cameras.retain(|c| !replace_item_ids.contains(&c.id));
+        tl.lights.retain(|l| !replace_item_ids.contains(&l.id));
         for id in replace_item_ids {
             tl.keyframes.remove(id);
             tl.extrusions.remove(id);
@@ -419,6 +412,7 @@ fn exec_create(
             width: comp_w,
             height: comp_h,
             source_start: 0,
+            remainder: None,
             speed: 1.0,
             source_fps: Some(comp_fps),
         },

@@ -263,6 +263,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             edge: TrimEdge::End,
             delta: 2,
             linked_item_ids: Vec::new(),
+            linked_selection: true,
             sync_locked_track_ids: ids(&["t1"]),
             locked_track_ids: Vec::new(),
             split_ids: BTreeMap::new(),
@@ -275,6 +276,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             right_item_id: "r-b".into(),
             delta: if seq.is_multiple_of(2) { 2 } else { -2 },
             linked_edits: Vec::new(),
+            linked_selection: true,
             locked_track_ids: Vec::new(),
             media_durations: BTreeMap::new(),
         },
@@ -283,6 +285,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             item_id: "r-b".into(),
             delta: if seq.is_multiple_of(2) { 3 } else { -3 },
             linked_item_ids: Vec::new(),
+            linked_selection: true,
             locked_track_ids: Vec::new(),
             media_durations: BTreeMap::new(),
         },
@@ -291,6 +294,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             item_id: "r-b".into(),
             delta: if seq.is_multiple_of(2) { 2 } else { -2 },
             linked_item_ids: Vec::new(),
+            linked_selection: true,
             locked_track_ids: Vec::new(),
             media_durations: BTreeMap::new(),
             origin_ids: BTreeMap::new(),
@@ -320,6 +324,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
     } else {
         Vec::new()
     };
+    let linked_selection = pick & 2048 == 0;
     let media_durations = if pick & 32 == 0 {
         BTreeMap::from([("mv".to_owned(), 1_000_000.0)])
     } else {
@@ -383,6 +388,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
             },
             delta: b,
             linked_item_ids: linked,
+            linked_selection,
             sync_locked_track_ids: ids(sync),
             locked_track_ids: locked,
             split_ids: BTreeMap::new(),
@@ -401,6 +407,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
                 left_item_id: left.into(),
                 right_item_id: right.into(),
                 delta: b,
+                linked_selection,
                 linked_edits: if pick & 16 == 0 {
                     vec![RollPair {
                         left_item_id: partners.0.into(),
@@ -418,6 +425,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
             item_id: item.into(),
             delta: b,
             linked_item_ids: linked,
+            linked_selection,
             locked_track_ids: locked,
             media_durations,
         },
@@ -426,6 +434,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
             item_id: item.into(),
             delta: b,
             linked_item_ids: linked,
+            linked_selection,
             locked_track_ids: locked,
             media_durations,
             origin_ids: BTreeMap::new(),
@@ -1357,6 +1366,7 @@ fn a_sync_locked_ripple_that_cuts_a_linked_pair_links_the_right_halves_anew() {
                 edge: TrimEdge::End,
                 delta: 10,
                 linked_item_ids: Vec::new(),
+                linked_selection: true,
                 sync_locked_track_ids: ids(&["t2", "t3"]),
                 locked_track_ids: Vec::new(),
                 split_ids: BTreeMap::from([

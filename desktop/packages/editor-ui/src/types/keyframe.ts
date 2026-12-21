@@ -403,6 +403,7 @@ export interface KeyframeClipboard {
     value: number
     easing: EasingType
     easingConfig?: EasingConfig
+    vector?: Pick<VectorKeyframe, 'value' | 'spatial' | 'temporalEase'>
   }>
   sourceItemId?: string
   originFrame: number

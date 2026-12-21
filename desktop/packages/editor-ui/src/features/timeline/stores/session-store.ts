@@ -38,11 +38,12 @@ import {
   applyMarkerInOutSnapshot,
   captureMarkerInOutSnapshot,
   captureInsertProjectionGuard,
-  commandReferencesMissingTarget,
+  shouldDropAfterRefusal,
   getSessionBridge,
   mergeDisplayMeta,
   needsUiCompanionForCommand,
   packTypedCommand,
+  markProjectionCurrent,
   projectSessionOrThrow,
   resolveBaseRevisionWithGuard,
   sameMarkerInOut,
@@ -153,7 +154,7 @@ async function reprojectStaleSession(): Promise<void> {
     if (runtime.mutationEpoch !== epoch || runtime.sessionGeneration !== gen || !settled()) return
     const currentMeta = useSessionStore.getState().displayMeta
     const projected = projectSessionOrThrow(json, currentMeta)
-    runtime.projectionStale = false
+    markProjectionCurrent(runtime)
     runtime.lastAcceptedDoc = projected
     runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqBeforeFetch)
     if (rev !== null) {
@@ -377,7 +378,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         set({ ...(afterDoc ? { lastCommittedDoc: afterDoc } : {}), revision: get().revision + 1 })
         const ticket = ++runtime.editsWithoutSession
         const queuedGen = runtime.sessionGeneration
-        const queuedAtRefusalEpoch = runtime.refusalEpoch
+        const queuedAtRefusalEpoch = runtime.rollbackPending ? null : runtime.refusalEpoch
         const tracksAuthoritative = !options?.optimisticApply
         const insertGuard = captureInsertProjectionGuard(runtime, finalCmd)
         if (tracksAuthoritative) runtime.pendingAuthoritativeCommands += 1
@@ -390,11 +391,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
               }
               return
             }
-            if (
-              queuedAtRefusalEpoch !== runtime.refusalEpoch &&
-              runtime.lastAcceptedDoc &&
-              commandReferencesMissingTarget(finalCmd, runtime.lastAcceptedDoc, activeCompositionArg(get().activeContextKey))
-            ) {
+            if (shouldDropAfterRefusal(runtime, queuedAtRefusalEpoch, finalCmd, get().activeContextKey)) {
               dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
               runtime.projectionStale = true
               return
@@ -421,6 +418,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
               return
             }
             runtime.refusalEpoch += 1
+            runtime.rollbackPending = true
             dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
             if (isRevisionConflictError(classified)) {
               await tryResyncSessionFromEngine(bridge, { syncDepth: true })
@@ -476,7 +474,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
                 afterCommitUi()
                 entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
               }
-              runtime.projectionStale = false
+              markProjectionCurrent(runtime)
               runtime.lastAcceptedDoc = projected
               runtime.lastProjectedRevision = delta.revision
               runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterApply)
@@ -549,22 +547,14 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         return null
       }
       const queuedGen = runtime.sessionGeneration
-      const queuedAtRefusalEpoch = runtime.refusalEpoch
+      const queuedAtRefusalEpoch = runtime.rollbackPending ? null : runtime.refusalEpoch
       const tracksAuthoritative = !hasOptimisticMutation
       const insertGuard = captureInsertProjectionGuard(runtime, command, baseRevision)
       if (tracksAuthoritative) runtime.pendingAuthoritativeCommands += 1
       return enqueueBridgeTask(async () => {
         try {
         if (queuedGen !== runtime.sessionGeneration) return null
-        if (
-          queuedAtRefusalEpoch !== runtime.refusalEpoch &&
-          runtime.lastAcceptedDoc &&
-          commandReferencesMissingTarget(
-            command,
-            runtime.lastAcceptedDoc,
-            activeCompositionArg(get().activeContextKey),
-          )
-        ) {
+        if (shouldDropAfterRefusal(runtime, queuedAtRefusalEpoch, command, get().activeContextKey)) {
           dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
           runtime.projectionStale = true
           return null
@@ -587,6 +577,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
             throw classified
           }
           runtime.refusalEpoch += 1
+          if (hasOptimisticMutation) runtime.rollbackPending = true
           dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
           if (isRevisionConflictError(classified)) {
             await tryResyncSessionFromEngine(bridge, { syncDepth: true })
@@ -699,7 +690,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
                 ...(uiCompanionUndoRedo ?? {}),
               }
             }
-            runtime.projectionStale = false
+            markProjectionCurrent(runtime)
             runtime.lastAcceptedDoc = projected
             runtime.lastProjectedRevision = delta.revision
             runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterApply)

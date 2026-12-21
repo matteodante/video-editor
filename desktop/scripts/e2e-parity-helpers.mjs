@@ -12,6 +12,12 @@ export const SAMPLE_GRID = [
   [0.15, 0.85], [0.325, 0.85], [0.5, 0.85], [0.675, 0.85], [0.85, 0.85],
 ]
 
+// A bt709 output tag alone leaves lavfi's default YUV conversion in the samples.
+// Generate RGB first so the numeric oracle and the file use the same matrix.
+export function bt709Source(filter) {
+  return `${filter},format=rgb24,scale=out_color_matrix=bt709,format=yuv420p`
+}
+
 export function findFfmpeg() {
   const rel =
     process.platform === 'win32'
@@ -61,6 +67,51 @@ export async function assertWorkspaceTab(cdp, expectedId, stepLabel) {
   )
 }
 
+// The pivot intercepts clicks at the centre. Hit-test a point on the actual
+// translate surface, keeping scale and rotation measurements centred.
+export async function gizmoMovePoint(cdp, label) {
+  return waitFor(label, () => cdp.evalValue(`(() => {
+    const el = document.querySelector('[data-gizmo="border"]')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const y = r.top + r.height / 2
+    for (const fraction of [0.62, 0.38, 0.7, 0.3]) {
+      const x = r.left + fraction * r.width
+      if (document.elementFromPoint(x, y) === el) return { x, y }
+    }
+    return null
+  })()`))
+}
+
+export async function clickTimelineItem(cdp, itemId, doubleClick = false) {
+  const readRect = (scroll) => cdp.evalValue(`(() => {
+    const el = document.querySelector('[data-timeline-item][data-item-id="${itemId}"]')
+    if (!el) return null
+    if (${scroll}) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+    const r = el.getBoundingClientRect()
+    if (r.width <= 4 || r.height <= 4) return null
+    const x = r.left + r.width / 2, y = r.top + r.height / 2
+    return el.contains(document.elementFromPoint(x, y)) ? { ...r.toJSON(), x, y } : null
+  })()`)
+  // A workspace switch restores the track divider after the first DOM layout.
+  // Wait for that scroll to be painted before choosing the mouse coordinates.
+  const rect = await waitFor(`settled timeline item ${itemId}`, async () => {
+    const first = await readRect(true)
+    if (!first) return null
+    await cdp.send('Page.captureScreenshot', { clip: { x: first.x, y: first.y, width: 1, height: 1, scale: 1 } })
+    await sleep(80)
+    const settled = await readRect(false)
+    return settled && settled.x === first.x && settled.y === first.y ? settled : null
+  })
+  await cdp.click(rect.x, rect.y, 1)
+  if (doubleClick) {
+    await sleep(50)
+    await cdp.click(rect.x, rect.y, 2)
+  }
+  await sleep(140)
+  return rect
+}
+
 export async function clickTestId(cdp, testId) {
   const rect = await waitFor(`[data-testid="${testId}"]`, () =>
     cdp.evalValue(`(() => {
@@ -105,25 +156,32 @@ export async function captureDirectPreviewPng(cdp, outPngPath = null) {
 }
 
 export async function captureLiveViewportPng(cdp, outPngPath = null) {
-  const rect = await waitFor('live preview canvas rect', () =>
-    cdp.evalValue(`(() => {
+  // Dock layouts can resize while CDP is capturing the window. Only crop a
+  // screenshot measured in the same viewport and canvas on both sides.
+  const measure = () => cdp.evalValue(`(() => {
       const host = document.querySelector('[data-engine-preview]');
-      if (!host) return null;
-      const target = host.querySelector('canvas') || host;
+      const target = host?.querySelector('canvas');
+      if (!target) return null;
       const r = target.getBoundingClientRect();
       return r.width >= 32 && r.height >= 32
-        ? { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height }
+        ? { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height,
+            winW: innerWidth, winH: innerHeight, dpr: devicePixelRatio,
+            pixelsW: target.width, pixelsH: target.height }
         : null;
-    })()`),
-  )
-  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    })()`)
+  const { rect, shot } = await waitFor('stable preview canvas during capture', async () => {
+    const rect = await measure()
+    if (!rect) return null
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    return JSON.stringify(rect) === JSON.stringify(await measure()) ? { rect, shot } : null
+  })
   const croppedB64 = await cdp.evalValue(`(async () => {
     const bin = atob(${JSON.stringify(shot.data)});
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none' });
-    const scaleX = bmp.width / window.innerWidth;
-    const scaleY = bmp.height / window.innerHeight;
+    const scaleX = bmp.width / ${rect.winW};
+    const scaleY = bmp.height / ${rect.winH};
     const sx = ${rect.x} * scaleX;
     const sy = ${rect.y} * scaleY;
     const sw = ${rect.width} * scaleX;
@@ -517,10 +575,13 @@ export async function dispatchOrThrow(cdp, command) {
 }
 
 export async function saveAndWaitRevision(cdp, projectSavePath, minRev, cmdMod) {
+  // The initial fixture or a prior autosave can already have this revision.
+  const before = fs.statSync(projectSavePath, { throwIfNoEntry: false, bigint: true })
   await cdp.keyChord({ key: 's', code: 'KeyS', keyCode: 83, modifiers: cmdMod })
   await waitFor(`project.json saved >= rev ${minRev}`, () => {
-    if (!fs.existsSync(projectSavePath)) return false
     try {
+      const current = fs.statSync(projectSavePath, { bigint: true })
+      if (before && current.ino === before.ino && current.mtimeNs === before.mtimeNs) return false
       const disk = JSON.parse(fs.readFileSync(projectSavePath, 'utf8'))
       return disk.revision >= minRev
     } catch {
@@ -658,7 +719,9 @@ export function exportAndExtractFrames({
     const pngPath = path.join(outDir, `${tag}-frame-${frame}.png`)
     execFileSync(
       ffmpeg,
-      ['-y', '-i', mp4Path, '-vf', `select=eq(n\\,${relIndex}),format=rgb24`, '-vframes', '1', pngPath],
+      // Reconstruct the exported 4:2:0 left-sited chroma at full RGB resolution.
+      // Keep matrix and range from the bitstream so wrong tags still fail.
+      ['-y', '-i', mp4Path, '-vf', `select=eq(n\\,${relIndex}),scale=flags=bicubic+full_chroma_int+accurate_rnd:in_h_chr_pos=0:in_v_chr_pos=128,format=rgb24`, '-vframes', '1', pngPath],
       { stdio: 'pipe' },
     )
     if (!fs.existsSync(pngPath)) {
@@ -824,6 +887,7 @@ export async function compareFrameParity({
   mediaArgs,
   tag = `frame-${frame}`,
   settleMs = 400,
+  minLiveNonBlackPoints = 0,
   compositionId = null,
   expectedRegions = null,
   exportedFramePng = null,
@@ -835,8 +899,18 @@ export async function compareFrameParity({
   const directPngPath = path.join(outDir, `direct-${tag}.png`)
   const refPng = path.join(outDir, `ref-${tag}.png`)
 
-  const { pngBuffer: liveBuf, rect: viewportRect } = await captureLiveViewportPng(cdp, livePngPath)
   const directBuf = await captureDirectPreviewPng(cdp, directPngPath)
+  // After exporting, the compositor can briefly show an empty surface while
+  // the engine already has a frame. Only opt in for known non-black scenes.
+  const { pngBuffer: liveBuf, rect: viewportRect, liveGrid } = await waitFor(
+    `${tag}: live preview painted`,
+    async () => {
+      const capture = await captureLiveViewportPng(cdp, livePngPath)
+      const liveGrid = await samplePngAtGrid(cdp, capture.pngBuffer, SAMPLE_GRID)
+      if (minLiveNonBlackPoints && analyzeGridSamples(liveGrid).nonBlackPoints < minLiveNonBlackPoints) return null
+      return { ...capture, liveGrid }
+    }, 5000,
+  )
 
   if (compositionId) {
     const { doc } = await getLiveSessionProject(cdp)
@@ -856,7 +930,6 @@ export async function compareFrameParity({
   const fullLiveVsOffline = await comparePngFullFrame(cdp, liveBuf, refPng, liveCompareOpts)
   const fullLiveVsDirect = await comparePngFullFrame(cdp, liveBuf, directBuf, liveCompareOpts)
 
-  const liveGrid = await samplePngAtGrid(cdp, liveBuf, SAMPLE_GRID)
   const directGrid = await samplePngAtGrid(cdp, directBuf, SAMPLE_GRID)
   const refGrid = await samplePngAtGrid(cdp, refPng, SAMPLE_GRID)
   const metrics = compareSampleGrids(liveGrid, refGrid)
@@ -866,7 +939,8 @@ export async function compareFrameParity({
   let fullExportVsDirect = null
   if (exportedFramePng) {
     fullExportVsOffline = await comparePngFullFrame(cdp, exportedFramePng, refPng)
-    fullExportVsDirect = await comparePngFullFrame(cdp, exportedFramePng, directBuf)
+    // Measure both comparisons on the project grid, independent of display DPI.
+    fullExportVsDirect = await comparePngFullFrame(cdp, directBuf, exportedFramePng)
   }
 
   await cdp.capturePng(`live-${tag}.png`)
@@ -1071,4 +1145,53 @@ export function analyzeAudioWindow(pcm, startSec, endSec, probeFreqs = [440, 880
     peakRDbfs: toDbfs(peakR),
     tones,
   }
+}
+
+export async function expandMotionLayer(cdp, itemId) {
+  // Wait for the dock geometry to settle. A remount can discard a click even
+  // when the new button occupies exactly the same position.
+  let previous
+  let clickedAt = -Infinity
+  let repainted = false
+  await waitFor(`expanded Motion properties for ${itemId}`, async () => {
+    const target = await cdp.evalValue(`(() => {
+      const id = CSS.escape(${JSON.stringify(itemId)});
+      const shell = document.querySelector('[data-testid="motion-dopesheet-shell-' + id + '"]');
+      if (shell) {
+        // Off-screen lanes are virtualized when the dock changes size.
+        shell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return { open: !!shell.querySelector('input[data-dopesheet-property="opacity"]'),
+          near: shell.dataset.motionDopesheetNearViewport };
+      }
+      const cell = document.querySelector('[data-testid="motion-layer-name-cell-' + id + '"]');
+      const btn = cell?.querySelector('button[aria-label*="Expand" i], button[aria-label*="Espandi" i]');
+      if (!btn) return null;
+      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = btn.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return btn.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`)
+    if (target?.open) return true
+    if (target?.near === 'false' && !repainted) {
+      // Occluded Electron windows may defer IntersectionObserver until a paint.
+      await cdp.send('Page.captureScreenshot', { format: 'png' })
+      repainted = true
+    }
+    if (target?.x != null && target.x === previous?.x && target.y === previous?.y && performance.now() - clickedAt > 800) {
+      await cdp.click(target.x, target.y, 1)
+      clickedAt = performance.now()
+    }
+    previous = target
+    return false
+  }).catch(async (err) => {
+    await cdp.capturePng('motion-expand-failure.png').catch(() => {})
+    const state = await cdp.evalValue(`(() => ({
+      layers: [...document.querySelectorAll('[data-testid^="motion-layer-name-cell-"]')].map(el =>
+        [el.dataset.testid, ...[...el.querySelectorAll('button')].map(b => b.ariaLabel)]),
+      shells: [...document.querySelectorAll('[data-testid^="motion-dopesheet-shell-"]')].map(el =>
+        [el.dataset.testid, el.dataset.motionDopesheetNearViewport, el.getBoundingClientRect().toJSON(),
+          [...el.querySelectorAll('input')].map(input => [input.dataset.dopesheetProperty, input.ariaLabel])]),
+    }))()`).catch(() => null)
+    throw new Error(`${err.message}: ${JSON.stringify({ previous, repainted, state })}`, { cause: err })
+  })
 }

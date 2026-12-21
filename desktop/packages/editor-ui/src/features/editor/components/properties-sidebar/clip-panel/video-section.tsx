@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Crop, RotateCcw, Video } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -19,10 +19,11 @@ import {
   useCompositionsStore,
   useItemsStore,
   useKeyframesStore,
+  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
-import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
+import { clearCropPreview, useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import {
   getAutoKeyframeOperation,
   getCropPropertyValue,
@@ -34,6 +35,7 @@ import {
 import { PropertySection, PropertyRow, SliderInput } from '../components'
 import { demixValue, getMixedValue } from '../utils'
 import {
+  clampCropEdgePixels,
   cropPixelsToRatio,
   cropSignedPixelsToRatio,
   getCropSoftnessReferenceDimension,
@@ -52,10 +54,6 @@ const CROP_EVAL_PROPERTIES = [
   'cropSoftness',
 ] as const
 
-function snapCropPixels(value: number): number {
-  return Number.isFinite(value) ? Math.round(value) : 0
-}
-
 interface VideoSectionProps {
   items: TimelineItem[]
 }
@@ -69,12 +67,17 @@ type ResolvedCropState = {
   dimensions: CropDimensions
 }
 
-const CROP_EDGE_PROPERTY: Record<CropEdge, Exclude<CropProperty, 'cropSoftness'>> = {
+type CropControl = CropEdge | 'softness'
+
+const CROP_EDGE_PROPERTY: Record<CropControl, CropProperty> = {
   left: 'cropLeft',
   right: 'cropRight',
   top: 'cropTop',
   bottom: 'cropBottom',
+  softness: 'cropSoftness',
 }
+
+const OPPOSITE = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const
 
 function getCropDimensions(item: CropItem): CropDimensions {
   if (item.type === 'composition') {
@@ -95,31 +98,16 @@ function getSharedCropDimension(items: CropItem[], dimension: keyof CropDimensio
   return Math.min(...items.map((item) => getCropDimensions(item)[dimension]))
 }
 
-function buildCropUpdate(
-  crop: CropSettings | undefined,
-  edge: CropEdge,
-  pixels: number,
-  dimensions: CropDimensions,
-): CropSettings | undefined {
-  const dimension = edge === 'left' || edge === 'right' ? dimensions.width : dimensions.height
-  return normalizeCropSettings({
-    ...crop,
-    [edge]: cropPixelsToRatio(snapCropPixels(pixels), dimension),
-  })
-}
-
-function buildCropSoftnessUpdate(
-  crop: CropSettings | undefined,
-  pixels: number,
-  dimensions: CropDimensions,
-): CropSettings | undefined {
-  return normalizeCropSettings({
-    ...crop,
-    softness: cropSignedPixelsToRatio(
-      snapCropPixels(pixels),
-      Math.max(1, getCropSoftnessReferenceDimension(dimensions.width, dimensions.height)),
-    ),
-  })
+function cropEdit(state: ResolvedCropState, edge: CropControl, value: number) {
+  const { width, height } = state.dimensions
+  if (edge === 'softness') {
+    const dimension = Math.max(1, getCropSoftnessReferenceDimension(width, height))
+    const pixels = Number.isFinite(value) ? Math.round(value) : 0
+    return { pixels, ratio: cropSignedPixelsToRatio(pixels, dimension) }
+  }
+  const dimension = edge === 'left' || edge === 'right' ? width : height
+  const pixels = clampCropEdgePixels(value, dimension, state.crop?.[OPPOSITE[edge]] ?? 0)
+  return { pixels, ratio: cropPixelsToRatio(pixels, dimension) }
 }
 
 function getResolvedCropState(
@@ -375,109 +363,63 @@ export function VideoSection({ items }: VideoSectionProps) {
     [videoItemIds, commitPreviewClear],
   )
 
+  const liveCrops = useRef<Record<string, { crop: CropSettings }>>({})
+  useEffect(
+    () => () => {
+      for (const [id, { crop }] of Object.entries(liveCrops.current)) clearCropPreview(id, crop)
+    },
+    [],
+  )
+
   const previewCropEdge = useCallback(
-    (edge: CropEdge, pixels: number) => {
-      const previews: Record<string, { crop: CropItem['crop'] }> = {}
-      cropItems.forEach((item) => {
-        const cropState = resolvedCropStatesByItem.get(item.id)
-        if (!cropState) return
-        previews[item.id] = {
-          crop: buildCropUpdate(cropState.crop, edge, pixels, cropState.dimensions),
-        }
-      })
+    (edge: CropControl, value: number) => {
+      const previews: typeof liveCrops.current = {}
+      for (const item of cropItems) {
+        const state = resolvedCropStatesByItem.get(item.id)
+        if (!state) continue
+        const { ratio } = cropEdit(state, edge, value)
+        // Keep a concrete override even when dragging the last inset back to zero.
+        previews[item.id] = { crop: { ...state.crop, [edge]: ratio } }
+      }
+      liveCrops.current = previews
       setPropertiesPreviewNew(previews)
     },
     [cropItems, resolvedCropStatesByItem, setPropertiesPreviewNew],
   )
 
   const commitCropEdge = useCallback(
-    (edge: CropEdge, pixels: number) => {
-      const property = CROP_EDGE_PROPERTY[edge]
-      const snappedPixels = snapCropPixels(pixels)
-      const autoOps: AutoKeyframeOperation[] = []
-
-      cropItems.forEach((item) => {
-        const operation = getAutoKeyframeOperation(
-          item,
-          keyframesByItemId.get(item.id) ?? undefined,
-          property,
-          snappedPixels,
-          currentFrame,
-        )
-        if (operation) {
-          autoOps.push(operation)
-          return
+    (edge: CropControl, value: number) => {
+      const previews = liveCrops.current
+      liveCrops.current = {}
+      const apply = () => {
+        const autoOps: AutoKeyframeOperation[] = []
+        for (const item of cropItems) {
+          const state = resolvedCropStatesByItem.get(item.id)
+          if (!state) continue
+          const { pixels, ratio } = cropEdit(state, edge, value)
+          const operation = getAutoKeyframeOperation(
+            item,
+            keyframesByItemId.get(item.id) ?? undefined,
+            CROP_EDGE_PROPERTY[edge],
+            pixels,
+            currentFrame,
+          )
+          if (operation) autoOps.push(operation)
+          else updateItem(item.id, { crop: normalizeCropSettings({ ...item.crop, [edge]: ratio }) })
         }
-
-        updateItem(item.id, {
-          crop: buildCropUpdate(item.crop, edge, snappedPixels, getCropDimensions(item)),
-        })
-      })
-
-      if (autoOps.length > 0) {
-        applyAutoKeyframeOperations(autoOps)
+        if (autoOps.length) applyAutoKeyframeOperations(autoOps)
       }
-
-      commitPreviewClear()
-    },
-    [
-      commitPreviewClear,
-      currentFrame,
-      keyframesByItemId,
-      cropItems,
-    ],
-  )
-
-  const previewCropSoftness = useCallback(
-    (pixels: number) => {
-      const previews: Record<string, { crop: CropItem['crop'] }> = {}
-      cropItems.forEach((item) => {
-        const cropState = resolvedCropStatesByItem.get(item.id)
-        if (!cropState) return
-        previews[item.id] = {
-          crop: buildCropSoftnessUpdate(cropState.crop, pixels, cropState.dimensions),
+      try {
+        if (cropItems.length > 1) {
+          useSessionStore.getState().runInTransaction('crop-selection', { type: 'UPDATE_ITEM' }, apply)
+        } else {
+          apply()
         }
-      })
-      setPropertiesPreviewNew(previews)
-    },
-    [cropItems, resolvedCropStatesByItem, setPropertiesPreviewNew],
-  )
-
-  const commitCropSoftness = useCallback(
-    (pixels: number) => {
-      const snappedPixels = snapCropPixels(pixels)
-      const autoOps: AutoKeyframeOperation[] = []
-
-      cropItems.forEach((item) => {
-        const operation = getAutoKeyframeOperation(
-          item,
-          keyframesByItemId.get(item.id) ?? undefined,
-          'cropSoftness',
-          snappedPixels,
-          currentFrame,
-        )
-        if (operation) {
-          autoOps.push(operation)
-          return
-        }
-
-        updateItem(item.id, {
-          crop: buildCropSoftnessUpdate(item.crop, snappedPixels, getCropDimensions(item)),
-        })
-      })
-
-      if (autoOps.length > 0) {
-        applyAutoKeyframeOperations(autoOps)
+      } finally {
+        for (const [id, { crop }] of Object.entries(previews)) clearCropPreview(id, crop)
       }
-
-      commitPreviewClear()
     },
-    [
-      commitPreviewClear,
-      currentFrame,
-      keyframesByItemId,
-      cropItems,
-    ],
+    [cropItems, currentFrame, keyframesByItemId, resolvedCropStatesByItem],
   )
 
   const resetCropEdge = useCallback(
@@ -499,8 +441,8 @@ export function VideoSection({ items }: VideoSectionProps) {
       return Math.abs(getResolvedCropPropertyValue(cropState, 'cropSoftness') ?? 0) > CROP_TOLERANCE
     })
     if (!needsUpdate) return
-    commitCropSoftness(0)
-  }, [commitCropSoftness, cropItems, resolvedCropStatesByItem])
+    commitCropEdge('softness', 0)
+  }, [commitCropEdge, cropItems, resolvedCropStatesByItem])
 
   const handleResetSpeed = useCallback(() => {
     setDraftSpeed(null)
@@ -763,8 +705,8 @@ export function VideoSection({ items }: VideoSectionProps) {
           <div className="flex items-center gap-1 w-full">
             <SliderInput
               value={cropSoftness}
-              onChange={commitCropSoftness}
-              onLiveChange={previewCropSoftness}
+              onChange={(value) => commitCropEdge('softness', value)}
+              onLiveChange={(value) => previewCropEdge('softness', value)}
               min={-maxCropSoftness}
               max={maxCropSoftness}
               step={CROP_STEP}

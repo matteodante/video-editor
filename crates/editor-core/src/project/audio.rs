@@ -68,6 +68,13 @@ fn collect_timeline_audio(
     } else {
         ctx.project_fps / timeline_fps / parent_speed
     };
+    let outer_frame = |frame: i64| {
+        if depth == 0 {
+            frame as f64
+        } else {
+            parent_offset_frames + frame as f64 * time_scale
+        }
+    };
     let any_solo = timeline.tracks.iter().any(|t| t.solo);
     let mut tracks: Vec<&Track> = timeline.tracks.iter().collect();
     tracks.sort_by(|a, b| b.order.total_cmp(&a.order));
@@ -100,16 +107,8 @@ fn collect_timeline_audio(
                     continue;
                 }
                 if let Some(comp) = ctx.compositions.get(comp_id) {
-                    let outer_from = if depth == 0 {
-                        a.from as f64
-                    } else {
-                        parent_offset_frames + (a.from as f64) * time_scale
-                    };
-                    let outer_end = if depth == 0 {
-                        (a.from + a.duration_in_frames) as f64
-                    } else {
-                        parent_offset_frames + ((a.from + a.duration_in_frames) as f64) * time_scale
-                    };
+                    let outer_from = outer_frame(a.from);
+                    let outer_end = outer_frame(a.from + a.duration_in_frames);
                     let child_speed = parent_speed * a.speed;
                     let child_fps = a.source_fps.unwrap_or(comp.fps);
                     let child_scale = ctx.project_fps / child_fps / child_speed;
@@ -305,6 +304,7 @@ fn collect_timeline_audio(
                 Content::Composition {
                     id,
                     source_start,
+                    remainder,
                     speed,
                     source_fps,
                     ..
@@ -315,21 +315,14 @@ fn collect_timeline_audio(
                         continue;
                     }
                     if let Some(comp) = ctx.compositions.get(id) {
-                        let outer_from = if depth == 0 {
-                            layer.from as f64
-                        } else {
-                            parent_offset_frames + (layer.from as f64) * time_scale
-                        };
-                        let outer_end = if depth == 0 {
-                            (layer.from + layer.duration_in_frames) as f64
-                        } else {
-                            parent_offset_frames
-                                + ((layer.from + layer.duration_in_frames) as f64) * time_scale
-                        };
+                        let outer_from = outer_frame(layer.from);
+                        let outer_end = outer_frame(layer.from + layer.duration_in_frames);
                         let child_speed = parent_speed * *speed;
                         let child_fps = source_fps.unwrap_or(comp.fps);
                         let child_scale = ctx.project_fps / child_fps / child_speed;
-                        let child_offset = outer_from - (*source_start as f64) * child_scale;
+                        let start = *source_start as f64
+                            + remainder.map_or(0.0, |r| r.num as f64 / r.den as f64);
+                        let child_offset = outer_from - start * child_scale;
 
                         let mut win_lo = outer_from.round() as i64;
                         let mut win_hi = outer_end.round() as i64;

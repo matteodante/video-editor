@@ -11,6 +11,9 @@ use crate::project::types::Track;
 // Draft
 // ---------------------------------------------------------------------------
 
+/// Pieces per source item, sorted by start frame as (start, end, new item id).
+pub(super) type SplitPieces = HashMap<String, Vec<(i64, i64, String)>>;
+
 /// Where an item in the draft comes from, which decides how [`super::transitions::commit`] stores it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Origin {
@@ -300,6 +303,59 @@ impl<'a> Draft<'a> {
             piece_of: None,
             shift: 0,
         });
+    }
+
+    /// Hand off the original link when scene cuts precede the shared part of a split edit.
+    pub(super) fn relink_split_edits(
+        &mut self,
+        tl: &Timeline,
+        left_cut_ids_by_group: HashMap<String, Vec<String>>,
+        pieces_by_orig: &SplitPieces,
+    ) -> Result<(), SessionError> {
+        for (group, item_ids) in left_cut_ids_by_group {
+            let [id] = item_ids.as_slice() else {
+                // Scene cuts can precede the audio in a J/L edit. The original link belongs
+                // to the first overlapping pieces. Shared cuts already got their own links.
+                let start = item_ids
+                    .iter()
+                    .filter_map(|id| pieces_by_orig.get(id)?.first().map(|piece| piece.0))
+                    .max()
+                    .unwrap_or(0);
+                for id in item_ids {
+                    if let Some(pieces) = pieces_by_orig.get(&id)
+                        && let Some((_, _, piece)) =
+                            pieces.iter().find(|(a, b, _)| *a <= start && start < *b)
+                        && piece != &id
+                        && self.item(piece)?.link().is_none()
+                    {
+                        self.item_mut(&id)?.set_link(None);
+                        self.item_mut(piece)?.set_link(Some(group.clone()));
+                    }
+                }
+                continue;
+            };
+            // A solo cut inside the shared interval breaks the link. Outside that interval
+            // the untouched sound or picture may extend past the cut clip on either side.
+            let Some(pieces) = pieces_by_orig.get(id) else {
+                continue;
+            };
+            let Some((_, _, from, to)) = item_meta(tl, id) else {
+                continue;
+            };
+            let overlaps: Vec<_> = effective_linked_items(tl, id, &[], &[], false)
+                .iter()
+                .filter_map(|partner| item_meta(tl, partner))
+                .map(|(_, _, a, b)| (a.max(from), b.min(to)))
+                .collect();
+            for (start, end, piece) in pieces {
+                let keep = !overlaps.is_empty()
+                    && overlaps
+                        .iter()
+                        .all(|(a, b)| a < b && a >= start && b <= end);
+                self.item_mut(piece)?.set_link(keep.then(|| group.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// Moves the right halves of each cut link group out of the group, as [`SplitGroups`] says.

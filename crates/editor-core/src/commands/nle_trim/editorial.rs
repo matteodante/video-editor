@@ -136,7 +136,7 @@ fn merge_item_keyframes(
 ) -> Option<ItemKeyframes> {
     let primary_existing = tl.keyframes.get(primary_id);
     let mut merged_lanes: Vec<crate::keyframes::KeyframeLane> = Vec::new();
-    for (part_id, frame_offset) in parts {
+    for (index, (part_id, frame_offset)) in parts.iter().enumerate() {
         let Some(part_kf) = tl.keyframes.get(part_id) else {
             continue;
         };
@@ -151,27 +151,29 @@ fn merge_item_keyframes(
                     property: lane.property.clone(),
                     keyframes: Vec::new(),
                 });
-                match merged_lanes.last_mut() {
-                    Some(l) => l,
-                    None => continue,
-                }
+                let Some(lane) = merged_lanes.last_mut() else {
+                    continue;
+                };
+                lane
             };
             for kf in &lane.keyframes {
-                let shifted_frame = (kf.frame + *frame_offset as f64).round();
+                // Splits retain hidden copies for interpolation. Only the piece covering a
+                // frame owns its edits. Keep the outside handles of the first and last pieces.
+                let shifted_frame = kf.frame + *frame_offset as f64;
+                if (index > 0 && kf.frame < 0.0)
+                    || parts
+                        .get(index + 1)
+                        .is_some_and(|(_, next)| shifted_frame >= *next as f64)
+                {
+                    continue;
+                }
                 let mut shifted = kf.clone();
                 shifted.frame = shifted_frame;
-                if let Some(pos) = target_lane
-                    .keyframes
-                    .iter()
-                    .position(|existing_kf| (existing_kf.frame - shifted_frame).abs() < 1e-6)
-                {
-                    target_lane.keyframes[pos] = shifted;
-                } else {
-                    target_lane.keyframes.push(shifted);
-                }
+                target_lane.keyframes.push(shifted);
             }
         }
     }
+    merged_lanes.retain(|lane| !lane.keyframes.is_empty());
     let links = primary_existing
         .map(|k| k.links.clone())
         .unwrap_or_default();
@@ -186,11 +188,7 @@ fn merge_item_keyframes(
         return None;
     }
     for lane in &mut merged_lanes {
-        lane.keyframes.sort_by(|a, b| {
-            a.frame
-                .partial_cmp(&b.frame)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        lane.keyframes.sort_by(|a, b| a.frame.total_cmp(&b.frame));
     }
     Some(ItemKeyframes {
         lanes: merged_lanes,
@@ -1721,6 +1719,29 @@ fn normalize_intervals(raw: &[(i64, i64)]) -> Vec<(i64, i64)> {
     merged
 }
 
+// A transition may put two clips over the same frames. Close each deleted frame once,
+// and only if no surviving item on this track still occupies it.
+fn vacated_intervals(deleted: &[(i64, i64)], kept: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    let occupied = normalize_intervals(kept);
+    let mut gaps = Vec::new();
+    for (mut start, end) in normalize_intervals(deleted) {
+        let first = occupied.partition_point(|&(_, b)| b <= start);
+        for &(a, b) in &occupied[first..] {
+            if a >= end {
+                break;
+            }
+            if start < a {
+                gaps.push((start, a));
+            }
+            start = start.max(b);
+        }
+        if start < end {
+            gaps.push((start, end));
+        }
+    }
+    gaps
+}
+
 fn propagate_removed_intervals_on_sync_tracks(
     draft: &mut Draft<'_>,
     sync_tracks: &[String],
@@ -1731,8 +1752,9 @@ fn propagate_removed_intervals_on_sync_tracks(
     if merged.is_empty() {
         return Ok(());
     }
+    let mut visited = HashSet::new();
     for track_id in sync_tracks {
-        if edited_tracks.contains(track_id) {
+        if edited_tracks.contains(track_id) || !visited.insert(track_id) {
             continue;
         }
         let mut removed_frames = 0i64;
@@ -1798,32 +1820,42 @@ pub(super) fn plan_ripple_delete_items<'a>(
         }
     }
 
-    let expanded = expand_linked_in_timeline(tl, req.item_ids, req.locked, req.linked_selection);
-    let delete_set: HashSet<String> = expanded.iter().cloned().collect();
+    let delete_set: HashSet<String> =
+        expand_linked_in_timeline(tl, req.item_ids, req.locked, req.linked_selection)
+            .into_iter()
+            .collect();
 
     let tracks = all_unlocked_tracks(tl, req.locked);
     let mut draft = Draft::load(tl, tracks, ctx, ids);
 
-    let mut edited_tracks: HashSet<String> = HashSet::new();
-    let mut removed_intervals: Vec<(i64, i64)> = Vec::new();
     let mut deleted_by_track: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
-
+    let mut kept_by_track: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
     for entry in &draft.entries {
-        if delete_set.contains(entry.item.id()) {
-            let track = entry.item.track().to_owned();
-            edited_tracks.insert(track.clone());
-            let span = (entry.item.start(), entry.item.end());
-            removed_intervals.push(span);
-            deleted_by_track.entry(track).or_default().push(span);
-        }
+        let spans = if delete_set.contains(entry.item.id()) {
+            &mut deleted_by_track
+        } else {
+            &mut kept_by_track
+        };
+        spans
+            .entry(entry.item.track().to_owned())
+            .or_default()
+            .push((entry.item.start(), entry.item.end()));
+    }
+    let edited_tracks = deleted_by_track.keys().cloned().collect::<HashSet<_>>();
+    let mut removed_intervals = Vec::new();
+    for (track, spans) in &mut deleted_by_track {
+        *spans = vacated_intervals(spans, kept_by_track.get(track).map_or(&[], Vec::as_slice));
+        removed_intervals.extend_from_slice(spans);
     }
 
+    draft
+        .entries
+        .retain(|entry| !delete_set.contains(entry.item.id()));
     let sync_set: HashSet<&str> = req.sync_locked.iter().map(String::as_str).collect();
-    let mut base_shift: HashMap<String, i64> = HashMap::new();
+    let handled_by_sync = |track: &str| !edited_tracks.contains(track) && sync_set.contains(track);
+    let mut shift_by_id: HashMap<String, i64> = HashMap::new();
+    let mut shift_by_group: HashMap<&str, i64> = HashMap::new();
     for entry in &draft.entries {
-        if delete_set.contains(entry.item.id()) {
-            continue;
-        }
         if let Some(spans) = deleted_by_track.get(entry.item.track()) {
             let shift: i64 = spans
                 .iter()
@@ -1831,104 +1863,65 @@ pub(super) fn plan_ripple_delete_items<'a>(
                 .map(|&(start, end)| end - start)
                 .sum();
             if shift > 0 {
-                base_shift.insert(entry.item.id().to_owned(), shift);
+                shift_by_id.insert(entry.item.id().to_owned(), shift);
+                if req.linked_selection
+                    && let Some(group) = entry.item.link()
+                {
+                    let group_shift = shift_by_group.entry(group).or_default();
+                    *group_shift = (*group_shift).max(shift);
+                }
             }
         }
     }
 
-    let mut shift_by_id: HashMap<String, i64> = HashMap::new();
-    for (item_id, shift) in &base_shift {
-        let related = if req.linked_selection {
-            collect_linked_in_draft(&draft, item_id)
-        } else {
-            vec![item_id.clone()]
-        };
-        for rel_id in related {
-            if delete_set.contains(&rel_id) {
-                continue;
-            }
-            let Some(rel_entry) = draft.entries.iter().find(|e| e.item.id() == rel_id) else {
-                continue;
-            };
-            let handled_by_sync_lock = !edited_tracks.contains(rel_entry.item.track())
-                && sync_set.contains(rel_entry.item.track());
-            if handled_by_sync_lock {
-                continue;
-            }
-            let cur = shift_by_id.entry(rel_id).or_insert(0);
-            *cur = (*cur).max(*shift);
+    for entry in &draft.entries {
+        if !handled_by_sync(entry.item.track())
+            && let Some(group) = entry.item.link()
+            && let Some(&shift) = shift_by_group.get(group)
+        {
+            shift_by_id.insert(entry.item.id().to_owned(), shift);
         }
     }
     // Also shift unlocked captions attached to any shifted clip, unless their track is already
     // propagated by sync-lock (avoiding double-shifting).
-    let base_shifted: Vec<(String, i64)> =
-        shift_by_id.iter().map(|(k, v)| (k.clone(), *v)).collect();
     for entry in &draft.entries {
-        if delete_set.contains(entry.item.id()) {
-            continue;
-        }
         if let AnyItem::Layer(l) = &entry.item
             && let Content::Text(ts) = &l.content
             && let Some(cs) = &ts.caption_source
-            && let Some((_, shift)) = base_shifted.iter().find(|(id, _)| id == &cs.clip_id)
+            && !handled_by_sync(&l.track_id)
+            && let Some(&shift) = shift_by_id.get(&cs.clip_id)
         {
-            let handled_by_sync_lock = !edited_tracks.contains(l.track_id.as_str())
-                && sync_set.contains(l.track_id.as_str());
-            if !handled_by_sync_lock {
-                let cur = shift_by_id.entry(l.id.clone()).or_insert(0);
-                *cur = (*cur).max(*shift);
-            }
+            shift_by_id.insert(l.id.clone(), shift);
         }
     }
 
-    let shifted_from: HashMap<String, (String, i64, i64)> = draft
-        .entries
-        .iter()
-        .filter_map(|e| {
-            let shift = shift_by_id.get(e.item.id()).copied()?;
-            let new_from = (e.item.start() - shift).max(0);
-            Some((
-                e.item.id().to_owned(),
-                (
-                    e.item.track().to_owned(),
-                    new_from,
-                    new_from + e.item.frames(),
-                ),
-            ))
-        })
-        .collect();
-
-    let mut covered_ids: Vec<String> = Vec::new();
+    // Linked clips and captions may follow a shift onto a track with no free space.
+    // Refuse the edit atomically instead of deleting a neighbour to make it fit.
     for entry in &draft.entries {
-        let id = entry.item.id();
-        if delete_set.contains(id) || shifted_from.contains_key(id) {
+        let item = &entry.item;
+        let Some(&shift) = shift_by_id.get(item.id()) else {
             continue;
-        }
-        let (item_start, item_end) = (entry.item.start(), entry.item.end());
-        let track = entry.item.track();
-        let covered = shifted_from
-            .values()
-            .any(|(t, nf, ne)| t == track && *nf < item_end && *ne > item_start);
-        if covered {
-            covered_ids.push(id.to_owned());
+        };
+        let from = item.start() - shift;
+        if from < 0
+            || draft.entries.iter().any(|other| {
+                let prev = &other.item;
+                if prev.track() != item.track() || prev.start() >= item.start() {
+                    return false;
+                }
+                let prev_shift = shift_by_id.get(prev.id()).copied().unwrap_or(0);
+                prev_shift < shift && prev.end() - prev_shift > from
+            })
+        {
+            return Err(invalid(format!(
+                "ripple delete has no room for item `{}`",
+                item.id()
+            )));
         }
     }
-    let expanded_covered = if covered_ids.is_empty() {
-        Vec::new()
-    } else {
-        expand_linked_in_timeline(tl, &covered_ids, req.locked, req.linked_selection)
-    };
-    let mut final_remove = delete_set;
-    for id in expanded_covered {
-        final_remove.insert(id);
-    }
-
-    draft
-        .entries
-        .retain(|entry| !final_remove.contains(entry.item.id()));
     for entry in &mut draft.entries {
-        if let Some((_, new_from, _)) = shifted_from.get(entry.item.id()) {
-            entry.item.set_start(*new_from);
+        if let Some(shift) = shift_by_id.get(entry.item.id()) {
+            entry.item.set_start(entry.item.start() - shift);
         }
     }
 

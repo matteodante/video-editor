@@ -310,7 +310,10 @@ async function main() {
         await sleep(180)
         await cdp.keyChord({ key: ' ', code: 'Space', keyCode: 32 })
         await sleep(200)
-        const afterMidPlaySwapVp = await measurePreviewViewport(cdp)
+        const afterMidPlaySwapVp = await waitFor('restored landscape frame', async () => {
+          const vp = await measurePreviewViewport(cdp)
+          return vp?.width > vp?.height && vp.nonBlackPct >= 80 ? vp : null
+        }, 5000)
 
         // Torture 3: Rapid Workspace Switching (Alt+1..4) WHILE PLAYING
         await cdp.evalValue(`window.__m3Seek?.(6)`)

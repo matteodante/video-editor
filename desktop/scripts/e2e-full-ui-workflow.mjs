@@ -25,11 +25,15 @@ import {
   assertColorExpectations,
   assertFullFrameParity,
   assertWorkspaceTab,
+  bt709Source,
   captureDirectPreviewPng,
+  captureLiveViewportPng,
   cleanupScratchDir,
   clickBackToProjects,
   clickButtonByText,
   clickTestId,
+  clickTimelineItem,
+  gizmoMovePoint,
   compareFrameParity,
   comparePngFullFrame,
   exportAndExtractFrames,
@@ -64,10 +68,10 @@ function generateQuadrantsClip(scratchDir) {
     ffmpeg,
     [
       '-y',
-      '-f', 'lavfi', '-i', 'color=c=0xe62020:s=320x180:r=30:d=5',
-      '-f', 'lavfi', '-i', 'color=c=0x20c820:s=320x180:r=30:d=5',
-      '-f', 'lavfi', '-i', 'color=c=0x2040e6:s=320x180:r=30:d=5',
-      '-f', 'lavfi', '-i', 'color=c=0xe6d020:s=320x180:r=30:d=5',
+      '-f', 'lavfi', '-i', bt709Source('color=c=0xe62020:s=320x180:r=30:d=5'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x20c820:s=320x180:r=30:d=5'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0x2040e6:s=320x180:r=30:d=5'),
+      '-f', 'lavfi', '-i', bt709Source('color=c=0xe6d020:s=320x180:r=30:d=5'),
       '-filter_complex', '[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[v]',
       '-map', '[v]',
       '-c:v', 'libx264',
@@ -292,29 +296,6 @@ async function getElementRect(cdp, selector, label) {
   )
 }
 
-async function clickTimelineItem(cdp, itemId, doubleClick = false) {
-  const rect = await waitFor(`timeline item ${itemId}`, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector('[data-item-id="${itemId}"]');
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = el.getBoundingClientRect();
-      if (r.width <= 4 || r.height <= 4) return null;
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      const top = document.elementFromPoint(cx, cy);
-      return top && (el === top || el.contains(top)) ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, x: cx, y: cy } : null;
-    })()`),
-  )
-  await sleep(50)
-  await cdp.click(rect.x, rect.y, 1)
-  if (doubleClick) {
-    await sleep(50)
-    await cdp.click(rect.x, rect.y, 2)
-  }
-  await sleep(140)
-  return rect
-}
 
 async function readPropertyInput(cdp, rowLabelPattern, index = 0) {
   return waitFor(`PropertyRow input ${rowLabelPattern}[${index}]`, () =>
@@ -420,7 +401,7 @@ async function main() {
         const editCanvasScale = await getPreviewCanvasScale(cdp, 640)
 
         // 1a. Drag gizmo body ([data-gizmo="border"]) by (+120px, -60px) -> assert EXACT canvas delta!
-        const gizmoBody = await getElementRect(cdp, '[data-gizmo="border"]', 'Edit gizmo border')
+        const gizmoBody = await gizmoMovePoint(cdp, 'Edit gizmo border')
         await mouseDrag(cdp, gizmoBody.x, gizmoBody.y, gizmoBody.x + 120, gizmoBody.y - 60, 10)
         const expectedMoveX = 120 / editCanvasScale
         const expectedMoveY = -60 / editCanvasScale
@@ -495,7 +476,7 @@ async function main() {
         }
 
         // 1c-esc. Esc-cancelled 2D gizmo drag while mouse button is STILL DOWN must revert AND keep selection!
-        const gizmoBeforeEsc = await getElementRect(cdp, '[data-gizmo="border"]', 'Edit gizmo border pre-esc')
+        const gizmoBeforeEsc = await gizmoMovePoint(cdp, 'Edit gizmo border pre-esc')
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: gizmoBeforeEsc.x, y: gizmoBeforeEsc.y, buttons: 0 })
         await sleep(30)
         await cdp.send('Input.dispatchMouseEvent', {
@@ -885,6 +866,31 @@ async function main() {
           'Color workspace saturation=0 grayscale verification',
         )
 
+        // The comparison is an on-screen overlay. Inspect the composited window,
+        // including both sides of Split, and prove no project edit was submitted.
+        const graded = await getLiveSessionProject(cdp)
+        const corners = [{ name: 'left', u: 0.15, v: 0.18 }, { name: 'right', u: 0.85, v: 0.82 }]
+        for (const mode of ['before', 'split', 'after']) {
+          await clickTestId(cdp, `grade-compare-${mode}`)
+          await waitFor(`grade comparison ${mode}`, () => cdp.evalValue(`(() => {
+            const img = document.querySelector('[data-testid="grade-comparison-frame"]')
+            return ${mode === 'after'} ? !img : img?.complete && img.naturalWidth > 0
+          })()`))
+          const { pngBuffer } = await captureLiveViewportPng(cdp, path.join(outDir, `grade-${mode}.png`))
+          const { regions } = await samplePngRegions(cdp, pngBuffer, corners)
+          for (const { name } of corners) {
+            const rgb = regions[name].rgb
+            const chroma = Math.max(...rgb) - Math.min(...rgb)
+            const color = mode === 'before' || (mode === 'split' && name === 'left')
+            if (color ? chroma < 0.4 : chroma > 0.05) {
+              throw new Error(`Grade ${mode} ${name} expected ${color ? 'original colors' : 'grayscale'}, got ${rgb}`)
+            }
+          }
+        }
+        if (JSON.stringify(await getLiveSessionProject(cdp)) !== JSON.stringify(graded)) {
+          throw new Error('Viewing the original grade changed the session')
+        }
+
         // STAGE 5: Return to Edit -> Enter Motion via Double-Click -> Real Gizmo Drag+Scale in Motion -> Swap 9:16 -> Match Project -> Return to Edit
         await cdp.keyChord({ key: '1', code: 'Digit1', keyCode: 49, modifiers: ALT_MOD })
         await assertWorkspaceTab(cdp, 'edit', 'Alt+1 from Color back to Edit')
@@ -897,7 +903,7 @@ async function main() {
         // Select `cm-box` in Motion and drag + resize it with real mouse gizmo inside Motion!
         await cdp.evalValue(`window.__m3Select?.(['cm-box'])`)
         await sleep(180)
-        const mGizmoBody = await getElementRect(cdp, '[data-gizmo="border"]', 'Motion gizmo border')
+        const mGizmoBody = await gizmoMovePoint(cdp, 'Motion gizmo border')
         await mouseDrag(cdp, mGizmoBody.x, mGizmoBody.y, mGizmoBody.x - 90, mGizmoBody.y + 45, 10)
         const cmAfterMove = await waitFor('cm-box translated by Motion gizmo', async () => {
           const item = await getItemFromSession(cdp, 'cm-box', 'comp-motion')

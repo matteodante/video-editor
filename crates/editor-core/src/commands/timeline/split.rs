@@ -22,6 +22,7 @@ pub(super) fn split_item(
     split_frame: i64,
     new_item_id: &str,
     project_fps: f64,
+    inner_fps: f64,
 ) -> Result<SplitSpanRestore, SessionError> {
     if let Some(pos) = tl.layers.iter().position(|l| l.id == item_id) {
         let old_from = tl.layers[pos].from;
@@ -88,19 +89,8 @@ pub(super) fn split_item(
                 embedded_audio.fade_in = NO_AUDIO_FADE;
             }
         }
-        if let Content::Composition {
-            source_start,
-            speed,
-            source_fps,
-            ..
-        } = &mut right.content
-        {
-            let proj_rate = to_rate(project_fps);
-            let src_rate = to_rate(source_fps.unwrap_or(project_fps));
-            let rate_ratio = (src_rate.num as f64 * proj_rate.den as f64)
-                / (src_rate.den as f64 * proj_rate.num as f64).max(1.0);
-            let delta_src = (left_dur as f64) * (*speed) * rate_ratio;
-            *source_start = source_start.saturating_add(delta_src.round() as i64);
+        if matches!(&right.content, Content::Composition { .. }) {
+            nle_trim::retime_composition(&mut right, left_dur, to_rate(project_fps), inner_fps)?;
         }
         // Cue times count from the item's start: the right piece's start later by the left's length. The left
         // keeps its cues, the ones past its new end unseen (a trim back out shows them again), so undo is exact.
@@ -175,7 +165,7 @@ pub(super) fn split_item(
         right.origin_id = Some(origin.clone());
         let old_source_start = tl.audio[pos].source_start_exact;
         let proj_rate = to_rate(project_fps);
-        let src_rate = to_rate(right.source_fps.unwrap_or(project_fps));
+        let src_rate = to_rate(right.source_fps.unwrap_or(inner_fps));
         let rate_ratio = (src_rate.num as f64 * proj_rate.den as f64)
             / (src_rate.den as f64 * proj_rate.num as f64).max(1.0);
         if right.is_reversed {

@@ -1422,8 +1422,8 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
       playheadScrubClientXRef.current = null
       playheadScrubSurfaceRef.current = null
       playheadScrubViewportRef.current = null
-      if (release.frame !== null) setScrubFrame(release.frame)
-      setPreviewFrame(null)
+      if (release.frame !== null) usePlaybackStore.getState().finishScrub(release.frame)
+      else setPreviewFrame(null)
       if (release.viewport) commitMotionTimeViewport(release.viewport)
       if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
         event.currentTarget.releasePointerCapture?.(event.pointerId)
@@ -1434,7 +1434,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
       compositionEndFrame,
       durationInFrames,
       setPreviewFrame,
-      setScrubFrame,
     ],
   )
 

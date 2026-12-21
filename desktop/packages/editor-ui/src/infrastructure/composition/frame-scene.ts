@@ -4,13 +4,10 @@ import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
 import { resolveTransform, getSourceDimensions } from './transform-resolver'
 import { expandTextTransformToFitContent } from './text-layout'
 import {
-  resolveAnimatedTransform,
-  hasKeyframeAnimation,
+  resolveLocalMotionTransform,
   type LinkedPropertyEvaluationContext,
 } from '@/features/keyframes/utils/animated-transform-resolver'
 import { resolveAnimatedTextItem } from '@/features/keyframes/utils/animated-text-item'
-import { applyMotionAnimationLayers } from '@/features/keyframes/utils/motion-layer-eval'
-import { applyMotionModifiers } from '@/features/keyframes/utils/motion-modifier-eval'
 import { hasCornerPin } from './corner-pin'
 import { resolveTransformHierarchy } from '@/shared/utils/transform-parenting'
 
@@ -58,22 +55,9 @@ export function resolveItemTransformAtRelativeFrame(
   },
 ): ResolvedTransform {
   const baseResolved = resolveTransform(item, canvas, getSourceDimensions(item))
-  const animatedResolved =
-    keyframes && hasKeyframeAnimation(keyframes)
-      ? resolveAnimatedTransform(baseResolved, keyframes, relativeFrame, expressionContext)
-      : baseResolved
-
-  const layeredResolved = applyMotionAnimationLayers(
-    animatedResolved,
-    item.motionLayers,
-    relativeFrame,
+  const modulatedResolved = resolveLocalMotionTransform(
+    item, baseResolved, keyframes, relativeFrame, canvas, expressionContext,
   )
-  const modulatedResolved = applyMotionModifiers(layeredResolved, item.motionModifiers, {
-    frame: relativeFrame,
-    fps: canvas.fps,
-    frameWidth: canvas.width,
-    frameHeight: canvas.height,
-  })
 
   const resolved = applyTransformOverride(modulatedResolved, previewTransform)
 

@@ -1,6 +1,6 @@
 import type { Point, Transform } from '../types/gizmo'
 
-export type TransformOperation = 'move' | 'resize' | 'rotate'
+export type TransformOperation = 'move' | 'resize' | 'rotate' | 'anchor'
 
 export function suppressReleaseClick(): void {
   let timeoutId: number | null = null
@@ -50,6 +50,8 @@ function hasTransformChanged(a: Transform, b: Transform): boolean {
     Math.abs(a.y - b.y) > tolerance ||
     Math.abs(a.width - b.width) > tolerance ||
     Math.abs(a.height - b.height) > tolerance ||
+    Math.abs((a.anchorX ?? a.width / 2) - (b.anchorX ?? b.width / 2)) > tolerance ||
+    Math.abs((a.anchorY ?? a.height / 2) - (b.anchorY ?? b.height / 2)) > tolerance ||
     Math.abs(a.rotation - b.rotation) > tolerance
   )
 }
@@ -65,7 +67,7 @@ function finishWindowTransformInteraction({
   removeListeners: () => void
   startTransform: Transform
   endInteraction: () => Transform | null
-  onTransformEnd: (transform: Transform, operation: TransformOperation) => void
+  onTransformEnd: (transform: Transform, operation: TransformOperation, start: Transform) => void
   operation: TransformOperation
   afterFinish?: () => void
 }): void {
@@ -74,7 +76,7 @@ function finishWindowTransformInteraction({
 
   const finalTransform = endInteraction()
   if (finalTransform && hasTransformChanged(startTransform, finalTransform)) {
-    onTransformEnd(finalTransform, operation)
+    onTransformEnd(finalTransform, operation, startTransform)
   }
 
   afterFinish?.()
@@ -93,7 +95,7 @@ export function attachWindowTransformInteraction({
   updateInteraction: (point: Point, shiftKey: boolean, ctrlKey: boolean, altKey: boolean) => void
   startTransform: Transform
   endInteraction: () => Transform | null
-  onTransformEnd: (transform: Transform, operation: TransformOperation) => void
+  onTransformEnd: (transform: Transform, operation: TransformOperation, start: Transform) => void
   operation: TransformOperation
   afterFinish?: () => void
 }): (options?: { suppressNextRelease?: boolean }) => void {

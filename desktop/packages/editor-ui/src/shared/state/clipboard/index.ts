@@ -1,1 +1,1 @@
-export { useClipboardStore } from './store'
+export { useClipboardStore, type ItemsClipboard } from './store'

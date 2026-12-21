@@ -103,17 +103,34 @@ export function resolveCropSettings(crop?: CropSettings): ResolvedCropSettings {
 export function normalizeCropSettings(crop?: CropSettings): CropSettings | undefined {
   if (!crop) return undefined
 
-  const normalized = resolveCropSettings(crop)
+  // Persist independent base values. Only resolveCropSettings can constrain a pair,
+  // after keyframes have replaced either (or both) of its edges.
+  const normalized = {
+    left: clamp01(crop.left ?? 0),
+    right: clamp01(crop.right ?? 0),
+    top: clamp01(crop.top ?? 0),
+    bottom: clamp01(crop.bottom ?? 0),
+    softness: clampSigned01(crop.softness ?? 0),
+  }
+  // A keyframe can supply the only visible edge. Keep its base softness across edits.
   if (
     normalized.left === 0 &&
     normalized.right === 0 &&
     normalized.top === 0 &&
-    normalized.bottom === 0
+    normalized.bottom === 0 &&
+    normalized.softness === 0
   ) {
     return undefined
   }
 
   return normalized
+}
+
+export function clampCropEdgePixels(pixels: number, dimension: number, opposite: number): number {
+  if (!Number.isFinite(pixels) || !Number.isFinite(dimension) || dimension <= 0) return 0
+  const maxRatio = Math.min(MAX_EDGE_SUM, 1 - 1 / dimension) - clamp01(opposite)
+  const maxPixels = Math.floor(maxRatio * dimension + 1e-8)
+  return Math.max(0, Math.min(maxPixels, Math.round(pixels)))
 }
 
 export function cropRatioToPixels(ratio: number | undefined, dimension: number): number {

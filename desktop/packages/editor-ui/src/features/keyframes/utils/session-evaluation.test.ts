@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { EvaluatedTransformSnapshot } from '@editor/host-bridge'
 import type { ItemKeyframes } from '@/types/keyframe'
+import type { TimelineItem } from '@/types/timeline'
+import { resolveItemTransformAtFrame } from '@/infrastructure/composition/frame-scene'
+import { normalizeCropSettings } from '@/shared/utils/media-crop'
 import { resolveAnimatedTransform } from './animated-transform-resolver'
 import { resolveAnimatedCrop } from './animated-crop-resolver'
 import {
@@ -30,6 +33,34 @@ describe('session-evaluation (#18)', () => {
     clearSessionEvaluationCache()
   })
 
+  it.each([false, true])('pins a scaled pivot and applies the motion layer once (cached=%s)', (cached) => {
+    const item: TimelineItem = {
+      id: 'clip-pivot', type: 'image', src: '', from: 30, durationInFrames: 100,
+      label: 'Clip', trackId: 'v1', transform: { ...baseTransform, anchorX: 40 },
+      motionLayers: [{
+        id: 'layer', name: 'Push', enabled: true, source: 'built-in-preset', sourcePresetId: 'push',
+        tracks: [{ property: 'x', blend: 'add', keyframes: [
+          { id: 'push', frame: 0, value: 15, easing: 'linear' },
+        ] }],
+      }],
+    }
+    const keyframes: ItemKeyframes = {
+      itemId: item.id, properties: [], vectorProperties: [{
+        property: 'scale', keyframes: [
+          { id: 'scale', frame: 0, value: { x: 200, y: 200 }, easing: 'linear' },
+        ],
+      }],
+    }
+    // Rust evaluates X = 10 + (40 - 100) - (80 - 200) + 15.
+    const local = { ...baseTransform, width: 400, height: 200, x: 85, anchorX: 80, anchorY: 100 }
+    if (cached) seedSessionEvaluationCacheForTest(item.id, 50, { world: local, local, properties: {} })
+    const actual = resolveItemTransformAtFrame(item, {
+      canvas: { width: 1920, height: 1080, fps: 30 }, frame: 50, keyframes,
+      getItem: () => item, getKeyframes: () => keyframes,
+    })
+    expect(actual).toMatchObject(local)
+  })
+
   it('prefers authoritative Rust Session evaluated transforms and scalar properties (including post-expression values)', () => {
     const rustWorld: EvaluatedTransformSnapshot = {
       x: 420,
@@ -39,12 +70,16 @@ describe('session-evaluation (#18)', () => {
       anchorX: 120,
       anchorY: 60,
       rotation: 45,
+      flipHorizontal: true,
+      flipVertical: false,
       opacity: 0.75,
       cornerRadius: 8,
     }
     const rustLocal: EvaluatedTransformSnapshot = {
       ...rustWorld,
       x: 350,
+      flipHorizontal: false,
+      flipVertical: true,
     }
 
     seedSessionEvaluationCacheForTest('clip-1', 15, {
@@ -146,6 +181,54 @@ describe('session-evaluation (#18)', () => {
     invalidateSessionEvaluations()
     expect(getCachedSessionEvaluatedScalar('clip-1', 'cropLeft', 25)).toBeNull()
     expect(getCachedSessionEvaluatedScalar('clip-1', 'framingX', 25)).toBeNull()
+  })
+
+  it('clamps the two crop edges only after replacing both animated values', () => {
+    const crop = resolveAnimatedCrop(
+      { right: 0.5 },
+      {
+        itemId: 'moving',
+        properties: [
+          { property: 'cropLeft', keyframes: [{ id: 'a', frame: 5, value: 240, easing: 'linear' }] },
+          { property: 'cropRight', keyframes: [{ id: 'b', frame: 5, value: 16, easing: 'linear' }] },
+        ],
+      },
+      5,
+      { width: 320, height: 180 },
+    )
+    expect(crop).toMatchObject({ left: 0.75, right: 0.05 })
+  })
+
+  it('keeps base softness when only a keyframe supplies a visible edge', () => {
+    const crop = resolveAnimatedCrop(
+      normalizeCropSettings({ softness: -0.1 }),
+      {
+        itemId: 'feathered',
+        properties: [
+          { property: 'cropLeft', keyframes: [{ id: 'a', frame: 5, value: 64, easing: 'linear' }] },
+        ],
+      },
+      5,
+      { width: 320, height: 180 },
+    )
+    expect(crop).toMatchObject({ left: 0.2, softness: -0.1 })
+  })
+
+  it('keeps an oversize pair of equal animated edges centered', () => {
+    const crop = resolveAnimatedCrop(
+      { left: 0.1, right: 0.2, bottom: 0.05, softness: 0.1 },
+      {
+        itemId: 'oversize',
+        properties: [
+          { property: 'cropLeft', keyframes: [{ id: 'a', frame: 10, value: 150, easing: 'linear' }] },
+          { property: 'cropRight', keyframes: [{ id: 'b', frame: 10, value: 150, easing: 'linear' }] },
+        ],
+      },
+      10,
+      { width: 160, height: 90 },
+    )
+    expect(crop?.left).toBeCloseTo(0.999 / 2, 12)
+    expect(crop?.right).toBeCloseTo(0.999 / 2, 12)
   })
 
   it('resolves animated crop against globalFrame for clips with nonzero start frame', () => {

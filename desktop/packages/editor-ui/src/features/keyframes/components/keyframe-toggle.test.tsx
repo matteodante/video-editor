@@ -173,6 +173,31 @@ describe('KeyframeToggle post-split and playhead-bounds regression', () => {
     useSessionStore.getState().resetSession()
   })
 
+  it('recognises each selected clip’s own effect keyframe, including a repeated correction', () => {
+    const ids = ['v0', 'v1']
+    useItemsStore.getState().setItems(ids.map((id) => makeTimelineVideoItem({
+      id,
+      effects: [0, 1].map((n) => ({
+        id: `${id}-w${n}`,
+        enabled: true,
+        effect: { type: 'gpu-effect', gpuEffectType: 'gpu-color-wheels', params: { exposure: n } },
+      })),
+    })))
+    useKeyframesStore.getState().setKeyframes(ids.map((itemId) => ({
+      itemId, animationVersion: 2,
+      properties: [{
+        property: `effect:gpu-color-wheels:${itemId}-w1:exposure` as const,
+        keyframes: [{ id: `key-${itemId}`, frame: 24, value: 1, easing: 'linear' as const }],
+      }],
+    })))
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <KeyframeToggle itemIds={ids} property="effect:gpu-color-wheels:v0-w1:exposure" currentValue={1} />
+      </TooltipProvider>,
+    )
+    expect(html).toContain('data-keyframe-state="active"')
+  })
+
   it('keeps KeyframeToggle enabled immediately after splitting a clip at the playhead', async () => {
     installSplitSessionBridge([
       {

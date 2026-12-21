@@ -27,11 +27,12 @@ import {
   applyMarkerInOutSnapshot,
   captureInsertProjectionGuard,
   captureMarkerInOutSnapshot,
-  commandReferencesMissingTarget,
+  shouldDropAfterRefusal,
   composeUiUndoRedo,
   getSessionBridge,
   mergeDisplayMeta,
   packTypedCommand,
+  markProjectionCurrent,
   projectSessionOrThrow,
   resolveBaseRevisionWithGuard,
   sameMarkerInOut,
@@ -151,7 +152,7 @@ export function createSessionTransactionActions(
         })
         const ticket = ++runtime.editsWithoutSession
         const queuedGen = runtime.sessionGeneration
-        const queuedAtRefusalEpoch = runtime.refusalEpoch
+        const queuedAtRefusalEpoch = runtime.rollbackPending ? null : runtime.refusalEpoch
         const insertGuard = captureInsertProjectionGuard(runtime, finalCmd)
         void enqueueBridgeTask(async () => {
           if (queuedGen !== runtime.sessionGeneration) return
@@ -161,15 +162,7 @@ export function createSessionTransactionActions(
             }
             return
           }
-          if (
-            queuedAtRefusalEpoch !== runtime.refusalEpoch &&
-            runtime.lastAcceptedDoc &&
-            commandReferencesMissingTarget(
-              finalCmd,
-              runtime.lastAcceptedDoc,
-              activeCompositionArg(get().activeContextKey),
-            )
-          ) {
+          if (shouldDropAfterRefusal(runtime, queuedAtRefusalEpoch, finalCmd, get().activeContextKey)) {
             dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
             runtime.projectionStale = true
             return
@@ -196,6 +189,7 @@ export function createSessionTransactionActions(
               return
             }
             runtime.refusalEpoch += 1
+            runtime.rollbackPending = true
             dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
             if (isRevisionConflictError(classified)) {
               await tryResyncSessionFromEngine(bridge, { syncDepth: true })
@@ -255,7 +249,7 @@ export function createSessionTransactionActions(
                   ...(composedUiUndoRedo ?? {}),
                 }
               }
-              runtime.projectionStale = false
+              markProjectionCurrent(runtime)
               runtime.lastAcceptedDoc = projected
               runtime.lastProjectedRevision = delta.revision
               runtime.projectedAuthoritativeSeq = runtime.authoritativeAppliedSeq

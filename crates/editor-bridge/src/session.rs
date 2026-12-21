@@ -51,6 +51,8 @@ fn transform_json(t: &editor_core::transforms::ResolvedTransform) -> serde_json:
         "anchorX": t.anchor_x,
         "anchorY": t.anchor_y,
         "rotation": t.rotation,
+        "flipHorizontal": t.flip_horizontal,
+        "flipVertical": t.flip_vertical,
         "opacity": t.opacity,
         "cornerRadius": t.corner_radius,
     })

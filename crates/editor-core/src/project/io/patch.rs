@@ -160,6 +160,7 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
                     key,
                     "compositionControlOverrides"
                         | "sourceStart"
+                        | "sourceFrameOffset"
                         | "sourceFps"
                         | "trimStart"
                         | "offset"
@@ -632,13 +633,10 @@ fn keep_engine_owned_layer(
         origin_id: _,
     } = next;
     match old_overrides {
-        Some(prev) => {
-            if matches!(content, Content::Composition { .. }) {
-                control_overrides.clone_from(prev);
-            } else {
-                control_overrides.clear();
-            }
+        Some(prev) if matches!(content, Content::Composition { .. }) => {
+            control_overrides.clone_from(prev)
         }
+        Some(_) => control_overrides.clear(),
         None if strip_new => control_overrides.clear(),
         None => {}
     }
@@ -686,6 +684,7 @@ fn keep_engine_owned_layer(
             width: _,
             height: _,
             source_start: _,
+            remainder: _,
             speed: _,
             source_fps: _,
         }

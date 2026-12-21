@@ -1,4 +1,5 @@
 import type { BoundingBox, Point, Transform } from '../types/gizmo'
+import { getDisplayAnchor, getTransformCenter } from './coordinate-transform'
 
 const SNAP_ENTER_THRESHOLD_SCREEN_PX = 8
 const SNAP_EXIT_THRESHOLD_SCREEN_PX = 18
@@ -117,8 +118,7 @@ function getItemBounds(
   canvasHeight: number,
   strokeExpansion: number = 0,
 ) {
-  const centerX = canvasWidth / 2 + transform.x
-  const centerY = canvasHeight / 2 + transform.y
+  const { x: centerX, y: centerY } = getTransformCenter(transform, canvasWidth, canvasHeight)
   const expand = strokeExpansion / 2
   const halfW = transform.width / 2 + expand
   const halfH = transform.height / 2 + expand
@@ -134,8 +134,9 @@ function getItemBounds(
     }
   }
 
-  const anchorOffsetX = (transform.anchorX ?? transform.width / 2) - transform.width / 2
-  const anchorOffsetY = (transform.anchorY ?? transform.height / 2) - transform.height / 2
+  const displayed = getDisplayAnchor(transform)
+  const anchorOffsetX = displayed.x - transform.width / 2
+  const anchorOffsetY = displayed.y - transform.height / 2
   const anchorX = centerX + anchorOffsetX
   const anchorY = centerY + anchorOffsetY
 
@@ -263,6 +264,7 @@ export function applyScaleSnapping(
   strokeExpansion: number = 0,
   canvasScale: number = 1,
   maintainAspectRatio: boolean = true,
+  resize?: (width: number, height: number) => Transform,
 ): SnapResult {
   const snapPoints = getScaleSnapPoints(canvasWidth, canvasHeight)
   const bounds = getItemBounds(transform, canvasWidth, canvasHeight, strokeExpansion)
@@ -295,35 +297,36 @@ export function applyScaleSnapping(
     exitThreshold,
   )
 
-  const bestWidth = widthMatch && {
-    distance: widthMatch.distance,
-    newValue:
-      widthMatch.edge === bounds.left
-        ? (bounds.centerX - widthMatch.snapPoint.pos) * 2
-        : (widthMatch.snapPoint.pos - bounds.centerX) * 2,
-    snapLine: {
-      type: 'vertical' as const,
-      position: widthMatch.snapPoint.pos,
-      label: widthMatch.snapPoint.label,
-    },
+  // Project a unit change through the same pivot/rotation as the drag. The
+  // resulting edge travel converts a screen-axis snap to a local size change.
+  const projectedSize = (
+    match: typeof widthMatch,
+    edge: 'left' | 'right' | 'top' | 'bottom',
+    horizontal: boolean,
+  ) => {
+    if (!match) return null
+    const width = transform.width + (horizontal ? 1 : maintainAspectRatio ? aspectRatio : 0)
+    const height = transform.height + (horizontal ? maintainAspectRatio ? 1 / aspectRatio : 0 : 1)
+    const grown = resize ? resize(width, height) : { ...transform, width, height }
+    const next = getItemBounds(grown, canvasWidth, canvasHeight, strokeExpansion)
+    const travel = next[edge] - bounds[edge]
+    if (Math.abs(travel) < 1e-6) return null
+    const size = horizontal ? transform.width : transform.height
+    const change = (match.snapPoint.pos - match.edge) / travel
+    // A guide near a nearly stationary pivot must not magnify a tiny pointer
+    // movement beyond the normal two-sided snapping range.
+    if (Math.abs(change) > exitThreshold * 2) return null
+    return { distance: match.distance, newValue: size + change }
   }
-
-  const bestHeight = heightMatch && {
-    distance: heightMatch.distance,
-    newValue:
-      heightMatch.edge === bounds.top
-        ? (bounds.centerY - heightMatch.snapPoint.pos) * 2
-        : (heightMatch.snapPoint.pos - bounds.centerY) * 2,
-    snapLine: {
-      type: 'horizontal' as const,
-      position: heightMatch.snapPoint.pos,
-      label: heightMatch.snapPoint.label,
-    },
-  }
-
+  const radians = transform.rotation * Math.PI / 180
+  const swapped = Math.abs(Math.sin(radians)) > Math.abs(Math.cos(radians))
+  const x = projectedSize(widthMatch, widthMatch?.edge === bounds.left ? 'left' : 'right', !swapped)
+  const y = projectedSize(heightMatch, heightMatch?.edge === bounds.top ? 'top' : 'bottom', swapped)
+  const bestWidth = swapped ? y : x
+  const bestHeight = swapped ? x : y
   if (!bestWidth && !bestHeight) {
     return {
-      transform: {
+      transform: resize ? resize(Math.round(transform.width), Math.round(transform.height)) : {
         ...transform,
         x: Math.round(transform.x),
         y: Math.round(transform.y),
@@ -371,17 +374,31 @@ export function applyScaleSnapping(
     newY = 0
   }
 
-  const edgeTolerance = 3
+  let finalWidth = Math.round(Math.max(20, newWidth))
+  let finalHeight = Math.round(Math.max(20, newHeight))
+  let finalX = Math.round(newX)
+  let finalY = Math.round(newY)
 
-  const finalCenterX = canvasWidth / 2 + newX
-  const finalCenterY = canvasHeight / 2 + newY
-  const snappedBounds = {
-    left: finalCenterX - newWidth / 2,
-    right: finalCenterX + newWidth / 2,
-    top: finalCenterY - newHeight / 2,
-    bottom: finalCenterY + newHeight / 2,
+  const finalTolerance = 5
+  if (Math.abs(finalWidth - canvasWidth) <= finalTolerance) {
+    finalWidth = canvasWidth
+    finalX = 0
+  }
+  if (Math.abs(finalHeight - canvasHeight) <= finalTolerance) {
+    finalHeight = canvasHeight
+    finalY = 0
   }
 
+  const snappedTransform: Transform = resize ? resize(finalWidth, finalHeight) : {
+    ...transform,
+    x: finalX,
+    y: finalY,
+    width: finalWidth,
+    height: finalHeight,
+  }
+
+  const edgeTolerance = 3
+  const snappedBounds = getItemBounds(snappedTransform, canvasWidth, canvasHeight, strokeExpansion)
   for (const snapPoint of snapPoints.vertical) {
     if (Math.abs(snappedBounds.left - snapPoint.pos) < edgeTolerance) {
       snapLines.push({ type: 'vertical', position: snapPoint.pos, label: snapPoint.label })
@@ -398,29 +415,6 @@ export function applyScaleSnapping(
     if (Math.abs(snappedBounds.bottom - snapPoint.pos) < edgeTolerance) {
       snapLines.push({ type: 'horizontal', position: snapPoint.pos, label: snapPoint.label })
     }
-  }
-
-  let finalWidth = Math.round(Math.max(20, newWidth))
-  let finalHeight = Math.round(Math.max(20, newHeight))
-  let finalX = Math.round(newX)
-  let finalY = Math.round(newY)
-
-  const finalTolerance = 5
-  if (Math.abs(finalWidth - canvasWidth) <= finalTolerance) {
-    finalWidth = canvasWidth
-    finalX = 0
-  }
-  if (Math.abs(finalHeight - canvasHeight) <= finalTolerance) {
-    finalHeight = canvasHeight
-    finalY = 0
-  }
-
-  const snappedTransform: Transform = {
-    ...transform,
-    x: finalX,
-    y: finalY,
-    width: finalWidth,
-    height: finalHeight,
   }
 
   return {

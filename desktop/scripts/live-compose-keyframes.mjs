@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { cleanupScratchDir, expandMotionLayer } from './e2e-parity-helpers.mjs'
 import {
   assertBuiltArtifacts,
   measurePreviewViewport,
@@ -269,36 +270,7 @@ async function main() {
         const composeInitialViewport = await measurePreviewViewport(cdp)
         await cdp.capturePng('02-compose-entered.png')
 
-        const expandBtn = await waitFor('Compose layer expand button', () =>
-          cdp.evalValue(`(() => {
-            const cell = document.querySelector('[data-testid^="motion-layer-name-cell-"]');
-            if (!cell) return null;
-            const btn = cell.querySelector('button[aria-label*="Expand"], button[aria-label*="expand"], button[aria-label*="Espandi"]');
-            if (!btn) return null;
-            const r = btn.getBoundingClientRect();
-            return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-          })()`),
-        )
-        await cdp.click(expandBtn.x, expandBtn.y, 1)
-        await sleep(250)
-
-        const opacityAlreadyVisible = await cdp.evalValue(
-          `Boolean(document.querySelector('input[aria-label*="Opacity" i]'))`,
-        )
-        if (!opacityAlreadyVisible) {
-          const transformBtn = await waitFor('Transform group toggle', () =>
-            cdp.evalValue(`(() => {
-              const btns = Array.from(document.querySelectorAll('button'));
-              const btn = btns.find((b) => /^\\s*Transform\\s*$/i.test(b.textContent || '') || /Transform/i.test(b.getAttribute('aria-label') || ''));
-              if (!btn) return null;
-              const r = btn.getBoundingClientRect();
-              return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-            })()`),
-          )
-          await cdp.click(transformBtn.x, transformBtn.y, 1)
-          await sleep(200)
-        }
-
+        await expandMotionLayer(cdp, afterCompound.innerVideoId)
         await cdp.evalValue(`window.__m3Seek?.(0)`)
         await sleep(150)
         const beforeOpacityViewport = await measurePreviewViewport(cdp)
@@ -329,11 +301,17 @@ async function main() {
           6000,
         )
         await sleep(250)
-        const brightViewport20 = await measurePreviewViewport(cdp)
+        const brightViewport20 = await waitFor('bright frame at 20', async () => {
+          const vp = await measurePreviewViewport(cdp)
+          return vp?.meanLuma > dimmedViewport0.meanLuma + 10 ? vp : null
+        }, 5000)
 
         await cdp.evalValue(`window.__m3Seek?.(0)`)
         await sleep(250)
-        const verifyViewport0 = await measurePreviewViewport(cdp)
+        const verifyViewport0 = await waitFor('dimmed frame back at 0', async () => {
+          const vp = await measurePreviewViewport(cdp)
+          return vp && vp.meanLuma < brightViewport20.meanLuma - 10 ? vp : null
+        }, 5000)
 
         let afterAnchorRev = afterOpacity20.rev
         const anchorInput = await cdp.evalValue(`(() => {
@@ -705,7 +683,7 @@ async function main() {
     console.log(JSON.stringify(summary, null, 2))
     if (!passed) process.exitCode = 1
   } finally {
-    fs.rmSync(scratchDir, { recursive: true, force: true })
+    cleanupScratchDir(scratchDir)
   }
 }
 

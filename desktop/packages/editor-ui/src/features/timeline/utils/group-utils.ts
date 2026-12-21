@@ -24,6 +24,9 @@ export function pruneEmptyLayerGroupHierarchy(
   items: ReadonlyArray<Pick<TimelineItem, 'trackId'>>,
 ): TimelineTrack[] {
   const populatedTrackIds = new Set(items.map((item) => item.trackId))
+  for (const track of resolveEffectiveTrackStates(tracks)) {
+    if (track.locked) populatedTrackIds.add(track.id)
+  }
   const tracksWithPopulatedGroupChildren = tracks.filter(
     (track) => track.isGroup || !track.parentTrackId || populatedTrackIds.has(track.id),
   )

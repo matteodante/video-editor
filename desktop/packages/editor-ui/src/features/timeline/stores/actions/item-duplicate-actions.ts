@@ -16,12 +16,14 @@ import { useTransitionsStore } from '../transitions-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { emitUiSound } from '@/shared/ui/ui-sound'
-import { getActiveSessionCompositionId } from '../session-store'
+import { useClipboardStore, type ItemsClipboard } from '@/shared/state/clipboard'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
 import { serializeTracksForSession, submitTyped } from './shared'
 import { isCompositionWrapperItem, wouldCreateCompositionCycle } from '../../utils/composition-graph'
 import { getActiveCompositionId } from '../composition-navigation-active'
 import { useCompositionsStore } from '../compositions-store'
 import { normalizeFrameFields, roundFrame } from '../items-store-normalize'
+import { commitTimelineItems } from './item-mutation-actions'
 
 function copyInternalTransitionsForDuplicatedItems(
   itemIds: string[],
@@ -167,6 +169,53 @@ function cloneItemKeyframes(
   }
   cloneSeparatedVectorProperties(source, clone)
   return clone
+}
+
+const pendingCutPastes = new WeakSet<ItemsClipboard>()
+
+// Resolve references after filtering composition cycles and choosing paste positions.
+// The original layer may have been cut or edited since the clipboard was populated.
+export function pasteTimelineItems(
+  sources: TimelineItem[],
+  clipboard: ItemsClipboard,
+  tracks?: TimelineTrack[],
+  onPasted?: (items: TimelineItem[]) => void,
+): TimelineItem[] {
+  if (pendingCutPastes.has(clipboard)) return []
+  const idMap = new Map<string, string>(sources.map((item) => [item.id, crypto.randomUUID()]))
+  const items = sources.map((source) => {
+    const id = idMap.get(source.id)!
+    const item = { ...source, id, originId: id }
+    if (item.transformParent?.parentItemId) {
+      const parentItemId = idMap.get(item.transformParent.parentItemId)
+      if (parentItemId) item.transformParent = { ...item.transformParent, parentItemId }
+    }
+    if ('trackMatte' in item && item.trackMatte) {
+      const layerId = idMap.get(item.trackMatte.layerId)
+      if (layerId) item.trackMatte = { ...item.trackMatte, layerId }
+    }
+    if (item.type === 'text' && item.captionSource) {
+      const clipId = idMap.get(item.captionSource.clipId)
+      if (clipId) item.captionSource = { ...item.captionSource, clipId }
+    }
+    return item
+  })
+  const insertedKeyframes = clipboard.keyframes.flatMap((animation) => {
+    const id = idMap.get(animation.itemId)
+    return id ? [cloneItemKeyframes(animation, id, idMap)] : []
+  })
+  const consumeCut = clipboard.copyType === 'cut' && sources.length === clipboard.items.length
+  if (consumeCut) pendingCutPastes.add(clipboard)
+  commitTimelineItems({
+    items, tracks, insertedKeyframes,
+    afterCommitUi: () => {
+      const state = useClipboardStore.getState()
+      if (consumeCut && state.itemsClipboard === clipboard) state.clearItemsClipboard()
+      onPasted?.(items)
+    },
+  })
+  if (consumeCut) void useSessionStore.getState().flush().then(() => pendingCutPastes.delete(clipboard))
+  return items
 }
 
 function copyKeyframesForDuplicatedItems(itemIds: string[], newItems: TimelineItem[]): void {

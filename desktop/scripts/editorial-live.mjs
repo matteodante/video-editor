@@ -15,7 +15,7 @@
 // required).
 //
 // Fixture mode (default), on a timeline of three fixture clips:
-//   1. 2-up tour: ripple end, ripple start, roll, slip and slide drags on the middle clip, each held
+//   1. 2-up tour: ripple end, ripple start, roll, slip, slide, and select-tool Shift/Alt drags, each held
 //      for a full-page capture whose two viewer canvases must hold real frames, then released where
 //      it started (the timeline must not change);
 //   2. Source Monitor on the audio/video clip: open, play, L x3, K, J x3, K with per-step telemetry;
@@ -80,6 +80,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { runtimeEnv as editorRuntimeEnv, findEditorCli } from './e2e-smoke.mjs'
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, '..')
 const VIDEO_EDITOR_ROOT = path.resolve(DESKTOP_ROOT, '..')
@@ -116,35 +117,8 @@ async function waitFor(label, fn, timeoutMs = 30000, intervalMs = 100) {
   throw new Error(`timed out waiting for ${label}${lastErr ? ` (${lastErr.message})` : ''}`)
 }
 
-/** The vendored FFmpeg the addon links against: this repository's `vendor/`, else its parent's. */
-function ffmpegLibDir() {
-  if (process.platform !== 'darwin') return null
-  return (
-    [VIDEO_EDITOR_ROOT, path.dirname(VIDEO_EDITOR_ROOT)]
-      .map((root) => path.join(root, 'vendor/ffmpeg/macos-arm64/lib'))
-      .find((lib) => fs.existsSync(lib)) ?? null
-  )
-}
-
 function runtimeEnv(extra) {
-  const env = { ...process.env, ...extra }
-  delete env.ELECTRON_RUN_AS_NODE
-  const lib = ffmpegLibDir()
-  if (lib) {
-    env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH ? `${lib}${path.delimiter}${env.DYLD_LIBRARY_PATH}` : lib
-    env.EDITOR_FFMPEG_LIBDIR ??= lib
-  }
-  return env
-}
-
-function findEditorCli() {
-  const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  const candidates = ['debug', 'release']
-    .flatMap((profile) => [path.join(VIDEO_EDITOR_ROOT, 'target', profile, exe), path.join(VIDEO_EDITOR_ROOT, '..', 'target', profile, exe)])
-    .filter((candidate) => fs.existsSync(candidate))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-  if (!candidates[0]) throw new Error('no `editor` CLI build found under target/{debug,release}')
-  return candidates[0]
+  return editorRuntimeEnv({ ...process.env, ...extra })
 }
 
 function electronExe() {
@@ -475,7 +449,7 @@ const KEYS = {
   delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
 }
 const MOD_ALT = 1
-const MOD_META = 4
+const MOD_PRIMARY = process.platform === 'darwin' ? 4 : 2
 const MOD_SHIFT = 8
 
 function liveEvents(logPath) {
@@ -856,7 +830,7 @@ async function run() {
 
   const port = await freePort()
   const logPath = path.join(userData, 'logs', 'live.jsonl')
-  const child = spawn(electronExe(), [STANDALONE_MAIN, `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'], {
+  const child = spawn(electronExe(), [STANDALONE_MAIN, '--lang=en-US', `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'], {
     env: runtimeEnv({ EDITOR_USER_DATA: userData, EDITOR_WORKSPACE: workspace, EDITOR_CACHE_DIR: cacheDir }),
     stdio: ['ignore', 'ignore', 'ignore'],
   })
@@ -939,7 +913,7 @@ async function run() {
     await cdp.mouse('mouseMoved', preview.x, preview.y)
     await cdp.key('k')
     const countsEditorEnd = await quietCounts('editor open, Source Monitor closed')
-    await cdp.key('s', MOD_META)
+    await cdp.key('s', MOD_PRIMARY)
     await sleep(500)
     const back = await rectHere(cdp, 'button:has(svg.lucide-arrow-left)')
     if (back) await cdp.click(back.x, back.y)
@@ -957,7 +931,7 @@ async function run() {
     summary.lateExceptions = cdp.exceptions.slice(summary.exceptions.length)
     summary.lateWindowErrors = liveEvents(logPath).slice(firstCheck).filter((e) => ['window.error', 'window.unhandledrejection'].includes(e.ev)).map((e) => e.d)
     check('no renderer exceptions or window errors after the first check (worker crash, refused project, saves on reopen, teardown)', summary.lateExceptions.length === 0 && summary.lateWindowErrors.length === 0, { exceptions: summary.lateExceptions, windowErrors: summary.lateWindowErrors })
-    await cdp.eval('window.close()').catch(() => {})
+    await cdp.eval('setTimeout(() => window.close(), 0); true').catch(() => {})
     await waitFor('electron exit', () => child.exitCode !== null, 20000).catch(() => null)
     check('the app quits cleanly (exit code 0)', child.exitCode === 0, { exitCode: child.exitCode, signal: child.signalCode })
   } finally {
@@ -1020,7 +994,7 @@ async function rippleEndDrag(cdp, itemId, durationFrames, frames) {
   let rect = await rectOf(cdp, `[data-item-id="${itemId}"]`)
   for (let i = 0; i < 6 && rect.width / durationFrames < 8 && rect.width < 500; i++) {
     await cdp.mouse('mouseMoved', rect.x, rect.bottom + 20)
-    await cdp.key('equal', MOD_META)
+    await cdp.key('equal', MOD_PRIMARY)
     await sleep(350)
     rect = await rectOf(cdp, `[data-item-id="${itemId}"]`)
   }
@@ -1052,7 +1026,7 @@ async function switchProject(ctx, id) {
   const { cdp } = ctx
   const preview = await rectHere(cdp, '[data-engine-preview]')
   if (preview) await cdp.mouse('mouseMoved', preview.x, preview.y)
-  await cdp.key('s', MOD_META)
+  await cdp.key('s', MOD_PRIMARY)
   await sleep(500)
   const back = await rectHere(cdp, 'button:has(svg.lucide-arrow-left)')
   if (back) await cdp.click(back.x, back.y)
@@ -1219,7 +1193,7 @@ async function saveAndRead({ cdp }, projectFile) {
   const before = fs.statSync(projectFile).mtimeMs
   const preview = await rectHere(cdp, '[data-engine-preview]')
   await cdp.mouse('mouseMoved', preview.x, preview.y)
-  await cdp.key('s', MOD_META)
+  await cdp.key('s', MOD_PRIMARY)
   await waitFor('project saved', () => fs.statSync(projectFile).mtimeMs > before, 10000).catch(() => null)
   await sleep(300)
   return JSON.parse(fs.readFileSync(projectFile, 'utf8'))
@@ -1267,36 +1241,63 @@ async function trimTour(ctx, { leftId, midId, rightId }) {
   let mid = await rectOf(cdp, `[data-item-id="${midId}"]`)
   for (let i = 0; i < 6 && mid.width / frames < 8 && mid.width < 500; i++) {
     await cdp.mouse('mouseMoved', mid.x, mid.bottom + 20)
-    await cdp.key('equal', MOD_META)
+    await cdp.key('equal', MOD_PRIMARY)
     await sleep(350)
     mid = await rectOf(cdp, `[data-item-id="${midId}"]`)
   }
-  const left = await rectHere(cdp, `[data-item-id="${leftId}"]`)
-  const pxPerFrame = mid.width / frames
-  summary.measurements.twoUpTourPxPerFrame = Number(pxPerFrame.toFixed(2))
-  const step = Math.max(1, Math.ceil(pxPerFrame))
-  const edgeY = mid.bottom - 4
+  // Zoom and the track header can settle after the key returns. Check the actual hit target
+  // and clip bounds after hover, before pressing a handle only a few CSS pixels wide.
+  const hover = async (gesture) => waitFor(`stable ${gesture.name} target`, async () => {
+    const id = gesture.targetId ?? midId
+    const selector = `[data-item-id="${id}"]`
+    const rect = await rectHere(cdp, selector)
+    if (!rect) return null
+    const x = gesture.x(rect)
+    const y = gesture.y?.(rect) ?? rect.bottom - 4
+    await cdp.mouse('mouseMoved', x, y, { modifiers: gesture.mods })
+    await sleep(150)
+    const hit = await cdp.eval(`(() => {
+      const el = document.elementFromPoint(${x}, ${y})?.closest('[data-item-id]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { id: el.dataset.itemId, left: r.left, right: r.right, bottom: r.bottom };
+    })()`)
+    if (hit?.id !== id || ['left', 'right', 'bottom'].some((key) => Math.abs(hit[key] - rect[key]) > 0.5)) {
+      throw new Error(JSON.stringify({ id, x, y, rect, hit }))
+    }
+    return { x, y, step: Math.max(1, Math.ceil(rect.width / frames)), width: rect.width }
+  }, 6000)
   // The trim edit tool (T) ripples from 4-12 px inside an edge and slips or slides from the body (the
   // label row slides); with the select tool Alt rolls within 2 px of a shared edge.
   const gestures = [
-    { name: 'roll', kind: 'roll', tool: 'v', x: left.right - Math.min(2, pxPerFrame / 2), y: edgeY, mods: MOD_ALT, frames: -4 },
-    { name: 'ripple-end', kind: 'ripple', tool: 't', x: mid.right - 8, y: edgeY, mods: 0, frames: -4 },
-    { name: 'ripple-start', kind: 'ripple', tool: 't', x: mid.left + 8, y: edgeY, mods: 0, frames: 4 },
-    { name: 'slip', kind: 'slip', tool: 't', x: mid.x, y: mid.top + mid.height * 0.75, mods: 0, frames: 4 },
-    { name: 'slide', kind: 'slide', tool: 't', x: mid.x, y: mid.top + 5, mods: 0, frames: 4 },
+    { name: 'roll', kind: 'roll', tool: 'v', targetId: leftId, x: r => r.right - Math.min(2, r.width / frames / 2), mods: MOD_ALT, frames: -4 },
+    { name: 'ripple-end', kind: 'ripple', tool: 't', x: r => r.right - 8, mods: 0, frames: -4 },
+    { name: 'ripple-start', kind: 'ripple', tool: 't', x: r => r.left + 8, mods: 0, frames: 4 },
+    { name: 'slip', kind: 'slip', tool: 't', x: r => r.x, y: r => r.top + r.height * 0.75, mods: 0, frames: 4 },
+    { name: 'slide', kind: 'slide', tool: 't', x: r => r.x, y: r => r.top + 5, mods: 0, frames: 4 },
+    // At 8 px the select tool would do a plain trim. Only a modifier held before mousedown
+    // can choose ripple/roll here. The inner 4 px always roll regardless of modifiers.
+    { name: 'shift-ripple', kind: 'ripple', tool: 'v', x: r => r.right - 8, mods: MOD_SHIFT, frames: -4, key: 'Shift', keyCode: 16 },
+    { name: 'alt-roll', kind: 'roll', tool: 'v', x: r => r.right - 8, mods: MOD_ALT, frames: -4, key: 'Alt', keyCode: 18 },
   ]
   summary.measurements.twoUpTour = {}
   let tool = 'v'
-  for (const g of gestures) {
-    if (g.tool !== tool) {
+  for (const gesture of gestures) {
+    if (gesture.tool !== tool) {
       // T toggles between the trim edit tool and select; V always selects.
-      await cdp.mouse('mouseMoved', g.x, mid.bottom + 20)
-      await cdp.key(g.tool)
+      await cdp.mouse('mouseMoved', mid.x, mid.bottom + 20)
+      await cdp.key(gesture.tool)
       await sleep(150)
-      tool = g.tool
+      tool = gesture.tool
     }
-    await cdp.mouse('mouseMoved', g.x, g.y, { modifiers: g.mods })
-    await sleep(150)
+    const heldKey = gesture.key && {
+      key: gesture.key, code: gesture.key + 'Left',
+      windowsVirtualKeyCode: gesture.keyCode, nativeVirtualKeyCode: gesture.keyCode,
+    }
+    if (heldKey) await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...heldKey, modifiers: gesture.mods })
+    const g = { ...gesture, ...await hover(gesture) }
+    const step = g.step
+    summary.measurements.twoUpTourPxPerFrame = Number((g.width / frames).toFixed(2))
     await cdp.mouse('mousePressed', g.x, g.y, { button: 'left', buttons: 1, clickCount: 1, modifiers: g.mods })
     const dir = Math.sign(g.frames)
     for (let i = 1; i <= Math.abs(g.frames) * 2; i++) {
@@ -1304,54 +1305,31 @@ async function trimTour(ctx, { leftId, midId, rightId }) {
       await sleep(30)
     }
     const result = await capture2up(ctx, g.kind, `2up-${g.name}`)
+    const nextClipLeft = heldKey ? (await rectHere(cdp, `[data-item-id="${rightId}"]`))?.left : null
     for (let i = Math.abs(g.frames) * 2 - 1; i >= 0; i--) {
       await cdp.mouse('mouseMoved', g.x + (dir * i * step) / 2, g.y, { button: 'left', buttons: 1, modifiers: g.mods })
       await sleep(30)
     }
     await sleep(150)
     await cdp.mouse('mouseReleased', g.x, g.y, { button: 'left', buttons: 0, clickCount: 1, modifiers: g.mods })
+    if (heldKey) await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...heldKey, modifiers: 0 })
     await sleep(400)
     const after = await docItems()
     const closed = !(await cdp.eval(`Boolean(document.querySelector('[data-trim-preview]'))`))
     summary.measurements.twoUpTour[g.name] = { overlay: result.overlay, pixels: result.pixels }
+    if (heldKey) {
+      const measurement = {
+        overlay: result.overlay?.kind ?? null,
+        nextClipLeft: Math.round(nextClipLeft ?? 0),
+        nextClipLeftAtRest: Math.round((await rectHere(cdp, `[data-item-id="${rightId}"]`))?.left ?? 0),
+        timelineUnchanged: JSON.stringify(after) === JSON.stringify(before),
+      }
+      summary.measurements[g.key === 'Shift' ? 'selectToolShiftRipple' : 'selectToolAltRoll'] = measurement
+      check(`2-up ${g.name}: holding ${g.key} before the drag moves the next clip left`,
+        measurement.nextClipLeft > 0 && measurement.nextClipLeft < measurement.nextClipLeftAtRest, measurement)
+    }
     check(`2-up ${g.name}: ${g.kind} overlay, both canvases hold real frames in one full-page capture`, result.ok, { kind: result.overlay?.kind, pixels: result.pixels, sides: result.overlay?.sides?.map((s) => `${s.side}:${s.label}@${s.sourceFrame}`) })
     check(`2-up ${g.name}: released where it started, the timeline is unchanged and the 2-up closes`, JSON.stringify(after) === JSON.stringify(before) && closed, JSON.stringify(after) === JSON.stringify(before) ? { closed } : { before, after })
-  }
-  if (tool !== 'v') {
-    await cdp.mouse('mouseMoved', mid.x, mid.bottom + 20)
-    await cdp.key('v')
-    await sleep(150)
-  }
-
-  // Probe, not a check: Shift held before the press (as a person does it) and a drag 4-12 px inside
-  // the end edge with the select tool. Records which edit the drag becomes after its first move.
-  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: MOD_SHIFT })
-  const px = mid.right - 8
-  await cdp.mouse('mouseMoved', px, edgeY, { modifiers: MOD_SHIFT })
-  await sleep(150)
-  await cdp.mouse('mousePressed', px, edgeY, { button: 'left', buttons: 1, clickCount: 1, modifiers: MOD_SHIFT })
-  for (let i = 1; i <= 8; i++) {
-    await cdp.mouse('mouseMoved', px - (i * step) / 2, edgeY, { button: 'left', buttons: 1, modifiers: MOD_SHIFT })
-    await sleep(30)
-  }
-  await sleep(300)
-  const shiftProbe = await cdp.eval(`(() => {
-    const root = document.querySelector('[data-trim-preview]');
-    const c = document.querySelector('[data-item-id="${rightId}"]')?.getBoundingClientRect();
-    return { overlay: root?.dataset.trimPreview ?? null, nextClipLeft: c ? Math.round(c.left) : null };
-  })()`)
-  for (let i = 7; i >= 0; i--) {
-    await cdp.mouse('mouseMoved', px - (i * step) / 2, edgeY, { button: 'left', buttons: 1, modifiers: MOD_SHIFT })
-    await sleep(30)
-  }
-  await cdp.mouse('mouseReleased', px, edgeY, { button: 'left', buttons: 0, clickCount: 1, modifiers: MOD_SHIFT })
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: 0 })
-  await sleep(300)
-  const afterProbe = await docItems()
-  summary.measurements.selectToolShiftRipple = {
-    ...shiftProbe,
-    nextClipLeftAtRest: Math.round((await rectHere(cdp, `[data-item-id="${rightId}"]`))?.left ?? 0),
-    timelineUnchanged: JSON.stringify(afterProbe) === JSON.stringify(before),
   }
 }
 
@@ -1754,12 +1732,12 @@ async function runFixtureFlow(ctx) {
   await shot('overwrite-click')
 
   await cdp.mouse('mouseMoved', preview.x, preview.y)
-  await cdp.key('z', MOD_META)
+  await cdp.key('z', MOD_PRIMARY)
   const afterUndo = await waitFor('undo', async () => {
     const items = (await sessionDoc(cdp)).timeline.items
     return items.length === afterInsert?.length ? items.map(itemSummary) : null
   }, 5000).catch(() => null)
-  await cdp.key('z', MOD_META | MOD_SHIFT)
+  await cdp.key('z', MOD_PRIMARY | MOD_SHIFT)
   const afterRedo = await waitFor('redo', async () => {
     const items = (await sessionDoc(cdp)).timeline.items
     return items.length === afterOverwrite?.length ? items.map(itemSummary) : null
@@ -1788,7 +1766,7 @@ async function runFixtureFlow(ctx) {
       // The session JSON has no labels: the projection must carry them over the roll. Zoom in first,
       // since clips narrower than the label threshold render no content at all.
       await cdp.mouse('mouseMoved', timelineRect.x, timelineRect.bottom + 20)
-      for (let i = 0; i < 3; i++) await cdp.key('equal', MOD_META)
+      for (let i = 0; i < 3; i++) await cdp.key('equal', MOD_PRIMARY)
       await sleep(400)
       const rolledLabels = await cdp.eval(`[${JSON.stringify(left.id)}, ${JSON.stringify(right.id)}].map((id) => document.querySelector('[data-item-id="' + id + '"]')?.textContent?.trim().slice(0, 40) ?? null)`)
       check('rolled clips keep their labels', rolledLabels[0]?.startsWith('Clip A') && rolledLabels[1]?.startsWith('Clip B'), rolledLabels)

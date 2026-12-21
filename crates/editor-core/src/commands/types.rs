@@ -470,6 +470,7 @@ pub(crate) enum InverseOp {
         composition_id: Option<String>,
         item_id: String,
         old_effects: Vec<Effect>,
+        old_animations: BTreeMap<String, ItemKeyframes>,
     },
     RestoreEffectParam {
         composition_id: Option<String>,

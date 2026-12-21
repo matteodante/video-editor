@@ -178,6 +178,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
                 width: *width,
                 height: *height,
                 source_start: 0,
+                remainder: None,
                 speed: 1.0,
                 source_fps: None,
             }));

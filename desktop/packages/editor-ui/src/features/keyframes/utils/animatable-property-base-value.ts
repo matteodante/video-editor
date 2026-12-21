@@ -71,5 +71,6 @@ export function getAnimatablePropertyBaseValue(
   }
 
   const resolved = resolveTransform(item, canvas, getSourceDimensions(item))
-  return property in resolved ? resolved[property as keyof typeof resolved] : 0
+  const value = resolved[property as keyof typeof resolved]
+  return typeof value === 'number' ? value : 0
 }

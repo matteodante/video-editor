@@ -29,6 +29,7 @@ import {
   notifyJournalQuarantined,
   notifyPartialJournalRecovered,
   notifySessionRecoveryEvent,
+  markProjectionCurrent,
   projectSessionOrThrow,
   reconcileContextHistories,
   syncEntriesToEngineDepth,
@@ -105,7 +106,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
       let projected: CanonicalProjectDoc | null = null
       try {
         projected = projectSessionOrThrow(projectJson, currentMeta)
-        runtime.projectionStale = false
+        markProjectionCurrent(runtime)
         runtime.lastAcceptedDoc = projected
         runtime.lastProjectedRevision = revision
         runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqBeforeFetch)
@@ -274,7 +275,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
       const projected = projectSessionOrThrow(event.projectJson, currentMeta)
       runtime.mutationEpoch += 1
       runtime.recoveryEpoch += 1
-      runtime.projectionStale = false
+      markProjectionCurrent(runtime)
       runtime.lastAcceptedDoc = projected
       runtime.lastAcceptedRevision = event.revision
       runtime.lastProjectedRevision = event.revision
@@ -364,7 +365,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         runtime.lastAcceptedDoc = null
         runtime.lastAcceptedRevision = null
         runtime.lastProjectedRevision = null
-        runtime.projectionStale = false
+        markProjectionCurrent(runtime)
         invalidateSessionEvaluations()
         set({
           activeJournalPath: journalPath,
@@ -413,7 +414,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
               }
             : null
       runtime.refusedOpen = null
-      runtime.projectionStale = false
+      markProjectionCurrent(runtime)
       runtime.editsWithoutSession = 0
       invalidateSessionEvaluations()
       set({
@@ -538,7 +539,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         if (recoverGen !== runtime.sessionGeneration) return null
         const currentMeta = get().displayMeta
         const projected = projectSessionOrThrow(json, currentMeta)
-        runtime.projectionStale = false
+        markProjectionCurrent(runtime)
         runtime.lastAcceptedDoc = projected
         runtime.lastAcceptedRevision = recoveredRevision
         runtime.lastProjectedRevision = recoveredRevision
@@ -745,7 +746,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
       }
       runtime.activeTransactions.clear()
       resetRuntimeTransactionBuffers(runtime)
-      runtime.projectionStale = false
+      markProjectionCurrent(runtime)
       runtime.pendingAuthoritativeCommands = 0
       runtime.projectedAuthoritativeSeq = runtime.authoritativeAppliedSeq
       runtime.refusedOpen = null

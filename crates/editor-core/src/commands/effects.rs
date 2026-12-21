@@ -7,6 +7,8 @@ use crate::project::{LayerStyle, MaskBooleanMode, Project};
 use editor_types::layer::LayerStyleKind;
 use std::collections::{BTreeMap, HashSet};
 
+mod animation;
+
 fn effect_param_from_value(param: &str, value: &EffectParamValue) -> Result<Param, SessionError> {
     match value {
         EffectParamValue::Number(v) => {
@@ -82,6 +84,7 @@ pub(super) fn exec(
                 composition_id: composition_id.clone(),
                 item_id: item_id.clone(),
                 old_effects,
+                old_animations: BTreeMap::new(),
             })
         }
         Command::RemoveEffect {
@@ -99,13 +102,7 @@ pub(super) fn exec(
                     what: format!("effect `{effect_id}` on `{item_id}`"),
                 })?;
             list.remove(pos);
-            delta.changes.push(ChangeKind::Effects);
-            delta.affected_item_ids.push(item_id.clone());
-            Ok(InverseOp::RestoreEffects {
-                composition_id: composition_id.clone(),
-                item_id: item_id.clone(),
-                old_effects,
-            })
+            animation::finish_edit(tl, composition_id.clone(), item_id, old_effects, delta)
         }
         Command::UpdateEffectParam {
             composition_id,
@@ -205,6 +202,7 @@ pub(super) fn exec(
                 composition_id: composition_id.clone(),
                 item_id: item_id.clone(),
                 old_effects,
+                old_animations: BTreeMap::new(),
             })
         }
         Command::SetItemEffects {
@@ -233,13 +231,7 @@ pub(super) fn exec(
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             let old_effects = std::mem::replace(list, next_effects);
-            delta.changes.push(ChangeKind::Effects);
-            delta.affected_item_ids.push(item_id.clone());
-            Ok(InverseOp::RestoreEffects {
-                composition_id: composition_id.clone(),
-                item_id: item_id.clone(),
-                old_effects,
-            })
+            animation::finish_edit(tl, composition_id.clone(), item_id, old_effects, delta)
         }
         Command::SetMaskExpansion {
             composition_id,
@@ -384,15 +376,27 @@ pub(super) fn apply_inverse(
             composition_id,
             item_id,
             old_effects,
+            old_animations,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             *list = old_effects.clone();
+            let mut changes = vec![ChangeKind::Effects];
+            let mut affected = vec![item_id.clone()];
+            if !old_animations.is_empty() {
+                for (id, animation) in old_animations {
+                    if id != item_id {
+                        affected.push(id.clone());
+                    }
+                    tl.keyframes.insert(id.clone(), animation.clone());
+                }
+                changes.push(ChangeKind::Keyframes);
+            }
             Ok(SessionDelta::with_changes(
                 delta_command,
                 composition_id.clone(),
-                vec![ChangeKind::Effects],
-                vec![item_id.clone()],
+                changes,
+                affected,
             ))
         }
         InverseOp::RestoreEffectParam {
@@ -538,7 +542,7 @@ mod tests {
     use crate::session::Session;
     use serde_json::json;
 
-    fn effects_test_session(id: &str, from: i64, duration: i64) -> Session {
+    pub(super) fn effects_test_session(id: &str, from: i64, duration: i64) -> Session {
         let project_json = json!({
             "schemaVersion": "2.1",
             "id": id,

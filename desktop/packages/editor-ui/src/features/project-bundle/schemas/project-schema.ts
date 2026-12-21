@@ -403,13 +403,10 @@ const transformSchema = z.object({
   aspectRatioLocked: z.boolean().optional(),
 })
 
-const transformReferenceSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  width: z.number().positive(),
-  height: z.number().positive(),
-  rotation: z.number(),
-})
+const transformReferenceSchema = transformSchema
+  .omit({ opacity: true, cornerRadius: true, aspectRatioLocked: true })
+  .required({ x: true, y: true, rotation: true })
+  .extend({ width: z.number().positive(), height: z.number().positive() })
 
 const transformParentSchema = z.object({
   parentItemId: z.string().min(1).optional(),

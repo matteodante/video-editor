@@ -162,20 +162,6 @@ function requestItemEvaluation(
     )
 }
 
-function toResolvedTransform(snapshot: EvaluatedTransformSnapshot): ResolvedTransform {
-  return {
-    x: snapshot.x,
-    y: snapshot.y,
-    width: snapshot.width,
-    height: snapshot.height,
-    anchorX: snapshot.anchorX,
-    anchorY: snapshot.anchorY,
-    rotation: snapshot.rotation,
-    opacity: snapshot.opacity,
-    cornerRadius: snapshot.cornerRadius,
-  }
-}
-
 export function getPropertyKeyframes(
   itemKeyframes: ItemKeyframes | undefined,
   property: AnimatableProperty,
@@ -194,7 +180,7 @@ export function getCachedSessionEvaluatedTransform(
 ): ResolvedTransform | null {
   const entry = useSessionEvaluationStore.getState().byKey[cacheKey(compositionId, itemId, frame)]
   const snap = mode === 'world' ? entry?.world : entry?.local
-  return snap ? toResolvedTransform(snap) : null
+  return snap ? { ...snap } : null
 }
 
 /** Reads a cached authoritative Rust Session scalar property value, if available. */

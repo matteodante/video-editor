@@ -46,6 +46,7 @@ export {
 
 export class EngineHost extends EngineHostTransportBase {
   private openLoopPromise: Promise<void> | null = null
+  private closingPlayback: Promise<void> | null = null
   private openCalls = 0
 
   private frameHostView(): FrameDeliveryHostView {
@@ -453,6 +454,8 @@ export class EngineHost extends EngineHostTransportBase {
     if (this.openLoopPromise) return
     this.openLoopPromise = (async () => {
       try {
+        // Serialize an open issued during the stop/drain handshake behind close.
+        if (this.closingPlayback) await this.closingPlayback.catch(() => {})
         while (this.pendingOpen && !this.shuttingDown) {
           if (this.recovering) {
             await this.recovering
@@ -530,20 +533,26 @@ export class EngineHost extends EngineHostTransportBase {
     this.patchesSinceSnapshot = []
     this.lastCameraView = null
     this.lastMulticamView = null
+    if (this.closingPlayback) return this.closingPlayback
     if (this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) return
+    this.closingPlayback = this.closeActivePlayback()
+    try {
+      await this.closingPlayback
+    } finally {
+      this.closingPlayback = null
+    }
+  }
+
+  private async closeActivePlayback(): Promise<void> {
     const child = this.child
+    if (!child) return
     this.activeOpenGeneration = 0
     this.activeInfo = null
-    if (this.frameState.inFlightSlots.size > 0 || this.frameState.scopeSlotsOut.size > 0) {
-      await this.sendWorkerRequest(child, { type: 'stopPlayback' }, 5000).catch(() => {})
-      if (this.openCalls !== calls || this.shuttingDown || this.child !== child || !this.workerReady) {
-        return
-      }
-      await waitForInFlightSlotsDrain(this.frameState, 500)
-      if (this.openCalls !== calls || this.shuttingDown || this.child !== child || !this.workerReady) {
-        return
-      }
-    }
+    // Native callbacks can own a slot before it is visible in the host maps.
+    await this.sendWorkerRequest(child, { type: 'stopPlayback' }, 5000).catch(() => {})
+    if (this.shuttingDown || this.child !== child || !this.workerReady) return
+    await waitForInFlightSlotsDrain(this.frameState, 500)
+    if (this.shuttingDown || this.child !== child || !this.workerReady) return
     this.forgetSlotsOut()
     clearViewportTables(this.frameState)
     this.options.onCacheStatus?.(this.emptyCacheStatus())
