@@ -56,8 +56,11 @@ export const VideoFadeHandles = memo(function VideoFadeHandles({
   const densityPointerClass = isEditing
     ? 'pointer-events-auto'
     : 'pointer-events-none @min-[44px]:pointer-events-auto'
-  const fadeInLeft = Math.max(0, Math.min(100, fadeInPercent))
-  const fadeOutLeft = Math.max(0, Math.min(100, 100 - fadeOutPercent))
+  // Keep the entire hit area clear of both 12px trim strips, even for a zero-length fade.
+  const handleLeft = (percent: number) =>
+    `clamp(var(--fade-inset), ${percent}%, 100% - var(--fade-inset))`
+  const fadeInLeft = handleLeft(fadeInPercent)
+  const fadeOutLeft = handleLeft(100 - fadeOutPercent)
   const visibleLabelHandle = editingHandle ?? hoveredHandle
   const visibleLabel =
     visibleLabelHandle === 'in' ? fadeInLabel : visibleLabelHandle === 'out' ? fadeOutLabel : null
@@ -66,7 +69,7 @@ export const VideoFadeHandles = memo(function VideoFadeHandles({
 
   const getHandleClassName = () =>
     cn(
-      'absolute h-2.5 w-2.5 -translate-x-1/2 rounded-[2px] border transition-opacity cursor-ew-resize touch-none before:absolute before:-inset-[9px] before:content-[""] after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-l-[3px] after:border-r-[3px] after:border-t-[4px] after:border-l-transparent after:border-r-transparent focus-visible:outline-none',
+      'absolute h-2.5 w-2.5 -translate-x-1/2 rounded-[2px] border transition-opacity cursor-ew-resize touch-none before:absolute before:-inset-y-[9px] before:inset-x-0 @min-[64px]:before:-inset-x-[5px] before:content-[""] after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-l-[3px] after:border-r-[3px] after:border-t-[4px] after:border-l-transparent after:border-r-transparent focus-visible:outline-none',
       'border-slate-950/70 bg-white after:border-t-white/90 shadow-[0_0_0_1px_rgba(15,23,42,0.25)]',
       densityPointerClass,
       handleVisibilityClass,
@@ -76,7 +79,7 @@ export const VideoFadeHandles = memo(function VideoFadeHandles({
     <div
       data-clip-fade-controls="video"
       className={cn(
-        'absolute inset-0 pointer-events-none z-30 transition-opacity duration-150',
+        'absolute inset-0 pointer-events-none z-30 transition-opacity duration-150 [--fade-inset:17px] @min-[64px]:[--fade-inset:22px]',
         densityVisibilityClass,
       )}
     >
@@ -84,7 +87,7 @@ export const VideoFadeHandles = memo(function VideoFadeHandles({
         ref={fadeInHandleRef}
         type="button"
         className={getHandleClassName()}
-        style={{ left: `${fadeInLeft}%`, top: handleTop }}
+        style={{ left: fadeInLeft, top: handleTop }}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -108,7 +111,7 @@ export const VideoFadeHandles = memo(function VideoFadeHandles({
         ref={fadeOutHandleRef}
         type="button"
         className={getHandleClassName()}
-        style={{ left: `${fadeOutLeft}%`, top: handleTop }}
+        style={{ left: fadeOutLeft, top: handleTop }}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()

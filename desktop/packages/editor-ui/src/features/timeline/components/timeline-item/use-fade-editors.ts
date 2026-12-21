@@ -125,8 +125,6 @@ export function useFadeEditors({
   const isVisualFadeItem = supportsVisualFadeControls(item)
 
   const [videoFadeEdit, setVideoFadeEdit] = useState<VideoFadeEditState | null>(null)
-  const videoFadeEditRef = useRef(videoFadeEdit)
-  videoFadeEditRef.current = videoFadeEdit
   const videoFadeCleanupRef = useRef<(() => void) | null>(null)
 
   const [audioFadeEdit, setAudioFadeEdit] = useState<AudioFadeEditState | null>(null)
@@ -367,68 +365,54 @@ export function useFadeEditors({
 
       const originalFadeIn = displayedVideoFadeIn
       const originalFadeOut = displayedVideoFadeOut
-      const persistedFadeIn = item.fadeIn ?? 0
-      const persistedFadeOut = item.fadeOut ?? 0
+      // The visible grip can be inset from the true fade endpoint. Preserve the grab offset.
+      const startX = e.clientX
+      const initial = handle === 'in' ? originalFadeIn : originalFadeOut
+      const width = (videoControlsRef.current ?? transformRef.current)?.getBoundingClientRect().width
+      if (!width || fps <= 0) return
+      const ratio = getAudioFadeRatio(initial, fps, item.durationInFrames)
+      const endpoint = width * (handle === 'in' ? ratio : 1 - ratio)
       const computeFadeSeconds = (clientX: number) => {
-        const rect =
-          videoControlsRef.current?.getBoundingClientRect() ??
-          transformRef.current?.getBoundingClientRect()
-        if (!rect) {
-          return handle === 'in' ? originalFadeIn : originalFadeOut
-        }
+        if (clientX === startX) return initial
         return getAudioFadeSecondsFromOffset({
           handle,
-          clipWidthPixels: rect.width,
-          pointerOffsetPixels: clientX - rect.left,
+          clipWidthPixels: width,
+          pointerOffsetPixels: endpoint + (clientX - startX),
           fps,
           maxDurationFrames: item.durationInFrames,
         })
       }
 
-      const applyPreview = (nextFadeSeconds: number) => {
+      const applyPreview = (nextFadeSeconds: number, isCommitting = false) => {
         setVideoFadeEdit({
           handle,
           previewFadeIn: handle === 'in' ? nextFadeSeconds : originalFadeIn,
           previewFadeOut: handle === 'out' ? nextFadeSeconds : originalFadeOut,
           originalFadeIn,
           originalFadeOut,
-          isCommitting: false,
+          isCommitting,
         })
       }
 
-      const finishEdit = () => {
-        const latestState = videoFadeEditRef.current
-        const committedFade =
-          handle === 'in'
-            ? (latestState?.previewFadeIn ?? originalFadeIn)
-            : (latestState?.previewFadeOut ?? originalFadeOut)
+      const handleWindowMouseUp = (event: MouseEvent) => {
         videoFadeCleanupRef.current?.()
         videoFadeCleanupRef.current = null
 
-        if (handle === 'in') {
-          if (Math.abs(committedFade - persistedFadeIn) > VIDEO_FADE_EPSILON) {
-            setVideoFadeEdit((prev) => (prev ? { ...prev, isCommitting: true } : prev))
-            updateTimelineItem(item.id, { fadeIn: committedFade })
-          } else {
-            setVideoFadeEdit(null)
-          }
-        } else if (Math.abs(committedFade - persistedFadeOut) > VIDEO_FADE_EPSILON) {
-          setVideoFadeEdit((prev) => (prev ? { ...prev, isCommitting: true } : prev))
-          updateTimelineItem(item.id, { fadeOut: committedFade })
-        } else {
+        // A fast release may arrive before the last mousemove has painted.
+        const committed = computeFadeSeconds(event.clientX)
+        if (Math.abs(committed - initial) <= VIDEO_FADE_EPSILON) {
           setVideoFadeEdit(null)
+          return
         }
+        applyPreview(committed, true)
+        updateTimelineItem(item.id, handle === 'in' ? { fadeIn: committed } : { fadeOut: committed })
       }
 
-      applyPreview(computeFadeSeconds(e.clientX))
+      applyPreview(initial)
 
       const handleWindowMouseMove = (event: MouseEvent) => {
         applyPreview(computeFadeSeconds(event.clientX))
       }
-      const handleWindowMouseUp = () => {
-        finishEdit()
-      }
-
       window.addEventListener('mousemove', handleWindowMouseMove)
       window.addEventListener('mouseup', handleWindowMouseUp, { once: true })
       videoFadeCleanupRef.current = () => {

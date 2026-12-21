@@ -65,6 +65,42 @@ async function tracksAt(cdp, count) {
   }, 8000)
 }
 
+async function checkVideoEdges(cdp, clipId) {
+  const readClip = async () => {
+    const { doc } = await getLiveSessionProject(cdp)
+    return doc.timeline.items.find(item => item.id === clipId)
+  }
+  const original = await readClip()
+  for (const [index, property] of ['fadeIn', 'fadeOut'].entries()) {
+    const grip = await cdp.evalValue(`(() => {
+      const clip = document.querySelector('[data-timeline-item][data-item-id="${clipId}"]')
+      const rect = clip.getBoundingClientRect()
+      const button = clip.querySelectorAll('[data-clip-fade-controls="video"] button')[${index}]
+      const r = button.getBoundingClientRect()
+      const x = r.x + r.width / 2, y = r.y + r.height / 2
+      const blocked = [3, 6, 11].some(inset => {
+        const edge = ${index} === 0 ? rect.left + inset : rect.right - inset
+        return document.elementFromPoint(edge, rect.y + rect.height / 2)?.closest('[data-clip-fade-controls]')
+      })
+      return { x, y, width: rect.width, blocked, accessible: button.contains(document.elementFromPoint(x, y)) }
+    })()`)
+    assert.equal(grip.blocked, false, property + ' intercepts the trim strip')
+    assert.equal(grip.accessible, true, property + ' is unreachable')
+    const { revision } = await getLiveSessionProject(cdp)
+    await cdp.click(grip.x, grip.y)
+    await sleep(120)
+    assert.equal((await getLiveSessionProject(cdp)).revision, revision, 'click changed the fade')
+    const dx = (index === 0 ? 1 : -1) * Math.round(grip.width * 8 / original.durationInFrames)
+    await cdp.drag(grip.x, grip.y, grip.x + dx, grip.y)
+    await waitFor(property + ' tracks the drag delta', async () => {
+      const edited = await readClip()
+      return edited.durationInFrames === original.durationInFrames && Math.round(edited[property] * 30) === 8
+    }, 5000)
+    await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: cmd })
+    await waitFor('undo ' + property, async () => !(await readClip())[property], 5000)
+  }
+}
+
 async function scrub(cdp, editor, handle, ratio) {
   const geometry = await cdp.evalValue(`(() => {
     const clip = document.querySelector('[data-item-id="clip-0"]').getBoundingClientRect()
@@ -112,6 +148,7 @@ async function run(cdp, liveLogPath) {
   }
   const history = redo => cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: cmd | (redo ? 8 : 0) })
   await tracksAt(cdp, 2)
+  await checkVideoEdges(cdp, 'clip-0')
   await add('video')
   const three = await tracksAt(cdp, 3)
   await add('audio')
