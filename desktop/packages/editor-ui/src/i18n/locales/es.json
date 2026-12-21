@@ -249,6 +249,9 @@
       "accentSwatches": "Colores de acento rápidos",
       "clearCustomColor": "Quitar color personalizado",
       "presets": {
+        "polar": "Azul polar",
+        "amethyst": "Amatista",
+        "copper": "Cobre",
         "default": "Predeterminado",
         "pine": "Pino oscuro",
         "emerald": "Bosque esmeralda",

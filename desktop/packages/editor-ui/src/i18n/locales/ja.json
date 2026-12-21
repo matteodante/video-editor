@@ -249,6 +249,9 @@
       "accentSwatches": "アクセントのクイック選択",
       "clearCustomColor": "カスタムカラーを解除",
       "presets": {
+        "polar": "ポーラーブルー",
+        "amethyst": "アメジスト",
+        "copper": "コッパー",
         "default": "アプリ標準",
         "pine": "ディープパイン",
         "emerald": "フォレストエメラルド",

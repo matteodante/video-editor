@@ -36,6 +36,9 @@ export function AppearancePanel() {
     ? UI_THEME_PRESETS.filter((preset) => preset.id !== 'carbon')
     : UI_THEME_PRESETS
 
+  const defaultVideo = resolveUiThemeVars({
+    presetId: 'default', customBackground: null, customAccent: null,
+  })['--color-timeline-video'] ?? '#344453'
   const activeVars = resolveUiThemeVars({ presetId, customBackground, customAccent })
   const effectiveBackground =
     normalizeHexColor(customBackground ?? activeVars['--background'] ?? hostPreview.background) ?? '#191916'
@@ -100,6 +103,7 @@ export function AppearancePanel() {
       <div className="grid grid-cols-2 gap-2" role="group" aria-label={t('settings.appearance.presetsTitle')}>
         {visiblePresets.map((preset) => {
           const preview = preset.id === 'default' ? hostPreview : preset.preview
+          const video = preset.vars['--color-timeline-video'] ?? defaultVideo
           const selected =
             (presetId === preset.id || (hostMatchesCarbon && preset.id === 'default' && presetId === 'carbon')) &&
             customBackground === null &&
@@ -112,7 +116,7 @@ export function AppearancePanel() {
               aria-pressed={selected}
               onClick={() => setPreset(preset.id)}
               className={cn(
-                'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                'flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                 selected
                   ? 'border-primary bg-primary/12 text-foreground'
                   : 'border-border bg-card/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground',
@@ -120,12 +124,13 @@ export function AppearancePanel() {
             >
               <span className="flex min-w-0 items-center gap-2">
                 <span
-                  className="flex h-5 w-8 shrink-0 overflow-hidden rounded border border-border"
+                  className="grid h-7 w-11 shrink-0 grid-cols-[1fr_2fr] grid-rows-[1fr_5px] gap-0.5 overflow-hidden rounded p-0.5 ring-1 ring-foreground/20"
                   aria-hidden="true"
+                  style={{ backgroundColor: preview.background }}
                 >
-                  <span className="h-full flex-1" style={{ backgroundColor: preview.background }} />
-                  <span className="h-full flex-1" style={{ backgroundColor: preview.panel }} />
-                  <span className="h-full w-2.5" style={{ backgroundColor: preview.primary }} />
+                  <span style={{ backgroundColor: preview.panel }} />
+                  <span style={{ backgroundColor: preview.primary }} />
+                  <span className="col-span-2" style={{ backgroundColor: video }} />
                 </span>
                 <span className="truncate font-medium">{t(preset.labelKey)}</span>
               </span>

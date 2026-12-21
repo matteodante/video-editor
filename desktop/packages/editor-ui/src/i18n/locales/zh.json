@@ -249,6 +249,9 @@
       "accentSwatches": "快捷强调色",
       "clearCustomColor": "清除自定义颜色",
       "presets": {
+        "polar": "极地蓝",
+        "amethyst": "紫水晶",
+        "copper": "赤铜",
         "default": "应用默认",
         "pine": "深松绿",
         "emerald": "森林祖母绿",

@@ -249,6 +249,9 @@
       "accentSwatches": "Quick accent colors",
       "clearCustomColor": "Clear custom color",
       "presets": {
+        "polar": "Polar Blue",
+        "amethyst": "Amethyst",
+        "copper": "Copper",
         "default": "App default",
         "pine": "Deep Pine",
         "emerald": "Forest Emerald",

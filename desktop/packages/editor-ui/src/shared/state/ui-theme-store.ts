@@ -3,6 +3,9 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 
 export type UiThemePresetId =
   | 'default'
+  | 'polar'
+  | 'amethyst'
+  | 'copper'
   | 'pine'
   | 'emerald'
   | 'graphite'
@@ -60,6 +63,29 @@ const UI_THEME_VAR_KEYS = [
   '--color-timeline-io-handle',
 ] as const
 
+const MAX_DARK_SURFACE_LUMINANCE = 0.045
+
+function studioPreset(
+  id: 'polar' | 'amethyst' | 'copper',
+  background: string, primary: string, video: string, audio: string, waveform: string,
+): UiThemePreset {
+  const surfaces = deriveSurfaceVars(background)
+  return {
+    id,
+    labelKey: `settings.appearance.presets.${id}`,
+    preview: { background, panel: surfaces['--card']!, primary },
+    vars: {
+      ...surfaces,
+      ...deriveAccentVars(primary),
+      '--muted-foreground': '#c2c5d0',
+      '--color-timeline-video': video,
+      '--color-timeline-audio': audio,
+      '--waveform': waveform,
+      '--color-timeline-io-handle': primary,
+    },
+  }
+}
+
 export const UI_THEME_PRESETS: readonly UiThemePreset[] = [
   {
     id: 'default',
@@ -67,84 +93,9 @@ export const UI_THEME_PRESETS: readonly UiThemePreset[] = [
     preview: { background: '#191916', panel: '#22221f', primary: '#ffb28e' },
     vars: {},
   },
-  {
-    id: 'pine',
-    labelKey: 'settings.appearance.presets.pine',
-    preview: { background: '#070f0d', panel: '#0e1916', primary: '#6fd6b3' },
-    vars: {
-      '--background': '#070f0d',
-      '--foreground': '#eff7f4',
-      '--card': '#0e1916',
-      '--card-foreground': '#eff7f4',
-      '--popover': '#111f1b',
-      '--popover-foreground': '#eff7f4',
-      '--primary': '#6fd6b3',
-      '--primary-foreground': '#051812',
-      '--secondary': '#162520',
-      '--secondary-foreground': '#e3f2ec',
-      '--muted': '#121f1b',
-      '--muted-foreground': '#9ab5ac',
-      '--accent': '#1a2d27',
-      '--accent-foreground': '#eff7f4',
-      '--border': '#223630',
-      '--input': '#172823',
-      '--ring': '#6fd6b3',
-      '--panel-bg': '#0e1916',
-      '--panel-header': '#0a1412',
-      '--timeline-bg': '#040a08',
-      '--sidebar': '#0a1412',
-      '--sidebar-foreground': '#eff7f4',
-      '--sidebar-primary': '#6fd6b3',
-      '--sidebar-primary-foreground': '#051812',
-      '--sidebar-accent': '#1a2d27',
-      '--sidebar-accent-foreground': '#eff7f4',
-      '--sidebar-border': '#223630',
-      '--sidebar-ring': '#6fd6b3',
-      '--color-timeline-video': '#152e27',
-      '--color-timeline-audio': '#0e241e',
-      '--waveform': '#6fd6b3',
-      '--color-timeline-io-handle': '#6fd6b3',
-    },
-  },
-  {
-    id: 'emerald',
-    labelKey: 'settings.appearance.presets.emerald',
-    preview: { background: '#060d0b', panel: '#0e1714', primary: '#34c795' },
-    vars: {
-      '--background': '#060d0b',
-      '--foreground': '#f1f7f4',
-      '--card': '#0e1714',
-      '--card-foreground': '#f1f7f4',
-      '--popover': '#121d19',
-      '--popover-foreground': '#f1f7f4',
-      '--primary': '#34c795',
-      '--primary-foreground': '#051812',
-      '--secondary': '#17241f',
-      '--secondary-foreground': '#e6f3ee',
-      '--muted': '#121e1a',
-      '--muted-foreground': '#9ab3aa',
-      '--accent': '#1b2e27',
-      '--accent-foreground': '#f1f7f4',
-      '--border': '#23352f',
-      '--input': '#182722',
-      '--ring': '#34c795',
-      '--panel-bg': '#0e1714',
-      '--panel-header': '#091210',
-      '--timeline-bg': '#040807',
-      '--sidebar': '#091210',
-      '--sidebar-foreground': '#f1f7f4',
-      '--sidebar-primary': '#34c795',
-      '--sidebar-primary-foreground': '#051812',
-      '--sidebar-accent': '#1b2e27',
-      '--sidebar-accent-foreground': '#f1f7f4',
-      '--sidebar-border': '#23352f',
-      '--sidebar-ring': '#34c795',
-      '--color-timeline-video': '#142a23',
-      '--color-timeline-audio': '#0d201a',
-      '--waveform': '#58c7a0',
-      '--color-timeline-io-handle': '#58c7a0',
-    },
-  },
+  studioPreset('polar', '#0b1524', '#91d9ff', '#224965', '#283465', '#acbfff'),
+  studioPreset('amethyst', '#16131e', '#c4a4ff', '#483263', '#253f60', '#95d6ff'),
+  studioPreset('copper', '#1b1514', '#ff995e', '#603627', '#263951', '#a8d7ff'),
   {
     id: 'graphite',
     labelKey: 'settings.appearance.presets.graphite',
@@ -301,15 +252,93 @@ export const UI_THEME_PRESETS: readonly UiThemePreset[] = [
       '--color-timeline-io-handle': '#8aa6b5',
     },
   },
+  {
+    id: 'pine',
+    labelKey: 'settings.appearance.presets.pine',
+    preview: { background: '#070f0d', panel: '#0e1916', primary: '#6fd6b3' },
+    vars: {
+      '--background': '#070f0d',
+      '--foreground': '#eff7f4',
+      '--card': '#0e1916',
+      '--card-foreground': '#eff7f4',
+      '--popover': '#111f1b',
+      '--popover-foreground': '#eff7f4',
+      '--primary': '#6fd6b3',
+      '--primary-foreground': '#051812',
+      '--secondary': '#162520',
+      '--secondary-foreground': '#e3f2ec',
+      '--muted': '#121f1b',
+      '--muted-foreground': '#9ab5ac',
+      '--accent': '#1a2d27',
+      '--accent-foreground': '#eff7f4',
+      '--border': '#223630',
+      '--input': '#172823',
+      '--ring': '#6fd6b3',
+      '--panel-bg': '#0e1916',
+      '--panel-header': '#0a1412',
+      '--timeline-bg': '#040a08',
+      '--sidebar': '#0a1412',
+      '--sidebar-foreground': '#eff7f4',
+      '--sidebar-primary': '#6fd6b3',
+      '--sidebar-primary-foreground': '#051812',
+      '--sidebar-accent': '#1a2d27',
+      '--sidebar-accent-foreground': '#eff7f4',
+      '--sidebar-border': '#223630',
+      '--sidebar-ring': '#6fd6b3',
+      '--color-timeline-video': '#152e27',
+      '--color-timeline-audio': '#0e241e',
+      '--waveform': '#6fd6b3',
+      '--color-timeline-io-handle': '#6fd6b3',
+    },
+  },
+  {
+    id: 'emerald',
+    labelKey: 'settings.appearance.presets.emerald',
+    preview: { background: '#060d0b', panel: '#0e1714', primary: '#34c795' },
+    vars: {
+      '--background': '#060d0b',
+      '--foreground': '#f1f7f4',
+      '--card': '#0e1714',
+      '--card-foreground': '#f1f7f4',
+      '--popover': '#121d19',
+      '--popover-foreground': '#f1f7f4',
+      '--primary': '#34c795',
+      '--primary-foreground': '#051812',
+      '--secondary': '#17241f',
+      '--secondary-foreground': '#e6f3ee',
+      '--muted': '#121e1a',
+      '--muted-foreground': '#9ab3aa',
+      '--accent': '#1b2e27',
+      '--accent-foreground': '#f1f7f4',
+      '--border': '#23352f',
+      '--input': '#182722',
+      '--ring': '#34c795',
+      '--panel-bg': '#0e1714',
+      '--panel-header': '#091210',
+      '--timeline-bg': '#040807',
+      '--sidebar': '#091210',
+      '--sidebar-foreground': '#f1f7f4',
+      '--sidebar-primary': '#34c795',
+      '--sidebar-primary-foreground': '#051812',
+      '--sidebar-accent': '#1b2e27',
+      '--sidebar-accent-foreground': '#f1f7f4',
+      '--sidebar-border': '#23352f',
+      '--sidebar-ring': '#34c795',
+      '--color-timeline-video': '#142a23',
+      '--color-timeline-audio': '#0d201a',
+      '--waveform': '#58c7a0',
+      '--color-timeline-io-handle': '#58c7a0',
+    },
+  },
 ] as const
 
 export const UI_ACCENT_SWATCHES = [
-  '#6fd6b3',
-  '#34c795',
+  '#ffce4d',
+  '#c4a4ff',
   '#5bb8ff',
   '#4f8cff',
   '#ffb28e',
-  '#ffdb67',
+  '#6fd6b3',
   '#e8ecf2',
   '#f06469',
 ] as const
@@ -392,8 +421,6 @@ export function contrastInkFor(hex: string): string {
   const lightInk = '#f7fafc'
   return contrastRatio(hex, darkInk) >= contrastRatio(hex, lightInk) ? darkInk : lightInk
 }
-
-const MAX_DARK_SURFACE_LUMINANCE = 0.045
 
 /**
  * Keeps custom workspace backgrounds inside a dark NLE grading range while

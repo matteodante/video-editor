@@ -249,6 +249,9 @@
       "accentSwatches": "Couleurs d’accent rapides",
       "clearCustomColor": "Effacer la couleur personnalisée",
       "presets": {
+        "polar": "Bleu polaire",
+        "amethyst": "Améthyste",
+        "copper": "Cuivre",
         "default": "Par défaut",
         "pine": "Pin sombre",
         "emerald": "Forêt émeraude",

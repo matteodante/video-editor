@@ -249,6 +249,9 @@
       "accentSwatches": "Colori accento rapidi",
       "clearCustomColor": "Rimuovi colore personalizzato",
       "presets": {
+        "polar": "Blu polare",
+        "amethyst": "Ametista",
+        "copper": "Rame",
         "default": "Predefinito app",
         "pine": "Pino scuro",
         "emerald": "Bosco smeraldo",

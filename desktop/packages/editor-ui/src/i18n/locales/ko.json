@@ -249,6 +249,9 @@
       "accentSwatches": "빠른 강조 색상",
       "clearCustomColor": "사용자 지정 색상 지우기",
       "presets": {
+        "polar": "폴라 블루",
+        "amethyst": "자수정",
+        "copper": "구리색",
         "default": "앱 기본값",
         "pine": "딥 파인",
         "emerald": "포레스트 에메랄드",

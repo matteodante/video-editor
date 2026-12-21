@@ -249,6 +249,9 @@
       "accentSwatches": "Hızlı vurgu renkleri",
       "clearCustomColor": "Özel rengi temizle",
       "presets": {
+        "polar": "Kutup mavisi",
+        "amethyst": "Ametist",
+        "copper": "Bakır",
         "default": "Uygulama varsayılanı",
         "pine": "Koyu Çam",
         "emerald": "Orman Zümrütü",

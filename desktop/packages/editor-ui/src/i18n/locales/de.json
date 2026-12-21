@@ -249,6 +249,9 @@
       "accentSwatches": "Schnelle Akzentfarben",
       "clearCustomColor": "Eigene Farbe entfernen",
       "presets": {
+        "polar": "Polarblau",
+        "amethyst": "Amethyst",
+        "copper": "Kupfer",
         "default": "App-Standard",
         "pine": "Tiefes Kieferngrün",
         "emerald": "Wald-Smaragd",

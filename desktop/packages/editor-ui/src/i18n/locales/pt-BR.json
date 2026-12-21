@@ -249,6 +249,9 @@
       "accentSwatches": "Cores de destaque rápidas",
       "clearCustomColor": "Limpar cor personalizada",
       "presets": {
+        "polar": "Azul polar",
+        "amethyst": "Ametista",
+        "copper": "Cobre",
         "default": "Padrão do app",
         "pine": "Pinheiro escuro",
         "emerald": "Floresta esmeralda",
