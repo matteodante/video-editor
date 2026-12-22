@@ -683,3 +683,145 @@ fn sky_and_fog_1080p_20_layers_cost_and_off_by_default() {
     );
     assert!(off_ms.is_finite() && on_ms.is_finite());
 }
+
+#[test]
+fn equirectangular_sky_has_no_wrap_seam_at_meridian_or_roll() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let (pw, ph) = (2048u32, 1024u32);
+    let mut pano = Vec::with_capacity((pw * ph * 4) as usize);
+    for _y in 0..ph {
+        for x in 0..pw {
+            // Pure red across u in [0, 0.25) U [0.75, 1.0) (seamless across u = 0/1);
+            // pure green on the opposite hemisphere [0.25, 0.75).
+            let px = if x < pw / 4 || x >= (3 * pw) / 4 {
+                [255u8, 0, 0, 255]
+            } else {
+                [0u8, 255, 0, 255]
+            };
+            pano.extend_from_slice(&px);
+        }
+    }
+    let mut media = HashMap::new();
+    media.insert(
+        "m-pano".to_owned(),
+        (
+            Picture::upload(&gpu.device, &gpu.queue, &pano, (pw, ph)),
+            (pw, ph),
+        ),
+    );
+    media.insert(
+        "m-dot".to_owned(),
+        (solid_picture(&gpu, [0, 0, 255, 255], (16, 16)), (16, 16)),
+    );
+
+    for (label, rot_deg, roll_deg) in [
+        ("yaw_180.10", 180.10_f64, 0.0_f64),
+        ("yaw_180.35", 180.35_f64, 0.0_f64),
+        ("roll_25", 180.0_f64, 25.0_f64),
+    ] {
+        let json = format!(
+            r##"{{
+                "schemaVersion": "{SCHEMA_VERSION}",
+                "metadata": {{"width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000"}},
+                "timeline": {{
+                    "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                    "items": [{{
+                        "id": "corner", "type": "image", "trackId": "t0", "mediaId": "m-dot",
+                        "from": 0, "durationInFrames": 5,
+                        "transform": {{"x": -145, "y": 75, "width": 8, "height": 8}},
+                        "transform3d": {{"is3d": true, "position": [-145, 75, 0], "scale": [100, 100, 100]}}
+                    }}],
+                    "cameras": [{{
+                        "id": "cam", "name": "Cam", "trackId": "t0",
+                        "from": 0, "durationInFrames": 5, "mode": "oneNode",
+                        "position": [0, 0, -500], "orientation": [0, 0, {roll_deg}]
+                    }}],
+                    "scene3d": {{
+                        "sky": {{"kind": "image", "mediaId": "m-pano", "intensity": 1.0, "rotationDeg": {rot_deg}}}
+                    }},
+                    "transitions": [], "keyframes": [], "compositions": []
+                }}
+            }}"##
+        );
+        let project = Project::parse(&json).expect("parse sky seam project");
+        let px = render_pixels(&gpu, &project, &media);
+        // Inspect the upper 120 rows (well clear of the tiny blue corner card at y=+75 -> bottom-left).
+        let mut max_g = 0.0f32;
+        let mut min_r = 1.0f32;
+        for y in 0..120u32 {
+            for x in 0..320u32 {
+                let p = px_at(&px, 320, x, y);
+                max_g = max_g.max(p[1]);
+                min_r = min_r.min(p[0]);
+            }
+        }
+        assert!(
+            max_g < 0.01 && min_r > 0.95,
+            "equirectangular sky `{label}` must have zero mip-jump seam across u=0/1 (max_g={max_g:.4}, min_r={min_r:.4})"
+        );
+    }
+}
+
+#[test]
+fn equirectangular_sky_preserves_hardware_mipmaps_away_from_seam() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let (pw, ph) = (2048u32, 1024u32);
+    let mut checker = Vec::with_capacity((pw * ph * 4) as usize);
+    for y in 0..ph {
+        for x in 0..pw {
+            let v = if (x + y) % 2 == 0 { 255u8 } else { 0u8 };
+            checker.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let mut media = HashMap::new();
+    media.insert(
+        "m-chk".to_owned(),
+        (
+            Picture::upload(&gpu.device, &gpu.queue, &checker, (pw, ph)),
+            (pw, ph),
+        ),
+    );
+    media.insert(
+        "m-dot".to_owned(),
+        (solid_picture(&gpu, [0, 0, 255, 255], (16, 16)), (16, 16)),
+    );
+
+    for rot_deg in [0.0_f64, 180.10_f64] {
+        let json = format!(
+            r##"{{
+                "schemaVersion": "{SCHEMA_VERSION}",
+                "metadata": {{"width": 160, "height": 90, "fps": 30, "backgroundColor": "#000000"}},
+                "timeline": {{
+                    "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                    "items": [{{
+                        "id": "corner", "type": "image", "trackId": "t0", "mediaId": "m-dot",
+                        "from": 0, "durationInFrames": 5,
+                        "transform": {{"x": -72, "y": 38, "width": 6, "height": 6}},
+                        "transform3d": {{"is3d": true, "position": [-72, 38, 0], "scale": [100, 100, 100]}}
+                    }}],
+                    "scene3d": {{
+                        "sky": {{"kind": "image", "mediaId": "m-chk", "intensity": 1.0, "rotationDeg": {rot_deg}}}
+                    }},
+                    "transitions": [], "keyframes": [], "compositions": []
+                }}
+            }}"##
+        );
+        let project = Project::parse(&json).expect("parse checker sky");
+        let px = render_pixels(&gpu, &project, &media);
+        // Sample central 60x40 band: mipmapped 1-px checkerboard must average cleanly near 0.5
+        // (whereas level-0 sampling aliases wildly between 0.0 and 1.0).
+        let mut vals = Vec::new();
+        for y in 20..60u32 {
+            for x in 50..110u32 {
+                vals.push(px_at(&px, 160, x, y)[0]);
+            }
+        }
+        let mean = vals.iter().sum::<f32>() / vals.len() as f32;
+        let var = vals.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / vals.len() as f32;
+        let std_dev = var.sqrt();
+        assert!(
+            (mean - 0.5).abs() < 0.08 && std_dev < 0.08,
+            "equirectangular sky at rot={rot_deg} must preserve hardware mipmaps on high-frequency texture (mean={mean:.4}, std_dev={std_dev:.4})"
+        );
+    }
+}
