@@ -324,7 +324,7 @@ function mediaRecord(id, file, probed) {
 }
 
 async function writeThumbnail(root, id, file, probed, editor) {
-  if (probed.mediaType !== 'video') return undefined
+  if (probed.mediaType !== 'video' && probed.mimeType !== 'image/svg+xml') return undefined
   const aspect = probed.width > 0 && probed.height > 0 ? probed.height / probed.width : 9 / 16
   const height = Math.max(2, Math.round(THUMBNAIL_WIDTH * aspect))
   const at = Math.min(1, Math.max(0, (probed.duration ?? 0) / 2))

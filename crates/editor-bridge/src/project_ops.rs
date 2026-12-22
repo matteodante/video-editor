@@ -53,6 +53,7 @@ pub fn render_project_frame(
             .values()
             .flat_map(|c| c.timeline.layers()),
     );
+    let svg_targets = editor_engine::svg_targets::project_svg_target_sizes(&project, None);
     for layer in layers_iter {
         match &layer.content {
             Content::Video { media_id, .. } => {
@@ -66,7 +67,12 @@ pub fn render_project_frame(
                     let file = resolved_media.get(media_id).ok_or_else(|| {
                         reason(format!("the media `{media_id}` has no file path"))
                     })?;
-                    let (rgba, size) = editor_media::picture::read_picture(file).map_err(reason)?;
+                    let (rgba, size) = editor_engine::svg_targets::read_project_picture(
+                        &svg_targets,
+                        media_id,
+                        file,
+                    )
+                    .map_err(reason)?;
                     pictures.insert(
                         media_id.clone(),
                         (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),

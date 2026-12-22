@@ -206,13 +206,17 @@ type PictureEntry = (Vec<u8>, (u32, u32));
 fn prepare_media_for_setup(
     project: &Project,
     extra_media: Option<HashMap<String, String>>,
+    output_size: Option<(u32, u32)>,
 ) -> (HashMap<String, PathBuf>, HashMap<String, PictureEntry>) {
     let merged = merge_media_paths(project, extra_media);
+    let svg_targets = editor_engine::svg_targets::project_svg_target_sizes(project, output_size);
     let mut files = HashMap::new();
     let mut pictures: HashMap<String, PictureEntry> = HashMap::new();
     for (id, file) in merged {
         if editor_media::picture::is_picture(&file) {
-            if let Ok(decoded) = editor_media::picture::read_picture(&file) {
+            if let Ok(decoded) =
+                editor_engine::svg_targets::read_project_picture(&svg_targets, &id, &file)
+            {
                 pictures.insert(id, decoded);
             }
         } else {
@@ -262,7 +266,7 @@ pub fn open_viewport_for_session(
         )),
         _ => None,
     };
-    let (files, pictures) = prepare_media_for_setup(&projected, Some(combined_media));
+    let (files, pictures) = prepare_media_for_setup(&projected, Some(combined_media), size);
     let setup = ProjectSetup {
         project: projected,
         files,
@@ -302,18 +306,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     let mut merged = project.media.clone();
     merged.extend(description.media);
     let merged_strings = merged.clone();
-    let mut files = HashMap::new();
-    let mut pictures = HashMap::new();
-    for (id, file) in merged {
-        let file = PathBuf::from(file);
-        if editor_media::picture::is_picture(&file) {
-            if let Ok(decoded) = editor_media::picture::read_picture(&file) {
-                pictures.insert(id, decoded);
-            }
-        } else {
-            files.insert(id, file);
-        }
-    }
+    let (files, pictures) = prepare_media_for_setup(&project, Some(merged), size);
     let setup = ProjectSetup {
         project,
         files,

@@ -847,6 +847,7 @@ fn render(
             .values()
             .flat_map(|c| c.timeline.layers()),
     );
+    let svg_targets = editor_engine::svg_targets::project_svg_target_sizes(&project, None);
     for layer in layers {
         match &layer.content {
             Content::Video { media_id, .. } => {
@@ -854,7 +855,11 @@ fn render(
             }
             Content::Image { media_id, .. } => {
                 if !pictures.contains_key(media_id) {
-                    let (rgba, size) = editor_media::picture::read_picture(file_of(media_id)?)?;
+                    let (rgba, size) = editor_engine::svg_targets::read_project_picture(
+                        &svg_targets,
+                        media_id,
+                        file_of(media_id)?,
+                    )?;
                     pictures.insert(
                         media_id.clone(),
                         (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),

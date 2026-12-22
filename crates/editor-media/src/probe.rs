@@ -2,8 +2,6 @@ use crate::decode::{DecodeError, av_error, checked_build, plain_error};
 use crate::index::VideoIndex;
 use editor_ffmpeg_sys as ff;
 use std::ffi::{CStr, CString};
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 use std::ptr;
 
@@ -433,77 +431,31 @@ unsafe fn last_packets_end(
     }
 }
 
-fn image_dimensions_from_header(path: &Path) -> Option<(u32, u32)> {
-    let mut file = File::open(path).ok()?;
-    let mut buf = Vec::new();
-    file.by_ref().take(65536).read_to_end(&mut buf).ok()?;
-    if buf.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let decoder = png::Decoder::new(std::io::Cursor::new(&buf));
-        if let Ok(reader) = decoder.read_info() {
-            let info = reader.info();
-            return Some((info.width, info.height));
-        }
+fn image_probe(mime: String, width: u32, height: u32) -> MediaProbe {
+    MediaProbe {
+        media_type: "image".into(),
+        mime_type: mime,
+        duration: 0.0,
+        width,
+        height,
+        fps: 0.0,
+        fps_fraction: (0, 1),
+        codec: None,
+        bitrate: 0,
+        bit_depth: None,
+        audio_codec: None,
+        audio_codec_supported: true,
+        audio_sample_rate: None,
+        audio_channels: None,
+        drone_model: None,
+        rotation_degrees: 0.0,
+        is_vfr: false,
+        frame_rate_is_constant: true,
+        min_fps: 0.0,
+        max_fps: 0.0,
+        gop_interval: 0.0,
+        keyframe_timestamps: Vec::new(),
     }
-    if (buf.starts_with(b"GIF87a") || buf.starts_with(b"GIF89a")) && buf.len() >= 10 {
-        let w = u16::from_le_bytes([buf[6], buf[7]]) as u32;
-        let h = u16::from_le_bytes([buf[8], buf[9]]) as u32;
-        if w > 0 && h > 0 {
-            return Some((w, h));
-        }
-    }
-    if buf.starts_with(b"RIFF") && buf.get(8..12) == Some(b"WEBP") {
-        if buf.get(12..16) == Some(b"VP8 ") && buf.len() >= 30 {
-            let w = (u16::from_le_bytes([buf[26], buf[27]]) & 0x3fff) as u32;
-            let h = (u16::from_le_bytes([buf[28], buf[29]]) & 0x3fff) as u32;
-            return Some((w, h));
-        }
-        if buf.get(12..16) == Some(b"VP8X") && buf.len() >= 30 {
-            let w = 1 + (buf[24] as u32 | ((buf[25] as u32) << 8) | ((buf[26] as u32) << 16));
-            let h = 1 + (buf[27] as u32 | ((buf[28] as u32) << 8) | ((buf[29] as u32) << 16));
-            return Some((w, h));
-        }
-    }
-    if buf.starts_with(&[0xff, 0xd8]) {
-        let mut i = 2;
-        while i + 9 < buf.len() {
-            if buf[i] != 0xff {
-                i += 1;
-                continue;
-            }
-            let marker = buf[i + 1];
-            if marker == 0xd9 || marker == 0xda {
-                break;
-            }
-            let len = u16::from_be_bytes([buf[i + 2], buf[i + 3]]) as usize;
-            if len < 2 || i + 2 + len > buf.len() {
-                break;
-            }
-            if matches!(
-                marker,
-                0xc0 | 0xc1
-                    | 0xc2
-                    | 0xc3
-                    | 0xc5
-                    | 0xc6
-                    | 0xc7
-                    | 0xc9
-                    | 0xca
-                    | 0xcb
-                    | 0xcd
-                    | 0xce
-                    | 0xcf
-            ) && len >= 7
-            {
-                let h = u16::from_be_bytes([buf[i + 5], buf[i + 6]]) as u32;
-                let w = u16::from_be_bytes([buf[i + 7], buf[i + 8]]) as u32;
-                if w > 0 && h > 0 {
-                    return Some((w, h));
-                }
-            }
-            i += 2 + len;
-        }
-    }
-    None
 }
 
 unsafe fn stream_rotation_degrees(params: *const ff::AVCodecParameters) -> f64 {
@@ -536,33 +488,15 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
         .unwrap_or_default();
     let mime = mime_type(&file_name);
 
+    if mime == "image/svg+xml" {
+        let (width, height) = crate::svg::probe_svg(path).map_err(refuse)?;
+        return Ok(image_probe(mime, width, height));
+    }
+
     if mime.starts_with("image/")
-        && let Some((width, height)) = image_dimensions_from_header(path)
+        && let Some((width, height)) = crate::picture::image_dimensions_from_header(path)
     {
-        return Ok(MediaProbe {
-            media_type: "image".into(),
-            mime_type: mime,
-            duration: 0.0,
-            width,
-            height,
-            fps: 0.0,
-            fps_fraction: (0, 1),
-            codec: None,
-            bitrate: 0,
-            bit_depth: None,
-            audio_codec: None,
-            audio_codec_supported: true,
-            audio_sample_rate: None,
-            audio_channels: None,
-            drone_model: None,
-            rotation_degrees: 0.0,
-            is_vfr: false,
-            frame_rate_is_constant: true,
-            min_fps: 0.0,
-            max_fps: 0.0,
-            gop_interval: 0.0,
-            keyframe_timestamps: Vec::new(),
-        });
+        return Ok(image_probe(mime, width, height));
     }
 
     let c_path = CString::new(path.to_string_lossy().as_bytes())
@@ -858,6 +792,7 @@ pub fn probe_video_color_metadata(path: &Path) -> Result<VideoStreamColorMetadat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
 
     #[test]
     fn reads_the_fields_0_1_11_computes_without_the_file() {

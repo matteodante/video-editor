@@ -208,6 +208,7 @@ fn serve_project<P: FramePresenter>(
                 .then_some((id.clone(), p))
         })
         .collect();
+    let picture_svg_targets = crate::svg_targets::project_svg_target_sizes(&project, Some(size));
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
     let lotties = LottieKit::new(files.clone());
     // `Videos` already has `frame_cache` (or `ViewerGopCache` for viewers) with exact `[from, until)` intervals;
@@ -253,6 +254,7 @@ fn serve_project<P: FramePresenter>(
         revision: 0,
         pictures,
         picture_paths,
+        picture_svg_targets,
         offline_slate,
         size,
         color: None,

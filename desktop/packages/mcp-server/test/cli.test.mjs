@@ -357,3 +357,58 @@ test('run, frame and export do not hang or read stdin when given files and stdin
     assert.equal(JSON.parse(exportRes.stdout).status, 'completed')
   })
 })
+
+test('SVG files probe, generate media library thumbnails, and render frames', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const svgPath = path.join(dir, 'badge.svg')
+    await fs.writeFile(
+      svgPath,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40"><rect width="80" height="40" fill="#22aa44"/></svg>',
+    )
+
+    const probed = await cli(['probe', svgPath])
+    assert.equal(probed.code, 0, probed.stderr)
+    const probeJson = JSON.parse(probed.stdout)
+    assert.equal(probeJson.mediaType, 'image')
+    assert.equal(probeJson.mimeType, 'image/svg+xml')
+    assert.equal(probeJson.width, 80)
+    assert.equal(probeJson.height, 40)
+
+    const imported = await cli(['import-media', svgPath, '--project-path', projectPath])
+    assert.equal(imported.code, 0, imported.stderr)
+    const media = JSON.parse(imported.stdout).media[0]
+    assert.equal(media.mimeType, 'image/svg+xml')
+    assert.equal(media.width, 80)
+    assert.equal(media.height, 40)
+    const thumbBuf = await fs.readFile(path.join(dir, 'media', media.mediaId, 'thumbnail.jpg'))
+    assert.equal(thumbBuf.subarray(1, 4).toString(), 'PNG')
+
+    const add = await cli([
+      'run',
+      projectPath,
+      '--command',
+      JSON.stringify({
+        op: 'insertItems',
+        itemsJson: JSON.stringify([
+          {
+            id: 'svg-item',
+            trackId: 't0',
+            from: 0,
+            durationInFrames: 10,
+            type: 'image',
+            mediaId: media.mediaId,
+            sourceWidth: 80,
+            sourceHeight: 40,
+            transform: { x: 0, y: 0, width: 320, height: 160 },
+          },
+        ]),
+      }),
+    ])
+    assert.equal(add.code, 0, add.stderr)
+
+    const frameOut = path.join(dir, 'svg-frame.png')
+    const rendered = await cli(['frame', projectPath, '0', '--out-path', frameOut])
+    assert.equal(rendered.code, 0, rendered.stderr)
+    assert.equal((await fs.readFile(frameOut)).subarray(1, 4).toString(), 'PNG')
+  })
+})

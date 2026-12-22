@@ -945,9 +945,11 @@ pub fn export_project_with_alpha_hooks(
         let audio_files = files.clone();
         let mut video_files = HashMap::new();
         let mut pictures = HashMap::new();
+        let svg_targets = crate::svg_targets::project_svg_target_sizes(project, Some(size));
         for (id, file) in files {
             if editor_media::picture::is_picture(&file) {
-                let (rgba, dim) = editor_media::picture::read_picture(&file)?;
+                let (rgba, dim) =
+                    crate::svg_targets::read_project_picture(&svg_targets, &id, &file)?;
                 pictures.insert(
                     id,
                     (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
@@ -1565,9 +1567,10 @@ fn export_rgba_pipeline(
     let audio_files = files.clone();
     let mut video_files = HashMap::new();
     let mut pictures = HashMap::new();
+    let svg_targets = crate::svg_targets::project_svg_target_sizes(project, Some(size));
     for (id, file) in files {
         if editor_media::picture::is_picture(&file) {
-            let (rgba, dim) = editor_media::picture::read_picture(&file)?;
+            let (rgba, dim) = crate::svg_targets::read_project_picture(&svg_targets, &id, &file)?;
             pictures.insert(
                 id,
                 (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),

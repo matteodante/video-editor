@@ -123,13 +123,47 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         match &layer.content {
             Content::Null | Content::GltfModel(_) => {}
             Content::Image { media_id, .. } => {
-                let (picture, size) = (self.pictures)(media_id)
+                let (loaded_pic, mut size) = (self.pictures)(media_id)
                     .ok_or_else(|| format!("the media `{media_id}` is not loaded"))?;
+                let mut upscaled_svg: Option<Rc<Picture>> = None;
+                if layer.pin.is_none()
+                    && (size.0 < editor_media::svg::MAX_SVG_DIM
+                        && size.1 < editor_media::svg::MAX_SVG_DIM)
+                    && let Some(path) = self.media_paths.and_then(|m| m.get(media_id))
+                    && editor_media::picture::is_svg(path)
+                    && let Some(queue) = self.queue
+                    && let Some(p) = (self.place)(scene, layer, size, frame).map_err(|e| e.0)?
+                {
+                    let sx = f64::from(p.to_layer[0]).hypot(f64::from(p.to_layer[3]));
+                    let sy = f64::from(p.to_layer[1]).hypot(f64::from(p.to_layer[4]));
+                    let needed_w = if sx > 1e-4 {
+                        (f64::from(p.media[2]).abs() / sx).ceil() as u32
+                    } else {
+                        size.0
+                    };
+                    let needed_h = if sy > 1e-4 {
+                        (f64::from(p.media[3]).abs() / sy).ceil() as u32
+                    } else {
+                        size.1
+                    };
+                    if needed_w > size.0 || needed_h > size.1 {
+                        let (rgba, new_size) =
+                            editor_media::svg::read_svg_for_target(path, needed_w, needed_h)?;
+                        size = new_size;
+                        upscaled_svg = Some(Rc::new(Picture::upload(
+                            self.device,
+                            queue,
+                            &rgba,
+                            new_size,
+                        )));
+                    }
+                }
+                let active_pic = upscaled_svg.as_deref().unwrap_or(loaded_pic);
                 let source = if let Some(kit) = self.color {
                     let kit_hash = color_kit_hash(kit);
                     let converted = if let Some(cached) = self
                         .compositor
-                        .cached_converted_still(media_id, kit_hash, picture, size)
+                        .cached_converted_still(media_id, kit_hash, active_pic, size)
                     {
                         cached
                     } else {
@@ -141,7 +175,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             queue,
                             encoder,
                             self.compositor.pool(),
-                            picture,
+                            active_pic,
                             size,
                             self.format,
                             Signal::Sdr,
@@ -155,13 +189,15 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         self.compositor.store_converted_still(
                             media_id,
                             kit_hash,
-                            picture,
+                            active_pic,
                             size,
                             mipped.clone(),
                         );
                         mipped
                     };
                     Source::Drawn(Rc::new(converted))
+                } else if let Some(pic) = upscaled_svg {
+                    Source::Drawn(pic)
                 } else {
                     Source::Media(media_id.clone())
                 };

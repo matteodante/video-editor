@@ -116,7 +116,10 @@ async function probeNative(
   }
 
   let thumbnail: Blob | undefined
-  if (options?.generateThumbnail !== false && probed.mediaType === 'video') {
+  if (
+    options?.generateThumbnail !== false &&
+    (probed.mediaType === 'video' || probed.mimeType === 'image/svg+xml')
+  ) {
     const maxW = options?.thumbnailMaxSize ?? 320
     const aspect = probed.height > 0 && probed.width > 0 ? probed.height / probed.width : 9 / 16
     const maxH = Math.max(2, Math.round(maxW * aspect))
