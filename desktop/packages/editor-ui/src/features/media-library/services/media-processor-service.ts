@@ -32,6 +32,7 @@ export interface ImageMetadata {
   type: 'image'
   width: number
   height: number
+  warnings?: string[]
 }
 
 interface ProcessMediaRequest {
@@ -112,6 +113,7 @@ async function probeNative(
       type: 'image',
       width: probed.width,
       height: probed.height,
+      ...(probed.warnings && probed.warnings.length > 0 ? { warnings: [...probed.warnings] } : {}),
     }
   }
 

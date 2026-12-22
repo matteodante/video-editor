@@ -29,6 +29,7 @@ pub struct MediaProbe {
     pub max_fps: f64,
     pub gop_interval: f64,
     pub keyframe_timestamps: Vec<f64>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -455,6 +456,7 @@ fn image_probe(mime: String, width: u32, height: u32) -> MediaProbe {
         max_fps: 0.0,
         gop_interval: 0.0,
         keyframe_timestamps: Vec::new(),
+        warnings: Vec::new(),
     }
 }
 
@@ -489,8 +491,14 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
     let mime = mime_type(&file_name);
 
     if mime == "image/svg+xml" {
-        let (width, height) = crate::svg::probe_svg(path).map_err(refuse)?;
-        return Ok(image_probe(mime, width, height));
+        let info = crate::svg::probe_svg_info(path).map_err(refuse)?;
+        let mut probe = image_probe(mime, info.width, info.height);
+        if info.has_text {
+            probe
+                .warnings
+                .push(crate::svg::SVG_TEXT_UNSUPPORTED_WARNING.to_owned());
+        }
+        return Ok(probe);
     }
 
     if mime.starts_with("image/")
@@ -652,6 +660,7 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
                 max_fps,
                 gop_interval,
                 keyframe_timestamps,
+                warnings: Vec::new(),
             })
         })();
         ff::avformat_close_input(&mut format);

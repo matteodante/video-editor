@@ -11,11 +11,25 @@
 //!   raster output dimensions/pixel count are strictly bounded.
 
 use resvg::{tiny_skia, usvg};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
+
+pub const SVG_TEXT_UNSUPPORTED_WARNING: &str = "SVG contains <text> elements, which are not rendered offline; convert text to paths/outlines before importing";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SvgProbeInfo {
+    pub width: u32,
+    pub height: u32,
+    pub has_text: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct SvgPreflight {
+    has_text: bool,
+}
 
 pub const MAX_SVG_FILE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SVG_EMBEDDED_DATA_BYTES: usize = 8 * 1024 * 1024;
@@ -55,8 +69,9 @@ fn contains_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// Linear-time XML pre-screen that rejects DTD entity declarations, excessive XML element
-/// counts, excessive tag nesting, and exponential `<use>` expansion bombs before `usvg` runs.
-fn preflight_svg_xml(text: &str, label: &str) -> Result<(), String> {
+/// counts, excessive tag nesting, deep `<use>` chains, and exponential `<use>` expansion bombs
+/// before `usvg` runs. Also reports whether the SVG contains `<text>` elements.
+fn preflight_svg_xml(text: &str, label: &str) -> Result<SvgPreflight, String> {
     if contains_ascii_case_insensitive(text.as_bytes(), b"<!entity") {
         return Err(format!(
             "{label}: SVG DTD entity declarations are refused for security"
@@ -66,10 +81,12 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<(), String> {
     let mut i = 0usize;
     let mut depth = 0usize;
     let mut element_count = 0usize;
+    let mut has_text = false;
 
-    // Stack of currently open elements: `(optional_id, own_children_weight, referenced_ids)`.
+    // Stack of currently open elements: `(optional_id, is_defs, own_children_weight, referenced_ids)`.
     struct Frame {
         id: Option<String>,
+        is_defs: bool,
         weight: u64,
         refs: Vec<String>,
     }
@@ -133,11 +150,13 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<(), String> {
                 if let Some(id) = frame.id {
                     defs.insert(id, (frame.weight, frame.refs.clone()));
                 }
-                if let Some(parent) = stack.last_mut() {
-                    parent.weight = parent.weight.saturating_add(frame.weight);
-                    parent.refs.extend(frame.refs);
-                } else {
-                    top_refs.extend(frame.refs);
+                if !frame.is_defs {
+                    if let Some(parent) = stack.last_mut() {
+                        parent.weight = parent.weight.saturating_add(frame.weight);
+                        parent.refs.extend(frame.refs);
+                    } else {
+                        top_refs.extend(frame.refs);
+                    }
                 }
             }
             continue;
@@ -161,6 +180,9 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<(), String> {
         let attrs = &tag_body[tag_end..];
 
         let elem_id = extract_xml_attr(attrs, "id");
+        if tag_name.eq_ignore_ascii_case("text") {
+            has_text = true;
+        }
         let mut use_ref = None;
         if tag_name.eq_ignore_ascii_case("use")
             && let Some(href) =
@@ -198,6 +220,7 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<(), String> {
             }
             stack.push(Frame {
                 id: elem_id,
+                is_defs: tag_name.eq_ignore_ascii_case("defs"),
                 weight: 1,
                 refs,
             });
@@ -207,63 +230,165 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<(), String> {
         if let Some(id) = frame.id {
             defs.insert(id, (frame.weight, frame.refs.clone()));
         }
-        if let Some(parent) = stack.last_mut() {
-            parent.weight = parent.weight.saturating_add(frame.weight);
-            parent.refs.extend(frame.refs);
-        } else {
-            top_refs.extend(frame.refs);
-        }
-    }
-
-    // Evaluate `<use>` expansion count with memoization and cycle guards.
-    fn expanded_weight(
-        id: &str,
-        defs: &HashMap<String, (u64, Vec<String>)>,
-        memo: &mut HashMap<String, u64>,
-        visiting: &mut Vec<String>,
-        limit: u64,
-    ) -> Result<u64, ()> {
-        if let Some(&cached) = memo.get(id) {
-            return Ok(cached);
-        }
-        if visiting.iter().any(|v| v == id) {
-            return Ok(1);
-        }
-        let Some((base, refs)) = defs.get(id) else {
-            return Ok(1);
-        };
-        visiting.push(id.to_owned());
-        let mut total = *base;
-        for target in refs {
-            let sub = expanded_weight(target, defs, memo, visiting, limit)?;
-            total = total.saturating_add(sub);
-            if total > limit {
-                visiting.pop();
-                return Err(());
+        if !frame.is_defs {
+            if let Some(parent) = stack.last_mut() {
+                parent.weight = parent.weight.saturating_add(frame.weight);
+                parent.refs.extend(frame.refs);
+            } else {
+                top_refs.extend(frame.refs);
             }
         }
-        visiting.pop();
-        memo.insert(id.to_owned(), total);
-        Ok(total)
     }
 
+    // Iteratively evaluate `<use>` expansion count and chain depth with memoization, O(1)
+    // cycle guards, and an explicit reference depth limit so long `<use>` chains cannot
+    // overflow the call stack or run in quadratic time.
     let limit = MAX_SVG_NODES as u64;
-    let mut memo = HashMap::new();
-    let mut visiting = Vec::new();
+    let max_use_depth = MAX_SVG_DEPTH as usize;
+    let mut memo: HashMap<&str, (u64, usize)> = HashMap::new();
+    let mut visiting: HashSet<&str> = HashSet::new();
+    let mut work: Vec<(&str, usize, u64, usize)> = Vec::new();
     let mut total_expanded = element_count as u64;
-    for target in &top_refs {
-        let added =
-            expanded_weight(target, &defs, &mut memo, &mut visiting, limit).map_err(|()| {
-                format!("{label}: SVG `<use>` expansion exceeds safe limit ({MAX_SVG_NODES})")
-            })?;
-        total_expanded = total_expanded.saturating_add(added);
+
+    for root_target in &top_refs {
+        if let Some(&(cached_w, cached_d)) = memo.get(root_target.as_str()) {
+            if cached_d > max_use_depth {
+                return Err(format!(
+                    "{label}: SVG `<use>` reference depth exceeds safe limit ({MAX_SVG_DEPTH})"
+                ));
+            }
+            total_expanded = total_expanded.saturating_add(cached_w);
+            if total_expanded > limit {
+                return Err(format!(
+                    "{label}: SVG `<use>` expansion exceeds safe limit ({MAX_SVG_NODES})"
+                ));
+            }
+            continue;
+        }
+        let Some((base, _)) = defs.get(root_target.as_str()) else {
+            total_expanded = total_expanded.saturating_add(1);
+            if total_expanded > limit {
+                return Err(format!(
+                    "{label}: SVG `<use>` expansion exceeds safe limit ({MAX_SVG_NODES})"
+                ));
+            }
+            continue;
+        };
+        visiting.clear();
+        work.clear();
+        visiting.insert(root_target.as_str());
+        work.push((root_target.as_str(), 0, *base, 1));
+
+        let mut root_weight = 1u64;
+        while let Some((cur_id, next_idx, acc_w, acc_d)) = work.last_mut() {
+            let cur_id = *cur_id;
+            let refs = defs.get(cur_id).map(|(_, r)| r.as_slice()).unwrap_or(&[]);
+            if *next_idx < refs.len() {
+                let child_id = refs[*next_idx].as_str();
+                *next_idx += 1;
+                if let Some(&(cached_w, cached_d)) = memo.get(child_id) {
+                    *acc_w = acc_w.saturating_add(cached_w);
+                    *acc_d = (*acc_d).max(cached_d.saturating_add(1));
+                    if *acc_w > limit {
+                        return Err(format!(
+                            "{label}: SVG `<use>` expansion exceeds safe limit ({MAX_SVG_NODES})"
+                        ));
+                    }
+                    if work.len().saturating_add(cached_d) > max_use_depth {
+                        return Err(format!(
+                            "{label}: SVG `<use>` reference depth exceeds safe limit ({MAX_SVG_DEPTH})"
+                        ));
+                    }
+                } else if visiting.contains(child_id) {
+                    *acc_w = acc_w.saturating_add(1);
+                } else if let Some((child_base, _)) = defs.get(child_id) {
+                    if work.len() >= max_use_depth {
+                        return Err(format!(
+                            "{label}: SVG `<use>` reference depth exceeds safe limit ({MAX_SVG_DEPTH})"
+                        ));
+                    }
+                    visiting.insert(child_id);
+                    work.push((child_id, 0, *child_base, 1));
+                } else {
+                    *acc_w = acc_w.saturating_add(1);
+                }
+            } else {
+                let finished_w = *acc_w;
+                let finished_d = *acc_d;
+                work.pop();
+                visiting.remove(cur_id);
+                memo.insert(cur_id, (finished_w, finished_d));
+                if let Some((_, _, parent_w, parent_d)) = work.last_mut() {
+                    *parent_w = parent_w.saturating_add(finished_w);
+                    *parent_d = (*parent_d).max(finished_d.saturating_add(1));
+                    if *parent_w > limit {
+                        return Err(format!(
+                            "{label}: SVG `<use>` expansion exceeds safe limit ({MAX_SVG_NODES})"
+                        ));
+                    }
+                    if *parent_d > max_use_depth {
+                        return Err(format!(
+                            "{label}: SVG `<use>` reference depth exceeds safe limit ({MAX_SVG_DEPTH})"
+                        ));
+                    }
+                } else {
+                    root_weight = finished_w;
+                }
+            }
+        }
+
+        total_expanded = total_expanded.saturating_add(root_weight);
         if total_expanded > limit {
             return Err(format!(
                 "{label}: SVG `<use>` expansion exceeds safe limit ({MAX_SVG_NODES})"
             ));
         }
     }
-    Ok(())
+    Ok(SvgPreflight { has_text })
+}
+
+fn decode_xml_entities(raw: &str) -> String {
+    if !raw.contains('&') {
+        return raw.to_owned();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        let Some(semi) = after.find(';') else {
+            out.push('&');
+            rest = after;
+            continue;
+        };
+        let entity = &after[..semi];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                u32::from_str_radix(&entity[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            _ if entity.starts_with('#') => {
+                entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+            }
+            _ => None,
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+        } else {
+            out.push('&');
+            out.push_str(entity);
+            out.push(';');
+        }
+        rest = &after[semi + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn extract_xml_attr(attrs: &str, wanted: &str) -> Option<String> {
@@ -306,7 +431,7 @@ fn extract_xml_attr(attrs: &str, wanted: &str) -> Option<String> {
         let val = &attrs[val_start..i];
         i += 1;
         if name.eq_ignore_ascii_case(wanted) {
-            return Some(val.to_owned());
+            return Some(decode_xml_entities(val));
         }
     }
     None
@@ -374,7 +499,10 @@ fn audit_group(
     Ok(())
 }
 
-fn parse_svg_bytes(bytes: &[u8], label: &str) -> Result<usvg::Tree, String> {
+fn parse_svg_bytes_with_info(
+    bytes: &[u8],
+    label: &str,
+) -> Result<(usvg::Tree, SvgPreflight), String> {
     if bytes.len() > MAX_SVG_FILE_BYTES {
         return Err(format!(
             "{label}: SVG exceeds the {} MiB size limit",
@@ -383,7 +511,7 @@ fn parse_svg_bytes(bytes: &[u8], label: &str) -> Result<usvg::Tree, String> {
     }
     let text =
         std::str::from_utf8(bytes).map_err(|_| format!("{label}: SVG is not valid UTF-8"))?;
-    preflight_svg_xml(text, label)?;
+    let preflight = preflight_svg_xml(text, label)?;
 
     let options = usvg::Options {
         resources_dir: None,
@@ -425,7 +553,11 @@ fn parse_svg_bytes(bytes: &[u8], label: &str) -> Result<usvg::Tree, String> {
     }
     let mut node_count = 0usize;
     audit_group(tree.root(), 0, &mut node_count, label)?;
-    Ok(tree)
+    Ok((tree, preflight))
+}
+
+fn parse_svg_bytes(bytes: &[u8], label: &str) -> Result<usvg::Tree, String> {
+    parse_svg_bytes_with_info(bytes, label).map(|(tree, _)| tree)
 }
 
 fn clamp_raster_dims(w_f: f64, h_f: f64) -> (u32, u32) {
@@ -476,16 +608,24 @@ fn render_tree_straight_rgba8(
     Ok((rgba, (out_w, out_h)))
 }
 
-/// Probes an SVG file's intrinsic `(width, height)` in pixels without rasterizing it.
-pub fn probe_svg(path: &Path) -> Result<(u32, u32), String> {
+/// Probes an SVG file's intrinsic `(width, height)` and feature flags (such as `<text>`)
+/// without rasterizing it.
+pub fn probe_svg_info(path: &Path) -> Result<SvgProbeInfo, String> {
     let label = path.display().to_string();
     let bytes = read_bounded_bytes(path)?;
-    let tree = parse_svg_bytes(&bytes, &label)?;
+    let (tree, preflight) = parse_svg_bytes_with_info(&bytes, &label)?;
     let size = tree.size();
-    Ok((
-        size.width().round().max(1.0) as u32,
-        size.height().round().max(1.0) as u32,
-    ))
+    Ok(SvgProbeInfo {
+        width: size.width().round().max(1.0) as u32,
+        height: size.height().round().max(1.0) as u32,
+        has_text: preflight.has_text,
+    })
+}
+
+/// Probes an SVG file's intrinsic `(width, height)` in pixels without rasterizing it.
+pub fn probe_svg(path: &Path) -> Result<(u32, u32), String> {
+    let info = probe_svg_info(path)?;
+    Ok((info.width, info.height))
 }
 
 /// Rasterizes an SVG at its intrinsic size (clamped to [`MAX_SVG_DIM`], preserving aspect ratio).
@@ -594,5 +734,57 @@ mod tests {
             f64::from(tree.size().height()),
         );
         assert_eq!((w, h), (MAX_SVG_DIM, MAX_SVG_DIM / 2));
+    }
+
+    #[test]
+    fn rejects_deep_linear_use_chain_iteratively_without_stack_overflow() {
+        let mut chain = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><rect id="u0" width="1" height="1"/>"#,
+        );
+        for level in 1..=300 {
+            let prev = level - 1;
+            chain.push_str(&format!(r##"<use id="u{level}" href="#u{prev}"/>"##));
+        }
+        chain.push_str(r##"</defs><use href="#u300"/></svg>"##);
+        let err = preflight_svg_xml(&chain, "deep-chain.svg").unwrap_err();
+        assert!(
+            err.contains("depth"),
+            "expected <use> depth limit error, got: {err}"
+        );
+
+        // Long 10,000-link chain must also reject iteratively without overflowing the stack.
+        let mut huge_chain = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><rect id="u0" width="1" height="1"/>"#,
+        );
+        for level in 1..=10_000 {
+            let prev = level - 1;
+            huge_chain.push_str(&format!(r##"<use id="u{level}" href="#u{prev}"/>"##));
+        }
+        huge_chain.push_str(r##"</defs><use href="#u10000"/></svg>"##);
+        let err_huge = parse_svg_bytes(huge_chain.as_bytes(), "huge-chain.svg").unwrap_err();
+        assert!(
+            err_huge.contains("depth"),
+            "expected iterative depth limit error on 10k chain, got: {err_huge}"
+        );
+    }
+
+    #[test]
+    fn rejects_use_bomb_obfuscated_with_xml_character_entities() {
+        let mut bomb = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><rect id="u&#48;" width="1" height="1"/>"#,
+        );
+        for level in 1..=20 {
+            let prev = level - 1;
+            let hash = if level % 2 == 0 { "&#35;" } else { "&#x23;" };
+            bomb.push_str(&format!(
+                r#"<g id="u{level}"><use href="{hash}u{prev}"/><use href="{hash}u{prev}"/></g>"#
+            ));
+        }
+        bomb.push_str(r#"</defs><use href="&#35;u20"/></svg>"#);
+        let err = preflight_svg_xml(&bomb, "entity-use-bomb.svg").unwrap_err();
+        assert!(
+            err.contains("<use>"),
+            "entity-obfuscated <use> bomb must be rejected by preflight, got: {err}"
+        );
     }
 }

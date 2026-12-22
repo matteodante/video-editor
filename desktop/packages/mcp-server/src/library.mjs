@@ -352,14 +352,20 @@ async function planMedia(root, wanted, editor) {
       throw new Error(`Media id "${id}" already names another file in this library: ${known.filePath ?? known.fileName}`)
     }
     if (known) {
-      planned.push({ file, record: known, alreadyInLibrary: true })
+      let warnings = []
+      if (known.mimeType === 'image/svg+xml') {
+        const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
+        warnings = Array.isArray(probed.warnings) ? probed.warnings : []
+      }
+      planned.push({ file, record: known, alreadyInLibrary: true, warnings })
       continue
     }
     const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
     if (!probed.mimeType) throw new Error(`Not a video, audio or image file the app can import: ${filePath}`)
     const record = mediaRecord(id ?? crypto.randomUUID(), file, probed)
+    const warnings = Array.isArray(probed.warnings) ? probed.warnings : []
     library.push(record)
-    planned.push({ file, probed, record, alreadyInLibrary: false })
+    planned.push({ file, probed, record, alreadyInLibrary: false, warnings })
   }
   return planned
 }
@@ -386,15 +392,21 @@ function filesArg(files, required) {
   return unique
 }
 
-const describeMedia = ({ file, record, alreadyInLibrary }) => ({
+const describeMedia = ({ file, record, alreadyInLibrary, warnings = [] }) => ({
   mediaId: record.id,
   path: file.filePath,
   mimeType: record.mimeType,
   durationSeconds: record.duration,
   ...(record.width > 0 && { width: record.width, height: record.height }),
   ...(record.mimeType?.startsWith('video/') && { fps: record.fps }),
+  ...(warnings.length > 0 && { warnings }),
   alreadyInLibrary,
 })
+
+const collectMediaWarnings = (media) =>
+  media.flatMap(({ file, warnings = [] }) =>
+    warnings.map((w) => `${path.basename(file.filePath)}: ${w}`),
+  )
 
 const inRange = (value, min, max, whole) =>
   Number.isFinite(value) && value >= min && value <= max && (!whole || Number.isInteger(value))
@@ -501,6 +513,7 @@ async function createProject(args, { editor }) {
   await writeJson(projectPath, project)
   await linkMedia(root, id, media.map(({ record }) => record.id))
   await refreshIndex(root)
+  const warnings = collectMediaWarnings(media)
   return {
     projectId: id,
     name,
@@ -508,6 +521,7 @@ async function createProject(args, { editor }) {
     ...canvas,
     tracks: (project.timeline?.tracks ?? []).map((t) => ({ id: t.id, name: t.name, kind: t.kind })),
     media: media.map(describeMedia),
+    ...(warnings.length > 0 && { warnings }),
   }
 }
 
@@ -534,7 +548,14 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath }) 
     .map(({ file, record }) => ({ op: 'setMediaPath', mediaId: record.id, path: file.filePath }))
   const applied = commands.length > 0 ? await applyCommands(projectPath, commands) : null
   await linkMedia(library.root, library.id, media.map(({ record }) => record.id))
-  return { projectId: library.id, projectPath, ...(applied && { revision: applied.revision }), media: media.map(describeMedia) }
+  const warnings = collectMediaWarnings(media)
+  return {
+    projectId: library.id,
+    projectPath,
+    ...(applied && { revision: applied.revision }),
+    media: media.map(describeMedia),
+    ...(warnings.length > 0 && { warnings }),
+  }
 }
 
 async function listProjects(args) {

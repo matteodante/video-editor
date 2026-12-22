@@ -76,4 +76,31 @@ fn svg_is_recognized_probed_rasterized_and_thumbnailed() {
     let thumb = extract_thumbnail(&path, 0.0, 128, 128).expect("SVG thumbnail must succeed");
     assert_eq!((thumb.width, thumb.height), (128, 64));
     assert!(thumb.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!(
+        probed.warnings.is_empty(),
+        "geometry-only SVG must not warn: {:?}",
+        probed.warnings
+    );
+}
+
+#[test]
+fn probe_warns_when_svg_contains_text_elements() {
+    let tmp = TempDir::new("svg-text-warn");
+    let path = tmp.0.join("label.svg");
+    let svg_with_text = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">
+        <rect width="120" height="40" fill="#111111"/>
+        <text x="10" y="25" fill="#ffffff">Hello</text>
+    </svg>"##;
+    std::fs::write(&path, svg_with_text).expect("write svg");
+
+    let probed = probe_media(&path).expect("probe SVG with text");
+    assert_eq!((probed.width, probed.height), (120, 40));
+    assert!(
+        probed
+            .warnings
+            .iter()
+            .any(|w| w.contains("<text>") && w.contains("paths")),
+        "expected visible <text> warning from probe_media, got: {:?}",
+        probed.warnings
+    );
 }

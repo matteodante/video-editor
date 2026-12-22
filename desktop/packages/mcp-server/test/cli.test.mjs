@@ -410,5 +410,28 @@ test('SVG files probe, generate media library thumbnails, and render frames', as
     const rendered = await cli(['frame', projectPath, '0', '--out-path', frameOut])
     assert.equal(rendered.code, 0, rendered.stderr)
     assert.equal((await fs.readFile(frameOut)).subarray(1, 4).toString(), 'PNG')
+
+    // SVGs with <text> elements surface a visible warning on probe and import-media.
+    const textSvgPath = path.join(dir, 'label.svg')
+    await fs.writeFile(
+      textSvgPath,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#111"/><text x="8" y="24" fill="#fff">Hi</text></svg>',
+    )
+    const probedText = await cli(['probe', textSvgPath])
+    assert.equal(probedText.code, 0, probedText.stderr)
+    const probedTextJson = JSON.parse(probedText.stdout)
+    assert.ok(
+      Array.isArray(probedTextJson.warnings) &&
+        probedTextJson.warnings.some((w) => w.includes('<text>')),
+      `expected <text> warning from probe, got ${probedText.stdout}`,
+    )
+    const importedText = await cli(['import-media', textSvgPath, '--project-path', projectPath])
+    assert.equal(importedText.code, 0, importedText.stderr)
+    const importedTextJson = JSON.parse(importedText.stdout)
+    assert.ok(
+      Array.isArray(importedTextJson.warnings) &&
+        importedTextJson.warnings.some((w) => w.includes('<text>')),
+      `expected <text> warning from import-media, got ${importedText.stdout}`,
+    )
   })
 })

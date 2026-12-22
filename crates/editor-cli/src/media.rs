@@ -31,6 +31,8 @@ struct MediaRecord {
     max_fps: f64,
     gop_interval: f64,
     keyframe_timestamps: Vec<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
 }
 
 /// `editor probe --record`: the file's library record, without opening a GPU.
@@ -54,6 +56,7 @@ pub fn record(path: &Path) -> Result<(), String> {
         max_fps: mp.max_fps,
         gop_interval: mp.gop_interval,
         keyframe_timestamps: mp.keyframe_timestamps,
+        warnings: mp.warnings,
     };
     println!(
         "{}",
@@ -68,8 +71,14 @@ pub fn probe(path: &Path) -> Result<(), String> {
     let opt_str = |v: Option<&str>| v.map(json_str).unwrap_or_else(|| "null".into());
 
     if mp.media_type != "video" {
+        let warnings_json = if mp.warnings.is_empty() {
+            String::new()
+        } else {
+            let list = serde_json::to_string(&mp.warnings).map_err(|e| e.to_string())?;
+            format!(", \"warnings\": {list}")
+        };
         println!(
-            "{{\"file\": {}, \"mediaType\": {}, \"mimeType\": {}, \"width\": {}, \"height\": {}, \"durationSeconds\": {:.6}, \"audioCodec\": {}, \"audioSampleRate\": {}, \"audioChannels\": {}}}",
+            "{{\"file\": {}, \"mediaType\": {}, \"mimeType\": {}, \"width\": {}, \"height\": {}, \"durationSeconds\": {:.6}, \"audioCodec\": {}, \"audioSampleRate\": {}, \"audioChannels\": {}{warnings_json}}}",
             json_str(&path.display().to_string()),
             json_str(&mp.media_type),
             json_str(&mp.mime_type),

@@ -781,6 +781,7 @@ export interface MediaProbeResult {
   readonly maxFps: number
   readonly gopInterval: number
   readonly keyframeTimestamps: readonly number[]
+  readonly warnings?: readonly string[] | null
 }
 
 export interface MediaFilmstripTile {
