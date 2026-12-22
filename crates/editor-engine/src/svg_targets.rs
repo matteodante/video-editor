@@ -305,6 +305,123 @@ fn collect_timeline(
             })
             .or_insert((w, h));
     }
+    if let Some(sky) = tl.scene_3d().sky.as_ref()
+        && sky.kind == editor_core::project::Sky3dKind::Image
+        && let Some(media_id) = sky.media_id.as_deref()
+        && !media_id.is_empty()
+    {
+        // Equirectangular sky wraps 360x180 deg; rasterize SVG skies generously.
+        let w = ((canvas.0 * 2.0 * scale_x).ceil() as u32).clamp(1, MAX_SVG_DIM);
+        let h = ((canvas.1 * 2.0 * scale_y).ceil() as u32).clamp(1, MAX_SVG_DIM);
+        out.entry(media_id.to_owned())
+            .and_modify(|prev| {
+                prev.0 = prev.0.max(w);
+                prev.1 = prev.1.max(h);
+            })
+            .or_insert((w, h));
+    }
+}
+
+/// Preloaded media tables for a single-frame render pass (`editor render`,
+/// `EngineApi::render_frame_rgba`, native bridge `render_project_frame`).
+pub struct PreloadedFrameMedia {
+    pub videos: HashMap<String, PathBuf>,
+    pub pictures: HashMap<String, (editor_gpu::compositing::Picture, (u32, u32))>,
+    pub lotties: HashMap<String, PathBuf>,
+}
+
+/// Preloads the videos, still pictures (including 3D sky panoramas), and Lottie files that
+/// `project` needs to render `frame`, using [`Project::needed_media_at`].
+///
+/// When `missing_layer_error` is `Some`, a missing path for a layer's video/image/Lottie media
+/// returns an error formatted by that closure. Missing `sky.mediaId` paths are skipped so the
+/// 3D sky renderer falls back cleanly to `sky.color` (consistent with export).
+pub fn preload_frame_media(
+    gpu: &editor_gpu::device::Gpu,
+    project: &Project,
+    frame: i64,
+    resolved_media: &HashMap<String, PathBuf>,
+    missing_layer_error: Option<&dyn Fn(&str) -> String>,
+) -> Result<PreloadedFrameMedia, String> {
+    let needed = project.needed_media_at(frame);
+    let svg_targets = project_svg_target_sizes(project, None);
+    let mut videos = HashMap::new();
+    let mut pictures = HashMap::new();
+    let mut lotties = HashMap::new();
+
+    for media_id in &needed.videos {
+        match resolved_media.get(media_id) {
+            Some(file) => {
+                videos.insert(media_id.clone(), file.clone());
+            }
+            None => {
+                if let Some(err) = missing_layer_error {
+                    return Err(err(media_id));
+                }
+            }
+        }
+    }
+
+    for media_id in &needed.images {
+        match resolved_media.get(media_id) {
+            Some(file) => {
+                if !pictures.contains_key(media_id) {
+                    let (rgba, size) = read_project_picture(&svg_targets, media_id, file)?;
+                    pictures.insert(
+                        media_id.clone(),
+                        (
+                            editor_gpu::compositing::Picture::upload(
+                                &gpu.device,
+                                &gpu.queue,
+                                &rgba,
+                                size,
+                            ),
+                            size,
+                        ),
+                    );
+                }
+            }
+            None => {
+                if let Some(err) = missing_layer_error {
+                    return Err(err(media_id));
+                }
+            }
+        }
+    }
+
+    for media_id in &needed.sky_images {
+        if !pictures.contains_key(media_id)
+            && let Some(file) = resolved_media.get(media_id)
+        {
+            let (rgba, size) = read_project_picture(&svg_targets, media_id, file)?;
+            pictures.insert(
+                media_id.clone(),
+                (
+                    editor_gpu::compositing::Picture::upload(&gpu.device, &gpu.queue, &rgba, size),
+                    size,
+                ),
+            );
+        }
+    }
+
+    for media_id in &needed.lotties {
+        match resolved_media.get(media_id) {
+            Some(file) => {
+                lotties.insert(media_id.clone(), file.clone());
+            }
+            None => {
+                if let Some(err) = missing_layer_error {
+                    return Err(err(media_id));
+                }
+            }
+        }
+    }
+
+    Ok(PreloadedFrameMedia {
+        videos,
+        pictures,
+        lotties,
+    })
 }
 
 /// Computes the maximum pixel dimensions `(w, h)` needed per `Content::Image` `media_id`

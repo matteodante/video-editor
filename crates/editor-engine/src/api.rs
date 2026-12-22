@@ -11,10 +11,10 @@ use editor_core::journal::{
     encode_undo, recover_journal_prefix_bytes,
 };
 use editor_core::lottie::LottieTiming;
-use editor_core::project::{Content, Project, RenderProject};
+use editor_core::project::{Project, RenderProject};
 use editor_core::session::Session;
 use editor_gpu::color::ColorSpaceRegistry;
-use editor_gpu::compositing::{Compositor, Picture};
+use editor_gpu::compositing::Compositor;
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
 
@@ -843,43 +843,11 @@ impl EngineApi {
                 .or_insert_with(|| PathBuf::from(raw));
         }
 
-        let mut videos_used = HashMap::new();
-        let mut pictures = HashMap::new();
-        let mut lottie_files = HashMap::new();
-        let all_layers = project.layers().iter().chain(
-            project
-                .compositions
-                .values()
-                .flat_map(|c| c.timeline.layers()),
-        );
-        let svg_targets = crate::svg_targets::project_svg_target_sizes(project, None);
-        for layer in all_layers {
-            match &layer.content {
-                Content::Video { media_id, .. } => {
-                    if let Some(file) = resolved_media.get(media_id) {
-                        videos_used.insert(media_id.clone(), file.clone());
-                    }
-                }
-                Content::Image { media_id, .. } => {
-                    if !pictures.contains_key(media_id)
-                        && let Some(file) = resolved_media.get(media_id)
-                    {
-                        let (rgba, size) =
-                            crate::svg_targets::read_project_picture(&svg_targets, media_id, file)?;
-                        pictures.insert(
-                            media_id.clone(),
-                            (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
-                        );
-                    }
-                }
-                Content::Lottie { media_id, .. } => {
-                    if let Some(file) = resolved_media.get(media_id) {
-                        lottie_files.insert(media_id.clone(), file.clone());
-                    }
-                }
-                _ => {}
-            }
-        }
+        let crate::svg_targets::PreloadedFrameMedia {
+            videos: videos_used,
+            pictures,
+            lotties: lottie_files,
+        } = crate::svg_targets::preload_frame_media(gpu, project, frame, &resolved_media, None)?;
 
         // Match working texture format to the adapter's capabilities (`Rgba16Float` when
         // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.
