@@ -32,10 +32,14 @@ pub use motion_blur::{Accum3dState, MotionBlurAccumulator, jitter_camera_for_dof
 pub use sky::{SkyPassInput, SkyRenderer};
 use wgpu::util::DeviceExt;
 
-const QUAD3D_WGSL: &str = include_str!("shaders/quad3d.wgsl");
-const QUAD3D_BLEND_WGSL: &str = include_str!("shaders/quad3d_blend.wgsl");
-const DOF_BOKEH_WGSL: &str = include_str!("shaders/dof_bokeh.wgsl");
-const WIREFRAME3D_WGSL: &str = include_str!("shaders/wireframe3d.wgsl");
+pub const QUAD3D_WGSL: &str = include_str!("shaders/quad3d.wgsl");
+pub const QUAD3D_BLEND_WGSL: &str = include_str!("shaders/quad3d_blend.wgsl");
+pub const DOF_BOKEH_WGSL: &str = include_str!("shaders/dof_bokeh.wgsl");
+pub const WIREFRAME3D_WGSL: &str = include_str!("shaders/wireframe3d.wgsl");
+
+pub const QUAD3D_UNIFORM_BYTES: u64 = 224;
+pub const DOF_UNIFORM_BYTES: u64 = 48;
+pub const WIREFRAME_UNIFORM_BYTES: u64 = 64;
 
 /// One textured 3D plane submitted to [`Scene3dRenderer`].
 #[derive(Clone, Copy)]
@@ -976,7 +980,7 @@ impl Scene3dRenderer {
         if vertices.is_empty() {
             return;
         }
-        let mut uniform_bytes = Vec::with_capacity(64);
+        let mut uniform_bytes = Vec::with_capacity(WIREFRAME_UNIFORM_BYTES as usize);
         for v in camera.view_proj {
             uniform_bytes.extend_from_slice(&v.to_le_bytes());
         }
@@ -1096,7 +1100,7 @@ impl Scene3dRenderer {
                 0.0
             },
         ];
-        let mut pbytes = Vec::with_capacity(48);
+        let mut pbytes = Vec::with_capacity(DOF_UNIFORM_BYTES as usize);
         for v in params {
             pbytes.extend_from_slice(&v.to_le_bytes());
         }
@@ -1166,7 +1170,7 @@ impl Scene3dRenderer {
         shading: Scene3dShadingOptions,
     ) -> wgpu::Buffer {
         let mvp = view_proj * q.world_matrix;
-        let mut bytes = Vec::with_capacity(224);
+        let mut bytes = Vec::with_capacity(QUAD3D_UNIFORM_BYTES as usize);
         let push = |buf: &mut Vec<u8>, vals: &[f32]| {
             for &v in vals {
                 buf.extend_from_slice(&v.to_le_bytes());
@@ -1210,7 +1214,7 @@ impl Scene3dRenderer {
             &mut bytes,
             &[shading.fog_end, shading.fog_density, 0.0, 0.0],
         );
-        debug_assert_eq!(bytes.len(), 224);
+        debug_assert_eq!(bytes.len(), QUAD3D_UNIFORM_BYTES as usize);
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scene3d quad uniform"),
             contents: &bytes,

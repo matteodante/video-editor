@@ -8,15 +8,15 @@ pub const MAX_BLUR_RADIUS: f32 = 96.0;
 pub const TAP_SPACING: f32 = 1.0;
 pub const MAX_TAPS: f32 = 128.0;
 pub const CONSISTENCY_SIGMA: f32 = 2.0;
-const VELOCITY_UNIFORM_BYTES: u64 = 32;
+pub const VELOCITY_UNIFORM_BYTES: u64 = 32;
 const TILE_UNIFORM_BYTES: u64 = 32;
-const BLUR_UNIFORM_BYTES: u64 = 64;
+pub const BLUR_UNIFORM_BYTES: u64 = 64;
 
 const LINEAR_WGSL: &str = include_str!("wgsl/blur_linear.wgsl");
-const VELOCITY_WGSL: &str = include_str!("wgsl/blur_velocity.wgsl");
+pub const VELOCITY_WGSL: &str = include_str!("wgsl/blur_velocity.wgsl");
 const TILEMAX_WGSL: &str = include_str!("wgsl/blur_tilemax.wgsl");
 const NEIGHBOR_WGSL: &str = include_str!("wgsl/blur_neighbor.wgsl");
-const BLUR_WGSL: &str = include_str!("wgsl/blur_gather.wgsl");
+pub const BLUR_WGSL: &str = include_str!("wgsl/blur_gather.wgsl");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatherStep {

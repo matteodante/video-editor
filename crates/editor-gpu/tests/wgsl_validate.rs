@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use editor_gpu::effect_chain::EFFECT_SHADERS;
+use editor_gpu::effects::blur::{
+    BLUR_UNIFORM_BYTES, BLUR_WGSL, VELOCITY_UNIFORM_BYTES, VELOCITY_WGSL,
+};
 use editor_gpu::effects::liquify::{LIQUIFY_UNIFORM_BYTES, LIQUIFY_WGSL};
 use editor_gpu::effects::mesh_warp::{MESH_WARP_UNIFORM_BYTES, MESH_WARP_WGSL};
 use editor_gpu::effects::particles::{
@@ -8,6 +11,18 @@ use editor_gpu::effects::particles::{
     ParticleRenderUniforms, ParticleSimUniforms, ParticleStateGpu,
 };
 use editor_gpu::effects::puppet::{PUPPET_MESH_WGSL, PUPPET_UNIFORM_BYTES};
+use editor_gpu::scene3d::gltf_pbr::PBR_LIT_WGSL;
+use editor_gpu::scene3d::lights::{
+    DRAW_UNIFORM_BYTES, LIGHT_ENTRY_BYTES, SCENE_LIGHT_UNIFORM_BYTES, SHADOW_MAP_WGSL,
+    SHADOW_UNIFORM_BYTES,
+};
+use editor_gpu::scene3d::mipmap::{MIP_DOWNSAMPLE_WGSL, MIP_UNIFORM_BYTES};
+use editor_gpu::scene3d::motion_blur::{ACCUM3D_UNIFORM_BYTES, ACCUM3D_WGSL};
+use editor_gpu::scene3d::sky::{SKY_UNIFORM_BYTES, SKY3D_WGSL};
+use editor_gpu::scene3d::{
+    DOF_BOKEH_WGSL, DOF_UNIFORM_BYTES, QUAD3D_BLEND_WGSL, QUAD3D_UNIFORM_BYTES, QUAD3D_WGSL,
+    WIREFRAME_UNIFORM_BYTES, WIREFRAME3D_WGSL,
+};
 use editor_gpu::styles::SHADERS as STYLE_SHADERS;
 use editor_gpu::transitions::SHADERS as TRANSITION_SHADERS;
 use editor_gpu::working::{FLOAT32_MARKER, WorkingFormat, shader_source};
@@ -238,5 +253,303 @@ fn warp_shader_uniform_buffers_match_naga_layout_and_float32_variants() {
             [uniform_size],
             "warp shader `{id}` packs {uniform_size} uniform bytes"
         );
+    }
+}
+
+fn assert_wgsl_struct_layout(
+    id: &str,
+    module: &naga::Module,
+    struct_name: &str,
+    expected_span: u64,
+    expected_members: &[(&str, u32)],
+) {
+    assert_eq!(
+        expected_span % 16,
+        0,
+        "shader `{id}` struct `{struct_name}` span {expected_span} must be 16-byte aligned"
+    );
+    let mut layouter = naga::proc::Layouter::default();
+    layouter.update(module.to_ctx()).unwrap();
+    let (handle, ty) = module
+        .types
+        .iter()
+        .find(|(_, ty)| ty.name.as_deref() == Some(struct_name))
+        .unwrap_or_else(|| panic!("shader `{id}` missing struct `{struct_name}`"));
+    let layout = layouter[handle];
+    assert_eq!(
+        u64::from(layout.size),
+        expected_span,
+        "shader `{id}` struct `{struct_name}` naga size != Rust packed size"
+    );
+    let naga::TypeInner::Struct { members, span } = &ty.inner else {
+        panic!("shader `{id}` type `{struct_name}` is not a struct");
+    };
+    assert_eq!(
+        u64::from(*span),
+        expected_span,
+        "shader `{id}` struct `{struct_name}` span != Rust packed size"
+    );
+    let actual: Vec<(&str, u32)> = members
+        .iter()
+        .map(|m| (m.name.as_deref().unwrap_or(""), m.offset))
+        .collect();
+    assert_eq!(
+        actual, expected_members,
+        "shader `{id}` struct `{struct_name}` member offsets diverged from Rust packing"
+    );
+}
+
+#[test]
+fn scene3d_and_blur_uniform_buffers_match_naga_layout_and_offsets() {
+    // 1. pbr_lit.wgsl carries two uniform buffers (`SceneLightUniforms` + `DrawUniforms`) and nested `LightEntry`.
+    for (tag, src) in [
+        ("pbr_lit", PBR_LIT_WGSL.to_owned()),
+        (
+            "pbr_lit_float32",
+            shader_source(WorkingFormat::Float32, PBR_LIT_WGSL).into_owned(),
+        ),
+    ] {
+        let module = naga::front::wgsl::parse_str(&src)
+            .unwrap_or_else(|e| panic!("parse {tag}: {}", e.emit_to_string(&src)));
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("validate {tag}: {e:?}"));
+        assert_wgsl_struct_layout(
+            tag,
+            &module,
+            "LightEntry",
+            LIGHT_ENTRY_BYTES,
+            &[
+                ("pos_kind", 0),
+                ("dir_intensity", 16),
+                ("color_falloff", 32),
+                ("attenuation_cone", 48),
+                ("shadow_params", 64),
+                ("shadow_pcss", 80),
+                ("shadow_vp", 96),
+            ],
+        );
+        assert_wgsl_struct_layout(
+            tag,
+            &module,
+            "SceneLightUniforms",
+            SCENE_LIGHT_UNIFORM_BYTES,
+            &[
+                ("view_proj", 0),
+                ("eye_and_ibl", 64),
+                ("counts_and_atlas", 80),
+                ("shading_flags", 96),
+                ("fog_color_mode", 112),
+                ("fog_params", 128),
+                ("lights", 144),
+            ],
+        );
+        assert_wgsl_struct_layout(
+            tag,
+            &module,
+            "DrawUniforms",
+            DRAW_UNIFORM_BYTES,
+            &[
+                ("model", 0),
+                ("normal_matrix", 64),
+                ("base_color", 128),
+                ("pbr_params", 144),
+                ("emissive_cutoff", 160),
+                ("flags", 176),
+                ("surface_params", 192),
+            ],
+        );
+    }
+
+    // 2. Single-uniform Scene3D & optical-flow blur shaders (both Float16 and Float32 variants).
+    let single_uniform_cases: &[(&str, &str, &str, u64, &[(&str, u32)])] = &[
+        (
+            "sky3d",
+            SKY3D_WGSL,
+            "SkyUniforms",
+            SKY_UNIFORM_BYTES,
+            &[
+                ("inv_view_proj", 0),
+                ("color_kind", 64),
+                ("top_intensity", 80),
+                ("bottom_rot", 96),
+                ("flags", 112),
+            ],
+        ),
+        (
+            "accum3d",
+            ACCUM3D_WGSL,
+            "Accum3dUniforms",
+            ACCUM3D_UNIFORM_BYTES,
+            &[("params", 0)],
+        ),
+        (
+            "dof_bokeh",
+            DOF_BOKEH_WGSL,
+            "DofUniforms",
+            DOF_UNIFORM_BYTES,
+            &[("size_and_planes", 0), ("lens", 16), ("flags", 32)],
+        ),
+        (
+            "quad3d",
+            QUAD3D_WGSL,
+            "QuadUniforms",
+            QUAD3D_UNIFORM_BYTES,
+            &[
+                ("mvp", 0),
+                ("model", 64),
+                ("uv_rect", 128),
+                ("size_and_params", 144),
+                ("flags", 160),
+                ("eye_and_fog_mode", 176),
+                ("fog_color_start", 192),
+                ("fog_end_density", 208),
+            ],
+        ),
+        (
+            "quad3d_blend",
+            QUAD3D_BLEND_WGSL,
+            "QuadUniforms",
+            QUAD3D_UNIFORM_BYTES,
+            &[
+                ("mvp", 0),
+                ("model", 64),
+                ("uv_rect", 128),
+                ("size_and_params", 144),
+                ("flags", 160),
+                ("eye_and_fog_mode", 176),
+                ("fog_color_start", 192),
+                ("fog_end_density", 208),
+            ],
+        ),
+        (
+            "mip_downsample",
+            MIP_DOWNSAMPLE_WGSL,
+            "MipParams",
+            MIP_UNIFORM_BYTES,
+            &[("dst_size", 0)],
+        ),
+        (
+            "shadow_map",
+            SHADOW_MAP_WGSL,
+            "ShadowUniforms",
+            SHADOW_UNIFORM_BYTES,
+            &[("mvp", 0)],
+        ),
+        (
+            "wireframe3d",
+            WIREFRAME3D_WGSL,
+            "WireframeUniforms",
+            WIREFRAME_UNIFORM_BYTES,
+            &[("view_proj", 0)],
+        ),
+        (
+            "blur_velocity",
+            VELOCITY_WGSL,
+            "U",
+            VELOCITY_UNIFORM_BYTES,
+            &[
+                ("fw", 0),
+                ("fh", 4),
+                ("mode", 8),
+                ("pad", 12),
+                ("rx", 16),
+                ("ry", 20),
+                ("sigma", 24),
+                ("phase", 28),
+            ],
+        ),
+        (
+            "blur_gather",
+            BLUR_WGSL,
+            "U",
+            BLUR_UNIFORM_BYTES,
+            &[
+                ("W", 0),
+                ("H", 4),
+                ("fw", 8),
+                ("fh", 12),
+                ("tw", 16),
+                ("th", 20),
+                ("T", 24),
+                ("pad", 28),
+                ("rx", 32),
+                ("ry", 36),
+                ("half", 40),
+                ("maxR", 44),
+                ("step", 48),
+                ("maxTaps", 52),
+                ("weight", 56),
+                ("pad2", 60),
+            ],
+        ),
+    ];
+
+    for &(id, source, struct_name, uniform_size, members) in single_uniform_cases {
+        validate_uniform_layouts(id, source, uniform_size);
+        let module = naga::front::wgsl::parse_str(source).unwrap();
+        assert_wgsl_struct_layout(id, &module, struct_name, uniform_size, members);
+        if source.contains(FLOAT32_MARKER) {
+            let f32_src = shader_source(WorkingFormat::Float32, source);
+            let f32_id = format!("{id}_float32");
+            validate_uniform_layouts(&f32_id, &f32_src, uniform_size);
+            let f32_module = naga::front::wgsl::parse_str(&f32_src).unwrap();
+            assert_wgsl_struct_layout(&f32_id, &f32_module, struct_name, uniform_size, members);
+        }
+    }
+}
+
+#[test]
+fn new_and_modified_shaders_translate_cleanly_to_dx12_hlsl() {
+    let shaders: &[(&str, &str)] = &[
+        ("pbr_lit", PBR_LIT_WGSL),
+        ("sky3d", SKY3D_WGSL),
+        ("accum3d", ACCUM3D_WGSL),
+        ("dof_bokeh", DOF_BOKEH_WGSL),
+        ("quad3d", QUAD3D_WGSL),
+        ("quad3d_blend", QUAD3D_BLEND_WGSL),
+        ("mip_downsample", MIP_DOWNSAMPLE_WGSL),
+        ("shadow_map", SHADOW_MAP_WGSL),
+        ("wireframe3d", WIREFRAME3D_WGSL),
+        ("blur_velocity", VELOCITY_WGSL),
+        ("blur_gather", BLUR_WGSL),
+    ];
+
+    for sm in [
+        naga::back::hlsl::ShaderModel::V5_1,
+        naga::back::hlsl::ShaderModel::V6_0,
+    ] {
+        let options = naga::back::hlsl::Options {
+            shader_model: sm,
+            ..Default::default()
+        };
+        let pipeline_options = naga::back::hlsl::PipelineOptions::default();
+
+        let translate = |tag: &str, src: &str| {
+            let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| {
+                panic!("WGSL parse failed for `{tag}`: {}", e.emit_to_string(src))
+            });
+            let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("WGSL validate failed for `{tag}`: {e:?}"));
+            let mut hlsl_out = String::new();
+            let mut writer =
+                naga::back::hlsl::Writer::new(&mut hlsl_out, &options, &pipeline_options);
+            writer
+                .write(&module, &info, None)
+                .unwrap_or_else(|e| panic!("DX12 HLSL ({sm:?}) codegen failed for `{tag}`: {e:?}"));
+            assert!(
+                !hlsl_out.trim().is_empty(),
+                "DX12 HLSL ({sm:?}) output for `{tag}` must not be empty"
+            );
+        };
+
+        for &(id, src) in shaders {
+            translate(id, src);
+            if src.contains(FLOAT32_MARKER) {
+                let f32_src = shader_source(WorkingFormat::Float32, src);
+                translate(&format!("{id}_float32"), &f32_src);
+            }
+        }
     }
 }

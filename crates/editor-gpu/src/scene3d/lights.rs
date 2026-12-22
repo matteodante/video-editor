@@ -9,7 +9,12 @@ use glam::{Mat4, Vec3};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
-const SHADOW_MAP_WGSL: &str = include_str!("shaders/shadow_map.wgsl");
+pub const SHADOW_MAP_WGSL: &str = include_str!("shaders/shadow_map.wgsl");
+
+pub const SHADOW_UNIFORM_BYTES: u64 = 64;
+pub const LIGHT_ENTRY_BYTES: u64 = 160;
+pub const SCENE_LIGHT_UNIFORM_BYTES: u64 = 1424;
+pub const DRAW_UNIFORM_BYTES: u64 = 208;
 
 /// Maximum active 3D lights uploaded to the PBR fragment shader per 3D bin.
 pub const MAX_GPU_LIGHTS: usize = 8;
@@ -305,7 +310,7 @@ impl ShadowRenderer {
             let mut per_light = Vec::with_capacity(casters.len());
             for caster in casters {
                 let mvp = light_vp * caster.world_matrix;
-                let mut bytes = Vec::with_capacity(64);
+                let mut bytes = Vec::with_capacity(SHADOW_UNIFORM_BYTES as usize);
                 for f in mvp.to_cols_array() {
                     bytes.extend_from_slice(&f.to_le_bytes());
                 }
@@ -389,7 +394,7 @@ pub fn pack_scene_light_uniforms(
     global_ibl_scale: f32,
     shading: Scene3dShadingOptions,
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(1424);
+    let mut out = Vec::with_capacity(SCENE_LIGHT_UNIFORM_BYTES as usize);
     let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| {
         for &v in vals {
             buf.extend_from_slice(&v.to_le_bytes());
@@ -511,7 +516,7 @@ pub fn pack_scene_light_uniforms(
         }
     }
 
-    debug_assert_eq!(out.len(), 1424);
+    debug_assert_eq!(out.len(), SCENE_LIGHT_UNIFORM_BYTES as usize);
     out
 }
 
@@ -521,7 +526,7 @@ pub(super) fn pack_draw_uniforms(
     mat: &crate::scene3d::gltf_pbr::PbrMaterialParams,
 ) -> Vec<u8> {
     let normal_mat = crate::scene3d::gltf_pbr::normal_matrix_from_model(world_matrix);
-    let mut out = Vec::with_capacity(208);
+    let mut out = Vec::with_capacity(DRAW_UNIFORM_BYTES as usize);
     let push = |buf: &mut Vec<u8>, vals: &[f32]| {
         for &v in vals {
             buf.extend_from_slice(&v.to_le_bytes());
@@ -561,7 +566,7 @@ pub(super) fn pack_draw_uniforms(
             0.0,
         ],
     );
-    debug_assert_eq!(out.len(), 208);
+    debug_assert_eq!(out.len(), DRAW_UNIFORM_BYTES as usize);
     out
 }
 

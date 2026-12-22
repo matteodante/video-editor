@@ -9,7 +9,8 @@ use crate::compositing::Picture;
 use crate::pool::{TexturePool, mip_level_count_for};
 use wgpu::util::DeviceExt;
 
-const MIP_DOWNSAMPLE_WGSL: &str = include_str!("shaders/mip_downsample.wgsl");
+pub const MIP_DOWNSAMPLE_WGSL: &str = include_str!("shaders/mip_downsample.wgsl");
+pub const MIP_UNIFORM_BYTES: u64 = 16;
 
 /// Precompiled GPU mipmap generator owned by [`super::Scene3dRenderer`].
 pub struct MipGenerator {
