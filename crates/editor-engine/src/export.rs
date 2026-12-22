@@ -1382,6 +1382,7 @@ pub fn export_project_with_alpha_hooks(
                 &videos,
                 &recycle_rx,
             );
+            texts.after_submit();
             let frame = match submitted {
                 Ok(f) => f,
                 Err(e) => {
@@ -1874,6 +1875,7 @@ fn export_rgba_pipeline(
             canvas.size(),
         );
         gpu.queue.submit([commands.finish()]);
+        texts.after_submit();
         videos.retire(&gpu.queue);
         if (index + 1).is_multiple_of(32) {
             importer.flush();

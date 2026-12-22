@@ -794,6 +794,7 @@ fn crop_cost_1080p_20_layers() {
                 .composite_frame(&mut enc, &target, &resolved, OutputTarget::Sdr)
                 .expect("composite");
             gpu.queue.submit([enc.finish()]);
+            text_painter.borrow_mut().after_submit();
             let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         }
         let iters = 8;
@@ -808,6 +809,7 @@ fn crop_cost_1080p_20_layers() {
                 .composite_frame(&mut enc, &target, &resolved, OutputTarget::Sdr)
                 .expect("composite");
             gpu.queue.submit([enc.finish()]);
+            text_painter.borrow_mut().after_submit();
             let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0 / f64::from(iters);

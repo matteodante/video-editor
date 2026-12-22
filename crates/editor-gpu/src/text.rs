@@ -392,10 +392,10 @@ pub struct TextPainter {
     blur: blur::BlurPasses,
     masks: MaskRaster,
     pool: TexturePool,
-    /// Non-recycling pool for cached output pictures and rasterized masks returned to callers:
-    /// `TextPainter` submits its own command encoders immediately, so evicting an output from
-    /// `self.cache` before the caller submits its main command encoder must never recycle that
-    /// backing texture into a subsequent `paint()` / `rasterize_masks()` call.
+    /// Deferred-recycle pool for output pictures and rasterized masks returned to callers:
+    /// `TextPainter` submits its own command encoders immediately, so dropped outputs stay
+    /// quarantined until the caller invokes [`TextPainter::after_submit`] after submitting its
+    /// main command encoder. Prevents out-of-order overwrites while recycling across frames.
     output_pool: TexturePool,
     blur_pool: TexturePool,
     images: image::ImageCache,
@@ -746,7 +746,7 @@ impl TextPainter {
             blur: blur::BlurPasses::new(device),
             masks: MaskRaster::new(device),
             pool,
-            output_pool: TexturePool::with_limits(0, 0),
+            output_pool: TexturePool::with_deferred_recycle(128 * 1024 * 1024, 16),
             blur_pool: TexturePool::with_budget_bytes(BLUR_POOL_BYTES),
             images: image::ImageCache::default(),
             vello: None,
@@ -763,6 +763,20 @@ impl TextPainter {
         self.cache_bytes = 0;
         self.images.clear();
         self.blur_pool.clear();
+        self.output_pool.clear();
+    }
+
+    /// Releases dropped output textures back into the reusable output pool once the caller has
+    /// submitted the command encoder that sampled previous [`Self::paint`] / [`Self::rasterize_masks`]
+    /// outputs.
+    pub fn after_submit(&mut self) {
+        self.output_pool.advance_frame();
+        self.output_pool.trim_stale(2);
+        self.output_pool.release_retired();
+    }
+
+    pub fn output_pool(&self) -> &TexturePool {
+        &self.output_pool
     }
 
     fn cache_get(&mut self, key: u64) -> Option<Picture> {

@@ -38,7 +38,7 @@ use std::rc::Rc;
 
 const MAX_3D_LAYER_DIM: f64 = 4096.0;
 
-fn has_crop_keyframes(scene: &Scene<'_>, layer: &Layer) -> bool {
+pub(super) fn has_crop_keyframes(scene: &Scene<'_>, layer: &Layer) -> bool {
     const CROP_PROPS: &[PropertyId] = &[
         PropertyId::CropLeft,
         PropertyId::CropRight,
@@ -46,10 +46,15 @@ fn has_crop_keyframes(scene: &Scene<'_>, layer: &Layer) -> bool {
         PropertyId::CropBottom,
         PropertyId::CropSoftness,
     ];
-    scene
-        .timeline
-        .keyframes(&layer.id)
-        .is_some_and(|k| CROP_PROPS.iter().any(|p| !k.lane(p).is_empty()))
+    scene.timeline.keyframes(&layer.id).is_some_and(|k| {
+        CROP_PROPS.iter().any(|p| !k.lane(p).is_empty())
+            || k.links
+                .iter()
+                .any(|l| l.enabled && CROP_PROPS.contains(&l.target))
+            || k.expressions
+                .iter()
+                .any(|e| e.enabled && CROP_PROPS.contains(&e.target))
+    })
 }
 
 /// Builds deterministic geometric 2D contours for text when no `FontBook` is attached (e.g. headless

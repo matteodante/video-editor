@@ -998,6 +998,7 @@ fn render(
         canvas.size(),
     );
     gpu.queue.submit([encoder.finish()]);
+    texts.after_submit();
     videos.retire(&gpu.queue);
     if let Some(cache) = &node_cache {
         cache.flush_pending_disk_writes(&gpu.device)?;

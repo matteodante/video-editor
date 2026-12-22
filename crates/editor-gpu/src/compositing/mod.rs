@@ -3,7 +3,7 @@ pub mod masks;
 mod matte;
 pub mod pin;
 
-use crate::pool::{PooledTexture, TexturePool};
+use crate::pool::{PooledTexture, TexturePool, mip_level_count_for};
 use crate::styles::StyledLayer;
 use crate::working::{self, WorkingFormat};
 pub use editor_types::blend::{BLEND_MODES, blend_index};
@@ -702,6 +702,129 @@ impl<'a> From<&'a StyledPicture> for CompositeSource<'a> {
     }
 }
 
+/// Premultiplied area-weighted RGBA8 downsample from `(sw, sh)` to `(dw, dh)` where
+/// `dw = (sw >> 1).max(1)` and `dh = (sh >> 1).max(1)` (matching hardware mip level dimensions).
+fn downsample_rgba8_level(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
+    let mut dst = vec![0u8; (dw as usize) * (dh as usize) * 4];
+    if sw == dw * 2 && sh == dh * 2 {
+        let sw_us = sw as usize;
+        let dw_us = dw as usize;
+        for dy in 0..dh as usize {
+            let row0 = (dy * 2) * sw_us * 4;
+            let row1 = (dy * 2 + 1) * sw_us * 4;
+            let out_row = dy * dw_us * 4;
+            for dx in 0..dw_us {
+                let x0 = dx * 8;
+                let a00 = u32::from(src[row0 + x0 + 3]);
+                let a10 = u32::from(src[row0 + x0 + 7]);
+                let a01 = u32::from(src[row1 + x0 + 3]);
+                let a11 = u32::from(src[row1 + x0 + 7]);
+                let a_sum = a00 + a10 + a01 + a11;
+                let out = out_row + dx * 4;
+                if a_sum == 0 {
+                    continue;
+                }
+                if a_sum == 1020 {
+                    dst[out] = ((u32::from(src[row0 + x0])
+                        + u32::from(src[row0 + x0 + 4])
+                        + u32::from(src[row1 + x0])
+                        + u32::from(src[row1 + x0 + 4])
+                        + 2)
+                        >> 2) as u8;
+                    dst[out + 1] = ((u32::from(src[row0 + x0 + 1])
+                        + u32::from(src[row0 + x0 + 5])
+                        + u32::from(src[row1 + x0 + 1])
+                        + u32::from(src[row1 + x0 + 5])
+                        + 2)
+                        >> 2) as u8;
+                    dst[out + 2] = ((u32::from(src[row0 + x0 + 2])
+                        + u32::from(src[row0 + x0 + 6])
+                        + u32::from(src[row1 + x0 + 2])
+                        + u32::from(src[row1 + x0 + 6])
+                        + 2)
+                        >> 2) as u8;
+                    dst[out + 3] = 255;
+                } else {
+                    let half = a_sum / 2;
+                    dst[out] = ((u32::from(src[row0 + x0]) * a00
+                        + u32::from(src[row0 + x0 + 4]) * a10
+                        + u32::from(src[row1 + x0]) * a01
+                        + u32::from(src[row1 + x0 + 4]) * a11
+                        + half)
+                        / a_sum) as u8;
+                    dst[out + 1] = ((u32::from(src[row0 + x0 + 1]) * a00
+                        + u32::from(src[row0 + x0 + 5]) * a10
+                        + u32::from(src[row1 + x0 + 1]) * a01
+                        + u32::from(src[row1 + x0 + 5]) * a11
+                        + half)
+                        / a_sum) as u8;
+                    dst[out + 2] = ((u32::from(src[row0 + x0 + 2]) * a00
+                        + u32::from(src[row0 + x0 + 6]) * a10
+                        + u32::from(src[row1 + x0 + 2]) * a01
+                        + u32::from(src[row1 + x0 + 6]) * a11
+                        + half)
+                        / a_sum) as u8;
+                    dst[out + 3] = ((a_sum + 2) >> 2) as u8;
+                }
+            }
+        }
+        return dst;
+    }
+
+    // General area-weighted premultiplied box downsample (handles odd / 1D dimensions cleanly).
+    let sx_scale = f64::from(sw) / f64::from(dw);
+    let sy_scale = f64::from(sh) / f64::from(dh);
+    let sw_us = sw as usize;
+    let dw_us = dw as usize;
+    for dy in 0..dh {
+        let fy0 = f64::from(dy) * sy_scale;
+        let fy1 = f64::from(dy + 1) * sy_scale;
+        let iy0 = (fy0.floor() as u32).min(sh - 1);
+        let iy1 = ((fy1.ceil() as u32).max(iy0 + 1)).min(sh);
+        for dx in 0..dw {
+            let fx0 = f64::from(dx) * sx_scale;
+            let fx1 = f64::from(dx + 1) * sx_scale;
+            let ix0 = (fx0.floor() as u32).min(sw - 1);
+            let ix1 = ((fx1.ceil() as u32).max(ix0 + 1)).min(sw);
+            let mut r = 0.0f64;
+            let mut g = 0.0f64;
+            let mut b = 0.0f64;
+            let mut a = 0.0f64;
+            let mut w_sum = 0.0f64;
+            for sy in iy0..iy1 {
+                let wy = (f64::from(sy + 1).min(fy1) - f64::from(sy).max(fy0)).max(0.0);
+                if wy <= 0.0 {
+                    continue;
+                }
+                let row = (sy as usize) * sw_us * 4;
+                for sx in ix0..ix1 {
+                    let wx = (f64::from(sx + 1).min(fx1) - f64::from(sx).max(fx0)).max(0.0);
+                    let w = wx * wy;
+                    if w <= 0.0 {
+                        continue;
+                    }
+                    let off = row + (sx as usize) * 4;
+                    let pa = f64::from(src[off + 3]) * (1.0 / 255.0);
+                    let wa = w * pa;
+                    r += f64::from(src[off]) * wa;
+                    g += f64::from(src[off + 1]) * wa;
+                    b += f64::from(src[off + 2]) * wa;
+                    a += wa;
+                    w_sum += w;
+                }
+            }
+            let out = ((dy as usize) * dw_us + (dx as usize)) * 4;
+            if a > 0.0 && w_sum > 0.0 {
+                dst[out] = (r / a).round().clamp(0.0, 255.0) as u8;
+                dst[out + 1] = (g / a).round().clamp(0.0, 255.0) as u8;
+                dst[out + 2] = (b / a).round().clamp(0.0, 255.0) as u8;
+                dst[out + 3] = ((a / w_sum) * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    dst
+}
+
 impl Picture {
     pub fn upload(
         device: &wgpu::Device,
@@ -709,45 +832,68 @@ impl Picture {
         rgba: &[u8],
         (width, height): (u32, u32),
     ) -> Self {
+        let w = width.max(1);
+        let h = height.max(1);
         let has_alpha = rgba8_has_alpha(rgba);
-        let levels = mip_chain(rgba, width, height)
-            .into_iter()
-            .map(|(data, w, h)| {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let mip_count = mip_level_count_for(w, h);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("picture"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: mip_count,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let write_level = |level: u32, data: &[u8], lw: u32, lh: u32| {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(lw * 4),
+                    rows_per_image: Some(lh),
+                },
+                wgpu::Extent3d {
+                    width: lw,
+                    height: lh,
+                    depth_or_array_layers: 1,
+                },
+            );
+        };
+        write_level(0, rgba, w, h);
+        let mut prev_buf: Vec<u8> = Vec::new();
+        let (mut cw, mut ch) = (w, h);
+        for level in 1..mip_count {
+            let (nw, nh) = ((cw >> 1).max(1), (ch >> 1).max(1));
+            let src_slice = if level == 1 { rgba } else { &prev_buf };
+            let next_buf = downsample_rgba8_level(src_slice, cw, ch, nw, nh);
+            write_level(level, &next_buf, nw, nh);
+            prev_buf = next_buf;
+            cw = nw;
+            ch = nh;
+        }
+        let levels = (0..mip_count)
+            .map(|level| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
                     label: Some("picture level"),
-                    size: wgpu::Extent3d {
-                        width: w,
-                        height: h,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
-                queue.write_texture(
-                    texture.as_image_copy(),
-                    &data,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(w * 4),
-                        rows_per_image: Some(h),
-                    },
-                    texture.size(),
-                );
-                texture.create_view(&Default::default())
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
             })
             .collect();
-        Self {
-            id: next_picture_id(),
-            levels,
-            sampled_view: None,
-            backing: None,
-            stream_transfer: None,
-            has_alpha: Some(has_alpha),
-        }
+        Self::from_mipmapped(texture, levels).with_has_alpha(has_alpha)
     }
 
     pub fn from_view(view: wgpu::TextureView) -> Self {
@@ -818,6 +964,11 @@ impl Picture {
     /// levels accessible through [`Picture::sampled_view`].
     pub fn has_hardware_mips(&self) -> bool {
         self.sampled_view.is_some() && self.levels.len() > 1
+    }
+
+    /// Returns `true` when this picture owns a pooled texture returned to a [`TexturePool`] on drop.
+    pub fn is_pooled(&self) -> bool {
+        matches!(self.backing, Some(PictureBacking::Pooled(_)))
     }
 
     /// Dimensions `(width, height)` of mip level 0 in texels.

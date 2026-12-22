@@ -9,11 +9,14 @@
 
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
+use crate::render_graph::scene3d_cache::{
+    MippedPictureCache, StaticLayerPictureCache, required_3d_mip_levels,
+};
 use crate::render_graph::scene3d_layers::{
     build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours, extrusion_cache_key,
     finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
-    last_non_barrier_3d_bin_index, lookup_extrusion, prepare_3d_layer_picture, quad_pbr_material,
-    resolve_media_file, upload_rgba8_on_encoder,
+    last_non_barrier_3d_bin_index, lookup_extrusion, quad_pbr_material, resolve_media_file,
+    upload_rgba8_on_encoder,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
@@ -27,7 +30,7 @@ use editor_core::scene3d::{
 };
 use editor_core::scene3d_lights::{ShadowFitContext, resolve_active_lights_with_fit};
 use editor_gpu::compositing::{LayerPlacement, Picture};
-use editor_gpu::pool::{PooledTexture, mip_level_count_for, texture_mip_bytes};
+use editor_gpu::pool::PooledTexture;
 use editor_gpu::scene3d::{
     GpuMesh, PbrDrawItem, PbrMaterialParams, ResolvedLight3D, Scene3dQuad, Scene3dRenderer,
     Scene3dShadingOptions, Scene3dWireVertex, SkyPassInput, extrude_contours,
@@ -72,92 +75,6 @@ struct CachedExtrusionGpu {
     side_range: Range<u32>,
 }
 
-const MAX_MIPPED_PICTURES: usize = 64;
-const MIN_MIP_CACHE_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_MIP_CACHE_BYTES: u64 = 128 * 1024 * 1024;
-
-type MipCacheKey = (u64, u32, u32, wgpu::TextureFormat);
-
-struct CachedMipEntry {
-    key: MipCacheKey,
-    bytes: u64,
-    picture: Picture,
-}
-
-#[derive(Default)]
-struct MippedPictureCache {
-    entries: Vec<CachedMipEntry>,
-    total_bytes: u64,
-    hits: u64,
-    misses: u64,
-}
-
-impl MippedPictureCache {
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.total_bytes = 0;
-    }
-
-    fn get_or_generate(
-        &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        renderer: &Scene3dRenderer,
-        source: Rc<Picture>,
-        cacheable: bool,
-    ) -> Rc<Picture> {
-        let (w, h) = source.dimensions();
-        if source.has_hardware_mips() || (w <= 1 && h <= 1) {
-            return source;
-        }
-        let target_fmt = renderer.mip_generator().target_format_for(source.format());
-        if !cacheable {
-            return Rc::new(renderer.mip_generator().generate(
-                device,
-                encoder,
-                renderer.pool(),
-                &source,
-            ));
-        }
-        let key = (source.id(), w, h, target_fmt);
-        if let Some(pos) = self.entries.iter().position(|e| e.key == key) {
-            let entry = self.entries.remove(pos);
-            let pic = entry.picture.clone();
-            self.entries.push(entry);
-            self.hits = self.hits.saturating_add(1);
-            return Rc::new(pic);
-        }
-        self.misses = self.misses.saturating_add(1);
-        let mipped = renderer
-            .mip_generator()
-            .generate(device, encoder, renderer.pool(), &source);
-        let mips = mip_level_count_for(w, h);
-        let bytes = texture_mip_bytes(w, h, mips, target_fmt);
-        let pool_budget = renderer.pool().budget_bytes();
-        let budget = if pool_budget == 0 {
-            0
-        } else {
-            (pool_budget / 4).clamp(MIN_MIP_CACHE_BYTES, MAX_MIP_CACHE_BYTES)
-        };
-        if bytes <= budget {
-            while !self.entries.is_empty()
-                && (self.entries.len() >= MAX_MIPPED_PICTURES
-                    || self.total_bytes.saturating_add(bytes) > budget)
-            {
-                let evicted = self.entries.remove(0);
-                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes);
-            }
-            self.total_bytes = self.total_bytes.saturating_add(bytes);
-            self.entries.push(CachedMipEntry {
-                key,
-                bytes,
-                picture: mipped.clone(),
-            });
-        }
-        Rc::new(mipped)
-    }
-}
-
 /// Reusable GPU asset cache for glTF models, extruded 3D text/shapes, lit 3D quads, and
 /// hardware-mipmapped 3D layer textures across frames.
 /// Dropping this cache releases every GPU buffer and pooled mipmap texture immediately with zero leaks.
@@ -167,6 +84,7 @@ pub struct Scene3dAssetCache {
     extrusions: HashMap<u64, CachedExtrusionGpu>,
     lit_quads: HashMap<(u32, u32), GpuMesh>,
     mipped_pictures: MippedPictureCache,
+    static_layers: StaticLayerPictureCache,
 }
 
 impl Scene3dAssetCache {
@@ -175,6 +93,7 @@ impl Scene3dAssetCache {
         self.extrusions.clear();
         self.lit_quads.clear();
         self.mipped_pictures.clear();
+        self.static_layers.clear();
     }
 
     pub fn cached_gltf_count(&self) -> usize {
@@ -186,16 +105,26 @@ impl Scene3dAssetCache {
     }
 
     pub fn cached_mip_count(&self) -> usize {
-        self.mipped_pictures.entries.len()
+        self.mipped_pictures.len()
     }
 
     pub fn cached_mip_bytes(&self) -> u64 {
-        self.mipped_pictures.total_bytes
+        self.mipped_pictures.cached_bytes()
     }
 
     /// Returns `(hits, misses)` recorded by the 3D mipmapped-picture cache.
     pub fn mip_cache_stats(&self) -> (u64, u64) {
-        (self.mipped_pictures.hits, self.mipped_pictures.misses)
+        self.mipped_pictures.stats()
+    }
+
+    /// Returns `(hits, misses)` recorded by the 3D static-layer picture cache.
+    pub fn static_layer_cache_stats(&self) -> (u64, u64) {
+        self.static_layers.stats()
+    }
+
+    /// Returns total GPU bytes held by the 3D static-layer picture cache.
+    pub fn static_layer_cache_bytes(&self) -> u64 {
+        self.static_layers.cached_bytes()
     }
 
     fn ensure_mipped(
@@ -204,13 +133,17 @@ impl Scene3dAssetCache {
         encoder: &mut wgpu::CommandEncoder,
         renderer: &Scene3dRenderer,
         source: Rc<Picture>,
+        cacheable: bool,
+        needed_levels: u32,
     ) -> Rc<Picture> {
-        // Pictures uploaded via `Picture::upload` (`texture().is_none()`) keep stable `id()` across
-        // frames and are reused without rebuilding their mip chains; transient per-frame render
-        // targets still get hardware mips but return immediately to `TexturePool` after the bin.
-        let cacheable = source.texture().is_none();
-        self.mipped_pictures
-            .get_or_generate(device, encoder, renderer, source, cacheable)
+        self.mipped_pictures.get_or_generate(
+            device,
+            encoder,
+            renderer,
+            source,
+            cacheable,
+            needed_levels,
+        )
     }
 }
 
@@ -987,12 +920,16 @@ fn render_3d_bin(
             }
         }
 
-        let Some((pic, is_transparent)) = prepare_3d_layer_picture(
+        let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
             drawer,
+            renderer,
             encoder,
             &item_scene,
             item.layer,
             item.size,
+            item.world_matrix,
+            camera,
+            canvas_size,
             item.frame,
             omit_guide_layers,
             passes,
@@ -1000,7 +937,19 @@ fn render_3d_bin(
         else {
             continue;
         };
-        let pic = cache.ensure_mipped(drawer.device, encoder, renderer, pic);
+        let pic = if mip_handled {
+            pic
+        } else {
+            let needed = required_3d_mip_levels(
+                item.world_matrix,
+                (item.size.0 as f32, item.size.1 as f32),
+                pic.dimensions(),
+                camera,
+                canvas_size,
+            );
+            let cacheable = matches!(item.layer.content, Content::Image { .. }) && !pic.is_pooled();
+            cache.ensure_mipped(drawer.device, encoder, renderer, pic, cacheable, needed)
+        };
         let w = (item.size.0.round() as u32).max(1);
         let h = (item.size.1.round() as u32).max(1);
         let quad_key = (w, h);
@@ -1290,18 +1239,26 @@ fn render_3d_bin_unlit(
     let mut prepared: Vec<PreparedQuad> = Vec::with_capacity(items.len());
 
     for item in items {
+        let opacity = item.opacity.clamp(0.0, 1.0);
+        if opacity <= 1.0e-5 {
+            continue;
+        }
         let item_scene = match item.comp_id.as_deref() {
             None => root_scene.with_subframe(item.subframe_offset),
             Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
                 .map(|s| s.with_subframe(item.subframe_offset))
                 .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
         };
-        let Some((pic, is_transparent)) = prepare_3d_layer_picture(
+        let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
             drawer,
+            renderer,
             encoder,
             &item_scene,
             item.layer,
             item.size,
+            item.world_matrix,
+            camera,
+            canvas_size,
             item.frame,
             omit_guide_layers,
             passes,
@@ -1309,11 +1266,19 @@ fn render_3d_bin_unlit(
         else {
             continue;
         };
-        let opacity = item.opacity.clamp(0.0, 1.0);
-        if opacity <= 1.0e-5 {
-            continue;
-        }
-        let pic = cache.ensure_mipped(drawer.device, encoder, renderer, pic);
+        let pic = if mip_handled {
+            pic
+        } else {
+            let needed = required_3d_mip_levels(
+                item.world_matrix,
+                (item.size.0 as f32, item.size.1 as f32),
+                pic.dimensions(),
+                camera,
+                canvas_size,
+            );
+            let cacheable = matches!(item.layer.content, Content::Image { .. }) && !pic.is_pooled();
+            cache.ensure_mipped(drawer.device, encoder, renderer, pic, cacheable, needed)
+        };
         let transparent = is_transparent || opacity < 0.999 || item.blend_mode != 0;
         prepared.push(PreparedQuad {
             picture: pic,

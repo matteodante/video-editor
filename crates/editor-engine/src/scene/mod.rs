@@ -1,7 +1,7 @@
 mod draw;
 mod effects;
 mod kits;
-mod look;
+pub(crate) mod look;
 mod shadow;
 mod slate;
 #[cfg(test)]
