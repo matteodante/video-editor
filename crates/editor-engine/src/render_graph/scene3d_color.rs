@@ -29,6 +29,25 @@ pub(super) enum SubframeEncode {
     ExtendedSrgb,
 }
 
+impl SubframeEncode {
+    pub fn resolve(
+        accumulating_motion_blur: bool,
+        linear_shading: bool,
+        color_managed: bool,
+        bins_have_2d: bool,
+    ) -> Self {
+        if accumulating_motion_blur && linear_shading && !color_managed {
+            if bins_have_2d {
+                Self::ExtendedSrgb
+            } else {
+                Self::DeferLinear
+            }
+        } else {
+            Self::Normal
+        }
+    }
+}
+
 /// Owned sky state (potentially colour-managed) alive for the duration of a 3D bin render pass.
 pub(super) struct PreparedSky {
     pub settings: Sky3dSettings,
@@ -36,7 +55,12 @@ pub(super) struct PreparedSky {
 }
 
 impl PreparedSky {
-    pub fn as_input<'a>(&'a self, raw_view: Option<&'a wgpu::TextureView>) -> SkyPassInput<'a> {
+    pub fn as_input<'a>(&'a self, drawer: &'a FrameDrawer<'_, '_>) -> SkyPassInput<'a> {
+        let raw_view = self
+            .settings
+            .media_id
+            .as_deref()
+            .and_then(|mid| (drawer.pictures)(mid).map(|(p, _)| p.sampled_view()));
         SkyPassInput {
             settings: &self.settings,
             image_view: self
@@ -103,7 +127,7 @@ pub(super) fn prepare_lights_for_color<'a>(
     };
     let mut converted = Vec::with_capacity(lights.len());
     for light in lights {
-        let mut l = light.clone();
+        let mut l = *light;
         l.color = kit.picked(l.color)?;
         converted.push(l);
     }

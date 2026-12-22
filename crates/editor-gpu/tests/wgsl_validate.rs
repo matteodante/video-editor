@@ -362,7 +362,8 @@ fn scene3d_and_blur_uniform_buffers_match_naga_layout_and_offsets() {
     }
 
     // 2. Single-uniform Scene3D & optical-flow blur shaders (both Float16 and Float32 variants).
-    let single_uniform_cases: &[(&str, &str, &str, u64, &[(&str, u32)])] = &[
+    type SingleUniformCase<'a> = (&'a str, &'a str, &'a str, u64, &'a [(&'a str, u32)]);
+    let single_uniform_cases: &[SingleUniformCase<'_>] = &[
         (
             "sky3d",
             SKY3D_WGSL,

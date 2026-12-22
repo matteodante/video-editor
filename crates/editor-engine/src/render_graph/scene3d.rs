@@ -501,6 +501,8 @@ fn execute_scene_3d_inner(
     Ok((placed, diag))
 }
 
+type SampleRenderOutput = (Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics, bool);
+
 #[allow(clippy::too_many_arguments)]
 fn execute_scene_3d_sample(
     drawer: &FrameDrawer<'_, '_>,
@@ -518,22 +520,16 @@ fn execute_scene_3d_sample(
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
-) -> Result<(Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics, bool), String> {
+) -> Result<SampleRenderOutput, String> {
     let root_scene = base_scene.with_subframe(subframe_offset);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
     let bins_have_2d = bins.iter().any(|b| matches!(b, RenderBin::Pass2D { .. }));
-    let subframe_encode = if accumulating_motion_blur
-        && root_scene.timeline.scene_3d().linear_shading
-        && drawer.color.is_none()
-    {
-        if bins_have_2d {
-            SubframeEncode::ExtendedSrgb
-        } else {
-            SubframeEncode::DeferLinear
-        }
-    } else {
-        SubframeEncode::Normal
-    };
+    let subframe_encode = SubframeEncode::resolve(
+        accumulating_motion_blur,
+        root_scene.timeline.scene_3d().linear_shading,
+        drawer.color.is_some(),
+        bins_have_2d,
+    );
     let mut camera = resolve_camera_state(
         &root_scene,
         frame,
@@ -856,13 +852,7 @@ fn render_3d_bin(
         draw_sky,
         subframe_encode,
     )?;
-    let raw_sky_view = prepared_sky.as_ref().and_then(|s| {
-        s.settings
-            .media_id
-            .as_deref()
-            .and_then(|mid| (drawer.pictures)(mid).map(|(p, _)| p.sampled_view()))
-    });
-    let sky_input = prepared_sky.as_ref().map(|s| s.as_input(raw_sky_view));
+    let sky_input = prepared_sky.as_ref().map(|s| s.as_input(drawer));
     let lights = prepare_lights_for_color(drawer.color, lights)?;
     let lights: &[ResolvedLight3D] = &lights;
     let has_lights = !lights.is_empty();
