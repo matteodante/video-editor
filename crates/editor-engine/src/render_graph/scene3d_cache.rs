@@ -11,11 +11,10 @@ use crate::scene::FrameDrawer;
 use crate::scene::look::color_kit_hash;
 use editor_core::compose::{Scene, layer_corner_radius};
 use editor_core::project::{
-    Content, Draw, Layer, MaskShapeKind, MaskVertex, MediaFit, MetadataValue, Scene3dCameraState,
-    Scene3dSettings, Timeline, TriangleDirection,
+    Content, Draw, Layer, MediaFit, Scene3dCameraState, Scene3dSettings, Timeline,
 };
-use editor_core::shape::ShapeStyle;
-use editor_core::text::{HAlign, TextStyle, VAlign};
+use editor_core::render_plan::hash_static_layer_style;
+
 use editor_core::transforms::{CropSettings, TransformOverride, TransformProperties};
 use editor_gpu::compositing::Picture;
 use editor_gpu::pool::{TexturePool, mip_level_count_for, texture_mip_bytes};
@@ -261,230 +260,6 @@ fn hash_opt_f64(h: &mut DefaultHasher, v: Option<f64>) {
     }
 }
 
-fn hash_vertices(h: &mut DefaultHasher, verts: &[MaskVertex]) {
-    verts.len().hash(h);
-    for v in verts {
-        hash_f64(h, v.position[0]);
-        hash_f64(h, v.position[1]);
-        hash_f64(h, v.in_handle[0]);
-        hash_f64(h, v.in_handle[1]);
-        hash_f64(h, v.out_handle[0]);
-        hash_f64(h, v.out_handle[1]);
-    }
-}
-
-fn hash_metadata(h: &mut DefaultHasher, v: &MetadataValue) {
-    match v {
-        MetadataValue::Null => 0u8.hash(h),
-        MetadataValue::Bool(b) => {
-            1u8.hash(h);
-            b.hash(h);
-        }
-        MetadataValue::Number(n) => {
-            2u8.hash(h);
-            hash_f64(h, *n);
-        }
-        MetadataValue::String(s) => {
-            3u8.hash(h);
-            s.hash(h);
-        }
-        MetadataValue::Array(arr) => {
-            4u8.hash(h);
-            arr.len().hash(h);
-            for item in arr {
-                hash_metadata(h, item);
-            }
-        }
-        MetadataValue::Object(map) => {
-            5u8.hash(h);
-            map.len().hash(h);
-            for (k, val) in map {
-                k.hash(h);
-                hash_metadata(h, val);
-            }
-        }
-    }
-}
-
-fn hash_shape_style(h: &mut DefaultHasher, s: &ShapeStyle, metadata: Option<&MetadataValue>) {
-    // A new field must be added to the hash below: this pattern stops compiling until it is.
-    let ShapeStyle {
-        shape: _,
-        corner_radius: _,
-        aspect_locked: _,
-        path_closed: _,
-        fill_enabled: _,
-        fill_color: _,
-        fill_gradient: _,
-        stroke_enabled: _,
-        stroke_color: _,
-        stroke_width: _,
-        stroke_cap: _,
-        stroke_join: _,
-        stroke_miter_limit: _,
-        trim_start: _,
-        trim_end: _,
-        trim_offset: _,
-        taper_start_width: _,
-        taper_end_width: _,
-        taper_start_length: _,
-        taper_end_length: _,
-        live_path_vertices: _,
-    } = s;
-    match &s.shape {
-        MaskShapeKind::Rectangle => 0u8.hash(h),
-        MaskShapeKind::Ellipse => 1u8.hash(h),
-        MaskShapeKind::Circle => 2u8.hash(h),
-        MaskShapeKind::Triangle(d) => {
-            3u8.hash(h);
-            (match d {
-                TriangleDirection::Up => 0u8,
-                TriangleDirection::Down => 1,
-                TriangleDirection::Left => 2,
-                TriangleDirection::Right => 3,
-            })
-            .hash(h);
-        }
-        MaskShapeKind::Star {
-            points,
-            inner_radius,
-        } => {
-            4u8.hash(h);
-            hash_f64(h, *points);
-            hash_f64(h, *inner_radius);
-        }
-        MaskShapeKind::Polygon { points } => {
-            5u8.hash(h);
-            hash_f64(h, *points);
-        }
-        MaskShapeKind::Heart => 6u8.hash(h),
-        MaskShapeKind::Path(verts) => {
-            7u8.hash(h);
-            hash_vertices(h, verts);
-        }
-    }
-    hash_f64(h, s.corner_radius);
-    s.aspect_locked.hash(h);
-    s.path_closed.hash(h);
-    s.fill_enabled.hash(h);
-    s.fill_color.hash(h);
-    if let Some(g) = &s.fill_gradient {
-        1u8.hash(h);
-        g.start_color.hash(h);
-        g.end_color.hash(h);
-        hash_f64(h, g.angle_degrees);
-    } else {
-        0u8.hash(h);
-    }
-    s.stroke_enabled.hash(h);
-    s.stroke_color.hash(h);
-    hash_f64(h, s.stroke_width);
-    (s.stroke_cap as u8).hash(h);
-    (s.stroke_join as u8).hash(h);
-    hash_f64(h, s.stroke_miter_limit);
-    hash_f64(h, s.trim_start);
-    hash_f64(h, s.trim_end);
-    hash_f64(h, s.trim_offset);
-    hash_f64(h, s.taper_start_width);
-    hash_f64(h, s.taper_end_width);
-    hash_f64(h, s.taper_start_length);
-    hash_f64(h, s.taper_end_length);
-    if let Some(v) = &s.live_path_vertices {
-        1u8.hash(h);
-        hash_vertices(h, v);
-    } else {
-        0u8.hash(h);
-    }
-    if let Some(m) = metadata {
-        1u8.hash(h);
-        hash_metadata(h, m);
-    } else {
-        0u8.hash(h);
-    }
-}
-
-fn hash_text_style(h: &mut DefaultHasher, t: &TextStyle) {
-    // A new field must be added to the hash below: this pattern stops compiling until it is.
-    let TextStyle {
-        text: _,
-        font_size: _,
-        font_family: _,
-        font_weight: _,
-        color: _,
-        letter_spacing: _,
-        line_height: _,
-        align: _,
-        vertical: _,
-        padding: _,
-        background: _,
-        background_radius: _,
-        underline: _,
-        stroke: _,
-        shadow: _,
-        spans: _,
-        inline: _,
-        preset: _,
-        preset_id: _,
-        motion: _,
-        animators: _,
-        path: _,
-        text_role: _,
-        caption_source: _,
-    } = t;
-    t.text.hash(h);
-    hash_f64(h, t.font_size);
-    t.font_family.hash(h);
-    t.font_weight.hash(h);
-    t.color.hash(h);
-    hash_f64(h, t.letter_spacing);
-    hash_f64(h, t.line_height);
-    (match t.align {
-        HAlign::Left => 0u8,
-        HAlign::Center => 1,
-        HAlign::Right => 2,
-    })
-    .hash(h);
-    (match t.vertical {
-        VAlign::Top => 0u8,
-        VAlign::Middle => 1,
-        VAlign::Bottom => 2,
-    })
-    .hash(h);
-    hash_f64(h, t.padding);
-    t.background.hash(h);
-    hash_f64(h, t.background_radius);
-    t.underline.hash(h);
-    if let Some((w, c)) = t.stroke {
-        1u8.hash(h);
-        hash_f64(h, w);
-        c.hash(h);
-    } else {
-        0u8.hash(h);
-    }
-    if let Some(sh) = &t.shadow {
-        1u8.hash(h);
-        hash_f64(h, sh.offset_x);
-        hash_f64(h, sh.offset_y);
-        hash_f64(h, sh.blur);
-        sh.color.hash(h);
-    } else {
-        0u8.hash(h);
-    }
-    t.inline.hash(h);
-    t.spans.len().hash(h);
-    for sp in &t.spans {
-        sp.text.hash(h);
-        sp.font.family.hash(h);
-        hash_f64(h, sp.font.size);
-        sp.font.weight.hash(h);
-        sp.font.italic.hash(h);
-        hash_f64(h, sp.letter_spacing);
-        sp.color.hash(h);
-        sp.underline.hash(h);
-        sp.own_size.hash(h);
-    }
-}
-
 fn hash_transform_props(h: &mut DefaultHasher, t: Option<&TransformProperties>) {
     let Some(t) = t else {
         0u8.hash(h);
@@ -603,21 +378,7 @@ fn static_3d_layer_content_hash(
     }
 
     match &layer.content {
-        Content::Shape(style) => {
-            1u8.hash(&mut h);
-            hash_shape_style(&mut h, style, layer.metadata.as_ref());
-        }
-        Content::Text(style) => {
-            if style.preset
-                || style.motion.is_some()
-                || !style.animators.is_empty()
-                || style.path.is_some()
-            {
-                return None;
-            }
-            2u8.hash(&mut h);
-            hash_text_style(&mut h, style);
-        }
+        Content::Shape(_) | Content::Text(_) => hash_static_layer_style(&mut h, layer)?,
         Content::Composition { id, .. } => {
             let (inner, local_frame) = scene.inside(drawer.project, layer, frame)?;
             if !inner.timeline.lights().is_empty()
@@ -680,21 +441,7 @@ fn static_3d_layer_content_hash(
                 hash_crop(&mut h, child.crop.as_ref());
                 match &child.content {
                     Content::Null => 0u8.hash(&mut h),
-                    Content::Shape(st) => {
-                        1u8.hash(&mut h);
-                        hash_shape_style(&mut h, st, child.metadata.as_ref());
-                    }
-                    Content::Text(st) => {
-                        if st.preset
-                            || st.motion.is_some()
-                            || !st.animators.is_empty()
-                            || st.path.is_some()
-                        {
-                            return None;
-                        }
-                        2u8.hash(&mut h);
-                        hash_text_style(&mut h, st);
-                    }
+                    Content::Shape(_) | Content::Text(_) => hash_static_layer_style(&mut h, child)?,
                     Content::Image { media_id, fit, .. } => {
                         let (pic, dims) = (drawer.pictures)(media_id)?;
                         if drawer

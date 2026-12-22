@@ -400,6 +400,7 @@ fn b_unlit_pictures_next_to_extrusion_fix_translucent_depth_sorting_and_match_qu
             material: PbrMaterialParams::from(mat),
             base_color_view: None,
             clamp_uv: false,
+            crop: Default::default(),
         });
     }
 

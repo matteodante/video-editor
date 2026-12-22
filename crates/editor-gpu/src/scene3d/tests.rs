@@ -217,6 +217,7 @@ fn gpu_07_pbr_transparent_mesh_shader_blends_without_float32_blendable() {
         },
         base_color_view: None,
         clamp_uv: false,
+        crop: Default::default(),
     };
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let mut target = renderer.begin_bin(&gpu.device, (w, h));

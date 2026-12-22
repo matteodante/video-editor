@@ -135,17 +135,17 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
             })?;
     }
     if let Some(radius) = patch.radius {
-        next.radius = crate::scene3d_bounds::check_gt_up_to(
+        next.radius = crate::scene3d_bounds::check_range(
             radius,
-            0.0,
+            crate::scene3d_bounds::LIGHT_DISTANCE_MIN,
             crate::scene3d_bounds::LIGHT_DISTANCE_MAX,
             "radius",
         )?;
     }
     if let Some(dist) = patch.falloff_distance {
-        next.falloff_distance = crate::scene3d_bounds::check_gt_up_to(
+        next.falloff_distance = crate::scene3d_bounds::check_range(
             dist,
-            0.0,
+            crate::scene3d_bounds::LIGHT_DISTANCE_MIN,
             crate::scene3d_bounds::LIGHT_DISTANCE_MAX,
             "falloffDistance",
         )?;
@@ -462,9 +462,9 @@ pub(super) fn exec(
                     "rotation",
                 )?;
             }
-            let model_scale = crate::scene3d_bounds::check_gt_up_to(
+            let model_scale = crate::scene3d_bounds::check_range(
                 scale.unwrap_or(1.0),
-                0.0,
+                crate::scene3d_bounds::GLTF_SCALE_MIN,
                 crate::scene3d_bounds::GLTF_SCALE_MAX,
                 "scale",
             )?;

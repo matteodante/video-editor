@@ -95,6 +95,36 @@ pub(super) fn fallback_text_contours(text: &str, w: f32, h: f32) -> Vec<Vec<[f32
     contours
 }
 
+/// Match the neutral local picture's box crop. Keep crop out of the mesh cache key so
+/// animated edges do not trigger repeated tessellation or GPU uploads.
+pub(super) fn extrusion_crop(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    size: (f64, f64),
+    frame: i64,
+) -> editor_gpu::scene3d::gltf_pbr::MeshCrop {
+    use editor_core::keyframes::animated_crop;
+    use editor_core::transforms::{FitMode, media_crop_layout};
+    use editor_gpu::scene3d::gltf_pbr::MeshCrop;
+    let Some(crop) = animated_crop(
+        layer.crop.as_ref(),
+        scene.timeline.keyframes(&layer.id),
+        scene.frame_time(frame) - layer.from as f64,
+        layer.source_size.unwrap_or(size),
+    ) else {
+        return MeshCrop::default();
+    };
+    let layout = media_crop_layout(size, size, Some(&crop), FitMode::Fill);
+    let rect = layout.viewport_rect;
+    let x = rect.x - size.0 * 0.5;
+    let y = rect.y - size.1 * 0.5;
+    let f = layout.feather_pixels;
+    MeshCrop {
+        bounds: [x, y, x + rect.width, y + rect.height].map(|v| v as f32),
+        feather: [f.left, f.top, f.right, f.bottom].map(|v| v as f32),
+    }
+}
+
 pub(super) fn extract_extrusion_contours(
     drawer: &FrameDrawer<'_, '_>,
     scene: &Scene<'_>,
@@ -541,16 +571,37 @@ pub(super) fn finish_barrier_layer(
     Ok(raw)
 }
 
-pub(super) fn first_non_barrier_3d_bin_index(bins: &[RenderBin<'_>]) -> Option<usize> {
-    bins.iter().position(|b| {
-        matches!(
-            b,
+/// Keep the sky at the back of the first 3D group, above any preceding 2D passes.
+/// An isolated layer's style or matte must only see the projected layer, so give the
+/// sky its own empty bin in that case. Particle placement still skips empty bins.
+pub(super) fn scene_bins<'a>(
+    scene: &Scene<'a>,
+    frame: i64,
+    omit_guide_layers: bool,
+) -> Vec<RenderBin<'a>> {
+    let mut bins =
+        editor_core::scene3d::split_render_bins(scene.project, scene, frame, omit_guide_layers);
+    if scene.timeline.scene_3d().sky.is_some()
+        && let Some(idx) = bins
+            .iter()
+            .position(|b| matches!(b, RenderBin::Bin3D { .. }))
+        && matches!(
+            bins[idx],
             RenderBin::Bin3D {
-                items,
-                isolated_barrier: false,
-            } if !items.is_empty()
+                isolated_barrier: true,
+                ..
+            }
         )
-    })
+    {
+        bins.insert(
+            idx,
+            RenderBin::Bin3D {
+                items: Vec::new(),
+                isolated_barrier: false,
+            },
+        );
+    }
+    bins
 }
 
 pub(super) fn last_non_barrier_3d_bin_index(bins: &[RenderBin<'_>]) -> Option<usize> {

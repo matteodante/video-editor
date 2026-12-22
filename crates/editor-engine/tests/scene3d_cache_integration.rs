@@ -287,6 +287,58 @@ fn single_3d_layer_doc(kind: &str, root_crop: Option<Value>, child_crop: Option<
 }
 
 #[test]
+fn wiggle_paths_redraw_at_each_time_even_inside_a_static_precomp() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+    let renderer = Scene3dRenderer::new(
+        &gpu.device,
+        format,
+        WorkingFormat::Float16,
+        compositor.pool().clone(),
+    );
+    let painter = RefCell::new(TextPainter::new(&gpu.device, format));
+    let pictures = HashMap::new();
+    for kind in ["shape", "composition"] {
+        let mut doc = single_3d_layer_doc(kind, None, None);
+        let mut shape = single_3d_layer_doc("shape", None, None)["timeline"]["items"][0].take();
+        shape["metadata"] =
+            json!({"shapeModifiers":[{"kind":"wigglePaths","size":20,"wigglesPerSecond":2.0}]});
+        if kind == "composition" {
+            shape.as_object_mut().unwrap().remove("transform3d");
+            shape["trackId"] = json!("st0");
+            shape["id"] = json!("child");
+            doc["timeline"]["compositions"][0]["items"][0] = shape;
+        } else {
+            doc["timeline"]["items"][0] = shape;
+        }
+        let project = Project::parse(&doc.to_string()).unwrap();
+        let render = |cache: &mut Scene3dAssetCache, frame| {
+            render_with_shared_cache(
+                &gpu,
+                &compositor,
+                &renderer,
+                cache,
+                &painter,
+                &project,
+                &pictures,
+                frame,
+                true,
+            )
+        };
+        let mut cache = Scene3dAssetCache::default();
+        let first = render(&mut cache, 0);
+        let next = render(&mut cache, 10);
+        let fresh = render(&mut Scene3dAssetCache::default(), 10);
+        assert!(first != fresh, "{kind}: fixture must animate");
+        assert!(
+            next == fresh,
+            "{kind}: shared cache froze procedural motion"
+        );
+    }
+}
+
+#[test]
 fn static_cache_invalidates_on_root_and_child_crop_for_text_shape_composition() {
     let gpu = Gpu::new(true).expect("GPU");
     let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -700,4 +752,76 @@ fn subframe_motion_blur_caches_static_once_per_frame_and_skips_cache_for_dynamic
 
     cache.clear();
     assert_eq!(compositor.pool().live_bytes(), 0, "pool leak");
+}
+
+#[test]
+fn extrusion_crop_clips_shape_and_text_without_rebuilding_mesh() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+    let renderer = Scene3dRenderer::new(
+        &gpu.device,
+        format,
+        WorkingFormat::Float16,
+        compositor.pool().clone(),
+    );
+    let painter = RefCell::new(TextPainter::new(&gpu.device, format));
+    let pictures = HashMap::new();
+
+    for kind in ["shape", "text"] {
+        let mut cache = Scene3dAssetCache::default();
+        let mut doc = single_3d_layer_doc(kind, None, None);
+        doc["timeline"]["items"][0]["extrusion"] = json!({
+            "depth": 12,
+            "bevelStyle": "none",
+            "frontMaterial": { "baseColor": [1, 0, 0, 1], "acceptsLights": false }
+        });
+        let mut render = |doc: &Value, frame| {
+            let project = Project::parse(&doc.to_string()).unwrap();
+            render_with_shared_cache(
+                &gpu,
+                &compositor,
+                &renderer,
+                &mut cache,
+                &painter,
+                &project,
+                &pictures,
+                frame,
+                true,
+            )
+        };
+        let left = |px: &[u8]| region_max_diff_from_bg(px, W, 75, 145, 50, 130);
+        let right = |px: &[u8]| region_max_diff_from_bg(px, W, 175, 245, 50, 130);
+        let full = render(&doc, 0);
+        assert!(left(&full) > 50 && right(&full) > 50, "{kind} full");
+
+        doc["timeline"]["items"][0]["crop"] = json!({"right": 0.5});
+        let cropped = render(&doc, 0);
+        assert!(left(&cropped) > 50 && right(&cropped) <= 2, "{kind} static");
+
+        if kind == "shape" {
+            doc["timeline"]["items"][0]["crop"]["softness"] = json!(-0.4);
+            let soft = render(&doc, 0);
+            let edge = region_max_diff_from_bg(&soft, W, 154, 156, 88, 92);
+            assert!(edge > 2 && edge < left(&soft), "feather {edge}");
+        }
+
+        doc["timeline"]["items"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("crop");
+        doc["timeline"]["keyframes"] = json!([{
+            "itemId": "layer", "lanes": [{"property": "cropLeft", "keyframes": [
+                {"frame": 0, "value": 0, "easing": "linear"},
+                {"frame": 10, "value": 100, "easing": "linear"}
+            ]}], "links": [], "expressions": []
+        }]);
+        assert_eq!(render(&doc, 0), full);
+        let animated = render(&doc, 10);
+        assert!(
+            left(&animated) <= 2 && right(&animated) > 50,
+            "{kind} animated"
+        );
+        assert_eq!(cache.cached_extrusion_count(), 1, "{kind} mesh reuse");
+    }
 }

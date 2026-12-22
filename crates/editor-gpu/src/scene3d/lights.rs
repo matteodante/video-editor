@@ -13,10 +13,10 @@ use wgpu::util::DeviceExt;
 
 pub const SHADOW_MAP_WGSL: &str = include_str!("shaders/shadow_map.wgsl");
 
-pub const SHADOW_UNIFORM_BYTES: u64 = 64;
+pub const SHADOW_UNIFORM_BYTES: u64 = 80;
 pub const LIGHT_ENTRY_BYTES: u64 = 160;
 pub const SCENE_LIGHT_UNIFORM_BYTES: u64 = 1424;
-pub const DRAW_UNIFORM_BYTES: u64 = 208;
+pub const DRAW_UNIFORM_BYTES: u64 = 240;
 
 /// Maximum active 3D lights uploaded to the PBR fragment shader per 3D bin.
 pub const MAX_GPU_LIGHTS: usize = 8;
@@ -142,6 +142,7 @@ pub struct ShadowCaster<'a> {
     pub index_buffer: &'a wgpu::Buffer,
     pub index_range: Range<u32>,
     pub world_matrix: Mat4,
+    pub crop_bounds: [f32; 4],
 }
 
 /// Depth-only shadow-atlas pass renderer backed exclusively by [`TexturePool`].
@@ -157,7 +158,7 @@ impl ShadowRenderer {
             label: Some("scene3d shadow bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -204,7 +205,12 @@ impl ShadowRenderer {
                 },
             }),
             multisample: wgpu::MultisampleState::default(),
-            fragment: None,
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
             multiview_mask: None,
             cache: None,
         });
@@ -349,7 +355,7 @@ impl ShadowRenderer {
             for caster in casters {
                 let mvp = light_vp * caster.world_matrix;
                 let mut bytes = Vec::with_capacity(SHADOW_UNIFORM_BYTES as usize);
-                for f in mvp.to_cols_array() {
+                for f in mvp.to_cols_array().into_iter().chain(caster.crop_bounds) {
                     bytes.extend_from_slice(&f.to_le_bytes());
                 }
                 let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -613,6 +619,7 @@ pub fn normal_matrix_from_model(model: Mat4) -> Mat4 {
 pub(super) fn pack_draw_uniforms(
     world_matrix: Mat4,
     mat: &crate::scene3d::gltf_pbr::PbrMaterialParams,
+    crop: super::gltf_pbr::MeshCrop,
 ) -> Vec<u8> {
     let normal_mat = crate::scene3d::gltf_pbr::normal_matrix_from_model(world_matrix);
     let mut out = Vec::with_capacity(DRAW_UNIFORM_BYTES as usize);
@@ -655,6 +662,8 @@ pub(super) fn pack_draw_uniforms(
             0.0,
         ],
     );
+    push(&mut out, &crop.bounds);
+    push(&mut out, &crop.feather);
     debug_assert_eq!(out.len(), DRAW_UNIFORM_BYTES as usize);
     out
 }

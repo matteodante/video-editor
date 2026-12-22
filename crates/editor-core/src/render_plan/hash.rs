@@ -1,6 +1,8 @@
 use super::builder::DependencyMemo;
 use super::scene3d_hash::hash_non_default_transform_3d;
 use super::sha256::Sha256;
+use super::style::{hash_mask_shape_kind, hash_text_background};
+pub(super) use super::style::{hash_metadata_value, hash_shape_style, hash_text_style};
 use crate::effects::{Effect, Param};
 use crate::graph::{Binding, Reference};
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
@@ -9,35 +11,16 @@ use crate::motion::{
 };
 use crate::pin::CornerPin;
 use crate::project::{
-    ClipLook, Content, EmbeddedAudio, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind,
-    MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
-    TriangleDirection,
+    ClipLook, Content, EmbeddedAudio, LayerStyle, MaskBooleanMode, MaskLayer, MotionBlurSpec,
+    Project, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
 };
-use crate::shape::ShapeStyle;
 use crate::subtitle::SubtitleSegment;
-use crate::text::TextStyle;
 use crate::timeline::motion_blur::SmoothSlowMotion;
 use crate::transforms::{CropSettings, TransformOverride, TransformProperties};
 use crate::transitions::Timing as TransitionTiming;
 use editor_types::layer::StrokePosition;
 use editor_types::property::PropertyValue;
-use editor_types::text::{StrokeCap, StrokeJoin};
 use std::collections::HashSet;
-
-/// An opaque box hashes as it did before backgrounds carried alpha, so opaque titles keep their cache keys.
-fn hash_text_background(h: &mut Sha256, background: Option<[u8; 4]>) {
-    match background {
-        Some([r, g, b, 255]) => {
-            h.u8(1);
-            h.bytes(&[r, g, b]);
-        }
-        Some(rgba) => {
-            h.u8(2);
-            h.bytes(&rgba);
-        }
-        None => h.u8(0),
-    }
-}
 
 pub(super) fn hash_transition_timing(h: &mut Sha256, timing: TransitionTiming) {
     match timing {
@@ -366,48 +349,6 @@ pub(super) fn hash_mask_layer(
     }
     let mut visited = HashSet::new();
     hash_parent_chain(h, timeline, m.parent.as_ref(), &mut visited, memo);
-}
-
-fn hash_mask_shape_kind(h: &mut Sha256, shape: &MaskShapeKind) {
-    match shape {
-        MaskShapeKind::Rectangle => h.u8(0),
-        MaskShapeKind::Ellipse => h.u8(1),
-        MaskShapeKind::Circle => h.u8(2),
-        MaskShapeKind::Triangle(d) => {
-            h.u8(3);
-            h.u8(match d {
-                TriangleDirection::Up => 0,
-                TriangleDirection::Down => 1,
-                TriangleDirection::Left => 2,
-                TriangleDirection::Right => 3,
-            });
-        }
-        MaskShapeKind::Star {
-            points,
-            inner_radius,
-        } => {
-            h.u8(4);
-            h.f64_le(*points);
-            h.f64_le(*inner_radius);
-        }
-        MaskShapeKind::Polygon { points } => {
-            h.u8(5);
-            h.f64_le(*points);
-        }
-        MaskShapeKind::Heart => h.u8(6),
-        MaskShapeKind::Path(verts) => {
-            h.u8(7);
-            h.u64_le(verts.len() as u64);
-            for v in verts {
-                h.f64_le(v.position[0]);
-                h.f64_le(v.position[1]);
-                h.f64_le(v.in_handle[0]);
-                h.f64_le(v.in_handle[1]);
-                h.f64_le(v.out_handle[0]);
-                h.f64_le(v.out_handle[1]);
-            }
-        }
-    }
 }
 
 pub(super) fn hash_transform_props(h: &mut Sha256, t: Option<&TransformProperties>) {
@@ -840,130 +781,6 @@ pub(super) fn hash_layer_styles(h: &mut Sha256, styles: &[LayerStyle]) {
     }
 }
 
-pub(super) fn hash_text_style(h: &mut Sha256, style: &TextStyle) {
-    h.str(&style.text);
-    h.f64_le(style.font_size);
-    h.str(&style.font_family);
-    h.u32_le(u32::from(style.font_weight));
-    h.bytes(&style.color);
-    h.f64_le(style.letter_spacing);
-    h.f64_le(style.line_height);
-    h.u8(style.align as u8);
-    h.u8(style.vertical as u8);
-    h.f64_le(style.padding);
-    hash_text_background(h, style.background);
-    h.f64_le(style.background_radius);
-    h.bool(style.underline);
-    match style.stroke {
-        Some((w, c)) => {
-            h.u8(1);
-            h.f64_le(w);
-            h.bytes(&c);
-        }
-        None => h.u8(0),
-    }
-    if let Some(sh) = style.shadow {
-        h.u8(1);
-        h.bytes(&sh.color);
-        h.f64_le(sh.offset_x);
-        h.f64_le(sh.offset_y);
-        h.f64_le(sh.blur);
-    } else {
-        h.u8(0);
-    }
-    h.u64_le(style.spans.len() as u64);
-    for sp in &style.spans {
-        h.str(&sp.text);
-        h.bytes(&sp.color);
-        h.str(&sp.font.family);
-        h.u32_le(u32::from(sp.font.weight));
-        h.bool(sp.font.italic);
-        h.f64_le(sp.font.size);
-        h.bool(sp.underline);
-        h.bool(sp.own_size);
-        h.f64_le(sp.letter_spacing);
-    }
-    h.bool(style.inline);
-    h.bool(style.preset);
-    if let Some(motion) = &style.motion {
-        h.u8(1);
-        h.str(&format!("{motion:?}"));
-    } else {
-        h.u8(0);
-    }
-    // Only when present, so a title without them keeps the key it had before animators existed.
-    if !style.animators.is_empty() {
-        h.str(&format!("{:?}", style.animators));
-    }
-    if let Some(path) = &style.path {
-        h.str(&format!("{path:?}"));
-    }
-}
-
-pub(super) fn hash_shape_style(h: &mut Sha256, style: &ShapeStyle) {
-    hash_mask_shape_kind(h, &style.shape);
-    h.f64_le(style.corner_radius);
-    h.bool(style.aspect_locked);
-    h.bool(style.path_closed);
-    h.bool(style.fill_enabled);
-    match style.fill_color {
-        Some(c) => {
-            h.u8(1);
-            h.bytes(&c);
-        }
-        None => h.u8(0),
-    }
-    if let Some(grad) = style.fill_gradient {
-        h.u8(1);
-        h.bytes(&grad.start_color);
-        h.bytes(&grad.end_color);
-        h.f64_le(grad.angle_degrees);
-    } else {
-        h.u8(0);
-    }
-    h.bool(style.stroke_enabled);
-    match style.stroke_color {
-        Some(c) => {
-            h.u8(1);
-            h.bytes(&c);
-        }
-        None => h.u8(0),
-    }
-    h.f64_le(style.stroke_width);
-    h.u8(match style.stroke_cap {
-        StrokeCap::Butt => 0,
-        StrokeCap::Round => 1,
-        StrokeCap::Square => 2,
-    });
-    h.u8(match style.stroke_join {
-        StrokeJoin::Miter => 0,
-        StrokeJoin::Round => 1,
-        StrokeJoin::Bevel => 2,
-    });
-    h.f64_le(style.stroke_miter_limit);
-    h.f64_le(style.trim_start);
-    h.f64_le(style.trim_end);
-    h.f64_le(style.trim_offset);
-    h.f64_le(style.taper_start_width);
-    h.f64_le(style.taper_end_width);
-    h.f64_le(style.taper_start_length);
-    h.f64_le(style.taper_end_length);
-    if let Some(verts) = &style.live_path_vertices {
-        h.u8(1);
-        h.u64_le(verts.len() as u64);
-        for v in verts {
-            h.f64_le(v.position[0]);
-            h.f64_le(v.position[1]);
-            h.f64_le(v.in_handle[0]);
-            h.f64_le(v.in_handle[1]);
-            h.f64_le(v.out_handle[0]);
-            h.f64_le(v.out_handle[1]);
-        }
-    } else {
-        h.u8(0);
-    }
-}
-
 pub(super) fn hash_subtitle(h: &mut Sha256, seg: &SubtitleSegment) {
     h.u64_le(seg.cues.len() as u64);
     for cue in &seg.cues {
@@ -1076,38 +893,4 @@ pub(super) fn hash_shadow_range(h: &mut Sha256, sr: &ShadowRange) {
     h.str(&sr.job_id);
     h.i64_le(sr.start_frame);
     h.i64_le(sr.end_frame);
-}
-
-pub(super) fn hash_metadata_value(h: &mut Sha256, val: &crate::project::MetadataValue) {
-    use crate::project::MetadataValue;
-    match val {
-        MetadataValue::Null => h.u8(0),
-        MetadataValue::Bool(b) => {
-            h.u8(1);
-            h.bool(*b);
-        }
-        MetadataValue::Number(n) => {
-            h.u8(2);
-            h.f64_le(*n);
-        }
-        MetadataValue::String(s) => {
-            h.u8(3);
-            h.str(s);
-        }
-        MetadataValue::Array(items) => {
-            h.u8(4);
-            h.u64_le(items.len() as u64);
-            for item in items {
-                hash_metadata_value(h, item);
-            }
-        }
-        MetadataValue::Object(map) => {
-            h.u8(5);
-            h.u64_le(map.len() as u64);
-            for (k, v) in map {
-                h.str(k);
-                hash_metadata_value(h, v);
-            }
-        }
-    }
 }

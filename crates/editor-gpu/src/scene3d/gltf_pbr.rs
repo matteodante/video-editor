@@ -146,6 +146,22 @@ impl Default for PbrMaterialParams {
     }
 }
 
+/// Layer-local crop in centered mesh coordinates, ordered left, top, right, bottom.
+#[derive(Clone, Copy, Debug)]
+pub struct MeshCrop {
+    pub bounds: [f32; 4],
+    pub feather: [f32; 4],
+}
+
+impl Default for MeshCrop {
+    fn default() -> Self {
+        Self {
+            bounds: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
+            feather: [0.0; 4],
+        }
+    }
+}
+
 /// One mesh sub-range draw submitted to [`PbrMeshRenderer`].
 pub struct PbrDrawItem<'a> {
     pub mesh: &'a GpuMesh,
@@ -156,6 +172,7 @@ pub struct PbrDrawItem<'a> {
     pub base_color_view: Option<&'a wgpu::TextureView>,
     /// Use `ClampToEdge` addressing (for 3D layer quads) instead of `Repeat` (for tiled glTF UVs).
     pub clamp_uv: bool,
+    pub crop: MeshCrop,
 }
 
 pub use super::lights::{PbrReuseScratch, normal_matrix_from_model};
@@ -542,6 +559,7 @@ impl PbrMeshRenderer {
                 index_buffer: &d.mesh.index_buffer,
                 index_range: d.index_range.clone(),
                 world_matrix: d.world_matrix,
+                crop_bounds: d.crop.bounds,
             })
             .collect();
 
@@ -643,7 +661,7 @@ impl PbrMeshRenderer {
                     None => continue,
                 },
             };
-            let ubytes = pack_draw_uniforms(d.world_matrix, &d.material);
+            let ubytes = pack_draw_uniforms(d.world_matrix, &d.material, d.crop);
             let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("scene3d pbr draw uniform"),
                 contents: &ubytes,
@@ -672,6 +690,7 @@ impl PbrMeshRenderer {
                 ],
             });
             let is_opaque = !d.material.has_alpha
+                && d.crop.feather == [0.0; 4]
                 && d.material.opacity >= 0.999
                 && d.material.base_color[3] >= 0.999;
             if is_opaque {

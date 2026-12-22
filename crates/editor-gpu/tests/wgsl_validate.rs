@@ -357,6 +357,8 @@ fn scene3d_and_blur_uniform_buffers_match_naga_layout_and_offsets() {
                 ("emissive_cutoff", 160),
                 ("flags", 176),
                 ("surface_params", 192),
+                ("crop_bounds", 208),
+                ("crop_feather", 224),
             ],
         );
     }
@@ -435,7 +437,7 @@ fn scene3d_and_blur_uniform_buffers_match_naga_layout_and_offsets() {
             SHADOW_MAP_WGSL,
             "ShadowUniforms",
             SHADOW_UNIFORM_BYTES,
-            &[("mvp", 0)],
+            &[("mvp", 0), ("crop_bounds", 64)],
         ),
         (
             "wireframe3d",

@@ -5,7 +5,8 @@ use crate::render_graph::particles::ParticlePass;
 use crate::scene::{FrameDrawer, TextKit};
 use editor_core::compose::Scene;
 use editor_core::project::Scene3dCameraState;
-use editor_gpu::compositing::Picture;
+use editor_core::scene3d::RenderBin;
+use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::pool::{PooledTexture, texture_bytes};
 use editor_gpu::scene3d::{
     MAX_SHADOW_MAPS, PbrDrawItem, PbrReuseScratch, ResolvedLight3D, Scene3dBinTarget, Scene3dQuad,
@@ -129,8 +130,9 @@ impl Scene3dSampleScratch {
 /// fits within the GPU texture dimension limit and working-set ceiling BEFORE allocating targets.
 /// Never lowers quality silently; returns a clear error naming the request footprint and limit.
 ///
-/// On success, returns the estimated per-sample heavy working set in bytes (`bin + shadows`) used
+/// On success, returns the estimated per-sample heavy working set in bytes (`bins + composite + shadows`) used
 /// to size command-buffer submission batches.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check_scene_3d_memory_budget(
     device: &wgpu::Device,
     renderer: &Scene3dRenderer,
@@ -138,6 +140,8 @@ pub(super) fn check_scene_3d_memory_budget(
     frame: i64,
     size: (u32, u32),
     effective_samples: u32,
+    bins: &[RenderBin<'_>],
+    has_emitters: bool,
 ) -> Result<u64, String> {
     let max_dim = device.limits().max_texture_dimension_2d;
     if size.0 > max_dim || size.1 > max_dim {
@@ -149,7 +153,34 @@ pub(super) fn check_scene_3d_memory_budget(
 
     let canvas_color = texture_bytes(size.0, size.1, renderer.format());
     let canvas_depth = texture_bytes(size.0, size.1, wgpu::TextureFormat::Depth32Float);
-    let bin_bytes = canvas_color.saturating_mul(2).saturating_add(canvas_depth);
+    // All bins share one color/depth target, but their final pictures coexist. Include
+    // the separate particle pass when no ordinary geometry bin can host it.
+    let particle_bin =
+        has_emitters && super::scene3d_layers::last_non_barrier_3d_bin_index(bins).is_none();
+    let outputs = bins
+        .iter()
+        .filter(|b| matches!(b, RenderBin::Bin3D { .. }))
+        .count() as u64
+        + u64::from(particle_bin);
+    let bin_bytes = canvas_color
+        .saturating_mul(1 + outputs)
+        .saturating_add(canvas_depth);
+
+    // A single plain full-canvas bin bypasses flush_layers_into_scratch. Otherwise
+    // the sample target and both composite accumulators coexist with the bin outputs.
+    let direct = matches!(
+        bins,
+        [RenderBin::Bin3D {
+            isolated_barrier: false,
+            ..
+        }]
+    ) && !particle_bin
+        || (bins.is_empty() && particle_bin);
+    let composite_bytes = if effective_samples >= 2 && !direct {
+        canvas_color.saturating_add(Compositor::accumulator_bytes(size))
+    } else {
+        0
+    };
 
     let shadow_max = max_dim.clamp(256, 4096);
     let mut shadow_res: Vec<u32> = scene
@@ -187,7 +218,9 @@ pub(super) fn check_scene_3d_memory_budget(
         0
     };
 
-    let per_sample_bytes = bin_bytes.saturating_add(shadow_bytes);
+    let per_sample_bytes = bin_bytes
+        .saturating_add(composite_bytes)
+        .saturating_add(shadow_bytes);
     let estimated_bytes = per_sample_bytes.saturating_add(accum_bytes);
     let live_bytes = renderer.pool().live_bytes();
     let limit_bytes = renderer.effective_working_set_limit_bytes(device);
@@ -195,10 +228,11 @@ pub(super) fn check_scene_3d_memory_budget(
     if live_bytes.saturating_add(estimated_bytes) > limit_bytes {
         let to_mib = |b: u64| b as f64 / (1024.0 * 1024.0);
         return Err(format!(
-            "3D scene GPU memory request ({:.1} MiB estimated: {}x{} canvas, {shadow_count} shadow map(s) {:.1} MiB, {effective_samples} sample(s)) plus {:.1} MiB already live exceeds GPU working-set limit ({:.1} MiB); reduce canvas size, shadowResolution, or disable 3D motion blur",
+            "3D scene GPU memory request ({:.1} MiB estimated: {}x{} canvas, {outputs} bin output(s), {:.1} MiB composite scratch, {shadow_count} shadow map(s) {:.1} MiB, {effective_samples} sample(s)) plus {:.1} MiB already live exceeds GPU working-set limit ({:.1} MiB); reduce canvas size, shadowResolution, or disable 3D motion blur",
             to_mib(estimated_bytes),
             size.0,
             size.1,
+            to_mib(composite_bytes),
             to_mib(shadow_bytes),
             to_mib(live_bytes),
             to_mib(limit_bytes),

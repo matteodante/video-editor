@@ -43,6 +43,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/loudness.rs` | `v2` | ITU-R BS.1770-5 Annex 1 loudness and Annex 2 true-peak meter with EBU Tech 3341 momentary, short-term and integrated scales |
 | `crates/editor-core/src/cube.rs` | `v2` | `.cube` 1D/3D parser, Fritsch-Carlson curves LUT, gradient map LUT, and ASCII glyph atlas |
 | `crates/editor-core/src/render_plan/` | `v2` | content-addressed DAG `RenderGraph`, `ContentHash`, `MediaFingerprint`, and Kani cycle/order proofs |
+| `crates/editor-core/src/render_plan/style.rs` | `v2` | shared style traversal for render keys and static 3D pictures |
 | `crates/editor-core/src/time.rs` | `0.1.11` | `studio/src/studio/time.ts` |
 | `crates/editor-core/src/timeline/speed.rs` | `0.1.11` | `studio/src/studio/speed/` |
 | `crates/editor-core/src/timeline/position.rs` | `0.1.11` | `studio/src/studio/speed/position.ts` |
@@ -126,6 +127,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/render_graph/scene3d_cache.rs` | `v2` | projection-aware 3D mip-level selection and content-hashed caching for static 3D shapes, texts, and compositions |
 | `crates/editor-engine/src/render_graph/scene3d_assets.rs` | `v2` | file-identity keyed bounded LRU caches for 3D glTF models and extruded meshes |
 | `crates/editor-engine/src/render_graph/scene3d_motion.rs` | `v2` | per-loop 3D motion-blur scratch target reuse, upfront GPU memory validation, and batched submission |
+| `crates/editor-engine/tests/scene3d_isolated_bins.rs` | `v2` | sky compositing with isolated layers and GPU memory limits for multiple bins |
 | `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
 | `crates/editor-engine/tests/hdr10_export_metadata.rs` | `v2` | independent ISO BMFF (`colr`/`mdcv`/`clli`), libavformat probe, and P010 software-decode round-trip verification of HDR10 export metadata vs OpenColorIO CPU reference |
 | `crates/editor-engine/src/project_collect.rs` | `v2` | native Rust Collect Project Files archiver with SHA-256 manifest, lossless packet-copy trimming, handles, and safe path validation |

@@ -1830,7 +1830,7 @@ pub fn font_provider_boundary_problems(ve_root: &Path, prefix: &str) -> Vec<Stri
 }
 
 pub const MAX_RUST_FILE_LINES: usize = 900;
-pub const MAX_LARGE_RUST_FILE_CAPS: usize = 83;
+pub const MAX_LARGE_RUST_FILE_CAPS: usize = 82;
 pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-audio-host/src/ffi/clap.rs", 947),
     ("crates/editor-bridge/src/playback.rs", 1982),
@@ -1869,7 +1869,6 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/project/io/text_shape.rs", 1466),
     ("crates/editor-core/src/puppet.rs", 3085),
     ("crates/editor-core/src/render_plan/builder.rs", 995),
-    ("crates/editor-core/src/render_plan/hash.rs", 1119),
     ("crates/editor-core/src/scene3d.rs", 1443),
     ("crates/editor-core/src/shape.rs", 1406),
     ("crates/editor-core/src/shape_ops.rs", 1839),

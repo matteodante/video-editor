@@ -4,6 +4,8 @@ mod hash;
 mod kani_proofs;
 mod scene3d_hash;
 mod sha256;
+mod style;
+pub use style::hash_static_layer_style;
 #[cfg(test)]
 mod tests;
 mod visual_hashes;

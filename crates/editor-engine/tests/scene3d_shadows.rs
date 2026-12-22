@@ -1110,6 +1110,7 @@ fn d_per_light_shadow_maps_allocate_requested_resolution_not_max_across_lights()
         index_buffer: &quad.index_buffer,
         index_range: 0..quad.index_count,
         world_matrix: Mat4::IDENTITY,
+        crop_bounds: editor_gpu::scene3d::gltf_pbr::MeshCrop::default().bounds,
     };
 
     let make_light = |res: u32| ResolvedLight3D {

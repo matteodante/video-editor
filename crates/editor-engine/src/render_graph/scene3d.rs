@@ -20,9 +20,9 @@ use crate::render_graph::scene3d_color::{
 };
 use crate::render_graph::scene3d_layers::{
     build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours, extrusion_cache_key,
-    finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
-    last_non_barrier_3d_bin_index, lookup_extrusion, quad_pbr_material, resolve_bin_item_scene,
-    resolve_media_file, upload_rgba8_on_encoder,
+    finish_barrier_layer, full_canvas_placement, last_non_barrier_3d_bin_index, lookup_extrusion,
+    quad_pbr_material, resolve_bin_item_scene, resolve_media_file, scene_bins,
+    upload_rgba8_on_encoder,
 };
 use crate::render_graph::scene3d_motion::{
     Scene3dSampleScratch, check_scene_3d_memory_budget, draw_lit_bin_pass, draw_particle_only_bin,
@@ -35,9 +35,7 @@ use editor_core::project::{
     CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, LayerMaterial3D,
     Scene3dCameraState,
 };
-use editor_core::scene3d::{
-    Bin3DItem, RenderBin, resolve_camera_state, scene_has_3d, split_render_bins,
-};
+use editor_core::scene3d::{Bin3DItem, RenderBin, resolve_camera_state, scene_has_3d};
 use editor_core::scene3d_lights::{ShadowFitContext, resolve_active_lights_with_fit};
 use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::pool::PooledTexture;
@@ -426,6 +424,22 @@ fn execute_scene_3d_inner(
         });
 
     let effective_samples = active_mb.map_or(1, |(_, n)| n);
+    // Bin membership follows integer timeline frames. Evaluate the first sample once
+    // for the budget and reuse its bins, then recompute transforms at each sample time.
+    let sample = |k: u32| {
+        let scene = if let Some((mb, count)) = active_mb {
+            let offset = base_scene.subframe_offset
+                + (mb.shutter_phase / 360.0)
+                + ((f64::from(k) + 0.5) / f64::from(count)) * (mb.shutter_degrees / 360.0);
+            base_scene
+                .with_parent_sampling_motion_blur(true)
+                .with_subframe(offset)
+        } else {
+            *base_scene
+        };
+        (scene, scene_bins(&scene, frame, omit_guide_layers))
+    };
+    let (first_scene, first_bins) = sample(0);
     let per_sample_bytes = check_scene_3d_memory_budget(
         drawer.device,
         renderer,
@@ -433,6 +447,8 @@ fn execute_scene_3d_inner(
         frame,
         size,
         effective_samples,
+        &first_bins,
+        !emitters.is_empty(),
     )?;
 
     if let Some((mb, sample_count)) = active_mb {
@@ -445,15 +461,13 @@ fn execute_scene_3d_inner(
             .or_else(|| drawer.text.map(|t| t.queue));
         let batch_size = motion_blur_batch_size(per_sample_bytes);
         let mut prev_submission: Option<wgpu::SubmissionIndex> = None;
-        let sample_base = base_scene.with_parent_sampling_motion_blur(true);
         let convert_srgb = drawer.color.is_none();
         let mut diag = RenderGraphDiagnostics::default();
 
-        for k in 0..sample_count {
+        let samples =
+            std::iter::once((first_scene, first_bins)).chain((1..sample_count).map(sample));
+        for (k, (scene, bins)) in (0..sample_count).zip(samples) {
             scratch.begin_sample();
-            let subframe_offset = base_scene.subframe_offset
-                + (mb.shutter_phase / 360.0)
-                + ((f64::from(k) + 0.5) / f64::from(sample_count)) * (mb.shutter_degrees / 360.0);
             let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
             let (raw, sample_diag, sample_is_linear) = execute_scene_3d_sample(
                 drawer,
@@ -462,9 +476,9 @@ fn execute_scene_3d_inner(
                 particle_pass.as_deref_mut(),
                 passes,
                 encoder,
-                &sample_base,
+                scene,
                 frame,
-                subframe_offset,
+                bins,
                 dof_jitter,
                 true,
                 size,
@@ -530,9 +544,9 @@ fn execute_scene_3d_inner(
         particle_pass,
         passes,
         encoder,
-        base_scene,
+        first_scene,
         frame,
-        base_scene.subframe_offset,
+        first_bins,
         None,
         false,
         size,
@@ -565,9 +579,9 @@ fn execute_scene_3d_sample(
     mut particle_pass: Option<&mut ParticlePass>,
     passes: Option<&PersistentScenePasses>,
     encoder: &mut wgpu::CommandEncoder,
-    base_scene: &Scene<'_>,
+    root_scene: Scene<'_>,
     frame: i64,
-    subframe_offset: f64,
+    bins: Vec<RenderBin<'_>>,
     dof_jitter: Option<(u32, u32)>,
     accumulating_motion_blur: bool,
     size: (u32, u32),
@@ -579,8 +593,6 @@ fn execute_scene_3d_sample(
     if let Some(p) = passes {
         p.record_scene3d_sample();
     }
-    let root_scene = base_scene.with_subframe(subframe_offset);
-    let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
     let bins_have_2d = bins.iter().any(|b| matches!(b, RenderBin::Pass2D { .. }));
     let subframe_encode = SubframeEncode::resolve(
         accumulating_motion_blur,
@@ -631,7 +643,9 @@ fn execute_scene_3d_sample(
 
     let mut raw: Vec<(LayerPlacement, Source)> = Vec::new();
     let total_bins = bins.len();
-    let first_3d_bin_idx = first_non_barrier_3d_bin_index(&bins);
+    let first_3d_bin_idx = bins
+        .iter()
+        .position(|b| matches!(b, RenderBin::Bin3D { .. }));
     let last_3d_bin_idx = last_non_barrier_3d_bin_index(&bins);
     let mut particles_rendered = false;
 
@@ -732,9 +746,6 @@ fn execute_scene_3d_sample(
                 items,
                 isolated_barrier,
             } => {
-                if items.is_empty() {
-                    continue;
-                }
                 let wireframe = if bin_idx + 1 == total_bins {
                     build_view_wireframe(active_camera.as_ref(), &root_scene, &lights)
                 } else {
@@ -756,7 +767,7 @@ fn execute_scene_3d_sample(
                     &root_scene,
                     size,
                     &camera,
-                    &lights,
+                    if items.is_empty() { &[] } else { &lights },
                     &items,
                     &wireframe,
                     bin_emitters,
@@ -913,6 +924,7 @@ fn render_3d_bin(
     }
 
     struct PendingExtrusion {
+        crop: editor_gpu::scene3d::gltf_pbr::MeshCrop,
         cached: Arc<CachedExtrusionGpu>,
         world_matrix: Mat4,
         opacity: f32,
@@ -1008,6 +1020,12 @@ fn render_3d_bin(
                 };
                 if let Some(cached) = cached_ext {
                     pending_extrusions.push(PendingExtrusion {
+                        crop: super::scene3d_layers::extrusion_crop(
+                            &item_scene,
+                            item.layer,
+                            item.size,
+                            item.frame,
+                        ),
                         cached,
                         world_matrix: item.world_matrix,
                         opacity,
@@ -1106,6 +1124,7 @@ fn render_3d_bin(
                 material: quad_pbr_material(q.material_3d, has_lights, q.opacity, q.is_transparent),
                 base_color_view: Some(q.picture.sampled_view()),
                 clamp_uv: true,
+                crop: Default::default(),
             });
         } else {
             unlit_quads.push(Scene3dQuad {
@@ -1141,6 +1160,7 @@ fn render_3d_bin(
                 material: params,
                 base_color_view: None,
                 clamp_uv: false,
+                crop: ext.crop,
             });
         }
     }
@@ -1193,6 +1213,7 @@ fn render_3d_bin(
                 },
                 base_color_view: tex_view,
                 clamp_uv: false,
+                crop: Default::default(),
             });
         }
     }

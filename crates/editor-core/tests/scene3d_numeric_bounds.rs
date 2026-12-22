@@ -384,3 +384,57 @@ fn file_reader_bounds_hostile_f32_overflows_and_warns() {
         project.warnings
     );
 }
+
+#[test]
+fn lower_bounds_survive_undo_redo_and_reload_without_clamping() {
+    let model = |scale| Command::AddGltfModel {
+        composition_id: None,
+        id: "m1".into(),
+        track_id: "t0".into(),
+        from: 0,
+        duration_in_frames: 10,
+        media_id: "glb".into(),
+        scale: Some(scale),
+        ibl_intensity: None,
+        casts_shadows: None,
+        receives_shadows: None,
+        position: None,
+        rotation: None,
+    };
+    let mut session = Session::from_json(&base_project_json(), 0).unwrap();
+    for cmd in [
+        light_cmd(Light3dPatch {
+            radius: Some(0.5),
+            ..Default::default()
+        }),
+        light_cmd(Light3dPatch {
+            falloff_distance: Some(0.5),
+            ..Default::default()
+        }),
+        model(0.00001),
+    ] {
+        assert!(session.apply(cmd, Some(0)).is_err());
+    }
+    session
+        .apply(
+            light_cmd(Light3dPatch {
+                radius: Some(1.0),
+                falloff_distance: Some(1.0),
+                ..Default::default()
+            }),
+            Some(0),
+        )
+        .unwrap();
+    session.apply(model(0.0001), Some(1)).unwrap();
+    session.undo(None).unwrap();
+    session.undo(None).unwrap();
+    session.redo(None).unwrap();
+    session.redo(None).unwrap();
+    let tl = &session.project().timeline;
+    let loaded = Project::parse(&session.project().to_json().unwrap()).unwrap();
+    assert_eq!(loaded.timeline.lights(), tl.lights());
+    assert_eq!(
+        loaded.timeline.layer("m1").unwrap().content,
+        tl.layer("m1").unwrap().content
+    );
+}

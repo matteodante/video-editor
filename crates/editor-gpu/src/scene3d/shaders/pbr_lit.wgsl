@@ -48,6 +48,8 @@ struct DrawUniforms {
     flags: vec4<f32>,
     // x: reflection [0..4], y: fresnel_glass (>0.5), z: unused, w: unused
     surface_params: vec4<f32>,
+    crop_bounds: vec4<f32>,
+    crop_feather: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> scene: SceneLightUniforms;
@@ -75,6 +77,7 @@ struct VsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) vert_color: vec4<f32>,
+    @location(4) local_xy: vec2<f32>,
 }
 
 @vertex
@@ -89,6 +92,7 @@ fn vs(in: VsIn) -> VsOut {
     out.world_normal = world_n;
     out.uv = in.uv;
     out.vert_color = in.color;
+    out.local_xy = in.position.xy;
     return out;
 }
 
@@ -348,7 +352,19 @@ fn apply_fog_rgb(rgb: vec3<f32>, dist: f32) -> vec3<f32> {
 fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let tex_sample = textureSample(base_color_tex, base_color_sampler, in.uv);
     let base_rgba = tex_sample * draw_u.base_color * in.vert_color;
-    let tex_alpha = clamp(base_rgba.a, 0.0, 1.0);
+    let bounds = draw_u.crop_bounds;
+    let d = vec4<f32>(in.local_xy - bounds.xy, bounds.zw - in.local_xy);
+    if (any(d < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    var tex_alpha = clamp(base_rgba.a, 0.0, 1.0);
+    let feather = draw_u.crop_feather;
+    if (any(feather > vec4<f32>(0.0))) {
+        let span = select(vec4<f32>(1.0), feather, feather > vec4<f32>(0.0));
+        let coverage = min(d, span) / span;
+        let f = select(vec4<f32>(1.0), coverage, feather > vec4<f32>(0.0));
+        tex_alpha *= f.x * f.y * f.z * f.w;
+    }
     let layer_opacity = clamp(draw_u.pbr_params.w, 0.0, 1.0);
     let alpha = tex_alpha * layer_opacity;
     if (alpha <= draw_u.emissive_cutoff.w) {

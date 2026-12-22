@@ -1331,6 +1331,11 @@ impl Compositor {
         self
     }
 
+    /// Full-canvas scratch used by one composite, excluding the caller's target.
+    pub fn accumulator_bytes(size: (u32, u32)) -> u64 {
+        crate::pool::texture_bytes(size.0, size.1, ACCUMULATOR).saturating_mul(2)
+    }
+
     fn accumulators(&self, device: &wgpu::Device, size: (u32, u32)) -> [PooledTexture; 2] {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         [
