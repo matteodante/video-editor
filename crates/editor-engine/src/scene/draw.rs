@@ -230,7 +230,23 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 {
                     return Ok(());
                 }
-                let children = self.scene_layers_mode(encoder, &inner, local, omit_guide_layers)?;
+                let children = if editor_core::scene3d::scene_has_3d(
+                    self.project,
+                    &inner,
+                    local,
+                    omit_guide_layers,
+                ) {
+                    crate::render_graph::scene3d::execute_nested_scene_3d(
+                        self,
+                        encoder,
+                        &inner,
+                        local,
+                        size,
+                        omit_guide_layers,
+                    )?
+                } else {
+                    self.scene_layers_mode(encoder, &inner, local, omit_guide_layers)?
+                };
                 let usage =
                     wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
                 let target = self.compositor.pool().take(

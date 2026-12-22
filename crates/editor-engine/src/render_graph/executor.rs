@@ -654,7 +654,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         if let (Content::Composition { id: sub_comp, .. }, Some(sub_id)) =
             (&layer.content, subcomp_root)
         {
-            if let Some((inner, _)) = scene.inside(self.drawer.project, layer, frame) {
+            if let Some((inner, local)) = scene.inside(self.drawer.project, layer, frame) {
                 let inner_size = (inner.canvas.0 as u32, inner.canvas.1 as u32);
                 let place_ok = layer.pin.is_some()
                     || (self.drawer.place)(scene, layer, inner_size, frame)
@@ -667,6 +667,38 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         .map_or(ContentHash::ZERO, |n| n.hash);
                     let pic = if let Some(cached_sub) = self.lookup_cached(encoder, sub_hash) {
                         cached_sub
+                    } else if editor_core::scene3d::scene_has_3d(
+                        self.drawer.project,
+                        &inner,
+                        local,
+                        self.omit_guide_layers,
+                    ) {
+                        self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
+                        let children = crate::render_graph::scene3d::execute_nested_scene_3d(
+                            self.drawer,
+                            encoder,
+                            &inner,
+                            local,
+                            inner_size,
+                            self.omit_guide_layers,
+                        )?;
+                        let refs = self.drawer.resolve(&children)?;
+                        let target = self.drawer.compositor.pool().take(
+                            self.drawer.device,
+                            "sub-composition-3d",
+                            inner_size,
+                            self.drawer.format,
+                            self.target_usage(),
+                        );
+                        self.drawer.compositor.encode_picture_layers(
+                            self.drawer.device,
+                            encoder,
+                            target.texture(),
+                            &refs,
+                        );
+                        let sub_pic = Picture::from_pooled(target);
+                        self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
+                        sub_pic
                     } else {
                         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
                         let sub_node = self

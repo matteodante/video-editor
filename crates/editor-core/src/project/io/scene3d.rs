@@ -427,6 +427,7 @@ pub(super) fn parse_extrusion(
 pub(super) fn warn_timeline_scene3d_issues(
     timeline: &super::super::types::Timeline,
     media: &std::collections::HashMap<String, String>,
+    compositions: &std::collections::HashMap<String, super::super::types::Composition>,
     what: &str,
     warnings: &mut Vec<String>,
 ) {
@@ -441,6 +442,16 @@ pub(super) fn warn_timeline_scene3d_issues(
         ));
     }
     for layer in &timeline.layers {
+        if layer.collapse_transformations
+            && let super::super::types::Content::Composition { id: comp_id, .. } = &layer.content
+            && let Some(comp) = compositions.get(comp_id)
+            && comp.timeline.scene_3d != Scene3dSettings::default()
+        {
+            warnings.push(format!(
+                "{what}'s collapsed composition layer `{}` joins its parent's 3D scene; nested composition `{comp_id}`'s own `scene3d` settings are ignored while collapsed",
+                layer.id
+            ));
+        }
         if layer.material_3d.is_none() {
             continue;
         }

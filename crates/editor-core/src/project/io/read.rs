@@ -204,11 +204,18 @@ pub(super) fn read_document(
         }
     }
     let media = parse_native_media_map(root);
-    super::scene3d::warn_timeline_scene3d_issues(&body, &media, "the timeline", &mut warnings);
+    super::scene3d::warn_timeline_scene3d_issues(
+        &body,
+        &media,
+        &compositions,
+        "the timeline",
+        &mut warnings,
+    );
     for (cid, comp) in &compositions {
         super::scene3d::warn_timeline_scene3d_issues(
             &comp.timeline,
             &media,
+            &compositions,
             &format!("composition `{cid}`"),
             &mut warnings,
         );

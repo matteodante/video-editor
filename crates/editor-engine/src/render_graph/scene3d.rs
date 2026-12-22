@@ -190,6 +190,7 @@ pub fn execute_scene_3d_with_passes(
                     particle_pass,
                     Some(p),
                     encoder,
+                    &root_scene,
                     frame,
                     size,
                     omit_guide_layers,
@@ -221,6 +222,7 @@ pub fn execute_scene_3d_with_passes(
             ppass.as_mut(),
             None,
             encoder,
+            &root_scene,
             frame,
             size,
             omit_guide_layers,
@@ -228,6 +230,57 @@ pub fn execute_scene_3d_with_passes(
             &emitters,
         )
     }
+}
+
+/// Executes a non-collapsed nested composition's own 3D scene (honoring that composition's own
+/// `cameras`, `lights`, and `scene3d` settings).
+pub(crate) fn execute_nested_scene_3d(
+    drawer: &FrameDrawer<'_, '_>,
+    encoder: &mut wgpu::CommandEncoder,
+    scene: &Scene<'_>,
+    frame: i64,
+    size: (u32, u32),
+    omit_guide_layers: bool,
+) -> Result<Vec<PlacedLayer>, String> {
+    let measurer = drawer
+        .text
+        .map(|kit| kit as &dyn editor_core::text::Measurer);
+    let nested_scene = Scene {
+        canvas: (f64::from(size.0), f64::from(size.1)),
+        measurer: scene.measurer.or(measurer),
+        ..*scene
+    };
+    let emitters = collect_scene_particle_emitters(&nested_scene, frame, omit_guide_layers);
+    let renderer = Scene3dRenderer::new(
+        drawer.device,
+        drawer.format,
+        drawer.compositor.working(),
+        drawer.compositor.pool().clone(),
+    );
+    let mut cache = Scene3dAssetCache::default();
+    let mut ppass = (!emitters.is_empty()).then(|| {
+        ParticlePass::new(
+            drawer.device,
+            drawer.format,
+            drawer.compositor.working(),
+            drawer.compositor.pool().clone(),
+        )
+    });
+    let (placed, _) = execute_scene_3d_inner(
+        drawer,
+        &renderer,
+        &mut cache,
+        ppass.as_mut(),
+        None,
+        encoder,
+        &nested_scene,
+        frame,
+        size,
+        omit_guide_layers,
+        Scene3dViewOptions::default(),
+        &emitters,
+    )?;
+    Ok(placed)
 }
 
 /// Executes a 3D-capable scene at `(frame, size)` using a fresh [`Scene3dRenderer`] backed by the
@@ -314,6 +367,7 @@ pub fn execute_scene_3d_with_cache(
         ppass.as_mut(),
         None,
         encoder,
+        &root_scene,
         frame,
         size,
         omit_guide_layers,
@@ -330,33 +384,29 @@ fn execute_scene_3d_inner(
     mut particle_pass: Option<&mut ParticlePass>,
     passes: Option<&PersistentScenePasses>,
     encoder: &mut wgpu::CommandEncoder,
+    base_scene: &Scene<'_>,
     frame: i64,
     size: (u32, u32),
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-    if let Some(mb) = drawer.project.timeline.scene_3d().motion_blur {
+    if let Some(mb) = base_scene.timeline.scene_3d().motion_blur {
         let sample_count = if omit_guide_layers {
             mb.samples.clamp(2, 64)
         } else {
             mb.preview_samples.clamp(1, 64)
         };
-        let base_scene = Scene::root_at(drawer.project, size);
         let cam_has_dof = !options.view_preset.is_orthographic()
-            && resolve_camera_state(
-                &base_scene,
-                frame,
-                options.view_preset,
-                options.custom_orbit,
-            )
-            .dof_enabled;
+            && resolve_camera_state(base_scene, frame, options.view_preset, options.custom_orbit)
+                .dof_enabled;
         if sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)) {
             let mut accum = renderer.accum().begin(drawer.device, renderer.pool(), size);
             let convert_srgb = drawer.color.is_none();
             let mut diag = RenderGraphDiagnostics::default();
             for k in 0..sample_count {
-                let subframe_offset = (mb.shutter_phase / 360.0)
+                let subframe_offset = base_scene.subframe_offset
+                    + (mb.shutter_phase / 360.0)
                     + ((f64::from(k) + 0.5) / f64::from(sample_count))
                         * (mb.shutter_degrees / 360.0);
                 let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
@@ -367,6 +417,7 @@ fn execute_scene_3d_inner(
                     particle_pass.as_deref_mut(),
                     passes,
                     encoder,
+                    base_scene,
                     frame,
                     subframe_offset,
                     dof_jitter,
@@ -412,8 +463,9 @@ fn execute_scene_3d_inner(
         particle_pass,
         passes,
         encoder,
+        base_scene,
         frame,
-        0.0,
+        base_scene.subframe_offset,
         None,
         size,
         omit_guide_layers,
@@ -442,6 +494,7 @@ fn execute_scene_3d_sample(
     mut particle_pass: Option<&mut ParticlePass>,
     passes: Option<&PersistentScenePasses>,
     encoder: &mut wgpu::CommandEncoder,
+    base_scene: &Scene<'_>,
     frame: i64,
     subframe_offset: f64,
     dof_jitter: Option<(u32, u32)>,
@@ -450,12 +503,7 @@ fn execute_scene_3d_sample(
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
 ) -> Result<(Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics), String> {
-    let measurer = drawer
-        .text
-        .map(|kit| kit as &dyn editor_core::text::Measurer);
-    let root_scene = Scene::root_at(drawer.project, size)
-        .measured(measurer)
-        .with_subframe(subframe_offset);
+    let root_scene = base_scene.with_subframe(subframe_offset);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
     let mut camera = resolve_camera_state(
         &root_scene,
@@ -516,20 +564,24 @@ fn execute_scene_3d_sample(
                 frame: pass_frame,
                 subframe_offset: pass_subframe,
             } => {
-                let (pass_scene, owned_draws) = if let Some(cid) = comp_id.as_deref() {
-                    let Some(mut inner) =
-                        Scene::composition(drawer.project, cid, root_scene.measurer)
-                    else {
-                        continue;
-                    };
-                    inner.canvas = root_scene.canvas;
-                    inner.subframe_offset = pass_subframe;
-                    let d = if omit_guide_layers {
-                        inner.timeline.draws_for_export(pass_frame)
+                let (pass_scene, owned_draws) = if comp_id.as_deref() != root_scene.comp {
+                    if let Some(cid) = comp_id.as_deref() {
+                        let Some(mut inner) =
+                            Scene::composition(drawer.project, cid, root_scene.measurer)
+                        else {
+                            continue;
+                        };
+                        inner.canvas = root_scene.canvas;
+                        inner.subframe_offset = pass_subframe;
+                        let d = if omit_guide_layers {
+                            inner.timeline.draws_for_export(pass_frame)
+                        } else {
+                            inner.timeline.draws_at(pass_frame)
+                        };
+                        (inner, Some(d))
                     } else {
-                        inner.timeline.draws_at(pass_frame)
-                    };
-                    (inner, Some(d))
+                        (root_scene, None)
+                    }
                 } else {
                     (root_scene, None)
                 };
@@ -850,11 +902,15 @@ fn render_3d_bin(
         if opacity <= 1.0e-5 {
             continue;
         }
-        let item_scene = match item.comp_id.as_deref() {
-            None => root_scene.with_subframe(item.subframe_offset),
-            Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
-                .map(|s| s.with_subframe(item.subframe_offset))
-                .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
+        let item_scene = if item.comp_id.as_deref() == root_scene.comp {
+            root_scene.with_subframe(item.subframe_offset)
+        } else {
+            match item.comp_id.as_deref() {
+                None => root_scene.with_subframe(item.subframe_offset),
+                Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
+                    .map(|s| s.with_subframe(item.subframe_offset))
+                    .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
+            }
         };
 
         if let Content::GltfModel(model_ref) = &item.layer.content {
@@ -1243,11 +1299,15 @@ fn render_3d_bin_unlit(
         if opacity <= 1.0e-5 {
             continue;
         }
-        let item_scene = match item.comp_id.as_deref() {
-            None => root_scene.with_subframe(item.subframe_offset),
-            Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
-                .map(|s| s.with_subframe(item.subframe_offset))
-                .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
+        let item_scene = if item.comp_id.as_deref() == root_scene.comp {
+            root_scene.with_subframe(item.subframe_offset)
+        } else {
+            match item.comp_id.as_deref() {
+                None => root_scene.with_subframe(item.subframe_offset),
+                Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
+                    .map(|s| s.with_subframe(item.subframe_offset))
+                    .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
+            }
         };
         let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
             drawer,
