@@ -18,6 +18,7 @@ fn has_cargo_subcommand(cargo: &str, path: &std::ffi::OsStr, subcommand: &str) -
     Command::new(cargo)
         .args([subcommand, "--version"])
         .env("PATH", path)
+        .env_remove("CARGO_PKG_NAME")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -41,6 +42,9 @@ pub fn cargo_cmd(
 ) -> Command {
     let mut cmd = Command::new(cargo);
     cmd.args(args).current_dir(cwd).env("PATH", path);
+    // `cargo xtask` is a `cargo run`, which sets this for us; cargo-machete reads it as being run by hand, and takes its
+    // own subcommand name for a path.
+    cmd.env_remove("CARGO_PKG_NAME");
     for (k, v) in extra_envs {
         cmd.env(k, v);
     }
