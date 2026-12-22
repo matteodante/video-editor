@@ -57,8 +57,9 @@ function toolUsage(program, tool) {
 
 async function readValue(text, stdin) {
   if (text === '-') {
+    const source = stdin ?? process.stdin
     const chunks = []
-    for await (const chunk of stdin) chunks.push(chunk)
+    for await (const chunk of source) chunks.push(chunk)
     return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8')
   }
   return text.startsWith('@') ? fs.readFile(text.slice(1), 'utf8') : text
@@ -189,7 +190,7 @@ function progressLine(stderr) {
 }
 
 /** Runs one command and returns its exit code: 0 done, 1 the tool refused or failed, 2 wrong arguments. */
-export async function runCli(argv, { stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, program = process.env.EDITOR_COMMAND_NAME || 'editor-mcp' } = {}) {
+export async function runCli(argv, { stdin, stdout = process.stdout, stderr = process.stderr, program = process.env.EDITOR_COMMAND_NAME || 'editor-mcp' } = {}) {
   const [command, ...rest] = argv
   const find = (name) => MCP_TOOLS.find((t) => kebab(t.name) === kebab(name ?? ''))
   const asksHelp = command === 'help' || rest[0] === '--help' || rest[0] === '-h'

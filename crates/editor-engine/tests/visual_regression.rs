@@ -1632,6 +1632,7 @@ fn visual_09_scene3d_lights_and_shadows() {
             video: None,
             media_paths: Some(&empty_paths),
             node_cache: None,
+            svg_cache: None,
             color: None,
         };
 
@@ -1786,6 +1787,7 @@ fn visual_10_scene3d_gltf_pbr() {
             video: None,
             media_paths: Some(&media_paths),
             node_cache: None,
+            svg_cache: None,
             color: None,
         };
 

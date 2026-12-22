@@ -1,5 +1,6 @@
 // Every tool gives the same answer as a command and as an MCP call.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -223,4 +224,214 @@ test('help lists every tool, and every argument of one', async () => {
   assert.deepEqual(await cli(['frame', '--help']), frame)
   const cliHelp = await cli(['cli', '--help'])
   assert.match(cliHelp.stdout, /usage: editor-mcp cli <subcommand> \[args\.\.\.\]/)
+  const runHelp = await cli(['run', '--help'])
+  assert.ok(runHelp.stdout.includes('--summary'), runHelp.stdout)
+})
+
+test('run --summary returns a compact summary with capped changedItemIds while default keeps deltas', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const batch = Array.from({ length: 60 }, (_, i) => ({
+      op: 'addLayer',
+      spec: {
+        id: `txt-${i}`,
+        trackId: 't0',
+        from: i * 10,
+        durationInFrames: 10,
+        payload: { kind: 'text', text: `Title ${i}` },
+      },
+    }))
+    const batchFile = path.join(dir, 'batch.json')
+    await fs.writeFile(batchFile, JSON.stringify(batch))
+
+    // Default dry-run keeps full deltas untouched.
+    const full = await cli(['run', projectPath, '--dry-run', '--commands', `@${batchFile}`])
+    assert.equal(full.code, 0, full.stderr)
+    const fullJson = JSON.parse(full.stdout)
+    assert.equal(Array.isArray(fullJson.deltas), true)
+    assert.equal(fullJson.deltas.length, 60)
+
+    // CLI --summary returns a short summary and caps changedItemIds at 50.
+    const summaryCli = await cli(['run', projectPath, '--dry-run', '--summary', '--commands', `@${batchFile}`])
+    assert.equal(summaryCli.code, 0, summaryCli.stderr)
+    const summaryJson = JSON.parse(summaryCli.stdout)
+    assert.equal(summaryJson.saved, false)
+    assert.equal(summaryJson.revision, 61)
+    assert.equal(summaryJson.commandsApplied, 60)
+    assert.equal(summaryJson.changedItemCount, 60)
+    assert.equal(summaryJson.changedItemIds.length, 50)
+    assert.equal(summaryJson.changedItemIdsTruncated, true)
+    assert.equal('errors' in summaryJson, false)
+    assert.equal('delta' in summaryJson, false)
+    assert.equal('deltas' in summaryJson, false)
+    assert.ok(summaryCli.stdout.length < full.stdout.length / 4, `expected compact summary (${summaryCli.stdout.length} vs ${full.stdout.length})`)
+
+    // MCP tool call with summary: true matches and persists when not dryRun.
+    const mcpRes = await handleToolCall('run', { projectPath, commands: batch, summary: true })
+    const mcpJson = JSON.parse(mcpRes.content[0].text)
+    assert.equal(mcpJson.saved, true)
+    assert.equal(mcpJson.revision, 61)
+    assert.equal(mcpJson.commandsApplied, 60)
+    assert.equal(mcpJson.changedItemCount, 60)
+    assert.equal(mcpJson.changedItemIds.length, 50)
+    assert.equal(mcpJson.changedItemIdsTruncated, true)
+    assert.equal('errors' in mcpJson, false)
+    assert.equal('delta' in mcpJson, false)
+    assert.equal('deltas' in mcpJson, false)
+  })
+})
+
+test('run, frame and export do not hang or read stdin when given files and stdin stays open', async () => {
+  const entry = fileURLToPath(new URL('../src/index.mjs', import.meta.url))
+  await withLibraries(1, async ({ dir, projectPath, out }) => {
+    const cmdFile = path.join(dir, 'cmds.json')
+    const frameOut = path.join(dir, 'open-stdin.png')
+    await fs.writeFile(cmdFile, JSON.stringify(rename))
+
+    // In-process check: an unclosed stdin stream that fails if read must never be touched.
+    const untouchedStdin = {
+      async *[Symbol.asyncIterator]() {
+        throw new Error('stdin must not be read when --commands uses @file')
+      },
+    }
+    const sink = { write: () => {} }
+    const directCode = await runCli(['run', projectPath, '--dry-run', '--commands', `@${cmdFile}`], {
+      stdin: untouchedStdin,
+      stdout: sink,
+      stderr: sink,
+      program: 'editor-mcp',
+    })
+    assert.equal(directCode, 0)
+
+    // Subprocess check: keep child.stdin open with nothing written for run, frame, and export.
+    const runWithOpenStdin = (args) =>
+      new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [entry, ...args], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: process.env,
+        })
+        let stdout = ''
+        let stderr = ''
+        child.stdout.on('data', (chunk) => {
+          stdout += chunk
+        })
+        child.stderr.on('data', (chunk) => {
+          stderr += chunk
+        })
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL')
+          reject(new Error(`command hung with open stdin: ${args.join(' ')}\nstderr: ${stderr}`))
+        }, 15_000)
+        child.on('error', (err) => {
+          clearTimeout(timer)
+          reject(err)
+        })
+        child.on('exit', (code, signal) => {
+          clearTimeout(timer)
+          child.stdin.destroy()
+          resolve({ code, signal, stdout, stderr })
+        })
+      })
+
+    const runRes = await runWithOpenStdin(['run', projectPath, '--commands', `@${cmdFile}`])
+    assert.equal(runRes.code, 0, runRes.stderr)
+    assert.equal(JSON.parse(runRes.stdout).saved, true)
+
+    const frameRes = await runWithOpenStdin(['frame', projectPath, '0', '--out-path', frameOut])
+    assert.equal(frameRes.code, 0, frameRes.stderr)
+    assert.equal((await fs.readFile(frameOut)).subarray(1, 4).toString(), 'PNG')
+
+    const exportRes = await runWithOpenStdin([
+      'export',
+      projectPath,
+      out,
+      '--codec',
+      'h264',
+      '--audio-codec',
+      'none',
+      '--from',
+      '0',
+      '--to',
+      '2',
+    ])
+    assert.equal(exportRes.code, 0, exportRes.stderr)
+    assert.equal(JSON.parse(exportRes.stdout).status, 'completed')
+  })
+})
+
+test('SVG files probe, generate media library thumbnails, and render frames', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const svgPath = path.join(dir, 'badge.svg')
+    await fs.writeFile(
+      svgPath,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40"><rect width="80" height="40" fill="#22aa44"/></svg>',
+    )
+
+    const probed = await cli(['probe', svgPath])
+    assert.equal(probed.code, 0, probed.stderr)
+    const probeJson = JSON.parse(probed.stdout)
+    assert.equal(probeJson.mediaType, 'image')
+    assert.equal(probeJson.mimeType, 'image/svg+xml')
+    assert.equal(probeJson.width, 80)
+    assert.equal(probeJson.height, 40)
+
+    const imported = await cli(['import-media', svgPath, '--project-path', projectPath])
+    assert.equal(imported.code, 0, imported.stderr)
+    const media = JSON.parse(imported.stdout).media[0]
+    assert.equal(media.mimeType, 'image/svg+xml')
+    assert.equal(media.width, 80)
+    assert.equal(media.height, 40)
+    const thumbBuf = await fs.readFile(path.join(dir, 'media', media.mediaId, 'thumbnail.jpg'))
+    assert.equal(thumbBuf.subarray(1, 4).toString(), 'PNG')
+
+    const add = await cli([
+      'run',
+      projectPath,
+      '--command',
+      JSON.stringify({
+        op: 'insertItems',
+        itemsJson: JSON.stringify([
+          {
+            id: 'svg-item',
+            trackId: 't0',
+            from: 0,
+            durationInFrames: 10,
+            type: 'image',
+            mediaId: media.mediaId,
+            sourceWidth: 80,
+            sourceHeight: 40,
+            transform: { x: 0, y: 0, width: 320, height: 160 },
+          },
+        ]),
+      }),
+    ])
+    assert.equal(add.code, 0, add.stderr)
+
+    const frameOut = path.join(dir, 'svg-frame.png')
+    const rendered = await cli(['frame', projectPath, '0', '--out-path', frameOut])
+    assert.equal(rendered.code, 0, rendered.stderr)
+    assert.equal((await fs.readFile(frameOut)).subarray(1, 4).toString(), 'PNG')
+
+    // SVGs with <text> elements surface a visible warning on probe and import-media.
+    const textSvgPath = path.join(dir, 'label.svg')
+    await fs.writeFile(
+      textSvgPath,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#111"/><text x="8" y="24" fill="#fff">Hi</text></svg>',
+    )
+    const probedText = await cli(['probe', textSvgPath])
+    assert.equal(probedText.code, 0, probedText.stderr)
+    const probedTextJson = JSON.parse(probedText.stdout)
+    assert.ok(
+      Array.isArray(probedTextJson.warnings) &&
+        probedTextJson.warnings.some((w) => w.includes('<text>')),
+      `expected <text> warning from probe, got ${probedText.stdout}`,
+    )
+    const importedText = await cli(['import-media', textSvgPath, '--project-path', projectPath])
+    assert.equal(importedText.code, 0, importedText.stderr)
+    const importedTextJson = JSON.parse(importedText.stdout)
+    assert.ok(
+      Array.isArray(importedTextJson.warnings) &&
+        importedTextJson.warnings.some((w) => w.includes('<text>')),
+      `expected <text> warning from import-media, got ${importedText.stdout}`,
+    )
+  })
 })

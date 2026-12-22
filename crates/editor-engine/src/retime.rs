@@ -916,6 +916,7 @@ mod tests {
                 video: Some(&kit),
                 media_paths: None,
                 node_cache: None,
+                svg_cache: None,
                 color: None,
             };
             let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {

@@ -577,6 +577,7 @@ const timelineItemSchema = z
       .optional(),
     sourceWidth: z.number().optional(),
     sourceHeight: z.number().optional(),
+    fit: z.enum(['contain', 'cover', 'stretch']).optional(),
     transform: transformSchema.optional(),
     transformParent: transformParentSchema.optional(),
     controllerKind: z.literal('null').optional(),

@@ -31,6 +31,7 @@ pub struct MediaProbeJs {
     pub max_fps: f64,
     pub gop_interval: f64,
     pub keyframe_timestamps: Vec<f64>,
+    pub warnings: Option<Vec<String>>,
 }
 
 #[napi(object)]
@@ -106,6 +107,7 @@ impl Task for ProbeMediaTask {
             max_fps: probed.max_fps,
             gop_interval: probed.gop_interval,
             keyframe_timestamps: probed.keyframe_timestamps,
+            warnings: (!probed.warnings.is_empty()).then_some(probed.warnings),
         })
     }
 

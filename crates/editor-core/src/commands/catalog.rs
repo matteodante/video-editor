@@ -35,7 +35,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "addLayer",
         domain: "timeline",
-        description: "Add a typed clip, null, text, adjustment, audio, or composition item",
+        description: "Add a typed clip, null, text (default textPadding: 16 px on each side), adjustment, audio, or composition item",
         params: "{ spec: { id, trackId, from, durationInFrames, payload: { kind: \"video\"|\"image\"|\"text\"|\"null\"|\"adjustment\"|\"audio\"|\"composition\", ... }, sourceSize?, isGuide? }, compositionId? }",
         mutates_timeline: true,
     },
@@ -86,6 +86,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "timeline",
         description: "Set or clear crop properties on a layer",
         params: "{ itemId, crop: { left?, right?, top?, bottom?, softness?, refit? } | null, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setFit",
+        domain: "timeline",
+        description: "Set how a video or image fits its transform box: contain (default, letterboxed), cover (cropped to fill), or stretch (distorted to fill)",
+        params: "{ itemId, fit: \"contain\"|\"cover\"|\"stretch\" | null, compositionId? }",
         mutates_timeline: false,
     },
     CommandMeta {
@@ -714,14 +721,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "insertItems",
         domain: "timeline",
-        description: "Insert one or more new schema 2.1 items (refuses existing or duplicate ids; use patchItems to update existing items)",
+        description: "Insert one or more new schema 2.1 items (refuses existing or duplicate ids; text/subtitle items default to textPadding: 16 px; fontWeight accepts normal|medium|semibold|bold or CSS 100-900 with 100-300 mapped to normal/400 and 800-900 to bold/700 with a warning; use patchItems to update existing items)",
         params: "{ itemsJson: string, repairTransitions?, compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {
         name: "patchItems",
         domain: "timeline",
-        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry",
+        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry (text/subtitle textPadding defaults to 16 px, set 0 for flush edges; fontWeight accepts normal|medium|semibold|bold or CSS 100-900, mapping 100-300 to normal/400 and 800-900 to bold/700 with a warning)",
         params: "{ patchesJson: string, repairTransitions?, compositionId? }",
         mutates_timeline: true,
     },

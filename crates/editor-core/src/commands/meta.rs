@@ -1,4 +1,6 @@
-use super::Command;
+use super::{Command, SessionError};
+use crate::project::Project;
+use editor_types::property::PropertyId;
 
 impl Command {
     pub fn catalog_name(&self) -> &'static str {
@@ -14,6 +16,7 @@ impl Command {
             Self::RippleDelete { .. } => "rippleDelete",
             Self::SetTransform { .. } => "setTransform",
             Self::SetCrop { .. } => "setCrop",
+            Self::SetFit { .. } => "setFit",
             Self::SetGuide { .. } => "setGuide",
             Self::SetBlendMode { .. } => "setBlendMode",
             Self::SetMotionBlur { .. } => "setMotionBlur",
@@ -132,6 +135,7 @@ impl Command {
             | Self::RippleDelete { composition_id, .. }
             | Self::SetTransform { composition_id, .. }
             | Self::SetCrop { composition_id, .. }
+            | Self::SetFit { composition_id, .. }
             | Self::SetGuide { composition_id, .. }
             | Self::SetBlendMode { composition_id, .. }
             | Self::SetMotionBlur { composition_id, .. }
@@ -237,4 +241,55 @@ impl Command {
             | Self::FlattenMulticam { composition_id, .. } => composition_id.as_deref(),
         }
     }
+}
+
+pub(crate) fn timeline_mut<'a>(
+    project: &'a mut Project,
+    comp_id: Option<&str>,
+) -> Result<&'a mut crate::project::Timeline, SessionError> {
+    match comp_id {
+        None => Ok(&mut project.timeline),
+        Some(id) => project
+            .compositions
+            .get_mut(id)
+            .map(|c| &mut c.timeline)
+            .ok_or_else(|| SessionError::NotFound {
+                what: format!("composition `{id}`"),
+            }),
+    }
+}
+
+pub(crate) fn parse_property_id(name: &str) -> Result<PropertyId, SessionError> {
+    crate::property_registry::PropertyRegistry::parse_id(name).ok_or_else(|| {
+        SessionError::Invalid {
+            reason: format!("unknown property `{name}`"),
+        }
+    })
+}
+
+pub(in crate::commands) fn invalid(reason: impl Into<String>) -> SessionError {
+    SessionError::Invalid {
+        reason: reason.into(),
+    }
+}
+
+pub(in crate::commands) fn not_found(what: impl Into<String>) -> SessionError {
+    SessionError::NotFound { what: what.into() }
+}
+
+pub(in crate::commands) fn check_floats_finite(
+    vals: &[f64],
+    field: &str,
+) -> Result<(), SessionError> {
+    if vals.iter().all(|x| x.is_finite()) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "`{field}` must contain only finite numbers"
+        )))
+    }
+}
+
+pub(in crate::commands) fn default_true() -> bool {
+    true
 }

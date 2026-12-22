@@ -146,6 +146,23 @@ fn yuv_planes_to_resized_rgb24(
     rgb
 }
 
+fn encode_rgba8_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, DecodeError> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|e| plain_error("png", e.to_string()))?;
+        writer
+            .write_image_data(rgba)
+            .map_err(|e| plain_error("png", e.to_string()))?;
+    }
+    Ok(out)
+}
+
 fn encode_rgb24_png(width: u32, height: u32, rgb: &[u8]) -> Result<Vec<u8>, DecodeError> {
     let mut out = Vec::new();
     {
@@ -230,6 +247,12 @@ pub fn extract_thumbnail(
     max_width: u32,
     max_height: u32,
 ) -> Result<EncodedImage, DecodeError> {
+    if crate::picture::is_svg(path) {
+        let (rgba, (width, height)) = crate::svg::read_svg_fitted(path, max_width, max_height)
+            .map_err(|e| plain_error("thumbnail", e))?;
+        let png = encode_rgba8_png(width, height, &rgba)?;
+        return Ok(EncodedImage { width, height, png });
+    }
     read_with_fallback(path, |dec| {
         thumbnail(dec, at_seconds, max_width, max_height)
     })

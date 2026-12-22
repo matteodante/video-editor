@@ -509,7 +509,12 @@
       "horizontal": "Orizzontale",
       "horizontalMixed": "Orizzontale (misto)",
       "vertical": "Verticale",
-      "verticalMixed": "Verticale (misto)"
+      "verticalMixed": "Verticale (misto)",
+      "fit": "Adattamento",
+      "fitContain": "Contieni",
+      "fitCover": "Riempi (ritaglia)",
+      "fitStretch": "Estendi",
+      "fitMixed": "Misto"
     },
     "shapeSection": {
       "shape": "Forma",

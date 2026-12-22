@@ -192,6 +192,8 @@ pub(super) struct ProjectMaker<'a> {
     pub(super) revision: u64,
     pub(super) pictures: HashMap<String, (Picture, (u32, u32))>,
     pub(super) picture_paths: HashMap<String, PathBuf>,
+    pub(super) picture_svg_targets: HashMap<String, (u32, u32)>,
+    pub(super) svg_cache: crate::svg_targets::SvgRasterCache,
     pub(super) offline_slate: (Rc<Picture>, (u32, u32)),
     pub(super) size: (u32, u32),
     /// The project's colour management, rebuilt when its settings change.
@@ -286,6 +288,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
         self.node_cache.clear_vram();
+        self.svg_cache.clear();
         self.lotties.clear_frames();
         self.videos.abandon();
     }
@@ -314,26 +317,42 @@ impl Maker for ProjectMaker<'_> {
             self.switch_working_format(project.working_format)?;
         }
 
+        let svg_targets = crate::svg_targets::project_svg_target_sizes(&project, Some(self.size));
         let files_empty = files.is_empty();
         let mut video_files = HashMap::new();
         let mut seen_pictures = HashSet::new();
         for (id, file) in files {
             if editor_media::picture::is_picture(&file) {
                 seen_pictures.insert(id.clone());
-                if self.picture_paths.get(&id) == Some(&file) && self.pictures.contains_key(&id) {
+                let same_path = self.picture_paths.get(&id) == Some(&file);
+                let same_svg = !editor_media::picture::is_svg(&file)
+                    || self.picture_svg_targets.get(&id) == svg_targets.get(&id);
+                if same_path && same_svg && self.pictures.contains_key(&id) {
                     continue;
                 }
-                if let Ok((rgba, dim)) = editor_media::picture::read_picture(&file) {
+                if let Ok((rgba, dim)) =
+                    crate::svg_targets::read_project_picture(&svg_targets, &id, &file)
+                {
                     let pic = Picture::upload(self.device, self.queue, &rgba, dim);
+                    self.svg_cache.invalidate_media(&id);
                     self.pictures.insert(id.clone(), (pic, dim));
-                    self.picture_paths.insert(id, file);
+                    self.picture_paths.insert(id.clone(), file);
+                    if let Some(&t) = svg_targets.get(&id) {
+                        self.picture_svg_targets.insert(id, t);
+                    } else {
+                        self.picture_svg_targets.remove(&id);
+                    }
                 } else {
+                    self.svg_cache.invalidate_media(&id);
                     self.pictures.remove(&id);
                     self.picture_paths.remove(&id);
+                    self.picture_svg_targets.remove(&id);
                 }
             } else {
+                self.svg_cache.invalidate_media(&id);
                 self.pictures.remove(&id);
                 self.picture_paths.remove(&id);
+                self.picture_svg_targets.remove(&id);
                 video_files.insert(id, file);
             }
         }
@@ -346,8 +365,32 @@ impl Maker for ProjectMaker<'_> {
             .cloned()
             .collect();
         for id in removed {
+            self.svg_cache.invalidate_media(&id);
             self.picture_paths.remove(&id);
             self.pictures.remove(&id);
+            self.picture_svg_targets.remove(&id);
+        }
+        let svg_rescaled: Vec<(String, PathBuf)> = self
+            .picture_paths
+            .iter()
+            .filter(|(id, path)| {
+                editor_media::picture::is_svg(path)
+                    && self.picture_svg_targets.get(*id) != svg_targets.get(*id)
+            })
+            .map(|(id, path)| (id.clone(), path.clone()))
+            .collect();
+        for (id, file) in svg_rescaled {
+            if let Ok((rgba, dim)) =
+                crate::svg_targets::read_project_picture(&svg_targets, &id, &file)
+            {
+                let pic = Picture::upload(self.device, self.queue, &rgba, dim);
+                self.pictures.insert(id.clone(), (pic, dim));
+                if let Some(&t) = svg_targets.get(&id) {
+                    self.picture_svg_targets.insert(id, t);
+                } else {
+                    self.picture_svg_targets.remove(&id);
+                }
+            }
         }
         self.lotties.add_files(&video_files);
         self.videos.add_files(video_files);
@@ -579,6 +622,7 @@ impl ProjectMaker<'_> {
             video: Some(&kit),
             media_paths: Some(&media_paths),
             node_cache: Some(&self.node_cache),
+            svg_cache: Some(&self.svg_cache),
             color: self.color.as_deref(),
         };
         // Scene evaluation may cache textures written by this encoder. Once
@@ -612,6 +656,7 @@ impl ProjectMaker<'_> {
             return Ok(());
         }
         self.node_cache.clear_vram();
+        self.svg_cache.clear();
         self.kits().passes.clear_caches();
         self.kits().compositor.pool().clear();
         if working == self.kits.working {

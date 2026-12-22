@@ -3,9 +3,9 @@ use super::super::{
     types::{MaskShapeKind, MaskVertex, TriangleDirection},
 };
 use super::helpers::{
-    css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, metadata_to_value, number, object,
-    parse_mask_vertices, parse_vertex_list, path_vertices_to_value, required_number, string,
-    to_metadata, warn_unknown_keys,
+    css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, invalid_enum, metadata_to_value, number,
+    object, parse_font_weight, parse_mask_vertices, parse_vertex_list, path_vertices_to_value,
+    required_number, string, to_metadata, warn_unknown_keys,
 };
 use crate::shape::{ShapeLinearGradient, ShapeStyle};
 use crate::subtitle::{SubtitleCue, SubtitleSegment};
@@ -368,11 +368,7 @@ pub(super) fn text_style(
     let inline = match text("spanLayout")? {
         None | Some("stack") => false,
         Some("inline") => true,
-        Some(other) => {
-            return Err(refuse(format!(
-                "{what} has `spanLayout: {other}`, which 0.1.11 does not have"
-            )));
-        }
+        Some(other) => return Err(invalid_enum(what, "spanLayout", other, "stack, inline")),
     };
     let shadow = match map.get("textShadow") {
         None | Some(Value::Null) => None,
@@ -409,7 +405,7 @@ pub(super) fn text_style(
             let width = number(s, "width", what)?.unwrap_or(0.0);
             if width < 0.0 {
                 return Err(refuse(format!(
-                    "{what}: the stroke's width {width} is negative, which 0.1.11 does not write"
+                    "{what}: `stroke.width` ({width}) must be >= 0"
                 )));
             }
             let color = s.get("color").and_then(Value::as_str).and_then(hex_colour);
@@ -424,20 +420,6 @@ pub(super) fn text_style(
             }
         }
     };
-    let unknown = |key: &str, value: &str| {
-        refuse(format!(
-            "{what} has `{key}: {value}`, which 0.1.11 does not have"
-        ))
-    };
-    let weight = |name: &str| -> Result<u16, ProjectError> {
-        Ok(match name {
-            "normal" => 400,
-            "medium" => 500,
-            "semibold" => 600,
-            "bold" => 700,
-            other => return Err(unknown("fontWeight", other)),
-        })
-    };
     let resolve_family = |raw: &str| -> String {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -451,81 +433,85 @@ pub(super) fn text_style(
         match name {
             "normal" => Ok(false),
             "italic" => Ok(true),
-            other => Err(unknown("fontStyle", other)),
+            other => Err(invalid_enum(what, "fontStyle", other, "normal, italic")),
         }
     };
     let italic = style_name(text("fontStyle")?.unwrap_or("normal"))?;
     let font_size = number(map, "fontSize", what)?.unwrap_or(60.0);
-    let font_weight = weight(text("fontWeight")?.unwrap_or("normal"))?;
+    let font_weight = match map.get("fontWeight").filter(|v| !v.is_null()) {
+        None => 400,
+        Some(v) => parse_font_weight(v, what, warnings)?,
+    };
     let color = colour("color", [255, 255, 255])?.unwrap_or([255, 255, 255]);
     let letter_spacing = number(map, "letterSpacing", what)?.unwrap_or(0.0);
     let underline = flag(map, "underline", what)? == Some(true);
     let item_text = text("text")?.unwrap_or_default().to_owned();
-    let resolve =
-        |span: Option<&Map<String, Value>>, own_text: String| -> Result<Span, ProjectError> {
-            let field = |key: &str| -> Result<Option<&Value>, ProjectError> {
-                Ok(span.and_then(|s| s.get(key)).filter(|v| !v.is_null()))
-            };
-            let span_text = |key: &str| -> Result<Option<&str>, ProjectError> {
-                match field(key)? {
-                    None => Ok(None),
-                    Some(Value::String(v)) => Ok(Some(v.as_str())),
-                    Some(v) => Err(refuse(format!("{what}: a span's `{key}` is {v}, not text"))),
-                }
-            };
-            let span_number = |key: &str| -> Result<Option<f64>, ProjectError> {
-                match field(key)? {
-                    None => Ok(None),
-                    Some(v) => v
-                        .as_f64()
-                        .map(Some)
-                        .ok_or_else(|| refuse(format!("{what}: a span's `{key}` is not a number"))),
-                }
-            };
-            let span_family = match span_text("fontFamily")? {
-                Some(name) => resolve_family(name),
-                None => family.clone(),
-            };
-            let span_italic = match span_text("fontStyle")? {
-                Some(name) => style_name(name)?,
-                None => italic,
-            };
-            let size = span_number("fontSize")?.unwrap_or(font_size);
-            if size.is_nan() || size <= 0.0 {
-                return Err(not_yet(&format!("is {size} px")));
-            }
-            let span_weight = match span_text("fontWeight")? {
-                Some(name) => weight(name)?,
-                None => font_weight,
-            };
-            let span_color = match field("color")? {
-                None => color,
-                Some(v) => v.as_str().and_then(hex_colour).ok_or_else(|| {
-                    refuse(format!(
-                        "{what}: a span's colour {v} is not #rrggbb, which v2 does not read yet"
-                    ))
-                })?,
-            };
-            let span_underline = match field("underline")? {
-                None => underline,
-                Some(v) => v.as_bool().ok_or_else(|| {
-                    refuse(format!("{what}: a span's `underline` is not true or false"))
-                })?,
-            };
-            Ok(Span {
-                text: own_text,
-                font: Font {
-                    family: span_family,
-                    size,
-                    weight: span_weight,
-                    italic: span_italic,
-                },
-                letter_spacing: span_number("letterSpacing")?.unwrap_or(letter_spacing),
-                color: span_color,
-                underline: span_underline,
-                own_size: span_number("fontSize")?.is_some(),
-            })
+    let resolve = |span: Option<&Map<String, Value>>,
+                   own: String,
+                   w: &mut Vec<String>|
+     -> Result<Span, ProjectError> {
+        let field = |key: &str| -> Result<Option<&Value>, ProjectError> {
+            Ok(span.and_then(|s| s.get(key)).filter(|v| !v.is_null()))
         };
+        let span_text = |key: &str| -> Result<Option<&str>, ProjectError> {
+            match field(key)? {
+                None => Ok(None),
+                Some(Value::String(v)) => Ok(Some(v.as_str())),
+                Some(v) => Err(refuse(format!("{what}: a span's `{key}` is {v}, not text"))),
+            }
+        };
+        let span_number = |key: &str| -> Result<Option<f64>, ProjectError> {
+            match field(key)? {
+                None => Ok(None),
+                Some(v) => v
+                    .as_f64()
+                    .map(Some)
+                    .ok_or_else(|| refuse(format!("{what}: a span's `{key}` is not a number"))),
+            }
+        };
+        let span_family = span_text("fontFamily")?
+            .map(resolve_family)
+            .unwrap_or_else(|| family.clone());
+        let span_italic = span_text("fontStyle")?
+            .map(style_name)
+            .transpose()?
+            .unwrap_or(italic);
+        let size = span_number("fontSize")?.unwrap_or(font_size);
+        if size.is_nan() || size <= 0.0 {
+            return Err(not_yet(&format!("is {size} px")));
+        }
+        let span_weight = match field("fontWeight")? {
+            Some(v) => parse_font_weight(v, what, w)?,
+            None => font_weight,
+        };
+        let span_color = match field("color")? {
+            None => color,
+            Some(v) => v.as_str().and_then(hex_colour).ok_or_else(|| {
+                refuse(format!(
+                    "{what}: a span's colour {v} is not #rrggbb, which v2 does not read yet"
+                ))
+            })?,
+        };
+        let span_underline = match field("underline")? {
+            None => underline,
+            Some(v) => v.as_bool().ok_or_else(|| {
+                refuse(format!("{what}: a span's `underline` is not true or false"))
+            })?,
+        };
+        Ok(Span {
+            text: own,
+            font: Font {
+                family: span_family,
+                size,
+                weight: span_weight,
+                italic: span_italic,
+            },
+            letter_spacing: span_number("letterSpacing")?.unwrap_or(letter_spacing),
+            color: span_color,
+            underline: span_underline,
+            own_size: span_number("fontSize")?.is_some(),
+        })
+    };
     let mut spans = Vec::new();
     if let Some(list) = map.get("textSpans").filter(|v| !v.is_null()) {
         for entry in list
@@ -549,24 +535,38 @@ pub(super) fn text_style(
                 warnings,
             );
             if let Some(own) = s.get("text").and_then(Value::as_str) {
-                spans.push(resolve(Some(s), own.to_owned())?);
+                spans.push(resolve(Some(s), own.to_owned(), warnings)?);
             }
         }
     }
     if spans.is_empty() {
-        spans.push(resolve(None, item_text.clone())?);
+        spans.push(resolve(None, item_text.clone(), warnings)?);
     }
     let align = match text("textAlign")?.unwrap_or("center") {
         "left" => HAlign::Left,
         "right" => HAlign::Right,
         "center" => HAlign::Center,
-        other => return Err(unknown("textAlign", other)),
+        other => {
+            return Err(invalid_enum(
+                what,
+                "textAlign",
+                other,
+                "left, center, right",
+            ));
+        }
     };
     let vertical = match text("verticalAlign")?.unwrap_or("middle") {
         "top" => VAlign::Top,
         "bottom" => VAlign::Bottom,
         "middle" => VAlign::Middle,
-        other => return Err(unknown("verticalAlign", other)),
+        other => {
+            return Err(invalid_enum(
+                what,
+                "verticalAlign",
+                other,
+                "top, middle, bottom",
+            ));
+        }
     };
     let background = match map.get("backgroundColor") {
         None | Some(Value::Null) => None,

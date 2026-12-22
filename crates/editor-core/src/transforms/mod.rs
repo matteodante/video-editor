@@ -180,6 +180,7 @@ pub struct ResolvedCrop {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FitMode {
     Contain,
+    Cover,
     Fill,
 }
 
@@ -314,12 +315,36 @@ pub fn contained_rect(sw: f64, sh: f64, cw: f64, ch: f64) -> Rect {
     }
 }
 
-fn refit_media_rect(sw: f64, sh: f64, cw: f64, ch: f64, crop: &ResolvedCrop) -> Rect {
+pub fn covered_rect(sw: f64, sh: f64, cw: f64, ch: f64) -> Rect {
+    if ![sw, sh, cw, ch].into_iter().all(positive_finite) {
+        return Rect {
+            x: 0.0,
+            y: 0.0,
+            width: cw.max(0.0),
+            height: ch.max(0.0),
+        };
+    }
+    let fit_scale = (cw / sw).max(ch / sh);
+    let width = sw * fit_scale;
+    let height = sh * fit_scale;
+    Rect {
+        x: (cw - width) / 2.0,
+        y: (ch - height) / 2.0,
+        width,
+        height,
+    }
+}
+
+fn refit_media_rect(sw: f64, sh: f64, cw: f64, ch: f64, crop: &ResolvedCrop, fit: FitMode) -> Rect {
     let remaining_w = (1.0 - crop.left - crop.right).max(1e-6);
     let remaining_h = (1.0 - crop.top - crop.bottom).max(1e-6);
     let cropped_w = sw * remaining_w;
     let cropped_h = sh * remaining_h;
-    let fitted = contained_rect(cropped_w, cropped_h, cw, ch);
+    let fitted = if fit == FitMode::Cover {
+        covered_rect(cropped_w, cropped_h, cw, ch)
+    } else {
+        contained_rect(cropped_w, cropped_h, cw, ch)
+    };
     let scale = fitted.width / cropped_w;
     Rect {
         x: fitted.x - sw * crop.left * scale,
@@ -340,7 +365,7 @@ pub fn media_crop_layout(
     let resolved = resolve_crop(crop);
     let valid = [sw, sh, cw, ch].into_iter().all(positive_finite);
     let media_rect = if crop.and_then(|c| c.refit) == Some(true) && valid {
-        refit_media_rect(sw, sh, cw, ch, &resolved)
+        refit_media_rect(sw, sh, cw, ch, &resolved, fit)
     } else if fit == FitMode::Fill {
         Rect {
             x: 0.0,
@@ -348,6 +373,8 @@ pub fn media_crop_layout(
             width: cw.max(0.0),
             height: ch.max(0.0),
         }
+    } else if fit == FitMode::Cover {
+        covered_rect(sw, sh, cw, ch)
     } else {
         contained_rect(sw, sh, cw, ch)
     };
@@ -357,11 +384,33 @@ pub fn media_crop_layout(
         top: media_rect.height * resolved.top,
         bottom: media_rect.height * resolved.bottom,
     };
-    let crop_viewport_rect = Rect {
+    let raw_crop_vp = Rect {
         x: media_rect.x + crop_pixels.left,
         y: media_rect.y + crop_pixels.top,
         width: (media_rect.width - crop_pixels.left - crop_pixels.right).max(0.0),
         height: (media_rect.height - crop_pixels.top - crop_pixels.bottom).max(0.0),
+    };
+    let clamp_to_box = |x: f64, y: f64, r: f64, b: f64| -> Rect {
+        let bx = x.max(0.0);
+        let by = y.max(0.0);
+        let br = r.min(cw.max(0.0));
+        let bb = b.min(ch.max(0.0));
+        Rect {
+            x: bx,
+            y: by,
+            width: (br - bx).max(0.0),
+            height: (bb - by).max(0.0),
+        }
+    };
+    let crop_viewport_rect = if fit == FitMode::Cover {
+        clamp_to_box(
+            raw_crop_vp.x,
+            raw_crop_vp.y,
+            raw_crop_vp.x + raw_crop_vp.width,
+            raw_crop_vp.y + raw_crop_vp.height,
+        )
+    } else {
+        raw_crop_vp
     };
     let reference = softness_reference(media_rect.width, media_rect.height);
     let raw_softness = if reference.is_finite() && reference > 0.0 {
@@ -391,11 +440,15 @@ pub fn media_crop_layout(
     let raw_y = crop_viewport_rect.y - outer.top;
     let raw_r = raw_x + (crop_viewport_rect.width + outer.left + outer.right).max(0.0);
     let raw_b = raw_y + (crop_viewport_rect.height + outer.top + outer.bottom).max(0.0);
-    let viewport_rect = Rect {
-        x: raw_x.floor(),
-        y: raw_y.floor(),
-        width: raw_r.ceil() - raw_x.floor(),
-        height: raw_b.ceil() - raw_y.floor(),
+    let viewport_rect = if fit == FitMode::Cover {
+        clamp_to_box(raw_x, raw_y, raw_r, raw_b)
+    } else {
+        Rect {
+            x: raw_x.floor(),
+            y: raw_y.floor(),
+            width: raw_r.ceil() - raw_x.floor(),
+            height: raw_b.ceil() - raw_y.floor(),
+        }
     };
     let feather_in = |edge: f64, outer_edge: f64| {
         if edge > 0.0 {

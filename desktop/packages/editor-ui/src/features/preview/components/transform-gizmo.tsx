@@ -27,7 +27,11 @@ import {
 import { notifyOnBlockedMouseDragIntent } from '../utils/mouse-drag-intent'
 import { getSourceDimensions, hasCornerPin } from '@/features/preview/deps/composition-runtime'
 import { expandTextTransformForPreview } from '../utils/text-layout'
-import { calculateMediaCropLayout, resolveCropSettings } from '@/shared/utils/media-crop'
+import {
+  calculateMediaCropLayout,
+  resolveCropSettings,
+  resolveMediaCropFitMode,
+} from '@/shared/utils/media-crop'
 import {
   calculateCropFromDrag,
   clearCropPreview,
@@ -237,24 +241,24 @@ export function TransformGizmo({
 
   const cropLayout = useMemo(() => {
     if (!sourceDimensions || hasCornerPin(item.cornerPin)) return null
-    const stretched =
-      currentTransform.aspectRatioLocked === false || item.transform?.aspectRatioLocked === false
+    const fitMode = resolveMediaCropFitMode(
+      item.type === 'video' ? item : { type: item.type, transform: item.transform },
+      currentTransform.aspectRatioLocked,
+    )
     return calculateMediaCropLayout(
       sourceDimensions.width,
       sourceDimensions.height,
       currentTransform.width,
       currentTransform.height,
       currentCrop,
-      item.type === 'composition' || stretched ? 'fill' : 'contain',
+      fitMode,
     )
   }, [
     currentCrop,
     currentTransform.aspectRatioLocked,
     currentTransform.height,
     currentTransform.width,
-    item.cornerPin,
-    item.transform?.aspectRatioLocked,
-    item.type,
+    item,
     sourceDimensions,
   ])
 

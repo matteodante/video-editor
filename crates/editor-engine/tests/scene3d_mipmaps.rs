@@ -188,6 +188,7 @@ fn distant_oblique_3d_checkerboard_uses_mips_and_avoids_shimmer() {
             video: None,
             media_paths: None,
             node_cache: None,
+            svg_cache: None,
             color: None,
         };
         let target_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -369,6 +370,7 @@ fn lit_3d_quad_clamps_uv_edges_without_wrapping_opposite_side() {
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
     let target_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -517,6 +519,7 @@ fn perf_20_layer_3d_1080p_mipmaps() {
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
 

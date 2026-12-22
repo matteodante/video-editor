@@ -158,6 +158,7 @@ fn render_lit_scene(
         video: None,
         media_paths: Some(media_paths),
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
 
@@ -613,6 +614,7 @@ fn perf_1080p_and_4k_two_shadow_lights_extruded_text_and_50k_tri_gltf() {
             video: None,
             media_paths: Some(&media_paths),
             node_cache: None,
+            svg_cache: None,
             color: None,
         };
 

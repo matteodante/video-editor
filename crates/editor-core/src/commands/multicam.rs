@@ -103,6 +103,7 @@ fn build_video_layer(
             motion_blur: None,
             shadow_pieces: Vec::new(),
             shadow_ranges: Vec::new(),
+            fit: None,
         },
         source_size,
         transform: None,

@@ -852,6 +852,7 @@ impl EngineApi {
                 .values()
                 .flat_map(|c| c.timeline.layers()),
         );
+        let svg_targets = crate::svg_targets::project_svg_target_sizes(project, None);
         for layer in all_layers {
             match &layer.content {
                 Content::Video { media_id, .. } => {
@@ -863,7 +864,8 @@ impl EngineApi {
                     if !pictures.contains_key(media_id)
                         && let Some(file) = resolved_media.get(media_id)
                     {
-                        let (rgba, size) = editor_media::picture::read_picture(file)?;
+                        let (rgba, size) =
+                            crate::svg_targets::read_project_picture(&svg_targets, media_id, file)?;
                         pictures.insert(
                             media_id.clone(),
                             (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
@@ -954,6 +956,7 @@ impl EngineApi {
             video: Some(&kit),
             media_paths: Some(&resolved_media),
             node_cache: node_cache.as_ref(),
+            svg_cache: None,
             color: color.as_ref(),
         };
 

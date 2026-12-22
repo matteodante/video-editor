@@ -447,6 +447,37 @@ pub(in crate::commands) fn exec(
                 old_crop,
             })
         }
+        Command::SetFit {
+            composition_id,
+            item_id,
+            fit,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let slot = match &mut layer.content {
+                Content::Image { fit: slot, .. } | Content::Video { fit: slot, .. } => slot,
+                _ => {
+                    return Err(SessionError::Invalid {
+                        reason: format!("layer `{item_id}` is not a video or image layer"),
+                    });
+                }
+            };
+            let old_fit = *slot;
+            *slot = *fit;
+            delta.changes.push(ChangeKind::Transforms);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreFit {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_fit,
+            })
+        }
         Command::SetGuide {
             composition_id,
             item_id,

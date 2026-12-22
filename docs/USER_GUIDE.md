@@ -5,7 +5,7 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 ## 1. Workspaces & Icon-Tab Inspector
 
 - **Built-in Workspaces:** Switch between **Edit** (`Alt+1`), **Color** (`Alt+2`), **Motion** (`Alt+3`), and **Audio**, or open the **Workspaces** dialog to save custom dock layouts, reset defaults, or enable **Second-Monitor Transmit** on an external display.
-- **Icon-Tab Inspector:** Selecting a clip opens the right-hand inspector with compact icon tabs showing only the groups relevant to the selected layer(s): **Transform**, contextual **Content**, **Effects**, **3D / VFX** (Scene 3D, Particles, Tracking & Warp, and Expression Controls), **Motion**, and **Audio**. Editing a shared field across a multi-selection updates all selected clips atomically.
+- **Icon-Tab Inspector:** Selecting a clip opens the right-hand inspector with compact icon tabs showing only the groups relevant to the selected layer(s): **Transform** (including **Fit** for video and image layers: `contain` default letterbox, `cover` center-crop to fill the box, and `stretch` to fill without preserving aspect ratio, in both 2D and 3D), contextual **Content**, **Effects**, **3D / VFX** (Scene 3D, Particles, Tracking & Warp, and Expression Controls), **Motion**, and **Audio**. Editing a shared field across a multi-selection updates all selected clips atomically.
 - **Persistent SSD Disk Cache:** Cached renders persist across sessions on disk with automatic LRU eviction and can be cleared safely without touching source media.
 - **10 Languages & Customizable Palette:** Switch UI language in the top bar or **Settings** (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`), and customize the interface palette under **Settings → Appearance** (built-in dark presets plus custom surface and accent pickers with automatic contrast).
 
@@ -35,8 +35,9 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 
 ## 5. Text Animators, Shapes, Expressions & Templates
 
+- **Text Properties, Font Weights & Padding:** Text and subtitle layers default to `textPadding: 16` (16 px of inner padding on each side of the text box; set `textPadding: 0` when aligning text flush to a container edge). `fontWeight` accepts `"normal"`, `"medium"`, `"semibold"`, `"bold"` or CSS numeric weights `100`–`900` (number or string): `400`→`normal`, `500`→`medium`, `600`→`semibold`, `700`→`bold`; `100`–`300` map to `normal` (400) and `800`–`900` map to `bold` (700) with a project warning, and saving writes the canonical weight name.
 - **Text Animators & Text-on-Path:** Add stackable **Text Animators** with Range or Wiggly selectors driving per-character position, scale, rotation, opacity, color, and blur, or attach titles to a Bezier path. Full HarfBuzz shaping handles Unicode BiDi, Arabic, CJK, variable fonts, and color emoji.
-- **Procedural Shapes & Auto-Orient:** Stack **Trim Paths**, **Repeater**, **Taper**, **Wiggle**, and **Boolean Merge Paths** operators on vector shapes, and enable **Auto-Orient Along Path** on animated motion paths.
+- **Procedural Shapes & Auto-Orient:** Stack **Trim Paths**, **Repeater**, **Taper**, **Wiggle**, and **Boolean Merge Paths** operators on vector shapes, import **SVG** files natively as crisp vector-rasterized image layers (offline, no external references, auto-rasterized up to 4096 px when scaled up; `<text>` elements in SVGs are not rendered offline and trigger a probe/import warning — convert text to outlines/paths before importing), and enable **Auto-Orient Along Path** on animated motion paths.
 - **Graph Editor, Expressions & Templates:** Edit keyframes in the **Value Graph** and **Speed Graph**, write After Effects–compatible expressions (`wiggle`, `loopOut`, `valueAtTime`, `sourceRectAtTime`, `toComp`, Expression Controls), and promote composition controls into reusable **Motion Graphics Templates**.
 
 ## 6. Audio Mixer, DSP, Voice Isolation & Plugins

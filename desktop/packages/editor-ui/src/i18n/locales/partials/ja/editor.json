@@ -509,7 +509,12 @@
       "horizontal": "左右",
       "horizontalMixed": "左右（混在）",
       "vertical": "上下",
-      "verticalMixed": "上下（混在）"
+      "verticalMixed": "上下（混在）",
+      "fit": "フィット",
+      "fitContain": "収める",
+      "fitCover": "カバー",
+      "fitStretch": "引き伸ばす",
+      "fitMixed": "混在"
     },
     "shapeSection": {
       "shape": "シェイプ",

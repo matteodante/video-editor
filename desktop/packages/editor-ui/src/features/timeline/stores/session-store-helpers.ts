@@ -176,6 +176,7 @@ function commandReferencesMissingTarget(
     case 'setItemEffects':
     case 'setTransform':
     case 'setCrop':
+    case 'setFit':
     case 'addEffect':
     case 'removeEffect':
     case 'updateEffectParam':

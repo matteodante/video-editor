@@ -1,6 +1,6 @@
 use super::super::{
     ProjectError, refuse,
-    types::{MaskVertex, MetadataValue, TimelineMarker},
+    types::{MaskVertex, MediaFit, MetadataValue, TimelineMarker},
 };
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -451,6 +451,147 @@ pub(super) fn parse_timeline_markers(
     }
     markers.sort_by(|a, b| a.frame.cmp(&b.frame).then_with(|| a.id.cmp(&b.id)));
     Ok(markers)
+}
+
+pub(super) const FONT_WEIGHT_ALLOWED: &str = "normal, medium, semibold, bold, or CSS numeric weight 100-900 (100, 200, 300, 400, 500, 600, 700, 800, 900)";
+pub(super) const TRANSITION_TIMING_ALLOWED: &str =
+    "linear, spring, ease-in, ease-out, ease-in-out, cubic-bezier";
+pub(super) const TRANSITION_DIR_ALLOWED: &str = "from-left, from-right, from-top, from-bottom";
+pub(super) const MEDIA_FIT_ALLOWED: &str = "contain, cover, stretch";
+
+pub(super) fn parse_media_fit(
+    map: &Map<String, Value>,
+    what: &str,
+) -> Result<Option<MediaFit>, ProjectError> {
+    match map.get("fit") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_str() {
+            Some("contain") => Ok(Some(MediaFit::Contain)),
+            Some("cover") => Ok(Some(MediaFit::Cover)),
+            Some("stretch") => Ok(Some(MediaFit::Stretch)),
+            _ => Err(invalid_enum_value(what, "fit", v, MEDIA_FIT_ALLOWED)),
+        },
+    }
+}
+
+pub(super) fn parse_transition_timing_val(
+    value: Option<&Value>,
+    bezier: Option<crate::keyframes::Bezier>,
+    what: &str,
+) -> Result<crate::transitions::Timing, ProjectError> {
+    use crate::transitions::Timing;
+    match value {
+        None | Some(Value::Null) => Ok(Timing::Linear),
+        Some(v) => match v.as_str() {
+            Some("linear") | Some("spring") => Ok(Timing::Linear),
+            Some("ease-in") => Ok(Timing::EaseIn),
+            Some("ease-out") => Ok(Timing::EaseOut),
+            Some("ease-in-out") => Ok(Timing::EaseInOut),
+            Some("cubic-bezier") => Ok(Timing::CubicBezier(bezier)),
+            _ => Err(invalid_enum_value(
+                what,
+                "timing",
+                v,
+                TRANSITION_TIMING_ALLOWED,
+            )),
+        },
+    }
+}
+
+pub(super) fn parse_transition_dir_val(
+    value: Option<&Value>,
+    presentation: &str,
+    what: &str,
+) -> Result<u32, ProjectError> {
+    match value {
+        None | Some(Value::Null) => Ok(if presentation == "edgeWipe" { 2 } else { 0 }),
+        Some(v) => match v.as_str() {
+            Some("from-left") => Ok(0),
+            Some("from-right") => Ok(1),
+            Some("from-top") => Ok(2),
+            Some("from-bottom") => Ok(3),
+            _ => Err(invalid_enum_value(
+                what,
+                "direction",
+                v,
+                TRANSITION_DIR_ALLOWED,
+            )),
+        },
+    }
+}
+
+pub(super) fn invalid_enum(what: &str, field: &str, value: &str, allowed: &str) -> ProjectError {
+    refuse(format!(
+        "{what} has invalid `{field}: {value}` (allowed: {allowed})"
+    ))
+}
+
+pub(super) fn invalid_enum_value(
+    what: &str,
+    field: &str,
+    value: &Value,
+    allowed: &str,
+) -> ProjectError {
+    refuse(format!(
+        "{what} has invalid `{field}: {value}` (allowed: {allowed})"
+    ))
+}
+
+pub(super) fn parse_font_weight(
+    value: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<u16, ProjectError> {
+    let warn_mapped = |warnings: &mut Vec<String>, raw: u16, target_name: &str, target_num: u16| {
+        warnings.push(format!(
+            "{what}: `fontWeight: {raw}` is mapped to `{target_name}` ({target_num}) because supported weights are normal (400), medium (500), semibold (600), and bold (700)"
+        ));
+    };
+    let map_numeric = |warnings: &mut Vec<String>, num: u64| -> Option<u16> {
+        match num {
+            100 | 200 | 300 => {
+                warn_mapped(warnings, num as u16, "normal", 400);
+                Some(400)
+            }
+            400 => Some(400),
+            500 => Some(500),
+            600 => Some(600),
+            700 => Some(700),
+            800 | 900 => {
+                warn_mapped(warnings, num as u16, "bold", 700);
+                Some(700)
+            }
+            _ => None,
+        }
+    };
+    match value {
+        Value::String(s) => match s.as_str() {
+            "normal" => Ok(400),
+            "medium" => Ok(500),
+            "semibold" => Ok(600),
+            "bold" => Ok(700),
+            other => other
+                .parse::<u64>()
+                .ok()
+                .and_then(|n| map_numeric(warnings, n))
+                .ok_or_else(|| invalid_enum(what, "fontWeight", other, FONT_WEIGHT_ALLOWED)),
+        },
+        Value::Number(n) => {
+            let int = n.as_u64().or_else(|| {
+                n.as_f64()
+                    .filter(|f| f.is_finite() && f.fract() == 0.0 && *f >= 0.0)
+                    .map(|f| f as u64)
+            });
+            int.and_then(|num| map_numeric(warnings, num))
+                .ok_or_else(|| invalid_enum_value(what, "fontWeight", value, FONT_WEIGHT_ALLOWED))
+        }
+        other => Err(invalid_enum_value(
+            what,
+            "fontWeight",
+            other,
+            FONT_WEIGHT_ALLOWED,
+        )),
+    }
 }
 
 #[cfg(test)]

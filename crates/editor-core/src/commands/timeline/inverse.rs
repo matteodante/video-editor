@@ -314,6 +314,35 @@ pub(in crate::commands) fn apply_inverse(
                 vec![item_id.clone()],
             ))
         }
+        InverseOp::RestoreFit {
+            composition_id,
+            item_id,
+            old_fit,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let slot = match &mut layer.content {
+                Content::Image { fit: slot, .. } | Content::Video { fit: slot, .. } => slot,
+                _ => {
+                    return Err(SessionError::Invalid {
+                        reason: format!("layer `{item_id}` is not a video or image layer"),
+                    });
+                }
+            };
+            *slot = *old_fit;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Transforms,
+                vec![item_id.clone()],
+            ))
+        }
         InverseOp::RestoreGuide {
             composition_id,
             item_id,

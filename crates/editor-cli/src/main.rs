@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod apply_summary;
 mod captions;
 mod interchange;
 mod media;
@@ -101,6 +102,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
             let base_rev = flag("--base-revision");
             let out_path = flag("--out");
             let in_place = args.iter().any(|a| a == "--in-place");
+            let summary = args.iter().any(|a| a == "--summary");
             match command_spec {
                 Some(cmd_spec) => (|| -> Result<(), CliError> {
                     let parsed_base = base_rev
@@ -125,14 +127,24 @@ fn run_cli(args: Vec<String>) -> ExitCode {
                     } else {
                         ApplyTarget::DryRun
                     };
-                    let outcome = apply_commands_to_file(
+                    let (outcome, all_deltas, warnings) = apply_commands_to_file_detailed(
                         Path::new(&args[1]),
                         &cmd_spec,
                         parsed_base,
                         output_target,
                     )?;
-                    let json = serde_json::to_string(&outcome)
-                        .map_err(|e| CliError::from(format!("serialize apply result: {e}")))?;
+                    let json = if summary {
+                        let compact = apply_summary::summarize_apply(
+                            outcome.revision,
+                            outcome.written,
+                            &all_deltas,
+                            &warnings,
+                        );
+                        serde_json::to_string(&compact)
+                    } else {
+                        serde_json::to_string(&outcome)
+                    }
+                    .map_err(|e| CliError::from(format!("serialize apply result: {e}")))?;
                     println!("{json}");
                     Ok(())
                 })(),
@@ -451,7 +463,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe [--record] <file>\n       editor waveform <file> [--rate R]\n       editor beats <media> --models <dir> --runtime <onnxruntime library> [--bpm <tempo>] [--first-downbeat <seconds>] [--beats-per-bar <n>]\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor scenes <file> [--min-still <seconds>] [--clip <seconds>] [--count <n>]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place] [--summary]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe [--record] <file>\n       editor waveform <file> [--rate R]\n       editor beats <media> --models <dir> --runtime <onnxruntime library> [--bpm <tempo>] [--first-downbeat <seconds>] [--beats-per-bar <n>]\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor scenes <file> [--min-still <seconds>] [--clip <seconds>] [--count <n>]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]
        editor interchange <export|import> <input> --out <output> [--format otio|fcpxml|edl|aaf] [--name <title>] [--drop-frame] [--sample-rate <hz>] [--fps <fps>] [--width W --height H]";
 
 fn resolve_project_media(
@@ -835,6 +847,7 @@ fn render(
             .values()
             .flat_map(|c| c.timeline.layers()),
     );
+    let svg_targets = editor_engine::svg_targets::project_svg_target_sizes(&project, None);
     for layer in layers {
         match &layer.content {
             Content::Video { media_id, .. } => {
@@ -842,7 +855,11 @@ fn render(
             }
             Content::Image { media_id, .. } => {
                 if !pictures.contains_key(media_id) {
-                    let (rgba, size) = editor_media::picture::read_picture(file_of(media_id)?)?;
+                    let (rgba, size) = editor_engine::svg_targets::read_project_picture(
+                        &svg_targets,
+                        media_id,
+                        file_of(media_id)?,
+                    )?;
                     pictures.insert(
                         media_id.clone(),
                         (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
@@ -922,6 +939,7 @@ fn render(
         video: Some(&kit),
         media_paths: Some(&resolved_media),
         node_cache: node_cache.as_ref(),
+        svg_cache: None,
         color: color.as_ref(),
     };
     let (width, height) = (project.width, project.height);
@@ -1498,12 +1516,23 @@ fn read_command_spec(spec: &str) -> Result<String, CliError> {
     }
 }
 
+#[cfg(test)]
 fn apply_commands_to_file(
     project_file: &Path,
     command_spec: &str,
     base_revision: Option<u64>,
     target: ApplyTarget<'_>,
 ) -> Result<ApplyResult, CliError> {
+    apply_commands_to_file_detailed(project_file, command_spec, base_revision, target)
+        .map(|(outcome, _, _)| outcome)
+}
+
+fn apply_commands_to_file_detailed(
+    project_file: &Path,
+    command_spec: &str,
+    base_revision: Option<u64>,
+    target: ApplyTarget<'_>,
+) -> Result<(ApplyResult, Vec<SessionDelta>, Vec<String>), CliError> {
     let _lock = match target {
         ApplyTarget::InPlace => {
             Some(editor_engine::api::acquire_project_lock(project_file).map_err(CliError::from)?)
@@ -1587,12 +1616,14 @@ fn apply_commands_to_file(
         .last()
         .cloned()
         .ok_or_else(|| CliError::from("no commands executed"))?;
-    Ok(ApplyResult {
+    let warnings = session.project().warnings.clone();
+    let result = ApplyResult {
         revision: session.revision(),
         delta: last_delta,
-        deltas: if is_batch { Some(deltas) } else { None },
+        deltas: if is_batch { Some(deltas.clone()) } else { None },
         written: dest.is_some(),
-    })
+    };
+    Ok((result, deltas, warnings))
 }
 
 fn validate_cli_command_ocio_pre(cmd: &Command) -> Result<(), CliError> {

@@ -6,11 +6,9 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { findBeatModel } from './beat-model.mjs'
 import { LIBRARY_TOOLS, handleLibraryCall } from './library.mjs'
 
-const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGED_SDK_REF = path.resolve(here, '../sdk-reference.json')
@@ -116,6 +114,7 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
 
   const cli = resolveEditorCliBin()
   const dryRun = Boolean(options.dryRun)
+  const summary = Boolean(options.summary)
   const beforeText = dryRun ? null : await fs.readFile(projectPath, 'utf8')
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-cmd-'))
   const cmdFile = path.join(tmpDir, 'command.json')
@@ -128,6 +127,9 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
     if (!dryRun) {
       cliArgs.push('--in-place')
     }
+    if (summary) {
+      cliArgs.push('--summary')
+    }
     let stdout
     try {
       const res = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
@@ -139,6 +141,20 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
       await writeBackupSnapshot(projectPath, beforeText)
     }
     const parsed = JSON.parse(stdout)
+    if (summary) {
+      return {
+        saved: Boolean(parsed.written),
+        revision: parsed.revision,
+        commandsApplied: parsed.commandsApplied,
+        changedItemIds: parsed.changedItemIds,
+        changedItemCount: parsed.changedItemCount,
+        changedItemIdsTruncated: Boolean(parsed.changedItemIdsTruncated),
+        warnings: parsed.warnings ?? [],
+        ...(parsed.warningsTruncated ? { warningsTruncated: true } : {}),
+        ...(options.label ? { label: options.label } : {}),
+        durationMs: Math.round(performance.now() - started),
+      }
+    }
     return {
       saved: Boolean(parsed.written),
       revision: parsed.revision,
@@ -472,8 +488,14 @@ function builtinGuideEntries() {
         'title',
         'lottie',
         'corner pin',
+        'fit',
+        'setFit',
+        'contain',
+        'cover',
+        'stretch',
+        'letterbox',
       ],
-      text: 'Animate any transform, crop, mask, layer style, 3D, or effect parameter via `run` with `setKeyframe` (`easing`: `"linear"`, `"ease-in"`, `"ease-out"`, `"ease-in-out"`, `"hold"`, `"cubic-bezier"`, `"spring"`), `removeKeyframe`, `clearKeyframeLane`, and `setPropertyLink`. Configure boolean masks (`setMaskBooleanMode`: `add`/`subtract`/`intersect`/`difference`, `setMaskExpansion`), Track Mattes (alpha/luma matte fields on layers), 6 GPU Layer Styles (`addLayerStyle` with `kind`: `"dropShadow"` | `"innerShadow"` | `"outerGlow"` | `"innerGlow"` | `"bevel"` | `"stroke"`), precomp Time Remapping (`setTimeRemap`), procedural shape operators (Repeater, Wiggle Paths, Zig-Zag, Round Corners, Offset Paths, Merge Paths booleans), Auto-Orient Along Path, and Lottie vector layers.',
+      text: 'Animate any transform, crop, mask, layer style, 3D, or effect parameter via `run` with `setKeyframe` (`easing`: `"linear"`, `"ease-in"`, `"ease-out"`, `"ease-in-out"`, `"hold"`, `"cubic-bezier"`, `"spring"`), `removeKeyframe`, `clearKeyframeLane`, and `setPropertyLink`. Control how video and image layers fit their transform box in 2D and 3D via `setFit` (`fit`: `"contain"` default letterboxed, `"cover"` center-cropped to fill, `"stretch"` fill without preserving aspect ratio, or `null` to clear). Configure boolean masks (`setMaskBooleanMode`: `add`/`subtract`/`intersect`/`difference`, `setMaskExpansion`), Track Mattes (alpha/luma matte fields on layers), 6 GPU Layer Styles (`addLayerStyle` with `kind`: `"dropShadow"` | `"innerShadow"` | `"outerGlow"` | `"innerGlow"` | `"bevel"` | `"stroke"`), precomp Time Remapping (`setTimeRemap`), procedural shape operators (Repeater, Wiggle Paths, Zig-Zag, Round Corners, Offset Paths, Merge Paths booleans), Auto-Orient Along Path, and Lottie vector layers.',
     },
     {
       title: 'Text Animators, Text-on-Path & Unicode/BiDi Typography',
@@ -486,6 +508,10 @@ function builtinGuideEntries() {
         'setTextPath',
         'text on path',
         'bezier text',
+        'textPadding',
+        'text padding',
+        'fontWeight',
+        'font weight',
         'bidi',
         'rtl',
         'cjk',
@@ -494,7 +520,7 @@ function builtinGuideEntries() {
         'variable font',
         'typography',
       ],
-      text: 'Build After Effects-style per-character/word/line text animations via `run` using `addTextAnimator`, `removeTextAnimator`, `setTextAnimators` (range selectors + per-character transform/tracking/fill/opacity), and `setTextPath` (Bézier path text layout). The native `editor-text` engine supports Unicode BiDi/RTL, Arabic/CJK shaping, per-glyph font fallback, color emoji, and variable fonts.',
+      text: 'Text and subtitle layers default to `textPadding: 16` (16 px inner box padding on all sides; set `textPadding: 0` via `insertItems` or `patchItems` for flush edges). `fontWeight` accepts `normal`, `medium`, `semibold`, `bold`, or CSS numeric weights `100`–`900` (number or string): `400`→`normal`, `500`→`medium`, `600`→`semibold`, `700`→`bold`; `100`–`300` map to `normal` (400) and `800`–`900` map to `bold` (700) with a project warning, and saving normalizes to the canonical weight name. Build After Effects-style per-character/word/line text animations via `run` using `addTextAnimator`, `removeTextAnimator`, `setTextAnimators` (range selectors + per-character transform/tracking/fill/opacity), and `setTextPath` (Bézier path text layout). The native `editor-text` engine supports Unicode BiDi/RTL, Arabic/CJK shaping, per-glyph font fallback, color emoji, and variable fonts.',
     },
     {
       title: 'After Effects Expressions, Expression Controls & Motion Graphics Templates',
@@ -839,9 +865,9 @@ function builtinCapabilities() {
       category: 'text',
       title: 'Stackable Text Animators, Text-on-Path & Unicode/BiDi Typography',
       tool: 'run',
-      aliases: ['text animator', 'text on path', 'bezier text', 'range selector', 'bidi', 'cjk', 'arabic', 'emoji', 'variable font'],
+      aliases: ['text animator', 'text on path', 'bezier text', 'range selector', 'textPadding', 'text padding', 'bidi', 'cjk', 'arabic', 'emoji', 'variable font'],
       replaces: ['after effects text animators', 'ffmpeg drawtext'],
-      howTo: 'Call `run` with `addTextAnimator`, `removeTextAnimator`, `setTextAnimators`, and `setTextPath`.',
+      howTo: 'Call `run` with `addTextAnimator`, `removeTextAnimator`, `setTextAnimators`, and `setTextPath`. Text layers default to `textPadding: 16` (16 px inner padding on each side; pass `textPadding: 0` via `insertItems` or `patchItems` for flush edges).',
     },
     {
       id: 'expressions-templates',
@@ -1298,10 +1324,20 @@ function execEditorCli(cli, args, options = {}) {
       mergedOptions = { ...options, env }
     }
   }
-  if (process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cli)) {
-    return execFileAsync(process.execPath, [cli, ...args], mergedOptions)
-  }
-  return execFileAsync(cli, args, mergedOptions)
+  const file = process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cli) ? process.execPath : cli
+  const finalArgs = file === cli ? args : [cli, ...args]
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, finalArgs, mergedOptions, (err, stdout, stderr) => {
+      if (err) {
+        err.stdout = stdout
+        err.stderr = stderr
+        reject(err)
+        return
+      }
+      resolve({ stdout, stderr })
+    })
+    child.stdin?.end()
+  })
 }
 
 function readPngDimensions(buf) {
@@ -1477,7 +1513,7 @@ export const MCP_TOOLS = [
     name: 'run',
     title: 'Read or change a project with typed commands',
     description:
-      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers every Session command: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker/in-out/ui-meta updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`, `setTimelineInOut`, `setUiMeta`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock, `dryRun: true`, and `summary: true` to return a short summary instead of full `deltas` on large batches). Covers every Session command: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker/in-out/ui-meta updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`, `setTimelineInOut`, `setUiMeta`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1494,6 +1530,10 @@ export const MCP_TOOLS = [
         projectPath: { type: 'string', description: 'Path to schema 2.1 project.json (optional if EDITOR_PROJECT is set)' },
         label: { type: 'string', description: 'Short label for backup/audit trail' },
         dryRun: { type: 'boolean', description: 'Validate and compute delta without writing project.json or creating a backup' },
+        summary: {
+          type: 'boolean',
+          description: 'Return a short summary (commandsApplied, capped changedItemIds, revision, warnings) instead of full delta/deltas payloads',
+        },
         inspect: { type: 'boolean', description: 'Read-only inspection of schema 2.1 project metadata, revision, media, and timeline' },
       },
     },
@@ -2038,6 +2078,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       const result = await applyRustCommands(projectPath, payload, {
         baseRevision: args.baseRevision,
         dryRun: Boolean(args.dryRun),
+        summary: Boolean(args.summary),
         label,
       })
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }

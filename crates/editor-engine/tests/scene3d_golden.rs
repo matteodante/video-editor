@@ -149,6 +149,7 @@ fn render_project_with_pictures(
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
 
@@ -632,6 +633,7 @@ fn perf_10_layer_3d_1080p_at_least_30_fps() {
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
 

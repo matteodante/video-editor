@@ -11,5 +11,6 @@ pub mod encode_trim;
 pub mod index;
 pub mod picture;
 pub mod probe;
+pub mod svg;
 pub mod thread;
 pub mod thumbnail;

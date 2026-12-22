@@ -13,7 +13,7 @@ use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, Source};
 use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, layer_corner_radius, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
-use editor_core::project::{Content, Layer, MaskShapeKind};
+use editor_core::project::{Content, Layer, MaskShapeKind, MediaFit};
 use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::transforms::TransformProperties;
@@ -201,6 +201,7 @@ pub(super) fn prepare_3d_layer_picture(
         && !has_crop
         && !has_corner_radius
         && !has_pin
+        && layer.media_fit().is_none()
         && drawer.color.is_none()
         && let Content::Image { media_id, .. } = &layer.content
         && let Some((pic, _)) = (drawer.pictures)(media_id)
@@ -314,7 +315,11 @@ fn slow_path_may_have_alpha(
     if cut_or_effected {
         return true;
     }
-    let contain_fit = aspect_ratio_locked != Some(false);
+    let contain_fit = match layer.media_fit() {
+        Some(MediaFit::Contain) => true,
+        Some(MediaFit::Cover | MediaFit::Stretch) => false,
+        None => aspect_ratio_locked != Some(false),
+    };
     match &layer.content {
         Content::Text(_)
         | Content::Subtitle(_)

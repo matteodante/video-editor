@@ -945,9 +945,11 @@ pub fn export_project_with_alpha_hooks(
         let audio_files = files.clone();
         let mut video_files = HashMap::new();
         let mut pictures = HashMap::new();
+        let svg_targets = crate::svg_targets::project_svg_target_sizes(project, Some(size));
         for (id, file) in files {
             if editor_media::picture::is_picture(&file) {
-                let (rgba, dim) = editor_media::picture::read_picture(&file)?;
+                let (rgba, dim) =
+                    crate::svg_targets::read_project_picture(&svg_targets, &id, &file)?;
                 pictures.insert(
                     id,
                     (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
@@ -1028,6 +1030,7 @@ pub fn export_project_with_alpha_hooks(
             crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
         let pin =
             editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
+        let svg_cache = crate::svg_targets::SvgRasterCache::new();
         let drawer = FrameDrawer {
             device: &gpu.device,
             queue: Some(&gpu.queue),
@@ -1044,6 +1047,7 @@ pub fn export_project_with_alpha_hooks(
             video: Some(&kit),
             media_paths: Some(&all_media_paths),
             node_cache: None,
+            svg_cache: Some(&svg_cache),
             color: color.as_ref(),
         };
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1565,9 +1569,10 @@ fn export_rgba_pipeline(
     let audio_files = files.clone();
     let mut video_files = HashMap::new();
     let mut pictures = HashMap::new();
+    let svg_targets = crate::svg_targets::project_svg_target_sizes(project, Some(size));
     for (id, file) in files {
         if editor_media::picture::is_picture(&file) {
-            let (rgba, dim) = editor_media::picture::read_picture(&file)?;
+            let (rgba, dim) = crate::svg_targets::read_project_picture(&svg_targets, &id, &file)?;
             pictures.insert(
                 id,
                 (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
@@ -1646,6 +1651,7 @@ fn export_rgba_pipeline(
     let scene_passes =
         crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
     let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
+    let svg_cache = crate::svg_targets::SvgRasterCache::new();
     let drawer = FrameDrawer {
         device: &gpu.device,
         queue: Some(&gpu.queue),
@@ -1662,6 +1668,7 @@ fn export_rgba_pipeline(
         video: Some(&kit),
         media_paths: Some(&all_media_paths),
         node_cache: None,
+        svg_cache: Some(&svg_cache),
         color,
     };
 

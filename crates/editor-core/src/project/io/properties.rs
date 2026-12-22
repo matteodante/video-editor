@@ -3,7 +3,7 @@ use super::super::{
     types::{LayerStyle, LivePreview, Transform3D},
 };
 use super::helpers::{
-    flag, hex_colour_alpha, hex_rgba, number, object, parse_mask_vertices, string,
+    flag, hex_colour_alpha, hex_rgba, invalid_enum, number, object, parse_mask_vertices, string,
     warn_unknown_keys,
 };
 use crate::effects::{EFFECTS, Effect, Param};
@@ -594,13 +594,12 @@ pub(super) fn effects(
             what,
         )?;
         warn_unknown_keys(effect, &["type", "gpuEffectType", "params"], what, warnings);
-        if string(effect, "type", what)? != "gpu-effect" {
+        let effect_type = string(effect, "type", what)?;
+        if effect_type != "gpu-effect" {
             if !enabled {
                 continue;
             }
-            return Err(refuse(format!(
-                "{what} has an effect that is not a GPU effect, which 0.1.11 does not draw"
-            )));
+            return Err(invalid_enum(what, "effect.type", effect_type, "gpu-effect"));
         }
         let kind = string(effect, "gpuEffectType", what)?;
         if !is_supported_effect_kind(kind) {

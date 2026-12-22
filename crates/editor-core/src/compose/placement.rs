@@ -5,7 +5,9 @@ use super::{Scene, layer_node};
 use crate::graph;
 use crate::keyframes::{ItemKeyframes, animated_crop, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform, Tessellation};
-use crate::project::{Content, Layer, MaskLayer, MaskShapeKind, ProjectError, TransitionDraw};
+use crate::project::{
+    Content, Layer, MaskLayer, MaskShapeKind, MediaFit, ProjectError, TransitionDraw,
+};
 use crate::transforms::{
     FitMode, Rect, ResolvedTransform, layer_matrix_from_world_affine, media_crop_layout,
     place_media, resolve_crop, resolve_transform,
@@ -283,6 +285,19 @@ pub(super) fn faded_opacity(scene: &Scene, layer: &Layer, frame: i64, opacity: f
     opacity * incoming.min(outgoing)
 }
 
+fn resolved_fit_mode(layer: &Layer, is_comp: bool, stretch: bool) -> FitMode {
+    if is_comp {
+        return FitMode::Fill;
+    }
+    match layer.media_fit() {
+        Some(MediaFit::Contain) => FitMode::Contain,
+        Some(MediaFit::Cover) => FitMode::Cover,
+        Some(MediaFit::Stretch) => FitMode::Fill,
+        None if stretch => FitMode::Fill,
+        None => FitMode::Contain,
+    }
+}
+
 pub fn layer_placement(
     scene: &Scene,
     layer: &Layer,
@@ -397,11 +412,7 @@ fn layer_placement_inner(
         flip_v,
         canvas,
         crop.as_ref(),
-        if composition.is_some() || stretch {
-            FitMode::Fill
-        } else {
-            FitMode::Contain
-        },
+        resolved_fit_mode(layer, composition.is_some(), stretch),
     );
     let rounded = if resolved.corner_radius > 0.0 {
         let is_cropped = resolve_crop(crop.as_ref()) != resolve_crop(None);
@@ -577,11 +588,7 @@ pub fn pin_layer(
         .and_then(|l| l.aspect_ratio_locked)
         .or_else(|| layer.transform.and_then(|t| t.aspect_ratio_locked))
         == Some(false);
-    let fit = if is_comp || stretch {
-        FitMode::Fill
-    } else {
-        FitMode::Contain
-    };
+    let fit = resolved_fit_mode(layer, is_comp, stretch);
     let (outer_left, outer_top, left, top, bw, bh) = if let Some((ow, oh)) = box_override {
         let ol = canvas.0 / 2.0 + resolved.x - ow / 2.0;
         let ot = canvas.1 / 2.0 + resolved.y - oh / 2.0;
@@ -596,7 +603,11 @@ pub fn pin_layer(
                 crop.as_ref(),
                 fit,
             );
-            let mr = layout.media_rect;
+            let mr = if fit == FitMode::Cover {
+                layout.viewport_rect
+            } else {
+                layout.media_rect
+            };
             (ol, ot, ol + mr.x, ot + mr.y, mr.width, mr.height)
         } else {
             (ol, ot, ol, ot, resolved.width, resolved.height)
@@ -605,7 +616,10 @@ pub fn pin_layer(
     if !(bw > 0.0 && bh > 0.0) {
         return Ok(None);
     }
-    let direct_media = picture_size.is_some() && !has_crop && resolved.corner_radius <= 0.0;
+    let direct_media = picture_size.is_some()
+        && !has_crop
+        && resolved.corner_radius <= 0.0
+        && fit != FitMode::Cover;
     let (scene_sx, scene_sy, _) = scene.scale();
     let scaled_pin = pin.for_size_with_scale(bw, bh, (scene_sx, scene_sy));
     let affine = if let Some(wa) =

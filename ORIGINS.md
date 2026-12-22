@@ -724,6 +724,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/bridge-ipc.ts` | `v2` | Electron main IPC registrations for native bridge handlers |
 | `desktop/packages/electron-main/src/bridge-ipc.test.ts` | `v2` | Vitest specs for Electron main bridge IPC handlers |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/item-patch.ts` | `v2` | typed item-patch helper for clip inspector sections |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/media-fit-row.tsx` | `v2` | Transform inspector Fit mode selector (`contain`, `cover`, `stretch`) for video and image layers |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/media-fit-row.test.tsx` | `v2` | Vitest specs for `MediaFitRow` and `cover` media crop layout |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/particles-section.tsx` | `v2` | clip inspector section for 3D GPU particle emitters |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section.tsx` | `v2` | clip inspector section for AI Roto and keyer matte controls |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/scene3d-section.tsx` | `v2` | clip inspector section for 3D layers, lights, extrusion, and materials |

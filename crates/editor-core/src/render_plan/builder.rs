@@ -849,12 +849,11 @@ impl<'a> GraphBuilder<'a> {
         } else {
             h.u8(0);
         }
-        let mut visited_parents = HashSet::new();
         hash_parent_chain(
             &mut h,
             timeline,
             layer.parent.as_ref(),
-            &mut visited_parents,
+            &mut HashSet::new(),
             &self.memo,
         );
         let masks = timeline.masks_over(layer, frame);
@@ -869,9 +868,15 @@ impl<'a> GraphBuilder<'a> {
             hash_metadata_value(&mut h, meta);
         }
         h.option_hash(subcomp_hash);
+        if let Some(f) = layer.media_fit() {
+            h.tag(b"fit");
+            h.str(f.as_str());
+        }
         match &layer.content {
             Content::Null => h.u8(0),
-            Content::Image { media_id, speed } => {
+            Content::Image {
+                media_id, speed, ..
+            } => {
                 h.u8(1);
                 self.hash_media_ref(&mut h, media_id);
                 h.option_f64(*speed);
@@ -884,7 +889,6 @@ impl<'a> GraphBuilder<'a> {
                 remainder,
                 speed,
                 source_fps,
-                ..
             } => {
                 let (cw, ch) =
                     crate::compose::composition_dims(self.project, id, (*width, *height));
@@ -924,6 +928,7 @@ impl<'a> GraphBuilder<'a> {
                 motion_blur,
                 shadow_pieces,
                 shadow_ranges,
+                ..
             } => {
                 h.u8(5);
                 self.hash_media_ref(&mut h, media_id);

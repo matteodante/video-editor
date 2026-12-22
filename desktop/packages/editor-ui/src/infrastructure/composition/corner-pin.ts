@@ -80,14 +80,15 @@ export function resolveCornerPinTargetRect(
     options.sourceHeight !== undefined &&
     options.sourceHeight > 0
   ) {
-    return calculateMediaCropLayout(
+    const layout = calculateMediaCropLayout(
       options.sourceWidth,
       options.sourceHeight,
       containerWidth,
       containerHeight,
       options.crop,
       options.fitMode,
-    ).mediaRect
+    )
+    return options.fitMode === 'cover' ? layout.viewportRect : layout.mediaRect
   }
 
   return {

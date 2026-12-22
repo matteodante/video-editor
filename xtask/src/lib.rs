@@ -1914,7 +1914,6 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-media/src/audio.rs", 1198),
     ("crates/editor-media/src/decode.rs", 2076),
     ("crates/editor-media/src/encode.rs", 2859),
-    ("crates/editor-media/src/probe.rs", 913),
     ("crates/editor-plugins/src/ofx/ffi/host_impl.rs", 2714),
     ("crates/editor-plugins/src/ofx/platform/mod.rs", 956),
     ("crates/editor-vision/src/whisper/mod.rs", 1299),

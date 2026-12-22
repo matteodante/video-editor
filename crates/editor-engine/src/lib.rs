@@ -37,6 +37,7 @@ pub mod scene;
 pub mod scenes;
 pub mod schedule;
 pub mod source;
+pub mod svg_targets;
 pub mod text;
 pub mod tracker;
 pub mod transcript;
