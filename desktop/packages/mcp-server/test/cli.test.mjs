@@ -1,5 +1,6 @@
 // Every tool gives the same answer as a command and as an MCP call.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -223,4 +224,82 @@ test('help lists every tool, and every argument of one', async () => {
   assert.deepEqual(await cli(['frame', '--help']), frame)
   const cliHelp = await cli(['cli', '--help'])
   assert.match(cliHelp.stdout, /usage: editor-mcp cli <subcommand> \[args\.\.\.\]/)
+})
+
+test('run, frame and export do not hang or read stdin when given files and stdin stays open', async () => {
+  const entry = fileURLToPath(new URL('../src/index.mjs', import.meta.url))
+  await withLibraries(1, async ({ dir, projectPath, out }) => {
+    const cmdFile = path.join(dir, 'cmds.json')
+    const frameOut = path.join(dir, 'open-stdin.png')
+    await fs.writeFile(cmdFile, JSON.stringify(rename))
+
+    // In-process check: an unclosed stdin stream that fails if read must never be touched.
+    const untouchedStdin = {
+      async *[Symbol.asyncIterator]() {
+        throw new Error('stdin must not be read when --commands uses @file')
+      },
+    }
+    const sink = { write: () => {} }
+    const directCode = await runCli(['run', projectPath, '--dry-run', '--commands', `@${cmdFile}`], {
+      stdin: untouchedStdin,
+      stdout: sink,
+      stderr: sink,
+      program: 'editor-mcp',
+    })
+    assert.equal(directCode, 0)
+
+    // Subprocess check: keep child.stdin open with nothing written for run, frame, and export.
+    const runWithOpenStdin = (args) =>
+      new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [entry, ...args], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: process.env,
+        })
+        let stdout = ''
+        let stderr = ''
+        child.stdout.on('data', (chunk) => {
+          stdout += chunk
+        })
+        child.stderr.on('data', (chunk) => {
+          stderr += chunk
+        })
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL')
+          reject(new Error(`command hung with open stdin: ${args.join(' ')}\nstderr: ${stderr}`))
+        }, 15_000)
+        child.on('error', (err) => {
+          clearTimeout(timer)
+          reject(err)
+        })
+        child.on('exit', (code, signal) => {
+          clearTimeout(timer)
+          child.stdin.destroy()
+          resolve({ code, signal, stdout, stderr })
+        })
+      })
+
+    const runRes = await runWithOpenStdin(['run', projectPath, '--commands', `@${cmdFile}`])
+    assert.equal(runRes.code, 0, runRes.stderr)
+    assert.equal(JSON.parse(runRes.stdout).saved, true)
+
+    const frameRes = await runWithOpenStdin(['frame', projectPath, '0', '--out-path', frameOut])
+    assert.equal(frameRes.code, 0, frameRes.stderr)
+    assert.equal((await fs.readFile(frameOut)).subarray(1, 4).toString(), 'PNG')
+
+    const exportRes = await runWithOpenStdin([
+      'export',
+      projectPath,
+      out,
+      '--codec',
+      'h264',
+      '--audio-codec',
+      'none',
+      '--from',
+      '0',
+      '--to',
+      '2',
+    ])
+    assert.equal(exportRes.code, 0, exportRes.stderr)
+    assert.equal(JSON.parse(exportRes.stdout).status, 'completed')
+  })
 })

@@ -6,11 +6,9 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { findBeatModel } from './beat-model.mjs'
 import { LIBRARY_TOOLS, handleLibraryCall } from './library.mjs'
 
-const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGED_SDK_REF = path.resolve(here, '../sdk-reference.json')
@@ -1298,10 +1296,20 @@ function execEditorCli(cli, args, options = {}) {
       mergedOptions = { ...options, env }
     }
   }
-  if (process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cli)) {
-    return execFileAsync(process.execPath, [cli, ...args], mergedOptions)
-  }
-  return execFileAsync(cli, args, mergedOptions)
+  const file = process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cli) ? process.execPath : cli
+  const finalArgs = file === cli ? args : [cli, ...args]
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, finalArgs, mergedOptions, (err, stdout, stderr) => {
+      if (err) {
+        err.stdout = stdout
+        err.stderr = stderr
+        reject(err)
+        return
+      }
+      resolve({ stdout, stderr })
+    })
+    child.stdin?.end()
+  })
 }
 
 function readPngDimensions(buf) {
