@@ -114,6 +114,7 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
 
   const cli = resolveEditorCliBin()
   const dryRun = Boolean(options.dryRun)
+  const summary = Boolean(options.summary)
   const beforeText = dryRun ? null : await fs.readFile(projectPath, 'utf8')
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-cmd-'))
   const cmdFile = path.join(tmpDir, 'command.json')
@@ -126,6 +127,9 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
     if (!dryRun) {
       cliArgs.push('--in-place')
     }
+    if (summary) {
+      cliArgs.push('--summary')
+    }
     let stdout
     try {
       const res = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
@@ -137,6 +141,21 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
       await writeBackupSnapshot(projectPath, beforeText)
     }
     const parsed = JSON.parse(stdout)
+    if (summary) {
+      return {
+        saved: Boolean(parsed.written),
+        revision: parsed.revision,
+        commandsApplied: parsed.commandsApplied,
+        changedItemIds: parsed.changedItemIds,
+        changedItemCount: parsed.changedItemCount,
+        changedItemIdsTruncated: Boolean(parsed.changedItemIdsTruncated),
+        warnings: parsed.warnings ?? [],
+        ...(parsed.warningsTruncated ? { warningsTruncated: true } : {}),
+        errors: parsed.errors ?? [],
+        ...(options.label ? { label: options.label } : {}),
+        durationMs: Math.round(performance.now() - started),
+      }
+    }
     return {
       saved: Boolean(parsed.written),
       revision: parsed.revision,
@@ -1487,7 +1506,7 @@ export const MCP_TOOLS = [
     name: 'run',
     title: 'Read or change a project with typed commands',
     description:
-      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers every Session command: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker/in-out/ui-meta updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`, `setTimelineInOut`, `setUiMeta`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock, `dryRun: true`, and `summary: true` to return a short summary instead of full `deltas` on large batches). Covers every Session command: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker/in-out/ui-meta updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`, `setTimelineInOut`, `setUiMeta`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1504,6 +1523,10 @@ export const MCP_TOOLS = [
         projectPath: { type: 'string', description: 'Path to schema 2.1 project.json (optional if EDITOR_PROJECT is set)' },
         label: { type: 'string', description: 'Short label for backup/audit trail' },
         dryRun: { type: 'boolean', description: 'Validate and compute delta without writing project.json or creating a backup' },
+        summary: {
+          type: 'boolean',
+          description: 'Return a short summary (commandsApplied, capped changedItemIds, revision, warnings, errors) instead of full delta/deltas payloads',
+        },
         inspect: { type: 'boolean', description: 'Read-only inspection of schema 2.1 project metadata, revision, media, and timeline' },
       },
     },
@@ -2048,6 +2071,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       const result = await applyRustCommands(projectPath, payload, {
         baseRevision: args.baseRevision,
         dryRun: Boolean(args.dryRun),
+        summary: Boolean(args.summary),
         label,
       })
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }

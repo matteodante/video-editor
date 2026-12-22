@@ -224,6 +224,60 @@ test('help lists every tool, and every argument of one', async () => {
   assert.deepEqual(await cli(['frame', '--help']), frame)
   const cliHelp = await cli(['cli', '--help'])
   assert.match(cliHelp.stdout, /usage: editor-mcp cli <subcommand> \[args\.\.\.\]/)
+  const runHelp = await cli(['run', '--help'])
+  assert.ok(runHelp.stdout.includes('--summary'), runHelp.stdout)
+})
+
+test('run --summary returns a compact summary with capped changedItemIds while default keeps deltas', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const batch = Array.from({ length: 60 }, (_, i) => ({
+      op: 'addLayer',
+      spec: {
+        id: `txt-${i}`,
+        trackId: 't0',
+        from: i * 10,
+        durationInFrames: 10,
+        payload: { kind: 'text', text: `Title ${i}` },
+      },
+    }))
+    const batchFile = path.join(dir, 'batch.json')
+    await fs.writeFile(batchFile, JSON.stringify(batch))
+
+    // Default dry-run keeps full deltas untouched.
+    const full = await cli(['run', projectPath, '--dry-run', '--commands', `@${batchFile}`])
+    assert.equal(full.code, 0, full.stderr)
+    const fullJson = JSON.parse(full.stdout)
+    assert.equal(Array.isArray(fullJson.deltas), true)
+    assert.equal(fullJson.deltas.length, 60)
+
+    // CLI --summary returns a short summary and caps changedItemIds at 50.
+    const summaryCli = await cli(['run', projectPath, '--dry-run', '--summary', '--commands', `@${batchFile}`])
+    assert.equal(summaryCli.code, 0, summaryCli.stderr)
+    const summaryJson = JSON.parse(summaryCli.stdout)
+    assert.equal(summaryJson.saved, false)
+    assert.equal(summaryJson.revision, 61)
+    assert.equal(summaryJson.commandsApplied, 60)
+    assert.equal(summaryJson.changedItemCount, 60)
+    assert.equal(summaryJson.changedItemIds.length, 50)
+    assert.equal(summaryJson.changedItemIdsTruncated, true)
+    assert.deepEqual(summaryJson.errors, [])
+    assert.equal('delta' in summaryJson, false)
+    assert.equal('deltas' in summaryJson, false)
+    assert.ok(summaryCli.stdout.length < full.stdout.length / 4, `expected compact summary (${summaryCli.stdout.length} vs ${full.stdout.length})`)
+
+    // MCP tool call with summary: true matches and persists when not dryRun.
+    const mcpRes = await handleToolCall('run', { projectPath, commands: batch, summary: true })
+    const mcpJson = JSON.parse(mcpRes.content[0].text)
+    assert.equal(mcpJson.saved, true)
+    assert.equal(mcpJson.revision, 61)
+    assert.equal(mcpJson.commandsApplied, 60)
+    assert.equal(mcpJson.changedItemCount, 60)
+    assert.equal(mcpJson.changedItemIds.length, 50)
+    assert.equal(mcpJson.changedItemIdsTruncated, true)
+    assert.deepEqual(mcpJson.errors, [])
+    assert.equal('delta' in mcpJson, false)
+    assert.equal('deltas' in mcpJson, false)
+  })
 })
 
 test('run, frame and export do not hang or read stdin when given files and stdin stays open', async () => {
