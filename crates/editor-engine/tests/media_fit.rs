@@ -196,6 +196,20 @@ fn media_fit_contain_cover_stretch_render_correctly_in_2d_and_3d() {
         px_at(&d2_stretch, 160, 112, 48)
     );
 
+    // 3D omitted on a plain image keeps filling its box (legacy stretch fast-path as on main).
+    let d3_default = render(None, true);
+    let d3_stretch = render(Some("stretch"), true);
+    assert!(
+        is_red(px_at(&d3_default, 160, 48, 48))
+            && is_green(px_at(&d3_default, 160, 80, 48))
+            && is_blue(px_at(&d3_default, 160, 112, 48)),
+        "3D image without fit must keep filling its box (legacy behaviour)"
+    );
+    assert_eq!(
+        d3_default, d3_stretch,
+        "plain 3D image without fit must match stretch"
+    );
+
     // 3D contain, cover, stretch on the 80x80 3D quad.
     let d3_contain = render(Some("contain"), true);
     assert!(
@@ -217,7 +231,6 @@ fn media_fit_contain_cover_stretch_render_correctly_in_2d_and_3d() {
     );
     assert!(is_black(px_at(&d3_cover, 160, 16, 80)));
 
-    let d3_stretch = render(Some("stretch"), true);
     assert!(
         is_red(px_at(&d3_stretch, 160, 48, 48))
             && is_green(px_at(&d3_stretch, 160, 80, 48))

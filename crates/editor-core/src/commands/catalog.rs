@@ -91,7 +91,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setFit",
         domain: "timeline",
-        description: "Set how a video or image fits its transform box: contain (default, letterboxed), cover (cropped to fill), or stretch (distorted to fill)",
+        description: "Set how a video or image fits its transform box: contain (default in 2D and on 3D videos, letterboxed), cover (cropped to fill), or stretch (distorted to fill). Plain 3D images without an explicit fit keep filling their box (stretch) unless fit is set",
         params: "{ itemId, fit: \"contain\"|\"cover\"|\"stretch\" | null, compositionId? }",
         mutates_timeline: false,
     },

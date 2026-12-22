@@ -23,8 +23,104 @@ function isFitItem(item: TimelineItem): item is VideoItem | ImageItem {
   return item.type === 'video' || item.type === 'image'
 }
 
-function effectiveFit(item: VideoItem | ImageItem): MediaFit {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+interface ScopeTimeline {
+  readonly tracks?: readonly unknown[]
+  readonly items?: readonly unknown[]
+  readonly keyframes?: readonly unknown[]
+}
+
+const CROP_KEYFRAME_PROPERTIES = new Set([
+  'cropLeft',
+  'cropRight',
+  'cropTop',
+  'cropBottom',
+  'cropSoftness',
+])
+
+function hasActiveCrop(item: ImageItem, scope: ScopeTimeline | null): boolean {
+  const c = item.crop
+  if (
+    c &&
+    ((c.left ?? 0) > 0 ||
+      (c.right ?? 0) > 0 ||
+      (c.top ?? 0) > 0 ||
+      (c.bottom ?? 0) > 0 ||
+      (c.softness ?? 0) !== 0)
+  ) {
+    return true
+  }
+  if (!Array.isArray(scope?.keyframes)) return false
+  for (const entry of scope.keyframes) {
+    if (!isRecord(entry) || entry.itemId !== item.id || !Array.isArray(entry.lanes)) continue
+    for (const lane of entry.lanes) {
+      if (
+        isRecord(lane) &&
+        typeof lane.property === 'string' &&
+        CROP_KEYFRAME_PROPERTIES.has(lane.property) &&
+        Array.isArray(lane.keyframes) &&
+        lane.keyframes.length > 0
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function hasMaskOverItem(item: ImageItem, scope: ScopeTimeline | null): boolean {
+  if (!Array.isArray(scope?.tracks) || !Array.isArray(scope?.items)) return false
+  const trackOrder = new Map<string, { order: number; visible: boolean }>()
+  for (const tr of scope.tracks) {
+    if (isRecord(tr) && typeof tr.id === 'string' && typeof tr.order === 'number') {
+      trackOrder.set(tr.id, { order: tr.order, visible: tr.visible !== false })
+    }
+  }
+  const itemTrack = trackOrder.get(item.trackId)
+  if (!itemTrack) return false
+  const itemEnd = item.from + item.durationInFrames
+  for (const raw of scope.items) {
+    if (!isRecord(raw) || raw.type !== 'shape' || raw.isMask !== true) continue
+    if (typeof raw.trackId !== 'string') continue
+    const maskTrack = trackOrder.get(raw.trackId)
+    if (!maskTrack || !maskTrack.visible || maskTrack.order >= itemTrack.order) continue
+    const from = typeof raw.from === 'number' ? raw.from : 0
+    const dur = typeof raw.durationInFrames === 'number' ? raw.durationInFrames : 0
+    if (from < itemEnd && from + dur > item.from) return true
+  }
+  return false
+}
+
+function isPlain3dImageFastPath(
+  item: ImageItem,
+  docRecord: Record<string, unknown> | null,
+  scope: ScopeTimeline | null,
+  hasColorManagement: boolean,
+): boolean {
+  const t3d = docRecord?.transform3d
+  const is3d = isRecord(t3d) && t3d.is3d === true
+  if (!is3d || hasColorManagement) return false
+  if ((item.effects ?? []).some((e) => e.enabled)) return false
+  if ((item.transform?.cornerRadius ?? 0) > 0) return false
+  if (item.cornerPin) return false
+  if (hasActiveCrop(item, scope)) return false
+  if (hasMaskOverItem(item, scope)) return false
+  return true
+}
+
+function effectiveFit(
+  item: VideoItem | ImageItem,
+  docRecord: Record<string, unknown> | null,
+  scope: ScopeTimeline | null,
+  hasColorManagement: boolean,
+): MediaFit {
   if (item.fit) return item.fit
+  if (item.type === 'image' && isPlain3dImageFastPath(item, docRecord, scope, hasColorManagement)) {
+    return 'stretch'
+  }
   return item.transform?.aspectRatioLocked === false ? 'stretch' : 'contain'
 }
 
@@ -53,12 +149,41 @@ export function buildSetFitCommand(
 export const MediaFitRow = memo(function MediaFitRow({ items }: MediaFitRowProps) {
   const { t } = useTranslation()
   const fitItems = useMemo(() => items.filter(isFitItem), [items])
+  const subscribedDoc = useSessionStore((s) => s.lastCommittedDoc)
+  const lastCommittedDoc = subscribedDoc ?? useSessionStore.getState().lastCommittedDoc
+  const subscribedCompId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const activeCompositionId =
+    subscribedCompId ?? useCompositionNavigationStore.getState().activeCompositionId
 
   const fitValue = useMemo<MediaFit | 'mixed'>(() => {
     if (fitItems.length === 0) return 'contain'
-    const first = effectiveFit(fitItems[0]!)
-    return fitItems.every((item) => effectiveFit(item) === first) ? first : 'mixed'
-  }, [fitItems])
+    const scope: ScopeTimeline | null = lastCommittedDoc
+      ? activeCompositionId
+        ? (lastCommittedDoc.timeline.compositions?.find((c) => c.id === activeCompositionId) ?? null)
+        : lastCommittedDoc.timeline
+      : null
+    const docItemsById = new Map<string, Record<string, unknown>>()
+    if (Array.isArray(scope?.items)) {
+      for (const entry of scope.items) {
+        if (isRecord(entry) && typeof entry.id === 'string') {
+          docItemsById.set(entry.id, entry)
+        }
+      }
+    }
+    const meta = lastCommittedDoc?.metadata as Record<string, unknown> | undefined
+    const hasColorManagement = Boolean(meta?.colorManagement)
+    const first = effectiveFit(
+      fitItems[0]!,
+      docItemsById.get(fitItems[0]!.id) ?? null,
+      scope,
+      hasColorManagement,
+    )
+    return fitItems.every(
+      (item) => effectiveFit(item, docItemsById.get(item.id) ?? null, scope, hasColorManagement) === first,
+    )
+      ? first
+      : 'mixed'
+  }, [fitItems, lastCommittedDoc, activeCompositionId])
 
   const handleChange = useCallback(
     (next: string) => {
