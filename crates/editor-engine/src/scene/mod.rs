@@ -15,7 +15,7 @@ pub use kits::{
 };
 pub(crate) use shadow::{
     describe_shadow_piece, fetch_video_source_frame, resolve_shadow_piece_index,
-    resolve_shadow_piece_path,
+    resolve_shadow_piece_path, shadow_piece_at, shadow_piece_cache_key,
 };
 pub use slate::offline_slate_picture;
 

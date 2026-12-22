@@ -1,7 +1,8 @@
 #[cfg(test)]
+use super::delivery::{DeliveryTarget, handle_delivery};
 use super::kits::ProjectKits;
 use super::maker::ProjectMaker;
-use super::producer::{DeliveryTarget, Gone, Producer, handle_delivery};
+use super::producer::{Gone, Producer};
 use super::*;
 use crate::color_kit::OutputTarget;
 use crate::lottie::LottieKit;
@@ -22,13 +23,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-struct DummyPresenter {
+pub(super) struct DummyPresenter {
     slots: Vec<(wgpu::Texture, u64, bool)>,
     fail_deliver: bool,
 }
 
 impl DummyPresenter {
-    fn new(gpu: &Gpu, count: usize) -> Self {
+    pub(super) fn new(gpu: &Gpu, count: usize) -> Self {
         let slots = (0..count)
             .map(|_| {
                 let t = texture(

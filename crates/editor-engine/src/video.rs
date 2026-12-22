@@ -1,7 +1,10 @@
+#[path = "video_prefetch.rs"]
+mod prefetch;
+
+pub use prefetch::{PrefetchLayer, PrefetchOutcome};
+
 use crate::color_kit::Signal;
-use crate::source::{
-    Advance, Forward, Frame, Policy, backend_for, import, open_at_with_surface_cap,
-};
+use crate::source::{Advance, Forward, Frame, Policy, backend_for, open_at_with_surface_cap};
 use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::Picture;
 use editor_gpu::interop::{FrameLease, Importer};
@@ -909,7 +912,7 @@ impl<'a> Videos<'a> {
                     .advance(seconds)
                     .map_err(|e| format!("the media `{cache_key}` at {seconds} s: {e}"))?
                 {
-                    Advance::Nothing => return Ok(None),
+                    Advance::Nothing | Advance::Cancelled => return Ok(None),
                     Advance::Same => {
                         if let Some(h) = stream.held.as_ref() {
                             return Ok(Some(h.frame.clone()));
@@ -922,7 +925,7 @@ impl<'a> Videos<'a> {
                                 format!("the media `{cache_key}` at {seconds} s: {e}")
                             })? {
                                 Advance::New(f) => f,
-                                Advance::Nothing => return Ok(None),
+                                Advance::Nothing | Advance::Cancelled => return Ok(None),
                                 Advance::Same => {
                                     return Err(format!(
                                         "the media `{cache_key}` holds no frame to show again"
@@ -934,140 +937,53 @@ impl<'a> Videos<'a> {
                     Advance::New(f) => f,
                 }
             };
-        let next_pts = stream.forward.ahead_pts_seconds();
-        let info = *decoded.info();
-        let from = info.pts as f64 * info.time_base.as_f64();
-        let signal = self.signal_of(info.color.transfer);
-        let conversion = match signal {
-            Signal::Sdr => (self.convert)(info.format, info.color),
-            Signal::Pq | Signal::Hlg => {
-                Conversion::source_codes(info.format, info.color).map_err(|e| e.to_string())
-            }
-        }
-        .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
-        let lease = import(self.importer, self.device, self.queue, decoded)
-            .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
-        let factor = self.preview_size.map_or(1, |p| {
-            preview_reduction_factor((info.width, info.height), p)
-        });
-        let (mut out_w, mut out_h) = (info.width / factor, info.height / factor);
-        let reused_for = |pool: &RefCell<Vec<wgpu::Texture>>, w: u32, h: u32| {
-            let mut pool = pool.borrow_mut();
-            pool.iter()
-                .position(|t| t.width() == w && t.height() == h)
-                .map(|i| pool.swap_remove(i))
-        };
-        let make_linear_texture = |w: u32, h: u32| {
-            if w == info.width && h == info.height {
-                YuvToLinear::output_texture(
-                    self.device,
-                    &info,
-                    self.working.get(),
-                    wgpu::TextureUsages::TEXTURE_BINDING,
-                )
-            } else {
-                self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("preview linear picture"),
-                    size: wgpu::Extent3d {
-                        width: w,
-                        height: h,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: working::texture_format(self.working.get()),
-                    usage: wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-            }
-        };
-        let candidate = Rc::new(
-            reused_for(&self.pool, out_w, out_h)
-                .unwrap_or_else(|| make_linear_texture(out_w, out_h)),
-        );
-        let texture = if factor > 1 {
-            if self
-                .to_code
-                .borrow()
-                .encode_reduced(
-                    self.device,
-                    encoder,
-                    &lease.planes,
-                    &conversion,
-                    &candidate,
-                    factor,
-                )
-                .is_ok()
-            {
-                candidate
-            } else {
-                self.recycle_texture(candidate);
-                out_w = info.width;
-                out_h = info.height;
-                let full = Rc::new(
-                    reused_for(&self.pool, out_w, out_h)
-                        .unwrap_or_else(|| make_linear_texture(out_w, out_h)),
-                );
-                self.to_code.borrow().encode(
-                    self.device,
-                    encoder,
-                    &lease.planes,
-                    &conversion,
-                    &full,
-                );
-                full
-            }
-        } else {
-            self.to_code.borrow().encode(
-                self.device,
-                encoder,
-                &lease.planes,
-                &conversion,
-                &candidate,
-            );
-            candidate
-        };
-        self.pending.borrow_mut().push(lease);
-
-        let picture = Picture::from_view(texture.create_view(&Default::default()))
-            .with_stream_transfer(info.color.transfer);
-        let frame = VideoFrame {
-            picture: Rc::new(picture),
-            size: (out_w, out_h),
-            texture: Some(texture.clone()),
-            offline: false,
-            signal,
-        };
-        let until = match next_pts {
-            Some(pts) if pts > from => pts,
-            _ => from + 2e-4,
-        };
-        let replaced = stream.held.replace(Held {
-            frame: frame.clone(),
-            from,
-            fresh: true,
-            texture: texture.clone(),
-        });
-        let (keep, drop_prev, drop_before) = if self.retain_previous {
-            match replaced {
-                Some(old) if old.from < from => (Some(old), stream.before.take(), None),
-                other => (stream.before.take(), other, None),
-            }
-        } else {
-            (None, replaced, stream.before.take())
-        };
-        stream.before = keep;
+        let imported = self.import_and_store_frame(encoder, stream, cache_key, decoded)?;
         drop(streams);
-        if let Some(old) = drop_prev {
+        if let Some(old) = imported.drop_prev {
             self.recycle_held(old);
         }
-        if let Some(old) = drop_before {
+        if let Some(old) = imported.drop_before {
             self.recycle_held(old);
         }
-        self.cache_insert(cache_key, from, until, &frame, &texture);
-        Ok(Some(frame))
+        self.cache_insert(
+            cache_key,
+            imported.from,
+            imported.until,
+            &imported.frame,
+            &imported.texture,
+        );
+        Ok(Some(imported.frame))
+    }
+
+    pub(super) fn make_linear_texture(
+        &self,
+        info: &editor_types::FrameInfo,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
+        if w == info.width && h == info.height {
+            YuvToLinear::output_texture(
+                self.device,
+                info,
+                self.working.get(),
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            )
+        } else {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("preview linear picture"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: working::texture_format(self.working.get()),
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        }
     }
 
     fn evict_decoders_idle_since(&self, since: u64) {

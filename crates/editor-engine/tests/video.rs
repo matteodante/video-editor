@@ -13,6 +13,64 @@ use std::sync::Mutex;
 
 static VIDEO_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+#[test]
+fn interrupted_scrubs_match_sequential_decode_in_both_directions() {
+    use editor_engine::source::{Advance, Decoder, Forward};
+    use editor_media::decode::SoftwareDecoder;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for fixture in [
+        "testsrc2-256x144-30fps.mp4",
+        "testsrc2-256x144-30fps-bframes.mp4",
+        "testsrc2-256x144-vfr.mp4",
+    ] {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
+        let mut reference = SoftwareDecoder::open(&path).unwrap();
+        let mut frames = Vec::new();
+        while let Some(frame) = reference.next_frame().unwrap() {
+            frames.push(frame);
+        }
+        let seconds = |i: usize| {
+            let info = &frames[i].info;
+            info.pts as f64 * info.time_base.as_f64()
+        };
+        let mut cursor = Forward::new(Decoder::Software {
+            decoder: SoftwareDecoder::open(&path).unwrap(),
+            refusal: "software parity test".into(),
+        });
+        assert!(matches!(
+            cursor.advance(seconds(0)).unwrap(),
+            Advance::New(_)
+        ));
+        // Interrupt a forward decode after consuming the lookahead. Both the
+        // timing and the pixels must recover, even on a repeated source frame.
+        let checks = AtomicUsize::new(0);
+        let stop = || checks.fetch_add(1, Ordering::Relaxed) >= 3;
+        assert!(matches!(
+            cursor.advance_cancelable(seconds(8), &stop).unwrap(),
+            Advance::Cancelled
+        ));
+        let mut previous = None;
+        for i in [3, 8, 9, 22, 23, 24, 11, 12, 12, frames.len() - 1, 0, 7] {
+            let t = seconds(i);
+            match cursor.advance(t).unwrap() {
+                Advance::New(frame) => {
+                    assert_eq!(frame.info().pts, frames[i].info.pts, "{fixture} frame {i}");
+                    assert!(
+                        frame.planes().unwrap() == frames[i].planes,
+                        "{fixture} frame {i}"
+                    );
+                }
+                Advance::Same => assert_eq!(previous, Some(i), "{fixture} frame {i}"),
+                Advance::Nothing | Advance::Cancelled => panic!("missing {fixture} frame {i}"),
+            }
+            previous = Some(i);
+        }
+    }
+}
+
 /// Waits for the lookahead worker instead of sleeping a fixed time: its decode thread shares the machine with the
 /// rest of the suite.
 fn wait_for_prewarm(videos: &Videos, layer: &str, media: &str) {

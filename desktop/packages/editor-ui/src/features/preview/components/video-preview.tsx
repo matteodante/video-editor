@@ -5,7 +5,9 @@ import { useEditorExtensions } from '@/extensions'
 import type { EditorCommand, HostBridge, SessionDelta, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { useRafDeferredValue } from '@/shared/hooks/use-raf-deferred-value'
-import { getResolvedPlaybackFrame, usePlaybackStore } from '@/shared/state/playback'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { createPreviewScrub, resolveVideoPreviewSeekFrame } from '../utils/preview-scrub'
+export { resolveVideoPreviewSeekFrame } from '../utils/preview-scrub'
 import {
   consumeRamPreviewPauseTransition,
   startRamPreviewSession,
@@ -115,18 +117,6 @@ const now = () => performance.timeOrigin + performance.now()
 const LIVE_KEYS = new Set(['x', 'y', 'width', 'height', 'anchorX', 'anchorY', 'rotation', 'opacity', 'cornerRadius'])
 
 const VIEW_ONLY = ['currentFrame', 'zoomLevel', 'scrollPosition'] as const
-
-export function resolveVideoPreviewSeekFrame(
-  playback: Pick<
-    ReturnType<typeof usePlaybackStore.getState>,
-    'currentFrame' | 'currentFrameEpoch' | 'previewFrame' | 'previewFrameEpoch' | 'isPlaying'
-  >,
-): number {
-  return getResolvedPlaybackFrame({
-    ...playback,
-    displayedFrame: null,
-  })
-}
 
 export function buildVideoPreviewDocument(
   caches?: {
@@ -436,7 +426,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
   const seek = (frame: number) => {
     const total = liveTotalFrames()
     const n = Math.max(0, Math.min(total - 1, Math.round(frame)))
-    if (n === lastSought) return
+    if (n === lastSought) return null
     if (inFlightRedraw && inFlightRedraw.frame !== n) {
       clearInFlightRedraw()
     }
@@ -444,7 +434,9 @@ export function createPreviewTransportController(params: PreviewTransportControl
     setPlayingSync(false)
     playback.seek(n)
     emit?.('transport.seek', { frame: n, totalFrames: total })
+    return n
   }
+  const scrub = createPreviewScrub(seek)
 
   const startReverseShuttle = (from: number, rate: number) => {
     stopReverseShuttle()
@@ -503,6 +495,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const start = (from: number, rate: number) => {
+    scrub.clear()
     clearInFlightRedraw()
     stopReverseShuttle()
     lastSought = -1
@@ -530,6 +523,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const redraw = () => {
+    scrub.clear()
     const s = usePlaybackStore.getState()
     if (s.isPlaying) return
     const targetFrame = Math.max(
@@ -558,6 +552,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const notePresented = (frame: number) => {
+    scrub.presented(frame)
     followNativeReverse(frame)
     if (!inFlightRedraw || inFlightRedraw.frame !== frame) return
     const shouldFlush = inFlightRedraw.pending
@@ -602,11 +597,12 @@ export function createPreviewTransportController(params: PreviewTransportControl
           s.currentFrameEpoch !== previous.currentFrameEpoch ||
           s.previewFrameEpoch !== previous.previewFrameEpoch)
       ) {
-        seek(resolveVideoPreviewSeekFrame(s))
+        scrub.update(s)
       }
     })
 
     return () => {
+      scrub.clear()
       clearInFlightRedraw()
       stopReverseShuttle()
       unsubscribe()
@@ -621,6 +617,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     seek,
     start,
     dispose: () => {
+      scrub.clear()
       clearInFlightRedraw()
       stopReverseShuttle()
     },

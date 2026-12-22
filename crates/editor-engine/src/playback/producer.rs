@@ -1,18 +1,16 @@
+use super::delivery::cancel_slot;
 use super::kits::ProjectKits;
-use super::maker::{ClipMaker, Maker, ProjectMaker, Stages};
+use super::maker::{ClipMaker, Maker, ProjectMaker, RenderOutcome, Stages};
 use super::{
-    ClipSetup, Delivered, Delivery, Message, RamPreviewTracker, ReadbackJob, RenderProjectSetup,
-    ScopeDelivered, Shared, gop_cache,
+    ClipSetup, Delivery, Message, RamPreviewTracker, ReadbackJob, RenderProjectSetup, Shared,
+    gop_cache,
 };
 use crate::color_kit::OutputTarget;
 use crate::lottie::LottieKit;
 use crate::lru::Lru;
 use crate::plan::{ClipPlayback, FramePlan};
 use crate::player::{EngineError, Player, PlayerOptions, texture};
-use crate::ram_cache::{
-    EvictPolicy, InsertOutcome, MemoryBudget, PreviewRamCache, RamPreviewState,
-    encode_bgra_to_ycbcr420,
-};
+use crate::ram_cache::{EvictPolicy, MemoryBudget, PreviewRamCache, RamPreviewState};
 use crate::render_graph::{Scene3dViewOptions, TwoTierNodeCache};
 use crate::schedule::{Action, Request, Scheduler};
 use crate::source::backend_for;
@@ -32,270 +30,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 const GRACE: Duration = Duration::from_millis(5);
+const SCRUB_AHEAD_GRACE: Duration = Duration::from_millis(90);
+const SCRUB_BURST_WINDOW: Duration = Duration::from_millis(200);
 /// How long a reverse play waits for its clock to reach the next frame before it looks at its messages again.
 const REVERSE_POLL: Duration = Duration::from_millis(2);
 
 const STILLS: usize = 4;
-
-pub(super) struct DeliveryTarget<'a, P, F, S> {
-    pub(super) device: &'a wgpu::Device,
-    pub(super) presenter: &'a Mutex<P>,
-    pub(super) scope_presenter: Option<&'a Mutex<P>>,
-    pub(super) shared: &'a Shared,
-    pub(super) ram_cache: Option<&'a Arc<Mutex<PreviewRamCache>>>,
-    pub(super) ram_state: Option<&'a Arc<Mutex<RamPreviewTracker>>>,
-    pub(super) readback_pool: Option<&'a Arc<Mutex<Vec<wgpu::Buffer>>>>,
-    pub(super) on_frame: F,
-    pub(super) on_scope: S,
-}
-
-fn finish_readback<P, F, S>(job: ReadbackJob, ctx: &DeliveryTarget<'_, P, F, S>) {
-    let Some(cache_arc) = ctx.ram_cache else {
-        return;
-    };
-    let slice = job.buf.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    let mut mapped = false;
-    for _ in 0..16 {
-        if ctx
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .is_err()
-        {
-            break;
-        }
-        match rx.try_recv() {
-            Ok(Ok(())) => {
-                mapped = true;
-                break;
-            }
-            Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected) => break,
-            Err(mpsc::TryRecvError::Empty) => continue,
-        }
-    }
-    if !mapped {
-        eprintln!("[rust-diag] ram_readback_map_failed n={}", job.n);
-        return;
-    }
-    let outcome = if let Ok(view) = slice.get_mapped_range() {
-        let encoded = encode_bgra_to_ycbcr420(&view, job.width, job.height, job.bytes_per_row);
-        drop(view);
-        job.buf.unmap();
-        if let Some(pool_arc) = ctx.readback_pool
-            && let Ok(mut pool) = pool_arc.lock()
-            && pool.len() < 4
-        {
-            pool.push(job.buf);
-        }
-        cache_arc
-            .lock()
-            .ok()
-            .map(|mut cache| cache.insert_encoded(job.n, job.hash, encoded, job.evict))
-    } else {
-        job.buf.unmap();
-        None
-    };
-    if outcome == Some(InsertOutcome::BudgetFull)
-        && !matches!(job.evict, EvictPolicy::Lru)
-        && let Some(state_arc) = ctx.ram_state
-    {
-        let transitioned = if let Ok(mut st) = state_arc.lock()
-            && st.state == RamPreviewState::Caching
-        {
-            st.state = RamPreviewState::Full;
-            true
-        } else {
-            false
-        };
-        if transitioned && let Ok(mut cache) = cache_arc.lock() {
-            cache.bump_version();
-        }
-    }
-}
-
-pub(super) fn handle_delivery<P, F, S>(
-    job: Delivery,
-    ctx: &mut DeliveryTarget<'_, P, F, S>,
-    poll_wait: impl Fn(&wgpu::Device, &wgpu::SubmissionIndex) -> Result<(), String>,
-) -> bool
-where
-    P: FramePresenter,
-    F: FnMut(Delivered<P::Delivery>),
-    S: FnMut(ScopeDelivered<P::Delivery>),
-{
-    match job {
-        Delivery::Video {
-            n,
-            tick,
-            revision,
-            request,
-            slot,
-            submission,
-            from_cache,
-            readback,
-        } => {
-            let poll_start = Instant::now();
-            let poll_res = poll_wait(ctx.device, &submission);
-            let poll_ms = poll_start.elapsed().as_millis();
-            if let Err(ref e) = poll_res {
-                eprintln!(
-                    "[rust-diag] delivery_poll n={n} slot={slot} request={request} ms={poll_ms} err={e:?}"
-                );
-            } else if poll_ms > 100 {
-                eprintln!(
-                    "[rust-diag] delivery_poll n={n} slot={slot} request={request} ms={poll_ms} err=None"
-                );
-            }
-            if let Err(e) = poll_res {
-                ctx.shared
-                    .fail(format!("waiting for frame {n}'s GPU work: {e}"));
-                ctx.shared.delivery_dead.store(true, Ordering::Release);
-                cancel_slot(ctx.presenter, slot);
-                return false;
-            }
-            if ctx.shared.stopping.load(Ordering::Acquire) {
-                cancel_slot(ctx.presenter, slot);
-                return false;
-            }
-            if let Some(rb) = readback {
-                finish_readback(rb, ctx);
-            }
-            let ready = Instant::now();
-            let delivered = ctx
-                .presenter
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .deliver(ctx.device, slot, submission);
-            match delivered {
-                Ok(frame) => (ctx.on_frame)(Delivered {
-                    n,
-                    revision,
-                    tick,
-                    request,
-                    frame,
-                    from_cache,
-                    ready,
-                }),
-                Err(e) => {
-                    ctx.shared.fail(format!("delivering frame {n}: {e}"));
-                    cancel_slot(ctx.presenter, slot);
-                }
-            }
-            true
-        }
-        Delivery::Scope {
-            mode,
-            slot,
-            submission,
-        } => {
-            let Some(sp) = ctx.scope_presenter else {
-                return true;
-            };
-            if let Err(e) = poll_wait(ctx.device, &submission) {
-                ctx.shared.fail(format!("waiting for scope GPU work: {e}"));
-                cancel_slot(sp, slot);
-                return true;
-            }
-            if ctx.shared.stopping.load(Ordering::Acquire) {
-                cancel_slot(sp, slot);
-                return false;
-            }
-            match sp
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .deliver(ctx.device, slot, submission)
-            {
-                Ok(frame) => (ctx.on_scope)(ScopeDelivered { mode, frame }),
-                Err(_) => cancel_slot(sp, slot),
-            }
-            true
-        }
-        Delivery::RamReadback {
-            submission,
-            readback,
-        } => {
-            let n = readback.n;
-            let poll_start = Instant::now();
-            let poll_res = poll_wait(ctx.device, &submission);
-            let poll_ms = poll_start.elapsed().as_millis();
-            if let Err(ref e) = poll_res {
-                eprintln!(
-                    "[rust-diag] delivery_poll kind=ram_readback n={n} ms={poll_ms} err={e:?}"
-                );
-            } else if poll_ms > 100 {
-                eprintln!(
-                    "[rust-diag] delivery_poll kind=ram_readback n={n} ms={poll_ms} err=None"
-                );
-            }
-            if let Err(e) = poll_res {
-                ctx.shared
-                    .fail(format!("waiting for RAM preview frame {n}'s GPU work: {e}"));
-                ctx.shared.delivery_dead.store(true, Ordering::Release);
-                ctx.shared
-                    .ram_readbacks_in_flight
-                    .fetch_sub(1, Ordering::AcqRel);
-                return false;
-            }
-            finish_readback(readback, ctx);
-            ctx.shared
-                .ram_readbacks_in_flight
-                .fetch_sub(1, Ordering::AcqRel);
-            true
-        }
-        Delivery::RamPreviewComplete { request } => {
-            if let Some(state_arc) = ctx.ram_state {
-                let transitioned = if let Ok(mut st) = state_arc.lock()
-                    && st.request == request
-                    && st.state == RamPreviewState::Caching
-                {
-                    st.state = RamPreviewState::Done;
-                    true
-                } else {
-                    false
-                };
-                if transitioned
-                    && let Some(cache_arc) = ctx.ram_cache
-                    && let Ok(mut cache) = cache_arc.lock()
-                {
-                    cache.bump_version();
-                }
-            }
-            true
-        }
-    }
-}
-
-fn cancel_slot<P: FramePresenter>(presenter: &Mutex<P>, slot: usize) {
-    let _ = presenter
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .cancel(slot);
-}
-
-pub(super) fn cancel_delivery_slot<P: FramePresenter>(
-    job: Delivery,
-    presenter: &Mutex<P>,
-    scope_presenter: Option<&Mutex<P>>,
-    shared: &Shared,
-) {
-    match job {
-        Delivery::Video { slot, .. } => cancel_slot(presenter, slot),
-        Delivery::Scope { slot, .. } => {
-            if let Some(sp) = scope_presenter {
-                cancel_slot(sp, slot);
-            }
-        }
-        Delivery::RamReadback { .. } => {
-            shared
-                .ram_readbacks_in_flight
-                .fetch_sub(1, Ordering::AcqRel);
-        }
-        Delivery::RamPreviewComplete { .. } => {}
-    }
-}
 
 fn first_source(plan: &FramePlan) -> i64 {
     match plan {
@@ -600,6 +340,8 @@ pub(super) struct Producer<'a, P> {
     ram_decode_scratch: Vec<u8>,
     submitted: u64,
     reverse_drawn: Option<usize>,
+    last_seek_at: Option<Instant>,
+    seek_burst: bool,
 }
 
 impl<'a, P: FramePresenter> Producer<'a, P> {
@@ -758,6 +500,8 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             ram_decode_scratch: Vec::new(),
             submitted: 0,
             reverse_drawn: None,
+            last_seek_at: None,
+            seek_burst: false,
         }
     }
 
@@ -766,7 +510,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         self.blit
     }
 
-    fn step(&mut self) -> Result<(), Gone> {
+    pub(super) fn step(&mut self) -> Result<(), Gone> {
         self.drain()?;
         let was_ram_preview = self.scheduler.is_ram_preview();
         match self.scheduler.next(false) {
@@ -774,9 +518,18 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 if was_ram_preview {
                     self.mark_ram_preview_done();
                 }
-                let message = match self.messages.recv_timeout(GRACE) {
+                if self.shared.is_stopped() {
+                    return Err(Gone);
+                }
+                let grace = if self.seek_burst {
+                    SCRUB_AHEAD_GRACE
+                } else {
+                    GRACE
+                };
+                let message = match self.messages.recv_timeout(grace) {
                     Ok(message) => message,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
+                        self.seek_burst = false;
                         let was_ram_preview = self.scheduler.is_ram_preview();
                         match self.scheduler.next(true) {
                             Action::Wait => {
@@ -913,7 +666,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                     if let Some(still) = self.stills.get(n as i64).cloned() {
                         let _ = self.maybe_emit_scope(&still, true);
                     } else if self.scheduler.is_stopped()
-                        && let Ok(still) = self.make(n)
+                        && let Ok(Some(still)) = self.make(n)
                     {
                         drop(self.stills.put(n as i64, still.clone()));
                         let _ = self.maybe_emit_scope(&still, true);
@@ -1005,6 +758,15 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 self.reseeks_before = self.maker.reseeks();
                 self.shared.reseeks.store(0, Ordering::Relaxed);
                 self.reverse_drawn = None;
+                if matches!(request, Request::Seek(_)) {
+                    let now = Instant::now();
+                    self.seek_burst = self.last_seek_at.is_some_and(|prev| {
+                        now.saturating_duration_since(prev) <= SCRUB_BURST_WINDOW
+                    });
+                    self.last_seek_at = Some(now);
+                } else {
+                    self.seek_burst = false;
+                }
                 match &request {
                     Request::Play { from }
                     | Request::Seek(from)
@@ -1554,8 +1316,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         Ok(())
     }
 
-    fn make(&mut self, n: usize) -> Result<wgpu::Texture, EngineError> {
+    fn make(&mut self, n: usize) -> Result<Option<wgpu::Texture>, EngineError> {
         use wgpu::TextureUsages as U;
+        let (req, shared) = (self.request, self.shared);
+        if shared.is_superseded(req) {
+            return Ok(None);
+        }
         let still = texture(
             self.gpu,
             self.staged_size,
@@ -1563,8 +1329,27 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         );
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         let render_start = Instant::now();
-        let res = self.maker.render(&mut encoder, n, &still);
+        let res = self.maker.render_cancelable(
+            &mut encoder,
+            n,
+            &still,
+            &|| shared.is_superseded(req),
+            self.seek_burst,
+        );
         let render_ms = render_start.elapsed().as_millis();
+        match res {
+            Ok(RenderOutcome::Cancelled) => {
+                drop(encoder);
+                self.maker.cancelled(&self.gpu.queue);
+                return Ok(None);
+            }
+            Err(e) => {
+                drop(encoder);
+                self.maker.abandoned(&self.gpu.queue);
+                return Err(e);
+            }
+            Ok(RenderOutcome::Rendered) => {}
+        }
         if render_ms > 100 {
             eprintln!(
                 "[rust-diag] slow_render kind=still n={} ms={} reseeks={} request={}",
@@ -1574,18 +1359,16 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 self.request,
             );
         }
-        if let Err(e) = res {
-            drop(encoder);
-            self.maker.abandoned(&self.gpu.queue);
-            return Err(e);
-        }
         self.gpu.queue.submit([encoder.finish()]);
         self.maker.submitted(&self.gpu.queue);
         self.note_reseeks();
-        Ok(still)
+        Ok(Some(still))
     }
 
     pub(super) fn still(&mut self, n: usize) -> Result<(), Gone> {
+        if self.shared.is_superseded(self.request) {
+            return Ok(());
+        }
         let Some(target) = self.acquire()? else {
             return Ok(());
         };
@@ -1613,9 +1396,13 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         let still = match self.stills.get(n as i64) {
             Some(still) => still.clone(),
             None => match self.make(n) {
-                Ok(still) => {
+                Ok(Some(still)) => {
                     drop(self.stills.put(n as i64, still.clone()));
                     still
+                }
+                Ok(None) => {
+                    cancel_slot(self.presenter, target.slot);
+                    return Ok(());
                 }
                 Err(e) => {
                     self.fail(format!("frame {n}: {e}"), Some(target.slot));
@@ -1623,6 +1410,10 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 }
             },
         };
+        if self.shared.is_superseded(self.request) {
+            cancel_slot(self.presenter, target.slot);
+            return Ok(());
+        }
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         if let Err(e) = self.blit.encode(
             &self.gpu.device,
@@ -1652,7 +1443,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         if self.stills.get(n as i64).is_some() {
             return;
         }
-        if let Ok(still) = self.make(n) {
+        if let Ok(Some(still)) = self.make(n) {
             drop(self.stills.put(n as i64, still));
         }
     }

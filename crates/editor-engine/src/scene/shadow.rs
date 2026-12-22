@@ -5,7 +5,7 @@ use editor_core::time::{Rate, to_rate};
 use editor_core::timeline::video::frame_seconds;
 use std::path::{Path, PathBuf};
 
-pub(super) fn shadow_piece_cache_key(media_id: &str, piece: &ShadowPiece) -> String {
+pub(crate) fn shadow_piece_cache_key(media_id: &str, piece: &ShadowPiece) -> String {
     format!(
         "shadow:{}:{}:{}:{}",
         media_id, piece.job_id, piece.start_frame, piece.frames
@@ -40,7 +40,7 @@ pub(crate) fn resolve_shadow_piece_index(
 }
 
 /// The cleaned piece shown at `seconds` of a source at `source_rate`; `None` when the original is shown there.
-fn shadow_piece_at<'a>(
+pub(crate) fn shadow_piece_at<'a>(
     shadow_pieces: &'a [ShadowPiece],
     shadow_ranges: &[ShadowRange],
     source_rate: Rate,

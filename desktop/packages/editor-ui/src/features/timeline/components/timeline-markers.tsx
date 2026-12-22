@@ -368,7 +368,10 @@ export const TimelineMarkers = memo(function TimelineMarkers({
 
   const handleRulerMouseMove = useCallback(
     (e: React.MouseEvent) => {
-      if (isDragging || isRangeDragging || usePlaybackStore.getState().isPlaying) return
+      // The playhead handle listens on window. A move over the ruler must
+      // reach that listener without scheduling a competing hover preview.
+      if (mainTimelineScrubActiveRef.current || e.buttons || isDragging || isRangeDragging ||
+          usePlaybackStore.getState().isPlaying) return
       e.stopPropagation()
 
       const frame = getFrameFromClientX(e.clientX)
@@ -378,7 +381,7 @@ export const TimelineMarkers = memo(function TimelineMarkers({
         hoverPreviewRafRef.current = null
         const nextFrame = pendingHoverPreviewFrameRef.current
         pendingHoverPreviewFrameRef.current = null
-        if (nextFrame !== null && !isScrubActiveRef.current && !usePlaybackStore.getState().isPlaying) {
+        if (nextFrame !== null && !mainTimelineScrubActiveRef.current && !usePlaybackStore.getState().isPlaying) {
           setPreviewFrameRef.current(nextFrame)
         }
       })
@@ -388,7 +391,7 @@ export const TimelineMarkers = memo(function TimelineMarkers({
 
   const handleRulerMouseLeave = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (isDragging || isRangeDragging) return
+      if (mainTimelineScrubActiveRef.current || isDragging || isRangeDragging) return
 
       const timelineContainer = e.currentTarget.closest('[data-timeline-scroll-container]')
       if (e.relatedTarget instanceof Node && timelineContainer?.contains(e.relatedTarget)) {

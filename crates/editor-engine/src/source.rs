@@ -1,5 +1,7 @@
 use editor_gpu::interop::{FrameLease, Importer};
-use editor_media::decode::{Backend, DecodedFrame, MemoryFrame, SoftwareDecoder, VideoDecoder};
+use editor_media::decode::{
+    Backend, DecodedFrame, ForwardStep, MemoryFrame, SeekOutcome, SoftwareDecoder, VideoDecoder,
+};
 use std::path::Path;
 
 pub fn backend_for(importer: &Importer) -> Result<Backend, String> {
@@ -81,43 +83,81 @@ pub fn open_at_with_surface_cap(
     seconds: f64,
     max_held_surfaces: usize,
 ) -> Result<(Forward, Option<Frame>), String> {
-    let open_software = |refusal: String| -> Result<(Forward, Option<Frame>), String> {
+    match open_at_with_surface_cap_cancelable(
+        backend,
+        path,
+        policy,
+        seconds,
+        max_held_surfaces,
+        &|| false,
+    )? {
+        Some(pair) => Ok(pair),
+        None => Err("cancelled while opening video decoder".into()),
+    }
+}
+
+pub fn open_at_with_surface_cap_cancelable(
+    backend: Backend,
+    path: &Path,
+    policy: Policy,
+    seconds: f64,
+    max_held_surfaces: usize,
+    is_cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<(Forward, Option<Frame>)>, String> {
+    if is_cancelled() {
+        return Ok(None);
+    }
+    let open_software = |refusal: String| -> Result<Option<(Forward, Option<Frame>)>, String> {
+        if is_cancelled() {
+            return Ok(None);
+        }
         let mut decoder = SoftwareDecoder::open(path).map_err(|e| {
             format!("{refusal}; the software decoder could not open it either: {e}")
         })?;
-        let (shown, ahead) = decoder
-            .sample_and_ahead(seconds)
-            .map_err(|e| format!("{refusal}; the software decoder failed to seek: {e}"))?;
+        let (shown, ahead) = match decoder
+            .sample_and_ahead_cancelable(seconds, is_cancelled)
+            .map_err(|e| format!("{refusal}; the software decoder failed to seek: {e}"))?
+        {
+            SeekOutcome::Found { shown, ahead } => (shown, ahead),
+            SeekOutcome::Cancelled => return Ok(None),
+        };
         let shown = shown.map(Frame::Memory);
         let ahead = ahead.map(Frame::Memory);
+        let shown_pts = shown
+            .as_ref()
+            .map(|f| f.info().pts as f64 * f.info().time_base.as_f64());
         let had_shown = shown.is_some();
-        Ok((
-            Forward::from_seek(
-                Decoder::Software { decoder, refusal },
-                seconds,
-                had_shown,
-                ahead,
-            ),
-            shown,
-        ))
+        let mut forward = Forward::from_seek(
+            Decoder::Software { decoder, refusal },
+            seconds,
+            had_shown,
+            ahead,
+        );
+        forward.last_pts = shown_pts;
+        Ok(Some((forward, shown)))
     };
     if policy == Policy::SoftwareOnly {
         return open_software("the software decoder was asked for".into());
     }
     let hw =
         VideoDecoder::open_with_surface_cap(path, backend, max_held_surfaces).and_then(|mut d| {
-            let (shown, ahead) = d.sample_and_ahead(seconds)?;
-            Ok((d, shown, ahead))
+            match d.sample_and_ahead_cancelable(seconds, is_cancelled)? {
+                SeekOutcome::Found { shown, ahead } => Ok(Some((d, shown, ahead))),
+                SeekOutcome::Cancelled => Ok(None),
+            }
         });
     match hw {
-        Ok((d, shown, ahead)) => {
+        Ok(None) => Ok(None),
+        Ok(Some((d, shown, ahead))) => {
             let shown = shown.map(Frame::Hardware);
             let ahead = ahead.map(Frame::Hardware);
+            let shown_pts = shown
+                .as_ref()
+                .map(|f| f.info().pts as f64 * f.info().time_base.as_f64());
             let had_shown = shown.is_some();
-            Ok((
-                Forward::from_seek(Decoder::Hardware(d), seconds, had_shown, ahead),
-                shown,
-            ))
+            let mut forward = Forward::from_seek(Decoder::Hardware(d), seconds, had_shown, ahead);
+            forward.last_pts = shown_pts;
+            Ok(Some((forward, shown)))
         }
         Err(e) if policy == Policy::Fallback => {
             let codec = VideoDecoder::probe(path)
@@ -232,6 +272,72 @@ impl Decoder {
                 .map_err(|e| e.to_string()),
         }
     }
+
+    pub fn keyframe_seconds_at_or_before(&self, seconds: f64) -> Option<f64> {
+        match self {
+            Decoder::Hardware(d) => d.keyframe_seconds_at_or_before(seconds),
+            Decoder::Software { decoder, .. } => decoder.keyframe_seconds_at_or_before(seconds),
+        }
+    }
+
+    pub fn sample_and_ahead_cancelable(
+        &mut self,
+        seconds: f64,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<SeekOutcome<Frame>, String> {
+        match self {
+            Decoder::Hardware(d) => match d
+                .sample_and_ahead_cancelable(seconds, is_cancelled)
+                .map_err(|e| e.to_string())?
+            {
+                SeekOutcome::Found { shown, ahead } => Ok(SeekOutcome::Found {
+                    shown: shown.map(Frame::Hardware),
+                    ahead: ahead.map(Frame::Hardware),
+                }),
+                SeekOutcome::Cancelled => Ok(SeekOutcome::Cancelled),
+            },
+            Decoder::Software { decoder, .. } => match decoder
+                .sample_and_ahead_cancelable(seconds, is_cancelled)
+                .map_err(|e| e.to_string())?
+            {
+                SeekOutcome::Found { shown, ahead } => Ok(SeekOutcome::Found {
+                    shown: shown.map(Frame::Memory),
+                    ahead: ahead.map(Frame::Memory),
+                }),
+                SeekOutcome::Cancelled => Ok(SeekOutcome::Cancelled),
+            },
+        }
+    }
+
+    pub fn advance_forward_cancelable(
+        &mut self,
+        target_seconds: f64,
+        skip_unreferenced: bool,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<ForwardStep<Frame>, String> {
+        match self {
+            Decoder::Hardware(d) => match d
+                .advance_forward_cancelable(target_seconds, skip_unreferenced, is_cancelled)
+                .map_err(|e| e.to_string())?
+            {
+                ForwardStep::Reached { newest, ahead } => Ok(ForwardStep::Reached {
+                    newest: newest.map(Frame::Hardware),
+                    ahead: ahead.map(Frame::Hardware),
+                }),
+                ForwardStep::Cancelled => Ok(ForwardStep::Cancelled),
+            },
+            Decoder::Software { decoder, .. } => match decoder
+                .advance_forward_cancelable(target_seconds, skip_unreferenced, is_cancelled)
+                .map_err(|e| e.to_string())?
+            {
+                ForwardStep::Reached { newest, ahead } => Ok(ForwardStep::Reached {
+                    newest: newest.map(Frame::Memory),
+                    ahead: ahead.map(Frame::Memory),
+                }),
+                ForwardStep::Cancelled => Ok(ForwardStep::Cancelled),
+            },
+        }
+    }
 }
 
 pub const FORWARD_REACH: f64 = 2.0;
@@ -240,11 +346,13 @@ pub enum Advance {
     New(Frame),
     Same,
     Nothing,
+    Cancelled,
 }
 
 pub struct Forward {
     decoder: Decoder,
     asked: Option<f64>,
+    last_pts: Option<f64>,
     ahead: Option<Frame>,
     seeks: usize,
 }
@@ -254,6 +362,7 @@ impl Forward {
         Self {
             decoder,
             asked: None,
+            last_pts: None,
             ahead: None,
             seeks: 0,
         }
@@ -268,6 +377,7 @@ impl Forward {
         Self {
             decoder,
             asked: had_shown.then_some(seconds),
+            last_pts: had_shown.then_some(seconds),
             ahead,
             seeks: 1,
         }
@@ -292,10 +402,22 @@ impl Forward {
 
     pub fn forget(&mut self) {
         self.asked = None;
+        self.last_pts = None;
         self.ahead = None;
     }
 
     pub fn advance(&mut self, seconds: f64) -> Result<Advance, String> {
+        self.advance_cancelable(seconds, &|| false)
+    }
+
+    pub fn advance_cancelable(
+        &mut self,
+        seconds: f64,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Advance, String> {
+        if is_cancelled() {
+            return Ok(Advance::Cancelled);
+        }
         let target = seconds + 1e-4;
         let tb = self.decoder.time_base().as_f64();
         let at = |f: &Frame| f.info().pts as f64 * tb;
@@ -303,42 +425,73 @@ impl Forward {
             .asked
             .filter(|&a| seconds >= a && seconds - a <= FORWARD_REACH)
         {
-            let _ = asked;
-            let mut newest = None;
-            loop {
-                let next = match self.ahead.take() {
-                    Some(f) => Some(f),
-                    None => self.decoder.next_frame()?,
-                };
-                match next {
-                    Some(f) if at(&f) <= target => newest = Some(f),
-                    Some(f) => {
-                        self.ahead = Some(f);
-                        break;
-                    }
-                    None => break,
+            if self.ahead.as_ref().is_some_and(|f| at(f) > target) {
+                self.asked = Some(seconds);
+                return Ok(Advance::Same);
+            }
+            let current_pos = self
+                .ahead_pts_seconds()
+                .or(self.last_pts)
+                .unwrap_or(asked)
+                .max(asked);
+            let frame_dur = self.decoder.frame_duration().unwrap_or(1.0 / 30.0);
+            let keyframe_margin = (4.0 * frame_dur).max(0.15);
+            let newer_keyframe = seconds - current_pos > keyframe_margin
+                && self
+                    .decoder
+                    .keyframe_seconds_at_or_before(seconds)
+                    .is_some_and(|kf| kf > current_pos + keyframe_margin);
+            if !newer_keyframe {
+                let mut newest = self.ahead.take();
+                if let Some(f) = &newest {
+                    self.last_pts = Some(at(f));
                 }
+                let skip_unreferenced = seconds - current_pos > 2.0 * frame_dur;
+                return match self.decoder.advance_forward_cancelable(
+                    target,
+                    skip_unreferenced,
+                    is_cancelled,
+                )? {
+                    ForwardStep::Cancelled => {
+                        self.forget();
+                        Ok(Advance::Cancelled)
+                    }
+                    ForwardStep::Reached {
+                        newest: decoded_newest,
+                        ahead,
+                    } => {
+                        if let Some(f) = decoded_newest {
+                            self.last_pts = Some(at(&f));
+                            newest = Some(f);
+                        }
+                        self.ahead = ahead;
+                        self.asked = Some(seconds);
+                        Ok(newest.map_or(Advance::Same, Advance::New))
+                    }
+                };
             }
-            self.asked = Some(seconds);
-            return Ok(newest.map_or(Advance::Same, Advance::New));
         }
-        self.seeks += 1;
-        let (shown, ahead) = match &mut self.decoder {
-            Decoder::Hardware(d) => {
-                let (s, a) = d.sample_and_ahead(seconds).map_err(|e| e.to_string())?;
-                (s.map(Frame::Hardware), a.map(Frame::Hardware))
+        if is_cancelled() {
+            return Ok(Advance::Cancelled);
+        }
+        match self
+            .decoder
+            .sample_and_ahead_cancelable(seconds, is_cancelled)?
+        {
+            SeekOutcome::Cancelled => {
+                self.forget();
+                Ok(Advance::Cancelled)
             }
-            Decoder::Software { decoder, .. } => {
-                let (s, a) = decoder
-                    .sample_and_ahead(seconds)
-                    .map_err(|e| e.to_string())?;
-                (s.map(Frame::Memory), a.map(Frame::Memory))
+            SeekOutcome::Found { shown, ahead } => {
+                self.seeks += 1;
+                Ok(self.apply_seek(seconds, shown, ahead))
             }
-        };
-        Ok(self.apply_seek(seconds, shown, ahead))
+        }
     }
 
     fn apply_seek(&mut self, seconds: f64, shown: Option<Frame>, ahead: Option<Frame>) -> Advance {
+        let tb = self.decoder.time_base().as_f64();
+        self.last_pts = shown.as_ref().map(|f| f.info().pts as f64 * tb);
         self.ahead = ahead;
         self.asked = shown.as_ref().map(|_| seconds);
         shown.map_or(Advance::Nothing, Advance::New)
@@ -408,5 +561,88 @@ mod tests {
         let next = fwd.advance(0.55).expect("forward advance after open_at");
         assert!(matches!(next, Advance::New(_)));
         assert_eq!(fwd.seeks(), 1);
+    }
+
+    #[test]
+    fn forward_jump_across_newer_keyframe_seeks_and_cancel_recovers() {
+        use std::sync::atomic::AtomicBool;
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let multi_gop =
+            std::env::temp_dir().join(format!("editor-engine-multigop-{}.mp4", std::process::id()));
+        let _ = std::fs::remove_file(&multi_gop);
+        let no_cancel = AtomicBool::new(false);
+        crate::proxy::generate_proxy(
+            &clip,
+            &multi_gop,
+            &crate::proxy::ProxyOptions {
+                max_width: 256,
+                max_height: 144,
+                bit_rate: 1_000_000,
+                gop_size: 10,
+            },
+            &no_cancel,
+            |_| {},
+        )
+        .expect("generate multi-GOP fixture");
+
+        let gpu = Gpu::new(false).expect("gpu");
+        let importer = Importer::new(&gpu).expect("importer");
+        let backend = backend_for(&importer).expect("backend");
+        let (mut fwd, shown0) =
+            open_at(backend.clone(), &multi_gop, Policy::Fallback, 0.0).expect("open at 0");
+        assert!(shown0.is_some());
+        assert_eq!(fwd.seeks(), 1);
+
+        // Normal +1/+2 frame playback stays linear with zero reseeks.
+        assert!(matches!(
+            fwd.advance(1.0 / 30.0).expect("f1"),
+            Advance::New(_)
+        ));
+        assert!(matches!(
+            fwd.advance(2.0 / 30.0).expect("f2"),
+            Advance::New(_)
+        ));
+        assert_eq!(fwd.seeks(), 1, "playback steps must not reseek");
+
+        // Forward jump within FORWARD_REACH (2.0s) crossing newer keyframes seeks directly.
+        let jumped = fwd.advance(1.2).expect("jump to 1.2s");
+        let jumped_pts = match jumped {
+            Advance::New(f) => f.info().pts,
+            _ => panic!("expected new frame on jump to 1.2s"),
+        };
+        assert_eq!(
+            fwd.seeks(),
+            2,
+            "forward jump across newer keyframes must seek instead of decoding linearly"
+        );
+
+        let (_, cold_shown) =
+            open_at(backend, &multi_gop, Policy::Fallback, 1.2).expect("cold open at 1.2s");
+        assert_eq!(
+            jumped_pts,
+            cold_shown.expect("cold frame").info().pts,
+            "keyframe-aware jump must land on the exact same PTS as a cold seek"
+        );
+
+        // Cooperative cancellation must not increment seeks and subsequent uncancelled advance recovers exact PTS.
+        let cancelled = fwd
+            .advance_cancelable(1.7, &|| true)
+            .expect("cancelled advance");
+        assert!(matches!(cancelled, Advance::Cancelled));
+        assert_eq!(fwd.seeks(), 2);
+
+        let recovered = fwd
+            .advance_cancelable(1.7, &|| false)
+            .expect("recovered advance");
+        let rec_pts = match recovered {
+            Advance::New(f) => f.info().pts as f64 * f.info().time_base.as_f64(),
+            _ => panic!("expected frame after cancel recovery"),
+        };
+        assert!(
+            (rec_pts - 1.7).abs() < 0.05,
+            "recovered frame PTS {rec_pts} should match 1.7s"
+        );
+        let _ = std::fs::remove_file(&multi_gop);
     }
 }

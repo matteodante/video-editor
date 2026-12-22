@@ -49,7 +49,8 @@
 ### `editor-engine`
 - Transport-agnostic `EngineApi`, atomic auto-save journal, `StabilizationInspector`, persistent `RenderQueue`, `project_collect`, and adaptive `MemoryBudget`.
 - Demand-driven `render_graph/` executor with two-tier VRAM + persistent LRU SSD `disk_cache`, strict OS-split `proxy_{macos,windows,other}.rs`, 2D/planar/mask tracker, `scenes` footage analysis (dead time, hard cuts, best windows), bundle-adjusted SfM 3D camera solver, `RotoProvider`/`InpaintProvider`, and cross-GPU golden visual regression suite (`tests/visual_regression.rs` for Metal & DX12).
-- Modular `playback/` scheduler (`control`, `kits`, `maker`, `producer`), keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
+- Modular `playback/` scheduler (`control`, `kits`, `maker`, `producer`, `delivery`), keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
+- For scrubbing, `video_prefetch.rs` decodes uncached layers in parallel within budget. `decode_seek.rs` stops obsolete seeks between frames. Once scene evaluation starts, the producer submits GPU work to keep caches valid and skips stale presentation.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
 - `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `beats`).

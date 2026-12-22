@@ -2,6 +2,7 @@
 pub mod gop_cache;
 
 mod control;
+mod delivery;
 mod kits;
 mod maker;
 mod producer;
@@ -31,7 +32,7 @@ use editor_gpu::stage::ClipStage;
 use editor_gpu::viewport::FramePresenter;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Instant;
 
@@ -154,6 +155,7 @@ struct ReverseManual {
 
 #[derive(Default)]
 struct Shared {
+    latest_request: AtomicU64,
     reseeks: AtomicUsize,
     total_reseeks: AtomicUsize,
     release_errors: AtomicUsize,
@@ -181,6 +183,10 @@ impl Shared {
 
     fn is_stopped(&self) -> bool {
         self.delivery_dead.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire)
+    }
+
+    pub(super) fn is_superseded(&self, request: u64) -> bool {
+        self.is_stopped() || self.latest_request.load(Ordering::Acquire) > request
     }
 }
 
@@ -343,4 +349,114 @@ fn viewer_gop_config(
         max_bytes: budget.video_frame_cache_bytes,
         surface_cap: budget.decoder_surface_cap,
     })
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::maker::RenderOutcome;
+    use super::tests::DummyPresenter;
+    use super::*;
+    use crate::schedule::Request;
+    use editor_gpu::color::YuvToLinear;
+    use editor_gpu::device::Gpu;
+    use editor_gpu::interop::Importer;
+    use editor_gpu::working::WorkingFormat;
+
+    struct SeekDuringDecode<'a> {
+        shared: &'a Shared,
+        messages: mpsc::Sender<Message>,
+        cancelled: &'a AtomicBool,
+    }
+
+    impl Maker for SeekDuringDecode<'_> {
+        fn render(
+            &mut self,
+            _: &mut wgpu::CommandEncoder,
+            _: usize,
+            _: &wgpu::Texture,
+        ) -> Result<(), EngineError> {
+            panic!("expected an interruptible still")
+        }
+
+        fn render_cancelable(
+            &mut self,
+            _: &mut wgpu::CommandEncoder,
+            n: usize,
+            _: &wgpu::Texture,
+            is_cancelled: &(dyn Fn() -> bool + Sync),
+            _: bool,
+        ) -> Result<RenderOutcome, EngineError> {
+            assert!(!is_cancelled());
+            if n == 10 {
+                // Both requests must arrive before the first decode checks for
+                // cancellation. This also exercises coalescing without a timer.
+                for (id, frame) in [(2, 20), (3, 30)] {
+                    self.messages
+                        .send(Message::Request(id, Request::Seek(frame)))
+                        .unwrap();
+                    self.shared.latest_request.store(id, Ordering::Release);
+                }
+                assert!(is_cancelled());
+                return Ok(RenderOutcome::Cancelled);
+            }
+            assert_eq!(n, 30);
+            Ok(RenderOutcome::Rendered)
+        }
+
+        fn submitted(&mut self, _: &wgpu::Queue) {}
+        fn abandoned(&mut self, _: &wgpu::Queue) {}
+        fn cancelled(&mut self, _: &wgpu::Queue) {
+            self.cancelled.store(true, Ordering::Release);
+        }
+        fn reseeks(&self) -> usize {
+            0
+        }
+    }
+
+    #[test]
+    fn superseded_still_returns_the_only_slot_and_delivers_the_latest_seek() {
+        let gpu = Gpu::new(false).expect("gpu");
+        let presenter = Mutex::new(DummyPresenter::new(&gpu, 1));
+        let shared = Shared::default();
+        let cancelled = AtomicBool::new(false);
+        let (messages, rx) = mpsc::channel();
+        let (tx, frames) = mpsc::channel();
+        let importer = Importer::new(&gpu).unwrap();
+        let to_code = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
+        messages
+            .send(Message::Request(1, Request::Seek(10)))
+            .unwrap();
+        shared.latest_request.store(1, Ordering::Release);
+        let mut producer = producer::Producer::new(
+            &gpu,
+            &importer,
+            &to_code,
+            Box::new(SeekDuringDecode {
+                shared: &shared,
+                messages,
+                cancelled: &cancelled,
+            }),
+            (16, 16),
+            100,
+            &presenter,
+            rx,
+            tx,
+            &shared,
+        );
+        assert!(producer.step().is_ok());
+        assert!(cancelled.load(Ordering::Acquire));
+        assert_eq!(presenter.lock().unwrap().held(), 0);
+        assert!(frames.try_recv().is_err());
+        assert!(producer.step().is_ok());
+        let Delivery::Video {
+            n, request, slot, ..
+        } = frames.try_recv().unwrap()
+        else {
+            panic!("expected a video frame");
+        };
+        assert_eq!((request, n), (3, 30));
+        presenter.lock().unwrap().cancel(slot).unwrap();
+        assert_eq!(presenter.lock().unwrap().held(), 0);
+        assert_eq!(*shared.failure.lock().unwrap(), None);
+    }
 }

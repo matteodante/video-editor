@@ -118,7 +118,30 @@ async function scrub(cdp, editor, handle, ratio) {
   })
   await mouse('mousePressed', handle ? flagX : start + 0.2 * span)
   await sleep(60)
-  for (const f of [0.29, 0.43, 0.15, 0.52]) await mouse('mouseMoved', start + f * span)
+  // Hold the pointer over the ruler before release. A hover handler that
+  // consumes playhead drags can update only the picture and leave the UI behind.
+  await mouse('mouseMoved', start + 0.29 * span)
+  await waitFor('held drag updates both playhead and preview', () => cdp.evalValue(`(() => {
+    const n = window.__m3Playhead()
+    return Math.abs(n - 87) <= 1 && window.__m3Presented?.n === n
+  })()`), 5000)
+  // Sample from mouseup in the renderer to catch transient stale frames
+  // between CDP polls while the test process renders the offline reference.
+  await cdp.evalValue(`window.addEventListener('mouseup', () => {
+    const start = performance.now()
+    const samples = window.__trackSyncSamples = []
+    const sample = () => {
+      if (window.__trackSyncSamples !== samples) return
+      const ui = window.__m3Playhead(), shown = window.__m3Presented?.n
+      const last = samples.at(-1)
+      if (!last || ui !== last.ui || shown !== last.shown) {
+        samples.push({ ui, shown, ms: Math.round(performance.now() - start) })
+      }
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }, { capture: true, once: true })`)
+  for (const f of [0.43, 0.15, 0.52]) await mouse('mouseMoved', start + f * span)
   // OS input can coalesce the last move into mouseup.
   await mouse('mouseReleased', to)
   const frame = await cdp.evalValue('window.__m3Playhead()')
@@ -133,7 +156,17 @@ async function scrub(cdp, editor, handle, ratio) {
   const pixels = await captureDirectPreviewPng(cdp, path.join(outDir, `preview-${frame}.png`))
   const diff = await comparePngFullFrame(cdp, pixels, ref)
   assertFullFrameParity(diff, `release ${frame}`)
-  return { target, frame, meanAbsDiff: diff.meanAbsDiff }
+  const samples = await cdp.evalValue(`(() => {
+    const captured = window.__trackSyncSamples
+    delete window.__trackSyncSamples
+    return captured
+  })()`)
+  assert.ok(samples?.length, `no display samples after releasing at frame ${frame}`)
+  const aligned = s => s.ui === frame && s.shown === frame
+  const first = samples.findIndex(aligned)
+  assert.ok(first >= 0 && samples.slice(first).every(aligned),
+    `release ${frame} did not stay aligned: ${JSON.stringify(samples)}`)
+  return { target, frame, latencyMs: samples[first].ms, meanAbsDiff: diff.meanAbsDiff }
 }
 
 async function run(cdp, liveLogPath) {

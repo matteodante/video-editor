@@ -538,3 +538,144 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
     assert_eq!(playback.failure(), None);
     drop(playback);
 }
+
+#[test]
+fn multitrack_bidirectional_scrub_burst_lands_exact_composited_final_frame() {
+    let gpu = Gpu::new(false).expect("the GPU");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let json = r##"{
+        "schemaVersion": "2.1",
+        "id": "multitrack-scrub",
+        "name": "Multitrack scrub",
+        "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#101820" },
+        "timeline": {
+            "tracks": [
+                { "id": "V3", "kind": "video", "visible": true, "order": 0, "muted": false, "solo": false, "items": [] },
+                { "id": "V2", "kind": "video", "visible": true, "order": 1, "muted": false, "solo": false, "items": [] },
+                { "id": "V1", "kind": "video", "visible": true, "order": 2, "muted": false, "solo": false, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "bg", "type": "video", "trackId": "V1",
+                    "from": 0, "durationInFrames": 90,
+                    "mediaId": "m1", "sourceStart": 0, "sourceFps": 30,
+                    "sourceWidth": 256, "sourceHeight": 144,
+                    "transform": { "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }
+                },
+                {
+                    "id": "mid", "type": "video", "trackId": "V2",
+                    "from": 10, "durationInFrames": 75,
+                    "mediaId": "m2", "sourceStart": 12, "sourceFps": 30,
+                    "sourceWidth": 256, "sourceHeight": 144,
+                    "transform": { "x": -48, "y": 20, "width": 112, "height": 63, "rotation": 0, "opacity": 1 }
+                },
+                {
+                    "id": "top", "type": "video", "trackId": "V3",
+                    "from": 20, "durationInFrames": 60,
+                    "mediaId": "m3", "sourceStart": 24, "sourceFps": 30,
+                    "sourceWidth": 256, "sourceHeight": 144,
+                    "transform": { "x": 44, "y": -18, "width": 96, "height": 54, "rotation": 0, "opacity": 1 }
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let project = Project::parse(json).expect("multitrack project");
+    let files = HashMap::from([
+        ("m1".into(), clip.clone()),
+        ("m2".into(), clip.clone()),
+        ("m3".into(), clip),
+    ]);
+
+    let presenter = Readback::new(&gpu);
+    let (tx, frames) = mpsc::channel::<Delivered<Read>>();
+    let playback = Playback::spawn_project(
+        gpu.clone(),
+        ProjectSetup {
+            project: project.clone(),
+            files: files.clone(),
+            pictures: HashMap::new(),
+            size: None,
+            stage_provider: None,
+            disk_cache: None,
+        },
+        presenter,
+        move |f| {
+            let _ = tx.send(f);
+        },
+    )
+    .expect("spawn multitrack playback");
+
+    // Warm baseline at frame 54, then fire a rapid bidirectional scrub burst ending at 42.
+    let warm_req = playback.request(Request::Seek(54)).expect("seek 54");
+    loop {
+        let f = frames.recv_timeout(WAIT).expect("warm frame 54");
+        let done = f.request == warm_req && f.n == 54;
+        playback.release(f.frame.slot, f.frame.generation);
+        if done {
+            break;
+        }
+    }
+
+    for target in [25, 72, 30, 68, 48, 60] {
+        playback.request(Request::Seek(target)).expect("burst seek");
+    }
+    let final_req = playback.request(Request::Seek(42)).expect("final seek 42");
+
+    let mut final_pixels = None;
+    let deadline = std::time::Instant::now() + WAIT;
+    while std::time::Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let f = frames
+            .recv_timeout(left)
+            .expect("final multitrack scrub frame");
+        let is_final = f.request == final_req;
+        let n = f.n;
+        let px = f.frame.pixels.clone();
+        playback.release(f.frame.slot, f.frame.generation);
+        if is_final {
+            assert_eq!(n, 42, "final request must present exact frame 42");
+            final_pixels = Some(px);
+            break;
+        }
+    }
+    let scrub_pixels = final_pixels.expect("received final frame 42");
+    assert_eq!(playback.failure(), None);
+    assert_eq!(playback.held(), 0);
+    drop(playback);
+
+    // Compare against a clean cold single-frame seek at frame 42 (exact compositing parity).
+    let ref_presenter = Readback::new(&gpu);
+    let (rtx, rframes) = mpsc::channel::<Delivered<Read>>();
+    let ref_pb = Playback::spawn_project(
+        gpu,
+        ProjectSetup {
+            project,
+            files,
+            pictures: HashMap::new(),
+            size: None,
+            stage_provider: None,
+            disk_cache: None,
+        },
+        ref_presenter,
+        move |f| {
+            let _ = rtx.send(f);
+        },
+    )
+    .expect("spawn ref playback");
+    ref_pb.request(Request::Seek(42)).expect("ref seek 42");
+    let ref_frame = rframes.recv_timeout(WAIT).expect("ref frame 42");
+    assert_eq!(ref_frame.n, 42);
+    let ref_pixels = ref_frame.frame.pixels.clone();
+    ref_pb.release(ref_frame.frame.slot, ref_frame.frame.generation);
+    assert_eq!(ref_pb.failure(), None);
+    drop(ref_pb);
+
+    assert_eq!(
+        scrub_pixels, ref_pixels,
+        "multitrack scrub burst final frame must be pixel-identical to cold reference render"
+    );
+}

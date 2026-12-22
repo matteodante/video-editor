@@ -1,6 +1,5 @@
-use super::producer::{
-    DeliveryTarget, cancel_delivery_slot, handle_delivery, produce, produce_project,
-};
+use super::delivery::{DeliveryTarget, cancel_delivery_slot, handle_delivery};
+use super::producer::{produce, produce_project};
 use super::{
     AudioSink, ClipSetup, Delivered, Delivery, Message, Playback, ProjectSetup, RamPreviewTracker,
     RenderProjectSetup, Running, ScopeDelivered, Shared, check_project_size, gop_cache,
@@ -783,6 +782,7 @@ where
             return Err(EngineError("the producer has stopped".into()));
         }
         requests.0 = number;
+        self.shared.latest_request.store(number, Ordering::Release);
         drop(requests);
         if let Some((from, end)) = ram_info {
             if let Ok(mut st) = self.ram_state.lock() {

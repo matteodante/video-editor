@@ -8,10 +8,15 @@ use crate::render_graph::multicam::{
     MulticamAngleFrame, MulticamGridLayout, MulticamGridSpec, render_multicam_grid_into,
 };
 use crate::render_graph::{Scene3dViewOptions, TwoTierNodeCache};
-use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place};
-use crate::video::Videos;
+use crate::scene::{
+    ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place, resolve_shadow_piece_path,
+    shadow_piece_at, shadow_piece_cache_key,
+};
+use crate::video::{PrefetchLayer, PrefetchOutcome, Videos};
 use editor_core::lottie::LottieTiming;
-use editor_core::project::{Project, RenderProject};
+use editor_core::project::{Content, Draw, Layer, Project, RenderProject};
+use editor_core::time::to_rate;
+use editor_core::timeline::video::{frame_seconds, source_seconds};
 use editor_gpu::color::{ColorSpaceRegistry, YuvToLinear};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
@@ -76,6 +81,12 @@ impl Stages {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderOutcome {
+    Rendered,
+    Cancelled,
+}
+
 pub trait Maker {
     fn render(
         &mut self,
@@ -83,9 +94,27 @@ pub trait Maker {
         n: usize,
         picture: &wgpu::Texture,
     ) -> Result<(), EngineError>;
+    fn render_cancelable(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        n: usize,
+        picture: &wgpu::Texture,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+        skip_lookahead: bool,
+    ) -> Result<RenderOutcome, EngineError> {
+        if is_cancelled() {
+            return Ok(RenderOutcome::Cancelled);
+        }
+        let _ = skip_lookahead;
+        self.render(encoder, n, picture)
+            .map(|()| RenderOutcome::Rendered)
+    }
     fn submitted(&mut self, queue: &wgpu::Queue);
     fn on_cache_hit(&mut self) {}
     fn abandoned(&mut self, queue: &wgpu::Queue);
+    fn cancelled(&mut self, queue: &wgpu::Queue) {
+        self.abandoned(queue);
+    }
     fn reseeks(&self) -> usize;
     fn update(
         &mut self,
@@ -224,85 +253,19 @@ impl Maker for ProjectMaker<'_> {
         n: usize,
         picture: &wgpu::Texture,
     ) -> Result<(), EngineError> {
-        let kits = self.kits();
-        kits.compositor.pool().advance_frame();
-        if let Some(layout) = self.multicam_layout
-            && self.try_render_multicam(encoder, n as i64, picture, layout, &kits.compositor)?
-        {
-            self.prewarm_upcoming_clips(n as i64);
-            return Ok(());
-        }
-        let videos = self.videos;
-        let frames =
-            |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
-        let frame_from_path =
-            |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, t: f64| {
-                videos.frame_from_path(e, l, k, p, t)
-            };
-        let orig_path = |m: &str| videos.original_path(m);
-        let resolved_path = |m: &str| videos.resolved_path(m);
-        let kit = VideoKit {
-            frames: &frames,
-            frame_from_path: Some(&frame_from_path),
-            original_path: Some(&orig_path),
-            resolved_path: Some(&resolved_path),
-            stages: self.stage_provider.as_deref(),
-            queue: Some(self.queue),
-            retime: Some(&self.retime),
-            require_providers: false,
-        };
-        let pictures = &self.pictures;
-        let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
-        let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s)).or(Some(offline));
-        let color_ref = self.color.as_deref();
-        let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
-            crate::kits::plan_effects_for_color(color_ref, fx, w, h, t)
-        };
-        let effects = kits.effects.kit_with_plan(&effect_plan);
-        let texts = kits.texts.kit(self.queue);
-        let transitions = kits.transitions.kit();
-        let lotties = &self.lotties;
-        let lottie_frames =
-            |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
-                lotties.frame(self.device, self.queue, id, timing, local, fps, size)
-            };
-        let mut media_paths = self.picture_paths.clone();
-        media_paths.extend(self.videos.original_files_snapshot());
-        crate::color_kit::insert_color_config_path(&self.project, &mut media_paths);
-        let drawer = FrameDrawer {
-            device: self.device,
-            queue: Some(self.queue),
-            compositor: &kits.compositor,
-            format: PICTURE,
-            project: &self.project,
-            pictures: &picture_of,
-            place: &place,
-            text: Some(&texts),
-            lottie: Some(&lottie_frames),
-            transitions: Some(&transitions),
-            effects: Some(&effects),
-            pin: Some(&kits.pin),
-            video: Some(&kit),
-            media_paths: Some(&media_paths),
-            node_cache: Some(&self.node_cache),
-            color: self.color.as_deref(),
-        };
-        let (placed, _) = drawer
-            .layers_with_passes(
-                encoder,
-                n as i64,
-                self.size,
-                false,
-                self.camera_view,
-                Some(&kits.passes),
-            )
-            .map_err(EngineError)?;
-        let layers = drawer.resolve(&placed).map_err(EngineError)?;
-        drawer
-            .composite_frame(encoder, picture, &layers, self.output)
-            .map_err(EngineError)?;
-        self.prewarm_upcoming_clips(n as i64);
+        let _ = self.render_with_cancel(encoder, n, picture, false, &|| false, false)?;
         Ok(())
+    }
+
+    fn render_cancelable(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        n: usize,
+        picture: &wgpu::Texture,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+        skip_lookahead: bool,
+    ) -> Result<RenderOutcome, EngineError> {
+        self.render_with_cancel(encoder, n, picture, true, is_cancelled, skip_lookahead)
     }
 
     fn submitted(&mut self, queue: &wgpu::Queue) {
@@ -324,6 +287,10 @@ impl Maker for ProjectMaker<'_> {
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
         self.node_cache.clear_vram();
         self.lotties.clear_frames();
+        self.videos.abandon();
+    }
+
+    fn cancelled(&mut self, _queue: &wgpu::Queue) {
         self.videos.abandon();
     }
 
@@ -463,6 +430,178 @@ impl Maker for ProjectMaker<'_> {
 impl ProjectMaker<'_> {
     pub(super) fn kits(&self) -> &ProjectKits {
         self.switched.as_deref().unwrap_or(self.kits)
+    }
+
+    fn collect_prefetch_layers(&self, frame: i64) -> Vec<PrefetchLayer> {
+        let mut out = Vec::new();
+        let orig_lookup = |id: &str| self.videos.original_path(id);
+        let mut push_layer = |layer: &Layer| {
+            let Content::Video {
+                media_id,
+                clip,
+                motion_blur: None,
+                shadow_pieces,
+                shadow_ranges,
+                ..
+            } = &layer.content
+            else {
+                return;
+            };
+            let seconds = source_seconds(clip, frame, self.project.fps);
+            if !shadow_pieces.is_empty() {
+                let source_fps = clip.source_fps.unwrap_or(self.project.fps).max(1.0);
+                let source_rate = to_rate(source_fps);
+                if let Some(piece) =
+                    shadow_piece_at(shadow_pieces, shadow_ranges, source_rate, seconds)
+                    && let Some(path) = resolve_shadow_piece_path(
+                        piece,
+                        self.videos.original_path(media_id).as_deref(),
+                        Some(&orig_lookup),
+                    )
+                {
+                    out.push(PrefetchLayer {
+                        layer_id: layer.id.clone(),
+                        cache_key: shadow_piece_cache_key(media_id, piece),
+                        path,
+                        seconds: (seconds - frame_seconds(source_rate, piece.start_frame)).max(0.0),
+                    });
+                    return;
+                }
+            }
+            if let Some(path) = self.videos.resolved_path(media_id) {
+                out.push(PrefetchLayer {
+                    layer_id: layer.id.clone(),
+                    cache_key: media_id.clone(),
+                    path,
+                    seconds,
+                });
+            }
+        };
+        for draw in self.project.timeline.draws_at(frame) {
+            match draw {
+                Draw::Layer(layer) => push_layer(layer),
+                Draw::Transition(t) => {
+                    push_layer(&t.left);
+                    push_layer(&t.right);
+                }
+                Draw::Adjustment(_) => {}
+            }
+        }
+        out
+    }
+
+    fn render_with_cancel(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        n: usize,
+        picture: &wgpu::Texture,
+        cancelable: bool,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+        skip_lookahead: bool,
+    ) -> Result<RenderOutcome, EngineError> {
+        if is_cancelled() {
+            return Ok(RenderOutcome::Cancelled);
+        }
+        let kits = self.kits();
+        kits.compositor.pool().advance_frame();
+        if let Some(layout) = self.multicam_layout
+            && self.try_render_multicam(encoder, n as i64, picture, layout, &kits.compositor)?
+        {
+            if !skip_lookahead && !is_cancelled() {
+                self.prewarm_upcoming_clips(n as i64);
+            }
+            return Ok(RenderOutcome::Rendered);
+        }
+        // Only stills need interruptible decoding. Playback and RAM preview
+        // already advance their streams sequentially.
+        if cancelable {
+            let prefetch = self.collect_prefetch_layers(n as i64);
+            if (!prefetch.is_empty()
+                && self
+                    .videos
+                    .prefetch_layers(encoder, &prefetch, is_cancelled)
+                    == PrefetchOutcome::Cancelled)
+                || is_cancelled()
+            {
+                return Ok(RenderOutcome::Cancelled);
+            }
+        }
+        let videos = self.videos;
+        let frames =
+            |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
+        let frame_from_path =
+            |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, t: f64| {
+                videos.frame_from_path(e, l, k, p, t)
+            };
+        let orig_path = |m: &str| videos.original_path(m);
+        let resolved_path = |m: &str| videos.resolved_path(m);
+        let kit = VideoKit {
+            frames: &frames,
+            frame_from_path: Some(&frame_from_path),
+            original_path: Some(&orig_path),
+            resolved_path: Some(&resolved_path),
+            stages: self.stage_provider.as_deref(),
+            queue: Some(self.queue),
+            retime: Some(&self.retime),
+            require_providers: false,
+        };
+        let pictures = &self.pictures;
+        let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
+        let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s)).or(Some(offline));
+        let color_ref = self.color.as_deref();
+        let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
+            crate::kits::plan_effects_for_color(color_ref, fx, w, h, t)
+        };
+        let effects = kits.effects.kit_with_plan(&effect_plan);
+        let texts = kits.texts.kit(self.queue);
+        let transitions = kits.transitions.kit();
+        let lotties = &self.lotties;
+        let lottie_frames =
+            |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
+                lotties.frame(self.device, self.queue, id, timing, local, fps, size)
+            };
+        let mut media_paths = self.picture_paths.clone();
+        media_paths.extend(self.videos.original_files_snapshot());
+        crate::color_kit::insert_color_config_path(&self.project, &mut media_paths);
+        let drawer = FrameDrawer {
+            device: self.device,
+            queue: Some(self.queue),
+            compositor: &kits.compositor,
+            format: PICTURE,
+            project: &self.project,
+            pictures: &picture_of,
+            place: &place,
+            text: Some(&texts),
+            lottie: Some(&lottie_frames),
+            transitions: Some(&transitions),
+            effects: Some(&effects),
+            pin: Some(&kits.pin),
+            video: Some(&kit),
+            media_paths: Some(&media_paths),
+            node_cache: Some(&self.node_cache),
+            color: self.color.as_deref(),
+        };
+        // Scene evaluation may cache textures written by this encoder. Once
+        // it starts, submit the commands even if the request becomes stale.
+        // The producer checks the request again before presenting the still.
+        let (placed, _) = drawer
+            .layers_with_passes(
+                encoder,
+                n as i64,
+                self.size,
+                false,
+                self.camera_view,
+                Some(&kits.passes),
+            )
+            .map_err(EngineError)?;
+        let layers = drawer.resolve(&placed).map_err(EngineError)?;
+        drawer
+            .composite_frame(encoder, picture, &layers, self.output)
+            .map_err(EngineError)?;
+        if !skip_lookahead && !is_cancelled() {
+            self.prewarm_upcoming_clips(n as i64);
+        }
+        Ok(RenderOutcome::Rendered)
     }
 
     /// Draws the project's next frames in `requested` (or half float where the adapter cannot filter 32-bit float),

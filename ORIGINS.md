@@ -135,6 +135,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/color_match.rs` | `v2` | automatic Shot Color Match ASC CDL and lift/gamma/gain solver with specular outlier clipping and CIE Delta-E metrics |
 | `crates/editor-engine/tests/color_match_oracle.rs` | `v2` | synthetic 24-patch ColorChecker GPU Delta-E recovery oracle for Shot Color Match |
 | `crates/editor-engine/src/gop_cache.rs` | `v2` | per-viewer bounded decoded-GOP frame cache with previous-GOP background prefetch for 2-up trim and backward scrub |
+| `crates/editor-engine/src/video_prefetch.rs` | `v2` | parallel multitrack video frame prefetch and cooperatively cancelable decode helpers for `Videos` |
+| `crates/editor-engine/src/playback/delivery.rs` | `v2` | playback frame, scope, and RAM-preview readback delivery helpers split from `playback/producer.rs` |
 | `crates/editor-engine/src/render_queue.rs` | `v2` | persistent Rust background Render Queue with atomic JSON persistence, crash recovery, pause/cancel/retry, and progress events |
 | `crates/editor-engine/tests/alpha_delivery.rs` | `v2` | alpha edge-parity and round-trip tests for ProRes 4444, WebM VP9 Alpha, OpenEXR 16f/32f, PNG 8/16, DNxHR, AV1, and Render Queue |
 | `crates/editor-engine/src/roto.rs` | `v2` | pluggable `RotoProvider` trait, LRU matte cache with prompt-hash invalidation, cooperative cancellation, MemoryBudget RAII guard, and local SAM 2 provider |
@@ -199,6 +201,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-gpu/src/styles/` | `v2` | layer styles (shadows, glows, bevel, stroke) drawn from the layer's alpha: a downsampled mask, separable blurs, a jump-flood edge distance for the stroke, one composite pass |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |
 | `crates/editor-media/` | `v2` | |
+| `crates/editor-media/src/decode_seek.rs` | `v2` | container keyframe index lookup and cooperatively cancelable seek/forward-advance helpers for `VideoDecoder` and `SoftwareDecoder` |
 | `crates/editor-media/src/cpu_decoder.rs` | `v2` | the fastest decoder that needs no GPU device, for thumbnails, filmstrips and `scenes` |
 | `crates/editor-media/src/encode_io.rs` | `v2` | transactional sibling temp-file allocation, atomic replace with Windows retry, and container format helpers for `encode.rs` |
 | `crates/editor-media/assets/decode-warmup.mp4` | `v2` | two 64x64 frames of the testsrc2 test pattern in HEVC Main 10, written by the editor's exporter, decoded once at load to start the hardware decoder |
@@ -350,6 +353,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/main.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
+| `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.ts` | `v2` | timeline seek coalescing and immediate release |
+| `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.test.ts` | `v2` | scrub transport tests for slow, dropped and superseded presentations |
 | `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.tsx` | `v2` | isolated native before and split previews for paused color grading |
 | `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.test.ts` | `v2` | isolation, bypass and cancellation tests for grade comparisons |
 | `desktop/packages/editor-ui/src/features/preview/components/crop-gizmo.test.tsx` | `v2` | mirrored crop handles and transient preview ownership during mouse gestures |

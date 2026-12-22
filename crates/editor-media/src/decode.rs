@@ -7,6 +7,8 @@ use std::fmt;
 use std::path::Path;
 use std::ptr;
 
+#[path = "decode_seek.rs"]
+mod decode_seek;
 #[cfg(target_os = "macos")]
 #[path = "decode_macos.rs"]
 mod platform;
@@ -16,6 +18,8 @@ mod platform;
 #[cfg(windows)]
 #[path = "decode_windows.rs"]
 mod platform;
+
+pub use decode_seek::{ForwardStep, SeekOutcome};
 
 #[cfg(windows)]
 pub use platform::D3d11Device;
@@ -1150,49 +1154,6 @@ impl VideoDecoder {
             } else {
                 ff::AVDiscard::AVDISCARD_DEFAULT
             };
-        }
-    }
-
-    fn last_and_ahead<T: Taken>(
-        &mut self,
-        seconds: f64,
-        target: f64,
-    ) -> Result<Found<T>, DecodeError> {
-        self.skip_before = Some(target);
-        let found = self.find_last_and_ahead(seconds, target);
-        self.skip_before = None;
-        found
-    }
-
-    fn find_last_and_ahead<T: Taken>(
-        &mut self,
-        seconds: f64,
-        target: f64,
-    ) -> Result<Found<T>, DecodeError> {
-        let tb = self.info.time_base.as_f64();
-        let mut back = 0.0;
-        loop {
-            let from = seconds - back;
-            self.seek(from)?;
-            let Some(first) = self.next_of::<T>()? else {
-                return Ok((None, None, None));
-            };
-            if first.pts() as f64 * tb > target && from > self.start_seconds() {
-                back = if back == 0.0 { 1.0 } else { back * 2.0 };
-                continue;
-            }
-            if first.pts() as f64 * tb > target {
-                return Ok((None, Some(first), None));
-            }
-            let mut last = first;
-            while let Some(frame) = self.next_of::<T>()? {
-                if frame.pts() as f64 * tb <= target {
-                    last = frame;
-                } else {
-                    return Ok((Some(last), None, Some(frame)));
-                }
-            }
-            return Ok((Some(last), None, None));
         }
     }
 
