@@ -2,6 +2,20 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.11",
+      "date": "2026-12-22",
+      "groups": {
+        "fixed": [
+          {
+            "title": "Trim a video clip from either edge without changing its fade. Drag the inset handles to adjust fades, even on short clips."
+          },
+          {
+            "title": "Keep the preview moving when scrubbing across multiple video tracks. On release, show the frame under the playhead even after rapid changes of direction."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.10",
       "date": "2026-12-21",
       "groups": {
