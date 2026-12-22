@@ -173,6 +173,8 @@ pub struct PbrDrawItem<'a> {
     pub material: PbrMaterialParams,
     /// Optional base-color texture view (`None` binds a pooled 1x1 white texel).
     pub base_color_view: Option<&'a wgpu::TextureView>,
+    /// Use `ClampToEdge` addressing (for 3D layer quads) instead of `Repeat` (for tiled glTF UVs).
+    pub clamp_uv: bool,
 }
 
 /// Computes the inverse-transpose normal matrix (packed in a 4x4) for transforming local normals
@@ -234,6 +236,7 @@ pub struct PbrMeshRenderer {
     draw_bgl: wgpu::BindGroupLayout,
     blend_bgl: wgpu::BindGroupLayout,
     texture_sampler: wgpu::Sampler,
+    clamp_sampler: wgpu::Sampler,
     opaque_pipeline: wgpu::RenderPipeline,
     transparent_hw_pipeline: Option<wgpu::RenderPipeline>,
     transparent_blend_pipeline: wgpu::RenderPipeline,
@@ -245,13 +248,25 @@ impl PbrMeshRenderer {
         let supports_hw_blend = working::blends(device, format);
 
         let texture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("scene3d pbr base color sampler"),
+            label: Some("scene3d pbr base color repeat sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
             address_mode_w: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
+            ..Default::default()
+        });
+        let clamp_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("scene3d pbr base color clamp sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
             ..Default::default()
         });
 
@@ -467,6 +482,7 @@ impl PbrMeshRenderer {
             draw_bgl,
             blend_bgl,
             texture_sampler,
+            clamp_sampler,
             opaque_pipeline,
             transparent_hw_pipeline,
             transparent_blend_pipeline,
@@ -626,7 +642,11 @@ impl PbrMeshRenderer {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.texture_sampler),
+                        resource: wgpu::BindingResource::Sampler(if d.clamp_uv {
+                            &self.clamp_sampler
+                        } else {
+                            &self.texture_sampler
+                        }),
                     },
                 ],
             });

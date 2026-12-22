@@ -8,7 +8,7 @@ static NEXT_POOL_ID: AtomicU64 = AtomicU64::new(1);
 pub const DEFAULT_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 pub const DEFAULT_PER_KEY_CAP: usize = 8;
 
-pub type TextureKey = (u32, u32, wgpu::TextureFormat, wgpu::TextureUsages);
+pub type TextureKey = (u32, u32, u32, wgpu::TextureFormat, wgpu::TextureUsages);
 
 pub fn bytes_per_texel(format: wgpu::TextureFormat) -> u64 {
     match format {
@@ -36,6 +36,34 @@ pub fn bytes_per_texel(format: wgpu::TextureFormat) -> u64 {
 
 pub fn texture_bytes(width: u32, height: u32, format: wgpu::TextureFormat) -> u64 {
     u64::from(width.max(1)) * u64::from(height.max(1)) * bytes_per_texel(format)
+}
+
+/// Full mip-chain level count for a 2D texture of `(width, height)`.
+pub fn mip_level_count_for(width: u32, height: u32) -> u32 {
+    width.max(1).max(height.max(1)).ilog2() + 1
+}
+
+/// Total GPU memory footprint in bytes across `mip_level_count` mip levels of a 2D texture.
+pub fn texture_mip_bytes(
+    width: u32,
+    height: u32,
+    mip_level_count: u32,
+    format: wgpu::TextureFormat,
+) -> u64 {
+    let bpp = bytes_per_texel(format);
+    let levels = mip_level_count.max(1);
+    let mut total = 0u64;
+    let mut w = width.max(1);
+    let mut h = height.max(1);
+    for _ in 0..levels {
+        total = total.saturating_add(u64::from(w) * u64::from(h) * bpp);
+        if w == 1 && h == 1 {
+            break;
+        }
+        w = (w >> 1).max(1);
+        h = (h >> 1).max(1);
+    }
+    total
 }
 
 #[derive(Default)]
@@ -66,7 +94,12 @@ impl PoolInner {
                 self.free.remove(&oldest_key);
                 continue;
             };
-            let eb = texture_bytes(evicted.width(), evicted.height(), evicted.format());
+            let eb = texture_mip_bytes(
+                evicted.width(),
+                evicted.height(),
+                evicted.mip_level_count(),
+                evicted.format(),
+            );
             if vec.is_empty() {
                 self.free.remove(&oldest_key);
             }
@@ -146,12 +179,31 @@ impl TexturePool {
         &self,
         device: &wgpu::Device,
         label: &str,
-        (width, height): (u32, u32),
+        size: (u32, u32),
         format: wgpu::TextureFormat,
         usage: wgpu::TextureUsages,
     ) -> PooledTexture {
-        let key = (width, height, format, usage);
-        let bytes = texture_bytes(width, height, format);
+        self.take_mipped(device, label, size, 1, format, usage)
+    }
+
+    /// Acquires a pooled 2D texture with `mip_level_count` mip levels, accounting for the full
+    /// mip-chain byte footprint in `live_bytes()`, `pooled_bytes()`, and `budget_bytes()`.
+    /// [`PooledTexture::view`] addresses mip level 0 (`mip_level_count: Some(1)`) so it remains
+    /// valid as a single-level render attachment.
+    pub fn take_mipped(
+        &self,
+        device: &wgpu::Device,
+        label: &str,
+        (width, height): (u32, u32),
+        mip_level_count: u32,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> PooledTexture {
+        let mips = mip_level_count
+            .max(1)
+            .min(mip_level_count_for(width, height));
+        let key = (width, height, mips, format, usage);
+        let bytes = texture_mip_bytes(width, height, mips, format);
         let reused_tex = {
             let mut inner = PoolInner::lock_or_recover(&self.inner);
             let popped = inner.free.get_mut(&key).and_then(Vec::pop);
@@ -180,7 +232,7 @@ impl TexturePool {
                     height,
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1,
+                mip_level_count: mips,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
@@ -188,7 +240,15 @@ impl TexturePool {
                 view_formats: &[],
             })
         });
-        let view = texture.create_view(&Default::default());
+        let view = if mips == 1 {
+            texture.create_view(&Default::default())
+        } else {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: 0,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
         PooledTexture {
             pool: Some(self.clone()),
             texture,
@@ -552,5 +612,61 @@ mod tests {
             max_decoders: 2,
         };
         model.checker().spawn_bfs().join().assert_properties();
+    }
+
+    #[test]
+    fn take_mipped_accounts_for_full_mip_chain_bytes_and_separates_keys() {
+        assert_eq!(mip_level_count_for(256, 256), 9);
+        let base_bytes = texture_bytes(256, 256, wgpu::TextureFormat::Rgba8Unorm);
+        let mip_bytes = texture_mip_bytes(256, 256, 9, wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(base_bytes, 256 * 256 * 4);
+        // 256^2 + 128^2 + 64^2 + 32^2 + 16^2 + 8^2 + 4^2 + 2^2 + 1^2 = 87,381 texels * 4 = 349,524 B
+        assert_eq!(mip_bytes, 87_381 * 4);
+
+        let gpu = crate::device::Gpu::new(true).expect("GPU");
+        let pool = TexturePool::with_budget_bytes(2 * 1024 * 1024);
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+
+        let mipped = pool.take_mipped(
+            &gpu.device,
+            "mipped test",
+            (256, 256),
+            9,
+            wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+        );
+        assert_eq!(mipped.texture().mip_level_count(), 9);
+        assert_eq!(pool.live_bytes(), mip_bytes);
+
+        drop(mipped);
+        assert_eq!(pool.live_bytes(), 0);
+        assert_eq!(pool.pooled_bytes(), mip_bytes);
+
+        // Requesting a 1-mip texture of the same size must NOT reuse the 9-mip texture.
+        let single = pool.take(
+            &gpu.device,
+            "single test",
+            (256, 256),
+            wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+        );
+        assert_eq!(single.texture().mip_level_count(), 1);
+        assert_eq!(pool.made(), 2);
+        assert_eq!(pool.reused(), 0);
+        drop(single);
+
+        // Requesting the 9-mip texture again reuses it cleanly.
+        let mipped2 = pool.take_mipped(
+            &gpu.device,
+            "mipped reuse",
+            (256, 256),
+            9,
+            wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+        );
+        assert_eq!(pool.reused(), 1);
+        assert_eq!(pool.live_bytes(), mip_bytes);
+        drop(mipped2);
+        assert_eq!(pool.live_bytes(), 0);
     }
 }

@@ -628,6 +628,9 @@ pub fn rgba8_has_alpha(rgba: &[u8]) -> bool {
 pub struct Picture {
     id: u64,
     levels: Vec<wgpu::TextureView>,
+    /// Full mip-chain texture view (`base_mip_level: 0, mip_level_count: None`) when the backing
+    /// texture owns hardware mip levels, used by 3D trilinear/anisotropic sampling.
+    sampled_view: Option<wgpu::TextureView>,
     backing: Option<PictureBacking>,
     /// The video stream's tagged transfer characteristic when known (used to skip redundant
     /// declared HDR tone-mapping passes on already-tagged PQ/HLG streams).
@@ -740,6 +743,7 @@ impl Picture {
         Self {
             id: next_picture_id(),
             levels,
+            sampled_view: None,
             backing: None,
             stream_transfer: None,
             has_alpha: Some(has_alpha),
@@ -750,6 +754,7 @@ impl Picture {
         Self {
             id: next_picture_id(),
             levels: vec![view],
+            sampled_view: None,
             backing: None,
             stream_transfer: None,
             has_alpha: None,
@@ -761,6 +766,23 @@ impl Picture {
         Self {
             id: next_picture_id(),
             levels: vec![view],
+            sampled_view: None,
+            backing: Some(PictureBacking::Pooled(Arc::new(pooled))),
+            stream_transfer: None,
+            has_alpha: None,
+        }
+    }
+
+    /// Wraps a pooled multi-mip texture along with its per-level views and full-chain sampled view.
+    pub fn from_pooled_mipmapped(
+        pooled: PooledTexture,
+        levels: Vec<wgpu::TextureView>,
+        sampled_view: wgpu::TextureView,
+    ) -> Self {
+        Self {
+            id: next_picture_id(),
+            levels,
+            sampled_view: Some(sampled_view),
             backing: Some(PictureBacking::Pooled(Arc::new(pooled))),
             stream_transfer: None,
             has_alpha: None,
@@ -768,13 +790,45 @@ impl Picture {
     }
 
     pub(crate) fn from_mipmapped(texture: wgpu::Texture, levels: Vec<wgpu::TextureView>) -> Self {
+        let sampled_view = (texture.mip_level_count() > 1).then(|| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("picture mip chain sampled"),
+                base_mip_level: 0,
+                mip_level_count: None,
+                ..Default::default()
+            })
+        });
         Self {
             id: next_picture_id(),
             levels,
+            sampled_view,
             backing: Some(PictureBacking::Owned(Arc::new(texture))),
             stream_transfer: None,
             has_alpha: None,
         }
+    }
+
+    /// View suitable for hardware mipmapped `textureSample` calls (all mip levels when available,
+    /// falling back to level 0 for single-level textures).
+    pub fn sampled_view(&self) -> &wgpu::TextureView {
+        self.sampled_view.as_ref().unwrap_or_else(|| self.level(0))
+    }
+
+    /// Returns `true` when this picture is backed by a single hardware texture with `> 1` mip
+    /// levels accessible through [`Picture::sampled_view`].
+    pub fn has_hardware_mips(&self) -> bool {
+        self.sampled_view.is_some() && self.levels.len() > 1
+    }
+
+    /// Dimensions `(width, height)` of mip level 0 in texels.
+    pub fn dimensions(&self) -> (u32, u32) {
+        let tex = self.level(0).texture();
+        (tex.width(), tex.height())
+    }
+
+    /// GPU texture format of mip level 0.
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.level(0).texture().format()
     }
 
     pub fn with_stream_transfer(mut self, transfer: editor_types::Transfer) -> Self {

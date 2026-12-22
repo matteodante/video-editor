@@ -24,7 +24,7 @@ use editor_core::scene3d::{
 };
 use editor_core::scene3d_lights::resolve_active_lights;
 use editor_gpu::compositing::{LayerPlacement, Picture};
-use editor_gpu::pool::PooledTexture;
+use editor_gpu::pool::{PooledTexture, mip_level_count_for, texture_mip_bytes};
 use editor_gpu::scene3d::{
     GpuMesh, PbrDrawItem, PbrMaterialParams, ResolvedLight3D, Scene3dQuad, Scene3dRenderer,
     Scene3dWireVertex, axis_gizmo_wireframe, camera_frustum_wireframe, extrude_contours,
@@ -83,13 +83,101 @@ struct CachedExtrusionGpu {
     side_range: Range<u32>,
 }
 
-/// Reusable GPU mesh cache for glTF models, extruded 3D text/shapes, and lit 3D quads across frames.
-/// Dropping this cache releases every GPU vertex/index buffer immediately with zero leaks.
+const MAX_MIPPED_PICTURES: usize = 64;
+const MIN_MIP_CACHE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_MIP_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+
+type MipCacheKey = (u64, u32, u32, wgpu::TextureFormat);
+
+struct CachedMipEntry {
+    key: MipCacheKey,
+    bytes: u64,
+    picture: Picture,
+}
+
+#[derive(Default)]
+struct MippedPictureCache {
+    entries: Vec<CachedMipEntry>,
+    total_bytes: u64,
+    hits: u64,
+    misses: u64,
+}
+
+impl MippedPictureCache {
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
+
+    fn get_or_generate(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        renderer: &Scene3dRenderer,
+        source: Rc<Picture>,
+        cacheable: bool,
+    ) -> Rc<Picture> {
+        let (w, h) = source.dimensions();
+        if source.has_hardware_mips() || (w <= 1 && h <= 1) {
+            return source;
+        }
+        let target_fmt = renderer.mip_generator().target_format_for(source.format());
+        if !cacheable {
+            return Rc::new(renderer.mip_generator().generate(
+                device,
+                encoder,
+                renderer.pool(),
+                &source,
+            ));
+        }
+        let key = (source.id(), w, h, target_fmt);
+        if let Some(pos) = self.entries.iter().position(|e| e.key == key) {
+            let entry = self.entries.remove(pos);
+            let pic = entry.picture.clone();
+            self.entries.push(entry);
+            self.hits = self.hits.saturating_add(1);
+            return Rc::new(pic);
+        }
+        self.misses = self.misses.saturating_add(1);
+        let mipped = renderer
+            .mip_generator()
+            .generate(device, encoder, renderer.pool(), &source);
+        let mips = mip_level_count_for(w, h);
+        let bytes = texture_mip_bytes(w, h, mips, target_fmt);
+        let pool_budget = renderer.pool().budget_bytes();
+        let budget = if pool_budget == 0 {
+            0
+        } else {
+            (pool_budget / 4).clamp(MIN_MIP_CACHE_BYTES, MAX_MIP_CACHE_BYTES)
+        };
+        if bytes <= budget {
+            while !self.entries.is_empty()
+                && (self.entries.len() >= MAX_MIPPED_PICTURES
+                    || self.total_bytes.saturating_add(bytes) > budget)
+            {
+                let evicted = self.entries.remove(0);
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes);
+            }
+            self.total_bytes = self.total_bytes.saturating_add(bytes);
+            self.entries.push(CachedMipEntry {
+                key,
+                bytes,
+                picture: mipped.clone(),
+            });
+        }
+        Rc::new(mipped)
+    }
+}
+
+/// Reusable GPU asset cache for glTF models, extruded 3D text/shapes, lit 3D quads, and
+/// hardware-mipmapped 3D layer textures across frames.
+/// Dropping this cache releases every GPU buffer and pooled mipmap texture immediately with zero leaks.
 #[derive(Default)]
 pub struct Scene3dAssetCache {
     gltf_models: HashMap<String, CachedGltfGpu>,
     extrusions: HashMap<u64, CachedExtrusionGpu>,
     lit_quads: HashMap<(u32, u32), GpuMesh>,
+    mipped_pictures: MippedPictureCache,
 }
 
 impl Scene3dAssetCache {
@@ -97,6 +185,7 @@ impl Scene3dAssetCache {
         self.gltf_models.clear();
         self.extrusions.clear();
         self.lit_quads.clear();
+        self.mipped_pictures.clear();
     }
 
     pub fn cached_gltf_count(&self) -> usize {
@@ -105,6 +194,34 @@ impl Scene3dAssetCache {
 
     pub fn cached_extrusion_count(&self) -> usize {
         self.extrusions.len()
+    }
+
+    pub fn cached_mip_count(&self) -> usize {
+        self.mipped_pictures.entries.len()
+    }
+
+    pub fn cached_mip_bytes(&self) -> u64 {
+        self.mipped_pictures.total_bytes
+    }
+
+    /// Returns `(hits, misses)` recorded by the 3D mipmapped-picture cache.
+    pub fn mip_cache_stats(&self) -> (u64, u64) {
+        (self.mipped_pictures.hits, self.mipped_pictures.misses)
+    }
+
+    fn ensure_mipped(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        renderer: &Scene3dRenderer,
+        source: Rc<Picture>,
+    ) -> Rc<Picture> {
+        // Pictures uploaded via `Picture::upload` (`texture().is_none()`) keep stable `id()` across
+        // frames and are reused without rebuilding their mip chains; transient per-frame render
+        // targets still get hardware mips but return immediately to `TexturePool` after the bin.
+        let cacheable = source.texture().is_none();
+        self.mipped_pictures
+            .get_or_generate(device, encoder, renderer, source, cacheable)
     }
 }
 
@@ -734,6 +851,7 @@ fn render_3d_bin(
         return render_3d_bin_unlit(
             drawer,
             renderer,
+            cache,
             particle_pass,
             passes,
             encoder,
@@ -870,6 +988,7 @@ fn render_3d_bin(
         else {
             continue;
         };
+        let pic = cache.ensure_mipped(drawer.device, encoder, renderer, pic);
         let w = (item.size.0.round() as u32).max(1);
         let h = (item.size.1.round() as u32).max(1);
         let quad_key = (w, h);
@@ -890,15 +1009,24 @@ fn render_3d_bin(
         });
     }
 
-    // Only fall back to encoder-ordered staging copies if a glTF primitive was cached without a queue.
+    // Ensure cached glTF textures have hardware mip chains (generated once per primitive), and
+    // only fall back to encoder-ordered staging copies if cached without a queue.
     let mut gltf_tex_indices: Vec<Vec<Option<usize>>> = Vec::with_capacity(pending_gltfs.len());
     for g in &pending_gltfs {
         let mut per_prim = Vec::new();
-        if let Some(cached) = cache.gltf_models.get(&g.cache_key) {
-            for prim in &cached.primitives {
-                if prim.base_color_pic.is_none()
-                    && let Some((tw, th, rgba)) = &prim.material.base_color_rgba
-                {
+        if let Some(cached) = cache.gltf_models.get_mut(&g.cache_key) {
+            for prim in &mut cached.primitives {
+                if let Some(pic) = &prim.base_color_pic {
+                    if !pic.has_hardware_mips() {
+                        prim.base_color_pic = Some(renderer.mip_generator().generate(
+                            drawer.device,
+                            encoder,
+                            renderer.pool(),
+                            pic,
+                        ));
+                    }
+                    per_prim.push(None);
+                } else if let Some((tw, th, rgba)) = &prim.material.base_color_rgba {
                     let tex = upload_rgba8_on_encoder(
                         drawer.device,
                         encoder,
@@ -942,7 +1070,8 @@ fn render_3d_bin(
                         unlit: false,
                         has_alpha: q.is_transparent,
                     },
-                    base_color_view: Some(q.picture.level(0)),
+                    base_color_view: Some(q.picture.sampled_view()),
+                    clamp_uv: true,
                 });
             }
         }
@@ -979,6 +1108,7 @@ fn render_3d_bin(
                     world_matrix: ext.world_matrix,
                     material: params,
                     base_color_view: None,
+                    clamp_uv: false,
                 });
             }
         }
@@ -991,7 +1121,7 @@ fn render_3d_bin(
                 let tex_view = prim
                     .base_color_pic
                     .as_ref()
-                    .map(|p| p.level(0))
+                    .map(|p| p.sampled_view())
                     .or_else(|| {
                         gltf_tex_indices
                             .get(gi)
@@ -1026,6 +1156,7 @@ fn render_3d_bin(
                         has_alpha: base_color[3] < 0.999 || prim.tex_has_alpha,
                     },
                     base_color_view: tex_view,
+                    clamp_uv: false,
                 });
             }
         }
@@ -1099,6 +1230,7 @@ fn render_3d_bin(
 fn render_3d_bin_unlit(
     drawer: &FrameDrawer<'_, '_>,
     renderer: &Scene3dRenderer,
+    cache: &mut Scene3dAssetCache,
     particle_pass: Option<&mut ParticlePass>,
     passes: Option<&PersistentScenePasses>,
     encoder: &mut wgpu::CommandEncoder,
@@ -1145,6 +1277,7 @@ fn render_3d_bin_unlit(
         if opacity <= 1.0e-5 {
             continue;
         }
+        let pic = cache.ensure_mipped(drawer.device, encoder, renderer, pic);
         let transparent = is_transparent || opacity < 0.999 || item.blend_mode != 0;
         prepared.push(PreparedQuad {
             picture: pic,
