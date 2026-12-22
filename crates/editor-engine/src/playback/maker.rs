@@ -763,11 +763,10 @@ pub(super) fn collect_stage_prewarms(
     files: &HashMap<String, PathBuf>,
     playhead: i64,
 ) -> Vec<VideoStagePrewarm> {
-    let project_size = (project.width, project.height);
     project
         .stabilized_clips_from(playhead)
         .into_iter()
-        .filter_map(|(media_id, source_fps, settings)| {
+        .filter_map(|(media_id, source_fps, project_size, settings)| {
             let original_path = files.get(&media_id)?.clone();
             Some(VideoStagePrewarm {
                 original_path,

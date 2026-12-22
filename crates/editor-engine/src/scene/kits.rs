@@ -42,6 +42,7 @@ pub struct VideoStageRequest<'a> {
     pub source_frame: f64,
     pub source_rate: Rate,
     pub input_size: (u32, u32),
+    /// The frame the clip is placed in: its composition's, or the project's on the main timeline.
     pub project_size: (u32, u32),
     pub framing: Option<(f64, f64)>,
     pub settings: &'a StabilizationSettings,
@@ -55,6 +56,7 @@ pub type PathLookupFn<'a> = dyn Fn(&str) -> Option<PathBuf> + 'a;
 pub struct VideoStagePrewarm {
     pub original_path: PathBuf,
     pub source_rate: Rate,
+    /// The frame the clip is placed in: its composition's, or the project's on the main timeline.
     pub project_size: (u32, u32),
     pub settings: StabilizationSettings,
 }

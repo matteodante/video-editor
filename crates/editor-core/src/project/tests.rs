@@ -1771,7 +1771,7 @@ fn stabilized_clips_from_prioritizes_active_and_upcoming_before_passed() {
     let ordered: Vec<String> = project
         .stabilized_clips_from(150)
         .into_iter()
-        .map(|(id, _, _)| id)
+        .map(|(id, ..)| id)
         .collect();
     assert_eq!(ordered, vec!["m1", "m2", "m0"]);
 }

@@ -15,7 +15,9 @@ pub struct MemoryBudget {
     pub video_frame_cache_bytes: usize,
     /// Maximum concurrent open decoders in `Videos` during playback.
     pub max_decoders: usize,
-    /// Maximum concurrent open decoders in `Videos` during export.
+    /// Maximum concurrent open decoders in `Videos` during export. Each overlapping video layer needs its own: with
+    /// fewer, every frame (and every 3D motion-blur sample) reopens and seeks them. Idle ones close after
+    /// `export_idle_decoder_frames`, so a plain cut never holds more than it shows.
     pub export_max_decoders: usize,
     /// Maximum hardware decoder surfaces retained outside the decoder (`extra_hw_frames`).
     pub decoder_surface_cap: usize,
@@ -58,7 +60,7 @@ impl Default for MemoryBudget {
             ram_cache_bytes: CONSERVATIVE_RAM_CACHE_BYTES,
             video_frame_cache_bytes: 192 * MIB,
             max_decoders: 5,
-            export_max_decoders: 2,
+            export_max_decoders: 12,
             decoder_surface_cap: 2,
             texture_pool_bytes: (320 * MIB) as u64,
             export_texture_pool_bytes: (384 * MIB) as u64,
@@ -81,7 +83,7 @@ impl MemoryBudget {
                 ram_cache_bytes: 256 * MIB,
                 video_frame_cache_bytes: 64 * MIB,
                 max_decoders: 3,
-                export_max_decoders: 2,
+                export_max_decoders: 4,
                 decoder_surface_cap: 1,
                 texture_pool_bytes: (192 * MIB) as u64,
                 export_texture_pool_bytes: (256 * MIB) as u64,
@@ -101,7 +103,7 @@ impl MemoryBudget {
                 ram_cache_bytes: 384 * MIB,
                 video_frame_cache_bytes: 128 * MIB,
                 max_decoders: 4,
-                export_max_decoders: 2,
+                export_max_decoders: 12,
                 decoder_surface_cap: 2,
                 texture_pool_bytes: (256 * MIB) as u64,
                 export_texture_pool_bytes: (384 * MIB) as u64,
@@ -118,7 +120,7 @@ impl MemoryBudget {
                 ram_cache_bytes: 768 * MIB,
                 video_frame_cache_bytes: 256 * MIB,
                 max_decoders: 6,
-                export_max_decoders: 2,
+                export_max_decoders: 16,
                 decoder_surface_cap: 2,
                 texture_pool_bytes: (384 * MIB) as u64,
                 export_texture_pool_bytes: (384 * MIB) as u64,
@@ -590,11 +592,15 @@ mod tests {
         let low = MemoryBudget::for_host_bytes(Some(8 * GIB), Some(6 * GIB));
         assert!(low.ram_cache_bytes <= 256 * MIB);
         assert!(low.max_decoders <= 4);
-        assert!(low.export_max_decoders <= 3);
+        assert!((3..=4).contains(&low.export_max_decoders));
 
         let mid_vram = MemoryBudget::for_host_bytes(None, Some(8 * GIB));
         assert!((256 * MIB..=512 * MIB).contains(&mid_vram.ram_cache_bytes));
         assert!(mid_vram.texture_pool_bytes <= 256 * MIB as u64);
+        assert!(
+            mid_vram.export_max_decoders >= 8,
+            "overlapping layers must not reopen their files on every frame"
+        );
 
         let mid_unified = MemoryBudget::for_host_bytes(Some(16 * GIB), Some(10 * GIB));
         assert!((256 * MIB..=512 * MIB).contains(&mid_unified.ram_cache_bytes));

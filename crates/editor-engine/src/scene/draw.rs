@@ -375,7 +375,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         media_id,
                         orig_path.as_deref(),
                         clip,
-                        (self.project.width, self.project.height),
+                        scene.project.frame_size_of(scene.comp),
                         scene.fps,
                         frame,
                         stabilization.as_deref(),
@@ -438,7 +438,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                                         .map(to_rate)
                                         .unwrap_or_else(|| to_rate(scene.fps)),
                                     input_size: working_size,
-                                    project_size: (self.project.width, self.project.height),
+                                    project_size: scene.project.frame_size_of(scene.comp),
                                     framing,
                                     settings: stab,
                                 };

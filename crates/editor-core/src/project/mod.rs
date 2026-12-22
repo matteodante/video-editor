@@ -106,6 +106,9 @@ impl AsRef<Project> for RenderProject {
     }
 }
 
+/// A stabilized clip: its media, source rate, the size of the frame it is placed in, and its settings.
+pub type StabilizedClip = (String, f64, (u32, u32), StabilizationSettings);
+
 impl Project {
     pub fn parse(json: &str) -> Result<Self, ProjectError> {
         io::parse_project(json)
@@ -193,14 +196,23 @@ impl Project {
         Ok(())
     }
 
-    pub fn stabilized_clips(&self) -> Vec<(String, f64, StabilizationSettings)> {
+    /// The frame clips are placed in: the composition named `comp`, or the project's own. A stabilized clip is
+    /// reframed to it, so a vertical composition inside a wide project gets a vertical picture.
+    pub fn frame_size_of(&self, comp: Option<&str>) -> (u32, u32) {
+        match comp.and_then(|id| self.compositions.get(id)) {
+            Some(c) => (
+                c.width.round().max(1.0) as u32,
+                c.height.round().max(1.0) as u32,
+            ),
+            None => (self.width, self.height),
+        }
+    }
+
+    pub fn stabilized_clips(&self) -> Vec<StabilizedClip> {
         self.stabilized_clips_from(0)
     }
 
-    pub fn stabilized_clips_from(
-        &self,
-        playhead: i64,
-    ) -> Vec<(String, f64, StabilizationSettings)> {
+    pub fn stabilized_clips_from(&self, playhead: i64) -> Vec<StabilizedClip> {
         let collect = |timeline: &Timeline,
                        default_fps: f64|
          -> Vec<(i64, i64, String, f64, StabilizationSettings)> {
@@ -233,9 +245,9 @@ impl Project {
         let mut passed = Vec::new();
         for (from, end, media_id, fps, settings) in root_items {
             if end > playhead {
-                upcoming.push((media_id, fps, settings));
+                upcoming.push((media_id, fps, self.frame_size_of(None), settings));
             } else {
-                passed.push((media_id, fps, settings));
+                passed.push((media_id, fps, self.frame_size_of(None), settings));
             }
             let _ = from;
         }
@@ -243,11 +255,12 @@ impl Project {
 
         let mut comp_entries: Vec<(&String, &Composition)> = self.compositions.iter().collect();
         comp_entries.sort_by(|a, b| a.0.cmp(b.0));
-        for (_, comp) in comp_entries {
+        for (id, comp) in comp_entries {
+            let frame_size = self.frame_size_of(Some(id));
             upcoming.extend(
                 collect(&comp.timeline, comp.fps)
                     .into_iter()
-                    .map(|(_, _, media_id, fps, settings)| (media_id, fps, settings)),
+                    .map(|(_, _, media_id, fps, settings)| (media_id, fps, frame_size, settings)),
             );
         }
         upcoming

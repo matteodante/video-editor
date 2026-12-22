@@ -53,9 +53,10 @@
 - For scrubbing, `video_prefetch.rs` decodes uncached layers in parallel within budget. `decode_seek.rs` stops obsolete seeks between frames. Once scene evaluation starts, the producer submits GPU work to keep caches valid and skips stale presentation.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
-- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `scenes`, `waveform`, `beats`).
+- `editor-cli`: standalone `editor` binary. See `editor --help` for all commands.
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView` viewport hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
+- `electron-main/src/example-projects.ts` installs bundled `docs/examples/library/` once per user.
 - Desktop shell (`editor-ui` + `electron-main`): desktop-first 1B architecture (zero browser-legacy storage/fallbacks), dockable workspaces, Icon-Tab 2A inspector, and native preflight/file pickers.
 
 ## Boundary invariants

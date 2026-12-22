@@ -398,6 +398,9 @@ for (const name of BEAT_MODEL_FILES) {
   copyFileSync(path.join(beatModelDir, name), path.join(beatModelBundleDir, name))
 }
 
+// The app copies these into the user's projects on its first start.
+cpSync(path.join(repoRoot, 'docs/examples/library'), path.join(resourcesDir, 'examples'), { recursive: true })
+
 const ocioBundleDir = path.join(resourcesDir, 'ocio')
 mkdirSync(ocioBundleDir, { recursive: true })
 copyFileSync(realpathSync(path.join(ocioDir, 'NOTICE.txt')), path.join(ocioBundleDir, 'NOTICE.txt'))
