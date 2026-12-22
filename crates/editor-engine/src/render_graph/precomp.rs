@@ -6,40 +6,7 @@
 //! output was compiled for.
 
 use editor_core::compose::Scene;
-use editor_core::project::{Content, Project, Timeline};
-use std::collections::HashSet;
-
-pub(super) fn check_composition_cycles(project: &Project) -> Result<(), String> {
-    fn walk<'a>(
-        project: &'a Project,
-        timeline: &'a Timeline,
-        active: &mut HashSet<&'a str>,
-        done: &mut HashSet<&'a str>,
-    ) -> Result<(), String> {
-        for layer in timeline.layers() {
-            let Content::Composition { id, .. } = &layer.content else {
-                continue;
-            };
-            if active.contains(id.as_str()) {
-                return Err(format!(
-                    "render graph error: composition `{id}` recursively references itself"
-                ));
-            }
-            if !done.contains(id.as_str())
-                && let Some(comp) = project.compositions.get(id)
-            {
-                active.insert(id.as_str());
-                walk(project, &comp.timeline, active, done)?;
-                active.remove(id.as_str());
-                done.insert(id.as_str());
-            }
-        }
-        Ok(())
-    }
-    let mut active = HashSet::new();
-    let mut done = HashSet::new();
-    walk(project, &project.timeline, &mut active, &mut done)
-}
+use editor_core::project::Project;
 
 #[derive(Default)]
 pub(super) struct NestedScenes<'a> {
