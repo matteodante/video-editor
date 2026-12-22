@@ -12,5 +12,6 @@ pub mod index;
 pub mod picture;
 pub mod probe;
 pub mod svg;
+mod svg_preflight;
 pub mod thread;
 pub mod thumbnail;
