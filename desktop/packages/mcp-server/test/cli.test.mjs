@@ -502,3 +502,62 @@ test('patchItems and insertItems warnings reach both summary and default run rep
     )
   })
 })
+
+test('frame CLI fallback uses --export semantics (omits guide layers) matching export', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const addGuide = await cli([
+      'run',
+      projectPath,
+      '--command',
+      JSON.stringify({
+        op: 'insertItems',
+        itemsJson: JSON.stringify([
+          {
+            id: 'guide-rect',
+            type: 'shape',
+            shapeType: 'rectangle',
+            trackId: 't0',
+            from: 0,
+            durationInFrames: 10,
+            fillColor: '#ff0000',
+            isGuide: true,
+            transform: { x: 0, y: 0, width: 320, height: 180 },
+          },
+        ]),
+      }),
+    ])
+    assert.equal(addGuide.code, 0, addGuide.stderr)
+
+    const frameOut = path.join(dir, 'frame-guide.png')
+    const frameRes = await cli(['frame', projectPath, '0', '--out-path', frameOut])
+    assert.equal(frameRes.code, 0, frameRes.stderr)
+
+    const seqDir = path.join(dir, 'export-guide')
+    const exportRes = await cli([
+      'export',
+      projectPath,
+      seqDir,
+      '--codec',
+      'png_8',
+      '--audio-codec',
+      'none',
+      '--alpha-mode',
+      'none',
+      '--from',
+      '0',
+      '--to',
+      '1',
+    ])
+    assert.equal(exportRes.code, 0, exportRes.stderr)
+
+    const framePng = await fs.readFile(frameOut)
+    const seqFiles = (await fs.readdir(seqDir)).filter((f) => f.endsWith('.png')).sort()
+    assert.ok(seqFiles.length >= 1, 'expected exported PNG frame')
+    const exportPng = await fs.readFile(path.join(seqDir, seqFiles[0]))
+    assert.deepEqual(
+      framePng,
+      exportPng,
+      'MCP frame CLI fallback must match export PNG (guide layers omitted via --export)',
+    )
+  })
+})

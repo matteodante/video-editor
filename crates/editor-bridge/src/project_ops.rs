@@ -13,8 +13,9 @@ pub struct RenderFrameResultJs {
     pub layers: u32,
 }
 
-/// `require_providers` fails on a clip whose stabilization or input color has no provider, or whose cleaned piece cannot
-/// be read; without it the clip is drawn without them, as in the preview.
+/// `require_providers` runs with export semantics: omits guide layers, uses export sampling, and
+/// fails on a clip whose stabilization or input color has no provider or whose cleaned piece cannot
+/// be read. Without it, the frame renders as in the preview.
 #[napi]
 pub fn render_project_frame(
     project_json: String,
@@ -105,6 +106,7 @@ pub fn render_project_frame(
     let stage_provider = registered_stage_provider();
     let format = editor_engine::export::rgba_canvas_format(&gpu.device, working);
     let retime = editor_engine::retime::RetimePasses::new(working);
+    let export_mode = require_providers.unwrap_or(false);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -113,7 +115,7 @@ pub fn render_project_frame(
         stages: stage_provider.as_deref(),
         queue: Some(&gpu.queue),
         retime: Some(&retime),
-        require_providers: require_providers.unwrap_or(false),
+        require_providers: export_mode,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let compositor = Compositor::new(&gpu.device, format, working);
@@ -173,7 +175,7 @@ pub fn render_project_frame(
         &mut encoder,
         i64::from(frame),
         (project.width, project.height),
-        false,
+        export_mode,
         Default::default(),
         Some(&scene_passes),
     ) {
@@ -433,4 +435,64 @@ pub fn compute_shot_color_match(
         reference_luma_mean: f64::from(result.reference_luma_mean),
         sample_count: result.sample_count,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_project_frame;
+
+    #[test]
+    fn render_project_frame_omits_guide_layers_only_in_export_mode() {
+        let project_json = r##"{
+            "schemaVersion": "2.1",
+            "id": "guide-parity",
+            "name": "guide-parity",
+            "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{
+                    "id": "guide-rect",
+                    "type": "shape",
+                    "shapeType": "rectangle",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 10,
+                    "fillColor": "#ff0000",
+                    "isGuide": true,
+                    "transform": { "x": 0, "y": 0, "width": 64, "height": 64 }
+                }],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }"##;
+        let dir = std::env::temp_dir().join(format!("bridge-guide-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let preview_path = dir.join("preview.png");
+        let export_path = dir.join("export.png");
+
+        let preview = render_project_frame(
+            project_json.to_owned(),
+            0,
+            preview_path.to_string_lossy().into_owned(),
+            None,
+            None,
+        )
+        .expect("preview frame");
+        let exported = render_project_frame(
+            project_json.to_owned(),
+            0,
+            export_path.to_string_lossy().into_owned(),
+            None,
+            Some(true),
+        )
+        .expect("export-mode frame");
+
+        assert_eq!(preview.layers, 1, "preview mode must draw guide layers");
+        assert_eq!(
+            exported.layers, 0,
+            "export mode (require_providers=true) must omit guide layers"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

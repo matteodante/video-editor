@@ -283,16 +283,29 @@ function resolveProjectMediaMap(projectJson, projectDir) {
       }
     }
   }
-  const itemHasAudio = (item) =>
-    item?.type === 'audio' ||
-    (item?.type === 'video' &&
-      item?.muted !== true &&
-      item?.embeddedAudioMuted !== true &&
-      (typeof item?.volume !== 'number' || item.volume > -59.9))
-  const topHasAudio = Array.isArray(doc?.timeline?.items) && doc.timeline.items.some(itemHasAudio)
+  const mutedTracks = new Set(
+    Array.isArray(doc?.timeline?.tracks)
+      ? doc.timeline.tracks.filter((t) => t?.muted === true && typeof t?.id === 'string').map((t) => t.id)
+      : [],
+  )
+  const itemHasAudio = (item, compMutedTracks) =>
+    !compMutedTracks.has(item?.trackId) &&
+    (item?.type === 'audio' ||
+      (item?.type === 'video' &&
+        item?.muted !== true &&
+        item?.embeddedAudioMuted !== true &&
+        (typeof item?.volume !== 'number' || item.volume > -59.9)))
+  const topHasAudio = Array.isArray(doc?.timeline?.items) && doc.timeline.items.some((item) => itemHasAudio(item, mutedTracks))
   const compHasAudio =
     Array.isArray(doc?.timeline?.compositions) &&
-    doc.timeline.compositions.some((comp) => Array.isArray(comp?.items) && comp.items.some(itemHasAudio))
+    doc.timeline.compositions.some((comp) => {
+      const compMuted = new Set(
+        Array.isArray(comp?.tracks)
+          ? comp.tracks.filter((t) => t?.muted === true && typeof t?.id === 'string').map((t) => t.id)
+          : [],
+      )
+      return Array.isArray(comp?.items) && comp.items.some((item) => itemHasAudio(item, compMuted))
+    })
   const hasAudio = topHasAudio || compHasAudio
   return { resolvedMedia: resolved, hasAudio }
 }
@@ -2106,7 +2119,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         } else {
           assertGenericCliFallbackAllowed(projectJson, 'frame')
           const cli = resolveEditorCliBin()
-          await execEditorCli(cli, ['render', projectPath, '--frame', String(frame), '--out', outPath], {
+          await execEditorCli(cli, ['render', projectPath, '--frame', String(frame), '--out', outPath, '--export'], {
             maxBuffer: 10 * 1024 * 1024,
           })
         }
