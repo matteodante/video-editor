@@ -450,13 +450,31 @@ pub fn evaluate_light_3d_at(
             )
         };
 
-    let local_pos = Vec3::new(pos_arr[0] as f32, pos_arr[1] as f32, pos_arr[2] as f32);
-    let local_target = Vec3::new(
-        target_arr[0] as f32,
-        target_arr[1] as f32,
-        target_arr[2] as f32,
+    let clamp_w = |x: f64| {
+        if x.is_finite() {
+            x.clamp(
+                crate::scene3d_bounds::WORLD_COORD_MIN,
+                crate::scene3d_bounds::WORLD_COORD_MAX,
+            ) as f32
+        } else {
+            0.0
+        }
+    };
+    let local_pos = Vec3::new(
+        clamp_w(pos_arr[0]),
+        clamp_w(pos_arr[1]),
+        clamp_w(pos_arr[2]),
     );
-    let local_dir = Vec3::new(dir_arr[0] as f32, dir_arr[1] as f32, dir_arr[2] as f32);
+    let local_target = Vec3::new(
+        clamp_w(target_arr[0]),
+        clamp_w(target_arr[1]),
+        clamp_w(target_arr[2]),
+    );
+    let local_dir = Vec3::new(
+        clamp_w(dir_arr[0]),
+        clamp_w(dir_arr[1]),
+        clamp_w(dir_arr[2]),
+    );
 
     let pos_world = parent_world.transform_point3(local_pos);
     let target_world = parent_world.transform_point3(local_target);
@@ -547,14 +565,28 @@ pub fn evaluate_light_3d_at(
     ResolvedLight3D {
         kind: light.kind,
         color: [
-            color_arr[0].clamp(0.0, 16.0) as f32,
-            color_arr[1].clamp(0.0, 16.0) as f32,
-            color_arr[2].clamp(0.0, 16.0) as f32,
+            color_arr[0].clamp(0.0, crate::scene3d_bounds::COLOR_RGB_MAX) as f32,
+            color_arr[1].clamp(0.0, crate::scene3d_bounds::COLOR_RGB_MAX) as f32,
+            color_arr[2].clamp(0.0, crate::scene3d_bounds::COLOR_RGB_MAX) as f32,
         ],
-        intensity: intensity.max(0.0) as f32,
+        intensity: intensity.clamp(0.0, crate::scene3d_bounds::LIGHT_INTENSITY_MAX) as f32,
         falloff: light.falloff,
-        radius: light.radius.max(1.0) as f32,
-        falloff_distance: light.falloff_distance.max(light.radius.max(1.0) + 1.0) as f32,
+        radius: light.radius.clamp(
+            crate::scene3d_bounds::LIGHT_DISTANCE_MIN,
+            crate::scene3d_bounds::LIGHT_DISTANCE_MAX,
+        ) as f32,
+        falloff_distance: light
+            .falloff_distance
+            .clamp(
+                crate::scene3d_bounds::LIGHT_DISTANCE_MIN,
+                crate::scene3d_bounds::LIGHT_DISTANCE_MAX,
+            )
+            .max(
+                light
+                    .radius
+                    .clamp(1.0, crate::scene3d_bounds::LIGHT_DISTANCE_MAX)
+                    + 1.0,
+            ) as f32,
         position: pos_world.to_array(),
         direction: dir_world.to_array(),
         cone_cos_inner,

@@ -1,9 +1,7 @@
 //! Undoable composition-wide 3D scene settings (`setScene3dSettings`), per-layer 3D surface
 //! material (`setMaterial3d`), and shared 3D material/extrusion patch specs.
 
-use super::{
-    ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
-};
+use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
 use crate::project::{
     ExtrusionBevelStyle, ExtrusionDirection, ExtrusionMaterial, ExtrusionSettings, Fog3dMode,
     LayerMaterial3D, Project, Scene3dSettings, Sky3dKind,
@@ -172,8 +170,7 @@ pub(super) fn apply_material_spec(
 ) -> Result<ExtrusionMaterial, SessionError> {
     let mut out = base;
     if let Some(c) = spec.base_color {
-        check_floats_finite(&c, &format!("{field}.baseColor"))?;
-        out.base_color = c;
+        out.base_color = crate::scene3d_bounds::check_rgba(c, &format!("{field}.baseColor"))?;
     }
     if let Some(m) = spec.metallic {
         if !m.is_finite() || !(0.0..=1.0).contains(&m) {
@@ -192,8 +189,7 @@ pub(super) fn apply_material_spec(
         out.roughness = r.clamp(0.04, 1.0);
     }
     if let Some(e) = spec.emissive {
-        check_floats_finite(&e, &format!("{field}.emissive"))?;
-        out.emissive = e;
+        out.emissive = crate::scene3d_bounds::check_rgb(e, &format!("{field}.emissive"))?;
     }
     if let Some(a) = spec.accepts_lights {
         out.accepts_lights = a;
@@ -229,12 +225,12 @@ pub(super) fn apply_extrusion_spec(
 ) -> Result<ExtrusionSettings, SessionError> {
     let mut next = base;
     if let Some(depth) = spec.depth {
-        if !depth.is_finite() || depth < 0.0 {
-            return Err(SessionError::Invalid {
-                reason: "`extrusion.depth` must be finite and >= 0".into(),
-            });
-        }
-        next.depth = depth;
+        next.depth = crate::scene3d_bounds::check_range(
+            depth,
+            crate::scene3d_bounds::EXTRUSION_DEPTH_MIN,
+            crate::scene3d_bounds::EXTRUSION_DEPTH_MAX,
+            "extrusion.depth",
+        )?;
     }
     if let Some(dir_str) = &spec.direction {
         next.direction =
@@ -249,12 +245,12 @@ pub(super) fn apply_extrusion_spec(
             })?;
     }
     if let Some(bevel_depth) = spec.bevel_depth {
-        if !bevel_depth.is_finite() || bevel_depth < 0.0 {
-            return Err(SessionError::Invalid {
-                reason: "`extrusion.bevelDepth` must be finite and >= 0".into(),
-            });
-        }
-        next.bevel_depth = bevel_depth;
+        next.bevel_depth = crate::scene3d_bounds::check_range(
+            bevel_depth,
+            crate::scene3d_bounds::EXTRUSION_BEVEL_DEPTH_MIN,
+            crate::scene3d_bounds::EXTRUSION_BEVEL_DEPTH_MAX,
+            "extrusion.bevelDepth",
+        )?;
     }
     if let Some(segs) = spec.bevel_segments {
         if segs == 0 || segs > 16 {
@@ -353,35 +349,32 @@ pub(super) fn exec(
                             })?;
                     }
                     if let Some(c) = sp.color {
-                        check_floats_finite(&c, "sky.color")?;
-                        sky.color = c;
+                        sky.color = crate::scene3d_bounds::check_rgb(c, "sky.color")?;
                     }
                     if let Some(c) = sp.top_color {
-                        check_floats_finite(&c, "sky.topColor")?;
-                        sky.top_color = c;
+                        sky.top_color = crate::scene3d_bounds::check_rgb(c, "sky.topColor")?;
                     }
                     if let Some(c) = sp.bottom_color {
-                        check_floats_finite(&c, "sky.bottomColor")?;
-                        sky.bottom_color = c;
+                        sky.bottom_color = crate::scene3d_bounds::check_rgb(c, "sky.bottomColor")?;
                     }
                     if let Some(mid) = &sp.media_id {
                         sky.media_id = (!mid.is_empty()).then(|| mid.clone());
                     }
                     if let Some(i) = sp.intensity {
-                        if !i.is_finite() || !(0.0..=8.0).contains(&i) {
-                            return Err(SessionError::Invalid {
-                                reason: "`sky.intensity` must be finite in [0, 8]".into(),
-                            });
-                        }
-                        sky.intensity = i;
+                        sky.intensity = crate::scene3d_bounds::check_range(
+                            i,
+                            crate::scene3d_bounds::SKY_INTENSITY_MIN,
+                            crate::scene3d_bounds::SKY_INTENSITY_MAX,
+                            "sky.intensity",
+                        )?;
                     }
                     if let Some(r) = sp.rotation_deg {
-                        if !r.is_finite() {
-                            return Err(SessionError::Invalid {
-                                reason: "`sky.rotationDeg` must be finite".into(),
-                            });
-                        }
-                        sky.rotation_deg = r;
+                        sky.rotation_deg = crate::scene3d_bounds::check_range(
+                            r,
+                            crate::scene3d_bounds::ROTATION_DEG_MIN,
+                            crate::scene3d_bounds::ROTATION_DEG_MAX,
+                            "sky.rotationDeg",
+                        )?;
                     }
                     if sky.kind == Sky3dKind::Image && sky.media_id.is_none() {
                         return Err(SessionError::Invalid {
@@ -403,33 +396,32 @@ pub(super) fn exec(
                             })?;
                     }
                     if let Some(c) = fp.color {
-                        check_floats_finite(&c, "fog.color")?;
-                        fog.color = c;
+                        fog.color = crate::scene3d_bounds::check_rgb(c, "fog.color")?;
                     }
                     if let Some(s) = fp.start {
-                        if !s.is_finite() || s < 0.0 {
-                            return Err(SessionError::Invalid {
-                                reason: "`fog.start` must be finite and >= 0".into(),
-                            });
-                        }
-                        fog.start = s;
+                        fog.start = crate::scene3d_bounds::check_range(
+                            s,
+                            crate::scene3d_bounds::FOG_DISTANCE_MIN,
+                            crate::scene3d_bounds::FOG_DISTANCE_MAX,
+                            "fog.start",
+                        )?;
                     }
                     if let Some(e) = fp.end {
-                        if !e.is_finite() || e <= 0.0 {
-                            return Err(SessionError::Invalid {
-                                reason: "`fog.end` must be finite and > 0".into(),
-                            });
-                        }
-                        fog.end = e;
+                        fog.end = crate::scene3d_bounds::check_gt_up_to(
+                            e,
+                            0.0,
+                            crate::scene3d_bounds::FOG_DISTANCE_MAX,
+                            "fog.end",
+                        )?;
                     }
                     fog.end = fog.end.max(fog.start + 1.0);
                     if let Some(d) = fp.density {
-                        if !d.is_finite() || d <= 0.0 {
-                            return Err(SessionError::Invalid {
-                                reason: "`fog.density` must be finite and > 0".into(),
-                            });
-                        }
-                        fog.density = Some(d);
+                        fog.density = Some(crate::scene3d_bounds::check_gt_up_to(
+                            d,
+                            0.0,
+                            crate::scene3d_bounds::FOG_DENSITY_MAX,
+                            "fog.density",
+                        )?);
                     }
                     next.fog = Some(fog);
                 }

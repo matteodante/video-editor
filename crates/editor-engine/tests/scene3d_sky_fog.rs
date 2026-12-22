@@ -825,3 +825,49 @@ fn equirectangular_sky_preserves_hardware_mipmaps_away_from_seam() {
         );
     }
 }
+
+#[test]
+fn hostile_f32_overflow_fog_and_sky_render_finite_non_black_pixels() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let mut media = HashMap::new();
+    media.insert(
+        "m-w".to_owned(),
+        (
+            solid_picture(&gpu, [240, 240, 240, 255], (16, 16)),
+            (16, 16),
+        ),
+    );
+    let json = format!(
+        r##"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "metadata": {{"width": 160, "height": 90, "fps": 30, "backgroundColor": "#204060"}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "items": [{{
+                    "id": "card", "type": "image", "trackId": "t0", "mediaId": "m-w",
+                    "from": 0, "durationInFrames": 5,
+                    "transform": {{"x": 0, "y": 0, "width": 80, "height": 50}},
+                    "transform3d": {{"is3d": true, "position": [0, 0, 50], "scale": [100, 100, 100]}}
+                }}],
+                "scene3d": {{
+                    "sky": {{"kind": "gradient", "color": [0.2, 0.5, 0.8], "topColor": [0.1, 0.2, 0.9], "bottomColor": [0.4, 0.3, 0.2], "intensity": 1.0, "rotationDeg": 1e308}},
+                    "fog": {{"mode": "linear", "color": [1e39, 0.0, 0.0], "start": 0.0, "end": 10.0}}
+                }},
+                "transitions": [], "keyframes": [], "compositions": []
+            }}
+        }}"##
+    );
+    let project = Project::parse(&json).expect("parse hostile fog/sky");
+    assert!(!project.warnings.is_empty());
+    let px = render_pixels(&gpu, &project, &media);
+    let center = px_at(&px, 160, 80, 45);
+    let corner = px_at(&px, 160, 5, 5);
+    assert!(
+        center[0].is_finite() && center[0] > 0.9 && center[1] < 0.05 && center[2] < 0.05,
+        "hostile fog.color=[1e39,0,0] must clamp to finite red rather than NaN/black, got {center:?}"
+    );
+    assert!(
+        corner.iter().all(|c| c.is_finite()) && corner[2] > 0.1,
+        "hostile sky.rotationDeg=1e308 must render finite gradient sky, got {corner:?}"
+    );
+}
