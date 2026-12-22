@@ -13,6 +13,15 @@ use crate::project::{
     Scene3dSettings, Sky3dSettings, Timeline, Transform3D,
 };
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+/// Media identity source shared between the render-graph DAG hasher (full [`MediaFingerprint`])
+/// and [`super::visual_hashes::visual_frame_hashes`] (in-memory resolved file paths).
+#[derive(Clone, Copy)]
+pub(super) enum MediaLookup<'a> {
+    Fingerprints(&'a HashMap<String, MediaFingerprint>),
+    Paths(&'a HashMap<String, PathBuf>),
+}
 
 const MAX_3D_PARENT_HASH_DEPTH: usize = 64;
 
@@ -40,23 +49,49 @@ pub(super) fn hash_non_default_transform_3d(h: &mut Sha256, t: &Transform3D) {
     }
 }
 
+pub(super) fn hash_media_ref_lookup(
+    project: &Project,
+    lookup: MediaLookup<'_>,
+    h: &mut Sha256,
+    media_id: &str,
+) {
+    h.str(media_id);
+    h.option_str(project.media.get(media_id).map(String::as_str));
+    match lookup {
+        MediaLookup::Fingerprints(media_fingerprints) => {
+            if let Some(fp) = media_fingerprints.get(media_id) {
+                h.u8(1);
+                h.str(&fp.path);
+                h.u64_le(fp.byte_len);
+                h.u64_le(fp.modified_unix_secs);
+                h.u32_le(fp.modified_nanos);
+            } else {
+                h.u8(0);
+            }
+        }
+        MediaLookup::Paths(effective_media) => {
+            if let Some(path) = effective_media.get(media_id) {
+                h.u8(2);
+                h.str(&path.to_string_lossy());
+            } else {
+                h.u8(0);
+            }
+        }
+    }
+}
+
 pub(super) fn hash_media_ref(
     project: &Project,
     media_fingerprints: &HashMap<String, MediaFingerprint>,
     h: &mut Sha256,
     media_id: &str,
 ) {
-    h.str(media_id);
-    h.option_str(project.media.get(media_id).map(String::as_str));
-    if let Some(fp) = media_fingerprints.get(media_id) {
-        h.u8(1);
-        h.str(&fp.path);
-        h.u64_le(fp.byte_len);
-        h.u64_le(fp.modified_unix_secs);
-        h.u32_le(fp.modified_nanos);
-    } else {
-        h.u8(0);
-    }
+    hash_media_ref_lookup(
+        project,
+        MediaLookup::Fingerprints(media_fingerprints),
+        h,
+        media_id,
+    );
 }
 
 pub(super) fn hash_layer_material_3d(h: &mut Sha256, mat: Option<&LayerMaterial3D>) {
@@ -83,9 +118,9 @@ pub(super) fn hash_layer_material_3d(h: &mut Sha256, mat: Option<&LayerMaterial3
     h.f64_le(*reflection);
 }
 
-pub(super) fn hash_gltf_model_ref(
+pub(super) fn hash_gltf_model_ref_lookup(
     project: &Project,
-    media_fingerprints: &HashMap<String, MediaFingerprint>,
+    lookup: MediaLookup<'_>,
     h: &mut Sha256,
     model: &GltfModelRef,
 ) {
@@ -99,7 +134,7 @@ pub(super) fn hash_gltf_model_ref(
         roughness_override,
         base_color_tint,
     } = model;
-    hash_media_ref(project, media_fingerprints, h, media_id);
+    hash_media_ref_lookup(project, lookup, h, media_id);
     h.f64_le(*scale);
     h.f64_le(*ibl_intensity);
     h.bool(*casts_shadows);
@@ -109,6 +144,20 @@ pub(super) fn hash_gltf_model_ref(
     for c in base_color_tint {
         h.f64_le(*c);
     }
+}
+
+pub(super) fn hash_gltf_model_ref(
+    project: &Project,
+    media_fingerprints: &HashMap<String, MediaFingerprint>,
+    h: &mut Sha256,
+    model: &GltfModelRef,
+) {
+    hash_gltf_model_ref_lookup(
+        project,
+        MediaLookup::Fingerprints(media_fingerprints),
+        h,
+        model,
+    );
 }
 
 fn hash_extrusion_material(h: &mut Sha256, mat: &ExtrusionMaterial) {
@@ -138,7 +187,7 @@ fn hash_extrusion_material(h: &mut Sha256, mat: &ExtrusionMaterial) {
     h.f64_le(*reflection);
 }
 
-fn hash_extrusion_settings(h: &mut Sha256, ext: &ExtrusionSettings) {
+pub(super) fn hash_extrusion_settings(h: &mut Sha256, ext: &ExtrusionSettings) {
     let ExtrusionSettings {
         depth,
         direction,
@@ -241,7 +290,7 @@ fn hash_3d_parent_id_chain(
     h.u8(0);
 }
 
-fn hash_camera_3d(
+pub(super) fn hash_camera_3d(
     h: &mut Sha256,
     project: &Project,
     timeline: &Timeline,
@@ -305,7 +354,7 @@ fn hash_camera_3d(
     hash_3d_parent_id_chain(h, project, timeline, parent_id.as_deref(), memo);
 }
 
-fn hash_light_3d(
+pub(super) fn hash_light_3d(
     h: &mut Sha256,
     project: &Project,
     timeline: &Timeline,
@@ -376,9 +425,9 @@ fn hash_light_3d(
     hash_3d_parent_id_chain(h, project, timeline, parent_id.as_deref(), memo);
 }
 
-fn hash_scene3d_settings(
+pub(super) fn hash_scene3d_settings_lookup(
     project: &Project,
-    media_fingerprints: &HashMap<String, MediaFingerprint>,
+    lookup: MediaLookup<'_>,
     s: &Scene3dSettings,
     h: &mut Sha256,
 ) {
@@ -407,7 +456,7 @@ fn hash_scene3d_settings(
         }
         if let Some(mid) = media_id {
             h.u8(1);
-            hash_media_ref(project, media_fingerprints, h, mid);
+            hash_media_ref_lookup(project, lookup, h, mid);
         } else {
             h.u8(0);
         }
@@ -462,10 +511,45 @@ pub(super) fn hash_timeline_scene_3d(
     memo: &DependencyMemo,
     h: &mut Sha256,
 ) {
+    hash_timeline_scene_3d_inner(
+        project,
+        MediaLookup::Fingerprints(media_fingerprints),
+        timeline,
+        Some(frame),
+        memo,
+        h,
+    );
+}
+
+pub(super) fn hash_timeline_scene_3d_static(
+    project: &Project,
+    effective_media: &HashMap<String, PathBuf>,
+    timeline: &Timeline,
+    memo: &DependencyMemo,
+    h: &mut Sha256,
+) {
+    hash_timeline_scene_3d_inner(
+        project,
+        MediaLookup::Paths(effective_media),
+        timeline,
+        None,
+        memo,
+        h,
+    );
+}
+
+fn hash_timeline_scene_3d_inner(
+    project: &Project,
+    lookup: MediaLookup<'_>,
+    timeline: &Timeline,
+    frame: Option<i64>,
+    memo: &DependencyMemo,
+    h: &mut Sha256,
+) {
     let s = timeline.scene_3d();
     let has_scene3d = *s != Scene3dSettings::default();
     if has_scene3d {
-        hash_scene3d_settings(project, media_fingerprints, s, h);
+        hash_scene3d_settings_lookup(project, lookup, s, h);
     }
     let cameras = timeline.cameras();
     if !cameras.is_empty() {
@@ -525,11 +609,12 @@ pub(super) fn hash_timeline_scene_3d(
             hash_parent_chain(h, timeline, l.parent.as_ref(), &mut visited, memo);
         }
     }
-    if has_scene3d
-        || !cameras.is_empty()
-        || !lights.is_empty()
-        || !timeline.extrusions.is_empty()
-        || !particle_nulls.is_empty()
+    if let Some(frame) = frame
+        && (has_scene3d
+            || !cameras.is_empty()
+            || !lights.is_empty()
+            || !timeline.extrusions.is_empty()
+            || !particle_nulls.is_empty())
     {
         h.tag(b"scene3d_frame");
         h.i64_le(frame);
