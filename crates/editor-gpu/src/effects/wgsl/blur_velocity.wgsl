@@ -79,15 +79,21 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       } else {
         v = mix(v0, v1, t);
       }
-      let diff_ok = dot(v0, v1) / max(length(v0) * length(v1), 1e-4);
+      let len0 = length(v0);
+      let len1 = length(v1);
+      let diff_ok = dot(v0, v1) / max(len0 * len1, 1e-4);
       let dirAgree = smoothstep(-0.2, 0.5, diff_ok);
-      last_conf = smoothstep(0.05, 0.35, max(max(c0, c1), dirAgree));
+      let magAgree = smoothstep(0.35, 0.75, min(len0, len1) / max(max(len0, len1), 1e-4));
+      let motionAgree = dirAgree * magAgree;
+      last_conf = smoothstep(0.05, 0.35, max(max(c0, c1), motionAgree));
     }
     let V = deadzone(v * r * last_conf);
     out = vec4f(V, -V);
   } else {
     let F = afterForward[i] * r;
     let B = beforeBackward[i] * r;
+    let lenF = length(F);
+    let lenB = length(B);
     let eF = length(F + bilinear_after_backward(p + afterForward[i]) * r);
     let eB = length(B + bilinear_before_forward(p + beforeBackward[i]) * r);
     let sF = consistency_sig(F);
@@ -95,14 +101,29 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let wF = exp(-eF * eF / (sF * sF));
     let wB = exp(-eB * eB / (sB * sB));
     let mid = 0.5 * (F - B);
-    let dirAgree = smoothstep(-0.2, 0.5, dot(F, -B) / max(length(F) * length(B), 1e-4));
-    let conf = smoothstep(0.05, 0.35, max(max(wF, wB), dirAgree));
-    let dF = wF + (1.0 - wF) * wB;
-    let dB = wB + (1.0 - wB) * wF;
+    // Only boost confidence when forward and backward vectors agree in BOTH direction and
+    // magnitude (consistent motion across frames); one-sided occlusion leaks have mismatched
+    // magnitudes and must remain governed by forward-backward consistency (wF, wB).
+    let dirAgree = smoothstep(-0.2, 0.5, dot(F, -B) / max(lenF * lenB, 1e-4));
+    let magAgree = smoothstep(0.35, 0.75, min(lenF, lenB) / max(max(lenF, lenB), 1e-4));
+    let motionAgree = dirAgree * magAgree;
+    let conf = smoothstep(0.05, 0.35, max(max(wF, wB), motionAgree));
+    let wF2 = wF * wF;
+    let wB2 = wB * wB;
+    let dF = wF2 + (1.0 - wF2) * wB2;
+    let dB = wB2 + (1.0 - wB2) * wF2;
     var Fk = mid;
     var Bk = -mid;
-    if (dF > 0.02) { Fk = (wF * F - (1.0 - wF) * wB * B) / dF; }
-    if (dB > 0.02) { Bk = (wB * B - (1.0 - wB) * wF * F) / dB; }
+    if (dF > 0.02) { Fk = (wF2 * F - (1.0 - wF2) * wB2 * B) / dF; }
+    if (dB > 0.02) { Bk = (wB2 * B - (1.0 - wB2) * wF2 * F) / dB; }
+    // If one temporal side is strongly forward-backward consistent and static while the other
+    // side is occluded/inconsistent, suppress the hallucinated motion on the occluded side.
+    let f_static_veto = wF > 0.65 && lenF < 0.75 && wB < wF * 0.90;
+    let b_static_veto = wB > 0.65 && lenB < 0.75 && wF < wB * 0.90;
+    if (f_static_veto || b_static_veto) {
+      Fk = vec2f(0.0);
+      Bk = vec2f(0.0);
+    }
     out = vec4f(deadzone(Fk * conf), deadzone(Bk * conf));
   }
   textureStore(velocity, vec2i(g.xy), out);

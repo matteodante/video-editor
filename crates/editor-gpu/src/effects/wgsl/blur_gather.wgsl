@@ -40,7 +40,19 @@ struct U {
 @group(0) @binding(6) var sum: texture_2d<f32>;
 
 fn uv(p: vec2f) -> vec2f { return p / vec2f(f32(u.W), f32(u.H)); }
-fn motion(p: vec2f) -> vec4f { return textureSampleLevel(velocity, linearSampler, uv(p), 0.0); }
+fn motionNearest(p: vec2f) -> vec4f {
+  let fc = clamp(vec2i(floor(p / vec2f(u.rx, u.ry))), vec2i(0), vec2i(i32(u.fw) - 1, i32(u.fh) - 1));
+  return textureLoad(velocity, fc, 0);
+}
+// Gate bilinear velocity lookup by the pixel's own flow texel so low-res bilinear filtering
+// never bleeds velocity from a moving object across a sharp edge onto an adjacent static pixel.
+fn motion(p: vec2f) -> vec4f {
+  let mNear = motionNearest(p);
+  let nearMag = max(length(mNear.xy), length(mNear.zw));
+  let gate = smoothstep(0.35, 0.9, nearMag);
+  if (gate <= 0.0) { return vec4f(0.0); }
+  return textureSampleLevel(velocity, linearSampler, uv(p), 0.0) * gate;
+}
 fn lightAt(p: vec2f) -> vec3f { return textureSampleLevel(light, linearSampler, uv(p), 0.0).rgb; }
 fn limited(h: vec2f) -> vec2f {
   let l = length(h);
@@ -67,12 +79,24 @@ fn blurred(position: vec4f) -> Blurred {
   } else {
     let n1 = clamp(ceil(2.0 * reachX / u.step), 2.0, u.maxTaps);
     let jitter = 0.35 * j * clamp(2.0 * reachX / n1 - 1.25, 0.0, 1.0);
-    var total = vec3f(0.0);
+    let dirX = hX / max(lenX, 1e-3);
+    var total = lightAt(X);
+    var wSum = 1.0;
     for (var k = 0.0; k < n1; k += 1.0) {
       let s = ((k + 0.5 + jitter) / n1) * 2.0 - 1.0;
-      total += lightAt(select(X + s * hB, X - s * hF, s >= 0.0));
+      let Y = select(X + s * hB, X - s * hF, s >= 0.0);
+      let mY = motion(Y);
+      let hY = limited(0.5 * (mY.xy - mY.zw) * u.half);
+      let lenY = length(hY);
+      // Weight taps by compatible motion so a moving edge does not pull sharp static UI pixels
+      // into its own blur streak while preserving smooth background blending when Y is behind.
+      let align = smoothstep(0.2, 0.65, abs(dot(dirX, hY / max(lenY, 1e-3))));
+      let movingY = smoothstep(0.35, 1.0, lenY) * align;
+      let w = mix(0.25, 1.0, movingY);
+      total += lightAt(Y) * w;
+      wSum += w;
     }
-    own = total / n1;
+    own = total / max(wSum, 1e-5);
   }
   var result = own;
   let tileSide = vec2f(u.rx, u.ry) * f32(u.T);
@@ -91,19 +115,23 @@ fn blurred(position: vec4f) -> Blurred {
       for (var side = -1.0; side <= 1.0; side += 2.0) {
         let Y = X + dir * (r * side);
         let mY = motion(Y);
+        let fY = length(mY.xy);
+        let bY = length(mY.zw);
+        let symY = smoothstep(0.35, 0.75, min(fY, bY) / max(max(fY, bY), 1e-4));
         let hY = limited(0.5 * (mY.xy - mY.zw) * u.half);
         let lenY = length(hY);
         let dv = lenY - lenX;
         let ahead = smoothstep(0.25, 0.5, dv / max(lenY, 1.0)) * smoothstep(1.0, 3.0, dv);
         let reach = 1.0 - smoothstep(lenY - 0.5, lenY + 0.5, r);
         let along = smoothstep(0.3, 0.7, abs(dot(dir, hY / max(lenY, 1e-3))));
-        let w = ahead * reach * along * delta / (2.0 * max(lenY, 0.5));
+        let w = ahead * reach * along * symY * delta / (2.0 * max(lenY, 0.5));
         cover += w;
         front += w * lightAt(Y);
       }
     }
-    if (cover > 1e-5) {
-      result = mix(own, front / cover, min(cover, 1.0));
+    let effCover = min(cover, 1.0) * smoothstep(0.03, 0.10, cover);
+    if (effCover > 1e-5) {
+      result = mix(own, front / cover, effCover);
       still = false;
     }
   }
