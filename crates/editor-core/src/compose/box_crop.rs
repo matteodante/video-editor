@@ -105,16 +105,30 @@ pub(super) fn apply_box_crop(
                 layer.id
             )));
         }
+        let t = matrix.unwrap_or(Affine::IDENTITY);
+        let sx = t.a.hypot(t.b).max(1e-6);
+        let sy = t.c.hypot(t.d).max(1e-6);
+        let outline_feather = ((f.left.max(f.right) * sx).max(f.top.max(f.bottom) * sy)) as f32;
+        // Expand uncropped sides beyond the Gaussian feather support (`ceil(3 * sigma)`)
+        // plus layer overhang so crop softness feathers only the cropped side(s).
+        let canvas_pad = (3.0 * f64::from(outline_feather)).ceil() + 4.0;
+        let pad_x = canvas_pad / sx + box_w.max(32.0);
+        let pad_y = canvas_pad / sy + box_h.max(32.0);
+        let mx0 = if rc.left > 0.0 { x0 } else { x0 - pad_x };
+        let mx1 = if rc.right > 0.0 { x1 } else { x1 + pad_x };
+        let my0 = if rc.top > 0.0 { y0 } else { y0 - pad_y };
+        let my1 = if rc.bottom > 0.0 { y1 } else { y1 + pad_y };
+        let mask_corners = [(mx0, my0), (mx1, my0), (mx1, my1), (mx0, my1)]
+            .map(|(x, y)| matrix.map_or((x, y), |m| m.apply(x, y)));
         let first = masks.segments.len();
         for k in 0..4 {
-            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            let (a, b) = (mask_corners[k], mask_corners[(k + 1) % 4]);
             masks
                 .segments
                 .push([a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32]);
         }
-        let xs = corners.map(|c| c.0 as f32);
-        let ys = corners.map(|c| c.1 as f32);
-        let outline_feather = f.left.max(f.right).max(f.top).max(f.bottom) as f32;
+        let xs = mask_corners.map(|c| c.0 as f32);
+        let ys = mask_corners.map(|c| c.1 as f32);
         masks.masks[masks.count as usize] = MaskShape {
             coverage: MaskCoverage::Outline,
             rect: [
