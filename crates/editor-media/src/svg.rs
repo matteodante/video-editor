@@ -183,29 +183,21 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<SvgPreflight, String> {
         if tag_name.eq_ignore_ascii_case("text") {
             has_text = true;
         }
-        let mut use_ref = None;
-        if tag_name.eq_ignore_ascii_case("use")
-            && let Some(href) =
-                extract_xml_attr(attrs, "href").or_else(|| extract_xml_attr(attrs, "xlink:href"))
-            && let Some(target) = href.trim().strip_prefix('#')
-            && !target.is_empty()
-        {
-            use_ref = Some(target.to_owned());
-        }
+        let use_refs = if tag_name.eq_ignore_ascii_case("use") {
+            extract_xml_href_targets(attrs)
+        } else {
+            Vec::new()
+        };
 
         if self_closing {
-            let mut refs = Vec::new();
-            if let Some(r) = use_ref {
-                refs.push(r);
-            }
             if let Some(id) = elem_id {
-                defs.insert(id, (1, refs.clone()));
+                defs.insert(id, (1, use_refs.clone()));
             }
             if let Some(parent) = stack.last_mut() {
                 parent.weight = parent.weight.saturating_add(1);
-                parent.refs.extend(refs);
+                parent.refs.extend(use_refs);
             } else {
-                top_refs.extend(refs);
+                top_refs.extend(use_refs);
             }
         } else {
             depth += 1;
@@ -214,15 +206,11 @@ fn preflight_svg_xml(text: &str, label: &str) -> Result<SvgPreflight, String> {
                     "{label}: SVG exceeds maximum element nesting depth ({MAX_SVG_DEPTH})"
                 ));
             }
-            let mut refs = Vec::new();
-            if let Some(r) = use_ref {
-                refs.push(r);
-            }
             stack.push(Frame {
                 id: elem_id,
                 is_defs: tag_name.eq_ignore_ascii_case("defs"),
                 weight: 1,
-                refs,
+                refs: use_refs,
             });
         }
     }
@@ -391,7 +379,7 @@ fn decode_xml_entities(raw: &str) -> String {
     out
 }
 
-fn extract_xml_attr(attrs: &str, wanted: &str) -> Option<String> {
+fn for_each_xml_attr<'a>(attrs: &'a str, mut f: impl FnMut(&'a str, &'a str) -> bool) {
     let bytes = attrs.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
@@ -430,11 +418,46 @@ fn extract_xml_attr(attrs: &str, wanted: &str) -> Option<String> {
         }
         let val = &attrs[val_start..i];
         i += 1;
-        if name.eq_ignore_ascii_case(wanted) {
-            return Some(decode_xml_entities(val));
+        if !f(name, val) {
+            break;
         }
     }
-    None
+}
+
+fn extract_xml_attr(attrs: &str, wanted: &str) -> Option<String> {
+    let mut found = None;
+    for_each_xml_attr(attrs, |name, val| {
+        if name.eq_ignore_ascii_case(wanted) {
+            found = Some(decode_xml_entities(val));
+            return false;
+        }
+        true
+    });
+    found
+}
+
+fn is_href_attr_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("href")
+        || name
+            .rsplit_once(':')
+            .is_some_and(|(prefix, local)| !prefix.is_empty() && local.eq_ignore_ascii_case("href"))
+}
+
+fn extract_xml_href_targets(attrs: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for_each_xml_attr(attrs, |name, val| {
+        if is_href_attr_name(name) {
+            let decoded = decode_xml_entities(val);
+            if let Some(target) = decoded.trim().strip_prefix('#')
+                && !target.is_empty()
+                && !targets.iter().any(|t| t == target)
+            {
+                targets.push(target.to_owned());
+            }
+        }
+        true
+    });
+    targets
 }
 
 fn audit_group(
@@ -785,6 +808,39 @@ mod tests {
         assert!(
             err.contains("<use>"),
             "entity-obfuscated <use> bomb must be rejected by preflight, got: {err}"
+        );
+    }
+
+    #[test]
+    fn rejects_use_bomb_and_deep_chain_with_custom_namespace_href_prefix() {
+        let mut bomb = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" width="16" height="16"><defs><rect id="u0" width="1" height="1"/>"#,
+        );
+        for level in 1..=25 {
+            let prev = level - 1;
+            bomb.push_str(&format!(
+                r##"<g id="u{level}"><use x:href="#u{prev}"/><use decoy:href="#u0" x:href="&#35;u{prev}"/></g>"##
+            ));
+        }
+        bomb.push_str(r##"</defs><use x:href="#u25"/></svg>"##);
+        let err = preflight_svg_xml(&bomb, "custom-ns-bomb.svg").unwrap_err();
+        assert!(
+            err.contains("<use>"),
+            "custom-prefix <use> bomb must be rejected by preflight, got: {err}"
+        );
+
+        let mut chain = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:ns1="http://www.w3.org/1999/xlink" width="16" height="16"><defs><rect id="u0" width="1" height="1"/>"#,
+        );
+        for level in 1..=150 {
+            let prev = level - 1;
+            chain.push_str(&format!(r##"<use id="u{level}" ns1:href="#u{prev}"/>"##));
+        }
+        chain.push_str(r##"</defs><use ns1:href="#u150"/></svg>"##);
+        let err_chain = preflight_svg_xml(&chain, "custom-ns-chain.svg").unwrap_err();
+        assert!(
+            err_chain.contains("depth"),
+            "custom-prefix <use> deep chain must be rejected by preflight, got: {err_chain}"
         );
     }
 }
