@@ -1086,7 +1086,15 @@ impl Scene3dRenderer {
             if camera.is_orthographic { 1.0 } else { 0.0 },
             24.0,
             1.0, // unpremultiply_out = true -> straight-alpha Picture for Compositor
-            if shading.encode_srgb_output { 1.0 } else { 0.0 },
+            if shading.encode_srgb_output {
+                if shading.encode_srgb_unclamped {
+                    2.0
+                } else {
+                    1.0
+                }
+            } else {
+                0.0
+            },
         ];
         let mut pbytes = Vec::with_capacity(48);
         for v in params {

@@ -8,6 +8,7 @@ pub mod plugins;
 mod precomp;
 pub mod scene3d;
 mod scene3d_cache;
+mod scene3d_color;
 mod scene3d_layers;
 mod styles;
 pub mod warp;

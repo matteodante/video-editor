@@ -68,7 +68,8 @@ fn finalize_color(premul: vec4<f32>) -> vec4<f32> {
         out = vec4<f32>(premul.rgb / premul.a, clamp(premul.a, 0.0, 1.0));
     }
     if (dof.flags.w > 0.5) {
-        let rgb = clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let rgb = max(out.rgb, vec3<f32>(0.0));
+        let clamped_rgb = clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_rgb = max(out.rgb, vec3<f32>(0.0));
+        let rgb = select(clamped_rgb, max(out.rgb, vec3<f32>(0.0)), dof.flags.w > 1.5);
         out = vec4<f32>(linear_to_srgb(rgb), out.a);
     }
     return out;

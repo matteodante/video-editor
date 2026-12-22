@@ -29,6 +29,9 @@ pub struct Scene3dShadingOptions {
     pub decode_srgb_input: bool,
     /// Encode linear bin output back to sRGB during finalization (`linear_shading && !color_managed`).
     pub encode_srgb_output: bool,
+    /// When `encode_srgb_output` is true during mixed 2D+3D sub-frame motion blur, keep highlights
+    /// above 1.0 unclamped through extended sRGB so `accum3d` recovers full linear HDR values.
+    pub encode_srgb_unclamped: bool,
     /// Distance fog mode (`0` = off, `1` = linear, `2` = exponential).
     pub fog_mode: u32,
     /// Fog RGB color in the active shading space (decoded to linear when `decode_srgb_input`).
@@ -464,12 +467,21 @@ pub fn pack_scene_light_uniforms(
                 &mut out,
                 &[l.direction[0], l.direction[1], l.direction[2], l.intensity],
             );
+            let light_rgb = if shading.decode_srgb_input {
+                [
+                    srgb_to_linear_f32(l.color[0]),
+                    srgb_to_linear_f32(l.color[1]),
+                    srgb_to_linear_f32(l.color[2]),
+                ]
+            } else {
+                l.color
+            };
             push_f32s(
                 &mut out,
                 &[
-                    l.color[0],
-                    l.color[1],
-                    l.color[2],
+                    light_rgb[0],
+                    light_rgb[1],
+                    light_rgb[2],
                     l.falloff.gpu_id() as f32,
                 ],
             );
