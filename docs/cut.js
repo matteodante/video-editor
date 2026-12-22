@@ -4,13 +4,18 @@ const timeline = find(".timeline");
 const play = find("#play");
 const mute = find("#mute");
 const scrub = find(".tracks input");
-const fps = 60000 / 1001;
+const fps = 60;
 const format = (n) => String(n).padStart(2, "0");
-for (let second = 0; second < 10; second++) {
-  const tick = document.createElement("span");
-  tick.textContent = "00:" + format(second);
-  tick.style.left = second * 10 + "%";
-  find(".ruler").append(tick);
+function drawRuler() {
+  const ruler = find(".ruler");
+  ruler.replaceChildren();
+  const step = Math.ceil(film.duration / 10);
+  for (let second = 0; second < film.duration; second += step) {
+    const tick = document.createElement("span");
+    tick.textContent = "00:" + format(second);
+    tick.style.left = (second / film.duration) * 100 + "%";
+    ruler.append(tick);
+  }
 }
 let raf;
 function paint() {
@@ -53,6 +58,7 @@ function seek(frame) {
   paint();
 }
 function ready() {
+  drawRuler();
   scrub.max = String(Math.round(film.duration * fps) - 1);
   film.controls = false;
   timeline.hidden = find(".transport").hidden = false;

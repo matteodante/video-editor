@@ -2,6 +2,28 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.12",
+      "date": "2026-12-22",
+      "groups": {
+        "added": [
+          {
+            "title": "Open an editable example in Projects on first launch. The clips and audio work offline. Delete the project when you are done and it stays deleted."
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Export complex 3D sequences with motion blur in smaller GPU batches to reduce memory pressure."
+          },
+          {
+            "title": "Keep camera and lighting settings when switching projects, reopening a sequence or exporting it."
+          },
+          {
+            "title": "Reject SVG files with recursive references before rendering."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.11",
       "date": "2026-12-22",
       "groups": {

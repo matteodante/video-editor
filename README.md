@@ -51,6 +51,8 @@ Cut across tracks at 60 fps, grade in true 10-bit, composite 3D titles and parti
 
 ## Download
 
+From 2.1.12, open **Look, no hands** in Projects to edit the [homepage film](https://matteodante.github.io/video-editor/). Generated skating and dance clips, music and sound effects are included for offline editing. Delete the project when finished. It stays deleted on restart.
+
 | Platform | Installer | First-launch note |
 | :--- | :--- | :--- |
 | **macOS** (Apple silicon) | [**Download DMG**](https://github.com/matteodante/video-editor/releases/latest/download/Video-Editor-arm64.dmg) | Unsigned build: drag to **Applications**, open once, then **System Settings › Privacy &amp; Security › Open Anyway**. |
