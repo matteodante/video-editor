@@ -35,6 +35,7 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 
 ## 5. Text Animators, Shapes, Expressions & Templates
 
+- **Text Properties & Padding:** Text and subtitle layers default to `textPadding: 16` (16 px of inner padding on each side of the text box). Set `textPadding: 0` when aligning text flush to a container edge.
 - **Text Animators & Text-on-Path:** Add stackable **Text Animators** with Range or Wiggly selectors driving per-character position, scale, rotation, opacity, color, and blur, or attach titles to a Bezier path. Full HarfBuzz shaping handles Unicode BiDi, Arabic, CJK, variable fonts, and color emoji.
 - **Procedural Shapes & Auto-Orient:** Stack **Trim Paths**, **Repeater**, **Taper**, **Wiggle**, and **Boolean Merge Paths** operators on vector shapes, and enable **Auto-Orient Along Path** on animated motion paths.
 - **Graph Editor, Expressions & Templates:** Edit keyframes in the **Value Graph** and **Speed Graph**, write After Effects–compatible expressions (`wiggle`, `loopOut`, `valueAtTime`, `sourceRectAtTime`, `toComp`, Expression Controls), and promote composition controls into reusable **Motion Graphics Templates**.

@@ -438,6 +438,7 @@ test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query
       ['dead time', /subcommand: "scenes"/],
       ['shadow', /shadowRemoval/i],
       ['gyroflow', /setStabilization/i],
+      ['textPadding', /textPadding.*16|16\s*px/i],
     ]) {
       const res = await handleToolCall('search', { query: q })
       const payload = JSON.parse(res.content[0].text)
