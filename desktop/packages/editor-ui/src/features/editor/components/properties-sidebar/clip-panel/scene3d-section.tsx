@@ -215,6 +215,44 @@ export function buildGltfFlatFieldPatch(model: GltfModelState): Record<string, u
   }
 }
 
+interface PendingEnvironment {
+  revision: number
+  compId: string | null
+  value: Scene3DEnvironmentState
+}
+
+export async function dispatchSceneEnvironment(
+  pending: PendingEnvironment,
+  setPending: React.Dispatch<React.SetStateAction<PendingEnvironment | null>>,
+) {
+  const { compId, value: next } = pending
+  if (next.sky?.kind === 'image' && !next.sky.mediaId) return
+  const cmd: EditorCommand = {
+    op: 'setScene3dSettings',
+    ...(compId ? { composition_id: compId } : {}),
+    patch: {
+      linearShading: next.linearShading,
+      sky: next.sky ? { ...next.sky, enabled: true } : { enabled: false },
+      fog: next.fog ? { ...next.fog, enabled: true } : { enabled: false },
+      motionBlur: next.motionBlur ? { ...next.motionBlur, enabled: true } : { enabled: false },
+    },
+  }
+  return dispatchOptimistic(pending, setPending, () =>
+    useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_SCENE3D_SETTINGS' }),
+  )
+}
+
+async function dispatchOptimistic<T extends object>(
+  pending: T,
+  setPending: React.Dispatch<React.SetStateAction<T | null>>,
+  send: () => Promise<unknown>,
+) {
+  setPending(pending)
+  const delta = await send().catch(() => null)
+  // Refused or dropped commands may leave the revision unchanged. Keep newer edits intact.
+  if (!delta) setPending((current) => current === pending ? null : current)
+}
+
 interface Scene3DSectionProps {
   readonly items: readonly TimelineItem[]
 }
@@ -295,11 +333,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [fallbackMediaId, latestItemRecord],
   )
 
-  const [optimisticEnvironment, setOptimisticEnvironment] = useState<{
-    revision: number
-    compId: string | null
-    value: Scene3DEnvironmentState
-  } | null>(null)
+  const [optimisticEnvironment, setOptimisticEnvironment] = useState<PendingEnvironment | null>(null)
   const [optimisticLights, setOptimisticLights] = useState<{
     revision: number
     compId: string | null
@@ -491,11 +525,11 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     const existingIds = new Set(lights.map((l) => l.id))
     const lightId = uniqueSceneId('light', existingIds)
     const nextLight = createDefaultLight3D(lightId, 'point')
-    setOptimisticLights({
+    const pending = {
       revision,
       compId: activeCompositionId,
       value: [...lights, nextLight],
-    })
+    }
     const cmd: EditorCommand = {
       op: 'addLight3d',
       ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
@@ -514,16 +548,18 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
         shadowFitCamera: nextLight.shadowFitCamera,
       },
     }
-    void useSessionStore.getState().dispatchCommand(cmd, { type: 'ADD_LIGHT_3D' })
+    void dispatchOptimistic(pending, setOptimisticLights, () =>
+      useSessionStore.getState().dispatchCommand(cmd, { type: 'ADD_LIGHT_3D' }),
+    )
   }, [activeCompositionId, compositionIdOpt, lights, primary?.durationInFrames, primary?.from, revision])
 
   const handleLightChange = useCallback(
     (updated: Light3DState) => {
-      setOptimisticLights({
+      const pending = {
         revision,
         compId: activeCompositionId,
         value: lights.map((entry) => (entry.id === updated.id ? updated : entry)),
-      })
+      }
       const cmd: EditorCommand = {
         op: 'updateLight3d',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
@@ -551,24 +587,28 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           enabled: updated.enabled,
         },
       }
-      void useSessionStore.getState().dispatchCommand(cmd, { type: 'UPDATE_LIGHT_3D' })
+      void dispatchOptimistic(pending, setOptimisticLights, () =>
+        useSessionStore.getState().dispatchCommand(cmd, { type: 'UPDATE_LIGHT_3D' }),
+      )
     },
     [activeCompositionId, compositionIdOpt, lights, revision],
   )
 
   const handleRemoveLight = useCallback(
     (lightId: string) => {
-      setOptimisticLights({
+      const pending = {
         revision,
         compId: activeCompositionId,
         value: lights.filter((entry) => entry.id !== lightId),
-      })
+      }
       const cmd: EditorCommand = {
         op: 'removeLight3d',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
         light_id: lightId,
       }
-      void useSessionStore.getState().dispatchCommand(cmd, { type: 'REMOVE_LIGHT_3D' })
+      void dispatchOptimistic(pending, setOptimisticLights, () =>
+        useSessionStore.getState().dispatchCommand(cmd, { type: 'REMOVE_LIGHT_3D' }),
+      )
     },
     [activeCompositionId, compositionIdOpt, lights, revision],
   )
@@ -576,7 +616,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   const handleExtrusionChange = useCallback(
     (next: ExtrusionSettingsState | null) => {
       if (!primary) return
-      setOptimisticExtrusion({ itemId: primary.id, revision, value: next })
+      const pending = { itemId: primary.id, revision, value: next }
       const cmd: EditorCommand = {
         op: 'setExtrusion',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
@@ -609,15 +649,17 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             }
           : null,
       }
-      void useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_EXTRUSION' })
+      void dispatchOptimistic(pending, setOptimisticExtrusion, () =>
+        useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_EXTRUSION' }),
+      )
     },
-    [canEditLayerMaterial, compositionIdOpt, primary, revision],
+    [compositionIdOpt, primary, revision],
   )
 
   const handleLayerMaterialChange = useCallback(
     (next: LayerMaterial3DState | null) => {
       if (!primary || !canEditLayerMaterial) return
-      setOptimisticLayerMaterial({ itemId: primary.id, revision, value: next })
+      const pending = { itemId: primary.id, revision, value: next }
       const cmd: EditorCommand = {
         op: 'setMaterial3d',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
@@ -634,75 +676,33 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             }
           : null,
       }
-      void useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' })
+      void dispatchOptimistic(pending, setOptimisticLayerMaterial, () =>
+        useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' }),
+      )
     },
     [canEditLayerMaterial, compositionIdOpt, primary, revision],
   )
 
   const handleEnvironmentChange = useCallback(
     (next: Scene3DEnvironmentState) => {
-      if (next.sky?.kind === 'image' && !next.sky.mediaId) {
-        return
-      }
-      setOptimisticEnvironment({
-        revision,
-        compId: activeCompositionId,
-        value: next,
-      })
-      const cmd: EditorCommand = {
-        op: 'setScene3dSettings',
-        ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
-        patch: {
-          linearShading: next.linearShading,
-          sky: next.sky
-            ? {
-                enabled: true,
-                kind: next.sky.kind,
-                color: next.sky.color,
-                topColor: next.sky.topColor,
-                bottomColor: next.sky.bottomColor,
-                mediaId: next.sky.mediaId,
-                intensity: next.sky.intensity,
-                rotationDeg: next.sky.rotationDeg,
-              }
-            : { enabled: false },
-          fog: next.fog
-            ? {
-                enabled: true,
-                mode: next.fog.mode,
-                color: next.fog.color,
-                start: next.fog.start,
-                end: next.fog.end,
-              }
-            : { enabled: false },
-          motionBlur: next.motionBlur
-            ? {
-                enabled: true,
-                shutterDegrees: next.motionBlur.shutterDegrees,
-                shutterPhase: next.motionBlur.shutterPhase,
-                samples: next.motionBlur.samples,
-                previewSamples: next.motionBlur.previewSamples,
-                accumulateDof: next.motionBlur.accumulateDof,
-              }
-            : { enabled: false },
-        },
-      }
-      void useSessionStore
-        .getState()
-        .dispatchCommand(cmd, { type: 'SET_SCENE3D_SETTINGS' })
+      void dispatchSceneEnvironment(
+        { revision, compId: activeCompositionId, value: next },
+        setOptimisticEnvironment,
+      )
     },
-    [activeCompositionId, compositionIdOpt, revision],
+    [activeCompositionId, revision],
   )
 
   const handleGltfChange = useCallback(
     (next: GltfModelState) => {
       if (!primary) return
-      setOptimisticGltf({ itemId: primary.id, revision, value: next })
-      void dispatchItemFieldPatch(
-        primary.id,
-        buildGltfFlatFieldPatch(next),
-        { type: 'UPDATE_GLTF_MATERIAL', payload: { itemId: primary.id } },
-        primary,
+      void dispatchOptimistic({ itemId: primary.id, revision, value: next }, setOptimisticGltf, () =>
+        dispatchItemFieldPatch(
+          primary.id,
+          buildGltfFlatFieldPatch(next),
+          { type: 'UPDATE_GLTF_MATERIAL', payload: { itemId: primary.id } },
+          primary,
+        ),
       )
     },
     [primary, revision],

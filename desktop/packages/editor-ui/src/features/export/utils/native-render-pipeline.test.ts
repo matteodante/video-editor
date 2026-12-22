@@ -10,7 +10,7 @@ import {
 } from './native-render-pipeline'
 import { formatSubtitleCuesAsSrt, sidecarSrtPathForVideo } from './export-subtitles'
 import { getNativeRenderQueueBridge } from './native-render-queue-bridge'
-import { buildRenderJob } from './build-render-job'
+import { buildRenderJob, buildRenderSnapshot } from './build-render-job'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { useProjectStore } from '@/features/export/deps/projects'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -323,6 +323,7 @@ describe('runRender alpha delivery and professional codecs', () => {
         currentProject: {
           id: 'proj-eq',
           name: 'EQ Project',
+          media: { pano: '/fixtures/sky.png' },
           description: '',
           createdAt: 1,
           updatedAt: 1,
@@ -337,6 +338,7 @@ describe('runRender alpha delivery and professional codecs', () => {
       })
       const rootEq = { enabled: true, lowGainDb: -4 }
       const subEq = { enabled: true, highGainDb: 9 }
+      const scene3d = { sky: { kind: 'image', mediaId: 'pano', rotationDeg: 35 }, linearShading: true }
       usePlaybackStore.getState().setBusAudioEq(rootEq)
 
       useCompositionsStore.getState().setCompositions([
@@ -355,6 +357,7 @@ describe('runRender alpha delivery and professional codecs', () => {
           busAudioEq: subEq,
           cameras: [{ id: 'cam-1', name: 'Main Cam' }],
           lights: [{ id: 'light-1', name: 'Key Light' }],
+          scene3d,
         },
       ])
 
@@ -370,33 +373,18 @@ describe('runRender alpha delivery and professional codecs', () => {
       }
       expect(parsedRoot.timeline.busAudioEq).toEqual(rootEq)
 
-      // 2) Sub-composition queued job preserves cameras, lights, audioBuses AND survives live mutation.
-      const job = await buildRenderJob({
-        settings: HEVC_MP4,
-        deliveryCodec: 'h264',
-        sequence: {
-          id: 'seq-sub',
-          name: 'Seq Sub',
-          tracks: [{ ...rootTrack, id: 't-sub' }],
-          items: [subClip],
-          transitions: [],
-          keyframes: [],
-          fps: 30,
-          width: 1280,
-          height: 720,
-          busAudioEq: subEq,
-          masterBusDb: 0,
-          audioBuses: [{ id: 'bus-fx', name: 'FX Bus' }],
-          cameras: [{ id: 'cam-1', name: 'Main Cam' }],
-          lights: [{ id: 'light-1', name: 'Key Light' }],
-          durationFrames: 45,
-          inPoint: null,
-          outPoint: null,
-          markers: [],
-        },
-      })
+      const sequence = getExportableSequence('seq-sub')
+      const direct = buildNativeProjectPayload({ snapshot: buildRenderSnapshot(sequence, false) })
+      expect(JSON.parse(direct.projectJson).timeline.scene3d).toEqual(scene3d)
+      expect(direct.mediaFiles.pano).toBe('/fixtures/sky.png')
+
+      const job = await buildRenderJob({ settings: HEVC_MP4, deliveryCodec: 'h264', sequence })
+      expect(job.snapshot.scene3d).toEqual(scene3d)
+      expect(job.snapshot.scene3d?.sky).not.toBe(scene3d.sky)
+      expect(JSON.parse(job.snapshot.frozenNativePayload!.payload.projectJson).timeline.scene3d).toEqual(scene3d)
 
       // Mutate live stores AFTER building the queued job.
+      useProjectStore.setState({ currentProject: null })
       useItemsStore.getState().setItems([])
       useCompositionsStore.getState().setCompositions([])
 
@@ -408,18 +396,21 @@ describe('runRender alpha delivery and professional codecs', () => {
       })
       expect(frozenOut.fromFrame).toBe(5)
       expect(frozenOut.toFrame).toBe(30)
+      expect(frozenOut.mediaFiles.pano).toBe('/fixtures/sky.png')
       const parsedSub = JSON.parse(frozenOut.projectJson) as {
         timeline: {
           items: Array<{ id: string }>
           cameras?: Array<{ id: string }>
           lights?: Array<{ id: string }>
+          scene3d?: unknown
           audioBuses?: Array<{ id: string }>
         }
       }
       expect(parsedSub.timeline.items.map((i) => i.id)).toEqual(['sub-clip'])
       expect(parsedSub.timeline.cameras).toEqual([{ id: 'cam-1', name: 'Main Cam' }])
       expect(parsedSub.timeline.lights).toEqual([{ id: 'light-1', name: 'Key Light' }])
-      expect(parsedSub.timeline.audioBuses).toEqual([{ id: 'bus-fx', name: 'FX Bus' }])
+      expect(parsedSub.timeline.scene3d).toEqual(scene3d)
+      expect(parsedSub.timeline.audioBuses).toEqual([{ id: 'bus-fx', name: 'FX Bus', volume: -2, pan: 0, muted: false }])
     } finally {
       useCompositionNavigationStore.getState().resetToRoot()
       useProjectStore.setState({ currentProject: prevProject })

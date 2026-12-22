@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import {
   FOG3D_MODES,
   SKY3D_KINDS,
+  MAX_SKY_ROTATION_DEG,
+  clampSkyRotation,
   applySkyKindSelection,
   clearSkyImageState,
   createDefaultFog3D,
@@ -189,13 +191,15 @@ export function Scene3DEnvironmentPanel({
                   <input
                     type="number"
                     step={1}
+                    min={-MAX_SKY_ROTATION_DEG}
+                    max={MAX_SKY_ROTATION_DEG}
                     disabled={!environment.sky.mediaId}
                     data-testid="scene3d-sky-rotation"
                     value={Number(environment.sky.rotationDeg.toFixed(1))}
                     onChange={(e) => {
                       const v = Number(e.target.value)
                       if (Number.isFinite(v) && environment.sky?.mediaId) {
-                        patchSky({ kind: 'image', rotationDeg: v })
+                        patchSky({ kind: 'image', rotationDeg: clampSkyRotation(v) })
                       }
                     }}
                     className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-60"

@@ -255,16 +255,13 @@ export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Li
 }
 
 export function normalizeLight3D(light: Light3DState): Light3DState {
-  const radius = Math.max(1, Number.isFinite(light.radius) ? light.radius : 300)
+  const radius = clamp(Number.isFinite(light.radius) ? light.radius : 300, 1, 1e7)
   return {
     ...light,
     color: [clamp(light.color[0], 0, 16), clamp(light.color[1], 0, 16), clamp(light.color[2], 0, 16)],
-    intensity: Math.max(0, Number.isFinite(light.intensity) ? light.intensity : 0),
+    intensity: clamp(Number.isFinite(light.intensity) ? light.intensity : 0, 0, 1000),
     radius,
-    falloffDistance: Math.max(
-      radius + 1,
-      Number.isFinite(light.falloffDistance) ? light.falloffDistance : radius + 100,
-    ),
+    falloffDistance: clamp(Number.isFinite(light.falloffDistance) ? light.falloffDistance : radius + 100, 1, 1e7),
     coneAngleDeg: clamp(light.coneAngleDeg, 1, 178),
     coneFeather: clamp(light.coneFeather, 0, 1),
     shadowDarkness: clamp(light.shadowDarkness, 0, 1),
@@ -455,6 +452,12 @@ export function hydrateLayerMaterial3DFromRecord(
   })
 }
 
+export const MAX_SKY_ROTATION_DEG = 360_000
+
+export function clampSkyRotation(value: number): number {
+  return Number.isFinite(value) ? clamp(value, -MAX_SKY_ROTATION_DEG, MAX_SKY_ROTATION_DEG) : 0
+}
+
 export function createDefaultSky3D(): Sky3DState {
   return {
     kind: 'gradient',
@@ -509,7 +512,7 @@ export function hydrateScene3DEnvironment(raw: unknown): Scene3DEnvironmentState
       bottomColor: vec3(s.bottomColor, d.bottomColor),
       mediaId: typeof s.mediaId === 'string' ? s.mediaId : '',
       intensity: typeof s.intensity === 'number' && Number.isFinite(s.intensity) ? clamp(s.intensity, 0, 8) : d.intensity,
-      rotationDeg: typeof s.rotationDeg === 'number' && Number.isFinite(s.rotationDeg) ? s.rotationDeg : 0,
+      rotationDeg: typeof s.rotationDeg === 'number' ? clampSkyRotation(s.rotationDeg) : 0,
     }
   }
   let fog: Fog3DState | null = null
@@ -575,11 +578,15 @@ export function createDefaultGltfModel(mediaId: string): GltfModelState {
   }
 }
 
+export const GLTF_SCALE_MIN = 1e-4
+export const GLTF_SCALE_MAX = 1e5
+export const GLTF_IBL_MAX = 100
+
 export function normalizeGltfModel(model: GltfModelState): GltfModelState {
   return {
     ...model,
-    scale: Math.max(0.001, Number.isFinite(model.scale) ? model.scale : 1),
-    iblIntensity: clamp(model.iblIntensity, 0, 8),
+    scale: clamp(Number.isFinite(model.scale) ? model.scale : 1, GLTF_SCALE_MIN, GLTF_SCALE_MAX),
+    iblIntensity: clamp(model.iblIntensity, 0, GLTF_IBL_MAX),
     metallicOverride:
       model.metallicOverride === null ? null : clamp(model.metallicOverride, 0, 1),
     roughnessOverride:

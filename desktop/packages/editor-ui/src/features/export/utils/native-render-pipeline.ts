@@ -18,6 +18,8 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
   buildTimelineFromStores,
+  scene3dFields,
+  type Scene3dFields,
   uiKeyframesToCanonical21,
   useCompositionsStore,
   useItemsStore,
@@ -110,7 +112,7 @@ export interface FrozenNativePayload {
   omitSubtitles: boolean
 }
 
-export interface NativePayloadSnapshot {
+export interface NativePayloadSnapshot extends Scene3dFields {
   tracks: TimelineTrack[]
   items: TimelineItem[]
   transitions: Transition[]
@@ -122,8 +124,6 @@ export interface NativePayloadSnapshot {
   busAudioEq?: AudioEqSettings
   masterBusDb?: number
   audioBuses?: unknown[]
-  cameras?: unknown[]
-  lights?: unknown[]
   colorManaged?: boolean
   frozenNativePayload?: FrozenNativePayload
 }
@@ -176,8 +176,7 @@ export function buildNativeProjectPayload(range?: {
         ? { keyframes: uiKeyframesToCanonical21(snapshot.keyframes) }
         : {}),
       ...(snapshot.audioBuses?.length ? { audioBuses: snapshot.audioBuses } : {}),
-      ...(snapshot.cameras?.length ? { cameras: snapshot.cameras } : {}),
-      ...(snapshot.lights?.length ? { lights: snapshot.lights } : {}),
+      ...scene3dFields(snapshot),
       ...(serializedComps.length > 0 ? { compositions: serializedComps } : {}),
     }
     effectiveFps = snapshot.fps

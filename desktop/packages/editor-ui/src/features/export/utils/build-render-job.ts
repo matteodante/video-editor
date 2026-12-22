@@ -1,4 +1,5 @@
 import type { ExtendedExportSettings } from '@/types/export'
+import { scene3dFields } from '../deps/timeline'
 import type { ProjectMarker } from '@/types/timeline'
 import {
   getActiveExportSequenceId,
@@ -49,6 +50,24 @@ interface TimelineCapture {
   markers: ProjectMarker[]
 }
 
+export function buildRenderSnapshot(seq: ExportableSequence, colorManaged: boolean): RenderJobSnapshot {
+  return {
+    tracks: seq.tracks,
+    items: seq.items,
+    transitions: seq.transitions,
+    keyframes: seq.keyframes,
+    fps: seq.fps,
+    width: seq.width,
+    height: seq.height,
+    backgroundColor: seq.backgroundColor,
+    busAudioEq: seq.busAudioEq,
+    masterBusDb: seq.masterBusDb,
+    audioBuses: seq.audioBuses,
+    ...scene3dFields(seq),
+    colorManaged,
+  }
+}
+
 function captureTimeline(
   sequence?: ExportableSequence,
   omitSubtitles?: boolean,
@@ -56,22 +75,7 @@ function captureTimeline(
   const seq = sequence ?? getExportableSequence(getActiveExportSequenceId())
   const currentProject = useProjectStore.getState().currentProject
 
-  const snapshot: RenderJobSnapshot = {
-    tracks: clone(seq.tracks),
-    items: clone(seq.items),
-    transitions: clone(seq.transitions),
-    keyframes: clone(seq.keyframes),
-    fps: seq.fps,
-    width: seq.width,
-    height: seq.height,
-    backgroundColor: seq.backgroundColor,
-    busAudioEq: seq.busAudioEq,
-    masterBusDb: seq.masterBusDb,
-    ...(seq.audioBuses?.length ? { audioBuses: clone(seq.audioBuses) } : {}),
-    ...(seq.cameras?.length ? { cameras: clone(seq.cameras) } : {}),
-    ...(seq.lights?.length ? { lights: clone(seq.lights) } : {}),
-    colorManaged: Boolean(currentProject?.metadata?.colorManagement),
-  }
+  const snapshot = clone(buildRenderSnapshot(seq, Boolean(currentProject?.metadata?.colorManagement)))
 
   if (omitSubtitles !== undefined && (currentProject || seq.id !== null)) {
     snapshot.frozenNativePayload = {

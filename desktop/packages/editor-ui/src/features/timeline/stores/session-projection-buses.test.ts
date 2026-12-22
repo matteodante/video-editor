@@ -15,7 +15,7 @@ const BUSES: AudioBus[] = [
   { id: 'bus-2', name: 'Music', outputBusId: 'bus-1', sends: [{ busId: 'bus-1', levelDb: -6 }] },
 ]
 
-describe('audio buses across session projection, snapshots, save and load', () => {
+describe('project settings across session projection, snapshots, save and load', () => {
   beforeEach(() => {
     useSessionStore.getState().resetSession()
     useCompositionNavigationStore.getState().resetToRoot()
@@ -31,6 +31,19 @@ describe('audio buses across session projection, snapshots, save and load', () =
       duration: 0,
       metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#101010' },
     })
+  })
+
+  it('clears the previous scene when opening a project without tracks', async () => {
+    const project = useProjectStore.getState().currentProject!
+    const scene3d = { sky: { kind: 'image', mediaId: 'previous-sky' } }
+    const timeline = { tracks: useItemsStore.getState().tracks, items: [], scene3d }
+    await hydrateTimelineStoresFromProject({ ...project, timeline })
+    expect(buildTimelineFromStores()).toMatchObject({ scene3d })
+    expect(buildCanonicalProjectSnapshot()?.timeline).toMatchObject({ scene3d })
+
+    await hydrateTimelineStoresFromProject({ ...project, timeline: { tracks: [], items: [] } })
+    expect(buildTimelineFromStores()).not.toHaveProperty('scene3d')
+    expect(buildCanonicalProjectSnapshot()?.timeline).not.toHaveProperty('scene3d')
   })
 
   it('hydrates buses from the session, carries them in the snapshot, and gets them back on rollback', () => {

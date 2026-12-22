@@ -7,7 +7,7 @@ import { DEFAULT_FPS } from '@/shared/timeline/defaults'
 import { useMarkersStore } from '../markers-store'
 import { useCompositionsStore, type SubComposition } from '../compositions-store'
 import { useSequencesStore } from '../sequences-store'
-import { useTimelineSettingsStore } from '../timeline-settings-store'
+import { rootScene3dFields, scene3dFields, useTimelineSettingsStore, type Scene3dFields } from '../timeline-settings-store'
 import { useCompositionNavigationStore, getActiveTabId } from '../composition-navigation-store'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -18,7 +18,7 @@ import {
   getRootTimelineSnapshot,
 } from './shared'
 
-export interface ExportableSequence {
+export interface ExportableSequence extends Scene3dFields {
   id: string | null
   name: string
   tracks: TimelineTrack[]
@@ -32,9 +32,6 @@ export interface ExportableSequence {
   busAudioEq?: AudioEqSettings
   masterBusDb: number
   audioBuses?: unknown[]
-  cameras?: unknown[]
-  lights?: unknown[]
-  scene3d?: Record<string, unknown>
   durationFrames: number
   inPoint: number | null
   outPoint: number | null
@@ -163,11 +160,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
       busAudioEq,
       masterBusDb: playback.masterBusDb,
       ...(audioBuses.length > 0 ? { audioBuses } : {}),
-      ...(settings.rootCameras.length > 0 ? { cameras: settings.rootCameras } : {}),
-      ...(settings.rootLights.length > 0 ? { lights: settings.rootLights } : {}),
-      ...(settings.rootScene3d && Object.keys(settings.rootScene3d).length > 0
-        ? { scene3d: settings.rootScene3d }
-        : {}),
+      ...rootScene3dFields(settings),
       durationFrames: furthestItemEnd(root.items),
       ...range(heldRoot),
     }
@@ -192,9 +185,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     busAudioEq: holdsLiveRange ? playback.busAudioEq : (stashed?.busAudioEq ?? comp.busAudioEq),
     masterBusDb: playback.masterBusDb,
     ...(audioBuses.length > 0 ? { audioBuses } : {}),
-    ...(comp.cameras?.length ? { cameras: comp.cameras } : {}),
-    ...(comp.lights?.length ? { lights: comp.lights } : {}),
-    ...(comp.scene3d && Object.keys(comp.scene3d).length > 0 ? { scene3d: comp.scene3d } : {}),
+    ...scene3dFields(comp),
     durationFrames: comp.durationInFrames || furthestItemEnd(comp.items),
     ...range(stashed ?? comp),
   }

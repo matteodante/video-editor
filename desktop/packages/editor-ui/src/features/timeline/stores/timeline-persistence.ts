@@ -323,6 +323,7 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
     useTimelineSettingsStore.getState().setScrollPosition(0)
     useTimelineSettingsStore.getState().setRootCameras([])
     useTimelineSettingsStore.getState().setRootLights([])
+    useTimelineSettingsStore.getState().setRootScene3d(null)
     useZoomStore.getState().setZoomLevel(1)
     usePlaybackStore.getState().setCurrentFrame(0)
     usePlaybackStore.getState().setBusAudioEq(undefined)

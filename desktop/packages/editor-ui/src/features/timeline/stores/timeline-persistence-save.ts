@@ -15,7 +15,7 @@ import { useZoomStore } from './zoom-store'
 import { useMarkersStore } from './markers-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { getEditorExtensions } from '@/extensions'
-import { useTimelineSettingsStore } from './timeline-settings-store'
+import { rootScene3dFields, scene3dFields, useTimelineSettingsStore, type Scene3dFields } from './timeline-settings-store'
 import {
   getSessionGeneration,
   ROOT_HISTORY_CONTEXT,
@@ -94,9 +94,7 @@ interface TimelinePersistenceSnapshot {
   busAudioEq?: AudioEqSettings
   masterBusDb: number
   audioBuses: AudioBus[]
-  rootCameras: unknown[]
-  rootLights: unknown[]
-  rootScene3d: Record<string, unknown> | null
+  rootScene: Scene3dFields
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
@@ -157,9 +155,7 @@ function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
     busAudioEq: heldRoot ? heldRoot.busAudioEq : playback.busAudioEq,
     masterBusDb: playback.masterBusDb,
     audioBuses: useMixerStore.getState().buses,
-    rootCameras: settings.rootCameras,
-    rootLights: settings.rootLights,
-    rootScene3d: settings.rootScene3d,
+    rootScene: rootScene3dFields(settings),
     markers: heldRoot ? heldRoot.markers : markers.markers,
     inPoint: heldRoot ? heldRoot.inPoint : markers.inPoint,
     outPoint: heldRoot ? heldRoot.outPoint : markers.outPoint,
@@ -177,10 +173,7 @@ function buildTimelineFromPersistenceSnapshot(
     ...(snapshot.busAudioEq && { busAudioEq: snapshot.busAudioEq }),
     masterBusDb: snapshot.masterBusDb,
     ...(snapshot.audioBuses.length > 0 && { audioBuses: snapshot.audioBuses }),
-    ...(snapshot.rootCameras.length > 0 && { cameras: snapshot.rootCameras }),
-    ...(snapshot.rootLights.length > 0 && { lights: snapshot.rootLights }),
-    ...(snapshot.rootScene3d &&
-      Object.keys(snapshot.rootScene3d).length > 0 && { scene3d: snapshot.rootScene3d }),
+    ...snapshot.rootScene,
     currentFrame: snapshot.currentFrame,
     zoomLevel: snapshot.zoomLevel,
     scrollPosition: snapshot.scrollPosition,
@@ -256,9 +249,7 @@ function buildTimelineFromPersistenceSnapshot(
           ...(c.markers?.length && { markers: c.markers as ProjectTimeline['markers'] }),
           ...(c.inPoint != null && { inPoint: c.inPoint }),
           ...(c.outPoint != null && { outPoint: c.outPoint }),
-          ...(c.cameras?.length && { cameras: c.cameras }),
-          ...(c.lights?.length && { lights: c.lights }),
-          ...(c.scene3d && Object.keys(c.scene3d).length > 0 && { scene3d: c.scene3d }),
+          ...scene3dFields(c),
         })),
       }
     })(),

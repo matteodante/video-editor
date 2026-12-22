@@ -1,5 +1,13 @@
 import { useTranslation } from 'react-i18next'
-import { hexToRgbUnit, normalizeGltfModel, rgbUnitToHex, type GltfModelState } from './types'
+import {
+  GLTF_IBL_MAX,
+  GLTF_SCALE_MAX,
+  GLTF_SCALE_MIN,
+  hexToRgbUnit,
+  normalizeGltfModel,
+  rgbUnitToHex,
+  type GltfModelState,
+} from './types'
 
 export interface GltfMaterialPanelProps {
   model: GltfModelState
@@ -40,10 +48,11 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.gltf.scale')}</span>
         <input
           type="number"
-          min={0.001}
+          min={GLTF_SCALE_MIN}
+          max={GLTF_SCALE_MAX}
           step={0.1}
           data-testid="gltf-scale-input"
-          value={Number(model.scale.toFixed(3))}
+          value={Number(model.scale.toFixed(4))}
           onChange={(e) => {
             const v = Number(e.target.value)
             if (Number.isFinite(v)) patch({ scale: v })
@@ -59,7 +68,7 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
         <input
           type="number"
           min={0}
-          max={8}
+          max={GLTF_IBL_MAX}
           step={0.05}
           data-testid="gltf-ibl-intensity"
           value={Number(model.iblIntensity.toFixed(2))}

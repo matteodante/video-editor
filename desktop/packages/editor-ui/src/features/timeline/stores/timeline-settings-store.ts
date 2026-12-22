@@ -14,6 +14,28 @@ interface TimelineSettingsState {
   rootScene3d: Record<string, unknown> | null
 }
 
+export interface Scene3dFields {
+  cameras?: unknown[]
+  lights?: unknown[]
+  scene3d?: Record<string, unknown>
+}
+
+export function scene3dFields({ cameras, lights, scene3d }: Scene3dFields): Scene3dFields {
+  return {
+    ...(cameras?.length ? { cameras } : {}),
+    ...(lights?.length ? { lights } : {}),
+    ...(scene3d && Object.keys(scene3d).length ? { scene3d } : {}),
+  }
+}
+
+export function rootScene3dFields(settings: TimelineSettingsState): Scene3dFields {
+  return scene3dFields({
+    cameras: settings.rootCameras,
+    lights: settings.rootLights,
+    scene3d: settings.rootScene3d ?? undefined,
+  })
+}
+
 interface TimelineSettingsActions {
   setFps: (fps: number) => void
   setScrollPosition: (position: number) => void

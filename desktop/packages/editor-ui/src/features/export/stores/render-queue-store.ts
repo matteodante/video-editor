@@ -1,11 +1,7 @@
 import { create } from 'zustand'
-import type { TimelineTrack, TimelineItem } from '@/types/timeline'
-import type { Transition } from '@/types/transition'
-import type { ItemKeyframes } from '@/types/keyframe'
-import type { AudioEqSettings } from '@/types/audio'
 import type { ClientExportSettings, RenderProgress } from '../deps/renderer'
 import type { ExportAlphaMode } from '../utils/alpha-delivery'
-import type { FrozenNativePayload } from '../utils/native-render-pipeline'
+import type { NativePayloadSnapshot } from '../utils/native-render-pipeline'
 import {
   getNativeRenderQueueBridge,
   type NativeRenderQueueJob,
@@ -16,22 +12,8 @@ import { abortJob } from '../utils/render-queue-control'
 
 export type RenderJobStatus = 'queued' | 'rendering' | 'completed' | 'failed' | 'cancelled'
 
-export interface RenderJobSnapshot {
-  tracks: TimelineTrack[]
-  items: TimelineItem[]
-  transitions: Transition[]
-  keyframes: ItemKeyframes[]
-  fps: number
-  width: number
-  height: number
-  backgroundColor?: string
-  busAudioEq?: AudioEqSettings
-  masterBusDb?: number
-  audioBuses?: unknown[]
-  cameras?: unknown[]
-  lights?: unknown[]
+export interface RenderJobSnapshot extends NativePayloadSnapshot {
   colorManaged: boolean
-  frozenNativePayload?: FrozenNativePayload
 }
 
 export interface RenderJob {

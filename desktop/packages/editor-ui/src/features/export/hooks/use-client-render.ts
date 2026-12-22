@@ -23,6 +23,7 @@ import {
   type ExportAlphaMode,
 } from '../utils/alpha-delivery'
 import { trySmartCopyExport } from '../utils/smart-copy'
+import { buildRenderSnapshot } from '../utils/build-render-job'
 import { convertTimelineToComposition } from '../utils/timeline-to-composition'
 import { prepareSubtitleExport } from '../utils/export-subtitles'
 import { serializeSrt } from '@/shared/utils/subtitles'
@@ -295,26 +296,9 @@ export function useClientRender(): UseClientRenderReturn {
         )
         const subtitles = prepareSubtitleExport(clientSettings.subtitleMode, composition)
         const nativePayload = buildNativeProjectPayload({
-          ...(seq.id !== null
-            ? {
-                snapshot: {
-                  tracks,
-                  items,
-                  transitions,
-                  keyframes,
-                  fps,
-                  width: projectWidth,
-                  height: projectHeight,
-                  backgroundColor,
-                  busAudioEq,
-                  masterBusDb,
-                  audioBuses: seq.audioBuses,
-                  cameras: seq.cameras,
-                  lights: seq.lights,
-                  colorManaged: Boolean(currentProject?.metadata?.colorManagement),
-                },
-              }
-            : {}),
+          snapshot: seq.id === null
+            ? undefined
+            : buildRenderSnapshot(seq, Boolean(currentProject?.metadata?.colorManagement)),
           inPoint: effectiveInPoint,
           outPoint: effectiveOutPoint,
           omitSubtitles: subtitles.omitFromVideo,

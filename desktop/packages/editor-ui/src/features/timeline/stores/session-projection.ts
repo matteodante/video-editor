@@ -8,7 +8,7 @@ import { useItemsStore } from './items-store'
 import { useTransitionsStore } from './transitions-store'
 import { useKeyframesStore } from './keyframes-store'
 import { useMarkersStore, type InOutAutoMark } from './markers-store'
-import { useTimelineSettingsStore } from './timeline-settings-store'
+import { rootScene3dFields, useTimelineSettingsStore } from './timeline-settings-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
@@ -203,12 +203,7 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
 
   const audioBuses = useMixerStore.getState().buses
   if (audioBuses.length > 0) rootTimeline.audioBuses = audioBuses
-  const timelineSettings = useTimelineSettingsStore.getState()
-  if (timelineSettings.rootCameras.length > 0) rootTimeline.cameras = timelineSettings.rootCameras
-  if (timelineSettings.rootLights.length > 0) rootTimeline.lights = timelineSettings.rootLights
-  if (timelineSettings.rootScene3d && Object.keys(timelineSettings.rootScene3d).length > 0) {
-    rootTimeline.scene3d = timelineSettings.rootScene3d
-  }
+  Object.assign(rootTimeline, rootScene3dFields(useTimelineSettingsStore.getState()))
 
   const compositions = compositionsState.compositions.map((comp) => {
     if (comp.id !== activeCompId) {
