@@ -28,6 +28,8 @@ pub(super) struct Scene3dSampleScratch {
     bin_outputs: Vec<Rc<Picture>>,
     bin_output_cursor: usize,
     pub(super) sample_composite: Option<Rc<Picture>>,
+    /// Sky panorama converted to the working space, shared by every sample of the frame.
+    pub(super) working_sky: Option<Rc<Picture>>,
 }
 
 impl Scene3dSampleScratch {
@@ -113,6 +115,7 @@ impl Scene3dSampleScratch {
         self.shadow_atlas = None;
         self.pbr_white = None;
         self.sample_composite = None;
+        self.working_sky = None;
         while let Some(rc) = self.bin_outputs.pop() {
             if let Ok(pic) = Rc::try_unwrap(rc) {
                 return Some(pic);

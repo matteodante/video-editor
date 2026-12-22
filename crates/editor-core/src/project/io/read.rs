@@ -752,19 +752,14 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
         light.name = name.to_owned();
     }
     light.color = parse_vec3(map, "color", light.color, &what)?;
-    if let Some(v) = number(map, "intensity", &what)? {
-        light.intensity = v.max(0.0);
-    }
+    light.intensity = number(map, "intensity", &what)?.unwrap_or(light.intensity);
     if let Some(s) = map.get("falloff").and_then(Value::as_str) {
         light.falloff = LightFalloff::from_str_id(s)
             .ok_or_else(|| refuse(format!("{what}: unknown light falloff `{s}`")))?;
     }
-    if let Some(v) = number(map, "radius", &what)? {
-        light.radius = v.max(1.0);
-    }
-    if let Some(v) = number(map, "falloffDistance", &what)? {
-        light.falloff_distance = v.max(1.0);
-    }
+    light.radius = number(map, "radius", &what)?.unwrap_or(light.radius);
+    light.falloff_distance =
+        number(map, "falloffDistance", &what)?.unwrap_or(light.falloff_distance);
     if let Some(v) = number(map, "coneAngleDeg", &what)? {
         light.cone_angle_deg = v.clamp(1.0, 178.0);
     }
@@ -784,7 +779,8 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
         light.shadow_bias = v.clamp(0.0, 0.1);
     }
     if let Some(v) = number(map, "shadowResolution", &what)? {
-        light.shadow_resolution = Some(v.round().clamp(256.0, 4096.0) as u32);
+        light.shadow_resolution =
+            crate::scene3d_bounds::clamp_shadow_resolution_warn(v, &what, warnings);
     }
     if let Some(v) = number(map, "shadowLightSize", &what)? {
         light.shadow_light_size = v.clamp(0.0, 1000.0);
@@ -793,6 +789,7 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
     light.position = parse_vec3(map, "position", light.position, &what)?;
     light.target = parse_vec3(map, "target", light.target, &what)?;
     light.direction = parse_vec3(map, "direction", light.direction, &what)?;
+    crate::scene3d_bounds::clamp_light_3d_warn(&mut light, &what, warnings);
     light.parent_id = map
         .get("parentId")
         .and_then(Value::as_str)

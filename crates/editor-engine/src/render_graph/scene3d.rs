@@ -14,6 +14,10 @@ use crate::render_graph::scene3d_assets::{
 use crate::render_graph::scene3d_cache::{
     MippedPictureCache, StaticLayerPictureCache, required_3d_mip_levels,
 };
+use crate::render_graph::scene3d_color::{
+    SubframeEncode, convert_gltf_tint, decode_extrusion_material_srgb, prepare_lights_for_color,
+    prepare_shading_and_sky,
+};
 use crate::render_graph::scene3d_layers::{
     build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours, extrusion_cache_key,
     finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
@@ -42,7 +46,6 @@ use editor_gpu::scene3d::{
     Scene3dShadingOptions, Scene3dWireVertex, SkyPassInput, extrude_contours,
     jitter_camera_for_dof,
 };
-use editor_types::scene3d::srgb_to_linear_f32;
 use glam::{Mat4, Vec3};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -452,7 +455,7 @@ fn execute_scene_3d_inner(
                 + (mb.shutter_phase / 360.0)
                 + ((f64::from(k) + 0.5) / f64::from(sample_count)) * (mb.shutter_degrees / 360.0);
             let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
-            let (raw, sample_diag) = execute_scene_3d_sample(
+            let (raw, sample_diag, sample_is_linear) = execute_scene_3d_sample(
                 drawer,
                 renderer,
                 cache,
@@ -463,6 +466,7 @@ fn execute_scene_3d_inner(
                 frame,
                 subframe_offset,
                 dof_jitter,
+                true,
                 size,
                 omit_guide_layers,
                 options,
@@ -482,7 +486,7 @@ fn execute_scene_3d_inner(
                 &mut accum,
                 &sub_pic,
                 k,
-                convert_srgb,
+                convert_srgb && !sample_is_linear,
             );
             drop(sub_pic);
             drop(raw);
@@ -519,7 +523,7 @@ fn execute_scene_3d_inner(
         ));
     }
 
-    let (raw, diag) = execute_scene_3d_sample(
+    let (raw, diag, _) = execute_scene_3d_sample(
         drawer,
         renderer,
         cache,
@@ -530,6 +534,7 @@ fn execute_scene_3d_inner(
         frame,
         base_scene.subframe_offset,
         None,
+        false,
         size,
         omit_guide_layers,
         options,
@@ -550,6 +555,8 @@ fn execute_scene_3d_inner(
     Ok((placed, diag))
 }
 
+type SampleRenderOutput = (Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics, bool);
+
 #[allow(clippy::too_many_arguments)]
 fn execute_scene_3d_sample(
     drawer: &FrameDrawer<'_, '_>,
@@ -562,17 +569,25 @@ fn execute_scene_3d_sample(
     frame: i64,
     subframe_offset: f64,
     dof_jitter: Option<(u32, u32)>,
+    accumulating_motion_blur: bool,
     size: (u32, u32),
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
     mut scratch: Option<&mut Scene3dSampleScratch>,
-) -> Result<(Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics), String> {
+) -> Result<SampleRenderOutput, String> {
     if let Some(p) = passes {
         p.record_scene3d_sample();
     }
     let root_scene = base_scene.with_subframe(subframe_offset);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
+    let bins_have_2d = bins.iter().any(|b| matches!(b, RenderBin::Pass2D { .. }));
+    let subframe_encode = SubframeEncode::resolve(
+        accumulating_motion_blur,
+        root_scene.timeline.scene_3d().linear_shading,
+        drawer.color.is_some(),
+        bins_have_2d,
+    );
     let mut camera = resolve_camera_state(
         &root_scene,
         frame,
@@ -748,6 +763,7 @@ fn execute_scene_3d_sample(
                     frame,
                     omit_guide_layers,
                     first_3d_bin_idx == Some(bin_idx),
+                    subframe_encode,
                     scratch.as_deref_mut(),
                 )?;
                 if isolated_barrier && items.len() == 1 {
@@ -803,7 +819,7 @@ fn execute_scene_3d_sample(
         diag.ssd_bytes = ssd_bytes;
     }
 
-    Ok((raw, diag))
+    Ok((raw, diag, subframe_encode == SubframeEncode::DeferLinear))
 }
 
 fn ensure_gltf_cached(
@@ -840,21 +856,22 @@ fn render_3d_bin(
     frame: i64,
     omit_guide_layers: bool,
     draw_sky: bool,
-    scratch: Option<&mut Scene3dSampleScratch>,
+    subframe_encode: SubframeEncode,
+    mut scratch: Option<&mut Scene3dSampleScratch>,
 ) -> Result<Rc<Picture>, String> {
     let scene_3d = root_scene.timeline.scene_3d();
-    let shading = Scene3dShadingOptions::for_scene(scene_3d.linear_shading, drawer.color.is_some())
-        .with_fog(scene_3d.fog.as_ref());
-    let sky_input = draw_sky
-        .then_some(scene_3d.sky.as_ref())
-        .flatten()
-        .map(|settings| SkyPassInput {
-            settings,
-            image_view: settings
-                .media_id
-                .as_deref()
-                .and_then(|mid| (drawer.pictures)(mid).map(|(p, _)| p.sampled_view())),
-        });
+    let (shading, prepared_sky) = prepare_shading_and_sky(
+        drawer,
+        renderer,
+        encoder,
+        scene_3d,
+        draw_sky,
+        subframe_encode,
+        scratch.as_deref_mut().map(|s| &mut s.working_sky),
+    )?;
+    let sky_input = prepared_sky.as_ref().map(|s| s.as_input(drawer));
+    let lights = prepare_lights_for_color(drawer.color, lights)?;
+    let lights: &[ResolvedLight3D] = &lights;
     let has_lights = !lights.is_empty();
     let has_pbr_items = items.iter().any(|item| {
         matches!(item.layer.content, Content::GltfModel(_))
@@ -1115,19 +1132,7 @@ fn render_3d_bin(
                 continue;
             }
             let mut params = PbrMaterialParams::from(mat);
-            if shading.decode_srgb_input {
-                params.base_color = [
-                    srgb_to_linear_f32(params.base_color[0]),
-                    srgb_to_linear_f32(params.base_color[1]),
-                    srgb_to_linear_f32(params.base_color[2]),
-                    params.base_color[3],
-                ];
-                params.emissive = [
-                    srgb_to_linear_f32(params.emissive[0]),
-                    srgb_to_linear_f32(params.emissive[1]),
-                    srgb_to_linear_f32(params.emissive[2]),
-                ];
-            }
+            decode_extrusion_material_srgb(&mut params, shading.decode_srgb_input);
             params.opacity *= ext.opacity;
             pbr_draws.push(PbrDrawItem {
                 mesh: &cached.mesh,
@@ -1155,11 +1160,13 @@ fn render_3d_bin(
                         .and_then(|opt| *opt)
                         .map(|idx| temp_pooled_textures[idx].view())
                 });
+            let tint =
+                convert_gltf_tint(drawer.color, shading.decode_srgb_input, g.base_color_tint)?;
             let base_color = [
-                prim.material.base_color_factor[0] * g.base_color_tint[0],
-                prim.material.base_color_factor[1] * g.base_color_tint[1],
-                prim.material.base_color_factor[2] * g.base_color_tint[2],
-                prim.material.base_color_factor[3] * g.base_color_tint[3],
+                prim.material.base_color_factor[0] * tint[0],
+                prim.material.base_color_factor[1] * tint[1],
+                prim.material.base_color_factor[2] * tint[2],
+                prim.material.base_color_factor[3] * tint[3],
             ];
             pbr_draws.push(PbrDrawItem {
                 mesh: &prim.mesh,

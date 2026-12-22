@@ -1060,7 +1060,7 @@ pub(super) fn item(
         "subtitle" => Content::Subtitle(Box::new(subtitle_segment(map, &what, warnings)?)),
         "lottie" => lottie_content(map, &what)?,
         "video" => video_content(map, &what, warnings)?,
-        "gltf" | "gltfModel" => gltf_content(map, &what)?,
+        "gltf" | "gltfModel" => gltf_content(map, &what, warnings)?,
         "null" => Content::Null,
         _ => Content::Image {
             media_id: string(map, "mediaId", &what)?.to_string(),
@@ -1211,14 +1211,30 @@ fn parse_f64_array<const N: usize>(
     }
 }
 
-fn gltf_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
+fn gltf_content(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Content, ProjectError> {
     let media_id = string(map, "mediaId", what)?.to_string();
     let mut model = GltfModelRef::with_defaults(media_id);
     if let Some(s) = number(map, "scale", what)? {
-        model.scale = s.max(1e-4);
+        model.scale = crate::scene3d_bounds::clamp_warn(
+            s,
+            crate::scene3d_bounds::GLTF_SCALE_MIN,
+            crate::scene3d_bounds::GLTF_SCALE_MAX,
+            &format!("{what}.scale"),
+            warnings,
+        );
     }
     if let Some(ibl) = number(map, "iblIntensity", what)? {
-        model.ibl_intensity = ibl.max(0.0);
+        model.ibl_intensity = crate::scene3d_bounds::clamp_warn(
+            ibl,
+            crate::scene3d_bounds::GLTF_IBL_MIN,
+            crate::scene3d_bounds::GLTF_IBL_MAX,
+            &format!("{what}.iblIntensity"),
+            warnings,
+        );
     }
     if let Some(c) = flag(map, "castsShadows", what)? {
         model.casts_shadows = c;
@@ -1232,6 +1248,10 @@ fn gltf_content(map: &Map<String, Value>, what: &str) -> Result<Content, Project
     if let Some(r) = number(map, "roughnessOverride", what)? {
         model.roughness_override = Some(r.clamp(0.04, 1.0));
     }
-    model.base_color_tint = parse_f64_array(map, "baseColorTint", model.base_color_tint, what)?;
+    model.base_color_tint = crate::scene3d_bounds::clamp_rgba_warn(
+        parse_f64_array(map, "baseColorTint", model.base_color_tint, what)?,
+        &format!("{what}.baseColorTint"),
+        warnings,
+    );
     Ok(Content::GltfModel(Box::new(model)))
 }

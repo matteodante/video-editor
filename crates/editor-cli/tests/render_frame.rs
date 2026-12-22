@@ -239,3 +239,67 @@ fn frame_reads_a_stream_the_hardware_refuses_after_a_jump() {
     std::fs::remove_file(&png).expect("the picture was written");
     assert!(stderr.contains("1.000000 s"), "{stderr}");
 }
+
+#[test]
+fn render_preloads_sky_image_without_image_layer() {
+    let dir = std::env::temp_dir().join(format!("editor-render-sky-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let sky_path = dir.join("sky_blue.png");
+    let rgba_sky: Vec<u8> = (0..(64 * 32)).flat_map(|_| [20u8, 100, 250, 255]).collect();
+    editor_media::picture::write_rgba8_png(&sky_path, 64, 32, &rgba_sky).expect("write sky png");
+
+    let project_file = dir.join("project.json");
+    let out_png = dir.join("out.png");
+    let project = json!({
+        "schemaVersion": "2.1", "id": "render-sky", "name": "Render Sky",
+        "metadata": { "width": 160, "height": 90, "fps": 30 },
+        "media": { "pano": sky_path },
+        "timeline": {
+            "tracks": [{
+                "id": "t0", "kind": "video", "visible": true, "solo": false,
+                "muted": false, "order": 0, "items": []
+            }],
+            "items": [{
+                "id": "card", "type": "shape", "trackId": "t0",
+                "from": 0, "durationInFrames": 5,
+                "shapeType": "rectangle", "fillColor": "#ffffff",
+                "transform": { "x": 0, "y": 0, "width": 20, "height": 20 },
+                "transform3d": { "is3d": true, "position": [0, 0, 0], "scale": [100, 100, 100] }
+            }],
+            "scene3d": {
+                "sky": {
+                    "kind": "image",
+                    "mediaId": "pano",
+                    "color": [0.9, 0.05, 0.05],
+                    "intensity": 1.0
+                }
+            },
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    });
+    std::fs::write(&project_file, project.to_string()).expect("write project");
+    let output = Command::new(env!("CARGO_BIN_EXE_editor"))
+        .arg("render")
+        .arg(&project_file)
+        .args(["--frame", "0", "--export", "--out"])
+        .arg(&out_png)
+        .output()
+        .expect("run editor render");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let (pixels, (w, h)) = editor_media::picture::read_picture(&out_png).expect("read out png");
+    assert_eq!((w, h), (160, 90));
+    let idx = (5 * w as usize + 5) * 4;
+    let corner = [
+        pixels[idx],
+        pixels[idx + 1],
+        pixels[idx + 2],
+        pixels[idx + 3],
+    ];
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        corner[2] > 220 && corner[0] < 40,
+        "editor render must preload sky.mediaId and render blue panorama, got {corner:?}"
+    );
+}

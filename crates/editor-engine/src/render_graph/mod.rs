@@ -9,6 +9,7 @@ mod precomp;
 pub mod scene3d;
 mod scene3d_assets;
 mod scene3d_cache;
+mod scene3d_color;
 mod scene3d_layers;
 mod scene3d_motion;
 mod styles;

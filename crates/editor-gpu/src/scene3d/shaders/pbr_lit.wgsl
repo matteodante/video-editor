@@ -387,7 +387,8 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let fresnel_glass = draw_u.surface_params.y > 0.5;
 
     if (draw_u.flags.z > 0.5) {
-        var raw_unlit = albedo + draw_u.emissive_cutoff.rgb;
+        let base_unlit = select(albedo, raw_albedo, scene.shading_flags.y > 0.5); // float32: let base_unlit = raw_albedo;
+        var raw_unlit = base_unlit + draw_u.emissive_cutoff.rgb;
         if (receives_shadows && shadow_strength > 1.0e-5 && light_count > 0u) {
             var shadow_mul: f32 = 1.0;
             for (var i: u32 = 0u; i < light_count; i = i + 1u) {
@@ -417,8 +418,8 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
             raw_unlit = raw_unlit + env_refl;
         }
         let fogged_unlit = apply_fog_rgb(raw_unlit, v_len);
-        let clamped_unlit = clamp(fogged_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = max(fogged_unlit, vec3<f32>(0.0));
-        let out_unlit = select(clamped_unlit, max(fogged_unlit, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+        let clamped_unlit = clamp(fogged_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = fogged_unlit;
+        let out_unlit = select(clamped_unlit, fogged_unlit, scene.shading_flags.y > 0.5);
         return vec4<f32>(out_unlit * alpha, alpha);
     }
 

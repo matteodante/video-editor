@@ -602,14 +602,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "addLight3d",
         domain: "scene3d",
-        description: "Add a 3D Point, Spot, Directional, or Ambient light with optional shadow mapping",
+        description: "Add a 3D Point, Spot, Directional, or Ambient light with optional shadow mapping (light colors are sRGB picks)",
         params: "{ id, durationInFrames, name?, trackId?, from?, kind?: \"point\"|\"spot\"|\"directional\"|\"ambient\", patch?, compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {
         name: "updateLight3d",
         domain: "scene3d",
-        description: "Update color, intensity, cone, falloff, transform, or shadow parameters on a 3D light (set shadowResolution to 0 to reset to automatic 1024)",
+        description: "Update color (sRGB pick), intensity, cone, falloff, transform, or shadow parameters on a 3D light (set shadowResolution to 0 to reset to automatic 1024)",
         params: "{ lightId, patch: Light3dPatch, compositionId? }",
         mutates_timeline: false,
     },

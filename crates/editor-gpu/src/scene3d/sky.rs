@@ -9,7 +9,8 @@ use editor_types::scene3d::{Sky3dKind, Sky3dSettings};
 use glam::Mat4;
 use wgpu::util::DeviceExt;
 
-const SKY3D_WGSL: &str = include_str!("shaders/sky3d.wgsl");
+pub const SKY3D_WGSL: &str = include_str!("shaders/sky3d.wgsl");
+pub const SKY_UNIFORM_BYTES: u64 = 128;
 
 /// Input descriptor for rendering a camera-tied 3D sky background into a 3D bin.
 #[derive(Clone, Copy)]
@@ -149,7 +150,7 @@ impl SkyRenderer {
             sky.settings.kind
         };
 
-        let mut bytes = Vec::with_capacity(128);
+        let mut bytes = Vec::with_capacity(SKY_UNIFORM_BYTES as usize);
         let push = |buf: &mut Vec<u8>, vals: &[f32]| {
             for &v in vals {
                 buf.extend_from_slice(&v.to_le_bytes());
@@ -192,7 +193,7 @@ impl SkyRenderer {
                 0.0,
             ],
         );
-        debug_assert_eq!(bytes.len(), 128);
+        debug_assert_eq!(bytes.len(), SKY_UNIFORM_BYTES as usize);
 
         let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scene3d sky uniform"),

@@ -175,7 +175,8 @@ impl Gpu {
         #[cfg(target_os = "macos")]
         return crate::interop::corevideo::device_recommended_working_set(&self.device);
         #[cfg(windows)]
-        return crate::interop::d3d11::adapter_vram_bytes(&self.adapter);
+        return crate::interop::d3d11::adapter_memory_bytes(&self.adapter)
+            .map(|(vram, _)| vram as u64);
         #[cfg(not(any(target_os = "macos", windows)))]
         {
             None
@@ -228,6 +229,18 @@ impl Gpu {
     }
 }
 
+/// Integrated GPUs report only a small dedicated carve-out (often 128 MiB) and draw from shared
+/// system memory, so the shared part counts for them.
+#[cfg(any(windows, test))]
+fn usable_adapter_bytes(dedicated: u64, shared: u64) -> u64 {
+    const DISCRETE_MIN_BYTES: u64 = 1024 * 1024 * 1024;
+    if dedicated >= DISCRETE_MIN_BYTES {
+        dedicated
+    } else {
+        dedicated.saturating_add(shared)
+    }
+}
+
 /// Best-effort GPU working-set / VRAM budget in bytes for `device`.
 pub fn device_working_set_budget_bytes(device: &wgpu::Device) -> Option<u64> {
     #[cfg(target_os = "macos")]
@@ -239,7 +252,8 @@ pub fn device_working_set_budget_bytes(device: &wgpu::Device) -> Option<u64> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .and_then(|(_, _, adapter)| crate::interop::d3d11::adapter_vram_bytes(adapter))
+            .and_then(|(_, _, adapter)| crate::interop::d3d11::adapter_memory_bytes(adapter))
+            .map(|(dedicated, shared)| usable_adapter_bytes(dedicated as u64, shared as u64))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -261,6 +275,19 @@ pub fn allocated_bytes(device: &wgpu::Device) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::Gpu;
+
+    #[test]
+    fn integrated_adapters_count_their_shared_memory() {
+        let mib = 1024 * 1024;
+        assert_eq!(
+            super::usable_adapter_bytes(128 * mib, 8192 * mib),
+            8320 * mib
+        );
+        assert_eq!(
+            super::usable_adapter_bytes(8192 * mib, 16384 * mib),
+            8192 * mib
+        );
+    }
 
     #[test]
     fn the_shared_device_is_the_same_device_each_time() {

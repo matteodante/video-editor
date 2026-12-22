@@ -23,7 +23,7 @@ objc2-core-video = { workspace = true, features = ["CVBase", "CVBuffer", "CVImag
 objc2-io-surface = { workspace = true, features = ["IOSurfaceRef", "IOSurfaceTypes", "objc2-core-foundation", "libc"] }
 
 [dev-dependencies]
-naga = { version = "=30.0.2", features = ["wgsl-in"] }
+naga = { version = "=30.0.2", features = ["wgsl-in", "hlsl-out"] }
 stateright = "0.31"
 
 [target.'cfg(windows)'.dependencies]

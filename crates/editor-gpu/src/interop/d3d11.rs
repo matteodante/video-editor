@@ -41,13 +41,13 @@ fn err(what: impl std::fmt::Display) -> ImportError {
     ImportError(what.to_string())
 }
 
-pub fn adapter_vram_bytes(adapter: &wgpu::Adapter) -> Option<u64> {
+pub fn adapter_memory_bytes(adapter: &wgpu::Adapter) -> Option<(usize, usize)> {
     // SAFETY: only queries the DXGI adapter's description.
     let hal = unsafe { adapter.as_hal::<Dx12>() }?;
     let dxgi: IDXGIAdapter = hal.as_raw().cast().ok()?;
     // SAFETY: GetDesc reads a POD adapter description.
     let desc = unsafe { dxgi.GetDesc() }.ok()?;
-    Some(desc.DedicatedVideoMemory as u64)
+    Some((desc.DedicatedVideoMemory, desc.SharedSystemMemory))
 }
 
 pub fn device_removed_reason(device: &wgpu::Device) -> Option<String> {

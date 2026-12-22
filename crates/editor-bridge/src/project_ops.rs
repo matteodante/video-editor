@@ -25,13 +25,12 @@ pub fn render_project_frame(
     require_providers: Option<bool>,
 ) -> Result<RenderFrameResultJs> {
     use editor_core::lottie::LottieTiming;
-    use editor_core::project::Content;
     use editor_engine::kits::{Effects, Texts, Transitions};
     use editor_engine::lottie::LottieKit;
     use editor_engine::scene::{FrameDrawer, VideoKit, place};
     use editor_engine::video::Videos;
+    use editor_gpu::compositing::Compositor;
     use editor_gpu::compositing::pin::PinWarper;
-    use editor_gpu::compositing::{Compositor, Picture};
     use editor_gpu::interop::Importer;
 
     let project = RenderProject::parse(&project_json).map_err(|e| reason(e.0))?;
@@ -45,50 +44,19 @@ pub fn render_project_frame(
     let gpu = &dev.gpu;
     let importer = Importer::new(gpu).map_err(reason)?;
 
-    let mut videos_used = HashMap::new();
-    let mut pictures = HashMap::new();
-    let mut lottie_files = HashMap::new();
-    let layers_iter = project.layers().iter().chain(
-        project
-            .compositions
-            .values()
-            .flat_map(|c| c.timeline.layers()),
-    );
-    let svg_targets = editor_engine::svg_targets::project_svg_target_sizes(&project, None);
-    for layer in layers_iter {
-        match &layer.content {
-            Content::Video { media_id, .. } => {
-                let file = resolved_media
-                    .get(media_id)
-                    .ok_or_else(|| reason(format!("the media `{media_id}` has no file path")))?;
-                videos_used.insert(media_id.clone(), file.clone());
-            }
-            Content::Image { media_id, .. } => {
-                if !pictures.contains_key(media_id) {
-                    let file = resolved_media.get(media_id).ok_or_else(|| {
-                        reason(format!("the media `{media_id}` has no file path"))
-                    })?;
-                    let (rgba, size) = editor_engine::svg_targets::read_project_picture(
-                        &svg_targets,
-                        media_id,
-                        file,
-                    )
-                    .map_err(reason)?;
-                    pictures.insert(
-                        media_id.clone(),
-                        (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
-                    );
-                }
-            }
-            Content::Lottie { media_id, .. } => {
-                let file = resolved_media
-                    .get(media_id)
-                    .ok_or_else(|| reason(format!("the media `{media_id}` has no file path")))?;
-                lottie_files.insert(media_id.clone(), file.clone());
-            }
-            _ => continue,
-        }
-    }
+    let missing_media = |media_id: &str| format!("the media `{media_id}` has no file path");
+    let editor_engine::svg_targets::PreloadedFrameMedia {
+        videos: videos_used,
+        pictures,
+        lotties: lottie_files,
+    } = editor_engine::svg_targets::preload_frame_media(
+        gpu,
+        &project,
+        i64::from(frame),
+        &resolved_media,
+        Some(&missing_media),
+    )
+    .map_err(reason)?;
 
     // Match working texture format to the adapter's capabilities (`Rgba16Float` when
     // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.

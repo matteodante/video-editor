@@ -28,6 +28,7 @@ pub mod property_registry;
 pub mod puppet;
 pub mod render_plan;
 pub mod scene3d;
+pub(crate) mod scene3d_bounds;
 pub mod scene3d_lights;
 pub mod session;
 pub mod shape;

@@ -3,9 +3,7 @@
 
 use super::scene3d_settings::apply_extrusion_spec;
 pub use super::scene3d_settings::{ExtrusionMaterialSpec, ExtrusionSettingsSpec};
-use super::{
-    ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
-};
+use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
 use crate::keyframes::ItemKeyframes;
 use crate::project::{
     AutoOrientMode, Content, ExtrusionSettings, GltfModelRef, Layer, Light3D, Light3DKind,
@@ -98,10 +96,6 @@ pub(crate) enum Scene3dLightsUndo {
     },
 }
 
-fn check_vec3_finite(v: [f64; 3], field: &str) -> Result<(), SessionError> {
-    check_floats_finite(&v, field)
-}
-
 fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), SessionError> {
     let mut next = light.clone();
     if let Some(name) = &patch.name {
@@ -124,16 +118,15 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
         next.duration_in_frames = dur;
     }
     if let Some(c) = patch.color {
-        check_vec3_finite(c, "color")?;
-        next.color = c;
+        next.color = crate::scene3d_bounds::check_rgb(c, "color")?;
     }
     if let Some(intensity) = patch.intensity {
-        if !intensity.is_finite() || intensity < 0.0 {
-            return Err(SessionError::Invalid {
-                reason: "`intensity` must be finite and >= 0".into(),
-            });
-        }
-        next.intensity = intensity;
+        next.intensity = crate::scene3d_bounds::check_range(
+            intensity,
+            crate::scene3d_bounds::LIGHT_INTENSITY_MIN,
+            crate::scene3d_bounds::LIGHT_INTENSITY_MAX,
+            "intensity",
+        )?;
     }
     if let Some(falloff_str) = &patch.falloff {
         next.falloff =
@@ -142,20 +135,20 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
             })?;
     }
     if let Some(radius) = patch.radius {
-        if !radius.is_finite() || radius <= 0.0 {
-            return Err(SessionError::Invalid {
-                reason: "`radius` must be finite and > 0".into(),
-            });
-        }
-        next.radius = radius;
+        next.radius = crate::scene3d_bounds::check_gt_up_to(
+            radius,
+            0.0,
+            crate::scene3d_bounds::LIGHT_DISTANCE_MAX,
+            "radius",
+        )?;
     }
     if let Some(dist) = patch.falloff_distance {
-        if !dist.is_finite() || dist <= 0.0 {
-            return Err(SessionError::Invalid {
-                reason: "`falloffDistance` must be finite and > 0".into(),
-            });
-        }
-        next.falloff_distance = dist;
+        next.falloff_distance = crate::scene3d_bounds::check_gt_up_to(
+            dist,
+            0.0,
+            crate::scene3d_bounds::LIGHT_DISTANCE_MAX,
+            "falloffDistance",
+        )?;
     }
     if let Some(cone) = patch.cone_angle_deg {
         if !cone.is_finite() || !(1.0..=178.0).contains(&cone) {
@@ -223,16 +216,28 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
         next.shadow_fit_camera = fit;
     }
     if let Some(pos) = patch.position {
-        check_vec3_finite(pos, "position")?;
-        next.position = pos;
+        next.position = crate::scene3d_bounds::check_vec3_range(
+            pos,
+            crate::scene3d_bounds::WORLD_COORD_MIN,
+            crate::scene3d_bounds::WORLD_COORD_MAX,
+            "position",
+        )?;
     }
     if let Some(target) = patch.target {
-        check_vec3_finite(target, "target")?;
-        next.target = target;
+        next.target = crate::scene3d_bounds::check_vec3_range(
+            target,
+            crate::scene3d_bounds::WORLD_COORD_MIN,
+            crate::scene3d_bounds::WORLD_COORD_MAX,
+            "target",
+        )?;
     }
     if let Some(dir) = patch.direction {
-        check_vec3_finite(dir, "direction")?;
-        next.direction = dir;
+        next.direction = crate::scene3d_bounds::check_vec3_range(
+            dir,
+            crate::scene3d_bounds::WORLD_COORD_MIN,
+            crate::scene3d_bounds::WORLD_COORD_MAX,
+            "direction",
+        )?;
     }
     if let Some(parent_id) = &patch.parent_id {
         next.parent_id = (!parent_id.is_empty()).then(|| parent_id.clone());
@@ -442,23 +447,33 @@ pub(super) fn exec(
                 });
             }
             if let Some(p) = position {
-                check_vec3_finite(*p, "position")?;
+                crate::scene3d_bounds::check_vec3_range(
+                    *p,
+                    crate::scene3d_bounds::WORLD_COORD_MIN,
+                    crate::scene3d_bounds::WORLD_COORD_MAX,
+                    "position",
+                )?;
             }
             if let Some(r) = rotation {
-                check_vec3_finite(*r, "rotation")?;
+                crate::scene3d_bounds::check_vec3_range(
+                    *r,
+                    crate::scene3d_bounds::ROTATION_DEG_MIN,
+                    crate::scene3d_bounds::ROTATION_DEG_MAX,
+                    "rotation",
+                )?;
             }
-            let model_scale = scale.unwrap_or(1.0);
-            if !model_scale.is_finite() || model_scale <= 0.0 {
-                return Err(SessionError::Invalid {
-                    reason: "glTF model `scale` must be finite and > 0".into(),
-                });
-            }
-            let ibl = ibl_intensity.unwrap_or(1.0);
-            if !ibl.is_finite() || ibl < 0.0 {
-                return Err(SessionError::Invalid {
-                    reason: "glTF model `iblIntensity` must be finite and >= 0".into(),
-                });
-            }
+            let model_scale = crate::scene3d_bounds::check_gt_up_to(
+                scale.unwrap_or(1.0),
+                0.0,
+                crate::scene3d_bounds::GLTF_SCALE_MAX,
+                "scale",
+            )?;
+            let ibl = crate::scene3d_bounds::check_range(
+                ibl_intensity.unwrap_or(1.0),
+                crate::scene3d_bounds::GLTF_IBL_MIN,
+                crate::scene3d_bounds::GLTF_IBL_MAX,
+                "iblIntensity",
+            )?;
             let tl = timeline_mut(project, composition_id.as_deref())?;
             if !tl.tracks.iter().any(|t| t.id == *track_id) {
                 return Err(SessionError::NotFound {

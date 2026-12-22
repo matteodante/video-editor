@@ -72,6 +72,21 @@ fn fs_sky(in: VsOut) -> @location(0) vec4<f32> {
         -raw_ray.x * s + raw_ray.z * c,
     );
 
+    // Compute equirectangular coordinates and continuous wrapped derivatives in uniform control
+    // flow so crossing the u = 0/1 meridian never spikes dpdx/dpdy to ~1.0 and drops to the 1x1
+    // mip, while keeping hardware mipmap selection everywhere else on the sphere.
+    let u = fract(atan2(ray.x, ray.z) / (2.0 * PI) + 0.5);
+    let u_alt = fract(u + 0.5);
+    let du_dx_raw = dpdx(u);
+    let du_dx_alt = dpdx(u_alt);
+    let du_dx = select(du_dx_raw, du_dx_alt, abs(du_dx_alt) < abs(du_dx_raw));
+    let du_dy_raw = dpdy(u);
+    let du_dy_alt = dpdy(u_alt);
+    let du_dy = select(du_dy_raw, du_dy_alt, abs(du_dy_alt) < abs(du_dy_raw));
+    let v = clamp(acos(clamp(-ray.y, -1.0, 1.0)) / PI, 0.0, 1.0);
+    let dv_dx = dpdx(v);
+    let dv_dy = dpdy(v);
+
     let kind = sky.color_kind.w;
     let intensity = max(sky.top_intensity.w, 0.0);
     var rgb = vec3<f32>(0.0);
@@ -88,9 +103,13 @@ fn fs_sky(in: VsOut) -> @location(0) vec4<f32> {
         let lower = mix(horizon, ground, pow(max(-up, 0.0), 0.75));
         rgb = select(lower, upper, up >= 0.0) * intensity;
     } else {
-        let u = fract(atan2(ray.x, ray.z) / (2.0 * PI) + 0.5);
-        let v = clamp(acos(clamp(-ray.y, -1.0, 1.0)) / PI, 0.0, 1.0);
-        let tex_rgb = textureSample(sky_tex, sky_sampler, vec2<f32>(u, v)).rgb;
+        let tex_rgb = textureSampleGrad(
+            sky_tex,
+            sky_sampler,
+            vec2<f32>(u, v),
+            vec2<f32>(du_dx, dv_dx),
+            vec2<f32>(du_dy, dv_dy),
+        ).rgb;
         rgb = maybe_decode(tex_rgb) * intensity;
     }
 

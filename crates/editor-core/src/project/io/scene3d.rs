@@ -146,9 +146,21 @@ fn parse_sky_3d(
         Some(s) => Sky3dKind::from_str_id(s)
             .ok_or_else(|| refuse(format!("{swhat} has unknown `kind: {s}`")))?,
     };
-    let color = parse_f64_array(m, "color", d.color, &swhat)?;
-    let top_color = parse_f64_array(m, "topColor", d.top_color, &swhat)?;
-    let bottom_color = parse_f64_array(m, "bottomColor", d.bottom_color, &swhat)?;
+    let color = crate::scene3d_bounds::clamp_rgb_warn(
+        parse_f64_array(m, "color", d.color, &swhat)?,
+        &format!("{swhat}.color"),
+        warnings,
+    );
+    let top_color = crate::scene3d_bounds::clamp_rgb_warn(
+        parse_f64_array(m, "topColor", d.top_color, &swhat)?,
+        &format!("{swhat}.topColor"),
+        warnings,
+    );
+    let bottom_color = crate::scene3d_bounds::clamp_rgb_warn(
+        parse_f64_array(m, "bottomColor", d.bottom_color, &swhat)?,
+        &format!("{swhat}.bottomColor"),
+        warnings,
+    );
     let media_id = m
         .get("mediaId")
         .and_then(Value::as_str)
@@ -159,10 +171,20 @@ fn parse_sky_3d(
             "{swhat} has kind `image` without `mediaId` (falls back to solid sky color)"
         ));
     }
-    let intensity = number(m, "intensity", &swhat)?
-        .unwrap_or(d.intensity)
-        .clamp(0.0, 8.0);
-    let rotation_deg = number(m, "rotationDeg", &swhat)?.unwrap_or(d.rotation_deg);
+    let intensity = crate::scene3d_bounds::clamp_warn(
+        number(m, "intensity", &swhat)?.unwrap_or(d.intensity),
+        crate::scene3d_bounds::SKY_INTENSITY_MIN,
+        crate::scene3d_bounds::SKY_INTENSITY_MAX,
+        &format!("{swhat}.intensity"),
+        warnings,
+    );
+    let rotation_deg = crate::scene3d_bounds::clamp_warn(
+        number(m, "rotationDeg", &swhat)?.unwrap_or(d.rotation_deg),
+        crate::scene3d_bounds::ROTATION_DEG_MIN,
+        crate::scene3d_bounds::ROTATION_DEG_MAX,
+        &format!("{swhat}.rotationDeg"),
+        warnings,
+    );
     Ok(Some(Sky3dSettings {
         kind,
         color,
@@ -191,10 +213,37 @@ fn parse_fog_3d(
         Some(s) => Fog3dMode::from_str_id(s)
             .ok_or_else(|| refuse(format!("{fwhat} has unknown `mode: {s}`")))?,
     };
-    let color = parse_f64_array(m, "color", d.color, &fwhat)?;
-    let start = number(m, "start", &fwhat)?.unwrap_or(d.start).max(0.0);
-    let end = number(m, "end", &fwhat)?.unwrap_or(d.end).max(start + 1.0);
-    let density = number(m, "density", &fwhat)?.filter(|x| x.is_finite() && *x > 0.0);
+    let color = crate::scene3d_bounds::clamp_rgb_warn(
+        parse_f64_array(m, "color", d.color, &fwhat)?,
+        &format!("{fwhat}.color"),
+        warnings,
+    );
+    let start = crate::scene3d_bounds::clamp_warn(
+        number(m, "start", &fwhat)?.unwrap_or(d.start),
+        crate::scene3d_bounds::FOG_DISTANCE_MIN,
+        crate::scene3d_bounds::FOG_DISTANCE_MAX,
+        &format!("{fwhat}.start"),
+        warnings,
+    );
+    let end = crate::scene3d_bounds::clamp_warn(
+        number(m, "end", &fwhat)?.unwrap_or(d.end),
+        1.0,
+        crate::scene3d_bounds::FOG_DISTANCE_MAX,
+        &format!("{fwhat}.end"),
+        warnings,
+    )
+    .max(start + 1.0);
+    let density = number(m, "density", &fwhat)?
+        .filter(|x| x.is_finite() && *x > 0.0)
+        .map(|x| {
+            crate::scene3d_bounds::clamp_warn(
+                x,
+                1.0e-9,
+                crate::scene3d_bounds::FOG_DENSITY_MAX,
+                &format!("{fwhat}.density"),
+                warnings,
+            )
+        });
     Ok(Some(Fog3dSettings {
         mode,
         color,
@@ -343,14 +392,22 @@ fn parse_extrusion_material(
         None => flag(m, "acceptsShadows", what)?.unwrap_or(default.receives_shadows),
     };
     Ok(ExtrusionMaterial {
-        base_color: parse_f64_array(m, "baseColor", default.base_color, what)?,
+        base_color: crate::scene3d_bounds::clamp_rgba_warn(
+            parse_f64_array(m, "baseColor", default.base_color, what)?,
+            &format!("{what}.baseColor"),
+            warnings,
+        ),
         metallic: number(m, "metallic", what)?
             .unwrap_or(default.metallic)
             .clamp(0.0, 1.0),
         roughness: number(m, "roughness", what)?
             .unwrap_or(default.roughness)
             .clamp(0.04, 1.0),
-        emissive: parse_f64_array(m, "emissive", default.emissive, what)?,
+        emissive: crate::scene3d_bounds::clamp_rgb_warn(
+            parse_f64_array(m, "emissive", default.emissive, what)?,
+            &format!("{what}.emissive"),
+            warnings,
+        ),
         accepts_lights: flag(m, "acceptsLights", what)?.unwrap_or(default.accepts_lights),
         casts_shadows: flag(m, "castsShadows", what)?.unwrap_or(default.casts_shadows),
         receives_shadows,
@@ -375,9 +432,13 @@ pub(super) fn parse_extrusion(
     let em = object(v, &ewhat)?;
     warn_unknown_keys(em, EXTRUSION_KEYS, &ewhat, warnings);
     let defaults = ExtrusionSettings::default();
-    let depth = number(em, "depth", &ewhat)?
-        .unwrap_or(defaults.depth)
-        .max(0.0);
+    let depth = crate::scene3d_bounds::clamp_warn(
+        number(em, "depth", &ewhat)?.unwrap_or(defaults.depth),
+        crate::scene3d_bounds::EXTRUSION_DEPTH_MIN,
+        crate::scene3d_bounds::EXTRUSION_DEPTH_MAX,
+        &format!("{ewhat}.depth"),
+        warnings,
+    );
     let direction = match em.get("direction").and_then(Value::as_str) {
         None => defaults.direction,
         Some(s) => ExtrusionDirection::from_str_id(s)
@@ -388,9 +449,13 @@ pub(super) fn parse_extrusion(
         Some(s) => ExtrusionBevelStyle::from_str_id(s)
             .ok_or_else(|| refuse(format!("{ewhat} has unknown `bevelStyle: {s}`")))?,
     };
-    let bevel_depth = number(em, "bevelDepth", &ewhat)?
-        .unwrap_or(defaults.bevel_depth)
-        .max(0.0);
+    let bevel_depth = crate::scene3d_bounds::clamp_warn(
+        number(em, "bevelDepth", &ewhat)?.unwrap_or(defaults.bevel_depth),
+        crate::scene3d_bounds::EXTRUSION_BEVEL_DEPTH_MIN,
+        crate::scene3d_bounds::EXTRUSION_BEVEL_DEPTH_MAX,
+        &format!("{ewhat}.bevelDepth"),
+        warnings,
+    );
     let bevel_segments = number(em, "bevelSegments", &ewhat)?
         .map(|n| n.round().clamp(1.0, 16.0) as u32)
         .unwrap_or(defaults.bevel_segments);

@@ -14,7 +14,7 @@ use glam::Mat4;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
-const PBR_LIT_WGSL: &str = include_str!("shaders/pbr_lit.wgsl");
+pub const PBR_LIT_WGSL: &str = include_str!("shaders/pbr_lit.wgsl");
 
 /// GPU-resident vertex and index buffers for a triangle mesh (extruded vector/text, glTF primitive, or lit quad).
 pub struct GpuMesh {

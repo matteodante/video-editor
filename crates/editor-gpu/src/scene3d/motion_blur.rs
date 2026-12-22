@@ -8,7 +8,8 @@ use editor_types::scene3d::Scene3dCameraState;
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
-const ACCUM3D_WGSL: &str = include_str!("shaders/accum3d.wgsl");
+pub const ACCUM3D_WGSL: &str = include_str!("shaders/accum3d.wgsl");
+pub const ACCUM3D_UNIFORM_BYTES: u64 = 16;
 
 /// Linear-light `Rgba32Float` accumulation state for one 3D frame.
 /// Uses a single in-place additive texture when `FLOAT32_BLENDABLE` is supported (`b == None`),

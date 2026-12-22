@@ -1,6 +1,7 @@
 mod audio;
 pub mod collect;
 pub mod io;
+mod media_needs;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -10,6 +11,7 @@ pub use collect::{
     CollectedExtraAsset, ExtraAssetKind, InlineCubeLut, MediaTrimUsage, TrimmedMediaOffset,
 };
 pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_overlay};
+pub use media_needs::NeededMedia;
 pub(crate) use timeline::{Material3dIneligible, validate_timeline};
 pub use types::{
     AdjustmentLayer, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode,
