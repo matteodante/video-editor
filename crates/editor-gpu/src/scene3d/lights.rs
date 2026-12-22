@@ -4,8 +4,10 @@
 use crate::pool::{PooledTexture, TexturePool};
 use crate::scene3d::extrude::PbrVertex;
 use crate::scene3d::{Scene3dCamera, Scene3dWireVertex};
-use editor_types::scene3d::{Fog3dSettings, Light3DKind, ResolvedLight3D, srgb_to_linear_f32};
-use glam::{Mat4, Vec3};
+use editor_types::scene3d::{
+    ExtrusionMaterial, Fog3dSettings, Light3DKind, ResolvedLight3D, srgb_to_linear_f32,
+};
+use glam::{Mat3, Mat4, Vec3};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
@@ -112,6 +114,15 @@ pub struct ShadowAtlas {
 impl ShadowAtlas {
     pub fn slot_view(&self, slot: usize) -> &wgpu::TextureView {
         self.maps.get(slot).unwrap_or(&self.maps[0]).view()
+    }
+
+    fn matches_resolutions(&self, expected: &[u32]) -> bool {
+        self.maps.len() == expected.len()
+            && self
+                .maps
+                .iter()
+                .zip(expected.iter())
+                .all(|(m, &res)| m.texture().width() == res && m.texture().height() == res)
     }
 }
 
@@ -222,6 +233,21 @@ impl ShadowRenderer {
         lights: &[ResolvedLight3D],
         casters: &[ShadowCaster<'_>],
     ) -> (ShadowAtlas, [i32; MAX_GPU_LIGHTS]) {
+        self.render_shadow_atlas_reusing(device, encoder, pool, lights, casters, None)
+    }
+
+    /// Like [`Self::render_shadow_atlas`], reusing an existing [`ShadowAtlas`] in place whenever
+    /// its slot count and per-slot resolutions match (avoiding pool eviction across sub-frame
+    /// motion-blur samples).
+    pub fn render_shadow_atlas_reusing(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        lights: &[ResolvedLight3D],
+        casters: &[ShadowCaster<'_>],
+        reuse: Option<ShadowAtlas>,
+    ) -> (ShadowAtlas, [i32; MAX_GPU_LIGHTS]) {
         let mut slots = [-1i32; MAX_GPU_LIGHTS];
         let mut shadow_lights: Vec<(usize, Mat4, u32)> = Vec::new();
 
@@ -245,19 +271,22 @@ impl ShadowRenderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
 
         if shadow_lights.is_empty() || casters.is_empty() {
-            let dummy = pool.take(
-                device,
-                "scene3d shadow dummy",
-                (4, 4),
-                wgpu::TextureFormat::Depth32Float,
-                depth_usage,
-            );
+            let maps = match reuse {
+                Some(prev) if prev.matches_resolutions(&[4]) => prev.maps,
+                _ => vec![pool.take(
+                    device,
+                    "scene3d shadow dummy",
+                    (4, 4),
+                    wgpu::TextureFormat::Depth32Float,
+                    depth_usage,
+                )],
+            };
             {
                 let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("scene3d shadow dummy clear"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: dummy.view(),
+                        view: maps[0].view(),
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
                             store: wgpu::StoreOp::Store,
@@ -269,7 +298,7 @@ impl ShadowRenderer {
             }
             return (
                 ShadowAtlas {
-                    maps: vec![dummy],
+                    maps,
                     slot_sizes: [(4, 4); MAX_SHADOW_MAPS],
                     total_bytes: 0,
                     shadow_count: 0,
@@ -280,20 +309,29 @@ impl ShadowRenderer {
 
         let adapter_max = device.limits().max_texture_dimension_2d.clamp(256, 4096);
         let mut slot_sizes = [(4u32, 4u32); MAX_SHADOW_MAPS];
+        let mut required_res = Vec::with_capacity(shadow_lights.len());
         let mut total_bytes = 0u64;
-        let mut maps = Vec::with_capacity(shadow_lights.len());
         for (slot_idx, &(_, _, req_res)) in shadow_lights.iter().enumerate() {
             let res = req_res.clamp(256, adapter_max);
             slot_sizes[slot_idx] = (res, res);
+            required_res.push(res);
             total_bytes += u64::from(res) * u64::from(res) * 4;
-            maps.push(pool.take(
-                device,
-                "scene3d shadow map",
-                (res, res),
-                wgpu::TextureFormat::Depth32Float,
-                depth_usage,
-            ));
         }
+        let maps = match reuse {
+            Some(prev) if prev.matches_resolutions(&required_res) => prev.maps,
+            _ => required_res
+                .iter()
+                .map(|&res| {
+                    pool.take(
+                        device,
+                        "scene3d shadow map",
+                        (res, res),
+                        wgpu::TextureFormat::Depth32Float,
+                        depth_usage,
+                    )
+                })
+                .collect(),
+        };
 
         let mut draw_bgs: Vec<Vec<wgpu::BindGroup>> = Vec::with_capacity(shadow_lights.len());
         for &(_, light_vp, _) in &shadow_lights {
@@ -499,6 +537,57 @@ pub fn pack_scene_light_uniforms(
 
     debug_assert_eq!(out.len(), 1424);
     out
+}
+
+/// Caller-owned scratch slots held across sub-frame samples to avoid per-sample pool eviction.
+pub struct PbrReuseScratch<'a> {
+    pub shadow_atlas: &'a mut Option<ShadowAtlas>,
+    pub white_tex: &'a mut Option<PooledTexture>,
+}
+
+impl From<&ExtrusionMaterial> for crate::scene3d::gltf_pbr::PbrMaterialParams {
+    fn from(m: &ExtrusionMaterial) -> Self {
+        let reflection = m.reflection.clamp(0.0, 4.0) as f32;
+        Self {
+            base_color: [
+                m.base_color[0] as f32,
+                m.base_color[1] as f32,
+                m.base_color[2] as f32,
+                m.base_color[3] as f32,
+            ],
+            metallic: m.metallic.clamp(0.0, 1.0) as f32,
+            roughness: m.roughness.clamp(0.04, 1.0) as f32,
+            ibl_intensity: if m.accepts_lights { 0.4 } else { 0.0 },
+            opacity: 1.0,
+            emissive: [
+                m.emissive[0] as f32,
+                m.emissive[1] as f32,
+                m.emissive[2] as f32,
+            ],
+            alpha_cutoff: 1.0e-4,
+            casts_shadows: m.casts_shadows,
+            receives_shadows: m.receives_shadows,
+            shadow_strength: m.shadow_strength.clamp(0.0, 1.0) as f32,
+            reflection,
+            fresnel_glass: reflection > 1e-5 && m.base_color[3] < 0.999,
+            double_sided: false,
+            unlit: !m.accepts_lights,
+            has_alpha: m.base_color[3] < 0.999,
+        }
+    }
+}
+
+/// Computes the inverse-transpose normal matrix (packed in a 4x4) for transforming local normals
+/// into world space even under non-uniform scaling.
+pub fn normal_matrix_from_model(model: Mat4) -> Mat4 {
+    let m3 = Mat3::from_mat4(model);
+    let det = m3.determinant();
+    let n3 = if det.abs() > 1e-8 {
+        m3.inverse().transpose()
+    } else {
+        Mat3::IDENTITY
+    };
+    Mat4::from_mat3(n3)
 }
 
 /// Packs `DrawUniforms` (208 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.

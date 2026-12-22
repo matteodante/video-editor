@@ -612,7 +612,10 @@ pub(super) fn resolve_bin_item_scene<'a>(
     match item.comp_id.as_deref() {
         None => Ok(root_scene.with_subframe(item.subframe_offset)),
         Some(cid) => Scene::composition(project, cid, root_scene.measurer)
-            .map(|s| s.with_subframe(item.subframe_offset))
+            .map(|s| {
+                s.with_subframe(item.subframe_offset)
+                    .with_parent_sampling_motion_blur(root_scene.parent_sampling_motion_blur)
+            })
             .ok_or_else(|| format!("missing composition `{cid}` in 3D bin")),
     }
 }

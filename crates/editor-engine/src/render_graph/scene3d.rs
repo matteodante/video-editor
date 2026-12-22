@@ -20,6 +20,10 @@ use crate::render_graph::scene3d_layers::{
     last_non_barrier_3d_bin_index, lookup_extrusion, quad_pbr_material, resolve_bin_item_scene,
     resolve_media_file, upload_rgba8_on_encoder,
 };
+use crate::render_graph::scene3d_motion::{
+    Scene3dSampleScratch, check_scene_3d_memory_budget, draw_lit_bin_pass, draw_particle_only_bin,
+    draw_unlit_bin_pass, motion_blur_batch_size, submit_motion_blur_batch,
+};
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
 use editor_core::compose::Scene;
@@ -395,70 +399,124 @@ fn execute_scene_3d_inner(
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-    if let Some(mb) = base_scene.timeline.scene_3d().motion_blur {
-        let sample_count = if omit_guide_layers {
-            mb.samples.clamp(2, 64)
-        } else {
-            mb.preview_samples.clamp(1, 64)
-        };
-        let cam_has_dof = !options.view_preset.is_orthographic()
-            && resolve_camera_state(base_scene, frame, options.view_preset, options.custom_orbit)
-                .dof_enabled;
-        if sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)) {
-            let accum_pass = renderer.accum(drawer.device);
-            let mut accum = accum_pass.begin(drawer.device, renderer.pool(), size);
-            let convert_srgb = drawer.color.is_none();
-            let mut diag = RenderGraphDiagnostics::default();
-            for k in 0..sample_count {
-                let subframe_offset = base_scene.subframe_offset
-                    + (mb.shutter_phase / 360.0)
-                    + ((f64::from(k) + 0.5) / f64::from(sample_count))
-                        * (mb.shutter_degrees / 360.0);
-                let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
-                let (raw, sample_diag) = execute_scene_3d_sample(
-                    drawer,
-                    renderer,
-                    cache,
-                    particle_pass.as_deref_mut(),
-                    passes,
-                    encoder,
+    // Nested 3D compositions inside a parent that is already sampling evaluate once per parent
+    // sample at the parent's exact fractional sub-frame time (never multiplying N * M samples).
+    let active_mb = (!base_scene.parent_sampling_motion_blur)
+        .then_some(base_scene.timeline.scene_3d().motion_blur)
+        .flatten()
+        .and_then(|mb| {
+            let sample_count = if omit_guide_layers {
+                mb.samples.clamp(2, 64)
+            } else {
+                mb.preview_samples.clamp(1, 64)
+            };
+            let cam_has_dof = !options.view_preset.is_orthographic()
+                && resolve_camera_state(
                     base_scene,
                     frame,
-                    subframe_offset,
-                    dof_jitter,
-                    size,
-                    omit_guide_layers,
-                    options,
-                    emitters,
-                )?;
-                diag = sample_diag;
-                let sub_pic = drawer.flush_layers_to_picture(encoder, &raw, size)?;
-                accum_pass.accumulate(
-                    drawer.device,
-                    encoder,
-                    &mut accum,
-                    &sub_pic,
-                    k,
-                    convert_srgb,
-                );
-            }
-            let final_pic = accum_pass.resolve(
+                    options.view_preset,
+                    options.custom_orbit,
+                )
+                .dof_enabled;
+            (sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)))
+                .then_some((mb, sample_count))
+        });
+
+    let effective_samples = active_mb.map_or(1, |(_, n)| n);
+    let per_sample_bytes = check_scene_3d_memory_budget(
+        drawer.device,
+        renderer,
+        base_scene,
+        frame,
+        size,
+        effective_samples,
+    )?;
+
+    if let Some((mb, sample_count)) = active_mb {
+        let accum_pass = renderer.accum(drawer.device);
+        let mut accum = accum_pass.begin(drawer.device, renderer.pool(), size);
+        let mut scratch = Scene3dSampleScratch::default();
+        let submit_queue = drawer
+            .queue
+            .or_else(|| drawer.video.and_then(|v| v.queue))
+            .or_else(|| drawer.text.map(|t| t.queue));
+        let batch_size = motion_blur_batch_size(per_sample_bytes);
+        let mut prev_submission: Option<wgpu::SubmissionIndex> = None;
+        let sample_base = base_scene.with_parent_sampling_motion_blur(true);
+        let convert_srgb = drawer.color.is_none();
+        let mut diag = RenderGraphDiagnostics::default();
+
+        for k in 0..sample_count {
+            scratch.begin_sample();
+            let subframe_offset = base_scene.subframe_offset
+                + (mb.shutter_phase / 360.0)
+                + ((f64::from(k) + 0.5) / f64::from(sample_count)) * (mb.shutter_degrees / 360.0);
+            let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
+            let (raw, sample_diag) = execute_scene_3d_sample(
+                drawer,
+                renderer,
+                cache,
+                particle_pass.as_deref_mut(),
+                passes,
+                encoder,
+                &sample_base,
+                frame,
+                subframe_offset,
+                dof_jitter,
+                size,
+                omit_guide_layers,
+                options,
+                emitters,
+                Some(&mut scratch),
+            )?;
+            diag = sample_diag;
+            let sub_pic = drawer.flush_layers_into_scratch(
+                encoder,
+                &raw,
+                size,
+                &mut scratch.sample_composite,
+            )?;
+            accum_pass.accumulate(
                 drawer.device,
                 encoder,
-                renderer.pool(),
-                accum,
-                sample_count,
+                &mut accum,
+                &sub_pic,
+                k,
                 convert_srgb,
             );
-            return Ok((
-                vec![PlacedLayer {
-                    placement: full_canvas_placement(size, 0),
-                    source: Source::Drawn(Rc::new(final_pic)),
-                    mask: None,
-                }],
-                diag,
-            ));
+            drop(sub_pic);
+            drop(raw);
+            if let Some(q) = submit_queue
+                && (k + 1) % batch_size == 0
+                && k + 1 < sample_count
+            {
+                submit_motion_blur_batch(
+                    drawer.device,
+                    q,
+                    encoder,
+                    drawer.text,
+                    &mut prev_submission,
+                );
+            }
         }
+        let reuse_out = scratch.take_resolve_target();
+        let final_pic = accum_pass.resolve_into(
+            drawer.device,
+            encoder,
+            renderer.pool(),
+            accum,
+            sample_count,
+            convert_srgb,
+            reuse_out,
+        );
+        return Ok((
+            vec![PlacedLayer {
+                placement: full_canvas_placement(size, 0),
+                source: Source::Drawn(Rc::new(final_pic)),
+                mask: None,
+            }],
+            diag,
+        ));
     }
 
     let (raw, diag) = execute_scene_3d_sample(
@@ -476,6 +534,7 @@ fn execute_scene_3d_inner(
         omit_guide_layers,
         options,
         emitters,
+        None,
     )?;
     let placed = raw
         .into_iter()
@@ -507,7 +566,11 @@ fn execute_scene_3d_sample(
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    mut scratch: Option<&mut Scene3dSampleScratch>,
 ) -> Result<(Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics), String> {
+    if let Some(p) = passes {
+        p.record_scene3d_sample();
+    }
     let root_scene = base_scene.with_subframe(subframe_offset);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
     let mut camera = resolve_camera_state(
@@ -574,6 +637,7 @@ fn execute_scene_3d_sample(
                         };
                         inner.canvas = root_scene.canvas;
                         inner.subframe_offset = pass_subframe;
+                        inner.parent_sampling_motion_blur = root_scene.parent_sampling_motion_blur;
                         let d = if omit_guide_layers {
                             inner.timeline.draws_for_export(pass_frame)
                         } else {
@@ -684,6 +748,7 @@ fn execute_scene_3d_sample(
                     frame,
                     omit_guide_layers,
                     first_3d_bin_idx == Some(bin_idx),
+                    scratch.as_deref_mut(),
                 )?;
                 if isolated_barrier && items.len() == 1 {
                     let barrier = items[0].layer;
@@ -693,17 +758,14 @@ fn execute_scene_3d_sample(
                         encoder,
                         &root_scene,
                         barrier,
-                        (barrier_placement, Source::Drawn(Rc::new(bin_pic))),
+                        (barrier_placement, Source::Drawn(bin_pic)),
                         frame,
                         omit_guide_layers,
                         passes,
                     )?;
                     raw.extend(finished);
                 } else {
-                    raw.push((
-                        full_canvas_placement(size, 0),
-                        Source::Drawn(Rc::new(bin_pic)),
-                    ));
+                    raw.push((full_canvas_placement(size, 0), Source::Drawn(bin_pic)));
                 }
             }
         }
@@ -719,24 +781,20 @@ fn execute_scene_3d_sample(
                 .or_else(|| drawer.text.map(|t| t.queue)),
         )
     {
-        let mut target = renderer.begin_bin(drawer.device, size);
-        renderer.draw_quads_into(drawer.device, encoder, &mut target, &camera, &[]);
-        for (_, spec, opacity) in emitters {
-            ppass.render_into_bin(
-                drawer.device,
-                queue,
-                encoder,
-                &mut target,
-                &camera,
-                spec,
-                frame,
-                root_scene.fps as f32,
-                *opacity,
-                None,
-            );
-        }
-        let pic = renderer.finalize_bin(drawer.device, encoder, target, &camera);
-        raw.push((full_canvas_placement(size, 0), Source::Drawn(Rc::new(pic))));
+        let pic = draw_particle_only_bin(
+            drawer,
+            renderer,
+            ppass,
+            queue,
+            encoder,
+            size,
+            &camera,
+            emitters,
+            frame,
+            root_scene.fps as f32,
+            scratch,
+        );
+        raw.push((full_canvas_placement(size, 0), Source::Drawn(pic)));
     }
 
     if let Some(node_cache) = drawer.node_cache {
@@ -782,7 +840,8 @@ fn render_3d_bin(
     frame: i64,
     omit_guide_layers: bool,
     draw_sky: bool,
-) -> Result<Picture, String> {
+    scratch: Option<&mut Scene3dSampleScratch>,
+) -> Result<Rc<Picture>, String> {
     let scene_3d = root_scene.timeline.scene_3d();
     let shading = Scene3dShadingOptions::for_scene(scene_3d.linear_shading, drawer.color.is_some())
         .with_fog(scene_3d.fog.as_ref());
@@ -822,6 +881,7 @@ fn render_3d_bin(
             omit_guide_layers,
             shading,
             sky_input,
+            scratch,
         );
     }
 
@@ -1131,80 +1191,25 @@ fn render_3d_bin(
     }
 
     let global_ibl = if has_lights { 0.35 } else { 1.0 };
-    let out = if emitters.is_empty() {
-        renderer.render_lit_bin_with_sky(
-            drawer.device,
-            drawer.queue,
-            encoder,
-            canvas_size,
-            camera,
-            lights,
-            &unlit_quads,
-            &pbr_draws,
-            wireframe,
-            global_ibl,
-            shading,
-            sky_input,
-        )
-    } else {
-        let mut target = renderer.begin_bin(drawer.device, canvas_size);
-        let mut cleared = false;
-        if let Some(s) = sky_input {
-            renderer.draw_sky_into(drawer.device, encoder, &target, camera, s, shading);
-            cleared = true;
-        }
-        if !unlit_quads.is_empty() {
-            renderer.draw_quads_into_with_clear(
-                drawer.device,
-                encoder,
-                &mut target,
-                camera,
-                &unlit_quads,
-                shading,
-                !cleared,
-            );
-            cleared = true;
-        }
-        renderer.pbr().draw_meshes_into_with_options(
-            drawer.device,
-            drawer.queue,
-            encoder,
-            renderer.pool(),
-            &mut target,
-            !cleared,
-            camera,
-            lights,
-            &pbr_draws,
-            global_ibl,
-            shading,
-        );
-        if let (Some(ppass), Some(queue)) = (
-            particle_pass,
-            drawer
-                .queue
-                .or_else(|| drawer.video.and_then(|v| v.queue))
-                .or_else(|| drawer.text.map(|t| t.queue)),
-        ) {
-            for (_, spec, opacity) in emitters {
-                ppass.render_into_bin(
-                    drawer.device,
-                    queue,
-                    encoder,
-                    &mut target,
-                    camera,
-                    spec,
-                    frame,
-                    root_scene.fps as f32,
-                    *opacity,
-                    None,
-                );
-            }
-        }
-        if !wireframe.is_empty() {
-            renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
-        }
-        renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading)
-    };
+    let out = draw_lit_bin_pass(
+        drawer,
+        renderer,
+        particle_pass,
+        encoder,
+        canvas_size,
+        camera,
+        lights,
+        &unlit_quads,
+        &pbr_draws,
+        wireframe,
+        emitters,
+        frame,
+        root_scene.fps as f32,
+        global_ibl,
+        shading,
+        sky_input,
+        scratch,
+    );
     drop(pbr_draws);
     drop(temp_pooled_textures);
     Ok(out)
@@ -1228,7 +1233,8 @@ fn render_3d_bin_unlit(
     omit_guide_layers: bool,
     shading: Scene3dShadingOptions,
     sky_input: Option<SkyPassInput<'_>>,
-) -> Result<Picture, String> {
+    scratch: Option<&mut Scene3dSampleScratch>,
+) -> Result<Rc<Picture>, String> {
     struct PreparedQuad {
         picture: Rc<Picture>,
         world_matrix: Mat4,
@@ -1301,60 +1307,22 @@ fn render_3d_bin_unlit(
         })
         .collect();
 
-    if emitters.is_empty() {
-        return Ok(renderer.render_bin_with_sky(
-            drawer.device,
-            encoder,
-            canvas_size,
-            camera,
-            &quads,
-            wireframe,
-            shading,
-            sky_input,
-        ));
-    }
-    let mut target = renderer.begin_bin(drawer.device, canvas_size);
-    let clear = if let Some(s) = sky_input {
-        renderer.draw_sky_into(drawer.device, encoder, &target, camera, s, shading);
-        false
-    } else {
-        true
-    };
-    renderer.draw_quads_into_with_clear(
-        drawer.device,
+    Ok(draw_unlit_bin_pass(
+        drawer,
+        renderer,
+        particle_pass,
         encoder,
-        &mut target,
+        canvas_size,
         camera,
         &quads,
+        wireframe,
+        emitters,
+        frame,
+        root_scene.fps as f32,
         shading,
-        clear,
-    );
-    if let (Some(ppass), Some(queue)) = (
-        particle_pass,
-        drawer
-            .queue
-            .or_else(|| drawer.video.and_then(|v| v.queue))
-            .or_else(|| drawer.text.map(|t| t.queue)),
-    ) {
-        for (_, spec, opacity) in emitters {
-            ppass.render_into_bin(
-                drawer.device,
-                queue,
-                encoder,
-                &mut target,
-                camera,
-                spec,
-                frame,
-                root_scene.fps as f32,
-                *opacity,
-                None,
-            );
-        }
-    }
-    if !wireframe.is_empty() {
-        renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
-    }
-    Ok(renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading))
+        sky_input,
+        scratch,
+    ))
 }
 
 /// Computes the camera-space depth of a world point (useful for verifying Z-order and focus planes).

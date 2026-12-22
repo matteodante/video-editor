@@ -21,7 +21,7 @@ pub use extrude::{
     ExtrudedMesh, PbrVertex, extrude_contours, flatten_path_verbs, verify_watertight,
 };
 use glam::{Mat4, Vec3};
-pub use gltf_pbr::{GpuMesh, PbrDrawItem, PbrMaterialParams, PbrMeshRenderer};
+pub use gltf_pbr::{GpuMesh, PbrDrawItem, PbrMaterialParams, PbrMeshRenderer, PbrReuseScratch};
 pub use lights::{
     MAX_GPU_LIGHTS, MAX_SHADOW_MAPS, SHADOW_ATLAS_SIZE, Scene3dShadingOptions, ShadowAtlas,
     ShadowCaster, ShadowRenderer, axis_gizmo_wireframe, camera_frustum_wireframe,
@@ -108,6 +108,7 @@ pub struct Scene3dRenderer {
     mip_gen: MipGenerator,
     sky: std::sync::OnceLock<SkyRenderer>,
     accum: std::sync::OnceLock<MotionBlurAccumulator>,
+    memory_limit_bytes: Option<u64>,
 }
 
 impl Scene3dRenderer {
@@ -498,7 +499,24 @@ impl Scene3dRenderer {
             mip_gen,
             sky: std::sync::OnceLock::new(),
             accum: std::sync::OnceLock::new(),
+            memory_limit_bytes: None,
         }
+    }
+
+    /// Overrides the GPU working-set memory ceiling enforced before allocating 3D scene targets.
+    pub fn with_memory_limit_bytes(mut self, limit_bytes: u64) -> Self {
+        self.memory_limit_bytes = Some(limit_bytes);
+        self
+    }
+
+    /// Effective GPU working-set ceiling in bytes for one 3D scene pass: explicit override when
+    /// set, otherwise half of the device's recommended working set / VRAM (4 GiB fallback).
+    pub fn effective_working_set_limit_bytes(&self, device: &wgpu::Device) -> u64 {
+        self.memory_limit_bytes.unwrap_or_else(|| {
+            crate::device::device_working_set_budget_bytes(device)
+                .map(|b| b / 2)
+                .unwrap_or(4 * 1024 * 1024 * 1024)
+        })
     }
 
     pub fn accum(&self, device: &wgpu::Device) -> &MotionBlurAccumulator {
@@ -1073,7 +1091,22 @@ impl Scene3dRenderer {
             self.format,
             out_usage,
         );
+        self.finalize_bin_into(device, encoder, &target, out_tex.view(), camera, shading);
+        drop(target);
+        Picture::from_pooled(out_tex)
+    }
 
+    /// Finalizes `target` into caller-supplied `out_view` without dropping `target`, so multi-sample
+    /// loops can keep the same `Scene3dBinTarget` and output picture across samples.
+    pub fn finalize_bin_into(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Scene3dBinTarget,
+        out_view: &wgpu::TextureView,
+        camera: &Scene3dCamera,
+        shading: Scene3dShadingOptions,
+    ) {
         let params: [f32; 12] = [
             target.size.0 as f32,
             target.size.1 as f32,
@@ -1121,32 +1154,27 @@ impl Scene3dRenderer {
         } else {
             &self.unpremul_pipeline
         };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(if camera.dof_enabled {
-                    "scene3d dof bokeh pass"
-                } else {
-                    "scene3d finalize pass"
-                }),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: out_tex.view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bg, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        // `target.color` and `target.depth` drop here, returning immediately to `TexturePool`.
-        drop(target);
-        Picture::from_pooled(out_tex)
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(if camera.dof_enabled {
+                "scene3d dof bokeh pass"
+            } else {
+                "scene3d finalize pass"
+            }),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: out_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     fn quad_uniform_buffer(

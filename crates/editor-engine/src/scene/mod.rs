@@ -344,6 +344,19 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         raw: &[(LayerPlacement, Source)],
         size: (u32, u32),
     ) -> Result<Rc<Picture>, String> {
+        let mut scratch = None;
+        self.flush_layers_into_scratch(encoder, raw, size, &mut scratch)
+    }
+
+    /// Like [`Self::flush_layers_to_picture`], reusing `scratch_target` across sub-frame samples
+    /// when `raw` requires compositing multiple layers or masks.
+    pub(crate) fn flush_layers_into_scratch(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        raw: &[(LayerPlacement, Source)],
+        size: (u32, u32),
+        scratch_target: &mut Option<Rc<Picture>>,
+    ) -> Result<Rc<Picture>, String> {
         if let Some(picture) = Self::covering(raw, size) {
             return Ok(picture);
         }
@@ -356,17 +369,30 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             .iter()
             .map(|(p, s, m)| Ok((p.clone(), self.resolve_source(s)?, m.as_deref())))
             .collect::<Result<_, String>>()?;
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let target = self.compositor.pool().take(
-            self.device,
-            "adjustment composite",
-            size,
-            self.format,
-            usage,
-        );
+        let needs_new = scratch_target
+            .as_ref()
+            .is_none_or(|p| p.dimensions() != size || p.format() != self.format);
+        if needs_new {
+            let usage =
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let target = self.compositor.pool().take(
+                self.device,
+                "adjustment composite",
+                size,
+                self.format,
+                usage,
+            );
+            *scratch_target = Some(Rc::new(Picture::from_pooled(target)));
+        }
+        let target_pic = scratch_target
+            .as_ref()
+            .ok_or_else(|| "missing scratch composite target".to_owned())?;
+        let target_tex = target_pic
+            .texture()
+            .ok_or_else(|| "scratch composite target missing backing texture".to_owned())?;
         self.compositor
-            .encode_picture_layers(self.device, encoder, target.texture(), &resolved);
-        Ok(Rc::new(Picture::from_pooled(target)))
+            .encode_picture_layers(self.device, encoder, target_tex, &resolved);
+        Ok(Rc::clone(target_pic))
     }
 
     pub(super) fn scene_layers_mode_with_passes(

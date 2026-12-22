@@ -10,10 +10,12 @@ use wgpu::util::DeviceExt;
 
 const ACCUM3D_WGSL: &str = include_str!("shaders/accum3d.wgsl");
 
-/// Ping-pong `Rgba32Float` accumulation state for one 3D frame.
+/// Linear-light `Rgba32Float` accumulation state for one 3D frame.
+/// Uses a single in-place additive texture when `FLOAT32_BLENDABLE` is supported (`b == None`),
+/// falling back to ping-pong textures `a` and `b` on adapters without float32 blending.
 pub struct Accum3dState {
     a: PooledTexture,
-    b: PooledTexture,
+    b: Option<PooledTexture>,
     /// When `false`, the latest running sum lives in `a`; when `true`, in `b`.
     latest_is_b: bool,
     size: (u32, u32),
@@ -24,6 +26,7 @@ pub struct MotionBlurAccumulator {
     output_format: wgpu::TextureFormat,
     bgl: wgpu::BindGroupLayout,
     add_pipeline: wgpu::RenderPipeline,
+    add_blend_pipeline: Option<wgpu::RenderPipeline>,
     resolve_pipeline: wgpu::RenderPipeline,
 }
 
@@ -78,7 +81,10 @@ impl MotionBlurAccumulator {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let make = |label: &str, entry: &str, format: wgpu::TextureFormat| {
+        let make = |label: &str,
+                    entry: &str,
+                    format: wgpu::TextureFormat,
+                    blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -97,7 +103,7 @@ impl MotionBlurAccumulator {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -109,17 +115,48 @@ impl MotionBlurAccumulator {
             "scene3d accum add",
             "fs_add",
             wgpu::TextureFormat::Rgba32Float,
+            None,
         );
-        let resolve_pipeline = make("scene3d accum resolve", "fs_resolve", output_format);
+        let add_blend_pipeline = device
+            .features()
+            .contains(wgpu::Features::FLOAT32_BLENDABLE)
+            .then(|| {
+                let additive = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                };
+                make(
+                    "scene3d accum add blend",
+                    "fs_add",
+                    wgpu::TextureFormat::Rgba32Float,
+                    Some(wgpu::BlendState {
+                        color: additive,
+                        alpha: additive,
+                    }),
+                )
+            });
+        let resolve_pipeline = make("scene3d accum resolve", "fs_resolve", output_format, None);
         Self {
             output_format,
             bgl,
             add_pipeline,
+            add_blend_pipeline,
             resolve_pipeline,
         }
     }
 
-    /// Allocates two pooled `Rgba32Float` ping-pong targets for linear-light accumulation.
+    /// Number of full-canvas `Rgba32Float` textures held simultaneously during accumulation
+    /// (`1` with hardware `FLOAT32_BLENDABLE` additive blending, `2` for ping-pong fallback).
+    pub fn accum_target_count(&self) -> u64 {
+        if self.add_blend_pipeline.is_some() {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// Allocates pooled `Rgba32Float` target(s) for linear-light accumulation.
     pub fn begin(
         &self,
         device: &wgpu::Device,
@@ -134,13 +171,15 @@ impl MotionBlurAccumulator {
             wgpu::TextureFormat::Rgba32Float,
             usage,
         );
-        let b = pool.take(
-            device,
-            "scene3d accum B",
-            size,
-            wgpu::TextureFormat::Rgba32Float,
-            usage,
-        );
+        let b = self.add_blend_pipeline.is_none().then(|| {
+            pool.take(
+                device,
+                "scene3d accum B",
+                size,
+                wgpu::TextureFormat::Rgba32Float,
+                usage,
+            )
+        });
         Accum3dState {
             a,
             b,
@@ -159,12 +198,70 @@ impl MotionBlurAccumulator {
         sample_index: u32,
         convert_srgb: bool,
     ) {
+        if let (Some(blend_pipe), None) = (&self.add_blend_pipeline, &state.b) {
+            let params: [f32; 4] = [1.0, if convert_srgb { 1.0 } else { 0.0 }, 1.0, 0.0];
+            let mut bytes = [0u8; 16];
+            for (i, &v) in params.iter().enumerate() {
+                bytes[i * 4..(i + 1) * 4].copy_from_slice(&v.to_le_bytes());
+            }
+            let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("scene3d accum add blend uniform"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("scene3d accum add blend bg"),
+                layout: &self.bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(sample.sampled_view()),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(sample.sampled_view()),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: ubuf.as_entire_binding(),
+                    },
+                ],
+            });
+            let load = if sample_index == 0 {
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+            } else {
+                wgpu::LoadOp::Load
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene3d accum add blend pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: state.a.view(),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                ..Default::default()
+            });
+            pass.set_pipeline(blend_pipe);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.draw(0..3, 0..1);
+            state.latest_is_b = false;
+            return;
+        }
+
+        let Some(ref b_tex) = state.b else {
+            return;
+        };
         let (prev_tex, dst_tex, next_is_b) = if sample_index == 0 {
-            (&state.b, &state.a, false)
+            (b_tex, &state.a, false)
         } else if !state.latest_is_b {
-            (&state.a, &state.b, true)
+            (&state.a, b_tex, true)
         } else {
-            (&state.b, &state.a, false)
+            (b_tex, &state.a, false)
         };
         let params: [f32; 4] = [
             1.0,
@@ -222,7 +319,7 @@ impl MotionBlurAccumulator {
     }
 
     /// Divides the accumulated linear-light sum by `total_samples`, unpremultiplies, optionally
-    /// encodes back to sRGB, and releases both `Rgba32Float` ping-pong targets back to `pool`.
+    /// encodes back to sRGB, and releases accumulation targets back to `pool`.
     pub fn resolve(
         &self,
         device: &wgpu::Device,
@@ -232,17 +329,49 @@ impl MotionBlurAccumulator {
         total_samples: u32,
         convert_srgb: bool,
     ) -> Picture {
-        let out_tex = pool.take(
+        self.resolve_into(
             device,
-            "scene3d accum resolved",
-            state.size,
-            self.output_format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
-        let (sum_tex, other_tex) = if state.latest_is_b {
-            (&state.b, &state.a)
-        } else {
-            (&state.a, &state.b)
+            encoder,
+            pool,
+            state,
+            total_samples,
+            convert_srgb,
+            None,
+        )
+    }
+
+    /// Like [`Self::resolve`], optionally writing into an already-allocated `reuse_out` picture
+    /// (with matching size and format) to avoid an extra full-canvas allocation at peak memory.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_into(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        state: Accum3dState,
+        total_samples: u32,
+        convert_srgb: bool,
+        reuse_out: Option<Picture>,
+    ) -> Picture {
+        let out_pic = match reuse_out {
+            Some(pic) if pic.dimensions() == state.size && pic.format() == self.output_format => {
+                pic
+            }
+            _ => {
+                let out_tex = pool.take(
+                    device,
+                    "scene3d accum resolved",
+                    state.size,
+                    self.output_format,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                );
+                Picture::from_pooled(out_tex)
+            }
+        };
+        let (sum_tex, other_tex) = match (&state.b, state.latest_is_b) {
+            (Some(b), true) => (b, &state.a),
+            (Some(b), false) => (&state.a, b),
+            (None, _) => (&state.a, &state.a),
         };
         let params: [f32; 4] = [
             1.0 / (total_samples.max(1) as f32),
@@ -281,7 +410,7 @@ impl MotionBlurAccumulator {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene3d accum resolve pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: out_tex.view(),
+                    view: out_pic.level(0),
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -297,7 +426,7 @@ impl MotionBlurAccumulator {
             pass.draw(0..3, 0..1);
         }
         drop(state);
-        Picture::from_pooled(out_tex)
+        out_pic
     }
 }
 
