@@ -65,7 +65,7 @@ Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these p
 cargo test -p <crate> <test_name>                        # fast Rust iteration
 npx --prefix desktop vitest run <path>                  # fast UI iteration
 cargo xtask gen-types                                   # regenerate TS EditorCommand types from Rust Command AST
-cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete (if installed), editor-cli, TS, Vitest, MCP
+cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete (if installed), editor-cli, TS, Vitest, MCP (--reuse: skip engine tests passed on the same code)
 npm --prefix desktop run check                          # TypeScript + Vitest + AST boundary check
 npm --prefix desktop run test:e2e                       # Every Electron CDP E2E suite in `run-e2e.mjs`
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
@@ -74,7 +74,7 @@ npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/e
 
 Live CDP scripts live under `desktop/scripts/` (`run-e2e.mjs` runs its whole `SUITES` list; plus `live-transcript.mjs`, `media-viewer-perf.mjs`) and `scripts/check-transcript-cuts.mjs`.
 
-Vendored build prerequisites (`vendor/` beside parent workspace, or inside checkout via `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` / `EDITOR_ONNXRUNTIME_PATH`):
+Vendored build prerequisites (`vendor/` in this checkout, else in the parent workspace; `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` override):
 - `sh scripts/build-ffmpeg-shared.sh` (`*-win.sh` + `fetch-dxc.sh` on Windows)
 - `sh scripts/build-ocio-static.sh` (`*-win.sh` inside MSVC x64 developer shell on Windows)
 - `sh scripts/fetch-onnxruntime.sh` and `sh scripts/fetch-beat-model.sh`

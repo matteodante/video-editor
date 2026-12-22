@@ -8,6 +8,9 @@ use std::process::{Command, Stdio};
 pub mod gen_types;
 mod gen_types_index;
 pub mod private_refs;
+pub mod receipt;
+
+pub use receipt::EngineReceipt;
 
 pub use gen_types::{generated_ts_drift_problems, write_session_commands_ts};
 
@@ -42,6 +45,91 @@ pub fn cargo_cmd(
         cmd.env(k, v);
     }
     cmd
+}
+
+/// Clippy and every test of a workspace: what a receipt (`receipt.rs`) stands for. `run` takes a name and cargo's
+/// arguments, and reports its own failure.
+pub fn engine_checks(run_cargo: &dyn Fn(&str, &[&str]) -> bool, use_nextest: bool) -> bool {
+    if !run_cargo(
+        "clippy",
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    ) {
+        return false;
+    }
+    if !run_cargo(
+        "build editor-audio-worker",
+        &[
+            "build",
+            "-p",
+            "editor-audio-host",
+            "--bin",
+            "editor-audio-worker",
+        ],
+    ) {
+        return false;
+    }
+    if !run_cargo(
+        "build editor-ofx-worker",
+        &[
+            "build",
+            "-p",
+            "editor-plugins",
+            "--bin",
+            "editor-ofx-worker",
+        ],
+    ) {
+        return false;
+    }
+    if use_nextest {
+        if !run_cargo(
+            "test (workspace via nextest)",
+            &["nextest", "run", "--workspace", "--no-tests=pass"],
+        ) {
+            return false;
+        }
+        if !run_cargo("doctests (workspace)", &["test", "--workspace", "--doc"]) {
+            return false;
+        }
+    } else if cfg!(windows) {
+        if !run_cargo(
+            "test (workspace excl. editor-gpu)",
+            &["test", "--workspace", "--exclude", "editor-gpu"],
+        ) {
+            return false;
+        }
+        if !run_cargo(
+            "test (editor-gpu serialized)",
+            &["test", "-p", "editor-gpu", "--", "--test-threads=1"],
+        ) {
+            return false;
+        }
+    } else if !run_cargo("test", &["test", "--workspace"]) {
+        return false;
+    }
+    true
+}
+
+/// What a reused receipt does not cover: this crate's tests also read the desktop sources.
+pub fn xtask_checks(run_cargo: &dyn Fn(&str, &[&str]) -> bool) -> bool {
+    run_cargo(
+        "clippy xtask",
+        &[
+            "clippy",
+            "-p",
+            "xtask",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    ) && run_cargo("test xtask", &["test", "-p", "xtask"])
 }
 
 /// The `editor` binary this run just built. Without it the MCP tests take the first binary they find, release

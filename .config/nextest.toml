@@ -1,6 +1,12 @@
 # Serialize GPU tests across the workspace while CPU tests run in parallel.
-[test-groups.gpu]
-max-threads = 1
+[test-groups]
+gpu = { max-threads = 1 }
+gpu-shared = { max-threads = 3 }
+
+# A test that asserts a wall-clock limit runs with nothing else beside it.
+[[profile.default.overrides]]
+filter = 'test(under_one_second) | binary(expression_perf)'
+threads-required = 'num-test-threads'
 
 [[profile.default.overrides]]
 filter = 'package(editor-gpu)'
@@ -9,3 +15,14 @@ test-group = 'gpu'
 [[profile.default.overrides]]
 filter = 'package(editor-engine) & (test(visual_golden) | test(gpu) | test(viewport) | test(export))'
 test-group = 'gpu'
+
+# NEXTEST_PROFILE=shared-gpu, for a machine whose graphics card has memory for several devices at once.
+[profile.shared-gpu]
+
+[[profile.shared-gpu.overrides]]
+filter = 'package(editor-gpu)'
+test-group = 'gpu-shared'
+
+[[profile.shared-gpu.overrides]]
+filter = 'package(editor-engine) & (test(visual_golden) | test(gpu) | test(viewport) | test(export))'
+test-group = 'gpu-shared'

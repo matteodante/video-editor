@@ -26,18 +26,18 @@
 //!       stands in `THIRD_PARTY_NOTICES.md`, each SHA-256 on the line of its version.
 
 use editor_xtask::{
-    DocBudget, allowlist_cap_problems, built_editor_cli, cargo_cmd, cargo_metadata,
+    DocBudget, EngineReceipt, allowlist_cap_problems, built_editor_cli, cargo_cmd, cargo_metadata,
     check_crate_includes, check_editor_core_purity, check_editor_types_deps,
     check_json_value_boundary, check_mutable_statics, check_napi_deps, check_napi_tokens,
     check_ort_and_network_deps, check_path_deps, check_pkg_config_deps, check_platform_crates,
     check_platform_tokens, check_presentation_tokens, check_unsafe_isolation,
-    create_texture_problems, dependency_closure, doc_hygiene_problems,
+    create_texture_problems, dependency_closure, doc_hygiene_problems, engine_checks,
     font_provider_boundary_problems, generated_ts_drift_problems, has_cargo_machete,
     has_cargo_nextest, large_rust_file_problems, leak_problems, licence_problems, npm_cmd,
     origin_problems, package_rel_dir, packager_ocio_license_problems, pin_problems,
     platform_file_split_problems, private_refs, run_captured, runtime_envs, rust_files,
     script_problems, search_path, strip_comments, workspace_members, workspace_packages,
-    write_session_commands_ts,
+    write_session_commands_ts, xtask_checks,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -47,9 +47,9 @@ fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("check-boundaries") => check_boundaries(),
         Some("gen-types") => gen_types(),
-        Some("verify") => verify(),
+        Some("verify") => verify(std::env::args().any(|arg| arg == "--reuse")),
         _ => {
-            eprintln!("usage: cargo xtask <check-boundaries|gen-types|verify>");
+            eprintln!("usage: cargo xtask <check-boundaries|gen-types|verify [--reuse]>");
             ExitCode::from(2)
         }
     }
@@ -76,7 +76,9 @@ fn gen_types() -> ExitCode {
 
 /// Every check of the workspace that needs no packaged Electron bundle: fmt, clippy (`-D warnings`), tests,
 /// boundary checks, desktop package checks, and MCP stdio integration tests.
-fn verify() -> ExitCode {
+///
+/// `--reuse` skips clippy and the crates' tests when `receipt.rs` finds that these exact inputs already passed here.
+fn verify(reuse: bool) -> ExitCode {
     let verify_started = std::time::Instant::now();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -92,6 +94,13 @@ fn verify() -> ExitCode {
         eprintln!("verify: FAILED at the desktop check: run `npm ci` in desktop/ first");
         return ExitCode::FAILURE;
     }
+
+    let engine_receipt = || EngineReceipt::of(&root, ENGINE_INPUTS, "desktop");
+    let receipt = engine_receipt();
+    let reused = receipt
+        .as_ref()
+        .filter(|_| reuse)
+        .and_then(EngineReceipt::passed);
 
     let run_cargo = |name: &str, args: &[&str]| -> bool {
         let started = std::time::Instant::now();
@@ -121,68 +130,18 @@ fn verify() -> ExitCode {
             if !run_cargo("fmt", &["fmt", "--all", "--check"]) {
                 return false;
             }
-            if !run_cargo(
-                "clippy",
-                &[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-            ) {
-                return false;
-            }
-            if !run_cargo(
-                "build editor-audio-worker",
-                &[
-                    "build",
-                    "-p",
-                    "editor-audio-host",
-                    "--bin",
-                    "editor-audio-worker",
-                ],
-            ) {
-                return false;
-            }
-            if !run_cargo(
-                "build editor-ofx-worker",
-                &[
-                    "build",
-                    "-p",
-                    "editor-plugins",
-                    "--bin",
-                    "editor-ofx-worker",
-                ],
-            ) {
-                return false;
-            }
-            if use_nextest {
-                if !run_cargo(
-                    "test (workspace via nextest)",
-                    &["nextest", "run", "--workspace", "--no-tests=pass"],
-                ) {
+            if let Some(commit) = &reused {
+                println!("verify: engine checks reused from {commit}");
+                if !xtask_checks(&run_cargo) {
                     return false;
                 }
-                if !run_cargo("doctests (workspace)", &["test", "--workspace", "--doc"]) {
-                    return false;
-                }
-            } else if cfg!(windows) {
-                if !run_cargo(
-                    "test (workspace excl. editor-gpu)",
-                    &["test", "--workspace", "--exclude", "editor-gpu"],
-                ) {
-                    return false;
-                }
-                if !run_cargo(
-                    "test (editor-gpu serialized)",
-                    &["test", "-p", "editor-gpu", "--", "--test-threads=1"],
-                ) {
-                    return false;
-                }
-            } else if !run_cargo("test", &["test", "--workspace"]) {
+            } else if !engine_checks(&run_cargo, use_nextest) {
                 return false;
+            } else if let Some(receipt) = &receipt
+                && engine_receipt().is_some_and(|now| now.key() == receipt.key())
+                && let Err(err) = receipt.record(&root)
+            {
+                eprintln!("verify: the receipt was not written ({err})");
             }
             if !run_cargo("check-boundaries", &["xtask", "check-boundaries"]) {
                 return false;
@@ -235,6 +194,18 @@ fn verify() -> ExitCode {
     );
     ExitCode::SUCCESS
 }
+
+/// What clippy and the tests of the crates read (`receipt.rs` adds the toolchain, `vendor/` and the fonts).
+const ENGINE_INPUTS: &[&str] = &[
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "clippy.toml",
+    ".cargo",
+    ".config",
+    "crates",
+    "fuzz",
+];
 
 fn check_boundaries() -> ExitCode {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
