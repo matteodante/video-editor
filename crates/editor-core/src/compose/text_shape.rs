@@ -332,9 +332,6 @@ fn text_frame_inner(
         ),
     };
     scene.to_canvas(&mut resolved);
-    if !neutral && resolved.corner_radius > 0.0 {
-        return Err(refuse("has rounded corners from its keyframes"));
-    }
     if resolved.width.is_nan() || resolved.width <= 0.0 {
         return Err(refuse("has a box of no width"));
     }

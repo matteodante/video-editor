@@ -1301,11 +1301,6 @@ fn refuses_the_text_it_does_not_draw() {
             "shadow blur",
         ),
         (
-            r##""x": 0, "y": 0"##,
-            r##""x": 0, "y": 0, "cornerRadius": 5"##,
-            "rounded corners",
-        ),
-        (
             r##""color": "#ff8000""##,
             r##""color": "red""##,
             "is not #rrggbb",

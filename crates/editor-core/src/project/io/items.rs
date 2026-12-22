@@ -1113,9 +1113,9 @@ pub(super) fn item(
     if matches!(kind, "text" | "subtitle") {
         let t = transform.unwrap_or_default();
         if t.corner_radius.is_some_and(|r| r > 0.0) {
-            return Err(refuse(format!(
-                "{what} is a text with rounded corners, which v2 does not draw yet"
-            )));
+            warnings.push(format!(
+                "{what} is a text; its `cornerRadius` is ignored (use `backgroundRadius`)"
+            ));
         }
     }
     let (fade_in_seconds, fade_out_seconds) = if matches!(kind, "video" | "composition") {

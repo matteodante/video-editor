@@ -47,6 +47,12 @@ export const FillSection = memo(function FillSection({
 }: FillSectionProps) {
   const { t } = useTranslation()
   const itemIds = useMemo(() => items.map((item) => item.id), [items])
+  // Text has no box to round: its background has its own radius.
+  const roundableItems = useMemo(
+    () => items.filter((item) => item.type !== 'text' && item.type !== 'subtitle'),
+    [items],
+  )
+  const roundableIds = useMemo(() => roundableItems.map((item) => item.id), [roundableItems])
   const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
 
   const currentFrame = useThrottledFrame()
@@ -74,17 +80,24 @@ export const FillSection = memo(function FillSection({
       return baseResolved
     })
 
-    const getVal = (getter: (r: ReturnType<typeof resolveTransform>) => number): MixedValue => {
-      const values = resolvedValues.map(getter)
+    const getVal = (
+      getter: (r: ReturnType<typeof resolveTransform>) => number,
+      from = resolvedValues,
+    ): MixedValue => {
+      if (from.length === 0) return 0
+      const values = from.map(getter)
       const firstValue = values[0]!
       return values.every((v) => Math.abs(v - firstValue) < 0.01) ? firstValue : 'mixed'
     }
 
     return {
       opacityRaw: getVal((r) => r.opacity),
-      cornerRadius: getVal((r) => r.cornerRadius),
+      cornerRadius: getVal(
+        (r) => r.cornerRadius,
+        resolvedValues.filter((_, index) => roundableItems.includes(items[index]!)),
+      ),
     }
-  }, [items, canvas, keyframesByItemId, currentFrame])
+  }, [items, roundableItems, canvas, keyframesByItemId, currentFrame])
 
   const opacity = opacityRaw === 'mixed' ? 'mixed' : Math.round(opacityRaw * 100)
 
@@ -140,18 +153,18 @@ export const FillSection = memo(function FillSection({
   const handleCornerRadiusLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { cornerRadius: number }> = {}
-      items.forEach((item) => {
+      roundableItems.forEach((item) => {
         previews[item.id] = { cornerRadius: value }
       })
       setTransformPreview(previews)
     },
-    [items, setTransformPreview],
+    [roundableItems, setTransformPreview],
   )
 
   const handleCornerRadiusChange = useCallback(
     (value: number) => {
       applyAutoKeyframedTransformChange({
-        itemIds,
+        itemIds: roundableIds,
         updates: { cornerRadius: value },
         getOperation: (itemId) => autoKeyframeCornerRadius(itemId, value),
         applyAutoKeyframeOperations,
@@ -160,7 +173,7 @@ export const FillSection = memo(function FillSection({
       queueMicrotask(() => clearPreview())
     },
     [
-      itemIds,
+      roundableIds,
       onTransformChange,
       clearPreview,
       autoKeyframeCornerRadius,
@@ -202,15 +215,15 @@ export const FillSection = memo(function FillSection({
 
   const handleResetCornerRadius = useCallback(() => {
     const tolerance = 0.5
-    const needsUpdate = items.some((item) => {
+    const needsUpdate = roundableItems.some((item) => {
       const sourceDimensions = getSourceDimensions(item)
       const resolved = resolveTransform(item, canvas, sourceDimensions)
       return resolved.cornerRadius > tolerance
     })
     if (needsUpdate) {
-      onTransformChange(itemIds, { cornerRadius: 0 })
+      onTransformChange(roundableIds, { cornerRadius: 0 })
     }
-  }, [items, itemIds, onTransformChange, canvas])
+  }, [roundableItems, roundableIds, onTransformChange, canvas])
 
   return (
     <PropertySection title={t('editor.fillSection.composite')} icon={Droplet} defaultOpen={true}>
@@ -278,6 +291,7 @@ export const FillSection = memo(function FillSection({
       </PropertyRow>
 
       {/* Corner Radius */}
+      {roundableItems.length > 0 && (
       <PropertyRow label={t('editor.fillSection.radius')}>
         <div className="flex items-center gap-1 w-full">
           <NumberInput
@@ -291,7 +305,7 @@ export const FillSection = memo(function FillSection({
             className="flex-1 min-w-0"
           />
           <KeyframeToggle
-            itemIds={itemIds}
+            itemIds={roundableIds}
             property="cornerRadius"
             currentValue={demixValue(cornerRadius, 0)}
           />
@@ -306,6 +320,7 @@ export const FillSection = memo(function FillSection({
           </Button>
         </div>
       </PropertyRow>
+      )}
     </PropertySection>
   )
 })

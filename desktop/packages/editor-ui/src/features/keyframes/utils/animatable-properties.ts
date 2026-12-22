@@ -21,6 +21,11 @@ const VISUAL_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
   'cornerRadius',
 ]
 
+/** Text has no box to round: its background has its own `backgroundRadius`. */
+const TEXT_BOX_ANIMATABLE_PROPERTIES = VISUAL_ANIMATABLE_PROPERTIES.filter(
+  (property) => property !== 'cornerRadius',
+)
+
 const VIDEO_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
   'cropLeft',
   'cropRight',
@@ -71,7 +76,7 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
       ]
     case 'text':
       return [
-        ...VISUAL_ANIMATABLE_PROPERTIES,
+        ...TEXT_BOX_ANIMATABLE_PROPERTIES,
         ...VIDEO_ANIMATABLE_PROPERTIES,
         ...TEXT_ANIMATABLE_PROPERTIES,
         ...styleAndEffectProperties,
@@ -97,7 +102,9 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
       return CONTROLLER_ANIMATABLE_PROPERTIES
     default:
       return [
-        ...VISUAL_ANIMATABLE_PROPERTIES,
+        ...(item.type === 'subtitle'
+          ? TEXT_BOX_ANIMATABLE_PROPERTIES
+          : VISUAL_ANIMATABLE_PROPERTIES),
         ...(item.type === 'image' ? VIDEO_ANIMATABLE_PROPERTIES : []),
         ...styleAndEffectProperties,
       ]
