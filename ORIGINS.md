@@ -215,6 +215,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-types/src/blend.rs` | `freecut` | `studio/src/types/blend-modes.ts` (the names and their indices) |
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
 | `desktop/apps/standalone/src/fonts/` | `v2` | Space Grotesk UI subset, SIL OFL 1.1 in the same folder |
+| `desktop/packages/electron-main/src/workspace-startup.ts` | `v2` | Workspace startup and bundled library selection |
 | `desktop/packages/electron-main/src/example-projects.ts`, `desktop/packages/electron-main/src/example-projects.test.ts` | `v2` | Staged example library installation, collision handling and recovery tests |
 | `desktop/packages/electron-main/src/viewer-ipc.ts` | `v2` | IPC channels and handlers for the keyed media viewers (`source`, `trim-in`, `trim-out`) |
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |

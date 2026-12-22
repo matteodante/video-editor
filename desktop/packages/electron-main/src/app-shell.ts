@@ -90,8 +90,7 @@ import {
 import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
 import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveShippedAi } from './ai-host'
 import { LiveLog } from './live-log'
-import { installExampleProjects } from './example-projects'
-import { WorkspaceFs } from './workspace-fs'
+import { openWorkspace } from './workspace-startup'
 import {
   createAppProtocolHandler,
   registerMediaIpc,
@@ -294,42 +293,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         liveLog?.write(payload.source, payload.event, payload.data, payload.level ?? 'info')
       }
     })
-    const cacheDir =
-      process.env.EDITOR_CACHE_DIR ??
-      path.join(app.getPath('appData'), `${options.scheme}-cache`)
-    const defaultWorkspace =
-      options.defaultWorkspace ??
-      process.env.EDITOR_WORKSPACE ??
-      path.join(app.getPath('documents'), `${options.appTitle} Projects`)
-
-    const workspaceFs = new WorkspaceFs({
-      userDataDir: app.getPath('userData'),
-      cacheDir,
-      scheme: options.scheme,
-      defaultWorkspace,
-    })
-    const { activePath } = await workspaceFs.ensureInitialized()
-    // A library named by the environment belongs to a script or a test: it gets the examples only when asked to.
-    const examplesDir =
-      process.env.EDITOR_EXAMPLES_DIR ??
-      (process.env.EDITOR_WORKSPACE
-        ? undefined
-        : app.isPackaged
-          ? path.join(process.resourcesPath, 'examples')
-          : options.developmentExamples)
-    if (activePath && examplesDir) {
-      await installExampleProjects({
-        examplesDir,
-        workspaceDir: activePath,
-        userDataDir: app.getPath('userData'),
-      })
-        .then((added) => {
-          if (added.length > 0) liveLog?.write('main', 'examples.installed', { added })
-        })
-        .catch((error: unknown) => {
-          liveLog?.write('main', 'examples.error', { message: String(error) }, 'warn')
-        })
-    }
+    const workspaceFs = await openWorkspace(app, options, liveLog)
 
     protocol.handle(
       options.scheme,
@@ -616,7 +580,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         playerHeight: req.height,
         devicePixelRatio: req.devicePixelRatio,
         quality: req.quality ?? 1,
-        cacheDir,
+        cacheDir: workspaceFs.cacheDir,
         journalPath: safeJournalPath,
         compositionId: req.compositionId ?? null,
         hdr: req.hdr === true,

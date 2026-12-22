@@ -146,7 +146,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/shared/utils/audio-eq.ts', 1369],
   ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', 1212],
   ['packages/editor-ui/src/studio/sdk/types.ts', 3278],
-  ['packages/electron-main/src/app-shell.ts', 890],
+  ['packages/electron-main/src/app-shell.ts', 878],
   ['packages/electron-main/src/preload.ts', 1211],
   ['packages/electron-main/src/workspace-ipc.ts', 888],
   ['packages/host-bridge/src/index.ts', 1570],

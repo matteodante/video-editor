@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { installExampleProjects } from './example-projects'
+import { resolveExamplesDir } from './workspace-startup'
 
 describe('installExampleProjects', () => {
   let root: string
@@ -135,6 +136,14 @@ describe('installExampleProjects', () => {
     await expect(installExampleProjects(options())).rejects.toThrow()
     expect(await fs.readFile(dir('workspace/index.json'), 'utf8')).toBe('{')
     await expect(fs.access(dir('profile/example-projects.json'))).rejects.toThrow()
+  })
+
+  it('only seeds isolated workspaces on explicit opt-in', () => {
+    const env = { EDITOR_WORKSPACE: dir('workspace') }
+    expect(resolveExamplesDir(env, dir('library'))).toBeUndefined()
+    expect(resolveExamplesDir({ ...env, EDITOR_EXAMPLES_DIR: dir('override') }, dir('library')))
+      .toBe(dir('override'))
+    expect(resolveExamplesDir({}, dir('library'))).toBe(dir('library'))
   })
 
   it('does nothing when the app ships no examples', async () => {
