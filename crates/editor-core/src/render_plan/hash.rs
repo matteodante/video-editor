@@ -1,4 +1,5 @@
 use super::builder::DependencyMemo;
+use super::scene3d_hash::hash_non_default_transform_3d;
 use super::sha256::Sha256;
 use crate::effects::{Effect, Param};
 use crate::graph::{Binding, Reference};
@@ -10,7 +11,7 @@ use crate::pin::CornerPin;
 use crate::project::{
     ClipLook, Content, EmbeddedAudio, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind,
     MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
-    Transform3D, TriangleDirection,
+    TriangleDirection,
 };
 use crate::shape::ShapeStyle;
 use crate::subtitle::SubtitleSegment;
@@ -95,6 +96,7 @@ fn hash_dependency_graph<'a>(
                         h.u8(2);
                         h.i64_le(pl.from);
                         hash_transform_props(h, pl.transform.as_ref());
+                        hash_non_default_transform_3d(h, &pl.transform_3d);
                         hash_transform_override(h, pl.live.as_ref());
                         hash_motion_layers(h, &pl.motion_layers);
                         hash_motion_modifiers(h, &pl.motion_modifiers);
@@ -195,6 +197,7 @@ fn hash_dependency_graph<'a>(
                         h.i64_le(pl.from);
                         h.i64_le(pl.duration_in_frames);
                         hash_transform_props(h, pl.transform.as_ref());
+                        hash_non_default_transform_3d(h, &pl.transform_3d);
                         hash_transform_override(h, pl.live.as_ref());
                         hash_motion_layers(h, &pl.motion_layers);
                         hash_motion_modifiers(h, &pl.motion_modifiers);
@@ -425,15 +428,6 @@ pub(super) fn hash_transform_props(h: &mut Sha256, t: Option<&TransformPropertie
     h.bool(t.flip_horizontal);
     h.bool(t.flip_vertical);
     h.bool(t.aspect_ratio_locked.unwrap_or(true));
-}
-
-pub(super) fn hash_transform_3d(h: &mut Sha256, t: &Transform3D) {
-    h.bool(t.is_3d);
-    for arr in [t.position, t.scale, t.anchor, t.rotation, t.orientation] {
-        for v in arr {
-            h.f64_le(v);
-        }
-    }
 }
 
 pub(super) fn hash_crop(h: &mut Sha256, c: Option<&CropSettings>) {

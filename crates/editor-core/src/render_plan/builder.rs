@@ -3,8 +3,12 @@ use super::hash::{
     hash_foreign_reads, hash_item_dependencies, hash_item_keyframes, hash_layer_styles,
     hash_mask_layer, hash_metadata_value, hash_motion_blur, hash_motion_layers,
     hash_motion_modifiers, hash_parent_chain, hash_pin, hash_reference, hash_shadow_range,
-    hash_shape_style, hash_stabilization, hash_subtitle, hash_text_style, hash_transform_3d,
-    hash_transform_override, hash_transform_props, hash_transition_timing,
+    hash_shape_style, hash_stabilization, hash_subtitle, hash_text_style, hash_transform_override,
+    hash_transform_props, hash_transition_timing,
+};
+use super::scene3d_hash::{
+    auto_orient_tag, hash_gltf_model_ref, hash_layer_material_3d, hash_media_ref,
+    hash_non_default_transform_3d, hash_timeline_scene_3d, hash_transform_3d,
 };
 use super::sha256::Sha256;
 use super::{
@@ -15,8 +19,7 @@ use crate::compose::Scene;
 use crate::effects::Effect;
 use crate::graph::Binding;
 use crate::project::{
-    AdjustmentLayer, AutoOrientMode, Content, Draw, Layer, Project, Timeline, TrackMatteMode,
-    TransitionDraw,
+    AdjustmentLayer, Content, Draw, Layer, Project, Timeline, TrackMatteMode, TransitionDraw,
 };
 use crate::timeline::video::source_seconds;
 use crate::transitions::Property as TransitionProperty;
@@ -126,6 +129,7 @@ impl DependencyMemo {
             h.i64_le(l.from);
             h.i64_le(l.duration_in_frames);
             hash_transform_props(&mut h, l.transform.as_ref());
+            hash_non_default_transform_3d(&mut h, &l.transform_3d);
             hash_transform_override(&mut h, l.live.as_ref());
             hash_motion_layers(&mut h, &l.motion_layers);
             hash_motion_modifiers(&mut h, &l.motion_modifiers);
@@ -347,7 +351,8 @@ impl<'a> GraphBuilder<'a> {
             active_draws
         };
 
-        let out_hash = self.hash_output(comp_id, timeline, &final_inputs, canvas, background);
+        let out_hash =
+            self.hash_output(comp_id, timeline, frame, &final_inputs, canvas, background);
         let root_id = self.push_node(
             RenderNodeKind::Output {
                 comp_id: comp_id.map(str::to_owned),
@@ -759,6 +764,7 @@ impl<'a> GraphBuilder<'a> {
         &self,
         comp_id: Option<&str>,
         timeline: &Timeline,
+        frame: i64,
         inputs: &[RenderNodeId],
         canvas: (u32, u32),
         background: Option<[u8; 3]>,
@@ -776,10 +782,12 @@ impl<'a> GraphBuilder<'a> {
             }
             None => h.u8(0),
         }
-        super::scene3d_hash::hash_timeline_scene_3d(
+        hash_timeline_scene_3d(
             self.project,
             self.media_fingerprints,
             timeline,
+            frame,
+            &self.memo,
             &mut h,
         );
         h.u64_le(inputs.len() as u64);
@@ -821,12 +829,7 @@ impl<'a> GraphBuilder<'a> {
         h.i64_le(layer.duration_in_frames);
         h.u32_le(layer.blend_mode);
         h.bool(layer.is_guide);
-        h.u8(match layer.auto_orient {
-            AutoOrientMode::Off => 0,
-            AutoOrientMode::TowardsPointOfInterest => 1,
-            AutoOrientMode::AlongPath => 2,
-            AutoOrientMode::TowardsCamera => 3,
-        });
+        h.u8(auto_orient_tag(layer.auto_orient));
         h.option_f64(layer.time_remap);
         h.f64_le(layer.fade_in_seconds);
         h.f64_le(layer.fade_out_seconds);
@@ -840,7 +843,7 @@ impl<'a> GraphBuilder<'a> {
         }
         hash_transform_props(&mut h, layer.transform.as_ref());
         hash_transform_3d(&mut h, &layer.transform_3d);
-        super::scene3d_hash::hash_layer_material_3d(&mut h, layer.material_3d.as_ref());
+        hash_layer_material_3d(&mut h, layer.material_3d.as_ref());
         h.u8(u8::from(layer.collapse_transformations));
         hash_crop(&mut h, layer.crop.as_ref());
         hash_pin(&mut h, layer.pin.as_ref());
@@ -972,22 +975,13 @@ impl<'a> GraphBuilder<'a> {
             }
             Content::GltfModel(model) => {
                 h.u8(8);
-                self.hash_media_ref(&mut h, &model.media_id);
-                h.f64_le(model.scale);
-                h.f64_le(model.ibl_intensity);
-                h.bool(model.casts_shadows);
-                h.bool(model.receives_shadows);
-                h.option_f64(model.metallic_override);
-                h.option_f64(model.roughness_override);
-                for c in model.base_color_tint {
-                    h.f64_le(c);
-                }
+                hash_gltf_model_ref(self.project, self.media_fingerprints, &mut h, model);
             }
         }
         h.finish()
     }
 
     fn hash_media_ref(&self, h: &mut Sha256, media_id: &str) {
-        super::scene3d_hash::hash_media_ref(self.project, self.media_fingerprints, h, media_id);
+        hash_media_ref(self.project, self.media_fingerprints, h, media_id);
     }
 }

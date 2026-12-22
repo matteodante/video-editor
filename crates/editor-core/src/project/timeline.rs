@@ -325,6 +325,14 @@ impl Timeline {
         for audio in &self.audio {
             ids.push(audio.media_id.as_str());
         }
+        if let Some(sky_media) = self
+            .scene_3d
+            .sky
+            .as_ref()
+            .and_then(|s| s.media_id.as_deref())
+        {
+            ids.push(sky_media);
+        }
         ids
     }
 
