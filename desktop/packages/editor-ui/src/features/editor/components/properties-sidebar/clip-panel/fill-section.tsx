@@ -48,7 +48,7 @@ export const FillSection = memo(function FillSection({
   const { t } = useTranslation()
   const itemIds = useMemo(() => items.map((item) => item.id), [items])
   // Text has no box to round: its background has its own radius.
-  const roundableItems = useMemo(
+  const roundableItems = useMemo<TimelineItem[]>(
     () => items.filter((item) => item.type !== 'text' && item.type !== 'subtitle'),
     [items],
   )
