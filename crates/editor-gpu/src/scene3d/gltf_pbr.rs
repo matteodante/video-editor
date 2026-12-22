@@ -479,7 +479,7 @@ impl PbrMeshRenderer {
     pub fn draw_meshes_into(
         &self,
         device: &wgpu::Device,
-        queue: Option<&wgpu::Queue>,
+        _queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
         pool: &TexturePool,
         target: &mut Scene3dBinTarget,
@@ -564,6 +564,8 @@ impl PbrMeshRenderer {
         });
 
         // 3. Pooled 1x1 white texture for untextured materials (zero direct `.create_texture(` calls).
+        // Always initialise via a render-pass clear on `encoder` (never `queue.write_texture`) so
+        // recycling a 1x1 pooled texture within the same unsubmitted command buffer stays ordered.
         let needs_white = draws.iter().any(|d| d.base_color_view.is_none());
         let white_tex = needs_white.then(|| {
             let tex = pool.take(
@@ -571,42 +573,22 @@ impl PbrMeshRenderer {
                 "scene3d pbr white 1x1",
                 (1, 1),
                 wgpu::TextureFormat::Rgba8Unorm,
-                wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
             );
-            if let Some(q) = queue {
-                q.write_texture(
-                    tex.texture().as_image_copy(),
-                    &[255u8, 255, 255, 255],
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(4),
-                        rows_per_image: Some(1),
+            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene3d pbr white 1x1 clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: tex.view(),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
                     },
-                    wgpu::Extent3d {
-                        width: 1,
-                        height: 1,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            } else {
-                // Fallback when no queue is provided: clear 1x1 render target to solid white.
-                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("scene3d pbr white 1x1 clear"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: tex.view(),
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    ..Default::default()
-                });
-            }
+                })],
+                depth_stencil_attachment: None,
+                ..Default::default()
+            });
             tex
         });
 

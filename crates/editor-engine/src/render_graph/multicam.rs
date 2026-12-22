@@ -244,7 +244,7 @@ pub fn placement_for_rect(rect: [f32; 4]) -> LayerPlacement {
 fn pooled_solid_swatch(
     compositor: &Compositor,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
     label: &str,
     rgba: [u8; 4],
 ) -> Picture {
@@ -253,18 +253,29 @@ fn pooled_solid_swatch(
         label,
         (1, 1),
         wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
     );
-    queue.write_texture(
-        tex.texture().as_image_copy(),
-        &rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4),
-            rows_per_image: Some(1),
-        },
-        tex.texture().size(),
-    );
+    // Clear via render pass on `encoder` (never `queue.write_texture`) so two multicam draws
+    // sharing one unsubmitted command buffer cannot overwrite each other's recycled 1x1 swatch.
+    let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: tex.view(),
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color {
+                    r: f64::from(rgba[0]) / 255.0,
+                    g: f64::from(rgba[1]) / 255.0,
+                    b: f64::from(rgba[2]) / 255.0,
+                    a: f64::from(rgba[3]) / 255.0,
+                }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        ..Default::default()
+    });
     Picture::from_pooled(tex)
 }
 
@@ -274,7 +285,7 @@ fn pooled_solid_swatch(
 /// Uses `compositor.pool()` for all intermediate swatch textures (zero direct `.create_texture(` calls).
 pub fn render_multicam_grid_into(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    _queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
     compositor: &Compositor,
     target: &wgpu::Texture,
@@ -297,7 +308,7 @@ pub fn render_multicam_grid_into(
         pooled_solid_swatch(
             compositor,
             device,
-            queue,
+            encoder,
             "multicam active tally",
             [
                 spec.active_border_color[0],
@@ -311,7 +322,7 @@ pub fn render_multicam_grid_into(
         pooled_solid_swatch(
             compositor,
             device,
-            queue,
+            encoder,
             "multicam cell frame",
             [
                 spec.inactive_border_color[0],

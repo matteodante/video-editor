@@ -353,7 +353,7 @@ impl TwoTierNodeCache {
     pub fn lookup(
         &self,
         device: &wgpu::Device,
-        queue: Option<&wgpu::Queue>,
+        encoder: &mut wgpu::CommandEncoder,
         pool: &TexturePool,
         hash: ContentHash,
         expected_format: wgpu::TextureFormat,
@@ -366,12 +366,11 @@ impl TwoTierNodeCache {
             return Some(pic);
         }
 
-        let queue = queue?;
         let Some(disk_mtx) = &self.disk else {
             return None;
         };
         let entry = disk_mtx.lock().ok()?.get(hash)?;
-        if entry.format != expected_format {
+        if entry.format != expected_format || entry.width == 0 || entry.height == 0 {
             return None;
         }
         let (_, bpp) = format_tag(entry.format)?;
@@ -385,14 +384,37 @@ impl TwoTierNodeCache {
             entry.format,
             usage,
         );
-        queue.write_texture(
-            pooled.texture().as_image_copy(),
-            &entry.bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(entry.width.saturating_mul(bpp as u32)),
-                rows_per_image: Some(entry.height),
+        // Upload via a staging buffer copy recorded on `encoder` (never `queue.write_texture`)
+        // so recycling a pooled texture after an earlier SSD hit within the same command buffer
+        // executes strictly in encoder order without aliasing pixels.
+        let tight_row = (entry.width.saturating_mul(bpp as u32)) as usize;
+        let padded_row = tight_row.div_ceil(256) * 256;
+        let mut padded = vec![0u8; padded_row.saturating_mul(entry.height as usize)];
+        for y in 0..entry.height as usize {
+            let src = y.saturating_mul(tight_row);
+            let dst = y.saturating_mul(padded_row);
+            if let Some(row) = entry.bytes.get(src..src + tight_row) {
+                padded[dst..dst + tight_row].copy_from_slice(row);
+            }
+        }
+        let staging = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("render-graph ssd hit staging"),
+                contents: &padded,
+                usage: wgpu::BufferUsages::COPY_SRC,
             },
+        );
+        encoder.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row as u32),
+                    rows_per_image: Some(entry.height),
+                },
+            },
+            pooled.texture().as_image_copy(),
             pooled.texture().size(),
         );
         let pic = Picture::from_pooled(pooled);

@@ -200,7 +200,7 @@ impl<'a> ExecContext<'_, 'a, '_, '_> {
         }
         let scene = self.scene_for_comp(comp_id)?;
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        if cacheable && let Some(cached) = self.lookup_cached(hash) {
+        if cacheable && let Some(cached) = self.lookup_cached(encoder, hash) {
             return Ok(vec![(on_canvas(size, 0), Source::Drawn(Rc::new(cached)))]);
         }
         let layer: &'a Layer = scene

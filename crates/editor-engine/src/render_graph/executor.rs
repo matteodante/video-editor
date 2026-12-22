@@ -231,17 +231,14 @@ fn ensure_draws<'m, 'a>(
 
 fn lookup_cached_node(
     drawer: &FrameDrawer<'_, '_>,
+    encoder: &mut wgpu::CommandEncoder,
     diag: &mut RenderGraphDiagnostics,
     hash: ContentHash,
 ) -> Option<Picture> {
     let cache = drawer.node_cache?;
-    let queue = drawer
-        .queue
-        .or_else(|| drawer.video.and_then(|v| v.queue))
-        .or_else(|| drawer.text.map(|t| t.queue));
     cache.lookup(
         drawer.device,
-        queue,
+        encoder,
         drawer.compositor.pool(),
         hash,
         drawer.format,
@@ -282,8 +279,12 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             .map(|scene| scene.measured(measurer))
     }
 
-    pub(super) fn lookup_cached(&mut self, hash: ContentHash) -> Option<Picture> {
-        lookup_cached_node(self.drawer, self.diag, hash)
+    pub(super) fn lookup_cached(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        hash: ContentHash,
+    ) -> Option<Picture> {
+        lookup_cached_node(self.drawer, encoder, self.diag, hash)
     }
 
     pub(super) fn store_cached(
@@ -437,7 +438,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         canvas: (u32, u32),
         background: Option<[u8; 3]>,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
-        if let Some(cached) = self.lookup_cached(hash) {
+        if let Some(cached) = self.lookup_cached(encoder, hash) {
             return Ok(vec![(
                 full_canvas_placement(canvas, 0),
                 Source::Drawn(Rc::new(cached)),
@@ -502,7 +503,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
         let scene = self.scene_for_comp(comp_id)?;
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        if let Some(cached) = self.lookup_cached(hash) {
+        if let Some(cached) = self.lookup_cached(encoder, hash) {
             return Ok(vec![(
                 full_canvas_placement(size, 0),
                 Source::Drawn(Rc::new(cached)),
@@ -582,7 +583,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
 
         if has_effects
             && cacheable
-            && let Some(cached) = self.lookup_cached(hash)
+            && let Some(cached) = self.lookup_cached(encoder, hash)
         {
             let mut after = canvas_placement(&scene, layer, frame).map_err(|e| e.0)?;
             if self.drawer.effects.is_some_and(|kit| kit.masks_before) {
@@ -664,7 +665,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         .graph
                         .node(sub_id)
                         .map_or(ContentHash::ZERO, |n| n.hash);
-                    let pic = if let Some(cached_sub) = self.lookup_cached(sub_hash) {
+                    let pic = if let Some(cached_sub) = self.lookup_cached(encoder, sub_hash) {
                         cached_sub
                     } else {
                         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
@@ -774,7 +775,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             })
             .ok_or_else(|| format!("missing transition at draw {draw_index}"))?;
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        if let Some(cached) = lookup_cached_node(self.drawer, self.diag, hash) {
+        if let Some(cached) = lookup_cached_node(self.drawer, encoder, self.diag, hash) {
             let placement = editor_core::compose::transition_placement(&scene, t_draw, frame)
                 .map_err(|e| e.0)?;
             return Ok(vec![(placement, Source::Drawn(Rc::new(cached)))]);

@@ -32,6 +32,10 @@ pub struct LiquifyGpuField<'a> {
 pub struct LiquifyRenderer {
     format: wgpu::TextureFormat,
     pool: TexturePool,
+    /// Non-recycling pool for `upload_field()` textures populated via `queue.write_texture`:
+    /// dropping a field handle before the caller submits its command encoder must never hand
+    /// that texture back to a subsequent `upload_field()` call on the same frame.
+    upload_pool: TexturePool,
     bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
 }
@@ -119,12 +123,13 @@ impl LiquifyRenderer {
         Self {
             format,
             pool,
+            upload_pool: TexturePool::with_limits(0, 0),
             bgl,
             pipeline,
         }
     }
 
-    /// Uploads a baked Liquify displacement field into a pooled `Rg32Float` texture for reuse across frames.
+    /// Uploads a baked Liquify displacement field into an owned `Rg32Float` texture for reuse across frames.
     pub fn upload_field(
         &self,
         device: &wgpu::Device,
@@ -143,7 +148,7 @@ impl LiquifyRenderer {
             ));
         }
 
-        let disp_tex = self.pool.take(
+        let disp_tex = self.upload_pool.take(
             device,
             "liquify-displacement",
             (gw, gh),

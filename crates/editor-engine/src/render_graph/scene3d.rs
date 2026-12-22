@@ -52,6 +52,7 @@ struct CachedGltfPrimitiveGpu {
     mesh: GpuMesh,
     node_matrix: Mat4,
     material: GltfMaterialData,
+    base_color_pic: Option<Picture>,
     tex_has_alpha: bool,
 }
 
@@ -576,6 +577,58 @@ fn resolve_media_file(drawer: &FrameDrawer<'_, '_>, media_id: &str) -> Result<Pa
     Err(format!("glTF media `{media_id}` path not found"))
 }
 
+fn upload_rgba8_on_encoder(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    pool: &editor_gpu::pool::TexturePool,
+    label: &str,
+    (tw, th): (u32, u32),
+    rgba: &[u8],
+) -> PooledTexture {
+    let tex = pool.take(
+        device,
+        label,
+        (tw, th),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
+    let tight_row = (tw * 4) as usize;
+    let padded_row = tight_row.div_ceil(256) * 256;
+    let mut padded = vec![0u8; padded_row.saturating_mul(th as usize)];
+    for y in 0..th as usize {
+        let src = y * tight_row;
+        let dst = y * padded_row;
+        if let Some(row) = rgba.get(src..src + tight_row) {
+            padded[dst..dst + tight_row].copy_from_slice(row);
+        }
+    }
+    let staging = wgpu::util::DeviceExt::create_buffer_init(
+        device,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("scene3d gltf staging"),
+            contents: &padded,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        },
+    );
+    encoder.copy_buffer_to_texture(
+        wgpu::TexelCopyBufferInfo {
+            buffer: &staging,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row as u32),
+                rows_per_image: Some(th),
+            },
+        },
+        tex.texture().as_image_copy(),
+        wgpu::Extent3d {
+            width: tw,
+            height: th,
+            depth_or_array_layers: 1,
+        },
+    );
+    tex
+}
+
 fn ensure_gltf_cached(
     cache: &mut Scene3dAssetCache,
     device: &wgpu::Device,
@@ -584,6 +637,10 @@ fn ensure_gltf_cached(
 ) -> Result<String, String> {
     let path = resolve_media_file(drawer, media_id)?;
     let key = path.to_string_lossy().into_owned();
+    let queue = drawer
+        .queue
+        .or_else(|| drawer.video.and_then(|v| v.queue))
+        .or_else(|| drawer.text.map(|t| t.queue));
     if !cache.gltf_models.contains_key(&key) {
         let loaded = load_gltf_file(&path)?;
         let mut prims = Vec::with_capacity(loaded.primitives.len());
@@ -595,16 +652,33 @@ fn ensure_gltf_cached(
                 &prim.indices,
             );
             let tex_has_alpha = gltf_texture_has_alpha(prim.material.base_color_rgba.as_ref());
+            let base_color_pic = match (&prim.material.base_color_rgba, queue) {
+                (Some((tw, th, rgba)), Some(q)) => {
+                    Some(Picture::upload(device, q, rgba, (*tw, *th)))
+                }
+                _ => None,
+            };
             prims.push(CachedGltfPrimitiveGpu {
                 mesh,
                 node_matrix: prim.node_matrix,
                 material: prim.material,
+                base_color_pic,
                 tex_has_alpha,
             });
         }
         cache
             .gltf_models
             .insert(key.clone(), CachedGltfGpu { primitives: prims });
+    } else if let Some(q) = queue
+        && let Some(cached) = cache.gltf_models.get_mut(&key)
+    {
+        for prim in &mut cached.primitives {
+            if prim.base_color_pic.is_none()
+                && let Some((tw, th, rgba)) = &prim.material.base_color_rgba
+            {
+                prim.base_color_pic = Some(Picture::upload(device, q, rgba, (*tw, *th)));
+            }
+        }
     }
     Ok(key)
 }
@@ -816,35 +890,22 @@ fn render_3d_bin(
         });
     }
 
-    // Upload any embedded glTF PNG base-color textures into pooled textures (dropped when bin ends).
+    // Only fall back to encoder-ordered staging copies if a glTF primitive was cached without a queue.
     let mut gltf_tex_indices: Vec<Vec<Option<usize>>> = Vec::with_capacity(pending_gltfs.len());
     for g in &pending_gltfs {
         let mut per_prim = Vec::new();
         if let Some(cached) = cache.gltf_models.get(&g.cache_key) {
             for prim in &cached.primitives {
-                if let (Some((tw, th, rgba)), Some(q)) =
-                    (&prim.material.base_color_rgba, drawer.queue)
+                if prim.base_color_pic.is_none()
+                    && let Some((tw, th, rgba)) = &prim.material.base_color_rgba
                 {
-                    let tex = renderer.pool().take(
+                    let tex = upload_rgba8_on_encoder(
                         drawer.device,
+                        encoder,
+                        renderer.pool(),
                         "scene3d gltf baseColor",
                         (*tw, *th),
-                        wgpu::TextureFormat::Rgba8Unorm,
-                        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    );
-                    q.write_texture(
-                        tex.texture().as_image_copy(),
                         rgba,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(tw * 4),
-                            rows_per_image: Some(*th),
-                        },
-                        wgpu::Extent3d {
-                            width: *tw,
-                            height: *th,
-                            depth_or_array_layers: 1,
-                        },
                     );
                     let idx = temp_pooled_textures.len();
                     temp_pooled_textures.push(tex);
@@ -927,11 +988,17 @@ fn render_3d_bin(
         if let Some(cached) = cache.gltf_models.get(&g.cache_key) {
             let scale_mat = Mat4::from_scale(Vec3::splat(g.scale.max(1e-4)));
             for (pi, prim) in cached.primitives.iter().enumerate() {
-                let tex_view = gltf_tex_indices
-                    .get(gi)
-                    .and_then(|v| v.get(pi))
-                    .and_then(|opt| *opt)
-                    .map(|idx| temp_pooled_textures[idx].view());
+                let tex_view = prim
+                    .base_color_pic
+                    .as_ref()
+                    .map(|p| p.level(0))
+                    .or_else(|| {
+                        gltf_tex_indices
+                            .get(gi)
+                            .and_then(|v| v.get(pi))
+                            .and_then(|opt| *opt)
+                            .map(|idx| temp_pooled_textures[idx].view())
+                    });
                 let base_color = [
                     prim.material.base_color_factor[0] * g.base_color_tint[0],
                     prim.material.base_color_factor[1] * g.base_color_tint[1],
