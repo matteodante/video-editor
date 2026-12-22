@@ -106,8 +106,8 @@ pub struct Scene3dRenderer {
     wire_pipeline: wgpu::RenderPipeline,
     pbr: PbrMeshRenderer,
     mip_gen: MipGenerator,
-    sky: SkyRenderer,
-    accum: MotionBlurAccumulator,
+    sky: std::sync::OnceLock<SkyRenderer>,
+    accum: std::sync::OnceLock<MotionBlurAccumulator>,
 }
 
 impl Scene3dRenderer {
@@ -477,8 +477,6 @@ impl Scene3dRenderer {
 
         let pbr = PbrMeshRenderer::new(device, format, working);
         let mip_gen = MipGenerator::new(device, format);
-        let sky = SkyRenderer::new(device, format, working);
-        let accum = MotionBlurAccumulator::new(device, format, working);
 
         Self {
             format,
@@ -498,13 +496,14 @@ impl Scene3dRenderer {
             wire_pipeline,
             pbr,
             mip_gen,
-            sky,
-            accum,
+            sky: std::sync::OnceLock::new(),
+            accum: std::sync::OnceLock::new(),
         }
     }
 
-    pub fn accum(&self) -> &MotionBlurAccumulator {
-        &self.accum
+    pub fn accum(&self, device: &wgpu::Device) -> &MotionBlurAccumulator {
+        self.accum
+            .get_or_init(|| MotionBlurAccumulator::new(device, self.format, self.working))
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -537,6 +536,7 @@ impl Scene3dRenderer {
         shading: Scene3dShadingOptions,
     ) {
         self.sky
+            .get_or_init(|| SkyRenderer::new(device, self.format, self.working))
             .draw_into(device, encoder, &self.pool, target, camera, sky, shading);
     }
 

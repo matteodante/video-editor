@@ -401,7 +401,8 @@ fn execute_scene_3d_inner(
             && resolve_camera_state(base_scene, frame, options.view_preset, options.custom_orbit)
                 .dof_enabled;
         if sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)) {
-            let mut accum = renderer.accum().begin(drawer.device, renderer.pool(), size);
+            let accum_pass = renderer.accum(drawer.device);
+            let mut accum = accum_pass.begin(drawer.device, renderer.pool(), size);
             let convert_srgb = drawer.color.is_none();
             let mut diag = RenderGraphDiagnostics::default();
             for k in 0..sample_count {
@@ -428,7 +429,7 @@ fn execute_scene_3d_inner(
                 )?;
                 diag = sample_diag;
                 let sub_pic = drawer.flush_layers_to_picture(encoder, &raw, size)?;
-                renderer.accum().accumulate(
+                accum_pass.accumulate(
                     drawer.device,
                     encoder,
                     &mut accum,
@@ -437,7 +438,7 @@ fn execute_scene_3d_inner(
                     convert_srgb,
                 );
             }
-            let final_pic = renderer.accum().resolve(
+            let final_pic = accum_pass.resolve(
                 drawer.device,
                 encoder,
                 renderer.pool(),
@@ -515,28 +516,24 @@ fn execute_scene_3d_sample(
         camera = jitter_camera_for_dof(&camera, sample_idx, total_samples);
     }
     let shadow_extent = (root_scene.logical.0.max(root_scene.logical.1) as f32).max(256.0);
-    let scene_bounds = compute_scene_3d_bounds(drawer.project, &bins);
-    let shadow_fit = ShadowFitContext {
-        camera: &camera,
-        scene_bounds,
-    };
+    let shadow_fit = root_scene
+        .timeline
+        .lights()
+        .iter()
+        .any(|l| l.enabled && l.casts_shadows && l.shadow_fit_camera)
+        .then(|| ShadowFitContext {
+            camera: &camera,
+            scene_bounds: compute_scene_3d_bounds(drawer.project, &bins),
+        });
     let lights = resolve_active_lights_with_fit(
         &root_scene,
         root_scene.frame_time(frame),
         shadow_extent,
-        Some(&shadow_fit),
+        shadow_fit.as_ref(),
     );
-    let active_camera =
-        if options.show_camera_wireframe && options.view_preset != CameraViewPreset::ActiveCamera {
-            Some(resolve_camera_state(
-                &root_scene,
-                frame,
-                CameraViewPreset::ActiveCamera,
-                None,
-            ))
-        } else {
-            None
-        };
+    let active_camera = (options.show_camera_wireframe
+        && options.view_preset != CameraViewPreset::ActiveCamera)
+        .then(|| resolve_camera_state(&root_scene, frame, CameraViewPreset::ActiveCamera, None));
 
     let draws = if omit_guide_layers {
         root_scene.timeline.draws_for_export(frame)

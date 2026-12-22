@@ -100,12 +100,19 @@ impl Scene3dShadingOptions {
 
 /// Per-light pooled `Depth32Float` shadow maps returned to [`TexturePool`] immediately on drop.
 /// Each active shadow slot is allocated at the exact resolution requested by its light (clamped to
-/// adapter limits); unused slots hold a tiny 4x4 cleared dummy texture.
+/// adapter limits); unused binding slots reuse slot 0 (or a single shared 4x4 dummy when no
+/// shadow-casting lights are active) so zero dummy clears run on normal shadow-lit frames.
 pub struct ShadowAtlas {
-    pub maps: [PooledTexture; MAX_SHADOW_MAPS],
+    maps: Vec<PooledTexture>,
     pub slot_sizes: [(u32, u32); MAX_SHADOW_MAPS],
     pub total_bytes: u64,
     pub shadow_count: u32,
+}
+
+impl ShadowAtlas {
+    pub fn slot_view(&self, slot: usize) -> &wgpu::TextureView {
+        self.maps.get(slot).unwrap_or(&self.maps[0]).view()
+    }
 }
 
 /// One mesh draw submitted to the depth-only shadow-map pass.
@@ -236,35 +243,33 @@ impl ShadowRenderer {
 
         let depth_usage =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let mut take_dummy = || {
-            let tex = pool.take(
+
+        if shadow_lights.is_empty() || casters.is_empty() {
+            let dummy = pool.take(
                 device,
                 "scene3d shadow dummy",
                 (4, 4),
                 wgpu::TextureFormat::Depth32Float,
                 depth_usage,
             );
-            let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d shadow dummy clear"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: tex.view(),
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+            {
+                let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("scene3d shadow dummy clear"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: dummy.view(),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
                     }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            tex
-        };
-
-        if shadow_lights.is_empty() || casters.is_empty() {
-            let maps = std::array::from_fn(|_| take_dummy());
+                    ..Default::default()
+                });
+            }
             return (
                 ShadowAtlas {
-                    maps,
+                    maps: vec![dummy],
                     slot_sizes: [(4, 4); MAX_SHADOW_MAPS],
                     total_bytes: 0,
                     shadow_count: 0,
@@ -276,22 +281,19 @@ impl ShadowRenderer {
         let adapter_max = device.limits().max_texture_dimension_2d.clamp(256, 4096);
         let mut slot_sizes = [(4u32, 4u32); MAX_SHADOW_MAPS];
         let mut total_bytes = 0u64;
-        let maps: [PooledTexture; MAX_SHADOW_MAPS] = std::array::from_fn(|slot_idx| {
-            if let Some(&(_, _, req_res)) = shadow_lights.get(slot_idx) {
-                let res = req_res.clamp(256, adapter_max);
-                slot_sizes[slot_idx] = (res, res);
-                total_bytes += u64::from(res) * u64::from(res) * 4;
-                pool.take(
-                    device,
-                    "scene3d shadow map",
-                    (res, res),
-                    wgpu::TextureFormat::Depth32Float,
-                    depth_usage,
-                )
-            } else {
-                take_dummy()
-            }
-        });
+        let mut maps = Vec::with_capacity(shadow_lights.len());
+        for (slot_idx, &(_, _, req_res)) in shadow_lights.iter().enumerate() {
+            let res = req_res.clamp(256, adapter_max);
+            slot_sizes[slot_idx] = (res, res);
+            total_bytes += u64::from(res) * u64::from(res) * 4;
+            maps.push(pool.take(
+                device,
+                "scene3d shadow map",
+                (res, res),
+                wgpu::TextureFormat::Depth32Float,
+                depth_usage,
+            ));
+        }
 
         let mut draw_bgs: Vec<Vec<wgpu::BindGroup>> = Vec::with_capacity(shadow_lights.len());
         for &(_, light_vp, _) in &shadow_lights {

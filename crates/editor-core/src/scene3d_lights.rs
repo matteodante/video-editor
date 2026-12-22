@@ -374,70 +374,81 @@ pub fn evaluate_light_3d_at(
         })
         .unwrap_or(Mat4::IDENTITY);
 
-    let pos_arr = eval_light_vec3(
-        scene,
-        &light.id,
-        rel,
-        light.position,
-        &PropertyId::LightPosition,
-        Some(&PropertyId::Position),
-        [&PropertyId::X, &PropertyId::Y, &PropertyId::Z],
-    );
-    let target_arr = eval_light_vec3(
-        scene,
-        &light.id,
-        rel,
-        light.target,
-        &PropertyId::LightTarget,
-        None,
-        [
-            &PropertyId::LightTargetX,
-            &PropertyId::LightTargetY,
-            &PropertyId::LightTargetZ,
-        ],
-    );
-    let dir_arr = eval_light_vec3(
-        scene,
-        &light.id,
-        rel,
-        light.direction,
-        &PropertyId::LightDirection,
-        None,
-        [
-            &PropertyId::LightDirectionX,
-            &PropertyId::LightDirectionY,
-            &PropertyId::LightDirectionZ,
-        ],
-    );
-    let color_arr = scene
-        .timeline
-        .keyframes(&light.id)
-        .map(|kf| eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color))
-        .unwrap_or(light.color);
-    let intensity = eval_light_scalar(
-        scene,
-        &light.id,
-        light.from,
-        frame,
-        &PropertyId::LightIntensity,
-        light.intensity,
-    );
-    let cone_angle_deg = eval_light_scalar(
-        scene,
-        &light.id,
-        light.from,
-        frame,
-        &PropertyId::LightConeAngle,
-        light.cone_angle_deg,
-    );
-    let cone_feather = eval_light_scalar(
-        scene,
-        &light.id,
-        light.from,
-        frame,
-        &PropertyId::LightConeFeather,
-        light.cone_feather,
-    );
+    let (pos_arr, target_arr, dir_arr, color_arr, intensity, cone_angle_deg, cone_feather) =
+        if let Some(kf) = scene.timeline.keyframes(&light.id) {
+            (
+                eval_light_vec3(
+                    scene,
+                    &light.id,
+                    rel,
+                    light.position,
+                    &PropertyId::LightPosition,
+                    Some(&PropertyId::Position),
+                    [&PropertyId::X, &PropertyId::Y, &PropertyId::Z],
+                ),
+                eval_light_vec3(
+                    scene,
+                    &light.id,
+                    rel,
+                    light.target,
+                    &PropertyId::LightTarget,
+                    None,
+                    [
+                        &PropertyId::LightTargetX,
+                        &PropertyId::LightTargetY,
+                        &PropertyId::LightTargetZ,
+                    ],
+                ),
+                eval_light_vec3(
+                    scene,
+                    &light.id,
+                    rel,
+                    light.direction,
+                    &PropertyId::LightDirection,
+                    None,
+                    [
+                        &PropertyId::LightDirectionX,
+                        &PropertyId::LightDirectionY,
+                        &PropertyId::LightDirectionZ,
+                    ],
+                ),
+                eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color),
+                eval_light_scalar(
+                    scene,
+                    &light.id,
+                    light.from,
+                    frame,
+                    &PropertyId::LightIntensity,
+                    light.intensity,
+                ),
+                eval_light_scalar(
+                    scene,
+                    &light.id,
+                    light.from,
+                    frame,
+                    &PropertyId::LightConeAngle,
+                    light.cone_angle_deg,
+                ),
+                eval_light_scalar(
+                    scene,
+                    &light.id,
+                    light.from,
+                    frame,
+                    &PropertyId::LightConeFeather,
+                    light.cone_feather,
+                ),
+            )
+        } else {
+            (
+                light.position,
+                light.target,
+                light.direction,
+                light.color,
+                light.intensity,
+                light.cone_angle_deg,
+                light.cone_feather,
+            )
+        };
 
     let local_pos = Vec3::new(pos_arr[0] as f32, pos_arr[1] as f32, pos_arr[2] as f32);
     let local_target = Vec3::new(

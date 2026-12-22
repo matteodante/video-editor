@@ -171,43 +171,88 @@ fn vogel_disk_offset(idx: u32, count: u32) -> vec2<f32> {
     return vec2<f32>(cos(theta), sin(theta)) * r;
 }
 
-fn shadow_map_dims(slot: i32) -> vec2<i32> {
-    if (slot == 0) {
-        return vec2<i32>(textureDimensions(shadow_map_0));
+fn pcf_3x3_tex(
+    tex: texture_depth_2d,
+    base_uv: vec2<f32>,
+    uv_min: vec2<f32>,
+    uv_max: vec2<f32>,
+    spread: vec2<f32>,
+    depth_ref: f32,
+) -> f32 {
+    var lit_sum: f32 = 0.0;
+    for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
+        for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
+            let offset = vec2<f32>(f32(dx), f32(dy)) * spread;
+            let tap_uv = clamp(base_uv + offset, uv_min, uv_max);
+            lit_sum = lit_sum + textureSampleCompareLevel(tex, shadow_sampler, tap_uv, depth_ref);
+        }
     }
-    if (slot == 1) {
-        return vec2<i32>(textureDimensions(shadow_map_1));
-    }
-    if (slot == 2) {
-        return vec2<i32>(textureDimensions(shadow_map_2));
-    }
-    return vec2<i32>(textureDimensions(shadow_map_3));
+    return lit_sum / 9.0;
 }
 
-fn shadow_map_load(slot: i32, coord: vec2<i32>) -> f32 {
-    if (slot == 0) {
-        return textureLoad(shadow_map_0, coord, 0);
+fn pcss_tex(
+    tex: texture_depth_2d,
+    light: LightEntry,
+    ndc_z: f32,
+    base_uv: vec2<f32>,
+    uv_min: vec2<f32>,
+    uv_max: vec2<f32>,
+    inv_texel: vec2<f32>,
+    depth_ref: f32,
+    light_size_uv: f32,
+) -> f32 {
+    let tex_dims = vec2<i32>(textureDimensions(tex));
+    let is_persp = light.shadow_pcss.y > 1.0e-5;
+    let near_p = light.shadow_pcss.y;
+    let far_p = max(light.shadow_pcss.z, near_p + 1.0);
+    var lin_recv: f32 = ndc_z;
+    var search_uv: f32 = clamp(light_size_uv * 0.35, 4.0 * inv_texel.x, 0.075);
+    if (is_persp) {
+        lin_recv = linearize_persp_depth(ndc_z, near_p, far_p);
+        search_uv = clamp(
+            light_size_uv * max((lin_recv - near_p) / max(lin_recv, near_p), 0.05),
+            3.0 * inv_texel.x,
+            0.075,
+        );
     }
-    if (slot == 1) {
-        return textureLoad(shadow_map_1, coord, 0);
-    }
-    if (slot == 2) {
-        return textureLoad(shadow_map_2, coord, 0);
-    }
-    return textureLoad(shadow_map_3, coord, 0);
-}
 
-fn shadow_map_compare(slot: i32, uv: vec2<f32>, depth_ref: f32) -> f32 {
-    if (slot == 0) {
-        return textureSampleCompareLevel(shadow_map_0, shadow_sampler, uv, depth_ref);
+    var blocker_sum: f32 = 0.0;
+    var blocker_count: f32 = 0.0;
+    for (var k: u32 = 0u; k < 16u; k = k + 1u) {
+        let tap_uv = clamp(base_uv + vogel_disk_offset(k, 16u) * search_uv, uv_min, uv_max);
+        let coord = clamp(
+            vec2<i32>(tap_uv * vec2<f32>(tex_dims)),
+            vec2<i32>(0),
+            tex_dims - vec2<i32>(1),
+        );
+        let d = textureLoad(tex, coord, 0);
+        if (d < depth_ref) {
+            blocker_sum = blocker_sum + d;
+            blocker_count = blocker_count + 1.0;
+        }
     }
-    if (slot == 1) {
-        return textureSampleCompareLevel(shadow_map_1, shadow_sampler, uv, depth_ref);
+    if (blocker_count < 0.5) {
+        return 1.0;
     }
-    if (slot == 2) {
-        return textureSampleCompareLevel(shadow_map_2, shadow_sampler, uv, depth_ref);
+
+    let avg_blocker = blocker_sum / blocker_count;
+    var penumbra_uv: f32 = 0.0;
+    if (is_persp) {
+        let lin_blocker = linearize_persp_depth(avg_blocker, near_p, far_p);
+        penumbra_uv = max((lin_recv - lin_blocker) / max(lin_blocker, near_p), 0.0) * light_size_uv;
+    } else {
+        penumbra_uv = max(ndc_z - avg_blocker, 0.0) * light_size_uv;
     }
-    return textureSampleCompareLevel(shadow_map_3, shadow_sampler, uv, depth_ref);
+
+    let base_spread = max(light.shadow_params.z, 0.0) * inv_texel.x;
+    let filter_uv = clamp(base_spread + penumbra_uv, 0.5 * inv_texel.x, 0.085);
+
+    var lit_sum: f32 = 0.0;
+    for (var j: u32 = 0u; j < 24u; j = j + 1u) {
+        let tap_uv = clamp(base_uv + vogel_disk_offset(j, 24u) * filter_uv, uv_min, uv_max);
+        lit_sum = lit_sum + textureSampleCompareLevel(tex, shadow_sampler, tap_uv, depth_ref);
+    }
+    return lit_sum / 24.0;
 }
 
 fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
@@ -239,71 +284,30 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
     // Legacy fixed-radius 3x3 PCF when PCSS light size is disabled (0.0).
     if (light_size_uv <= 1.0e-5) {
         let spread = max(light.shadow_params.z, 0.5) * inv_texel;
-        var lit_sum: f32 = 0.0;
-        for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
-            for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
-                let offset = vec2<f32>(f32(dx), f32(dy)) * spread;
-                let tap_uv = clamp(base_uv + offset, uv_min, uv_max);
-                lit_sum = lit_sum + shadow_map_compare(layer, tap_uv, depth_ref);
-            }
+        var pcf: f32 = 1.0;
+        if (layer == 0) {
+            pcf = pcf_3x3_tex(shadow_map_0, base_uv, uv_min, uv_max, spread, depth_ref);
+        } else if (layer == 1) {
+            pcf = pcf_3x3_tex(shadow_map_1, base_uv, uv_min, uv_max, spread, depth_ref);
+        } else if (layer == 2) {
+            pcf = pcf_3x3_tex(shadow_map_2, base_uv, uv_min, uv_max, spread, depth_ref);
+        } else {
+            pcf = pcf_3x3_tex(shadow_map_3, base_uv, uv_min, uv_max, spread, depth_ref);
         }
-        let pcf = lit_sum / 9.0;
         return 1.0 - darkness * (1.0 - pcf);
     }
 
     // Distance-growing PCSS: 16-tap Vogel-disk blocker search + 24-tap penumbra PCF.
-    let tex_dims = shadow_map_dims(layer);
-    let is_persp = light.shadow_pcss.y > 1.0e-5;
-    let near_p = light.shadow_pcss.y;
-    let far_p = max(light.shadow_pcss.z, near_p + 1.0);
-    var lin_recv: f32 = ndc.z;
-    var search_uv: f32 = clamp(light_size_uv * 0.35, 4.0 * inv_texel.x, 0.075);
-    if (is_persp) {
-        lin_recv = linearize_persp_depth(ndc.z, near_p, far_p);
-        search_uv = clamp(
-            light_size_uv * max((lin_recv - near_p) / max(lin_recv, near_p), 0.05),
-            3.0 * inv_texel.x,
-            0.075,
-        );
-    }
-
-    var blocker_sum: f32 = 0.0;
-    var blocker_count: f32 = 0.0;
-    for (var k: u32 = 0u; k < 16u; k = k + 1u) {
-        let tap_uv = clamp(base_uv + vogel_disk_offset(k, 16u) * search_uv, uv_min, uv_max);
-        let coord = clamp(
-            vec2<i32>(tap_uv * vec2<f32>(tex_dims)),
-            vec2<i32>(0),
-            tex_dims - vec2<i32>(1),
-        );
-        let d = shadow_map_load(layer, coord);
-        if (d < depth_ref) {
-            blocker_sum = blocker_sum + d;
-            blocker_count = blocker_count + 1.0;
-        }
-    }
-    if (blocker_count < 0.5) {
-        return 1.0;
-    }
-
-    let avg_blocker = blocker_sum / blocker_count;
-    var penumbra_uv: f32 = 0.0;
-    if (is_persp) {
-        let lin_blocker = linearize_persp_depth(avg_blocker, near_p, far_p);
-        penumbra_uv = max((lin_recv - lin_blocker) / max(lin_blocker, near_p), 0.0) * light_size_uv;
+    var pcf: f32 = 1.0;
+    if (layer == 0) {
+        pcf = pcss_tex(shadow_map_0, light, ndc.z, base_uv, uv_min, uv_max, inv_texel, depth_ref, light_size_uv);
+    } else if (layer == 1) {
+        pcf = pcss_tex(shadow_map_1, light, ndc.z, base_uv, uv_min, uv_max, inv_texel, depth_ref, light_size_uv);
+    } else if (layer == 2) {
+        pcf = pcss_tex(shadow_map_2, light, ndc.z, base_uv, uv_min, uv_max, inv_texel, depth_ref, light_size_uv);
     } else {
-        penumbra_uv = max(ndc.z - avg_blocker, 0.0) * light_size_uv;
+        pcf = pcss_tex(shadow_map_3, light, ndc.z, base_uv, uv_min, uv_max, inv_texel, depth_ref, light_size_uv);
     }
-
-    let base_spread = max(light.shadow_params.z, 0.0) * inv_texel.x;
-    let filter_uv = clamp(base_spread + penumbra_uv, 0.5 * inv_texel.x, 0.085);
-
-    var lit_sum: f32 = 0.0;
-    for (var j: u32 = 0u; j < 24u; j = j + 1u) {
-        let tap_uv = clamp(base_uv + vogel_disk_offset(j, 24u) * filter_uv, uv_min, uv_max);
-        lit_sum = lit_sum + shadow_map_compare(layer, tap_uv, depth_ref);
-    }
-    let pcf = lit_sum / 24.0;
     return 1.0 - darkness * (1.0 - pcf);
 }
 

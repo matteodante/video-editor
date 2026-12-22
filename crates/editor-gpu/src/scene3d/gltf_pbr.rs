@@ -584,19 +584,19 @@ impl PbrMeshRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(atlas.maps[0].view()),
+                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(0)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(atlas.maps[1].view()),
+                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(1)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(atlas.maps[2].view()),
+                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(2)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::TextureView(atlas.maps[3].view()),
+                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(3)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
