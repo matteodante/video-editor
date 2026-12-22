@@ -2,6 +2,8 @@
 //! duplication, paste, compose/decompose, templates, multicam, camera-track undo, project load
 //! orphan cleanup, and `validate_timeline` enforcement in both root and compositions.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::commands::{
     Command, DuplicateItemSpec, NewLayerKind, NewLayerSpec, normalize_command_json,
 };
