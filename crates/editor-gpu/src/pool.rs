@@ -70,6 +70,9 @@ pub fn texture_mip_bytes(
 struct PoolInner {
     free: HashMap<TextureKey, Vec<wgpu::Texture>>,
     lru: VecDeque<(u64, u64, TextureKey)>,
+    defer_recycle: bool,
+    retired: VecDeque<(TextureKey, u64, wgpu::Texture)>,
+    retired_bytes: u64,
     epoch: u64,
     next_seq: u64,
     budget_bytes: u64,
@@ -111,8 +114,11 @@ impl PoolInner {
 
     fn trim_to(&mut self, max_idle_bytes: u64) -> usize {
         let mut evicted = 0usize;
-        while self.pooled_bytes > max_idle_bytes {
+        while self.pooled_bytes + self.retired_bytes > max_idle_bytes {
             if self.evict_one_oldest().is_some() {
+                evicted += 1;
+            } else if let Some((_, rb, _)) = self.retired.pop_front() {
+                self.retired_bytes = self.retired_bytes.saturating_sub(rb);
                 evicted += 1;
             } else {
                 break;
@@ -122,7 +128,9 @@ impl PoolInner {
     }
 
     fn trim_older_than(&mut self, max_idle_frames: u64) -> usize {
-        let cutoff = self.epoch.saturating_sub(max_idle_frames);
+        let Some(cutoff) = self.epoch.checked_sub(max_idle_frames) else {
+            return 0;
+        };
         let mut evicted = 0usize;
         while let Some(&(last_epoch, _, _)) = self.lru.front() {
             if last_epoch > cutoff {
@@ -172,6 +180,58 @@ impl TexturePool {
                 per_key_cap,
                 ..Default::default()
             })),
+        }
+    }
+
+    /// Creates a pool whose dropped textures stay quarantined until the caller invokes
+    /// [`TexturePool::release_retired`] after submitting the command encoder that sampled them.
+    /// Prevents out-of-order overwrites when a producer submits its own command encoders before
+    /// the consumer's main encoder is submitted.
+    pub fn with_deferred_recycle(budget_bytes: u64, per_key_cap: usize) -> Self {
+        Self {
+            id: NEXT_POOL_ID.fetch_add(1, Ordering::Relaxed),
+            inner: Arc::new(Mutex::new(PoolInner {
+                defer_recycle: true,
+                budget_bytes,
+                per_key_cap,
+                ..Default::default()
+            })),
+        }
+    }
+
+    /// Releases textures dropped before the last consumer command-encoder submit into the
+    /// reusable free pool.
+    pub fn release_retired(&self) {
+        let mut inner = PoolInner::lock_or_recover(&self.inner);
+        if inner.retired.is_empty() {
+            return;
+        }
+        while let Some((key, bytes, texture)) = inner.retired.pop_front() {
+            inner.retired_bytes = inner.retired_bytes.saturating_sub(bytes);
+            if inner.per_key_cap == 0 || bytes > inner.budget_bytes {
+                continue;
+            }
+            let per_key_full = inner
+                .free
+                .get(&key)
+                .is_some_and(|v| v.len() >= inner.per_key_cap);
+            if per_key_full {
+                continue;
+            }
+            while inner.pooled_bytes + inner.retired_bytes + bytes > inner.budget_bytes {
+                if inner.evict_one_oldest().is_none() {
+                    break;
+                }
+            }
+            if inner.pooled_bytes + inner.retired_bytes + bytes > inner.budget_bytes {
+                continue;
+            }
+            inner.next_seq += 1;
+            let seq = inner.next_seq;
+            let epoch = inner.epoch;
+            inner.free.entry(key).or_default().push(texture);
+            inner.lru.push_back((epoch, seq, key));
+            inner.pooled_bytes += bytes;
         }
     }
 
@@ -264,6 +324,23 @@ impl TexturePool {
         if inner.per_key_cap == 0 || bytes > inner.budget_bytes {
             return;
         }
+        if inner.defer_recycle {
+            while inner.pooled_bytes + inner.retired_bytes + bytes > inner.budget_bytes {
+                if inner.evict_one_oldest().is_some() {
+                    continue;
+                }
+                if let Some((_, rb, _)) = inner.retired.pop_front() {
+                    inner.retired_bytes = inner.retired_bytes.saturating_sub(rb);
+                } else {
+                    break;
+                }
+            }
+            if inner.pooled_bytes + inner.retired_bytes + bytes <= inner.budget_bytes {
+                inner.retired.push_back((key, bytes, texture));
+                inner.retired_bytes += bytes;
+            }
+            return;
+        }
         let per_key_full = inner
             .free
             .get(&key)
@@ -314,7 +391,9 @@ impl TexturePool {
         let mut inner = PoolInner::lock_or_recover(&self.inner);
         inner.free.clear();
         inner.lru.clear();
+        inner.retired.clear();
         inner.pooled_bytes = 0;
+        inner.retired_bytes = 0;
     }
 
     pub fn made(&self) -> usize {
@@ -326,7 +405,8 @@ impl TexturePool {
     }
 
     pub fn pooled_bytes(&self) -> u64 {
-        PoolInner::lock_or_recover(&self.inner).pooled_bytes
+        let inner = PoolInner::lock_or_recover(&self.inner);
+        inner.pooled_bytes + inner.retired_bytes
     }
 
     pub fn live_bytes(&self) -> u64 {
@@ -334,11 +414,8 @@ impl TexturePool {
     }
 
     pub fn waiting(&self) -> usize {
-        PoolInner::lock_or_recover(&self.inner)
-            .free
-            .values()
-            .map(Vec::len)
-            .sum()
+        let inner = PoolInner::lock_or_recover(&self.inner);
+        inner.free.values().map(Vec::len).sum::<usize>() + inner.retired.len()
     }
 }
 
@@ -668,5 +745,34 @@ mod tests {
         assert_eq!(pool.live_bytes(), mip_bytes);
         drop(mipped2);
         assert_eq!(pool.live_bytes(), 0);
+    }
+
+    #[test]
+    fn deferred_recycle_quarantines_dropped_textures_until_release_retired() {
+        let gpu = crate::device::Gpu::new(true).expect("GPU");
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let fmt = wgpu::TextureFormat::Rgba8Unorm;
+        let bytes = texture_bytes(64, 64, fmt);
+        let pool = TexturePool::with_deferred_recycle(bytes * 4, 4);
+
+        let t1 = pool.take(&gpu.device, "t1", (64, 64), fmt, usage);
+        drop(t1);
+        assert_eq!(pool.live_bytes(), 0);
+        assert_eq!(pool.pooled_bytes(), bytes);
+
+        // Before release_retired(), the dropped texture MUST NOT be reused.
+        let t2 = pool.take(&gpu.device, "t2", (64, 64), fmt, usage);
+        assert_eq!(pool.made(), 2);
+        assert_eq!(pool.reused(), 0);
+        drop(t2);
+
+        // Once the consumer has submitted its command encoder, release_retired() makes them reusable.
+        pool.release_retired();
+        let t3 = pool.take(&gpu.device, "t3", (64, 64), fmt, usage);
+        assert_eq!(pool.made(), 2);
+        assert_eq!(pool.reused(), 1);
+        drop(t3);
+        pool.clear();
+        assert_eq!(pool.pooled_bytes(), 0);
     }
 }

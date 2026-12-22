@@ -272,6 +272,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn submitted(&mut self, queue: &wgpu::Queue) {
         self.videos.retire(queue);
+        self.kits().texts.after_submit();
         self.node_cache.poll_pending_disk_writes(self.device);
         let pool = self.kits().compositor.pool();
         pool.advance_frame();

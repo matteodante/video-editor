@@ -835,3 +835,56 @@ fn two_tier_node_cache_ssd_hits_in_one_encoder_do_not_alias() {
         "second SSD cache hit expected blue, got {pb:?}"
     );
 }
+
+#[test]
+fn text_painter_recycles_outputs_after_submit_without_pre_submit_overwrite() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let mut painter = TextPainter::new(&gpu.device, format);
+    let (w, h) = (960u32, 540u32);
+
+    // Frame 0: paint 20 distinct 960x540 rects (~82.9 MiB > 64 MiB cache cap, which holds 16),
+    // evicting 4 earlier entries while still before `after_submit()`. Dropped outputs stay quarantined.
+    for i in 0..20u32 {
+        let _ = painter
+            .paint(
+                &gpu.device,
+                &gpu.queue,
+                &solid_rect_paint(w as f32, h as f32, [0.04 * i as f32, 0.2, 0.4, 1.0]),
+                (w, h),
+            )
+            .expect("frame 0 paint");
+    }
+    assert_eq!(
+        painter.output_pool().reused(),
+        0,
+        "dropped outputs must never be reused before caller submits and calls after_submit()"
+    );
+    assert!(painter.output_pool().waiting() > 0);
+
+    // Caller finishes frame 0 submit -> quarantined outputs move to the reusable free list.
+    painter.after_submit();
+    let made_before_f1 = painter.output_pool().made();
+
+    // Frame 1: paint new distinct 960x540 rects -> must recycle from output_pool without new allocs.
+    for i in 20..24u32 {
+        let _ = painter
+            .paint(
+                &gpu.device,
+                &gpu.queue,
+                &solid_rect_paint(w as f32, h as f32, [0.03 * i as f32, 0.6, 0.1, 1.0]),
+                (w, h),
+            )
+            .expect("frame 1 paint");
+    }
+    assert!(
+        painter.output_pool().reused() >= 4,
+        "expected >= 4 recycled output textures after after_submit(), got reused={}",
+        painter.output_pool().reused()
+    );
+    assert_eq!(
+        painter.output_pool().made(),
+        made_before_f1,
+        "recycling after submit should avoid fresh GPU texture allocations"
+    );
+}

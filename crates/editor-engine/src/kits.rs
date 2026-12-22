@@ -207,6 +207,12 @@ impl Texts {
     pub fn clear_cache(&self) {
         self.painter.borrow_mut().clear_cache();
     }
+
+    /// Releases quarantined text/shape output textures back into the reusable pool once the
+    /// caller has submitted the command encoder that sampled them.
+    pub fn after_submit(&self) {
+        self.painter.borrow_mut().after_submit();
+    }
 }
 
 pub struct Transitions {
