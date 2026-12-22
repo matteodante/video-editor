@@ -369,7 +369,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
-    pub(super) fn scene_layers_mode_with_passes(
+    pub(crate) fn scene_layers_mode_with_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,

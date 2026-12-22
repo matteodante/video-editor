@@ -2,7 +2,7 @@ use crate::disk_cache::format_tag;
 use crate::render_graph::cache::{
     RenderGraphDiagnostics, TwoTierNodeCache, read_media_fingerprint,
 };
-use crate::render_graph::precomp::NestedScenes;
+use crate::render_graph::precomp::{NestedScenes, check_composition_cycles};
 use crate::scene::{
     FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, ResolvedLayer, Source,
 };
@@ -75,6 +75,29 @@ pub fn execute_scene_with_passes<'d, 'a, 'k>(
             view_options,
             passes,
         );
+    }
+    if drawer.node_cache.is_none() {
+        check_composition_cycles(drawer.project)?;
+        let measurer = drawer
+            .text
+            .map(|kit| kit as &dyn editor_core::text::Measurer);
+        let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
+        let placed = drawer.scene_layers_mode_with_passes(
+            encoder,
+            &root_scene,
+            frame,
+            omit_guide_layers,
+            passes,
+        )?;
+        let count = placed.len();
+        return Ok((
+            placed,
+            RenderGraphDiagnostics {
+                total_nodes: count,
+                rendered_nodes: count,
+                ..RenderGraphDiagnostics::default()
+            },
+        ));
     }
     // A float32 project's passes draw other pixels than a float16 one's on the same canvas format; float16 keeps
     // the tags (and so the cached nodes) it had before working formats existed.
