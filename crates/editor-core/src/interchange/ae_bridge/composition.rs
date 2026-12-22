@@ -668,6 +668,7 @@ pub(super) fn convert_composition(
             source_size: Some((src_w, src_h)),
             transform: Some(transform_2d),
             transform_3d,
+            material_3d: None,
             collapse_transformations: ae_layer.collapse_transformations,
             crop: None,
             blend_mode: parse_blend_mode(&ae_layer.blending_mode),

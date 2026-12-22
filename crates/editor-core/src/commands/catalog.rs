@@ -810,6 +810,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setMaterial3d",
+        domain: "scene3d",
+        description: "Set or clear per-layer 3D surface material options on a flat 3D layer (acceptsLights, receivesShadows, shadowStrength, castsShadows, metallic, roughness, reflection)",
+        params: "{ itemId, material?: { acceptsLights?, receivesShadows?, shadowStrength?, castsShadows?, metallic?, roughness?, reflection? } | null, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "setUiMeta",
         domain: "timeline",
         description: "Patch persisted UI display metadata for tracks, items, compositions, or separated vector properties",

@@ -46,9 +46,16 @@
       "sideMaterial": "侧面材质"
     },
     "material": {
+      "title": "3D 材质",
+      "enable": "自定义材质",
       "baseColor": "基础颜色",
       "metallic": "金属度",
-      "roughness": "粗糙度"
+      "roughness": "粗糙度",
+      "acceptsLights": "接受光照",
+      "castsShadows": "投射阴影",
+      "receivesShadows": "接收阴影",
+      "shadowStrength": "阴影强度 (%)",
+      "reflection": "反射"
     },
     "gltf": {
       "title": "3D 模型 (glTF / GLB)",

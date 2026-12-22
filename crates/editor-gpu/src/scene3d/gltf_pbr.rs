@@ -114,6 +114,9 @@ pub struct PbrMaterialParams {
     pub alpha_cutoff: f32,
     pub casts_shadows: bool,
     pub receives_shadows: bool,
+    pub shadow_strength: f32,
+    pub reflection: f32,
+    pub fresnel_glass: bool,
     pub double_sided: bool,
     pub unlit: bool,
     /// True when the bound base-color texture (or source picture) can have alpha < 1.0.
@@ -132,6 +135,9 @@ impl Default for PbrMaterialParams {
             alpha_cutoff: 1.0e-4,
             casts_shadows: true,
             receives_shadows: true,
+            shadow_strength: 1.0,
+            reflection: 0.0,
+            fresnel_glass: false,
             double_sided: false,
             unlit: false,
             has_alpha: false,
@@ -141,6 +147,7 @@ impl Default for PbrMaterialParams {
 
 impl From<&ExtrusionMaterial> for PbrMaterialParams {
     fn from(m: &ExtrusionMaterial) -> Self {
+        let reflection = m.reflection.clamp(0.0, 4.0) as f32;
         Self {
             base_color: [
                 m.base_color[0] as f32,
@@ -150,7 +157,7 @@ impl From<&ExtrusionMaterial> for PbrMaterialParams {
             ],
             metallic: m.metallic.clamp(0.0, 1.0) as f32,
             roughness: m.roughness.clamp(0.04, 1.0) as f32,
-            ibl_intensity: 0.4,
+            ibl_intensity: if m.accepts_lights { 0.4 } else { 0.0 },
             opacity: 1.0,
             emissive: [
                 m.emissive[0] as f32,
@@ -160,8 +167,11 @@ impl From<&ExtrusionMaterial> for PbrMaterialParams {
             alpha_cutoff: 1.0e-4,
             casts_shadows: m.casts_shadows,
             receives_shadows: m.receives_shadows,
+            shadow_strength: m.shadow_strength.clamp(0.0, 1.0) as f32,
+            reflection,
+            fresnel_glass: reflection > 1e-5 && m.base_color[3] < 0.999,
             double_sided: false,
-            unlit: false,
+            unlit: !m.accepts_lights,
             has_alpha: m.base_color[3] < 0.999,
         }
     }
@@ -194,7 +204,7 @@ pub fn normal_matrix_from_model(model: Mat4) -> Mat4 {
 
 fn pack_draw_uniforms(world_matrix: Mat4, mat: &PbrMaterialParams) -> Vec<u8> {
     let normal_mat = normal_matrix_from_model(world_matrix);
-    let mut out = Vec::with_capacity(192);
+    let mut out = Vec::with_capacity(208);
     let push = |buf: &mut Vec<u8>, vals: &[f32]| {
         for &v in vals {
             buf.extend_from_slice(&v.to_le_bytes());
@@ -222,10 +232,19 @@ fn pack_draw_uniforms(world_matrix: Mat4, mat: &PbrMaterialParams) -> Vec<u8> {
             if mat.receives_shadows { 1.0 } else { 0.0 },
             if mat.double_sided { 1.0 } else { 0.0 },
             if mat.unlit { 1.0 } else { 0.0 },
+            mat.shadow_strength.clamp(0.0, 1.0),
+        ],
+    );
+    push(
+        &mut out,
+        &[
+            mat.reflection.clamp(0.0, 4.0),
+            if mat.fresnel_glass { 1.0 } else { 0.0 },
+            0.0,
             0.0,
         ],
     );
-    debug_assert_eq!(out.len(), 192);
+    debug_assert_eq!(out.len(), 208);
     out
 }
 

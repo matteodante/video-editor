@@ -115,6 +115,7 @@ impl Command {
             Self::RemoveLight3d { .. } => "removeLight3d",
             Self::SetExtrusion { .. } => "setExtrusion",
             Self::SetScene3dSettings { .. } => "setScene3dSettings",
+            Self::SetMaterial3d { .. } => "setMaterial3d",
             Self::AddGltfModel { .. } => "addGltfModel",
             Self::ApplyCameraSolve { .. } => "applyCameraSolve",
             Self::CreateMulticamSequence { .. } => "createMulticamSequence",
@@ -236,6 +237,7 @@ impl Command {
             | Self::RemoveLight3d { composition_id, .. }
             | Self::SetExtrusion { composition_id, .. }
             | Self::SetScene3dSettings { composition_id, .. }
+            | Self::SetMaterial3d { composition_id, .. }
             | Self::AddGltfModel { composition_id, .. }
             | Self::ApplyCameraSolve { composition_id, .. }
             | Self::CreateMulticamSequence { composition_id, .. }

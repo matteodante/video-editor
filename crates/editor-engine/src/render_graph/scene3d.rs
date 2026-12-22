@@ -10,13 +10,13 @@
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
 use crate::render_graph::scene3d_layers::{
-    extract_extrusion_contours, finish_barrier_layer, prepare_3d_layer_picture,
+    extract_extrusion_contours, finish_barrier_layer, prepare_3d_layer_picture, quad_pbr_material,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
 use editor_core::compose::Scene;
 use editor_core::project::{
-    CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, Layer,
+    CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, Layer, LayerMaterial3D,
     Scene3dCameraState,
 };
 use editor_core::scene3d::{
@@ -848,6 +848,7 @@ fn render_3d_bin(
     let has_lights = !lights.is_empty();
     let has_pbr_items = items.iter().any(|item| {
         matches!(item.layer.content, Content::GltfModel(_))
+            || item.layer.material_3d.is_some()
             || lookup_extrusion(drawer.project, item).is_some()
     });
 
@@ -880,6 +881,7 @@ fn render_3d_bin(
         opacity: f32,
         blend_mode: u32,
         is_transparent: bool,
+        material_3d: Option<LayerMaterial3D>,
     }
 
     struct PendingExtrusion {
@@ -998,7 +1000,10 @@ fn render_3d_bin(
         let w = (item.size.0.round() as u32).max(1);
         let h = (item.size.1.round() as u32).max(1);
         let quad_key = (w, h);
-        if has_lights {
+        let use_pbr_quad = has_lights
+            || item.layer.material_3d.is_some()
+            || (has_pbr_items && item.blend_mode == 0);
+        if use_pbr_quad {
             cache.lit_quads.entry(quad_key).or_insert_with(|| {
                 GpuMesh::quad(drawer.device, item.size.0 as f32, item.size.1 as f32)
             });
@@ -1012,6 +1017,7 @@ fn render_3d_bin(
             opacity,
             blend_mode: item.blend_mode,
             is_transparent: transparent,
+            material_3d: item.layer.material_3d,
         });
     }
 
@@ -1055,34 +1061,19 @@ fn render_3d_bin(
     let mut unlit_quads: Vec<Scene3dQuad<'_>> = Vec::new();
     let mut pbr_draws: Vec<PbrDrawItem<'_>> = Vec::new();
 
-    if has_lights {
-        for q in &prepared_quads {
-            if let Some(mesh) = cache.lit_quads.get(&q.quad_key) {
-                pbr_draws.push(PbrDrawItem {
-                    mesh,
-                    index_range: 0..mesh.index_count,
-                    world_matrix: q.world_matrix,
-                    material: PbrMaterialParams {
-                        base_color: [1.0, 1.0, 1.0, 1.0],
-                        metallic: 0.0,
-                        roughness: 0.85,
-                        ibl_intensity: 0.15,
-                        opacity: q.opacity,
-                        emissive: [0.0, 0.0, 0.0],
-                        alpha_cutoff: 1.0e-4,
-                        casts_shadows: !q.is_transparent,
-                        receives_shadows: true,
-                        double_sided: true,
-                        unlit: false,
-                        has_alpha: q.is_transparent,
-                    },
-                    base_color_view: Some(q.picture.sampled_view()),
-                    clamp_uv: true,
-                });
-            }
-        }
-    } else {
-        for q in &prepared_quads {
+    for q in &prepared_quads {
+        let route_pbr =
+            has_lights || q.material_3d.is_some() || (has_pbr_items && q.blend_mode == 0);
+        if route_pbr && let Some(mesh) = cache.lit_quads.get(&q.quad_key) {
+            pbr_draws.push(PbrDrawItem {
+                mesh,
+                index_range: 0..mesh.index_count,
+                world_matrix: q.world_matrix,
+                material: quad_pbr_material(q.material_3d, has_lights, q.opacity, q.is_transparent),
+                base_color_view: Some(q.picture.sampled_view()),
+                clamp_uv: true,
+            });
+        } else {
             unlit_quads.push(Scene3dQuad {
                 picture: q.picture.as_ref(),
                 world_matrix: q.world_matrix,
@@ -1170,6 +1161,9 @@ fn render_3d_bin(
                         alpha_cutoff: prim.material.alpha_cutoff,
                         casts_shadows: g.casts_shadows,
                         receives_shadows: g.receives_shadows,
+                        shadow_strength: 1.0,
+                        reflection: 0.0,
+                        fresnel_glass: false,
                         double_sided: prim.material.double_sided,
                         unlit: false,
                         has_alpha: base_color[3] < 0.999 || prim.tex_has_alpha,

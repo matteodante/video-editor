@@ -46,9 +46,16 @@
       "sideMaterial": "Seitenmaterial"
     },
     "material": {
+      "title": "3D-Material",
+      "enable": "Eigenes Material",
       "baseColor": "Grundfarbe",
       "metallic": "Metallisch",
-      "roughness": "Rauheit"
+      "roughness": "Rauheit",
+      "acceptsLights": "Akzeptiert Licht",
+      "castsShadows": "Wirft Schatten",
+      "receivesShadows": "Empfängt Schatten",
+      "shadowStrength": "Schattenstärke (%)",
+      "reflection": "Reflexion"
     },
     "gltf": {
       "title": "3D-Modell (glTF / GLB)",

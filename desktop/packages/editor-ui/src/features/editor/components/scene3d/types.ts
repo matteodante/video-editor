@@ -50,6 +50,16 @@ export interface ExtrusionSettingsState {
   sideMaterial: ExtrusionMaterialState
 }
 
+export interface LayerMaterial3DState {
+  acceptsLights: boolean
+  receivesShadows: boolean
+  shadowStrength: number
+  castsShadows: boolean
+  metallic: number
+  roughness: number
+  reflection: number
+}
+
 export interface GltfModelState {
   mediaId: string
   scale: number
@@ -190,6 +200,68 @@ export function normalizeExtrusion(ext: ExtrusionSettingsState): ExtrusionSettin
     bevelMaterial: normalizeExtrusionMaterial(ext.bevelMaterial),
     sideMaterial: normalizeExtrusionMaterial(ext.sideMaterial),
   }
+}
+
+export function createDefaultLayerMaterial3D(
+  overrides?: Partial<LayerMaterial3DState>,
+): LayerMaterial3DState {
+  return {
+    acceptsLights: true,
+    receivesShadows: true,
+    shadowStrength: 1,
+    castsShadows: true,
+    metallic: 0,
+    roughness: 0.85,
+    reflection: 0,
+    ...overrides,
+  }
+}
+
+export function normalizeLayerMaterial3D(mat: LayerMaterial3DState): LayerMaterial3DState {
+  return {
+    ...mat,
+    shadowStrength: clamp(mat.shadowStrength, 0, 1),
+    metallic: clamp(mat.metallic, 0, 1),
+    roughness: clamp(mat.roughness, 0.04, 1),
+    reflection: clamp(mat.reflection, 0, 4),
+  }
+}
+
+export function hydrateLayerMaterial3DFromRecord(
+  record: Record<string, unknown> | null,
+): LayerMaterial3DState | null {
+  if (!record || typeof record.material3d !== 'object' || record.material3d === null) {
+    return null
+  }
+  const raw = record.material3d as Record<string, unknown>
+  const d = createDefaultLayerMaterial3D()
+  const receivesShadows =
+    typeof raw.receivesShadows === 'boolean'
+      ? raw.receivesShadows
+      : typeof raw.acceptsShadows === 'boolean'
+        ? raw.acceptsShadows
+        : d.receivesShadows
+  return normalizeLayerMaterial3D({
+    acceptsLights: typeof raw.acceptsLights === 'boolean' ? raw.acceptsLights : d.acceptsLights,
+    receivesShadows,
+    shadowStrength:
+      typeof raw.shadowStrength === 'number' && Number.isFinite(raw.shadowStrength)
+        ? raw.shadowStrength
+        : d.shadowStrength,
+    castsShadows: typeof raw.castsShadows === 'boolean' ? raw.castsShadows : d.castsShadows,
+    metallic:
+      typeof raw.metallic === 'number' && Number.isFinite(raw.metallic)
+        ? raw.metallic
+        : d.metallic,
+    roughness:
+      typeof raw.roughness === 'number' && Number.isFinite(raw.roughness)
+        ? raw.roughness
+        : d.roughness,
+    reflection:
+      typeof raw.reflection === 'number' && Number.isFinite(raw.reflection)
+        ? raw.reflection
+        : d.reflection,
+  })
 }
 
 export function createDefaultGltfModel(mediaId: string): GltfModelState {

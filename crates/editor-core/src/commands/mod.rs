@@ -44,8 +44,10 @@ pub use nle_trim::{
     RateStretchRippleMode, RateStretchTarget, RollPair, SplitCut, SplitGroups, TrimEdge,
 };
 pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
-pub use scene3d_lights::{ExtrusionMaterialSpec, ExtrusionSettingsSpec, Light3dPatch};
-pub use scene3d_settings::Scene3dSettingsPatch;
+pub use scene3d_lights::Light3dPatch;
+pub use scene3d_settings::{
+    ExtrusionMaterialSpec, ExtrusionSettingsSpec, Material3dPatch, Scene3dSettingsPatch,
+};
 pub use text::{
     AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
 };
@@ -921,12 +923,19 @@ pub enum Command {
         composition_id: Option<String>,
         item_id: String,
         #[serde(default)]
-        extrusion: Option<Box<scene3d_lights::ExtrusionSettingsSpec>>,
+        extrusion: Option<Box<scene3d_settings::ExtrusionSettingsSpec>>,
     },
     SetScene3dSettings {
         #[serde(default)]
         composition_id: Option<String>,
         patch: Box<scene3d_settings::Scene3dSettingsPatch>,
+    },
+    SetMaterial3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        material: Option<Box<scene3d_settings::Material3dPatch>>,
     },
     AddGltfModel {
         #[serde(default)]

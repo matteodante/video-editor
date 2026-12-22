@@ -1,5 +1,5 @@
 // Cook-Torrance GGX PBR + procedural studio environment IBL + 3x3 PCF shadow atlas shader
-// for extruded 3D text/shapes, glTF 2.0 / GLB PBR meshes, and lit 3D quads.
+// for extruded 3D text/shapes, glTF 2.0 / GLB PBR meshes, and lit/material 3D quads.
 // Outputs premultiplied RGBA into the shared 3D bin color attachment alongside Depth32Float.
 
 const PI: f32 = 3.14159265359;
@@ -40,8 +40,10 @@ struct DrawUniforms {
     pbr_params: vec4<f32>,
     // rgb: emissive, w: alpha_cutoff
     emissive_cutoff: vec4<f32>,
-    // x: receives_shadows (>0.5), y: double_sided (>0.5), z: unlit (>0.5), w: unused
+    // x: receives_shadows (>0.5), y: double_sided (>0.5), z: unlit (>0.5), w: shadow_strength [0..1]
     flags: vec4<f32>,
+    // x: reflection [0..4], y: fresnel_glass (>0.5), z: unused, w: unused
+    surface_params: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> scene: SceneLightUniforms;
@@ -217,7 +219,9 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let tex_sample = textureSample(base_color_tex, base_color_sampler, in.uv);
     let base_rgba = tex_sample * draw_u.base_color * in.vert_color;
-    let alpha = clamp(base_rgba.a, 0.0, 1.0) * clamp(draw_u.pbr_params.w, 0.0, 1.0);
+    let tex_alpha = clamp(base_rgba.a, 0.0, 1.0);
+    let layer_opacity = clamp(draw_u.pbr_params.w, 0.0, 1.0);
+    let alpha = tex_alpha * layer_opacity;
     if (alpha <= draw_u.emissive_cutoff.w) {
         return vec4<f32>(0.0, 0.0, 0.0, -1.0);
     }
@@ -233,12 +237,6 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
         scene.shading_flags.x > 0.5,
     );
     let albedo = max(raw_albedo, vec3<f32>(0.0));
-    if (draw_u.flags.z > 0.5) {
-        let raw_unlit = albedo + draw_u.emissive_cutoff.rgb;
-        let clamped_unlit = clamp(raw_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = max(raw_unlit, vec3<f32>(0.0));
-        let out_unlit = select(clamped_unlit, max(raw_unlit, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
-        return vec4<f32>(out_unlit * alpha, alpha);
-    }
 
     let n_len = length(in.world_normal);
     var n = select(vec3<f32>(0.0, 0.0, -1.0), in.world_normal / n_len, n_len > 1.0e-5);
@@ -253,11 +251,48 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let roughness = clamp(draw_u.pbr_params.y, 0.04, 1.0);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let n_dot_v = max(dot(n, v), 1.0e-4);
+    let light_count = min(u32(round(scene.counts_and_atlas.x)), 8u);
+    let receives_shadows = draw_u.flags.x > 0.5;
+    let shadow_strength = clamp(draw_u.flags.w, 0.0, 1.0);
+    let reflection = max(draw_u.surface_params.x, 0.0);
+    let fresnel_glass = draw_u.surface_params.y > 0.5;
+
+    if (draw_u.flags.z > 0.5) {
+        var raw_unlit = albedo + draw_u.emissive_cutoff.rgb;
+        if (receives_shadows && shadow_strength > 1.0e-5 && light_count > 0u) {
+            var shadow_mul: f32 = 1.0;
+            for (var i: u32 = 0u; i < light_count; i = i + 1u) {
+                let light = scene.lights[i];
+                if (light.shadow_params.x >= -0.5 && light.dir_intensity.w > 1.0e-5) {
+                    let raw_vis = sample_shadow_pcf(light, in.world_pos, 0.75);
+                    let vis = 1.0 - (1.0 - raw_vis) * shadow_strength;
+                    shadow_mul = shadow_mul * vis;
+                }
+            }
+            raw_unlit = raw_unlit * shadow_mul;
+        }
+        if (reflection > 1.0e-5) {
+            let f_env = fresnel_schlick_roughness(n_dot_v, f0, roughness);
+            let r_dir = reflect(-v, n);
+            let env_refl = f_env * eval_studio_env(r_dir, roughness) * reflection;
+            if (fresnel_glass) {
+                let glass_cov = tex_alpha * smoothstep(0.0, 0.05, layer_opacity);
+                let f_scalar = clamp(max(f_env.r, max(f_env.g, f_env.b)) * min(reflection, 1.0), 0.0, 1.0);
+                let out_alpha = clamp(alpha + (1.0 - alpha) * f_scalar * glass_cov, 0.0, 1.0);
+                let raw_premul = max(raw_unlit, vec3<f32>(0.0)) * alpha + env_refl * glass_cov;
+                let clamped_unlit_glass = clamp(raw_premul, vec3<f32>(0.0), vec3<f32>(out_alpha)); // float32: let clamped_unlit_glass = max(raw_premul, vec3<f32>(0.0));
+                let out_premul = select(clamped_unlit_glass, max(raw_premul, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+                return vec4<f32>(out_premul, out_alpha);
+            }
+            raw_unlit = raw_unlit + env_refl;
+        }
+        let clamped_unlit = clamp(raw_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = max(raw_unlit, vec3<f32>(0.0));
+        let out_unlit = select(clamped_unlit, max(raw_unlit, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+        return vec4<f32>(out_unlit * alpha, alpha);
+    }
 
     var direct = vec3<f32>(0.0);
     var ambient = vec3<f32>(0.0);
-    let light_count = min(u32(round(scene.counts_and_atlas.x)), 8u);
-    let receives_shadows = draw_u.flags.x > 0.5;
 
     for (var i: u32 = 0u; i < light_count; i = i + 1u) {
         let light = scene.lights[i];
@@ -311,8 +346,9 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
         }
 
         var shadow_vis: f32 = 1.0;
-        if (receives_shadows) {
-            shadow_vis = sample_shadow_pcf(light, in.world_pos, n_dot_l);
+        if (receives_shadows && shadow_strength > 1.0e-5) {
+            let raw_vis = sample_shadow_pcf(light, in.world_pos, n_dot_l);
+            shadow_vis = 1.0 - (1.0 - raw_vis) * shadow_strength;
         }
 
         let h_raw = v + l_dir;
@@ -344,7 +380,23 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
         ibl = (k_d_ibl * irradiance * albedo + f_ibl * prefiltered * env_spec_scale) * ibl_strength;
     }
 
-    let lit_rgb = direct + ambient + ibl + draw_u.emissive_cutoff.rgb;
+    var lit_rgb = direct + ambient + ibl + draw_u.emissive_cutoff.rgb;
+    if (reflection > 1.0e-5) {
+        let f_env = fresnel_schlick_roughness(n_dot_v, f0, roughness);
+        let r_dir = reflect(-v, n);
+        let env_refl = f_env * eval_studio_env(r_dir, roughness) * reflection;
+        if (fresnel_glass) {
+            let glass_cov = tex_alpha * smoothstep(0.0, 0.05, layer_opacity);
+            let f_scalar = clamp(max(f_env.r, max(f_env.g, f_env.b)) * min(reflection, 1.0), 0.0, 1.0);
+            let out_alpha = clamp(alpha + (1.0 - alpha) * f_scalar * glass_cov, 0.0, 1.0);
+            let raw_premul = max(lit_rgb, vec3<f32>(0.0)) * alpha + env_refl * glass_cov;
+            let clamped_glass = clamp(raw_premul, vec3<f32>(0.0), vec3<f32>(out_alpha)); // float32: let clamped_glass = max(raw_premul, vec3<f32>(0.0));
+            let out_premul = select(clamped_glass, max(raw_premul, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+            return vec4<f32>(out_premul, out_alpha);
+        }
+        lit_rgb = lit_rgb + env_refl;
+    }
+
     let clamped_rgb = clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_rgb = max(lit_rgb, vec3<f32>(0.0));
     let tone_rgb = select(clamped_rgb, max(lit_rgb, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
     return vec4<f32>(tone_rgb * alpha, alpha);

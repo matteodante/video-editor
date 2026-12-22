@@ -2,9 +2,9 @@ use super::super::{
     ProjectError, refuse,
     types::{
         AdjustmentLayer, AutoOrientMode, ClipLook, Content, Controller, EmbeddedAudio,
-        ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, Item, Layer,
-        MaskBooleanMode, MaskLayer, MaskShapeKind, MotionBlurSpec, ShadowPiece, ShadowRange,
-        StabilizationSettings, TrackMatte, TrackMatteMode, TriangleDirection,
+        GltfModelRef, Item, Layer, MaskBooleanMode, MaskLayer, MaskShapeKind, MotionBlurSpec,
+        ShadowPiece, ShadowRange, StabilizationSettings, TrackMatte, TrackMatteMode,
+        TriangleDirection,
     },
 };
 use super::audio::{audio_ducking_from_value, audio_eq_from_item_map, audio_item, channel_map};
@@ -47,6 +47,7 @@ const ITEM_KEYS: &[&str] = &[
     "sourceHeight",
     "transform",
     "transform3d",
+    "material3d",
     "extrusion",
     "collapseTransformations",
     "crop",
@@ -1133,6 +1134,7 @@ pub(super) fn item(
         source_size,
         transform,
         transform_3d,
+        material_3d: super::scene3d::parse_layer_material_3d(map, &what, warnings)?,
         collapse_transformations,
         crop,
         blend_mode,
@@ -1207,105 +1209,6 @@ fn parse_f64_array<const N: usize>(
             "{what}.{key} is not a {N}-number array: {v}"
         ))),
     }
-}
-
-const EXTRUSION_KEYS: &[&str] = &[
-    "depth",
-    "bevelStyle",
-    "bevelDepth",
-    "bevelSegments",
-    "frontMaterial",
-    "bevelMaterial",
-    "sideMaterial",
-];
-
-const EXTRUSION_MATERIAL_KEYS: &[&str] = &[
-    "baseColor",
-    "metallic",
-    "roughness",
-    "emissive",
-    "castsShadows",
-    "receivesShadows",
-];
-
-fn parse_extrusion_material(
-    value: Option<&Value>,
-    default: ExtrusionMaterial,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<ExtrusionMaterial, ProjectError> {
-    let Some(v) = value.filter(|v| !v.is_null()) else {
-        return Ok(default);
-    };
-    let m = object(v, what)?;
-    warn_unknown_keys(m, EXTRUSION_MATERIAL_KEYS, what, warnings);
-    Ok(ExtrusionMaterial {
-        base_color: parse_f64_array(m, "baseColor", default.base_color, what)?,
-        metallic: number(m, "metallic", what)?
-            .unwrap_or(default.metallic)
-            .clamp(0.0, 1.0),
-        roughness: number(m, "roughness", what)?
-            .unwrap_or(default.roughness)
-            .clamp(0.04, 1.0),
-        emissive: parse_f64_array(m, "emissive", default.emissive, what)?,
-        casts_shadows: flag(m, "castsShadows", what)?.unwrap_or(default.casts_shadows),
-        receives_shadows: flag(m, "receivesShadows", what)?.unwrap_or(default.receives_shadows),
-    })
-}
-
-pub(super) fn parse_extrusion(
-    map: &Map<String, Value>,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<Option<ExtrusionSettings>, ProjectError> {
-    let Some(v) = map.get("extrusion").filter(|v| !v.is_null()) else {
-        return Ok(None);
-    };
-    let ewhat = format!("{what}'s extrusion");
-    let em = object(v, &ewhat)?;
-    warn_unknown_keys(em, EXTRUSION_KEYS, &ewhat, warnings);
-    let defaults = ExtrusionSettings::default();
-    let depth = number(em, "depth", &ewhat)?
-        .unwrap_or(defaults.depth)
-        .max(0.0);
-    let bevel_style = match em.get("bevelStyle").and_then(Value::as_str) {
-        None => defaults.bevel_style,
-        Some(s) => ExtrusionBevelStyle::from_str_id(s)
-            .ok_or_else(|| refuse(format!("{ewhat} has unknown `bevelStyle: {s}`")))?,
-    };
-    let bevel_depth = number(em, "bevelDepth", &ewhat)?
-        .unwrap_or(defaults.bevel_depth)
-        .max(0.0);
-    let bevel_segments = number(em, "bevelSegments", &ewhat)?
-        .map(|n| n.round().clamp(1.0, 16.0) as u32)
-        .unwrap_or(defaults.bevel_segments);
-    let front_material = parse_extrusion_material(
-        em.get("frontMaterial"),
-        defaults.front_material,
-        &format!("{ewhat}.frontMaterial"),
-        warnings,
-    )?;
-    let bevel_material = parse_extrusion_material(
-        em.get("bevelMaterial"),
-        defaults.bevel_material,
-        &format!("{ewhat}.bevelMaterial"),
-        warnings,
-    )?;
-    let side_material = parse_extrusion_material(
-        em.get("sideMaterial"),
-        defaults.side_material,
-        &format!("{ewhat}.sideMaterial"),
-        warnings,
-    )?;
-    Ok(Some(ExtrusionSettings {
-        depth,
-        bevel_style,
-        bevel_depth,
-        bevel_segments,
-        front_material,
-        bevel_material,
-        side_material,
-    }))
 }
 
 fn gltf_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {

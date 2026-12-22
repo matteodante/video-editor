@@ -1,13 +1,15 @@
 //! Undoable 3D lighting, vector/text extrusion, and glTF/GLB model commands
 //! (`addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`).
 
+use super::scene3d_settings::apply_material_spec;
+pub use super::scene3d_settings::{ExtrusionMaterialSpec, ExtrusionSettingsSpec};
 use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
 };
 use crate::keyframes::ItemKeyframes;
 use crate::project::{
-    AutoOrientMode, Content, ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings,
-    GltfModelRef, Layer, Light3D, Light3DKind, LightFalloff, Project, Transform3D,
+    AutoOrientMode, Content, ExtrusionBevelStyle, ExtrusionSettings, GltfModelRef, Layer, Light3D,
+    Light3DKind, LightFalloff, Project, Transform3D,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -58,44 +60,6 @@ pub struct Light3dPatch {
     pub enabled: Option<bool>,
 }
 
-/// Typed PBR material specification for an extruded 3D face (`frontMaterial`, `bevelMaterial`, `sideMaterial`).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExtrusionMaterialSpec {
-    #[serde(default)]
-    pub base_color: Option<[f64; 4]>,
-    #[serde(default)]
-    pub metallic: Option<f64>,
-    #[serde(default)]
-    pub roughness: Option<f64>,
-    #[serde(default)]
-    pub emissive: Option<[f64; 3]>,
-    #[serde(default)]
-    pub casts_shadows: Option<bool>,
-    #[serde(default)]
-    pub receives_shadows: Option<bool>,
-}
-
-/// Typed specification for [`ExtrusionSettings`] (`setExtrusion`).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExtrusionSettingsSpec {
-    #[serde(default)]
-    pub depth: Option<f64>,
-    #[serde(default)]
-    pub bevel_style: Option<String>,
-    #[serde(default)]
-    pub bevel_depth: Option<f64>,
-    #[serde(default)]
-    pub bevel_segments: Option<u32>,
-    #[serde(default)]
-    pub front_material: Option<ExtrusionMaterialSpec>,
-    #[serde(default)]
-    pub bevel_material: Option<ExtrusionMaterialSpec>,
-    #[serde(default)]
-    pub side_material: Option<ExtrusionMaterialSpec>,
-}
-
 /// Snapshot used to undo `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, and `addGltfModel`.
 #[derive(Clone, Debug)]
 pub(crate) enum Scene3dLightsUndo {
@@ -130,49 +94,6 @@ pub(crate) enum Scene3dLightsUndo {
 
 fn check_vec3_finite(v: [f64; 3], field: &str) -> Result<(), SessionError> {
     check_floats_finite(&v, field)
-}
-
-fn check_vec4_finite(v: [f64; 4], field: &str) -> Result<(), SessionError> {
-    check_floats_finite(&v, field)
-}
-
-fn apply_material_spec(
-    base: ExtrusionMaterial,
-    spec: &ExtrusionMaterialSpec,
-    field: &str,
-) -> Result<ExtrusionMaterial, SessionError> {
-    let mut out = base;
-    if let Some(c) = spec.base_color {
-        check_vec4_finite(c, &format!("{field}.baseColor"))?;
-        out.base_color = c;
-    }
-    if let Some(m) = spec.metallic {
-        if !m.is_finite() || !(0.0..=1.0).contains(&m) {
-            return Err(SessionError::Invalid {
-                reason: format!("`{field}.metallic` must be finite in [0, 1]"),
-            });
-        }
-        out.metallic = m;
-    }
-    if let Some(r) = spec.roughness {
-        if !r.is_finite() || !(0.0..=1.0).contains(&r) {
-            return Err(SessionError::Invalid {
-                reason: format!("`{field}.roughness` must be finite in [0, 1]"),
-            });
-        }
-        out.roughness = r.clamp(0.04, 1.0);
-    }
-    if let Some(e) = spec.emissive {
-        check_vec3_finite(e, &format!("{field}.emissive"))?;
-        out.emissive = e;
-    }
-    if let Some(c) = spec.casts_shadows {
-        out.casts_shadows = c;
-    }
-    if let Some(r) = spec.receives_shadows {
-        out.receives_shadows = r;
-    }
-    Ok(out)
 }
 
 fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), SessionError> {
@@ -594,6 +515,7 @@ pub(super) fn exec(
                 source_size: None,
                 transform: None,
                 transform_3d: t3,
+                material_3d: None,
                 collapse_transformations: false,
                 crop: None,
                 blend_mode: 0,

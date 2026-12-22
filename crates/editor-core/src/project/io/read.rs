@@ -12,8 +12,9 @@ use super::helpers::{
     parse_transition_dir_val, parse_transition_timing_val, required_number, string,
     warn_unknown_keys,
 };
-use super::items::{item, parse_extrusion};
+use super::items::item;
 use super::keyframes::parse_item_keyframes_with_warnings;
+use super::scene3d::parse_extrusion;
 use super::templates::composition_controls;
 use crate::keyframes::{Bezier, ItemKeyframes};
 use crate::transitions::{

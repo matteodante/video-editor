@@ -86,6 +86,12 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
             }),
         );
     }
+    if let Some(mat) = &l.material_3d {
+        m.insert(
+            "material3d".into(),
+            super::scene3d::layer_material_3d_to_value(mat),
+        );
+    }
     if let Some(ext) = extrusion {
         m.insert("extrusion".into(), super::scene3d::extrusion_to_value(ext));
     }

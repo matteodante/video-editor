@@ -46,9 +46,16 @@
       "sideMaterial": "측면 재질"
     },
     "material": {
+      "title": "3D 재질",
+      "enable": "사용자 지정 재질",
       "baseColor": "기본 색상",
       "metallic": "금속성",
-      "roughness": "거칠기"
+      "roughness": "거칠기",
+      "acceptsLights": "조명 적용",
+      "castsShadows": "그림자 생성",
+      "receivesShadows": "그림자 수신",
+      "shadowStrength": "그림자 강도 (%)",
+      "reflection": "반사"
     },
     "gltf": {
       "title": "3D 모델 (glTF / GLB)",

@@ -46,9 +46,16 @@
       "sideMaterial": "Matériau latéral"
     },
     "material": {
+      "title": "Matériau 3D",
+      "enable": "Matériau personnalisé",
       "baseColor": "Couleur de base",
       "metallic": "Métallique",
-      "roughness": "Rugosité"
+      "roughness": "Rugosité",
+      "acceptsLights": "Reçoit la lumière",
+      "castsShadows": "Projette des ombres",
+      "receivesShadows": "Reçoit des ombres",
+      "shadowStrength": "Intensité d'ombre (%)",
+      "reflection": "Réflexion"
     },
     "gltf": {
       "title": "Modèle 3D (glTF / GLB)",

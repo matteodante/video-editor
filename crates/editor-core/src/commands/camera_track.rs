@@ -236,6 +236,7 @@ fn build_spawned_layer(
         source_size: None,
         transform,
         transform_3d: t3,
+        material_3d: None,
         collapse_transformations: false,
         crop: None,
         blend_mode,

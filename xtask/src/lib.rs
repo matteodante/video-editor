@@ -1844,7 +1844,6 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ),
     ("crates/editor-core/src/commands/nle_trim/plans.rs", 984),
     ("crates/editor-core/src/commands/nle_trim/window.rs", 1124),
-    ("crates/editor-core/src/commands/scene3d_lights.rs", 951),
     ("crates/editor-core/src/commands/structure.rs", 2043),
     ("crates/editor-core/src/commands/track.rs", 1130),
     ("crates/editor-core/src/commands/transcript.rs", 2036),

@@ -26,7 +26,7 @@ export interface EditSource { readonly mediaId: string; readonly kind: EditSourc
 export type EditSourceKind = 'video' | 'audio' | 'image' | 'lottie'
 export type EffectParamValue = number | boolean | string
 export type EqBandType = 'low-shelf' | 'peaking' | 'high-shelf' | 'high-pass' | 'low-pass' | 'notch'
-export interface ExtrusionMaterialSpec { readonly baseColor?: readonly [number, number, number, number] | null; readonly metallic?: number | null; readonly roughness?: number | null; readonly emissive?: readonly [number, number, number] | null; readonly castsShadows?: boolean | null; readonly receivesShadows?: boolean | null }
+export interface ExtrusionMaterialSpec { readonly baseColor?: readonly [number, number, number, number] | null; readonly metallic?: number | null; readonly roughness?: number | null; readonly emissive?: readonly [number, number, number] | null; readonly acceptsLights?: boolean | null; readonly castsShadows?: boolean | null; readonly receivesShadows?: boolean | null; readonly shadowStrength?: number | null; readonly reflection?: number | null }
 export interface ExtrusionSettingsSpec { readonly depth?: number | null; readonly bevelStyle?: string | null; readonly bevelDepth?: number | null; readonly bevelSegments?: number | null; readonly frontMaterial?: ExtrusionMaterialSpec | null; readonly bevelMaterial?: ExtrusionMaterialSpec | null; readonly sideMaterial?: ExtrusionMaterialSpec | null }
 export type FitMode = 'trim' | 'fitToFill'
 export type GroundPlaneSpawnKind = { readonly kind: 'null' } | { readonly kind: 'text'; readonly text?: string; readonly fontSize?: number; readonly fontFamily?: string } | { readonly kind: 'shadowCatcher'; readonly width?: number; readonly height?: number; readonly opacity?: number }
@@ -36,6 +36,7 @@ export interface LimiterConfig { readonly enabled?: boolean; readonly ceilingDbt
 export interface LoudnessNormalizerConfig { readonly enabled?: boolean; readonly targetLufs?: number; readonly truePeakLimitDbtp?: number; readonly measuredLufs?: number | null; readonly measuredTruePeakDbtp?: number | null }
 export interface MaskTrackCurve { readonly referenceFrame: number; readonly width: number; readonly height: number; readonly samples: readonly MaskTrackSample[] }
 export interface MaskTrackSample { readonly frame: number; readonly vertices: readonly TrackPathVertex[]; readonly homography: readonly [number, number, number, number, number, number, number, number, number]; readonly confidence: number; readonly occluded: boolean }
+export interface Material3dPatch { readonly acceptsLights?: boolean | null; readonly receivesShadows?: boolean | null; readonly shadowStrength?: number | null; readonly castsShadows?: boolean | null; readonly metallic?: number | null; readonly roughness?: number | null; readonly reflection?: number | null }
 export type MediaFit = 'contain' | 'cover' | 'stretch'
 export interface MotionBlurPatch { readonly shutterDegrees: number; readonly smoothSlowMotion?: string | null; readonly flowDetail?: string | null; readonly flowEdges?: string | null }
 export interface MoveItemTarget { readonly item_id: string; readonly new_from: number; readonly new_track_id?: string | null }
@@ -194,6 +195,7 @@ export type EditorCommand =
   | { readonly op: 'removeLight3d'; readonly composition_id?: string | null; readonly light_id: string }
   | { readonly op: 'setExtrusion'; readonly composition_id?: string | null; readonly item_id: string; readonly extrusion?: ExtrusionSettingsSpec | null }
   | { readonly op: 'setScene3dSettings'; readonly composition_id?: string | null; readonly patch: Scene3dSettingsPatch }
+  | { readonly op: 'setMaterial3d'; readonly composition_id?: string | null; readonly item_id: string; readonly material?: Material3dPatch | null }
   | { readonly op: 'addGltfModel'; readonly composition_id?: string | null; readonly id: string; readonly track_id: string; readonly from?: number; readonly duration_in_frames: number; readonly media_id: string; readonly scale?: number | null; readonly ibl_intensity?: number | null; readonly casts_shadows?: boolean | null; readonly receives_shadows?: boolean | null; readonly position?: readonly [number, number, number] | null; readonly rotation?: readonly [number, number, number] | null }
   | { readonly op: 'applyCameraSolve'; readonly composition_id?: string | null; readonly camera_id: string; readonly camera_name?: string | null; readonly track_id?: string | null; readonly from?: number; readonly duration_in_frames: number; readonly focal_length_mm: number; readonly film_size_mm?: number | null; readonly zoom_px?: number | null; readonly keyframes: readonly SolvedCameraKeyframe[]; readonly spawn_target?: GroundPlaneSpawnSpec | null; readonly timeline_frames?: boolean }
   | { readonly op: 'createMulticamSequence'; readonly composition_id?: string | null; readonly sequence_id: string; readonly item_id: string; readonly track_id: string; readonly name?: string; readonly from: number; readonly duration_in_frames: number; readonly angles: readonly MulticamAngle[]; readonly audio_mode?: MulticamAudioMode; readonly sync_method?: MulticamSyncMethod; readonly active_angle?: number; readonly replace_item_ids?: readonly string[] }
@@ -313,6 +315,7 @@ export const EDITOR_COMMAND_OPS = [
   'removeLight3d',
   'setExtrusion',
   'setScene3dSettings',
+  'setMaterial3d',
   'addGltfModel',
   'applyCameraSolve',
   'createMulticamSequence',

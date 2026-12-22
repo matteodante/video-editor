@@ -19,8 +19,8 @@ pub use editor_types::layer::{
 };
 pub use editor_types::scene3d::{
     Camera3D, CameraDepthOfField, CameraNodeMode, CameraViewPreset, CustomCameraOrbit,
-    ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, Light3D, Light3DKind,
-    LightFalloff, ResolvedLight3D, Scene3dCameraState, Scene3dSettings,
+    ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, LayerMaterial3D,
+    Light3D, Light3DKind, LightFalloff, ResolvedLight3D, Scene3dCameraState, Scene3dSettings,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -361,6 +361,8 @@ pub struct Layer {
     pub source_size: Option<(f64, f64)>,
     pub transform: Option<TransformProperties>,
     pub transform_3d: Transform3D,
+    /// Optional per-layer 3D surface material (`material3d` JSON) for flat 3D layers.
+    pub material_3d: Option<LayerMaterial3D>,
     /// When true on a nested composition layer, 3D child layers flatten into the parent's 3D space.
     pub collapse_transformations: bool,
     pub crop: Option<CropSettings>,

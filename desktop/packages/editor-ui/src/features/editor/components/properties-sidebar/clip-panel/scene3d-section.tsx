@@ -26,11 +26,13 @@ import {
   LIGHT_FALLOFF_MODES,
   ExtrusionInspector,
   GltfMaterialPanel,
+  LayerMaterialInspector,
   LightInspector,
   createDefaultExtrusion,
   createDefaultExtrusionMaterial,
   createDefaultGltfModel,
   createDefaultLight3D,
+  hydrateLayerMaterial3DFromRecord,
   normalizeExtrusion,
   normalizeGltfModel,
   normalizeLight3D,
@@ -38,6 +40,7 @@ import {
   type ExtrusionMaterialState,
   type ExtrusionSettingsState,
   type GltfModelState,
+  type LayerMaterial3DState,
   type Light3DKind,
   type Light3DState,
   type LightFalloffMode,
@@ -316,6 +319,10 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     () => hydrateExtrusionFromRecord(latestItemRecord),
     [latestItemRecord],
   )
+  const hydratedLayerMaterial = useMemo(
+    () => hydrateLayerMaterial3DFromRecord(latestItemRecord),
+    [latestItemRecord],
+  )
   const fallbackMediaId =
     primary && 'mediaId' in primary && typeof primary.mediaId === 'string'
       ? primary.mediaId
@@ -340,6 +347,11 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     revision: number
     value: ExtrusionSettingsState | null
   } | null>(null)
+  const [optimisticLayerMaterial, setOptimisticLayerMaterial] = useState<{
+    itemId: string
+    revision: number
+    value: LayerMaterial3DState | null
+  } | null>(null)
   const [optimisticGltf, setOptimisticGltf] = useState<{
     itemId: string
     revision: number
@@ -359,6 +371,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     setOptimisticLinearShading(null)
     setOptimisticLights(null)
     setOptimisticExtrusion(null)
+    setOptimisticLayerMaterial(null)
     setOptimisticGltf(null)
   }, [activeCompositionId, itemId, lastCommittedDoc, revision])
 
@@ -382,6 +395,12 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     optimisticExtrusion.revision === revision
       ? optimisticExtrusion.value
       : hydratedExtrusion
+  const layerMaterial =
+    optimisticLayerMaterial &&
+    optimisticLayerMaterial.itemId === itemId &&
+    optimisticLayerMaterial.revision === revision
+      ? optimisticLayerMaterial.value
+      : hydratedLayerMaterial
   const gltfModel =
     optimisticGltf &&
     optimisticGltf.itemId === itemId &&
@@ -602,6 +621,31 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [compositionIdOpt, primary, revision],
   )
 
+  const handleLayerMaterialChange = useCallback(
+    (next: LayerMaterial3DState | null) => {
+      if (!primary) return
+      setOptimisticLayerMaterial({ itemId: primary.id, revision, value: next })
+      const cmd: EditorCommand = {
+        op: 'setMaterial3d',
+        ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
+        item_id: primary.id,
+        material: next
+          ? {
+              acceptsLights: next.acceptsLights,
+              receivesShadows: next.receivesShadows,
+              shadowStrength: next.shadowStrength,
+              castsShadows: next.castsShadows,
+              metallic: next.metallic,
+              roughness: next.roughness,
+              reflection: next.reflection,
+            }
+          : null,
+      }
+      void useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' })
+    },
+    [compositionIdOpt, primary, revision],
+  )
+
   const handleLinearShadingChange = useCallback(
     (enabled: boolean) => {
       setOptimisticLinearShading({
@@ -694,6 +738,10 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
 
         {isTextOrShape && layerTransform.is3d && (
           <ExtrusionInspector extrusion={extrusion} onChange={handleExtrusionChange} />
+        )}
+
+        {layerTransform.is3d && !isGltfCandidate && extrusion === null && (
+          <LayerMaterialInspector material={layerMaterial} onChange={handleLayerMaterialChange} />
         )}
 
         {isGltfCandidate && <GltfMaterialPanel model={gltfModel} onChange={handleGltfChange} />}

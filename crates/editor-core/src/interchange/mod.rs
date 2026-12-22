@@ -1110,6 +1110,7 @@ impl ProjectBuilder {
             source_size: None,
             transform: None,
             transform_3d: Default::default(),
+            material_3d: None,
             crop: None,
             blend_mode: 0,
             effects: Vec::new(),
@@ -1277,14 +1278,11 @@ pub(crate) fn partition_project_tracks(project: &Project) -> (Vec<&Track>, Vec<&
             l.track_id == t.id && matches!(l.content, Content::Video { .. } | Content::Image { .. })
         });
         let has_audio = project.timeline.audio.iter().any(|a| a.track_id == t.id);
-        if has_video {
+        if has_video || !has_audio {
             video_tracks.push(t);
         }
         if has_audio {
             audio_tracks.push(t);
-        }
-        if !has_video && !has_audio {
-            video_tracks.push(t);
         }
     }
     (video_tracks, audio_tracks)

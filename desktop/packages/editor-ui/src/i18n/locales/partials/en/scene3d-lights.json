@@ -46,9 +46,16 @@
       "sideMaterial": "Side Material"
     },
     "material": {
+      "title": "3D Material",
+      "enable": "Custom Material",
       "baseColor": "Base Color",
       "metallic": "Metallic",
-      "roughness": "Roughness"
+      "roughness": "Roughness",
+      "acceptsLights": "Accepts Lights",
+      "castsShadows": "Casts Shadows",
+      "receivesShadows": "Receives Shadows",
+      "shadowStrength": "Shadow Strength (%)",
+      "reflection": "Reflection"
     },
     "gltf": {
       "title": "3D Model (glTF / GLB)",

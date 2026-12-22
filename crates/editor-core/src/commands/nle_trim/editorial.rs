@@ -532,6 +532,7 @@ pub(super) fn plan_insert_freeze_frame<'a>(
         source_size,
         transform: copied_transform,
         transform_3d: Transform3D::default(),
+        material_3d: None,
         collapse_transformations: false,
         crop: None,
         blend_mode: 0,

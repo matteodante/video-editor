@@ -13,12 +13,12 @@ use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, Source};
 use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, layer_corner_radius, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
-use editor_core::project::{Content, Layer, MaskShapeKind, MediaFit};
+use editor_core::project::{Content, Layer, LayerMaterial3D, MaskShapeKind, MediaFit};
 use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::transforms::TransformProperties;
 use editor_gpu::compositing::{LayerPlacement, Picture};
-use editor_gpu::scene3d::flatten_path_verbs;
+use editor_gpu::scene3d::{PbrMaterialParams, flatten_path_verbs};
 use editor_types::property::PropertyId;
 use editor_types::text::TextShape;
 use std::rc::Rc;
@@ -354,6 +354,70 @@ fn slow_path_may_have_alpha(
             !full_opaque_rect
         }
         Content::Null | Content::GltfModel(_) => false,
+    }
+}
+
+pub(super) fn quad_pbr_material(
+    material_3d: Option<LayerMaterial3D>,
+    has_lights: bool,
+    opacity: f32,
+    is_transparent: bool,
+) -> PbrMaterialParams {
+    match material_3d {
+        Some(mat) => {
+            let reflection = mat.reflection.clamp(0.0, 4.0) as f32;
+            PbrMaterialParams {
+                base_color: [1.0, 1.0, 1.0, 1.0],
+                metallic: mat.metallic.clamp(0.0, 1.0) as f32,
+                roughness: mat.roughness.clamp(0.04, 1.0) as f32,
+                ibl_intensity: if mat.accepts_lights { 0.15 } else { 0.0 },
+                opacity,
+                emissive: [0.0, 0.0, 0.0],
+                alpha_cutoff: 1.0e-4,
+                casts_shadows: mat.casts_shadows,
+                receives_shadows: mat.receives_shadows,
+                shadow_strength: mat.shadow_strength.clamp(0.0, 1.0) as f32,
+                reflection,
+                fresnel_glass: reflection > 1e-5 && (opacity < 0.999 || is_transparent),
+                double_sided: true,
+                unlit: !mat.accepts_lights,
+                has_alpha: is_transparent,
+            }
+        }
+        None if has_lights => PbrMaterialParams {
+            base_color: [1.0, 1.0, 1.0, 1.0],
+            metallic: 0.0,
+            roughness: 0.85,
+            ibl_intensity: 0.15,
+            opacity,
+            emissive: [0.0, 0.0, 0.0],
+            alpha_cutoff: 1.0e-4,
+            casts_shadows: !is_transparent,
+            receives_shadows: true,
+            shadow_strength: 1.0,
+            reflection: 0.0,
+            fresnel_glass: false,
+            double_sided: true,
+            unlit: false,
+            has_alpha: is_transparent,
+        },
+        None => PbrMaterialParams {
+            base_color: [1.0, 1.0, 1.0, 1.0],
+            metallic: 0.0,
+            roughness: 0.85,
+            ibl_intensity: 0.0,
+            opacity,
+            emissive: [0.0, 0.0, 0.0],
+            alpha_cutoff: 1.0e-4,
+            casts_shadows: false,
+            receives_shadows: false,
+            shadow_strength: 0.0,
+            reflection: 0.0,
+            fresnel_glass: false,
+            double_sided: true,
+            unlit: true,
+            has_alpha: is_transparent,
+        },
     }
 }
 

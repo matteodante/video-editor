@@ -191,7 +191,9 @@ fn execute_with_depth(
         | Command::RemoveLight3d { .. }
         | Command::SetExtrusion { .. }
         | Command::AddGltfModel { .. } => scene3d_lights::exec(project, cmd, &mut delta)?,
-        Command::SetScene3dSettings { .. } => scene3d_settings::exec(project, cmd, &mut delta)?,
+        Command::SetScene3dSettings { .. } | Command::SetMaterial3d { .. } => {
+            scene3d_settings::exec(project, cmd, &mut delta)?
+        }
         Command::ApplyCameraSolve { .. } => camera_track::exec(project, cmd, &mut delta)?,
         Command::CreateMulticamSequence { .. }
         | Command::SwitchMulticamAngle { .. }

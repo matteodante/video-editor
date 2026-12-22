@@ -444,6 +444,8 @@ impl ExtrusionBevelStyle {
 }
 
 /// PBR surface material for front, bevel, or side faces of an extruded 3D shape/text layer.
+/// Shares the same lighting, shadow, roughness, metallic, and reflection vocabulary as
+/// [`LayerMaterial3D`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ExtrusionMaterial {
     /// RGBA base color in `[0, 1]`.
@@ -451,8 +453,14 @@ pub struct ExtrusionMaterial {
     pub metallic: f64,
     pub roughness: f64,
     pub emissive: [f64; 3],
+    /// When `false`, the face renders its own color without scene lights or studio IBL.
+    pub accepts_lights: bool,
     pub casts_shadows: bool,
     pub receives_shadows: bool,
+    /// Shadow darkening multiplier in `[0, 1]` (`0.0` = no shadow, `1.0` = full light darkness).
+    pub shadow_strength: f64,
+    /// Explicit environment reflection strength in `[0, 4]` with Schlick Fresnel (`0.0` = off).
+    pub reflection: f64,
 }
 
 impl Default for ExtrusionMaterial {
@@ -462,8 +470,48 @@ impl Default for ExtrusionMaterial {
             metallic: 0.1,
             roughness: 0.45,
             emissive: [0.0, 0.0, 0.0],
+            accepts_lights: true,
             casts_shadows: true,
             receives_shadows: true,
+            shadow_strength: 1.0,
+            reflection: 0.0,
+        }
+    }
+}
+
+/// Per-layer 3D surface material options for flat 3D layers (`image`, `video`, `text`,
+/// `shape`, `composition`). Shares the same property vocabulary as [`ExtrusionMaterial`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerMaterial3D {
+    /// When `false`, the layer renders its own picture without scene lighting or studio IBL
+    /// (for example a self-lit screen inside a lit 3D room).
+    pub accepts_lights: bool,
+    /// When `true`, shadow maps from shadow-casting lights attenuate this surface.
+    pub receives_shadows: bool,
+    /// Shadow darkening strength in `[0, 1]` (`0.0` = no shadow, `1.0` = full light darkness).
+    pub shadow_strength: f64,
+    /// When `true`, this layer casts into shadow maps.
+    pub casts_shadows: bool,
+    /// Metallic factor in `[0, 1]` (`0.0` = dielectric, `1.0` = conductor).
+    pub metallic: f64,
+    /// Surface roughness in `[0.04, 1.0]` (`0.04` = mirror/glass, `1.0` = fully diffuse).
+    pub roughness: f64,
+    /// Environment reflection strength in `[0, 4]` with Schlick Fresnel (`0.0` = off).
+    /// On translucent layers, adds front-surface Fresnel sheen and alpha so a glass panel can
+    /// live on a single layer.
+    pub reflection: f64,
+}
+
+impl Default for LayerMaterial3D {
+    fn default() -> Self {
+        Self {
+            accepts_lights: true,
+            receives_shadows: true,
+            shadow_strength: 1.0,
+            casts_shadows: true,
+            metallic: 0.0,
+            roughness: 0.85,
+            reflection: 0.0,
         }
     }
 }

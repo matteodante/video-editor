@@ -46,9 +46,16 @@
       "sideMaterial": "側面マテリアル"
     },
     "material": {
+      "title": "3Dマテリアル",
+      "enable": "カスタムマテリアル",
       "baseColor": "ベースカラー",
       "metallic": "メタリック",
-      "roughness": "ラフネス"
+      "roughness": "ラフネス",
+      "acceptsLights": "ライトを受ける",
+      "castsShadows": "シャドウを落とす",
+      "receivesShadows": "シャドウを受ける",
+      "shadowStrength": "シャドウの強さ (%)",
+      "reflection": "反射"
     },
     "gltf": {
       "title": "3Dモデル (glTF / GLB)",

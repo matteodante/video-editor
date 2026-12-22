@@ -597,6 +597,7 @@ fn keep_engine_owned_layer(
         source_size: _,
         transform: _,
         transform_3d: _,
+        material_3d: _,
         collapse_transformations: _,
         crop: _,
         blend_mode: _,

@@ -31,6 +31,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
         source_size: spec.source_size,
         transform: None,
         transform_3d: Transform3D::default(),
+        material_3d: None,
         collapse_transformations: false,
         crop: None,
         blend_mode: 0,

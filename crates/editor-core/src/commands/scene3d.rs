@@ -507,6 +507,7 @@ pub(super) fn exec(
                 source_size: None,
                 transform: None,
                 transform_3d: t3,
+                material_3d: None,
                 collapse_transformations: false,
                 crop: None,
                 blend_mode: 0,

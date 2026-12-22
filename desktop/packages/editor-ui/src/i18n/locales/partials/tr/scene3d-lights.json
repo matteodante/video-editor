@@ -46,9 +46,16 @@
       "sideMaterial": "Yan Malzeme"
     },
     "material": {
+      "title": "3B Malzeme",
+      "enable": "Özel Malzeme",
       "baseColor": "Temel Renk",
       "metallic": "Metalik",
-      "roughness": "Pürüzlülük"
+      "roughness": "Pürüzlülük",
+      "acceptsLights": "Işık Al",
+      "castsShadows": "Gölge Düşür",
+      "receivesShadows": "Gölge Al",
+      "shadowStrength": "Gölge Gücü (%)",
+      "reflection": "Yansıma"
     },
     "gltf": {
       "title": "3B Model (glTF / GLB)",

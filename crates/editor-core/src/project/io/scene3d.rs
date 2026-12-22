@@ -1,14 +1,50 @@
-//! JSON serialization and deserialization for composition-wide 3D scene settings (`timeline.scene3d`)
-//! and optional per-layer 3D surface materials.
+//! JSON serialization and deserialization for composition-wide 3D scene settings (`timeline.scene3d`),
+//! per-layer 3D materials (`material3d`), and 3D extrusion settings (`extrusion`).
 
 use super::super::{
-    ProjectError,
-    types::{ExtrusionMaterial, ExtrusionSettings, Scene3dSettings},
+    ProjectError, refuse,
+    types::{
+        ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, LayerMaterial3D, Scene3dSettings,
+    },
 };
-use super::helpers::{flag, object, warn_unknown_keys};
+use super::helpers::{flag, number, object, warn_unknown_keys};
 use serde_json::{Map, Value, json};
 
 const SCENE3D_KEYS: &[&str] = &["linearShading"];
+
+const LAYER_MATERIAL_3D_KEYS: &[&str] = &[
+    "acceptsLights",
+    "receivesShadows",
+    "acceptsShadows",
+    "shadowStrength",
+    "castsShadows",
+    "metallic",
+    "roughness",
+    "reflection",
+];
+
+const EXTRUSION_KEYS: &[&str] = &[
+    "depth",
+    "bevelStyle",
+    "bevelDepth",
+    "bevelSegments",
+    "frontMaterial",
+    "bevelMaterial",
+    "sideMaterial",
+];
+
+const EXTRUSION_MATERIAL_KEYS: &[&str] = &[
+    "baseColor",
+    "metallic",
+    "roughness",
+    "emissive",
+    "acceptsLights",
+    "castsShadows",
+    "receivesShadows",
+    "acceptsShadows",
+    "shadowStrength",
+    "reflection",
+];
 
 pub(super) fn parse_scene_3d_settings(
     map: &Map<String, Value>,
@@ -40,6 +76,168 @@ pub(super) fn scene_3d_to_value(settings: &Scene3dSettings) -> Option<Value> {
     }
 }
 
+pub(super) fn parse_layer_material_3d(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<LayerMaterial3D>, ProjectError> {
+    let Some(v) = map.get("material3d").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let mwhat = format!("{what}'s material3d");
+    let m = object(v, &mwhat)?;
+    warn_unknown_keys(m, LAYER_MATERIAL_3D_KEYS, &mwhat, warnings);
+    let d = LayerMaterial3D::default();
+    let receives_shadows = match flag(m, "receivesShadows", &mwhat)? {
+        Some(v) => v,
+        None => flag(m, "acceptsShadows", &mwhat)?.unwrap_or(d.receives_shadows),
+    };
+    Ok(Some(LayerMaterial3D {
+        accepts_lights: flag(m, "acceptsLights", &mwhat)?.unwrap_or(d.accepts_lights),
+        receives_shadows,
+        shadow_strength: number(m, "shadowStrength", &mwhat)?
+            .unwrap_or(d.shadow_strength)
+            .clamp(0.0, 1.0),
+        casts_shadows: flag(m, "castsShadows", &mwhat)?.unwrap_or(d.casts_shadows),
+        metallic: number(m, "metallic", &mwhat)?
+            .unwrap_or(d.metallic)
+            .clamp(0.0, 1.0),
+        roughness: number(m, "roughness", &mwhat)?
+            .unwrap_or(d.roughness)
+            .clamp(0.04, 1.0),
+        reflection: number(m, "reflection", &mwhat)?
+            .unwrap_or(d.reflection)
+            .clamp(0.0, 4.0),
+    }))
+}
+
+pub(super) fn layer_material_3d_to_value(mat: &LayerMaterial3D) -> Value {
+    json!({
+        "acceptsLights": mat.accepts_lights,
+        "receivesShadows": mat.receives_shadows,
+        "shadowStrength": mat.shadow_strength,
+        "castsShadows": mat.casts_shadows,
+        "metallic": mat.metallic,
+        "roughness": mat.roughness,
+        "reflection": mat.reflection,
+    })
+}
+
+fn parse_f64_array<const N: usize>(
+    map: &Map<String, Value>,
+    key: &str,
+    default: [f64; N],
+    what: &str,
+) -> Result<[f64; N], ProjectError> {
+    match map.get(key).filter(|v| !v.is_null()) {
+        None => Ok(default),
+        Some(Value::Array(arr)) if arr.len() == N => {
+            let mut out = default;
+            for (i, v) in arr.iter().enumerate() {
+                out[i] = v
+                    .as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| refuse(format!("{what}.{key}[{i}] is not a finite number")))?;
+            }
+            Ok(out)
+        }
+        Some(v) => Err(refuse(format!(
+            "{what}.{key} is not a {N}-number array: {v}"
+        ))),
+    }
+}
+
+fn parse_extrusion_material(
+    value: Option<&Value>,
+    default: ExtrusionMaterial,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<ExtrusionMaterial, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(default);
+    };
+    let m = object(v, what)?;
+    warn_unknown_keys(m, EXTRUSION_MATERIAL_KEYS, what, warnings);
+    let receives_shadows = match flag(m, "receivesShadows", what)? {
+        Some(v) => v,
+        None => flag(m, "acceptsShadows", what)?.unwrap_or(default.receives_shadows),
+    };
+    Ok(ExtrusionMaterial {
+        base_color: parse_f64_array(m, "baseColor", default.base_color, what)?,
+        metallic: number(m, "metallic", what)?
+            .unwrap_or(default.metallic)
+            .clamp(0.0, 1.0),
+        roughness: number(m, "roughness", what)?
+            .unwrap_or(default.roughness)
+            .clamp(0.04, 1.0),
+        emissive: parse_f64_array(m, "emissive", default.emissive, what)?,
+        accepts_lights: flag(m, "acceptsLights", what)?.unwrap_or(default.accepts_lights),
+        casts_shadows: flag(m, "castsShadows", what)?.unwrap_or(default.casts_shadows),
+        receives_shadows,
+        shadow_strength: number(m, "shadowStrength", what)?
+            .unwrap_or(default.shadow_strength)
+            .clamp(0.0, 1.0),
+        reflection: number(m, "reflection", what)?
+            .unwrap_or(default.reflection)
+            .clamp(0.0, 4.0),
+    })
+}
+
+pub(super) fn parse_extrusion(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<ExtrusionSettings>, ProjectError> {
+    let Some(v) = map.get("extrusion").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let ewhat = format!("{what}'s extrusion");
+    let em = object(v, &ewhat)?;
+    warn_unknown_keys(em, EXTRUSION_KEYS, &ewhat, warnings);
+    let defaults = ExtrusionSettings::default();
+    let depth = number(em, "depth", &ewhat)?
+        .unwrap_or(defaults.depth)
+        .max(0.0);
+    let bevel_style = match em.get("bevelStyle").and_then(Value::as_str) {
+        None => defaults.bevel_style,
+        Some(s) => ExtrusionBevelStyle::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{ewhat} has unknown `bevelStyle: {s}`")))?,
+    };
+    let bevel_depth = number(em, "bevelDepth", &ewhat)?
+        .unwrap_or(defaults.bevel_depth)
+        .max(0.0);
+    let bevel_segments = number(em, "bevelSegments", &ewhat)?
+        .map(|n| n.round().clamp(1.0, 16.0) as u32)
+        .unwrap_or(defaults.bevel_segments);
+    let front_material = parse_extrusion_material(
+        em.get("frontMaterial"),
+        defaults.front_material,
+        &format!("{ewhat}.frontMaterial"),
+        warnings,
+    )?;
+    let bevel_material = parse_extrusion_material(
+        em.get("bevelMaterial"),
+        defaults.bevel_material,
+        &format!("{ewhat}.bevelMaterial"),
+        warnings,
+    )?;
+    let side_material = parse_extrusion_material(
+        em.get("sideMaterial"),
+        defaults.side_material,
+        &format!("{ewhat}.sideMaterial"),
+        warnings,
+    )?;
+    Ok(Some(ExtrusionSettings {
+        depth,
+        bevel_style,
+        bevel_depth,
+        bevel_segments,
+        front_material,
+        bevel_material,
+        side_material,
+    }))
+}
+
 pub(super) fn keep_engine_owned_scene3d(
     old: Option<&super::super::types::Timeline>,
     next: &mut super::super::types::Timeline,
@@ -68,14 +266,23 @@ pub(super) fn keep_engine_owned_scene3d(
 }
 
 pub(super) fn extrusion_material_to_value(mat: &ExtrusionMaterial) -> Value {
-    json!({
-        "baseColor": mat.base_color,
-        "metallic": mat.metallic,
-        "roughness": mat.roughness,
-        "emissive": mat.emissive,
-        "castsShadows": mat.casts_shadows,
-        "receivesShadows": mat.receives_shadows,
-    })
+    let mut m = Map::new();
+    m.insert("baseColor".into(), json!(mat.base_color));
+    m.insert("metallic".into(), json!(mat.metallic));
+    m.insert("roughness".into(), json!(mat.roughness));
+    m.insert("emissive".into(), json!(mat.emissive));
+    if !mat.accepts_lights {
+        m.insert("acceptsLights".into(), Value::Bool(false));
+    }
+    m.insert("castsShadows".into(), Value::Bool(mat.casts_shadows));
+    m.insert("receivesShadows".into(), Value::Bool(mat.receives_shadows));
+    if (mat.shadow_strength - 1.0).abs() > 1e-6 {
+        m.insert("shadowStrength".into(), json!(mat.shadow_strength));
+    }
+    if mat.reflection > 1e-6 {
+        m.insert("reflection".into(), json!(mat.reflection));
+    }
+    Value::Object(m)
 }
 
 pub(super) fn extrusion_to_value(ext: &ExtrusionSettings) -> Value {

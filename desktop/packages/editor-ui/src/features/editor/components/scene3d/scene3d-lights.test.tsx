@@ -3,13 +3,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import {
   ExtrusionInspector,
   GltfMaterialPanel,
+  LayerMaterialInspector,
   LightInspector,
   createDefaultExtrusion,
   createDefaultGltfModel,
+  createDefaultLayerMaterial3D,
   createDefaultLight3D,
   hexToRgbUnit,
   normalizeExtrusion,
   normalizeGltfModel,
+  normalizeLayerMaterial3D,
   normalizeLight3D,
   rgbUnitToHex,
 } from './index'
@@ -125,5 +128,31 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(html).toContain('data-testid="gltf-roughness-input"')
     expect(html).toContain('data-testid="gltf-casts-shadows"')
     expect(html).toContain('data-testid="gltf-receives-shadows"')
+  })
+
+  it('renders LayerMaterialInspector and clamps flat 3D layer material fields', () => {
+    const clamped = normalizeLayerMaterial3D({
+      ...createDefaultLayerMaterial3D(),
+      shadowStrength: 2.5,
+      metallic: -0.2,
+      roughness: 0.0,
+      reflection: 9.0,
+    })
+    expect(clamped.shadowStrength).toBe(1)
+    expect(clamped.metallic).toBe(0)
+    expect(clamped.roughness).toBe(0.04)
+    expect(clamped.reflection).toBe(4)
+
+    const html = renderToStaticMarkup(
+      <LayerMaterialInspector material={createDefaultLayerMaterial3D()} onChange={() => {}} />,
+    )
+    expect(html).toContain('data-testid="scene3d-layer-material-inspector"')
+    expect(html).toContain('data-testid="layer-material-accepts-lights"')
+    expect(html).toContain('data-testid="layer-material-casts-shadows"')
+    expect(html).toContain('data-testid="layer-material-receives-shadows"')
+    expect(html).toContain('data-testid="layer-material-shadow-strength"')
+    expect(html).toContain('data-testid="layer-material-metallic"')
+    expect(html).toContain('data-testid="layer-material-roughness"')
+    expect(html).toContain('data-testid="layer-material-reflection"')
   })
 })
