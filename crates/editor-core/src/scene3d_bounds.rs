@@ -203,3 +203,27 @@ pub(crate) fn clamp_light_3d_warn(
         warnings,
     );
 }
+
+pub(crate) fn clamp_shadow_resolution_warn(
+    v: f64,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Option<u32> {
+    if !v.is_finite() || v < 0.0 {
+        warnings.push(format!(
+            "{what}.shadowResolution ({v}) is invalid; using automatic (1024)"
+        ));
+        return None;
+    }
+    if v == 0.0 {
+        return None;
+    }
+    let clamped = clamp_warn(
+        v,
+        256.0,
+        4096.0,
+        &format!("{what}.shadowResolution"),
+        warnings,
+    );
+    Some(clamped.round() as u32)
+}

@@ -820,4 +820,23 @@ fn k_shadow_resolution_zero_clears_back_to_automatic() {
         );
         assert!(matches!(res, Err(SessionError::Invalid { .. })));
     }
+
+    // Finding 13: `"shadowResolution": 0` in a project file means automatic (`None`),
+    // matching `updateLight3d({ shadowResolution: 0 })` and omitting it on re-save.
+    let mut doc = base_doc();
+    doc["timeline"]["lights"][0]["shadowResolution"] = json!(0);
+    let parsed = Project::parse(&doc.to_string()).unwrap();
+    assert_eq!(
+        parsed.timeline.lights()[0].shadow_resolution,
+        None,
+        "shadowResolution: 0 in project JSON must mean automatic (None), not 256"
+    );
+    let resaved: serde_json::Value = serde_json::from_str(&parsed.to_json().unwrap()).unwrap();
+    assert!(
+        resaved["timeline"]["lights"][0]
+            .get("shadowResolution")
+            .is_none(),
+        "automatic shadowResolution must be omitted on save, got {:?}",
+        resaved["timeline"]["lights"][0].get("shadowResolution")
+    );
 }

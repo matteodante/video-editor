@@ -779,7 +779,8 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
         light.shadow_bias = v.clamp(0.0, 0.1);
     }
     if let Some(v) = number(map, "shadowResolution", &what)? {
-        light.shadow_resolution = Some(v.round().clamp(256.0, 4096.0) as u32);
+        light.shadow_resolution =
+            crate::scene3d_bounds::clamp_shadow_resolution_warn(v, &what, warnings);
     }
     if let Some(v) = number(map, "shadowLightSize", &what)? {
         light.shadow_light_size = v.clamp(0.0, 1000.0);
