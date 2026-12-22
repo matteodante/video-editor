@@ -537,14 +537,44 @@ pub(super) fn invalid_enum_value(
     ))
 }
 
-pub(super) fn parse_font_weight(value: &Value, what: &str) -> Result<u16, ProjectError> {
+pub(super) fn parse_font_weight(
+    value: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<u16, ProjectError> {
+    let warn_mapped = |warnings: &mut Vec<String>, raw: u16, target_name: &str, target_num: u16| {
+        warnings.push(format!(
+            "{what}: `fontWeight: {raw}` is mapped to `{target_name}` ({target_num}) because supported weights are normal (400), medium (500), semibold (600), and bold (700)"
+        ));
+    };
+    let map_numeric = |warnings: &mut Vec<String>, num: u64| -> Option<u16> {
+        match num {
+            100 | 200 | 300 => {
+                warn_mapped(warnings, num as u16, "normal", 400);
+                Some(400)
+            }
+            400 => Some(400),
+            500 => Some(500),
+            600 => Some(600),
+            700 => Some(700),
+            800 | 900 => {
+                warn_mapped(warnings, num as u16, "bold", 700);
+                Some(700)
+            }
+            _ => None,
+        }
+    };
     match value {
         Value::String(s) => match s.as_str() {
-            "normal" | "100" | "200" | "300" | "400" => Ok(400),
-            "medium" | "500" => Ok(500),
-            "semibold" | "600" => Ok(600),
-            "bold" | "700" | "800" | "900" => Ok(700),
-            other => Err(invalid_enum(what, "fontWeight", other, FONT_WEIGHT_ALLOWED)),
+            "normal" => Ok(400),
+            "medium" => Ok(500),
+            "semibold" => Ok(600),
+            "bold" => Ok(700),
+            other => other
+                .parse::<u64>()
+                .ok()
+                .and_then(|n| map_numeric(warnings, n))
+                .ok_or_else(|| invalid_enum(what, "fontWeight", other, FONT_WEIGHT_ALLOWED)),
         },
         Value::Number(n) => {
             let int = n.as_u64().or_else(|| {
@@ -552,18 +582,8 @@ pub(super) fn parse_font_weight(value: &Value, what: &str) -> Result<u16, Projec
                     .filter(|f| f.is_finite() && f.fract() == 0.0 && *f >= 0.0)
                     .map(|f| f as u64)
             });
-            match int {
-                Some(100 | 200 | 300 | 400) => Ok(400),
-                Some(500) => Ok(500),
-                Some(600) => Ok(600),
-                Some(700 | 800 | 900) => Ok(700),
-                _ => Err(invalid_enum_value(
-                    what,
-                    "fontWeight",
-                    value,
-                    FONT_WEIGHT_ALLOWED,
-                )),
-            }
+            int.and_then(|num| map_numeric(warnings, num))
+                .ok_or_else(|| invalid_enum_value(what, "fontWeight", value, FONT_WEIGHT_ALLOWED))
         }
         other => Err(invalid_enum_value(
             what,

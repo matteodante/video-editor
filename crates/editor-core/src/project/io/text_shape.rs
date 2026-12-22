@@ -438,79 +438,81 @@ pub(super) fn text_style(
     };
     let italic = style_name(text("fontStyle")?.unwrap_or("normal"))?;
     let font_size = number(map, "fontSize", what)?.unwrap_or(60.0);
-    let font_weight = match map.get("fontWeight") {
-        None | Some(Value::Null) => 400,
-        Some(v) => parse_font_weight(v, what)?,
+    let font_weight = match map.get("fontWeight").filter(|v| !v.is_null()) {
+        None => 400,
+        Some(v) => parse_font_weight(v, what, warnings)?,
     };
     let color = colour("color", [255, 255, 255])?.unwrap_or([255, 255, 255]);
     let letter_spacing = number(map, "letterSpacing", what)?.unwrap_or(0.0);
     let underline = flag(map, "underline", what)? == Some(true);
     let item_text = text("text")?.unwrap_or_default().to_owned();
-    let resolve =
-        |span: Option<&Map<String, Value>>, own_text: String| -> Result<Span, ProjectError> {
-            let field = |key: &str| -> Result<Option<&Value>, ProjectError> {
-                Ok(span.and_then(|s| s.get(key)).filter(|v| !v.is_null()))
-            };
-            let span_text = |key: &str| -> Result<Option<&str>, ProjectError> {
-                match field(key)? {
-                    None => Ok(None),
-                    Some(Value::String(v)) => Ok(Some(v.as_str())),
-                    Some(v) => Err(refuse(format!("{what}: a span's `{key}` is {v}, not text"))),
-                }
-            };
-            let span_number = |key: &str| -> Result<Option<f64>, ProjectError> {
-                match field(key)? {
-                    None => Ok(None),
-                    Some(v) => v
-                        .as_f64()
-                        .map(Some)
-                        .ok_or_else(|| refuse(format!("{what}: a span's `{key}` is not a number"))),
-                }
-            };
-            let span_family = match span_text("fontFamily")? {
-                Some(name) => resolve_family(name),
-                None => family.clone(),
-            };
-            let span_italic = match span_text("fontStyle")? {
-                Some(name) => style_name(name)?,
-                None => italic,
-            };
-            let size = span_number("fontSize")?.unwrap_or(font_size);
-            if size.is_nan() || size <= 0.0 {
-                return Err(not_yet(&format!("is {size} px")));
-            }
-            let span_weight = match field("fontWeight")? {
-                Some(v) => parse_font_weight(v, what)?,
-                None => font_weight,
-            };
-            let span_color = match field("color")? {
-                None => color,
-                Some(v) => v.as_str().and_then(hex_colour).ok_or_else(|| {
-                    refuse(format!(
-                        "{what}: a span's colour {v} is not #rrggbb, which v2 does not read yet"
-                    ))
-                })?,
-            };
-            let span_underline = match field("underline")? {
-                None => underline,
-                Some(v) => v.as_bool().ok_or_else(|| {
-                    refuse(format!("{what}: a span's `underline` is not true or false"))
-                })?,
-            };
-            Ok(Span {
-                text: own_text,
-                font: Font {
-                    family: span_family,
-                    size,
-                    weight: span_weight,
-                    italic: span_italic,
-                },
-                letter_spacing: span_number("letterSpacing")?.unwrap_or(letter_spacing),
-                color: span_color,
-                underline: span_underline,
-                own_size: span_number("fontSize")?.is_some(),
-            })
+    let resolve = |span: Option<&Map<String, Value>>,
+                   own: String,
+                   w: &mut Vec<String>|
+     -> Result<Span, ProjectError> {
+        let field = |key: &str| -> Result<Option<&Value>, ProjectError> {
+            Ok(span.and_then(|s| s.get(key)).filter(|v| !v.is_null()))
         };
+        let span_text = |key: &str| -> Result<Option<&str>, ProjectError> {
+            match field(key)? {
+                None => Ok(None),
+                Some(Value::String(v)) => Ok(Some(v.as_str())),
+                Some(v) => Err(refuse(format!("{what}: a span's `{key}` is {v}, not text"))),
+            }
+        };
+        let span_number = |key: &str| -> Result<Option<f64>, ProjectError> {
+            match field(key)? {
+                None => Ok(None),
+                Some(v) => v
+                    .as_f64()
+                    .map(Some)
+                    .ok_or_else(|| refuse(format!("{what}: a span's `{key}` is not a number"))),
+            }
+        };
+        let span_family = match span_text("fontFamily")? {
+            Some(name) => resolve_family(name),
+            None => family.clone(),
+        };
+        let span_italic = span_text("fontStyle")?
+            .map(style_name)
+            .transpose()?
+            .unwrap_or(italic);
+        let size = span_number("fontSize")?.unwrap_or(font_size);
+        if size.is_nan() || size <= 0.0 {
+            return Err(not_yet(&format!("is {size} px")));
+        }
+        let span_weight = match field("fontWeight")? {
+            Some(v) => parse_font_weight(v, what, w)?,
+            None => font_weight,
+        };
+        let span_color = match field("color")? {
+            None => color,
+            Some(v) => v.as_str().and_then(hex_colour).ok_or_else(|| {
+                refuse(format!(
+                    "{what}: a span's colour {v} is not #rrggbb, which v2 does not read yet"
+                ))
+            })?,
+        };
+        let span_underline = match field("underline")? {
+            None => underline,
+            Some(v) => v.as_bool().ok_or_else(|| {
+                refuse(format!("{what}: a span's `underline` is not true or false"))
+            })?,
+        };
+        Ok(Span {
+            text: own,
+            font: Font {
+                family: span_family,
+                size,
+                weight: span_weight,
+                italic: span_italic,
+            },
+            letter_spacing: span_number("letterSpacing")?.unwrap_or(letter_spacing),
+            color: span_color,
+            underline: span_underline,
+            own_size: span_number("fontSize")?.is_some(),
+        })
+    };
     let mut spans = Vec::new();
     if let Some(list) = map.get("textSpans").filter(|v| !v.is_null()) {
         for entry in list
@@ -534,12 +536,12 @@ pub(super) fn text_style(
                 warnings,
             );
             if let Some(own) = s.get("text").and_then(Value::as_str) {
-                spans.push(resolve(Some(s), own.to_owned())?);
+                spans.push(resolve(Some(s), own.to_owned(), warnings)?);
             }
         }
     }
     if spans.is_empty() {
-        spans.push(resolve(None, item_text.clone())?);
+        spans.push(resolve(None, item_text.clone(), warnings)?);
     }
     let align = match text("textAlign")?.unwrap_or("center") {
         "left" => HAlign::Left,

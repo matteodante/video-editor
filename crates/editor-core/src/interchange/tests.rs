@@ -1214,6 +1214,7 @@ fn make_video_layer(
             motion_blur: None,
             shadow_pieces: Vec::new(),
             shadow_ranges: Vec::new(),
+            fit: None,
         },
         source_size: Some((1920.0, 1080.0)),
         transform: None,

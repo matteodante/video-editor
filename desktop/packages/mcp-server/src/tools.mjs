@@ -511,6 +511,8 @@ function builtinGuideEntries() {
         'bezier text',
         'textPadding',
         'text padding',
+        'fontWeight',
+        'font weight',
         'bidi',
         'rtl',
         'cjk',
@@ -519,7 +521,7 @@ function builtinGuideEntries() {
         'variable font',
         'typography',
       ],
-      text: 'Text and subtitle layers default to `textPadding: 16` (16 px inner box padding on all sides; set `textPadding: 0` via `insertItems` or `patchItems` for flush edges). Build After Effects-style per-character/word/line text animations via `run` using `addTextAnimator`, `removeTextAnimator`, `setTextAnimators` (range selectors + per-character transform/tracking/fill/opacity), and `setTextPath` (Bézier path text layout). The native `editor-text` engine supports Unicode BiDi/RTL, Arabic/CJK shaping, per-glyph font fallback, color emoji, and variable fonts.',
+      text: 'Text and subtitle layers default to `textPadding: 16` (16 px inner box padding on all sides; set `textPadding: 0` via `insertItems` or `patchItems` for flush edges). `fontWeight` accepts `normal`, `medium`, `semibold`, `bold`, or CSS numeric weights `100`–`900` (number or string): `400`→`normal`, `500`→`medium`, `600`→`semibold`, `700`→`bold`; `100`–`300` map to `normal` (400) and `800`–`900` map to `bold` (700) with a project warning, and saving normalizes to the canonical weight name. Build After Effects-style per-character/word/line text animations via `run` using `addTextAnimator`, `removeTextAnimator`, `setTextAnimators` (range selectors + per-character transform/tracking/fill/opacity), and `setTextPath` (Bézier path text layout). The native `editor-text` engine supports Unicode BiDi/RTL, Arabic/CJK shaping, per-glyph font fallback, color emoji, and variable fonts.',
     },
     {
       title: 'After Effects Expressions, Expression Controls & Motion Graphics Templates',

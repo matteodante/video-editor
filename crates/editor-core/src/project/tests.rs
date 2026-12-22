@@ -2637,3 +2637,42 @@ fn enum_validation_errors_name_field_and_allowed_values_without_0_1_11() {
     assert!(tr_dir_err.contains("direction") && tr_dir_err.contains("from-left"));
     assert!(!tr_dir_err.contains("0.1.11"), "{tr_dir_err}");
 }
+
+#[test]
+fn mapped_css_font_weights_emit_project_warnings_while_exact_weights_do_not() {
+    for &(raw, expected_target) in &[
+        ("100", "normal (400)"),
+        ("200", "normal (400)"),
+        ("300", "normal (400)"),
+        ("\"300\"", "normal (400)"),
+        ("800", "bold (700)"),
+        ("900", "bold (700)"),
+        ("\"900\"", "bold (700)"),
+    ] {
+        let item = TEXT.replace(
+            r##""fontWeight": "semibold""##,
+            &format!(r##""fontWeight": {raw}"##),
+        );
+        let p = Project::parse(&project(&item, "")).expect("mapped numeric weight parses");
+        assert!(
+            p.warnings
+                .iter()
+                .any(|w| w.contains("fontWeight") && w.contains(expected_target)),
+            "expected warning mentioning `{expected_target}` for fontWeight {raw}, got: {:?}",
+            p.warnings
+        );
+    }
+
+    for raw in ["400", "500", "600", "700", "\"600\"", "\"semibold\""] {
+        let item = TEXT.replace(
+            r##""fontWeight": "semibold""##,
+            &format!(r##""fontWeight": {raw}"##),
+        );
+        let p = Project::parse(&project(&item, "")).expect("exact weight parses");
+        assert!(
+            p.warnings.is_empty(),
+            "exact fontWeight {raw} must not warn, got: {:?}",
+            p.warnings
+        );
+    }
+}
