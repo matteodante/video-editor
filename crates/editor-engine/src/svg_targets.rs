@@ -8,11 +8,10 @@ use editor_core::transforms::covered_rect;
 use editor_gpu::compositing::Picture;
 use editor_media::svg::MAX_SVG_DIM;
 use editor_types::property::{PropertyId, PropertyValue};
-use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 /// Discrete rasterization steps so smooth scale animations produce at most a handful of
@@ -84,47 +83,24 @@ pub struct SvgRasterCache {
     rasterizations: AtomicU64,
 }
 
-thread_local! {
-    static ACTIVE_SVG_CACHE: RefCell<Option<Arc<SvgRasterCache>>> = const { RefCell::new(None) };
-}
-
-/// RAII guard binding an [`SvgRasterCache`] to the current thread for the duration of a render pass.
-pub struct SvgCacheGuard {
-    prev: Option<Arc<SvgRasterCache>>,
-}
-
-impl Drop for SvgCacheGuard {
-    fn drop(&mut self) {
-        let prev = self.prev.take();
-        ACTIVE_SVG_CACHE.with(|cell| {
-            *cell.borrow_mut() = prev;
-        });
+impl Default for SvgRasterCache {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
 impl SvgRasterCache {
-    pub fn new() -> Arc<Self> {
+    pub fn new() -> Self {
         Self::with_limits(DEFAULT_SVG_CACHE_MAX_ENTRIES, DEFAULT_SVG_CACHE_MAX_BYTES)
     }
 
-    pub fn with_limits(max_entries: usize, max_bytes: usize) -> Arc<Self> {
-        Arc::new(Self {
+    pub fn with_limits(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
             inner: Mutex::new(SvgCacheInner::default()),
             max_entries: max_entries.max(1),
             max_bytes: max_bytes.max(1),
             rasterizations: AtomicU64::new(0),
-        })
-    }
-
-    /// Binds this cache to the current thread until the returned [`SvgCacheGuard`] is dropped.
-    pub fn enter(self: &Arc<Self>) -> SvgCacheGuard {
-        let prev = ACTIVE_SVG_CACHE.with(|cell| cell.borrow_mut().replace(Arc::clone(self)));
-        SvgCacheGuard { prev }
-    }
-
-    /// Returns the thread's active [`SvgRasterCache`], if one is bound.
-    pub fn current() -> Option<Arc<Self>> {
-        ACTIVE_SVG_CACHE.with(|cell| cell.borrow().clone())
+        }
     }
 
     /// Returns a cached SVG [`Picture`] for `(media_id, quantized(needed_w, needed_h))`, or

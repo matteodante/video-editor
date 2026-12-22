@@ -147,7 +147,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         size.1
                     };
                     if needed_w > size.0 || needed_h > size.1 {
-                        if let Some(cache) = crate::svg_targets::SvgRasterCache::current() {
+                        if let Some(cache) = self.svg_cache {
                             let (pic, new_size) = cache.get_or_rasterize(
                                 self.device,
                                 queue,

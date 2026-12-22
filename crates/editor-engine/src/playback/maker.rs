@@ -193,7 +193,7 @@ pub(super) struct ProjectMaker<'a> {
     pub(super) pictures: HashMap<String, (Picture, (u32, u32))>,
     pub(super) picture_paths: HashMap<String, PathBuf>,
     pub(super) picture_svg_targets: HashMap<String, (u32, u32)>,
-    pub(super) svg_cache: Arc<crate::svg_targets::SvgRasterCache>,
+    pub(super) svg_cache: crate::svg_targets::SvgRasterCache,
     pub(super) offline_slate: (Rc<Picture>, (u32, u32)),
     pub(super) size: (u32, u32),
     /// The project's colour management, rebuilt when its settings change.
@@ -622,12 +622,12 @@ impl ProjectMaker<'_> {
             video: Some(&kit),
             media_paths: Some(&media_paths),
             node_cache: Some(&self.node_cache),
+            svg_cache: Some(&self.svg_cache),
             color: self.color.as_deref(),
         };
         // Scene evaluation may cache textures written by this encoder. Once
         // it starts, submit the commands even if the request becomes stale.
         // The producer checks the request again before presenting the still.
-        let _svg_guard = self.svg_cache.enter();
         let (placed, _) = drawer
             .layers_with_passes(
                 encoder,

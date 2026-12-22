@@ -939,6 +939,7 @@ fn render(
         video: Some(&kit),
         media_paths: Some(&resolved_media),
         node_cache: node_cache.as_ref(),
+        svg_cache: None,
         color: color.as_ref(),
     };
     let (width, height) = (project.width, project.height);

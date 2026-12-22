@@ -236,6 +236,7 @@ fn svg_upscale_fallback_caches_without_evicting_converted_stills() {
     let mut media_paths = HashMap::new();
     media_paths.insert("svg0".to_owned(), svg_path.clone());
 
+    let svg_cache = editor_engine::svg_targets::SvgRasterCache::new();
     let pic_lookup = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let drawer = FrameDrawer {
         device: &gpu.device,
@@ -253,11 +254,9 @@ fn svg_upscale_fallback_caches_without_evicting_converted_stills() {
         video: None,
         media_paths: Some(&media_paths),
         node_cache: None,
+        svg_cache: Some(&svg_cache),
         color: Some(&color),
     };
-
-    let svg_cache = editor_engine::svg_targets::SvgRasterCache::new();
-    let _svg_guard = svg_cache.enter();
 
     let t0 = Instant::now();
     let mut t_after_cold = t0;
@@ -333,7 +332,6 @@ fn svg_upscale_fallback_caches_without_evicting_converted_stills() {
     let anim_project = Project::parse(&anim_json).expect("parse anim project");
     let anim_cache = editor_engine::svg_targets::SvgRasterCache::new();
     {
-        let _anim_guard = anim_cache.enter();
         let anim_drawer = FrameDrawer {
             device: &gpu.device,
             queue: Some(&gpu.queue),
@@ -350,6 +348,7 @@ fn svg_upscale_fallback_caches_without_evicting_converted_stills() {
             video: None,
             media_paths: Some(&media_paths),
             node_cache: None,
+            svg_cache: Some(&anim_cache),
             color: None,
         };
         for frame in 0..30 {

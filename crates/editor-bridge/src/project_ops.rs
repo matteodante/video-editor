@@ -163,6 +163,7 @@ pub fn render_project_frame(
         video: Some(&kit),
         media_paths: Some(&resolved_media),
         node_cache: None,
+        svg_cache: None,
         color: color.as_ref(),
     };
 

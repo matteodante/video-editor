@@ -81,6 +81,7 @@ pub struct FrameDrawer<'a, 'k> {
     pub video: Option<&'a VideoKit<'a>>,
     pub media_paths: Option<&'a HashMap<String, PathBuf>>,
     pub node_cache: Option<&'a TwoTierNodeCache>,
+    pub svg_cache: Option<&'a crate::svg_targets::SvgRasterCache>,
     /// The project's colour management (`None` for a project without it): each leaf layer enters its working space
     /// and [`FrameDrawer::composite_frame`] renders the frame for its target.
     pub color: Option<&'a ColorKit>,

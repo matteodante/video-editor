@@ -783,7 +783,6 @@ export interface MediaProbeResult {
   readonly keyframeTimestamps: readonly number[]
   readonly warnings?: readonly string[] | null
 }
-
 export interface MediaFilmstripTile {
   readonly timestamp: number
   readonly width: number

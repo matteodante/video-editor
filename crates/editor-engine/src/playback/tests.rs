@@ -370,6 +370,8 @@ fn project_maker_caches_unchanged_png_paths_and_prunes_removed_ids() {
         revision: 0,
         pictures: HashMap::new(),
         picture_paths: HashMap::new(),
+        picture_svg_targets: HashMap::new(),
+        svg_cache: crate::svg_targets::SvgRasterCache::new(),
         offline_slate,
         size: (16, 16),
         color: None,

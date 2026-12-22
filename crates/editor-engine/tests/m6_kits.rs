@@ -204,6 +204,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
 
@@ -468,6 +469,7 @@ fn unlocked_gpu_combinations_render_cleanly() {
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
 
@@ -564,6 +566,7 @@ fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, u
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -1239,6 +1242,7 @@ fn hdr_pq_clip_with_cube_look_applies_look_after_color_managed_input_transform()
         video: Some(&video_kit),
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: Some(&kit),
     };
 
@@ -1384,6 +1388,7 @@ fn color_managed_still_keeps_mip_chain_and_reuses_compositor_cache() {
         video: None,
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: Some(&kit),
     };
 

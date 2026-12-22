@@ -1030,6 +1030,7 @@ pub fn export_project_with_alpha_hooks(
             crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
         let pin =
             editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
+        let svg_cache = crate::svg_targets::SvgRasterCache::new();
         let drawer = FrameDrawer {
             device: &gpu.device,
             queue: Some(&gpu.queue),
@@ -1046,10 +1047,9 @@ pub fn export_project_with_alpha_hooks(
             video: Some(&kit),
             media_paths: Some(&all_media_paths),
             node_cache: None,
+            svg_cache: Some(&svg_cache),
             color: color.as_ref(),
         };
-        let svg_cache = crate::svg_targets::SvgRasterCache::new();
-        let _svg_guard = svg_cache.enter();
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("export canvas"),
             size: wgpu::Extent3d {
@@ -1651,6 +1651,7 @@ fn export_rgba_pipeline(
     let scene_passes =
         crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
     let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
+    let svg_cache = crate::svg_targets::SvgRasterCache::new();
     let drawer = FrameDrawer {
         device: &gpu.device,
         queue: Some(&gpu.queue),
@@ -1667,10 +1668,9 @@ fn export_rgba_pipeline(
         video: Some(&kit),
         media_paths: Some(&all_media_paths),
         node_cache: None,
+        svg_cache: Some(&svg_cache),
         color,
     };
-    let svg_cache = crate::svg_targets::SvgRasterCache::new();
-    let _svg_guard = svg_cache.enter();
 
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("export rgba canvas"),

@@ -592,7 +592,7 @@ fn render_tree_straight_rgba8(
     // `tiny_skia::Pixmap` stores premultiplied RGBA8; `editor-gpu`'s `Picture::upload` expects
     // straight (unpremultiplied) RGBA8.
     let mut rgba = pixmap.take();
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let a = px[3];
         if a == 0 {
             px[0] = 0;

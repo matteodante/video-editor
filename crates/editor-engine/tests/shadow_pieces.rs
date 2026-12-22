@@ -52,6 +52,7 @@ fn render_frame_bytes_with_media(
         video: Some(&kit),
         media_paths: None,
         node_cache: None,
+        svg_cache: None,
         color: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -405,6 +406,7 @@ fn strict_render_does_not_hit_preview_cache_for_missing_shadow_piece() {
             video: Some(&kit),
             media_paths: Some(&media),
             node_cache: Some(cache),
+            svg_cache: None,
             color: None,
         };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -513,6 +515,7 @@ fn strict_render_refuses_stabilized_clip_when_stabilization_inputs_are_missing()
             video: Some(&kit),
             media_paths: None,
             node_cache: None,
+            svg_cache: None,
             color: None,
         };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
