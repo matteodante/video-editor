@@ -303,6 +303,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
       from: 0,
       durationInFrames: 60,
       label: 'Null 1',
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0, opacity: 1 },
     }
     const adjustmentItem: TimelineItem = {
       id: 'adj-3d',

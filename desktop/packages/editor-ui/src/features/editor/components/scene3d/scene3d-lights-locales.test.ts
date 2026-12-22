@@ -7,7 +7,6 @@ import {
   FOG3D_MODES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
-  SHADOW_RESOLUTIONS,
   SKY3D_KINDS,
 } from './types'
 
