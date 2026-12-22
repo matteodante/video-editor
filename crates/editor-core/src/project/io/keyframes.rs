@@ -251,12 +251,12 @@ fn parse_property_value(
                     f32::from(c[2]) / 255.0,
                     f32::from(c[3]) / 255.0,
                 ]))
-            } else if let Some(arr) = val.as_array().filter(|a| a.len() == 4) {
+            } else if let Some(arr) = val.as_array().filter(|a| a.len() == 3 || a.len() == 4) {
                 Ok(PropertyValue::ColorRgba([
                     arr[0].as_f64().ok_or_else(|| format!("{what}: color[0]"))? as f32,
                     arr[1].as_f64().ok_or_else(|| format!("{what}: color[1]"))? as f32,
                     arr[2].as_f64().ok_or_else(|| format!("{what}: color[2]"))? as f32,
-                    arr[3].as_f64().ok_or_else(|| format!("{what}: color[3]"))? as f32,
+                    arr.get(3).and_then(Value::as_f64).unwrap_or(1.0) as f32,
                 ]))
             } else {
                 Err(format!("{what}: expected ColorRgba string or [r,g,b,a]"))

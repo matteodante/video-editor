@@ -700,6 +700,9 @@ const LIGHT_KEYS: &[&str] = &[
     "shadowDarkness",
     "shadowDiffusion",
     "shadowBias",
+    "shadowResolution",
+    "shadowLightSize",
+    "shadowFitCamera",
     "position",
     "target",
     "direction",
@@ -763,6 +766,15 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
     }
     if let Some(v) = number(map, "shadowBias", &what)? {
         light.shadow_bias = v.clamp(0.0, 0.1);
+    }
+    if let Some(v) = number(map, "shadowResolution", &what)? {
+        light.shadow_resolution = Some(v.round().clamp(256.0, 4096.0) as u32);
+    }
+    if let Some(v) = number(map, "shadowLightSize", &what)? {
+        light.shadow_light_size = v.clamp(0.0, 1000.0);
+    }
+    if let Some(v) = flag(map, "shadowFitCamera", &what)? {
+        light.shadow_fit_camera = v;
     }
     light.position = parse_vec3(map, "position", light.position, &what)?;
     light.target = parse_vec3(map, "target", light.target, &what)?;

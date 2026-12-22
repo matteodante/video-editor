@@ -317,7 +317,7 @@ pub fn apply_easing_config(t: f64, config: &EasingConfig) -> f64 {
     }
 }
 
-fn timing(progress: f64, easing: Easing, config: Option<&EasingConfig>) -> f64 {
+pub(crate) fn timing(progress: f64, easing: Easing, config: Option<&EasingConfig>) -> f64 {
     match config {
         Some(c) => apply_easing_config(progress, c),
         None => apply_easing(progress, easing),

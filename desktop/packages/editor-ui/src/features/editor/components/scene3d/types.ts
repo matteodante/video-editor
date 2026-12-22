@@ -7,6 +7,9 @@ export type LightFalloffMode = (typeof LIGHT_FALLOFF_MODES)[number]
 export const EXTRUSION_BEVEL_STYLES = ['none', 'angular', 'concave', 'convex'] as const
 export type ExtrusionBevelStyle = (typeof EXTRUSION_BEVEL_STYLES)[number]
 
+export const SHADOW_RESOLUTIONS = [512, 1024, 2048, 4096] as const
+export type ShadowResolution = (typeof SHADOW_RESOLUTIONS)[number]
+
 export type Vec3 = readonly [number, number, number]
 export type RgbaColor = readonly [number, number, number, number]
 
@@ -25,6 +28,9 @@ export interface Light3DState {
   shadowDarkness: number
   shadowDiffusion: number
   shadowBias: number
+  shadowResolution: number
+  shadowLightSize: number
+  shadowFitCamera: boolean
   position: Vec3
   target: Vec3
   direction: Vec3
@@ -111,6 +117,9 @@ export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Li
     shadowDarkness: 0.85,
     shadowDiffusion: 1.5,
     shadowBias: 0.002,
+    shadowResolution: 1024,
+    shadowLightSize: 0,
+    shadowFitCamera: true,
     position: [0, -400, -600],
     target: [0, 0, 0],
     direction: [0, 0.6, 0.8],
@@ -134,6 +143,9 @@ export function normalizeLight3D(light: Light3DState): Light3DState {
     shadowDarkness: clamp(light.shadowDarkness, 0, 1),
     shadowDiffusion: clamp(light.shadowDiffusion, 0, 16),
     shadowBias: clamp(light.shadowBias, 0, 0.1),
+    shadowResolution: Math.round(clamp(light.shadowResolution, 256, 4096)),
+    shadowLightSize: clamp(light.shadowLightSize, 0, 1000),
+    shadowFitCamera: Boolean(light.shadowFitCamera),
   }
 }
 

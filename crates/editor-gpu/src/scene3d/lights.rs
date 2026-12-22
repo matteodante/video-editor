@@ -162,8 +162,8 @@ impl ShadowRenderer {
         &self.comparison_sampler
     }
 
-    /// Renders up to [`MAX_SHADOW_MAPS`] shadow-casting Spot/Directional lights into quadrants
-    /// of a single pooled `Depth32Float` shadow atlas.
+    /// Renders up to [`MAX_SHADOW_MAPS`] shadow-casting Spot/Directional lights into layers
+    /// of a pooled `Depth32Float` 2D array texture at up to 4096x4096 (clamped to adapter limit).
     pub fn render_shadow_atlas(
         &self,
         device: &wgpu::Device,
@@ -173,7 +173,7 @@ impl ShadowRenderer {
         casters: &[ShadowCaster<'_>],
     ) -> (ShadowAtlas, [i32; MAX_GPU_LIGHTS]) {
         let mut slots = [-1i32; MAX_GPU_LIGHTS];
-        let mut shadow_lights: Vec<(usize, Mat4)> = Vec::new();
+        let mut shadow_lights: Vec<(usize, Mat4, u32)> = Vec::new();
 
         for (i, light) in lights.iter().take(MAX_GPU_LIGHTS).enumerate() {
             if light.casts_shadows
@@ -183,7 +183,11 @@ impl ShadowRenderer {
             {
                 let slot = shadow_lights.len() as i32;
                 slots[i] = slot;
-                shadow_lights.push((i, Mat4::from_cols_array(&light.shadow_view_proj)));
+                shadow_lights.push((
+                    i,
+                    Mat4::from_cols_array(&light.shadow_view_proj),
+                    light.shadow_resolution,
+                ));
             }
         }
 
@@ -191,19 +195,26 @@ impl ShadowRenderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
 
         if shadow_lights.is_empty() || casters.is_empty() {
-            let dummy = pool.take(
+            let dummy = pool.take_2d_array(
                 device,
                 "scene3d shadow dummy",
                 (4, 4),
+                1,
                 wgpu::TextureFormat::Depth32Float,
                 depth_usage,
             );
+            let layer_view = dummy.texture().create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: 0,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
             {
                 let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("scene3d shadow dummy clear"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: dummy.view(),
+                        view: &layer_view,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
                             store: wgpu::StoreOp::Store,
@@ -223,18 +234,26 @@ impl ShadowRenderer {
             );
         }
 
-        let atlas_tex = pool.take(
+        let adapter_max = device.limits().max_texture_dimension_2d.clamp(256, 4096);
+        let map_res = shadow_lights
+            .iter()
+            .map(|&(_, _, r)| r)
+            .max()
+            .unwrap_or(1024)
+            .clamp(256, adapter_max);
+        let layer_count = shadow_lights.len() as u32;
+
+        let atlas_tex = pool.take_2d_array(
             device,
-            "scene3d shadow atlas",
-            (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
+            "scene3d shadow map array",
+            (map_res, map_res),
+            layer_count,
             wgpu::TextureFormat::Depth32Float,
             depth_usage,
         );
-        let half = SHADOW_ATLAS_SIZE / 2;
 
-        // Pre-create per-(light, caster) bind groups so the entire shadow atlas runs in ONE render pass.
         let mut draw_bgs: Vec<Vec<wgpu::BindGroup>> = Vec::with_capacity(shadow_lights.len());
-        for &(_, light_vp) in &shadow_lights {
+        for &(_, light_vp, _) in &shadow_lights {
             let mut per_light = Vec::with_capacity(casters.len());
             for caster in casters {
                 let mvp = light_vp * caster.world_matrix;
@@ -260,12 +279,20 @@ impl ShadowRenderer {
             draw_bgs.push(per_light);
         }
 
-        {
+        for (slot_idx, per_light) in draw_bgs.iter().enumerate() {
+            let layer_view = atlas_tex
+                .texture()
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: slot_idx as u32,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d shadow atlas pass"),
+                label: Some("scene3d shadow layer pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: atlas_tex.view(),
+                    view: &layer_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -275,30 +302,25 @@ impl ShadowRenderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_viewport(0.0, 0.0, map_res as f32, map_res as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, 0, map_res, map_res);
 
-            for (slot_idx, per_light) in draw_bgs.iter().enumerate() {
-                let qx = (slot_idx as u32 % 2) * half;
-                let qy = (slot_idx as u32 / 2) * half;
-                pass.set_viewport(qx as f32, qy as f32, half as f32, half as f32, 0.0, 1.0);
-                pass.set_scissor_rect(qx, qy, half, half);
-
-                for (caster, bg) in casters.iter().zip(per_light.iter()) {
-                    if caster.index_range.is_empty() {
-                        continue;
-                    }
-                    pass.set_bind_group(0, bg, &[]);
-                    pass.set_vertex_buffer(0, caster.vertex_buffer.slice(..));
-                    pass.set_index_buffer(caster.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(caster.index_range.clone(), 0, 0..1);
+            for (caster, bg) in casters.iter().zip(per_light.iter()) {
+                if caster.index_range.is_empty() {
+                    continue;
                 }
+                pass.set_bind_group(0, bg, &[]);
+                pass.set_vertex_buffer(0, caster.vertex_buffer.slice(..));
+                pass.set_index_buffer(caster.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(caster.index_range.clone(), 0, 0..1);
             }
         }
 
         (
             ShadowAtlas {
                 depth: atlas_tex,
-                size: (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
-                shadow_count: shadow_lights.len() as u32,
+                size: (map_res, map_res),
+                shadow_count: layer_count,
             },
             slots,
         )
@@ -364,7 +386,12 @@ pub fn pack_scene_light_uniforms(
     // 8 x LightEntry (8 * 160 = 1280 bytes)
     for (i, &slot) in shadow_slots.iter().enumerate().take(MAX_GPU_LIGHTS) {
         if let Some(l) = lights.get(i) {
-            let rect = shadow_atlas_quadrant_rect(slot);
+            let pcss = [
+                l.shadow_pcss_light_size_uv,
+                l.shadow_near,
+                l.shadow_far,
+                inv_w,
+            ];
             push_f32s(
                 &mut out,
                 &[
@@ -405,7 +432,7 @@ pub fn pack_scene_light_uniforms(
                     l.shadow_bias,
                 ],
             );
-            push_f32s(&mut out, &rect);
+            push_f32s(&mut out, &pcss);
             push_f32s(&mut out, &l.shadow_view_proj);
         } else {
             let zero = [0.0f32; 40];

@@ -451,11 +451,43 @@ fn to_property_value(
                     reason: "non-finite vec3 keyframe value".into(),
                 });
             }
-            Ok(PropertyValue::Vec3([*x, *y, *z]))
+            if expected == PropertyKind::ColorRgba {
+                Ok(PropertyValue::ColorRgba([
+                    *x as f32, *y as f32, *z as f32, 1.0,
+                ]))
+            } else {
+                Ok(PropertyValue::Vec3([*x, *y, *z]))
+            }
         }
         CommandPropertyValue::Bool(b) => Ok(PropertyValue::Bool(*b)),
         CommandPropertyValue::Text(s) => match expected {
             PropertyKind::Text => Ok(PropertyValue::Text(s.clone())),
+            PropertyKind::ColorRgba => {
+                let hex = s.trim().trim_start_matches('#');
+                if (hex.len() == 6 || hex.len() == 8)
+                    && let (Ok(r), Ok(g), Ok(b)) = (
+                        u8::from_str_radix(&hex[0..2], 16),
+                        u8::from_str_radix(&hex[2..4], 16),
+                        u8::from_str_radix(&hex[4..6], 16),
+                    )
+                {
+                    let a = if hex.len() == 8 {
+                        u8::from_str_radix(&hex[6..8], 16).unwrap_or(255)
+                    } else {
+                        255
+                    };
+                    Ok(PropertyValue::ColorRgba([
+                        f32::from(r) / 255.0,
+                        f32::from(g) / 255.0,
+                        f32::from(b) / 255.0,
+                        f32::from(a) / 255.0,
+                    ]))
+                } else {
+                    Err(SessionError::Invalid {
+                        reason: format!("invalid color keyframe value `{s}`"),
+                    })
+                }
+            }
             _ => Ok(PropertyValue::Enum(s.clone())),
         },
     }

@@ -791,6 +791,15 @@ fn light_3d_to_value(l: &Light3D) -> Value {
     m.insert("shadowDarkness".into(), json!(l.shadow_darkness));
     m.insert("shadowDiffusion".into(), json!(l.shadow_diffusion));
     m.insert("shadowBias".into(), json!(l.shadow_bias));
+    if let Some(res) = l.shadow_resolution {
+        m.insert("shadowResolution".into(), json!(res));
+    }
+    if l.shadow_light_size > 0.0 {
+        m.insert("shadowLightSize".into(), json!(l.shadow_light_size));
+    }
+    if !l.shadow_fit_camera {
+        m.insert("shadowFitCamera".into(), Value::Bool(false));
+    }
     m.insert("position".into(), json!(l.position));
     m.insert("target".into(), json!(l.target));
     m.insert("direction".into(), json!(l.direction));

@@ -13,7 +13,9 @@ use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, Source};
 use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, layer_corner_radius, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
-use editor_core::project::{Content, Layer, LayerMaterial3D, MaskShapeKind, MediaFit};
+use editor_core::project::{Content, Layer, LayerMaterial3D, MaskShapeKind, MediaFit, Project};
+use editor_core::scene3d::RenderBin;
+use editor_core::scene3d_lights::DirectionalShadowBounds;
 use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::transforms::TransformProperties;
@@ -21,6 +23,7 @@ use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::scene3d::{PbrMaterialParams, flatten_path_verbs};
 use editor_types::property::PropertyId;
 use editor_types::text::TextShape;
+use glam::Vec3;
 use std::rc::Rc;
 
 const MAX_3D_LAYER_DIM: f64 = 4096.0;
@@ -355,6 +358,64 @@ fn slow_path_may_have_alpha(
         }
         Content::Null | Content::GltfModel(_) => false,
     }
+}
+
+pub(super) fn compute_scene_3d_bounds(
+    project: &Project,
+    bins: &[RenderBin<'_>],
+) -> Option<DirectionalShadowBounds> {
+    let mut world_min = Vec3::splat(f32::INFINITY);
+    let mut world_max = Vec3::splat(f32::NEG_INFINITY);
+    let mut any = false;
+
+    for bin in bins {
+        let RenderBin::Bin3D { items, .. } = bin else {
+            continue;
+        };
+        for item in items {
+            if item.opacity <= 1e-5 {
+                continue;
+            }
+            let (hw, hh, hz) = match &item.layer.content {
+                Content::GltfModel(m) => {
+                    let s = (m.scale as f32).max(1.0) * 1.5;
+                    (s, s, s)
+                }
+                _ => {
+                    let tl = match item.comp_id.as_deref() {
+                        None => &project.timeline,
+                        Some(cid) => match project.compositions.get(cid) {
+                            Some(c) => &c.timeline,
+                            None => &project.timeline,
+                        },
+                    };
+                    let ext_z = tl
+                        .extrusion(&item.layer.id)
+                        .map_or(1.0, |e| (e.depth as f32).max(1.0));
+                    (
+                        (item.size.0 * 0.5) as f32,
+                        (item.size.1 * 0.5) as f32,
+                        ext_z,
+                    )
+                }
+            };
+            for &sx in &[-hw, hw] {
+                for &sy in &[-hh, hh] {
+                    for &sz in &[-hz, hz] {
+                        let wp = item.world_matrix.transform_point3(Vec3::new(sx, sy, sz));
+                        world_min = world_min.min(wp);
+                        world_max = world_max.max(wp);
+                        any = true;
+                    }
+                }
+            }
+        }
+    }
+
+    any.then_some(DirectionalShadowBounds {
+        world_min,
+        world_max,
+    })
 }
 
 pub(super) fn quad_pbr_material(

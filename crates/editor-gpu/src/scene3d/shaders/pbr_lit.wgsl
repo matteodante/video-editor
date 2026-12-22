@@ -13,10 +13,10 @@ struct LightEntry {
     color_falloff: vec4<f32>,
     // x: radius, y: falloff_distance, z: cone_cos_inner, w: cone_cos_outer
     attenuation_cone: vec4<f32>,
-    // x: shadow_index (-1.0 if none, 0..3 atlas quadrant), y: shadow_darkness, z: shadow_diffusion, w: shadow_bias
+    // x: shadow_index (-1.0 if none, 0..3 array layer), y: shadow_darkness, z: shadow_diffusion, w: shadow_bias
     shadow_params: vec4<f32>,
-    // x: u_offset, y: v_offset, z: u_scale, w: v_scale inside the 2x2 shadow atlas
-    atlas_rect: vec4<f32>,
+    // x: pcss_light_size_uv (0=fixed 3x3 PCF), y: persp near (0=ortho), z: persp far / ortho depth, w: inv_res
+    shadow_pcss: vec4<f32>,
     // Light-space projection * view matrix (wgpu NDC Z in [0, 1])
     shadow_vp: mat4x4<f32>,
 }
@@ -47,7 +47,7 @@ struct DrawUniforms {
 }
 
 @group(0) @binding(0) var<uniform> scene: SceneLightUniforms;
-@group(0) @binding(1) var shadow_atlas: texture_depth_2d;
+@group(0) @binding(1) var shadow_atlas: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 
 @group(1) @binding(0) var<uniform> draw_u: DrawUniforms;
@@ -154,6 +154,16 @@ fn eval_studio_env(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
         + vec3<f32>(0.72, 0.84, 1.0) * rim_lobe;
 }
 
+fn linearize_persp_depth(d: f32, near_p: f32, far_p: f32) -> f32 {
+    return (near_p * far_p) / max(far_p - d * (far_p - near_p), 1.0e-5);
+}
+
+fn vogel_disk_offset(idx: u32, count: u32) -> vec2<f32> {
+    let r = sqrt((f32(idx) + 0.5) / f32(count));
+    let theta = f32(idx) * 2.39996323;
+    return vec2<f32>(cos(theta), sin(theta)) * r;
+}
+
 fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     if (scene.counts_and_atlas.w < 0.5 || light.shadow_params.x < -0.5) {
         return 1.0;
@@ -167,36 +177,99 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
         return 1.0;
     }
 
-    let local_u = ndc.x * 0.5 + 0.5;
-    let local_v = 0.5 - ndc.y * 0.5;
-    let rect = light.atlas_rect;
+    let layer = i32(round(light.shadow_params.x));
     let inv_texel = scene.counts_and_atlas.yz;
-    let pad = inv_texel * 1.5;
-    let uv_min = rect.xy + pad;
-    let uv_max = rect.xy + rect.zw - pad;
-    let base_uv = clamp(rect.xy + vec2<f32>(local_u, local_v) * rect.zw, uv_min, uv_max);
+    let pad = inv_texel * 0.5;
+    let uv_min = pad;
+    let uv_max = vec2<f32>(1.0) - pad;
+    let base_uv = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), uv_min, uv_max);
 
     let base_bias = max(light.shadow_params.w, 0.0005);
     let slope_bias = max(base_bias * (1.0 - n_dot_l), base_bias * 0.35);
     let depth_ref = clamp(ndc.z - slope_bias, 0.0, 1.0);
-    let spread = max(light.shadow_params.z, 0.5) * inv_texel;
+    let darkness = clamp(light.shadow_params.y, 0.0, 1.0);
+    let light_size_uv = light.shadow_pcss.x;
 
-    // 3x3 PCF kernel clamped strictly inside this light's shadow-atlas quadrant.
-    var lit_sum: f32 = 0.0;
-    for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
-        for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
-            let offset = vec2<f32>(f32(dx), f32(dy)) * spread;
-            let tap_uv = clamp(base_uv + offset, uv_min, uv_max);
-            lit_sum = lit_sum + textureSampleCompareLevel(
-                shadow_atlas,
-                shadow_sampler,
-                tap_uv,
-                depth_ref,
-            );
+    // Legacy fixed-radius 3x3 PCF when PCSS light size is disabled (0.0).
+    if (light_size_uv <= 1.0e-5) {
+        let spread = max(light.shadow_params.z, 0.5) * inv_texel;
+        var lit_sum: f32 = 0.0;
+        for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
+            for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
+                let offset = vec2<f32>(f32(dx), f32(dy)) * spread;
+                let tap_uv = clamp(base_uv + offset, uv_min, uv_max);
+                lit_sum = lit_sum + textureSampleCompareLevel(
+                    shadow_atlas,
+                    shadow_sampler,
+                    tap_uv,
+                    layer,
+                    depth_ref,
+                );
+            }
+        }
+        let pcf = lit_sum / 9.0;
+        return 1.0 - darkness * (1.0 - pcf);
+    }
+
+    // Distance-growing PCSS: 16-tap Vogel-disk blocker search + 24-tap penumbra PCF.
+    let tex_dims = vec2<i32>(textureDimensions(shadow_atlas));
+    let is_persp = light.shadow_pcss.y > 1.0e-5;
+    let near_p = light.shadow_pcss.y;
+    let far_p = max(light.shadow_pcss.z, near_p + 1.0);
+    var lin_recv: f32 = ndc.z;
+    var search_uv: f32 = clamp(light_size_uv * 0.35, 4.0 * inv_texel.x, 0.075);
+    if (is_persp) {
+        lin_recv = linearize_persp_depth(ndc.z, near_p, far_p);
+        search_uv = clamp(
+            light_size_uv * max((lin_recv - near_p) / max(lin_recv, near_p), 0.05),
+            3.0 * inv_texel.x,
+            0.075,
+        );
+    }
+
+    var blocker_sum: f32 = 0.0;
+    var blocker_count: f32 = 0.0;
+    for (var k: u32 = 0u; k < 16u; k = k + 1u) {
+        let tap_uv = clamp(base_uv + vogel_disk_offset(k, 16u) * search_uv, uv_min, uv_max);
+        let coord = clamp(
+            vec2<i32>(tap_uv * vec2<f32>(tex_dims)),
+            vec2<i32>(0),
+            tex_dims - vec2<i32>(1),
+        );
+        let d = textureLoad(shadow_atlas, coord, layer, 0);
+        if (d < depth_ref) {
+            blocker_sum = blocker_sum + d;
+            blocker_count = blocker_count + 1.0;
         }
     }
-    let pcf = lit_sum / 9.0;
-    let darkness = clamp(light.shadow_params.y, 0.0, 1.0);
+    if (blocker_count < 0.5) {
+        return 1.0;
+    }
+
+    let avg_blocker = blocker_sum / blocker_count;
+    var penumbra_uv: f32 = 0.0;
+    if (is_persp) {
+        let lin_blocker = linearize_persp_depth(avg_blocker, near_p, far_p);
+        penumbra_uv = max((lin_recv - lin_blocker) / max(lin_blocker, near_p), 0.0) * light_size_uv;
+    } else {
+        penumbra_uv = max(ndc.z - avg_blocker, 0.0) * light_size_uv;
+    }
+
+    let base_spread = max(light.shadow_params.z, 0.0) * inv_texel.x;
+    let filter_uv = clamp(base_spread + penumbra_uv, 0.5 * inv_texel.x, 0.085);
+
+    var lit_sum: f32 = 0.0;
+    for (var j: u32 = 0u; j < 24u; j = j + 1u) {
+        let tap_uv = clamp(base_uv + vogel_disk_offset(j, 24u) * filter_uv, uv_min, uv_max);
+        lit_sum = lit_sum + textureSampleCompareLevel(
+            shadow_atlas,
+            shadow_sampler,
+            tap_uv,
+            layer,
+            depth_ref,
+        );
+    }
+    let pcf = lit_sum / 24.0;
     return 1.0 - darkness * (1.0 - pcf);
 }
 

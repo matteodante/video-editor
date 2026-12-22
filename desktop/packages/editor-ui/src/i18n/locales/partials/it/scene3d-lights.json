@@ -26,7 +26,10 @@
       "castsShadows": "Proietta ombre",
       "shadowDarkness": "Oscurità ombra",
       "shadowDiffusion": "Diffusione ombra",
-      "shadowBias": "Bias ombra"
+      "shadowBias": "Bias ombra",
+      "shadowResolution": "Risoluzione ombra",
+      "shadowLightSize": "Dimensione luce PCSS",
+      "shadowFitCamera": "Adatta alla camera"
     },
     "extrusion": {
       "title": "Estrusione 3D",

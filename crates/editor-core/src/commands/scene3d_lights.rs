@@ -49,6 +49,12 @@ pub struct Light3dPatch {
     #[serde(default)]
     pub shadow_bias: Option<f64>,
     #[serde(default)]
+    pub shadow_resolution: Option<u32>,
+    #[serde(default)]
+    pub shadow_light_size: Option<f64>,
+    #[serde(default)]
+    pub shadow_fit_camera: Option<bool>,
+    #[serde(default)]
     pub position: Option<[f64; 3]>,
     #[serde(default)]
     pub target: Option<[f64; 3]>,
@@ -193,6 +199,25 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
             });
         }
         next.shadow_bias = bias;
+    }
+    if let Some(res) = patch.shadow_resolution {
+        if !(256..=4096).contains(&res) {
+            return Err(SessionError::Invalid {
+                reason: "`shadowResolution` must be in 256..=4096".into(),
+            });
+        }
+        next.shadow_resolution = Some(res);
+    }
+    if let Some(ls) = patch.shadow_light_size {
+        if !ls.is_finite() || !(0.0..=1000.0).contains(&ls) {
+            return Err(SessionError::Invalid {
+                reason: "`shadowLightSize` must be finite in [0, 1000]".into(),
+            });
+        }
+        next.shadow_light_size = ls;
+    }
+    if let Some(fit) = patch.shadow_fit_camera {
+        next.shadow_fit_camera = fit;
     }
     if let Some(pos) = patch.position {
         check_vec3_finite(pos, "position")?;

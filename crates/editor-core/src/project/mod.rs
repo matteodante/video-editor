@@ -566,9 +566,13 @@ impl Project {
             push_span(adj.from, adj.duration_in_frames, h);
         }
         for light in &self.timeline.lights {
+            let kf = self.timeline.keyframes.get(&light.id);
             let h = hash_of(&|hasher| {
                 "light3d".hash(hasher);
                 format!("{light:?}").hash(hasher);
+                if let Some(k) = kf {
+                    format!("{k:?}").hash(hasher);
+                }
             });
             push_span(light.from, light.duration_in_frames, h);
         }

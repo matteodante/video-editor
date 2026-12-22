@@ -26,7 +26,10 @@
       "castsShadows": "シャドウを落とす",
       "shadowDarkness": "シャドウの濃さ",
       "shadowDiffusion": "シャドウの拡散",
-      "shadowBias": "シャドウバイアス"
+      "shadowBias": "シャドウバイアス",
+      "shadowResolution": "シャドウ解像度",
+      "shadowLightSize": "PCSSライトサイズ",
+      "shadowFitCamera": "カメラ範囲に合わせる"
     },
     "extrusion": {
       "title": "3D押し出し",

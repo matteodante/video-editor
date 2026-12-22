@@ -8,7 +8,7 @@ static NEXT_POOL_ID: AtomicU64 = AtomicU64::new(1);
 pub const DEFAULT_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 pub const DEFAULT_PER_KEY_CAP: usize = 8;
 
-pub type TextureKey = (u32, u32, u32, wgpu::TextureFormat, wgpu::TextureUsages);
+pub type TextureKey = (u32, u32, u32, u32, wgpu::TextureFormat, wgpu::TextureUsages);
 
 pub fn bytes_per_texel(format: wgpu::TextureFormat) -> u64 {
     match format {
@@ -99,7 +99,8 @@ impl PoolInner {
                 evicted.height(),
                 evicted.mip_level_count(),
                 evicted.format(),
-            );
+            )
+            .saturating_mul(u64::from(evicted.depth_or_array_layers().max(1)));
             if vec.is_empty() {
                 self.free.remove(&oldest_key);
             }
@@ -199,11 +200,60 @@ impl TexturePool {
         format: wgpu::TextureFormat,
         usage: wgpu::TextureUsages,
     ) -> PooledTexture {
+        self.take_internal(
+            device,
+            label,
+            (width, height),
+            mip_level_count,
+            1,
+            false,
+            format,
+            usage,
+        )
+    }
+
+    /// Acquires a pooled 2D array texture with `array_layers` slices (`TextureViewDimension::D2Array`),
+    /// accounting for the full multi-layer byte footprint in pool tracking.
+    pub fn take_2d_array(
+        &self,
+        device: &wgpu::Device,
+        label: &str,
+        (width, height): (u32, u32),
+        array_layers: u32,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> PooledTexture {
+        self.take_internal(
+            device,
+            label,
+            (width, height),
+            1,
+            array_layers.max(1),
+            true,
+            format,
+            usage,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn take_internal(
+        &self,
+        device: &wgpu::Device,
+        label: &str,
+        (width, height): (u32, u32),
+        mip_level_count: u32,
+        array_layers: u32,
+        as_array_view: bool,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> PooledTexture {
         let mips = mip_level_count
             .max(1)
             .min(mip_level_count_for(width, height));
-        let key = (width, height, mips, format, usage);
-        let bytes = texture_mip_bytes(width, height, mips, format);
+        let layers = array_layers.max(1);
+        let key = (width, height, mips, layers, format, usage);
+        let bytes =
+            texture_mip_bytes(width, height, mips, format).saturating_mul(u64::from(layers));
         let reused_tex = {
             let mut inner = PoolInner::lock_or_recover(&self.inner);
             let popped = inner.free.get_mut(&key).and_then(Vec::pop);
@@ -230,7 +280,7 @@ impl TexturePool {
                 size: wgpu::Extent3d {
                     width,
                     height,
-                    depth_or_array_layers: 1,
+                    depth_or_array_layers: layers,
                 },
                 mip_level_count: mips,
                 sample_count: 1,
@@ -240,7 +290,14 @@ impl TexturePool {
                 view_formats: &[],
             })
         });
-        let view = if mips == 1 {
+        let view = if as_array_view {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                base_array_layer: 0,
+                array_layer_count: Some(layers),
+                ..Default::default()
+            })
+        } else if mips == 1 {
             texture.create_view(&Default::default())
         } else {
             texture.create_view(&wgpu::TextureViewDescriptor {

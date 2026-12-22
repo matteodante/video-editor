@@ -26,7 +26,10 @@
       "castsShadows": "Gölge Düşür",
       "shadowDarkness": "Gölge Koyuluğu",
       "shadowDiffusion": "Gölge Yayılımı",
-      "shadowBias": "Gölge Sapması"
+      "shadowBias": "Gölge Sapması",
+      "shadowResolution": "Gölge Çözünürlüğü",
+      "shadowLightSize": "PCSS Işık Boyutu",
+      "shadowFitCamera": "Kamera Bölgesine Uydur"
     },
     "extrusion": {
       "title": "3B Ekstrüzyon",

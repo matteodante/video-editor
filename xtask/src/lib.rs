@@ -1867,7 +1867,6 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/project/io/patch.rs", 1562),
     ("crates/editor-core/src/project/io/read.rs", 1044),
     ("crates/editor-core/src/project/io/text_shape.rs", 1466),
-    ("crates/editor-core/src/property_registry.rs", 1488),
     ("crates/editor-core/src/puppet.rs", 3085),
     ("crates/editor-core/src/render_plan/builder.rs", 995),
     ("crates/editor-core/src/render_plan/hash.rs", 1119),

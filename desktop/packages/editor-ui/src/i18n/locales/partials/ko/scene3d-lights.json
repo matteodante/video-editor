@@ -26,7 +26,10 @@
       "castsShadows": "그림자 생성",
       "shadowDarkness": "그림자 농도",
       "shadowDiffusion": "그림자 확산",
-      "shadowBias": "그림자 바이어스"
+      "shadowBias": "그림자 바이어스",
+      "shadowResolution": "그림자 해상도",
+      "shadowLightSize": "PCSS 광원 크기",
+      "shadowFitCamera": "카메라 영역에 맞춤"
     },
     "extrusion": {
       "title": "3D 돌출",

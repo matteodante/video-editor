@@ -10,7 +10,8 @@
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
 use crate::render_graph::scene3d_layers::{
-    extract_extrusion_contours, finish_barrier_layer, prepare_3d_layer_picture, quad_pbr_material,
+    compute_scene_3d_bounds, extract_extrusion_contours, finish_barrier_layer,
+    prepare_3d_layer_picture, quad_pbr_material,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
@@ -22,7 +23,7 @@ use editor_core::project::{
 use editor_core::scene3d::{
     Bin3DItem, RenderBin, resolve_camera_state, scene_has_3d, split_render_bins,
 };
-use editor_core::scene3d_lights::resolve_active_lights;
+use editor_core::scene3d_lights::{ShadowFitContext, resolve_active_lights_with_fit};
 use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::pool::{PooledTexture, mip_level_count_for, texture_mip_bytes};
 use editor_gpu::scene3d::{
@@ -427,7 +428,13 @@ fn execute_scene_3d_inner(
         options.custom_orbit,
     );
     let shadow_extent = (root_scene.logical.0.max(root_scene.logical.1) as f32).max(256.0);
-    let lights = resolve_active_lights(&root_scene, frame, shadow_extent);
+    let scene_bounds = compute_scene_3d_bounds(drawer.project, &bins);
+    let shadow_fit = ShadowFitContext {
+        camera: &camera,
+        scene_bounds,
+    };
+    let lights =
+        resolve_active_lights_with_fit(&root_scene, frame as f64, shadow_extent, Some(&shadow_fit));
     let active_camera =
         if options.show_camera_wireframe && options.view_preset != CameraViewPreset::ActiveCamera {
             Some(resolve_camera_state(

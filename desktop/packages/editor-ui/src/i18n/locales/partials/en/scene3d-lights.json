@@ -26,7 +26,10 @@
       "castsShadows": "Casts Shadows",
       "shadowDarkness": "Shadow Darkness",
       "shadowDiffusion": "Shadow Diffusion",
-      "shadowBias": "Shadow Bias"
+      "shadowBias": "Shadow Bias",
+      "shadowResolution": "Shadow Resolution",
+      "shadowLightSize": "PCSS Light Size",
+      "shadowFitCamera": "Fit Camera Region"
     },
     "extrusion": {
       "title": "3D Extrusion",

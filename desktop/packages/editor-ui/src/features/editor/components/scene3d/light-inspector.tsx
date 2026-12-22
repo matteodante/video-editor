@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import {
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
+  SHADOW_RESOLUTIONS,
   hexToRgbUnit,
   normalizeLight3D,
   rgbUnitToHex,
@@ -286,6 +287,55 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
+              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">
+                  {t('scene3dLights.light.shadowResolution')}
+                </span>
+                <select
+                  data-testid="light-shadow-resolution"
+                  value={light.shadowResolution}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    if (Number.isFinite(v)) patch({ shadowResolution: v })
+                  }}
+                  className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+                >
+                  {SHADOW_RESOLUTIONS.map((res) => (
+                    <option key={res} value={res}>
+                      {res}px
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">
+                  {t('scene3dLights.light.shadowLightSize')}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  step={2}
+                  data-testid="light-shadow-light-size"
+                  value={Number(light.shadowLightSize.toFixed(1))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    if (Number.isFinite(v)) patch({ shadowLightSize: v })
+                  }}
+                  className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+                />
+              </label>
+              {light.kind === 'directional' ? (
+                <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>{t('scene3dLights.light.shadowFitCamera')}</span>
+                  <input
+                    type="checkbox"
+                    data-testid="light-shadow-fit-camera"
+                    checked={light.shadowFitCamera}
+                    onChange={(e) => patch({ shadowFitCamera: e.target.checked })}
+                  />
+                </label>
+              ) : null}
             </div>
           ) : null}
         </div>

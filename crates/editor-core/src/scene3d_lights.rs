@@ -1,21 +1,42 @@
-//! 3D light evaluation, shadow-map light-space frustums, and re-exports of the 3D light,
-//! vector/text extrusion, and glTF 2.0 / GLB model reference types.
+//! 3D light evaluation (including keyframed position, target, direction, color, intensity, and
+//! cone), camera-fitted directional shadow frustums, PCSS parameters, and re-exports of 3D light,
+//! extrusion, and glTF types.
 
 use crate::compose::Scene;
+use crate::keyframes::{Easing, UnifiedKeyframe, interpolate, interpolate_vector, timing};
+use crate::project::{Scene3dCameraState, Timeline};
 use crate::scene3d::{
     look_at_view_matrix, orthographic_projection_wgpu, perspective_projection_wgpu, world_matrix_3d,
 };
+use editor_types::property::PropertyId;
 pub use editor_types::scene3d::{
     ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, Light3D, Light3DKind,
     LightFalloff, ResolvedLight3D,
 };
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 
 /// Maximum number of active 3D lights uploaded to the GPU PBR shader in a single 3D bin.
 pub const MAX_SCENE_LIGHTS: usize = 8;
 
-/// Maximum number of shadow-casting Spot/Directional lights packed into the 2x2 shadow atlas.
+/// Maximum number of shadow-casting Spot/Directional lights stored in the pooled shadow-map array.
 pub const MAX_SHADOW_CASTING_LIGHTS: usize = 4;
+
+/// Default per-light shadow map resolution when `Light3D::shadow_resolution` is `None`.
+pub const DEFAULT_SHADOW_RESOLUTION: u32 = 1024;
+
+/// World-space bounding box of active 3D items used to fit directional shadow maps tightly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DirectionalShadowBounds {
+    pub world_min: Vec3,
+    pub world_max: Vec3,
+}
+
+/// Camera and visible-scene bounds context for fitting directional shadow maps by default.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowFitContext<'a> {
+    pub camera: &'a Scene3dCameraState,
+    pub scene_bounds: Option<DirectionalShadowBounds>,
+}
 
 fn choose_light_up(forward: Vec3) -> Vec3 {
     // AE composition screen-up is -Y; switch to +Z when the light points nearly vertically.
@@ -26,35 +47,365 @@ fn choose_light_up(forward: Vec3) -> Vec3 {
     }
 }
 
-/// Evaluates one [`Light3D`] at `frame`, including optional 3D parent inheritance and the light's
-/// shadow-map `view_proj` matrix (`wgpu` Z in `[0, 1]`).
-pub fn evaluate_light_3d(
+fn eval_light_scalar(
+    timeline: &Timeline,
+    light_id: &str,
+    rel_frame: f64,
+    prop: &PropertyId,
+    base: f64,
+) -> f64 {
+    let Some(kf) = timeline.keyframes(light_id) else {
+        return base;
+    };
+    let lane = kf.lane(prop);
+    if lane.is_empty() {
+        base
+    } else {
+        interpolate(lane, rel_frame, base)
+    }
+}
+
+fn eval_vec3_lane(lane: &[UnifiedKeyframe], rel_frame: f64, base: [f64; 3]) -> [f64; 3] {
+    let mut pts: Vec<(f64, [f64; 3], &UnifiedKeyframe)> = lane
+        .iter()
+        .filter_map(|k| k.value.as_vec3().map(|v| (k.frame, v, k)))
+        .collect();
+    if pts.is_empty() {
+        return base;
+    }
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if pts.len() == 1 || rel_frame <= pts[0].0 {
+        return pts[0].1;
+    }
+    if rel_frame >= pts[pts.len() - 1].0 {
+        return pts[pts.len() - 1].1;
+    }
+    for pair in pts.windows(2) {
+        let (f0, v0, k0) = pair[0];
+        let (f1, v1, _) = pair[1];
+        if f0 <= rel_frame && f1 > rel_frame {
+            let span = f1 - f0;
+            if span <= 0.0 || k0.easing == Easing::Hold {
+                return v0;
+            }
+            let p = timing((rel_frame - f0) / span, k0.easing, k0.config.as_ref());
+            return [
+                v0[0] + (v1[0] - v0[0]) * p,
+                v0[1] + (v1[1] - v0[1]) * p,
+                v0[2] + (v1[2] - v0[2]) * p,
+            ];
+        }
+    }
+    base
+}
+
+fn eval_color_rgb_lane(lane: &[UnifiedKeyframe], rel_frame: f64, base: [f64; 3]) -> [f64; 3] {
+    let mut pts: Vec<(f64, [f64; 3], &UnifiedKeyframe)> = lane
+        .iter()
+        .filter_map(|k| {
+            k.value
+                .as_color_rgba()
+                .map(|c| {
+                    (
+                        k.frame,
+                        [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])],
+                        k,
+                    )
+                })
+                .or_else(|| k.value.as_vec3().map(|v| (k.frame, v, k)))
+        })
+        .collect();
+    if pts.is_empty() {
+        return base;
+    }
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if pts.len() == 1 || rel_frame <= pts[0].0 {
+        return pts[0].1;
+    }
+    if rel_frame >= pts[pts.len() - 1].0 {
+        return pts[pts.len() - 1].1;
+    }
+    for pair in pts.windows(2) {
+        let (f0, v0, k0) = pair[0];
+        let (f1, v1, _) = pair[1];
+        if f0 <= rel_frame && f1 > rel_frame {
+            let span = f1 - f0;
+            if span <= 0.0 || k0.easing == Easing::Hold {
+                return v0;
+            }
+            let p = timing((rel_frame - f0) / span, k0.easing, k0.config.as_ref());
+            return [
+                v0[0] + (v1[0] - v0[0]) * p,
+                v0[1] + (v1[1] - v0[1]) * p,
+                v0[2] + (v1[2] - v0[2]) * p,
+            ];
+        }
+    }
+    base
+}
+
+fn eval_light_vec3(
+    scene: &Scene<'_>,
+    light_id: &str,
+    rel_frame: f64,
+    base: [f64; 3],
+    vec3_prop: &PropertyId,
+    vec2_prop: Option<&PropertyId>,
+    scalar_props: [&PropertyId; 3],
+) -> [f64; 3] {
+    let Some(kf) = scene.timeline.keyframes(light_id) else {
+        return base;
+    };
+    let mut v = eval_vec3_lane(kf.lane(vec3_prop), rel_frame, base);
+    if let Some(vp2) = vec2_prop {
+        let l2 = kf.lane(vp2);
+        if !l2.is_empty() {
+            let xy = interpolate_vector(vp2, l2, rel_frame, [v[0], v[1]], scene.fps);
+            v[0] = xy[0];
+            v[1] = xy[1];
+        }
+    }
+    for (idx, sp) in scalar_props.iter().enumerate() {
+        let lane = kf.lane(sp);
+        if !lane.is_empty() {
+            v[idx] = interpolate(lane, rel_frame, v[idx]);
+        }
+    }
+    v
+}
+
+fn aabb_corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
+    [
+        Vec3::new(min.x, min.y, min.z),
+        Vec3::new(max.x, min.y, min.z),
+        Vec3::new(min.x, max.y, min.z),
+        Vec3::new(max.x, max.y, min.z),
+        Vec3::new(min.x, min.y, max.z),
+        Vec3::new(max.x, min.y, max.z),
+        Vec3::new(min.x, max.y, max.z),
+        Vec3::new(max.x, max.y, max.z),
+    ]
+}
+
+/// Computes a tight camera-fitted orthographic light `projection * view` matrix along `dir_world`,
+/// returning `(view_proj, ortho_width, ortho_depth)`.
+fn fit_directional_shadow_to_camera(
+    dir_world: Vec3,
+    extent: f32,
+    shadow_resolution: u32,
+    ctx: &ShadowFitContext<'_>,
+) -> (Mat4, f32, f32) {
+    let up = choose_light_up(dir_world);
+    let cam_view = Mat4::from_cols_array(&ctx.camera.view);
+    let cam_proj = Mat4::from_cols_array(&ctx.camera.projection);
+    let cam_vp = Mat4::from_cols_array(&ctx.camera.view_proj);
+    let Some(bounds) = ctx.scene_bounds else {
+        // No 3D items: center around camera focus point.
+        let cam_inv = cam_view.inverse();
+        let cam_fwd = cam_inv.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
+        let focus = Vec3::from_array(ctx.camera.eye_world)
+            + cam_fwd * ctx.camera.focus_distance.max(extent * 0.5);
+        let half_span = extent * 0.85;
+        let dist = extent * 1.5;
+        let eye = focus - dir_world * dist;
+        let view = look_at_view_matrix(eye, focus, up);
+        let depth = dist * 3.0;
+        let proj = orthographic_projection_wgpu(half_span, half_span, 1.0, depth + 1.0);
+        return (proj * view, half_span * 2.0, depth);
+    };
+
+    let scene_corners = aabb_corners(bounds.world_min, bounds.world_max);
+    let mut cam_z_min = f32::INFINITY;
+    let mut cam_z_max = f32::NEG_INFINITY;
+    for &c in &scene_corners {
+        let vc = cam_view.transform_point3(c);
+        cam_z_min = cam_z_min.min(vc.z);
+        cam_z_max = cam_z_max.max(vc.z);
+    }
+
+    let scene_center = (bounds.world_min + bounds.world_max) * 0.5;
+    let temp_view = look_at_view_matrix(scene_center - dir_world * 1000.0, scene_center, up);
+
+    let mut s_min = Vec3::splat(f32::INFINITY);
+    let mut s_max = Vec3::splat(f32::NEG_INFINITY);
+    for &c in &scene_corners {
+        let lc = temp_view.transform_point3(c);
+        s_min = s_min.min(lc);
+        s_max = s_max.max(lc);
+    }
+
+    // Unproject camera frustum slices over the visible scene Z range when scene lies in front of camera.
+    let (mut xy_min_x, mut xy_max_x, mut xy_min_y, mut xy_max_y) =
+        (s_min.x, s_max.x, s_min.y, s_max.y);
+    let mut z_min = s_min.z;
+    let mut z_max = s_max.z;
+
+    let near = ctx.camera.near_plane.max(0.1);
+    let far = ctx.camera.far_plane.max(near + 10.0);
+    if cam_z_max > near && cam_vp.determinant().abs() > 1e-10 {
+        let vis_near = cam_z_min.max(near);
+        let vis_far = cam_z_max.min(far).max(vis_near + 8.0);
+        let to_ndc_z = |vz: f32| -> f32 {
+            let clip = cam_proj * Vec4::new(0.0, 0.0, vz, 1.0);
+            if clip.w.abs() > 1e-6 {
+                (clip.z / clip.w).clamp(0.0, 1.0)
+            } else {
+                0.5
+            }
+        };
+        let nz0 = to_ndc_z(vis_near);
+        let nz1 = to_ndc_z(vis_far);
+        let inv_vp = cam_vp.inverse();
+        let mut f_min = Vec3::splat(f32::INFINITY);
+        let mut f_max = Vec3::splat(f32::NEG_INFINITY);
+        let mut valid_frustum = true;
+        for &nz in &[nz0, nz1] {
+            for &ny in &[-1.0f32, 1.0] {
+                for &nx in &[-1.0f32, 1.0] {
+                    let h = inv_vp * Vec4::new(nx, ny, nz, 1.0);
+                    if h.w.abs() <= 1e-6 {
+                        valid_frustum = false;
+                    } else {
+                        let wp = h.truncate() / h.w;
+                        let lp = temp_view.transform_point3(wp);
+                        f_min = f_min.min(lp);
+                        f_max = f_max.max(lp);
+                    }
+                }
+            }
+        }
+        if valid_frustum && f_min.is_finite() && f_max.is_finite() {
+            // Intersect camera frustum XY with scene bounds XY so huge off-screen geometry doesn't
+            // dilute texel density, while keeping Z spanning all casters upstream of the frustum.
+            let ix0 = f_min.x.max(s_min.x);
+            let ix1 = f_max.x.min(s_max.x);
+            let iy0 = f_min.y.max(s_min.y);
+            let iy1 = f_max.y.min(s_max.y);
+            if ix1 > ix0 + 1.0 && iy1 > iy0 + 1.0 {
+                xy_min_x = ix0;
+                xy_max_x = ix1;
+                xy_min_y = iy0;
+                xy_max_y = iy1;
+            }
+            z_min = z_min.min(f_min.z);
+            z_max = z_max.max(f_max.z);
+        }
+    }
+
+    let span_x = (xy_max_x - xy_min_x).max(32.0);
+    let span_y = (xy_max_y - xy_min_y).max(32.0);
+    // 10% margin around tight bounds prevents edge clipping during PCF/PCSS sampling.
+    let half_span = (span_x.max(span_y) * 0.55).max(32.0);
+    let ortho_width = half_span * 2.0;
+
+    // Snap orthographic center to shadow-map texel grid to prevent shimmering during camera moves.
+    let texel = ortho_width / (shadow_resolution.max(256) as f32);
+    let mut cx = (xy_min_x + xy_max_x) * 0.5;
+    let mut cy = (xy_min_y + xy_max_y) * 0.5;
+    if texel > 1e-5 {
+        cx = (cx / texel).round() * texel;
+        cy = (cy / texel).round() * texel;
+    }
+
+    let z_pad = ((z_max - z_min) * 0.15).max(64.0);
+    let light_z_near_in_temp = z_min - z_pad;
+    let ortho_depth = ((z_max + z_pad) - light_z_near_in_temp).max(64.0);
+
+    let light_eye = temp_view
+        .inverse()
+        .transform_point3(Vec3::new(cx, cy, light_z_near_in_temp));
+    let view = look_at_view_matrix(light_eye, light_eye + dir_world, up);
+    let proj = orthographic_projection_wgpu(half_span, half_span, 1.0, ortho_depth + 1.0);
+    (proj * view, ortho_width, ortho_depth)
+}
+
+/// Evaluates one [`Light3D`] at fractional `frame`, including keyframed position, target,
+/// direction, color, intensity, cone angle/feather, optional 3D parent inheritance, camera-fitted
+/// directional shadow bounds, and PCSS shadow parameters.
+pub fn evaluate_light_3d_at(
     scene: &Scene<'_>,
     light: &Light3D,
-    frame: i64,
+    frame: f64,
     shadow_extent: f32,
+    fit: Option<&ShadowFitContext<'_>>,
 ) -> ResolvedLight3D {
+    let frame_i64 = frame.round() as i64;
+    let rel = frame - light.from as f64;
     let parent_world = light
         .parent_id
         .as_deref()
-        .map(|pid| world_matrix_3d(scene, pid, frame))
+        .map(|pid| world_matrix_3d(scene, pid, frame_i64))
         .unwrap_or(Mat4::IDENTITY);
 
-    let local_pos = Vec3::new(
-        light.position[0] as f32,
-        light.position[1] as f32,
-        light.position[2] as f32,
+    let pos_arr = eval_light_vec3(
+        scene,
+        &light.id,
+        rel,
+        light.position,
+        &PropertyId::LightPosition,
+        Some(&PropertyId::Position),
+        [&PropertyId::X, &PropertyId::Y, &PropertyId::Z],
     );
+    let target_arr = eval_light_vec3(
+        scene,
+        &light.id,
+        rel,
+        light.target,
+        &PropertyId::LightTarget,
+        None,
+        [
+            &PropertyId::LightTargetX,
+            &PropertyId::LightTargetY,
+            &PropertyId::LightTargetZ,
+        ],
+    );
+    let dir_arr = eval_light_vec3(
+        scene,
+        &light.id,
+        rel,
+        light.direction,
+        &PropertyId::LightDirection,
+        None,
+        [
+            &PropertyId::LightDirectionX,
+            &PropertyId::LightDirectionY,
+            &PropertyId::LightDirectionZ,
+        ],
+    );
+    let color_arr = scene
+        .timeline
+        .keyframes(&light.id)
+        .map(|kf| eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color))
+        .unwrap_or(light.color);
+    let intensity = eval_light_scalar(
+        scene.timeline,
+        &light.id,
+        rel,
+        &PropertyId::LightIntensity,
+        light.intensity,
+    );
+    let cone_angle_deg = eval_light_scalar(
+        scene.timeline,
+        &light.id,
+        rel,
+        &PropertyId::LightConeAngle,
+        light.cone_angle_deg,
+    );
+    let cone_feather = eval_light_scalar(
+        scene.timeline,
+        &light.id,
+        rel,
+        &PropertyId::LightConeFeather,
+        light.cone_feather,
+    );
+
+    let local_pos = Vec3::new(pos_arr[0] as f32, pos_arr[1] as f32, pos_arr[2] as f32);
     let local_target = Vec3::new(
-        light.target[0] as f32,
-        light.target[1] as f32,
-        light.target[2] as f32,
+        target_arr[0] as f32,
+        target_arr[1] as f32,
+        target_arr[2] as f32,
     );
-    let local_dir = Vec3::new(
-        light.direction[0] as f32,
-        light.direction[1] as f32,
-        light.direction[2] as f32,
-    );
+    let local_dir = Vec3::new(dir_arr[0] as f32, dir_arr[1] as f32, dir_arr[2] as f32);
 
     let pos_world = parent_world.transform_point3(local_pos);
     let target_world = parent_world.transform_point3(local_target);
@@ -80,16 +431,21 @@ pub fn evaluate_light_3d(
     };
     let dir_world = raw_dir.normalize_or(Vec3::Z);
 
-    let half_angle_rad = (light.cone_angle_deg.clamp(1.0, 178.0) * 0.5).to_radians() as f32;
-    let feather = light.cone_feather.clamp(0.0, 1.0) as f32;
+    let half_angle_rad = (cone_angle_deg.clamp(1.0, 178.0) * 0.5).to_radians() as f32;
+    let feather = cone_feather.clamp(0.0, 1.0) as f32;
     let inner_angle_rad = (half_angle_rad * (1.0 - feather)).max(0.001);
     let cone_cos_outer = half_angle_rad.cos();
     let cone_cos_inner = inner_angle_rad.cos().max(cone_cos_outer + 1e-4);
 
     let casts_shadows = light.casts_shadows && light.kind.supports_shadows();
     let extent = shadow_extent.max(128.0);
+    let shadow_resolution = light
+        .shadow_resolution
+        .unwrap_or(DEFAULT_SHADOW_RESOLUTION)
+        .clamp(256, 4096);
+    let light_size = light.shadow_light_size.clamp(0.0, 1000.0) as f32;
 
-    let shadow_view_proj = if casts_shadows {
+    let (shadow_view_proj, shadow_pcss_light_size_uv, shadow_near, shadow_far) = if casts_shadows {
         match light.kind {
             Light3DKind::Spot => {
                 let dist_to_target = (target_world - pos_world).length().max(extent * 0.25);
@@ -99,31 +455,52 @@ pub fn evaluate_light_3d(
                 let view = look_at_view_matrix(pos_world, pos_world + dir_world, up);
                 let fov_y = (half_angle_rad * 2.0 * 1.08).clamp(0.08, 2.95);
                 let proj = perspective_projection_wgpu(fov_y, 1.0, near, far);
-                proj * view
+                let frustum_w_near = (2.0 * near * (fov_y * 0.5).tan()).max(1.0);
+                let pcss_uv = if light_size > 1e-5 {
+                    (light_size / (frustum_w_near * 20.0)).clamp(0.0, 0.25)
+                } else {
+                    0.0
+                };
+                (proj * view, pcss_uv, near, far)
             }
             Light3DKind::Directional => {
-                let half_span = extent * 0.85;
-                let dist = extent * 1.5;
-                let eye = target_world - dir_world * dist;
-                let up = choose_light_up(dir_world);
-                let view = look_at_view_matrix(eye, target_world, up);
-                let proj = orthographic_projection_wgpu(half_span, half_span, 1.0, dist * 3.0);
-                proj * view
+                let (vp, ortho_width, ortho_depth) = if light.shadow_fit_camera
+                    && let Some(ctx) = fit
+                {
+                    fit_directional_shadow_to_camera(dir_world, extent, shadow_resolution, ctx)
+                } else {
+                    let half_span = extent * 0.85;
+                    let dist = extent * 1.5;
+                    let eye = target_world - dir_world * dist;
+                    let up = choose_light_up(dir_world);
+                    let view = look_at_view_matrix(eye, target_world, up);
+                    let depth = dist * 3.0;
+                    let proj = orthographic_projection_wgpu(half_span, half_span, 1.0, depth + 1.0);
+                    (proj * view, half_span * 2.0, depth)
+                };
+                // Orthographic PCSS factor: penumbra_uv = (ndc_z - blocker_z) * pcss_uv
+                // = (blocker_dist_world * (light_size / 400.0)) / ortho_width (invariant to ortho_depth).
+                let pcss_uv = if light_size > 1e-5 {
+                    ((light_size / 400.0) * (ortho_depth / ortho_width.max(1.0))).clamp(0.0, 2.0)
+                } else {
+                    0.0
+                };
+                (vp, pcss_uv, 0.0, ortho_depth)
             }
-            Light3DKind::Point | Light3DKind::Ambient => Mat4::IDENTITY,
+            Light3DKind::Point | Light3DKind::Ambient => (Mat4::IDENTITY, 0.0, 0.0, 1.0),
         }
     } else {
-        Mat4::IDENTITY
+        (Mat4::IDENTITY, 0.0, 0.0, 1.0)
     };
 
     ResolvedLight3D {
         kind: light.kind,
         color: [
-            light.color[0].clamp(0.0, 16.0) as f32,
-            light.color[1].clamp(0.0, 16.0) as f32,
-            light.color[2].clamp(0.0, 16.0) as f32,
+            color_arr[0].clamp(0.0, 16.0) as f32,
+            color_arr[1].clamp(0.0, 16.0) as f32,
+            color_arr[2].clamp(0.0, 16.0) as f32,
         ],
-        intensity: light.intensity.max(0.0) as f32,
+        intensity: intensity.max(0.0) as f32,
         falloff: light.falloff,
         radius: light.radius.max(1.0) as f32,
         falloff_distance: light.falloff_distance.max(light.radius.max(1.0) + 1.0) as f32,
@@ -135,8 +512,22 @@ pub fn evaluate_light_3d(
         shadow_darkness: light.shadow_darkness.clamp(0.0, 1.0) as f32,
         shadow_diffusion: light.shadow_diffusion.clamp(0.0, 16.0) as f32,
         shadow_bias: light.shadow_bias.clamp(0.0, 0.1) as f32,
+        shadow_resolution,
+        shadow_pcss_light_size_uv,
+        shadow_near,
+        shadow_far,
         shadow_view_proj: shadow_view_proj.to_cols_array(),
     }
+}
+
+/// Evaluates one [`Light3D`] at integer `frame` without camera shadow fitting.
+pub fn evaluate_light_3d(
+    scene: &Scene<'_>,
+    light: &Light3D,
+    frame: i64,
+    shadow_extent: f32,
+) -> ResolvedLight3D {
+    evaluate_light_3d_at(scene, light, frame as f64, shadow_extent, None)
 }
 
 /// Evaluates all enabled 3D lights covering `frame` in `scene` (capped at [`MAX_SCENE_LIGHTS`]).
@@ -145,12 +536,23 @@ pub fn resolve_active_lights(
     frame: i64,
     shadow_extent: f32,
 ) -> Vec<ResolvedLight3D> {
+    resolve_active_lights_with_fit(scene, frame as f64, shadow_extent, None)
+}
+
+/// Evaluates all enabled 3D lights covering `frame` with optional camera-fitted directional bounds.
+pub fn resolve_active_lights_with_fit(
+    scene: &Scene<'_>,
+    frame: f64,
+    shadow_extent: f32,
+    fit: Option<&ShadowFitContext<'_>>,
+) -> Vec<ResolvedLight3D> {
+    let frame_i64 = frame.round() as i64;
     scene
         .timeline
-        .active_lights(frame)
+        .active_lights(frame_i64)
         .into_iter()
         .take(MAX_SCENE_LIGHTS)
-        .map(|light| evaluate_light_3d(scene, light, frame, shadow_extent))
+        .map(|light| evaluate_light_3d_at(scene, light, frame, shadow_extent, fit))
         .collect()
 }
 
@@ -191,7 +593,7 @@ mod tests {
         assert!(resolved.cone_cos_inner > resolved.cone_cos_outer);
 
         let vp = Mat4::from_cols_array(&resolved.shadow_view_proj);
-        let clip = vp * glam::Vec4::new(0.0, 0.0, 0.0, 1.0);
+        let clip = vp * Vec4::new(0.0, 0.0, 0.0, 1.0);
         let ndc = clip.truncate() / clip.w;
         assert!(ndc.x.abs() < 1e-4, "expected ndc.x ~ 0, got {}", ndc.x);
         assert!(ndc.y.abs() < 1e-4, "expected ndc.y ~ 0, got {}", ndc.y);
@@ -213,7 +615,7 @@ mod tests {
 
         let resolved = evaluate_light_3d(&scene, &dir, 0, 600.0);
         let vp = Mat4::from_cols_array(&resolved.shadow_view_proj);
-        let clip = vp * glam::Vec4::new(10.0, 20.0, 30.0, 1.0);
+        let clip = vp * Vec4::new(10.0, 20.0, 30.0, 1.0);
         assert!((clip.w - 1.0).abs() < 1e-5, "orthographic clip.w must be 1");
         assert!(clip.x.abs() < 1e-4 && clip.y.abs() < 1e-4);
         assert!(clip.z > 0.0 && clip.z < 1.0);

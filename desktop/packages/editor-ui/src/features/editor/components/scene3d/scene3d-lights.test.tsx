@@ -91,6 +91,8 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(html).toContain('data-testid="light-casts-shadows"')
     expect(html).toContain('data-testid="light-shadow-darkness"')
     expect(html).toContain('data-testid="light-shadow-diffusion"')
+    expect(html).toContain('data-testid="light-shadow-resolution"')
+    expect(html).toContain('data-testid="light-shadow-light-size"')
     expect(html).toContain('data-testid="light-remove-button"')
 
     const ambientHtml = renderToStaticMarkup(

@@ -6,6 +6,7 @@ export {
   EXTRUSION_BEVEL_STYLES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
+  SHADOW_RESOLUTIONS,
   createDefaultExtrusion,
   createDefaultExtrusionMaterial,
   createDefaultGltfModel,

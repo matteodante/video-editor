@@ -354,6 +354,13 @@ pub struct Light3D {
     pub shadow_diffusion: f64,
     /// Depth/slope shadow bias to suppress shadow acne.
     pub shadow_bias: f64,
+    /// Optional per-light shadow map resolution in texels (`256..=4096`, clamped to adapter limit;
+    /// `None` uses the legacy `1024` default).
+    pub shadow_resolution: Option<u32>,
+    /// Light source size for distance-growing PCSS shadow penumbra (`0.0` = legacy fixed PCF).
+    pub shadow_light_size: f64,
+    /// When `true` (default), directional shadow bounds fit what the active camera sees.
+    pub shadow_fit_camera: bool,
     pub position: [f64; 3],
     pub target: [f64; 3],
     pub direction: [f64; 3],
@@ -397,6 +404,9 @@ impl Light3D {
             shadow_darkness: 0.85,
             shadow_diffusion: 1.5,
             shadow_bias: 0.002,
+            shadow_resolution: None,
+            shadow_light_size: 0.0,
+            shadow_fit_camera: true,
             position: [0.0, -400.0, -600.0],
             target: [0.0, 0.0, 0.0],
             direction: [0.0, 0.6, 0.8],
@@ -633,6 +643,14 @@ pub struct ResolvedLight3D {
     pub shadow_darkness: f32,
     pub shadow_diffusion: f32,
     pub shadow_bias: f32,
+    /// Effective shadow map resolution in texels (`256..=4096`, further clamped by GPU adapter).
+    pub shadow_resolution: u32,
+    /// Precomputed UV-space light size for PCSS blocker search and penumbra (`0.0` = fixed PCF).
+    pub shadow_pcss_light_size_uv: f32,
+    /// Perspective shadow frustum near plane (`0.0` for orthographic directional lights).
+    pub shadow_near: f32,
+    /// Perspective shadow frustum far plane, or orthographic shadow depth span.
+    pub shadow_far: f32,
     /// Column-major 4x4 light-space `projection * view` matrix (valid when `casts_shadows` is true).
     pub shadow_view_proj: [f32; 16],
 }

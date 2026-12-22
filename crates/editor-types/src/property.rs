@@ -263,6 +263,15 @@ pub enum PropertyId {
     LightColor,
     LightConeAngle,
     LightConeFeather,
+    LightPosition,
+    LightTarget,
+    LightTargetX,
+    LightTargetY,
+    LightTargetZ,
+    LightDirection,
+    LightDirectionX,
+    LightDirectionY,
+    LightDirectionZ,
     ParticleBirthRate,
     ParticleLongevity,
     ParticleVelocity,
@@ -289,7 +298,9 @@ impl PropertyId {
     pub fn kind(&self) -> PropertyKind {
         match self {
             Self::Position | Self::Scale | Self::Anchor => PropertyKind::Vec2,
-            Self::Orientation => PropertyKind::Vec3,
+            Self::Orientation | Self::LightPosition | Self::LightTarget | Self::LightDirection => {
+                PropertyKind::Vec3
+            }
             Self::MaskPath => PropertyKind::Path,
             Self::LightColor | Self::ParticleColor => PropertyKind::ColorRgba,
             Self::LayerStyle { param, .. } => match param.as_str() {
