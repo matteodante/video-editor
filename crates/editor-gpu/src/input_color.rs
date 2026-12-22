@@ -400,7 +400,7 @@ impl InputColorPass {
         rpass.set_pipeline(&pipeline);
         rpass.set_bind_group(0, &group, &[]);
         rpass.draw(0..3, 0..1);
-        Ok(Picture::from_pooled(out))
+        Ok(Picture::from_pooled(out).with_has_alpha_opt(source.has_alpha()))
     }
 }
 

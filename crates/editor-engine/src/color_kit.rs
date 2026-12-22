@@ -403,7 +403,7 @@ impl ColorKit {
         let target = pool.take(device, "working-space layer", size, format, usage);
         self.pass
             .encode(device, encoder, picture.level(0), target.texture(), &lut);
-        Ok(Picture::from_pooled(target))
+        Ok(Picture::from_pooled(target).with_has_alpha_opt(picture.has_alpha()))
     }
 
     /// Converts `picture` directly from a named OpenColorIO colour space (e.g. a camera log space
@@ -426,7 +426,7 @@ impl ColorKit {
         let target = pool.take(device, "working-space layer", size, format, usage);
         self.pass
             .encode(device, encoder, picture.level(0), target.texture(), &lut);
-        Ok(Picture::from_pooled(target))
+        Ok(Picture::from_pooled(target).with_has_alpha_opt(picture.has_alpha()))
     }
 
     /// Renders `src` (a working-space frame) for `target` onto `dst`, a texture of the same size.

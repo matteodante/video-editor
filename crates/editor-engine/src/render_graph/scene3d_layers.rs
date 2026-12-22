@@ -13,8 +13,8 @@ use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, Source};
 use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, layer_corner_radius, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
-use editor_core::project::{Content, Layer};
-use editor_core::shape::animated_shape;
+use editor_core::project::{Content, Layer, MaskShapeKind};
+use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::transforms::TransformProperties;
 use editor_gpu::compositing::{LayerPlacement, Picture};
@@ -205,7 +205,8 @@ pub(super) fn prepare_3d_layer_picture(
         && let Content::Image { media_id, .. } = &layer.content
         && let Some((pic, _)) = (drawer.pictures)(media_id)
     {
-        return Ok(Some((Rc::new(pic.clone()), false)));
+        let may_have_alpha = pic.has_alpha().unwrap_or(false);
+        return Ok(Some((Rc::new(pic.clone()), may_have_alpha)));
     }
 
     let aspect_ratio_locked = layer
@@ -282,11 +283,73 @@ pub(super) fn prepare_3d_layer_picture(
         drawer.flush_layers_to_picture(encoder, &finished, (w, h))?
     };
 
-    let may_have_alpha = matches!(
-        layer.content,
-        Content::Text(_) | Content::Subtitle(_) | Content::Lottie { .. }
+    let may_have_alpha = slow_path_may_have_alpha(
+        drawer,
+        scene,
+        layer,
+        local_size,
+        frame,
+        has_effects || has_masks || has_crop || has_corner_radius || has_pin,
+        aspect_ratio_locked,
     );
     Ok(Some((pic, may_have_alpha)))
+}
+
+fn aspects_differ(a: (f64, f64), b: (f64, f64)) -> bool {
+    if a.0 <= 0.0 || a.1 <= 0.0 || b.0 <= 0.0 || b.1 <= 0.0 {
+        return false;
+    }
+    ((a.0 / a.1) - (b.0 / b.1)).abs() > 1e-3
+}
+
+fn slow_path_may_have_alpha(
+    drawer: &FrameDrawer<'_, '_>,
+    scene: &Scene<'_>,
+    layer: &Layer,
+    local_size: (f64, f64),
+    frame: i64,
+    cut_or_effected: bool,
+    aspect_ratio_locked: Option<bool>,
+) -> bool {
+    if cut_or_effected {
+        return true;
+    }
+    let contain_fit = aspect_ratio_locked != Some(false);
+    match &layer.content {
+        Content::Text(_)
+        | Content::Subtitle(_)
+        | Content::Lottie { .. }
+        | Content::Composition { .. } => true,
+        Content::Image { media_id, .. } => match (drawer.pictures)(media_id) {
+            Some((pic, src_size)) => {
+                pic.has_alpha().unwrap_or(false)
+                    || (contain_fit
+                        && aspects_differ(
+                            (f64::from(src_size.0), f64::from(src_size.1)),
+                            local_size,
+                        ))
+            }
+            None => true,
+        },
+        Content::Video { .. } => {
+            contain_fit
+                && layer
+                    .source_size
+                    .is_some_and(|src| aspects_differ(src, local_size))
+        }
+        Content::Shape(style) => {
+            let rel = (frame - layer.from) as f64;
+            let anim = animated_shape(style, scene.timeline.keyframes(&layer.id), rel);
+            let full_opaque_rect = matches!(anim.shape, MaskShapeKind::Rectangle)
+                && anim.corner_radius <= 0.0
+                && anim.fill_enabled
+                && (anim.fill_color.is_some() || anim.fill_gradient.is_some())
+                && shape_modifiers_from_metadata(layer.metadata.as_ref()).is_empty()
+                && (!anim.aspect_locked || (local_size.0 - local_size.1).abs() < 1e-3);
+            !full_opaque_rect
+        }
+        Content::Null | Content::GltfModel(_) => false,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
