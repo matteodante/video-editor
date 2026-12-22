@@ -151,7 +151,6 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
         changedItemIdsTruncated: Boolean(parsed.changedItemIdsTruncated),
         warnings: parsed.warnings ?? [],
         ...(parsed.warningsTruncated ? { warningsTruncated: true } : {}),
-        errors: parsed.errors ?? [],
         ...(options.label ? { label: options.label } : {}),
         durationMs: Math.round(performance.now() - started),
       }
@@ -1533,7 +1532,7 @@ export const MCP_TOOLS = [
         dryRun: { type: 'boolean', description: 'Validate and compute delta without writing project.json or creating a backup' },
         summary: {
           type: 'boolean',
-          description: 'Return a short summary (commandsApplied, capped changedItemIds, revision, warnings, errors) instead of full delta/deltas payloads',
+          description: 'Return a short summary (commandsApplied, capped changedItemIds, revision, warnings) instead of full delta/deltas payloads',
         },
         inspect: { type: 'boolean', description: 'Read-only inspection of schema 2.1 project metadata, revision, media, and timeline' },
       },

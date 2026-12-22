@@ -469,10 +469,9 @@ pub(super) fn text_style(
                     .ok_or_else(|| refuse(format!("{what}: a span's `{key}` is not a number"))),
             }
         };
-        let span_family = match span_text("fontFamily")? {
-            Some(name) => resolve_family(name),
-            None => family.clone(),
-        };
+        let span_family = span_text("fontFamily")?
+            .map(resolve_family)
+            .unwrap_or_else(|| family.clone());
         let span_italic = span_text("fontStyle")?
             .map(style_name)
             .transpose()?

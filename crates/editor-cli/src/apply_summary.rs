@@ -16,7 +16,6 @@ pub struct ApplySummaryResult {
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub warnings_truncated: bool,
-    pub errors: Vec<String>,
 }
 
 pub fn summarize_apply(
@@ -73,7 +72,6 @@ pub fn summarize_apply(
         changed_item_ids_truncated: changed_item_count > SUMMARY_CHANGED_ITEMS_CAP,
         warnings,
         warnings_truncated,
-        errors: Vec::new(),
     }
 }
 
@@ -125,11 +123,14 @@ mod tests {
             ]
         );
         assert!(!summary.warnings_truncated);
-        assert!(summary.errors.is_empty());
 
         let json = serde_json::to_value(&summary).expect("serialize summary");
         assert!(json.get("delta").is_none());
         assert!(json.get("deltas").is_none());
+        assert!(
+            json.get("errors").is_none(),
+            "ApplySummaryResult must not emit an always-empty `errors` field"
+        );
         assert_eq!(json["commandsApplied"], 80);
         assert_eq!(json["changedItemCount"], 80);
         assert_eq!(json["changedItemIdsTruncated"], true);
@@ -144,6 +145,5 @@ mod tests {
         assert_eq!(summary.changed_item_count, 3);
         assert!(!summary.changed_item_ids_truncated);
         assert!(summary.warnings.is_empty());
-        assert!(summary.errors.is_empty());
     }
 }
