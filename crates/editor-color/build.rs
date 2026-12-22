@@ -101,7 +101,12 @@ fn main() -> Result<(), String> {
     println!("cargo:rerun-if-env-changed=EDITOR_OCIO_DIR");
     let dir = std::env::var_os("EDITOR_OCIO_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest.join("../../..").join("vendor/ocio").join(platform));
+        .unwrap_or_else(|| {
+            // This repository's own checkout first, then a workspace that contains it.
+            let [own, outer] = ["../..", "../../.."]
+                .map(|up| manifest.join(up).join("vendor/ocio").join(platform));
+            if own.is_dir() { own } else { outer }
+        });
     let stamp = dir.join("stamp.txt");
     let script = if os == "windows" {
         "build-ocio-static-win.sh"

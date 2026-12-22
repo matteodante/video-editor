@@ -1,5 +1,5 @@
 /target/
-/vendor/
+/vendor
 /out/
 **/node_modules/
 desktop/apps/standalone/dist/

@@ -6,20 +6,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=EDITOR_FFMPEG_DIR");
     println!("cargo:rerun-if-changed=wrapper.h");
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let v2 = manifest.join("../../..");
     let os = env::var("CARGO_CFG_TARGET_OS")?;
     let arch = match env::var("CARGO_CFG_TARGET_ARCH")?.as_str() {
         "aarch64" => "arm64".to_string(),
         other => other.to_string(),
     };
-    let default = match os.as_str() {
-        "macos" => v2.join(format!("vendor/ffmpeg/macos-{arch}")),
-        "windows" => v2.join(format!("vendor/ffmpeg/windows-{arch}")),
+    let platform = match os.as_str() {
+        "macos" | "windows" => format!("{os}-{arch}"),
         other => return Err(format!("editor-ffmpeg-sys: no FFmpeg build for {other}").into()),
     };
+    // `vendor/` stands in this repository's own checkout, or beside `video-editor/` in a workspace that contains it.
+    let [own, outer] =
+        ["../..", "../../.."].map(|up| manifest.join(up).join("vendor/ffmpeg").join(&platform));
     let dir = env::var_os("EDITOR_FFMPEG_DIR")
         .map(PathBuf::from)
-        .unwrap_or(default);
+        .unwrap_or(if own.is_dir() { own } else { outer });
     let include = dir.join("include");
     let lib = dir.join("lib");
     if !include.join("libavcodec/avcodec.h").exists() {

@@ -288,7 +288,6 @@ sh scripts/build-ocio-static.sh          # macOS arm64 (or build-ocio-static-win
 sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for transcription and beat tracking
 sh scripts/fetch-beat-model.sh           # pinned model that finds the beats and bars of a song
 sh scripts/fetch-dxc.sh                  # Windows x64 only (dxcompiler.dll)
-export EDITOR_FFMPEG_DIR="$PWD/vendor/ffmpeg/macos-arm64" EDITOR_OCIO_DIR="$PWD/vendor/ocio/macos-arm64"
 
 # 2. Install desktop dependencies & run full workspace verification
 npm --prefix desktop ci

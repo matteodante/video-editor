@@ -10,7 +10,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(path) if !path.is_empty() => PathBuf::from(path),
             _ => {
                 let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
-                manifest.join("../../../vendor/dxc/windows-x86_64/dxcompiler.dll")
+                let [own, outer] = ["../..", "../../.."].map(|up| {
+                    manifest
+                        .join(up)
+                        .join("vendor/dxc/windows-x86_64/dxcompiler.dll")
+                });
+                if own.is_file() { own } else { outer }
             }
         };
         println!("cargo:rerun-if-changed={}", dll.display());
