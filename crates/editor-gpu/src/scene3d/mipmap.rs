@@ -107,8 +107,8 @@ impl MipGenerator {
 
     /// Returns a [`Picture`] with a complete hardware mip chain ready for trilinear/anisotropic
     /// 3D sampling. If `source` already has hardware mips (e.g. a colour-managed still from
-    /// [`crate::compositing::Compositor::build_mip_chain`]) or is `1x1`, returns `source.clone()`
-    /// with zero GPU work.
+    /// [`crate::compositing::Compositor::build_mip_chain`] or an uploaded image) or is `1x1`,
+    /// returns `source.clone()` with zero GPU work.
     pub fn generate(
         &self,
         device: &wgpu::Device,
@@ -116,9 +116,30 @@ impl MipGenerator {
         pool: &TexturePool,
         source: &Picture,
     ) -> Picture {
+        let (w, h) = source.dimensions();
+        self.generate_levels(device, encoder, pool, source, mip_level_count_for(w, h))
+    }
+
+    /// Returns a [`Picture`] with at most `requested_levels` hardware mip levels (clamped to the
+    /// texture's full chain). When `requested_levels <= 1`, `source` already owns enough hardware
+    /// mip levels, or `source` is `1x1`, returns `source.clone()` with zero allocations and zero
+    /// GPU passes.
+    pub fn generate_levels(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        source: &Picture,
+        requested_levels: u32,
+    ) -> Picture {
         let src_tex = source.level(0).texture();
         let (w, h) = (src_tex.width(), src_tex.height());
-        if source.has_hardware_mips() || (w <= 1 && h <= 1) {
+        let full_levels = mip_level_count_for(w, h);
+        let mip_count = requested_levels.min(full_levels);
+        if mip_count <= 1
+            || (w <= 1 && h <= 1)
+            || (source.has_hardware_mips() && source.mip_level_count() >= mip_count)
+        {
             return source.clone();
         }
         let target_format = self.target_format_for(src_tex.format());
@@ -127,7 +148,6 @@ impl MipGenerator {
         } else {
             &self.working_pipeline
         };
-        let mip_count = mip_level_count_for(w, h);
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST;

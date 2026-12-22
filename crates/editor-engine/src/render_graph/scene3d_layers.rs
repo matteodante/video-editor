@@ -25,7 +25,7 @@ use std::rc::Rc;
 
 const MAX_3D_LAYER_DIM: f64 = 4096.0;
 
-fn has_crop_keyframes(scene: &Scene<'_>, layer: &Layer) -> bool {
+pub(super) fn has_crop_keyframes(scene: &Scene<'_>, layer: &Layer) -> bool {
     const CROP_PROPS: &[PropertyId] = &[
         PropertyId::CropLeft,
         PropertyId::CropRight,

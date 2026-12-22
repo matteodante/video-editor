@@ -20,10 +20,10 @@
 - FFmpeg demuxer, O(log N) VFR seek index, lossless trim remux (`encode_trim.rs`), audio resampler, and hardware/software video decode/encode (`decode_{macos,windows,other}.rs`, `encode_{macos,windows,other}.rs`: `VideoToolbox`, `D3D11VA`/`NVENC`, ProRes 4444, WebM VP9 Alpha, DNxHR, AV1, HEVC HDR10).
 
 ### `editor-gpu`
-- `wgpu` Metal/DX12 device, texture pool (`with_limits(0, 0)` for immediately-submitted outputs), scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`).
-- Scene compositor parameterized by project `WorkingFormat` (`Rgba16Float` default, `Rgba32Float` with `// float32:` shader variants in `working.rs`; normal layers blend in place where supported and composite in shader otherwise).
-- 60+ GPU effects behind modular `effect_chain/` (`mod`, `registry`, `data_cache`, `wgsl`): secondary Hue curves, shot color match, upgraded Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP skinning, cross-layer Displacement Map/Set Matte/Compound Blur/Calculations, 6 layer styles (`styles/`), signed-distance boolean masks with expansion (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector motion blur.
-- Native 2.5D/3D compositor (`scene3d/`): 1/2-node cameras, DoF bokeh, bin-splitting, 2x2 PCF shadows, 3D extrusion, glTF PBR + IBL, pooled/cached mipmaps (`mipmap.rs`), cached `has_alpha()`, and 3D particles (`effects/particles.rs`).
+- `wgpu` Metal/DX12 device, texture pool (`with_deferred_recycle` for post-submit text reuse), scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`).
+- Scene compositor over `WorkingFormat` (`Rgba16Float`/`Rgba32Float` with `// float32:` shader variants in `working.rs`; in-place normal blend when supported); `Picture::upload` builds hardware mips upfront.
+- 60+ GPU effects (`effect_chain/`): Hue curves, color match, Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP, cross-layer Displacement/Set Matte/Compound Blur/Calculations, 6 layer styles (`styles/`), SDF boolean masks (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector blur.
+- Native 2.5D/3D compositor (`scene3d/`): 1/2-node cameras, DoF bokeh, bin-splitting, 2x2 PCF shadows, 3D extrusion, glTF PBR + IBL, projection-aware mipmaps (`mipmap.rs`), static 3D layer cache (`scene3d_cache.rs`), cached `has_alpha()`, and 3D particles (`effects/particles.rs`).
 - Color pipeline: `.cube` 3D LUTs, `Lut3dPass` for OpenColorIO baked LUTs, BT.2390 PQ/HLG tone-mapping (`hdr.rs`), HDR viewport blit (`Presentation::Pq` on `Rgba16Float`), optional `R16Uint`/`Rg16Uint` fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent.
 - CPU `naga` validation of every WGSL shader and uniform layout (`tests/wgsl_validate.rs`).
 

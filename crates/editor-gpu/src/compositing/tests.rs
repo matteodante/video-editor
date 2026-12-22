@@ -1038,3 +1038,72 @@ fn build_mip_chain_generates_mips_and_still_cache_reuses_converted_picture() {
         }
     }
 }
+
+#[test]
+fn picture_upload_builds_hardware_mip_chain_with_premultiplied_alpha() {
+    let gpu = Gpu::new(true).expect("the GPU");
+
+    // Even dimensions: opaque checkerboard has full hardware mip chain and has_alpha == false.
+    let mut checker = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            let v = if (x + y) % 2 == 0 { 255u8 } else { 0u8 };
+            checker.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let pic_even = Picture::upload(&gpu.device, &gpu.queue, &checker, (64, 64));
+    assert!(pic_even.has_hardware_mips());
+    assert_eq!(pic_even.mip_level_count(), 7);
+    assert_eq!(pic_even.has_alpha(), Some(false));
+    assert!(!pic_even.is_pooled());
+
+    // Odd NPOT dimensions (5x3) with fully transparent blue pixels beside opaque red pixels:
+    // premultiplied downsampling must never bleed RGB from alpha=0 pixels into mip level 1 (2x1).
+    let mut odd = Vec::with_capacity(5 * 3 * 4);
+    for y in 0..3u32 {
+        for x in 0..5u32 {
+            if x < 2 && y < 2 {
+                odd.extend_from_slice(&[240, 0, 0, 255]);
+            } else {
+                odd.extend_from_slice(&[0, 0, 255, 0]);
+            }
+        }
+    }
+    let pic_odd = Picture::upload(&gpu.device, &gpu.queue, &odd, (5, 3));
+    assert!(pic_odd.has_hardware_mips());
+    assert_eq!(pic_odd.mip_level_count(), 3);
+    assert_eq!(pic_odd.has_alpha(), Some(true));
+
+    // Composite mip level 1 (2x1) onto a 2x1 canvas to verify uploaded mip contents on the GPU.
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+    let target = canvas(&gpu, (2, 1), format);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let placement = LayerPlacement {
+        to_layer: IDENTITY,
+        media: [0.0, 0.0, 2.0, 1.0],
+        viewport: [0.0, 0.0, 2.0, 1.0],
+        opacity: 1.0,
+        blend_mode: 0,
+        rounded: None,
+        mip_level: 1,
+        feather: [0.0; 4],
+        masks: Default::default(),
+    };
+    compositor.encode_picture_layers(
+        &gpu.device,
+        &mut enc,
+        &target,
+        &[(placement, &pic_odd, None)],
+    );
+    let got = stored(&gpu, &target, enc);
+    let (p0, p1) = (&got[0..4], &got[4..8]);
+    assert!(
+        p0[0] > 0.35 && p0[2] < 0.02 && p0[3] > 0.4 && p0[3] < 0.75,
+        "mip1[0] must preserve pure red premultiplied contribution with zero blue bleed: {p0:?}"
+    );
+    assert!(
+        p1.iter().all(|&c| c.abs() < 0.01),
+        "mip1[1] covers only transparent texels and must be zero: {p1:?}"
+    );
+}

@@ -22,7 +22,7 @@ fn look_cache() -> &'static Mutex<VecDeque<CachedEncodedLook>> {
     CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(8)))
 }
 
-pub(super) fn color_kit_hash(kit: &ColorKit) -> u64 {
+pub(crate) fn color_kit_hash(kit: &ColorKit) -> u64 {
     use std::hash::{Hash, Hasher};
     let settings = kit.settings();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
