@@ -87,10 +87,19 @@ fn eval_scalar_lane(
     }
 }
 
-fn has_lane(timeline: &Timeline, item_id: &str, prop: &PropertyId) -> bool {
-    timeline
-        .keyframes(item_id)
-        .is_some_and(|kf| !kf.lane(prop).is_empty())
+fn has_2d_driver(timeline: &Timeline, layer: &Layer, props: &[PropertyId], live_set: bool) -> bool {
+    live_set
+        || timeline.keyframes(&layer.id).is_some_and(|kf| {
+            props.iter().any(|p| !kf.lane(p).is_empty())
+                || kf
+                    .links
+                    .iter()
+                    .any(|l| l.enabled && props.contains(&l.target))
+                || kf
+                    .expressions
+                    .iter()
+                    .any(|e| e.enabled && props.contains(&e.target))
+        })
 }
 
 fn eval_orientation_lane(
@@ -143,31 +152,21 @@ pub fn resolve_layer_transform_3d(
     layer: &Layer,
     frame: i64,
 ) -> ResolvedTransform3D {
-    let local_2d = graph::local(
-        scene,
-        &layer.id,
-        layer_node(scene, layer),
-        frame as f64,
-        scene.fps,
-    );
     let t3 = &layer.transform_3d;
-    let x_animated = has_lane(scene.timeline, &layer.id, &PropertyId::X)
-        || has_lane(scene.timeline, &layer.id, &PropertyId::Position);
-    let y_animated = has_lane(scene.timeline, &layer.id, &PropertyId::Y)
-        || has_lane(scene.timeline, &layer.id, &PropertyId::Position);
-    let rot_z_animated = has_lane(scene.timeline, &layer.id, &PropertyId::RotationZ)
-        || has_lane(scene.timeline, &layer.id, &PropertyId::Rotation);
+    let mut node = layer_node(scene, layer);
+    if t3.position[0] != 0.0 {
+        node.base.x = t3.position[0];
+    }
+    if t3.position[1] != 0.0 {
+        node.base.y = t3.position[1];
+    }
+    if t3.rotation[2] != 0.0 {
+        node.base.rotation = t3.rotation[2];
+    }
+    let local_2d = graph::local(scene, &layer.id, node, frame as f64, scene.fps);
 
-    let px = if x_animated || t3.position[0] == 0.0 {
-        local_2d.x
-    } else {
-        t3.position[0]
-    };
-    let py = if y_animated || t3.position[1] == 0.0 {
-        local_2d.y
-    } else {
-        t3.position[1]
-    };
+    let px = local_2d.x;
+    let py = local_2d.y;
     let pz = eval_scalar_lane(
         scene.timeline,
         &layer.id,
@@ -202,12 +201,22 @@ pub fn resolve_layer_transform_3d(
         t3.scale[2],
     ) / 100.0;
 
-    let ax = if has_lane(scene.timeline, &layer.id, &PropertyId::AnchorX) {
+    let ax = if has_2d_driver(
+        scene.timeline,
+        layer,
+        &[PropertyId::AnchorX, PropertyId::Anchor],
+        layer.live.as_ref().is_some_and(|l| l.anchor_x.is_some()),
+    ) {
         local_2d.anchor_x - local_2d.width * 0.5
     } else {
         t3.anchor[0]
     };
-    let ay = if has_lane(scene.timeline, &layer.id, &PropertyId::AnchorY) {
+    let ay = if has_2d_driver(
+        scene.timeline,
+        layer,
+        &[PropertyId::AnchorY, PropertyId::Anchor],
+        layer.live.as_ref().is_some_and(|l| l.anchor_y.is_some()),
+    ) {
         local_2d.anchor_y - local_2d.height * 0.5
     } else {
         t3.anchor[1]
@@ -237,31 +246,13 @@ pub fn resolve_layer_transform_3d(
         &PropertyId::RotationY,
         t3.rotation[1],
     );
-    let rz_base = if rot_z_animated || t3.rotation[2] == 0.0 {
-        local_2d.rotation
-    } else if layer.auto_orient == AutoOrientMode::AlongPath {
-        let tangent = scene
-            .timeline
-            .keyframes(&layer.id)
-            .and_then(|k| {
-                crate::auto_orient::auto_orient_rotation_degrees(
-                    k,
-                    (frame - layer.from) as f64,
-                    scene.fps,
-                )
-            })
-            .unwrap_or(0.0);
-        t3.rotation[2] + tangent
-    } else {
-        t3.rotation[2]
-    };
     let rz = eval_scalar_lane(
         scene.timeline,
         &layer.id,
         layer.from,
         frame,
         &PropertyId::RotationZ,
-        rz_base,
+        local_2d.rotation,
     );
     let base_orient =
         eval_orientation_lane(scene.timeline, &layer.id, layer.from, frame, t3.orientation);

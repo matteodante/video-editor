@@ -709,3 +709,214 @@ fn perf_10_layer_3d_1080p_at_least_30_fps() {
         "10-layer 3D 1080p frame time {avg_ms:.2} ms ({fps:.1} fps) exceeded 33.3 ms (30 fps) gate"
     );
 }
+
+#[test]
+fn keyframed_3d_layers_apply_transforms_and_opacity_once_and_keep_content_animations() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let render_json = |json: &str, frame: i64, omit_guide: bool| -> (u32, u32, Vec<u8>) {
+        let api = EngineApi::open(json, HashMap::new()).expect("open project");
+        api.render_frame_rgba(&gpu, frame, omit_guide)
+            .expect("render frame")
+    };
+    let red_bbox = |rgba: &[u8], w: u32, h: u32, min_r: u8| -> Option<(f64, f64, u32, u32)> {
+        let (mut min_x, mut max_x) = (w, 0u32);
+        let (mut min_y, mut max_y) = (h, 0u32);
+        let mut count = 0u32;
+        for y in 0..h {
+            for x in 0..w {
+                let p = pixel(rgba, w, x, y);
+                if p[0] >= min_r && p[1] < 40 && p[2] < 40 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                    count += 1;
+                }
+            }
+        }
+        (count > 0).then(|| {
+            (
+                (f64::from(min_x) + f64::from(max_x)) * 0.5 - f64::from(w) * 0.5,
+                (f64::from(min_y) + f64::from(max_y)) * 0.5 - f64::from(h) * 0.5,
+                max_x - min_x + 1,
+                max_y - min_y + 1,
+            )
+        })
+    };
+
+    // 1. 3D shape & 3D composition with keyframed x, y, z (matching double-keyframes.py).
+    for is_comp in [false, true] {
+        for (label, lanes, exp_cx, exp_cy) in [
+            (
+                "x=180",
+                r#"{"property":"x","keyframes":[{"frame":0,"value":180,"easing":"linear"}]}"#,
+                180.0,
+                0.0,
+            ),
+            (
+                "y=100",
+                r#"{"property":"y","keyframes":[{"frame":0,"value":100,"easing":"linear"}]}"#,
+                0.0,
+                100.0,
+            ),
+            (
+                "x=180,z=200",
+                r#"{"property":"x","keyframes":[{"frame":0,"value":180,"easing":"linear"}]},{"property":"z","keyframes":[{"frame":0,"value":200,"easing":"linear"}]}"#,
+                148.0,
+                0.0,
+            ),
+        ] {
+            let item = if is_comp {
+                r##"{"id":"a","trackId":"t0","from":0,"durationInFrames":60,"type":"composition","compositionId":"k","compositionWidth":100,"compositionHeight":100,"sourceStart":0,"sourceDuration":60,"sourceFps":60,"transform":{"x":0,"y":0,"width":100,"height":100,"rotation":0,"opacity":1},"transform3d":{"is3d":true,"position":[0,0,0]}}"##
+            } else {
+                r##"{"id":"a","trackId":"t0","from":0,"durationInFrames":60,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000","transform":{"x":0,"y":0,"width":100,"height":100,"rotation":0,"opacity":1},"transform3d":{"is3d":true,"position":[0,0,0]}}"##
+            };
+            let comps = if is_comp {
+                r##"[{"id":"k","name":"k","fps":60,"width":100,"height":100,"durationInFrames":60,"tracks":[{"id":"c","name":"c","kind":"video","order":0,"visible":true}],"items":[{"id":"in","trackId":"c","from":0,"durationInFrames":60,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000","transform":{"x":0,"y":0,"width":100,"height":100,"rotation":0,"opacity":1}}],"transitions":[],"keyframes":[]}]"##
+            } else {
+                "[]"
+            };
+            let json = format!(
+                r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":640,"height":360,"fps":60,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"visible":true}}],"items":[{item}],"transitions":[],"keyframes":[{{"itemId":"a","lanes":[{lanes}],"links":[],"expressions":[]}}],"compositions":{comps}}}}}"##
+            );
+            let (w, h, rgba) = render_json(&json, 5, false);
+            let (cx, cy, bw, bh) = red_bbox(&rgba, w, h, 180).unwrap_or_else(|| {
+                panic!("is_comp={is_comp} {label}: red 3D layer vanished due to double keyframes")
+            });
+            assert!(
+                (cx - exp_cx).abs() < 12.0 && (cy - exp_cy).abs() < 12.0 && bw >= 60 && bh >= 60,
+                "is_comp={is_comp} {label}: expected center ~({exp_cx},{exp_cy}), got ({cx:.1},{cy:.1}) size {bw}x{bh}"
+            );
+        }
+    }
+
+    // 2. Keyframed opacity + fadeIn on a 3D composition must apply once (not squared).
+    let op_json = format!(
+        r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":320,"height":180,"fps":30,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"visible":true}}],"items":[{{"id":"a","trackId":"t0","from":0,"durationInFrames":60,"type":"composition","compositionId":"k","compositionWidth":120,"compositionHeight":120,"sourceStart":0,"sourceDuration":60,"sourceFps":30,"fadeIn":1.0,"transform":{{"x":0,"y":0,"width":120,"height":120,"rotation":0,"opacity":1}},"transform3d":{{"is3d":true,"position":[0,0,0]}}}}],"transitions":[],"keyframes":[{{"itemId":"a","lanes":[{{"property":"opacity","keyframes":[{{"frame":0,"value":0.5,"easing":"linear"}}]}}],"links":[],"expressions":[]}}],"compositions":[{{"id":"k","name":"k","fps":30,"width":120,"height":120,"durationInFrames":60,"tracks":[{{"id":"c","name":"c","kind":"video","order":0,"visible":true}}],"items":[{{"id":"in","trackId":"c","from":0,"durationInFrames":60,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000","transform":{{"x":0,"y":0,"width":120,"height":120,"rotation":0,"opacity":1}}}}],"transitions":[],"keyframes":[]}}]}}}}"##
+    );
+    // At frame 15 of 30fps with fadeIn=1.0, fade=0.5 * opacity=0.5 -> effective 0.25 (~64).
+    // If applied twice: 0.25^2 = 0.0625 (~16).
+    let (w, h, rgba) = render_json(&op_json, 15, false);
+    let center = pixel(&rgba, w, w / 2, h / 2);
+    assert!(
+        (54..=74).contains(&center[0]),
+        "keyframed opacity + fadeIn applied twice: expected R~64, got {center:?}"
+    );
+
+    // 3. Keyframed size (2D scale AND explicit width/height lanes) must apply once without clipping or double scaling.
+    let size_json = format!(
+        r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":640,"height":360,"fps":30,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"visible":true}}],"items":[{{"id":"a","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000","transform":{{"x":0,"y":0,"width":80,"height":80,"rotation":0,"opacity":1}},"transform3d":{{"is3d":true,"position":[0,0,0]}}}}],"transitions":[],"keyframes":[{{"itemId":"a","lanes":[{{"property":"scale","keyframes":[{{"frame":0,"value":[250,150],"easing":"linear"}}]}}],"links":[],"expressions":[]}}],"compositions":[]}}}}"##
+    );
+    let (w, h, rgba) = render_json(&size_json, 5, false);
+    let (cx, cy, bw, bh) = red_bbox(&rgba, w, h, 180).expect("scaled 3D shape visible");
+    assert!(
+        cx.abs() < 3.0
+            && cy.abs() < 3.0
+            && (bw as i32 - 200).abs() <= 6
+            && (bh as i32 - 120).abs() <= 6,
+        "2D scale keyframe on 3D shape should produce 200x120 centered, got ({cx:.1},{cy:.1}) {bw}x{bh}"
+    );
+
+    let wh_json = format!(
+        r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":640,"height":360,"fps":30,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"visible":true}}],"items":[{{"id":"a","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000","transform":{{"x":0,"y":0,"width":80,"height":80,"rotation":0,"opacity":1}},"transform3d":{{"is3d":true,"position":[0,0,0]}}}}],"transitions":[],"keyframes":[{{"itemId":"a","lanes":[{{"property":"width","keyframes":[{{"frame":0,"value":240,"easing":"linear"}}]}},{{"property":"height","keyframes":[{{"frame":0,"value":100,"easing":"linear"}}]}}],"links":[],"expressions":[]}}],"compositions":[]}}}}"##
+    );
+    let (w, h, rgba) = render_json(&wh_json, 5, false);
+    let (cx, cy, bw, bh) = red_bbox(&rgba, w, h, 180).expect("resized 3D shape visible");
+    assert!(
+        cx.abs() < 3.0
+            && cy.abs() < 3.0
+            && (bw as i32 - 240).abs() <= 6
+            && (bh as i32 - 100).abs() <= 6,
+        "width/height keyframes on 3D shape should produce 240x100 centered, got ({cx:.1},{cy:.1}) {bw}x{bh}"
+    );
+
+    // 4. 3D Text with keyframed x + opacity + preview/export parity.
+    let book = editor_engine::fonts::BundledFontBook::shared();
+    let font_family = [
+        "Inter",
+        "Helvetica",
+        "Helvetica Neue",
+        "Arial",
+        "DejaVu Sans",
+    ]
+    .into_iter()
+    .find(|fam| {
+        let font = editor_core::text::Font {
+            family: (*fam).to_owned(),
+            weight: 400,
+            size: 64.0,
+            italic: false,
+        };
+        editor_engine::text::face_for(book, &font).is_ok()
+    })
+    .expect("a bundled or system sans-serif font face must be available");
+    let text_json = format!(
+        r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":640,"height":360,"fps":30,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"visible":true}}],"items":[{{"id":"txt","trackId":"t0","from":0,"durationInFrames":30,"type":"text","text":"X","fontFamily":"{font_family}","fontSize":64,"color":"#ff0000","backgroundColor":"#ff0000","transform":{{"x":0,"y":0,"width":140,"height":90,"rotation":0,"opacity":1}},"transform3d":{{"is3d":true,"position":[0,0,0]}}}}],"transitions":[],"keyframes":[{{"itemId":"txt","lanes":[{{"property":"x","keyframes":[{{"frame":0,"value":140,"easing":"linear"}}]}},{{"property":"opacity","keyframes":[{{"frame":0,"value":0.5,"easing":"linear"}}]}}],"links":[],"expressions":[]}}],"compositions":[]}}}}"##
+    );
+    let (w, h, prev_rgba) = render_json(&text_json, 5, false);
+    let (_, _, exp_rgba) = render_json(&text_json, 5, true);
+    assert_eq!(
+        prev_rgba, exp_rgba,
+        "preview and export must agree on 3D keyframed text"
+    );
+    let (cx, cy, bw, _) = red_bbox(&prev_rgba, w, h, 90).expect("keyframed 3D text vanished");
+    assert!(
+        (cx - 140.0).abs() < 10.0 && cy.abs() < 10.0 && bw >= 40,
+        "keyframed 3D text center/width wrong: ({cx:.1},{cy:.1}) bw={bw}"
+    );
+    let mid_px = pixel(&prev_rgba, w, (w as i32 / 2 + 140) as u32, h / 2);
+    assert!(
+        (110..=145).contains(&mid_px[0]),
+        "keyframed 3D text opacity 0.5 should give R~128, got {mid_px:?}"
+    );
+
+    // 5. 3D Video with keyframed x + animated cropLeft.
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let mut media_files = HashMap::new();
+    media_files.insert("vid".to_owned(), fixture);
+    let vid_json = format!(
+        r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":640,"height":360,"fps":30,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"visible":true}}],"items":[{{"id":"v","trackId":"t0","from":0,"durationInFrames":30,"type":"video","mediaId":"vid","sourceStart":0,"sourceDuration":30,"sourceFps":30,"transform":{{"x":0,"y":0,"width":160,"height":90,"rotation":0,"opacity":1}},"transform3d":{{"is3d":true,"position":[0,0,0]}}}}],"transitions":[],"keyframes":[{{"itemId":"v","lanes":[{{"property":"x","keyframes":[{{"frame":0,"value":160,"easing":"linear"}}]}},{{"property":"cropLeft","keyframes":[{{"frame":0,"value":80,"easing":"linear"}}]}}],"links":[],"expressions":[]}}],"compositions":[]}}}}"##
+    );
+    let api_vid = EngineApi::open(&vid_json, media_files).expect("open video project");
+    let (vw, vh, vrgba) = api_vid
+        .render_frame_rgba(&gpu, 5, false)
+        .expect("render 3D video");
+    let cropped_left_lit = ((vw / 2 + 85)..(vw / 2 + 150))
+        .filter(|&x| {
+            let p = pixel(&vrgba, vw, x, vh / 2);
+            p[0] > 20 || p[1] > 20 || p[2] > 20
+        })
+        .count();
+    let visible_right_lit = ((vw / 2 + 170)..(vw / 2 + 235))
+        .filter(|&x| {
+            let p = pixel(&vrgba, vw, x, vh / 2);
+            p[0] > 20 || p[1] > 20 || p[2] > 20
+        })
+        .count();
+    assert!(
+        cropped_left_lit == 0 && visible_right_lit >= 50,
+        "keyframed 3D video at x=160 with cropLeft=0.5 should crop left half and show right half (left_lit={cropped_left_lit}, right_lit={visible_right_lit})"
+    );
+
+    // 6. Expressions, masks, and animated cornerRadius still work inside the 3D layer picture.
+    let expr_mask_json = format!(
+        r##"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":640,"height":360,"fps":30,"backgroundColor":"#000000"}},"timeline":{{"tracks":[{{"id":"tm","name":"Mask","kind":"video","order":0,"visible":true}},{{"id":"t0","name":"V1","kind":"video","order":1,"visible":true}}],"items":[{{"id":"m","trackId":"tm","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","isMask":true,"maskType":"clip","fillColor":"#ffffff","transform":{{"x":50,"y":0,"width":100,"height":200,"rotation":0,"opacity":1}}}},{{"id":"a","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000","transform":{{"x":0,"y":0,"width":200,"height":200,"rotation":0,"opacity":1}},"transform3d":{{"is3d":true,"position":[100,0,0]}}}}],"transitions":[],"keyframes":[{{"itemId":"a","lanes":[{{"property":"cornerRadius","keyframes":[{{"frame":0,"value":60,"easing":"linear"}}]}}],"links":[],"expressions":[{{"type":"expression","targetProperty":"x","source":"240","enabled":true,"language":"ae"}},{{"type":"expression","targetProperty":"fillColor","source":"[0, 1, 0, 1]","enabled":true,"language":"ae"}}]}}],"compositions":[]}}}}"##
+    );
+    let (w, h, rgba) = render_json(&expr_mask_json, 5, false);
+    // AE expression x=240 on 640px canvas -> center-origin -80 (overriding non-zero t3.position[0]=100),
+    // fillColor expression turns red -> green, mask keeps right half (+50, width 100), and
+    // animated cornerRadius=60 clips the top-right corner of the 200x200 shape.
+    let left_half = pixel(&rgba, w, (w as i32 / 2 - 130) as u32, h / 2);
+    let right_half = pixel(&rgba, w, (w as i32 / 2 - 30) as u32, h / 2);
+    let top_right_corner = pixel(
+        &rgba,
+        w,
+        (w as i32 / 2 + 18) as u32,
+        (h as i32 / 2 - 98) as u32,
+    );
+    assert!(
+        left_half[1] < 20 && right_half[1] > 200 && right_half[0] < 30 && top_right_corner[1] < 20,
+        "3D layer expression x/fillColor + mask + cornerRadius failed: left={left_half:?}, right={right_half:?}, corner={top_right_corner:?}"
+    );
+}

@@ -317,26 +317,36 @@ fn text_frame_inner(
         scaled_style = style.scaled(sx, sy);
         &scaled_style
     };
-    let mut resolved = graph::world_of(
-        scene,
-        &layer.id,
-        layer_node(scene, layer),
-        frame as f64,
-        scene.fps,
-    );
+    let (mut resolved, neutral) = match scene.neutral_transform(&layer.id) {
+        Some(t) => (t, true),
+        None => (
+            graph::world_of(
+                scene,
+                &layer.id,
+                layer_node(scene, layer),
+                frame as f64,
+                scene.fps,
+            ),
+            false,
+        ),
+    };
     scene.to_canvas(&mut resolved);
-    if resolved.corner_radius > 0.0 {
+    if !neutral && resolved.corner_radius > 0.0 {
         return Err(refuse("has rounded corners from its keyframes"));
     }
     if resolved.width.is_nan() || resolved.width <= 0.0 {
         return Err(refuse("has a box of no width"));
     }
-    let mut opacity = if (0.0..=1.0).contains(&resolved.opacity) {
-        resolved.opacity
-    } else {
+    let mut opacity = if neutral {
         1.0
+    } else {
+        let op = if (0.0..=1.0).contains(&resolved.opacity) {
+            resolved.opacity
+        } else {
+            1.0
+        };
+        faded_opacity(scene, layer, frame, op)
     };
-    opacity = faded_opacity(scene, layer, frame, opacity);
     if opacity == 0.0 {
         return Ok(None);
     }
@@ -494,19 +504,25 @@ pub fn shape_frame_with_modifiers(
     auto_orient: crate::auto_orient::AutoOrientMode,
     frame: i64,
 ) -> Result<Option<(LayerPlacement, editor_types::text::TextPaint)>, ProjectError> {
-    let node = layer_node(scene, layer);
-    let mut resolved = graph::world_of(scene, &layer.id, node, frame as f64, scene.fps);
-    if layer.auto_orient != auto_orient
-        && auto_orient == crate::auto_orient::AutoOrientMode::AlongPath
-    {
-        resolved = crate::auto_orient::apply_auto_orient(
-            resolved,
-            node.keyframes,
-            frame as f64 - node.from,
-            scene.fps,
-            auto_orient,
-        );
-    }
+    let (mut resolved, neutral) = match scene.neutral_transform(&layer.id) {
+        Some(t) => (t, true),
+        None => {
+            let node = layer_node(scene, layer);
+            let mut r = graph::world_of(scene, &layer.id, node, frame as f64, scene.fps);
+            if layer.auto_orient != auto_orient
+                && auto_orient == crate::auto_orient::AutoOrientMode::AlongPath
+            {
+                r = crate::auto_orient::apply_auto_orient(
+                    r,
+                    node.keyframes,
+                    frame as f64 - node.from,
+                    scene.fps,
+                    auto_orient,
+                );
+            }
+            (r, false)
+        }
+    };
     scene.to_canvas(&mut resolved);
     if resolved.width.is_nan()
         || resolved.height.is_nan()
@@ -515,12 +531,16 @@ pub fn shape_frame_with_modifiers(
     {
         return Ok(None);
     }
-    let mut opacity = if (0.0..=1.0).contains(&resolved.opacity) {
-        resolved.opacity
-    } else {
+    let opacity = if neutral {
         1.0
+    } else {
+        let op = if (0.0..=1.0).contains(&resolved.opacity) {
+            resolved.opacity
+        } else {
+            1.0
+        };
+        faded_opacity(scene, layer, frame, op)
     };
-    opacity = faded_opacity(scene, layer, frame, opacity);
     if opacity == 0.0 {
         return Ok(None);
     }
@@ -574,13 +594,19 @@ fn shape_frame_inner(
     frame: i64,
     strip_transform: bool,
 ) -> Result<Option<(LayerPlacement, editor_types::text::TextPaint)>, ProjectError> {
-    let mut resolved = graph::world_of(
-        scene,
-        &layer.id,
-        layer_node(scene, layer),
-        frame as f64,
-        scene.fps,
-    );
+    let (mut resolved, neutral) = match scene.neutral_transform(&layer.id) {
+        Some(t) => (t, true),
+        None => (
+            graph::world_of(
+                scene,
+                &layer.id,
+                layer_node(scene, layer),
+                frame as f64,
+                scene.fps,
+            ),
+            false,
+        ),
+    };
     scene.to_canvas(&mut resolved);
     if resolved.width.is_nan()
         || resolved.height.is_nan()
@@ -589,12 +615,16 @@ fn shape_frame_inner(
     {
         return Ok(None);
     }
-    let mut opacity = if (0.0..=1.0).contains(&resolved.opacity) {
-        resolved.opacity
-    } else {
+    let mut opacity = if neutral {
         1.0
+    } else {
+        let op = if (0.0..=1.0).contains(&resolved.opacity) {
+            resolved.opacity
+        } else {
+            1.0
+        };
+        faded_opacity(scene, layer, frame, op)
     };
-    opacity = faded_opacity(scene, layer, frame, opacity);
     if opacity == 0.0 {
         return Ok(None);
     }

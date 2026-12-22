@@ -6,8 +6,8 @@ mod text_shape;
 mod tests;
 
 pub use placement::{
-    PinnedLayer, canvas_placement, layer_opacity, layer_placement, mask_set, mask_set_tessellated,
-    mask_shape, mask_shape_scaled, mip_level, needs_effect_pass, pin_layer,
+    PinnedLayer, canvas_placement, layer_corner_radius, layer_opacity, layer_placement, mask_set,
+    mask_set_tessellated, mask_shape, mask_shape_scaled, mip_level, needs_effect_pass, pin_layer,
     pre_pin_layer_placement, transition_placement,
 };
 pub(crate) use properties::rgb;
@@ -38,6 +38,12 @@ pub struct Scene<'a> {
     pub project: &'a Project,
     pub comp: Option<&'a str>,
     pub measurer: Option<&'a dyn Measurer>,
+    /// When set, `layer_placement`, `pin_layer`, `text_frame`, `shape_frame`, `layer_opacity`,
+    /// and `precomp::magnification` use this neutral transform for the named layer instead of
+    /// re-evaluating its timeline keyframes, links, expressions, parenting, motion, live preview,
+    /// and clip fades. Used while rasterising a 3D layer into its own local picture so the 3D pass
+    /// applies the layer's spatial transform and opacity once.
+    pub neutral_layer: Option<(&'a str, ResolvedTransform)>,
 }
 
 impl std::fmt::Debug for Scene<'_> {
@@ -154,6 +160,7 @@ impl<'a> Scene<'a> {
             project,
             comp: None,
             measurer: None,
+            neutral_layer: None,
         }
     }
 
@@ -173,7 +180,54 @@ impl<'a> Scene<'a> {
             project,
             comp: Some(id.as_str()),
             measurer,
+            neutral_layer: None,
         })
+    }
+
+    /// Returns the neutral local-space transform when this scene is rasterising `layer_id` into
+    /// its own 3D layer picture (or extruded text contour space).
+    pub fn neutral_transform(&self, layer_id: &str) -> Option<ResolvedTransform> {
+        self.neutral_layer
+            .and_then(|(id, t)| (id == layer_id).then_some(t))
+    }
+
+    /// Builds a local scene for rasterising `layer_id` into its own picture (or contour box)
+    /// before 3D placement. The layer's spatial transform and opacity are held neutral at
+    /// `local_size` (preserving `corner_radius`), while `timeline` stays attached so masks, crop,
+    /// effects, shape/text animators, and expressions keep animating normally.
+    pub fn for_3d_layer_picture(
+        &self,
+        layer_id: &'a str,
+        local_size: (f64, f64),
+        canvas: (f64, f64),
+        corner_radius: f64,
+    ) -> Self {
+        let (w, h) = (local_size.0.max(1.0), local_size.1.max(1.0));
+        Scene {
+            timeline: self.timeline,
+            canvas,
+            logical: (w, h),
+            fps: self.fps,
+            project: self.project,
+            comp: self.comp,
+            measurer: self.measurer,
+            neutral_layer: Some((
+                layer_id,
+                ResolvedTransform {
+                    x: 0.0,
+                    y: 0.0,
+                    width: w,
+                    height: h,
+                    anchor_x: w * 0.5,
+                    anchor_y: h * 0.5,
+                    rotation: 0.0,
+                    flip_horizontal: false,
+                    flip_vertical: false,
+                    opacity: 1.0,
+                    corner_radius: corner_radius.max(0.0),
+                },
+            )),
+        }
     }
 
     /// This scene with a text measurer, so expressions can call `sourceRectAtTime()`.
@@ -254,6 +308,7 @@ impl<'a> Scene<'a> {
                 project,
                 comp: Some(id.as_str()),
                 measurer: self.measurer,
+                neutral_layer: None,
             },
             local,
         ))

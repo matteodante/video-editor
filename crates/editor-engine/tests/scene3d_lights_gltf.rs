@@ -701,3 +701,103 @@ fn perf_1080p_and_4k_two_shadow_lights_extruded_text_and_50k_tri_gltf() {
         "PR-29 1080p frame time {ms_1080p:.2} ms exceeded 12.0 ms target (4K was {ms_4k:.2} ms)"
     );
 }
+
+#[test]
+fn extruded_3d_text_with_keyframed_position_does_not_apply_keyframes_twice() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let (w, h) = (640u32, 360u32);
+    let book = editor_engine::fonts::BundledFontBook::shared();
+    let font_family = [
+        "Inter",
+        "Helvetica",
+        "Helvetica Neue",
+        "Arial",
+        "DejaVu Sans",
+    ]
+    .into_iter()
+    .find(|fam| {
+        let font = editor_core::text::Font {
+            family: (*fam).to_owned(),
+            weight: 400,
+            size: 64.0,
+            italic: false,
+        };
+        editor_engine::text::face_for(book, &font).is_ok()
+    })
+    .expect("a bundled or system sans-serif font face must be available");
+    // Extruded 3D text with keyframed x=+120, lit by ambient light.
+    // With double-applied keyframes in `extract_extrusion_contours`, `text_frame` shifts glyphs
+    // by +120 inside the local box and `world_matrix_3d` shifts them by +120 again -> cx~+240.
+    let json = format!(
+        r##"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "metadata": {{"width": {w}, "height": {h}, "fps": 30, "backgroundColor": "#000000"}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "Title3D", "kind": "video", "order": 0, "items": []}}],
+                "items": [
+                    {{
+                        "id": "ext_title", "type": "text", "trackId": "t0",
+                        "from": 0, "durationInFrames": 30,
+                        "text": "H",
+                        "fontFamily": "{font_family}",
+                        "fontSize": 64,
+                        "textAlign": "center",
+                        "transform": {{"x": 0, "y": 0, "width": 120, "height": 80, "rotation": 0, "opacity": 1}},
+                        "transform3d": {{"is3d": true, "position": [0, 0, 0]}},
+                        "extrusion": {{
+                            "depth": 20,
+                            "bevelStyle": "none",
+                            "bevelDepth": 0,
+                            "bevelSegments": 1,
+                            "frontMaterial": {{"baseColor": [1.0, 0.2, 0.2, 1.0], "metallic": 0.0, "roughness": 0.5}},
+                            "sideMaterial": {{"baseColor": [0.8, 0.1, 0.1, 1.0], "metallic": 0.0, "roughness": 0.5}}
+                        }}
+                    }}
+                ],
+                "lights": [
+                    {{
+                        "id": "amb", "name": "Ambient", "trackId": "t0",
+                        "from": 0, "durationInFrames": 30,
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 1.5,
+                        "castsShadows": false
+                    }}
+                ],
+                "transitions": [],
+                "keyframes": [
+                    {{
+                        "itemId": "ext_title",
+                        "lanes": [
+                            {{"property": "x", "keyframes": [{{"frame": 0, "value": 120, "easing": "linear"}}]}}
+                        ],
+                        "links": [],
+                        "expressions": []
+                    }}
+                ]
+            }}
+        }}"##
+    );
+    let api = EngineApi::open(&json, HashMap::new()).expect("open extruded keyframed text");
+    let (rw, rh, rgba) = api.render_frame_rgba(&gpu, 5, false).expect("render");
+    let mut sum_x = 0.0;
+    let mut count = 0usize;
+    for y in 0..rh {
+        for x in 0..rw {
+            let p = pixel(&rgba, rw, x, y);
+            if p[0] > 80 && p[0] > p[1] + 40 {
+                sum_x += f64::from(x);
+                count += 1;
+            }
+        }
+    }
+    assert!(
+        count >= 80,
+        "extruded 3D text with keyframed x=120 must be visible (got {count} red pixels)"
+    );
+    let cx = sum_x / count as f64 - f64::from(rw) * 0.5;
+    assert!(
+        (cx - 120.0).abs() < 18.0,
+        "extruded 3D text center should be near x=+120, got cx={cx:.1} (count={count})"
+    );
+}

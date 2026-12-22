@@ -9,11 +9,12 @@
 
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
+use crate::render_graph::scene3d_layers::{
+    extract_extrusion_contours, finish_barrier_layer, prepare_3d_layer_picture,
+};
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
-use crate::text::{face_for, paint as paint_text};
-use editor_core::compose::{Scene, text_frame};
-use editor_core::outline::{self, ShapeBox, Tessellation};
+use editor_core::compose::Scene;
 use editor_core::project::{
     CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, Layer,
     Scene3dCameraState,
@@ -22,17 +23,13 @@ use editor_core::scene3d::{
     Bin3DItem, RenderBin, resolve_camera_state, scene_has_3d, split_render_bins,
 };
 use editor_core::scene3d_lights::resolve_active_lights;
-use editor_core::shape::animated_shape;
-use editor_core::timeline::layer_styles::any_enabled;
-use editor_core::transforms::TransformProperties;
 use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::pool::PooledTexture;
 use editor_gpu::scene3d::{
     GpuMesh, PbrDrawItem, PbrMaterialParams, ResolvedLight3D, Scene3dQuad, Scene3dRenderer,
     Scene3dWireVertex, axis_gizmo_wireframe, camera_frustum_wireframe, extrude_contours,
-    flatten_path_verbs, light_gizmo_wireframe,
+    light_gizmo_wireframe,
 };
-use editor_types::text::TextShape;
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -634,127 +631,6 @@ fn extrusion_cache_key(
     h.finish()
 }
 
-/// Builds deterministic geometric 2D contours for text when no `FontBook` is attached (e.g. headless
-/// tests) or when a glyph set yields empty fill verbs, ensuring extruded 3D text always has
-/// watertight geometry.
-fn fallback_text_contours(text: &str, w: f32, h: f32) -> Vec<Vec<[f32; 2]>> {
-    let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let count = chars.len().max(1);
-    let pad_x = w * 0.08;
-    let pad_y = h * 0.16;
-    let inner_w = (w - pad_x * 2.0).max(8.0);
-    let inner_h = (h - pad_y * 2.0).max(8.0);
-    let gap = (inner_w * 0.04).min(12.0);
-    let cell_w = ((inner_w - gap * (count.saturating_sub(1) as f32)) / count as f32).max(6.0);
-
-    let mut contours = Vec::with_capacity(count * 2);
-    for (idx, ch) in chars.into_iter().enumerate() {
-        let x0 = pad_x + idx as f32 * (cell_w + gap);
-        let x1 = x0 + cell_w;
-        let y0 = pad_y;
-        let y1 = pad_y + inner_h;
-        contours.push(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
-        // Add an inner cutout hole for O/0/D/B/A-like glyphs to exercise hole extrusion too.
-        if matches!(ch, 'O' | 'o' | '0' | 'D' | 'B' | 'A' | 'P' | 'R')
-            && cell_w > 12.0
-            && inner_h > 16.0
-        {
-            let inset_x = cell_w * 0.25;
-            let inset_y = inner_h * 0.25;
-            contours.push(vec![
-                [x0 + inset_x, y0 + inset_y],
-                [x1 - inset_x, y0 + inset_y],
-                [x1 - inset_x, y1 - inset_y],
-                [x0 + inset_x, y1 - inset_y],
-            ]);
-        }
-    }
-    contours
-}
-
-fn extract_extrusion_contours(
-    drawer: &FrameDrawer<'_, '_>,
-    scene: &Scene<'_>,
-    layer: &Layer,
-    size: (f64, f64),
-    frame: i64,
-) -> Vec<Vec<[f32; 2]>> {
-    let (w, h) = (size.0.max(2.0), size.1.max(2.0));
-    match &layer.content {
-        Content::Shape(style) => {
-            let rel = (frame - layer.from) as f64;
-            let anim = animated_shape(style, scene.timeline.keyframes(&layer.id), rel);
-            let sbox = ShapeBox {
-                shape: &anim.shape,
-                left: 0.0,
-                top: 0.0,
-                width: w,
-                height: h,
-                rotation: 0.0,
-                corner_radius: anim.corner_radius,
-                aspect_locked: anim.aspect_locked,
-            };
-            let path = outline::mask_path(&sbox);
-            outline::flatten(&path, Tessellation::Standard)
-        }
-        Content::Text(style) => {
-            if let Some(kit) = drawer.text {
-                let mut flat = layer.clone();
-                flat.transform_3d.is_3d = false;
-                flat.parent = None;
-                flat.live = None;
-                flat.transform = Some(TransformProperties {
-                    x: Some(0.0),
-                    y: Some(0.0),
-                    width: Some(w),
-                    height: Some(h),
-                    anchor_x: Some(0.0),
-                    anchor_y: Some(0.0),
-                    rotation: Some(0.0),
-                    flip_horizontal: false,
-                    flip_vertical: false,
-                    opacity: Some(1.0),
-                    corner_radius: None,
-                    aspect_ratio_locked: None,
-                });
-                let local_scene = Scene {
-                    timeline: scene.timeline,
-                    canvas: (w, h),
-                    logical: (w, h),
-                    fps: scene.fps,
-                    project: scene.project,
-                    comp: scene.comp,
-                    measurer: scene.measurer,
-                };
-                let animated_style = (kit.animate)(&local_scene, &flat, style, frame)
-                    .unwrap_or_else(|_| style.clone());
-                if let Ok(Some(tf)) = text_frame(&local_scene, &flat, &animated_style, frame, kit)
-                    && let Ok(painted) =
-                        paint_text(&tf, &animated_style, &|font| face_for(kit.fonts, font).ok())
-                {
-                    let mut contours = Vec::new();
-                    for draw in &painted.draws {
-                        match &draw.shape {
-                            TextShape::Fill(verbs)
-                            | TextShape::FillEvenOdd(verbs)
-                            | TextShape::LinearGradientFill { path: verbs, .. }
-                            | TextShape::Bold { path: verbs, .. } => {
-                                contours.extend(flatten_path_verbs(verbs, 0.5));
-                            }
-                            _ => {}
-                        }
-                    }
-                    if !contours.is_empty() {
-                        return contours;
-                    }
-                }
-            }
-            fallback_text_contours(&style.text, w as f32, h as f32)
-        }
-        _ => Vec::new(),
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn render_3d_bin(
     drawer: &FrameDrawer<'_, '_>,
@@ -1265,149 +1141,6 @@ fn render_3d_bin_unlit(
         renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
     }
     Ok(renderer.finalize_bin(drawer.device, encoder, target, camera))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn prepare_3d_layer_picture(
-    drawer: &FrameDrawer<'_, '_>,
-    encoder: &mut wgpu::CommandEncoder,
-    scene: &Scene<'_>,
-    layer: &Layer,
-    local_size: (f64, f64),
-    frame: i64,
-    omit_guide_layers: bool,
-    passes: Option<&PersistentScenePasses>,
-) -> Result<Option<(Rc<Picture>, bool)>, String> {
-    let w = (local_size.0.round() as u32).clamp(2, 4096);
-    let h = (local_size.1.round() as u32).clamp(2, 4096);
-
-    let has_effects = !drawer.layer_effects(scene, layer, frame).is_empty();
-    let has_masks = !scene.timeline.masks_over(layer, frame).is_empty();
-    let has_crop = layer.crop.is_some();
-
-    if !has_effects
-        && !has_masks
-        && !has_crop
-        && drawer.color.is_none()
-        && let Content::Image { media_id, .. } = &layer.content
-        && let Some((pic, _)) = (drawer.pictures)(media_id)
-    {
-        return Ok(Some((Rc::new(pic.clone()), false)));
-    }
-
-    let mut flat = layer.clone();
-    flat.transform_3d.is_3d = false;
-    flat.parent = None;
-    flat.live = None;
-    flat.blend_mode = 0;
-    flat.layer_styles.clear();
-    flat.track_matte = None;
-    flat.transform = Some(TransformProperties {
-        x: Some(0.0),
-        y: Some(0.0),
-        width: Some(f64::from(w)),
-        height: Some(f64::from(h)),
-        anchor_x: Some(0.0),
-        anchor_y: Some(0.0),
-        rotation: Some(0.0),
-        flip_horizontal: false,
-        flip_vertical: false,
-        opacity: Some(1.0),
-        corner_radius: layer.transform.as_ref().and_then(|t| t.corner_radius),
-        aspect_ratio_locked: None,
-    });
-
-    let local_scene = Scene {
-        timeline: scene.timeline,
-        canvas: (f64::from(w), f64::from(h)),
-        logical: (f64::from(w), f64::from(h)),
-        fps: scene.fps,
-        project: scene.project,
-        comp: scene.comp,
-        measurer: scene.measurer,
-    };
-
-    let mut drawn = Vec::new();
-    drawer.draw_layer(
-        encoder,
-        &local_scene,
-        &flat,
-        frame,
-        omit_guide_layers,
-        &mut drawn,
-    )?;
-    if drawn.is_empty() {
-        return Ok(None);
-    }
-
-    let finished = drawer.finish_layer_with_passes(
-        encoder,
-        &local_scene,
-        &flat,
-        drawn,
-        MatteInput::None,
-        LayerFinishOptions {
-            frame,
-            omit_guide_layers,
-            strip_masks_and_blend: true,
-        },
-        None,
-        passes,
-    )?;
-    if finished.is_empty() {
-        return Ok(None);
-    }
-
-    let pic = if finished.len() == 1 {
-        drawer.place_on_canvas(encoder, &finished[0], (w, h))?
-    } else {
-        drawer.flush_layers_to_picture(encoder, &finished, (w, h))?
-    };
-
-    let may_have_alpha = matches!(
-        layer.content,
-        Content::Text(_) | Content::Subtitle(_) | Content::Lottie { .. }
-    );
-    Ok(Some((pic, may_have_alpha)))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn finish_barrier_layer(
-    drawer: &FrameDrawer<'_, '_>,
-    encoder: &mut wgpu::CommandEncoder,
-    scene: &Scene<'_>,
-    layer: &Layer,
-    projected: (LayerPlacement, Source),
-    frame: i64,
-    omit_guide_layers: bool,
-    passes: Option<&PersistentScenePasses>,
-) -> Result<Vec<(LayerPlacement, Source)>, String> {
-    let mut raw = vec![projected];
-    if layer.track_matte.is_some() {
-        raw = drawer.finish_layer_with_passes(
-            encoder,
-            scene,
-            layer,
-            raw,
-            MatteInput::OnDemand,
-            LayerFinishOptions {
-                frame,
-                omit_guide_layers,
-                strip_masks_and_blend: false,
-            },
-            None,
-            passes,
-        )?;
-        return Ok(raw);
-    }
-    if any_enabled(&layer.layer_styles)
-        && let Some((placement, source)) = raw.pop()
-    {
-        let pic = drawer.resolve_picture(&source)?;
-        let styled = drawer.defer_styles(encoder, scene, layer, pic, placement.opacity, frame)?;
-        raw.push((placement, Source::Styled(Rc::new(styled))));
-    }
-    Ok(raw)
 }
 
 fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> LayerPlacement {

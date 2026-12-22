@@ -242,6 +242,13 @@ pub fn nested_canvas(
 /// How many parent-canvas pixels one pixel of a `picture`-sized nested composition covers at most, along either of its
 /// axes, where `layer` places it at `frame` (its box fills with the picture, stretched).
 pub fn magnification(scene: &Scene, layer: &Layer, picture: (f64, f64), frame: i64) -> f64 {
+    if let Some(t) = scene.neutral_transform(&layer.id) {
+        let (sx, sy, _) = scene.scale();
+        let along_x = (t.width * sx) / picture.0.max(1.0);
+        let along_y = (t.height * sy) / picture.1.max(1.0);
+        let m = along_x.max(along_y);
+        return if m.is_finite() { m } else { 1.0 };
+    }
     let world = graph::world_affine_of(
         scene,
         &layer.id,

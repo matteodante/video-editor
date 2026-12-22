@@ -335,21 +335,26 @@ fn layer_placement_inner(
         }
         Content::Shape(_) => return Err(refuse("is a shape, which is drawn by `shape_frame`")),
     };
-    let world = graph::world_affine_of(
-        scene,
-        &layer.id,
-        layer_node(scene, layer),
-        frame as f64,
-        scene.fps,
-    );
-    let mut resolved = world.resolved;
+    let (mut resolved, world_affine, neutral) = match scene.neutral_transform(&layer.id) {
+        Some(t) => (t, None, true),
+        None => {
+            let world = graph::world_affine_of(
+                scene,
+                &layer.id,
+                layer_node(scene, layer),
+                frame as f64,
+                scene.fps,
+            );
+            (world.resolved, Some(world.affine), false)
+        }
+    };
     if !(resolved.width > 0.0 && resolved.height > 0.0) {
         return Ok(None);
     }
     if !(0.0..=1.0).contains(&resolved.opacity) {
         resolved.opacity = 1.0;
     }
-    if strip_transform {
+    if strip_transform || neutral {
         resolved.rotation = 0.0;
         resolved.opacity = 1.0;
     } else {
@@ -374,7 +379,7 @@ fn layer_placement_inner(
         ),
     };
     let crop = animated_crop(layer.crop.as_ref(), keyframes, relative, dims);
-    let (flip_h, flip_v) = if strip_transform {
+    let (flip_h, flip_v) = if strip_transform || neutral {
         (false, false)
     } else {
         (resolved.flip_horizontal, resolved.flip_vertical)
@@ -430,8 +435,8 @@ fn layer_placement_inner(
     let f = placed.feather_pixels;
     let matrix = if strip_transform {
         placed.matrix
-    } else if layer.parent.is_some() {
-        layer_matrix_from_world_affine(&resolved, scene.affine_to_canvas(world.affine), canvas)
+    } else if let Some(wa) = world_affine.filter(|_| layer.parent.is_some()) {
+        layer_matrix_from_world_affine(&resolved, scene.affine_to_canvas(wa), canvas)
     } else {
         placed.matrix
     };
@@ -510,22 +515,31 @@ pub fn pin_layer(
         ))
     };
     let pin = layer.pin.as_ref().ok_or_else(|| refuse("with no pin"))?;
-    let world = graph::world_affine_of(
-        scene,
-        &layer.id,
-        layer_node(scene, layer),
-        frame as f64,
-        scene.fps,
-    );
-    let mut resolved = world.resolved;
+    let (mut resolved, world_affine, neutral) = match scene.neutral_transform(&layer.id) {
+        Some(t) => (t, None, true),
+        None => {
+            let world = graph::world_affine_of(
+                scene,
+                &layer.id,
+                layer_node(scene, layer),
+                frame as f64,
+                scene.fps,
+            );
+            (world.resolved, Some(world.affine), false)
+        }
+    };
     scene.to_canvas(&mut resolved);
     if !(resolved.width > 0.0 && resolved.height > 0.0) {
         return Ok(None);
     }
-    if !(0.0..=1.0).contains(&resolved.opacity) {
+    if neutral {
         resolved.opacity = 1.0;
+    } else {
+        if !(0.0..=1.0).contains(&resolved.opacity) {
+            resolved.opacity = 1.0;
+        }
+        resolved.opacity = faded_opacity(scene, layer, frame, resolved.opacity);
     }
-    resolved.opacity = faded_opacity(scene, layer, frame, resolved.opacity);
     if resolved.opacity == 0.0 {
         return Ok(None);
     }
@@ -594,12 +608,13 @@ pub fn pin_layer(
     let direct_media = picture_size.is_some() && !has_crop && resolved.corner_radius <= 0.0;
     let (scene_sx, scene_sy, _) = scene.scale();
     let scaled_pin = pin.for_size_with_scale(bw, bh, (scene_sx, scene_sy));
-    let affine = if layer.parent.is_some() && box_override.is_none() {
-        let m =
-            layer_matrix_from_world_affine(&resolved, scene.affine_to_canvas(world.affine), canvas);
+    let affine = if let Some(wa) =
+        world_affine.filter(|_| layer.parent.is_some() && box_override.is_none())
+    {
+        let m = layer_matrix_from_world_affine(&resolved, scene.affine_to_canvas(wa), canvas);
         [m.a, m.b, m.c, m.d, m.e, m.f]
     } else {
-        let anchor_y = if box_override.is_some() && !anchor_y_explicit(scene, layer) {
+        let anchor_y = if box_override.is_some() && (neutral || !anchor_y_explicit(scene, layer)) {
             bh / 2.0
         } else {
             resolved.anchor_y
@@ -672,10 +687,30 @@ pub fn needs_effect_pass(layer: &Layer, effects: &[crate::effects::Effect]) -> b
     !effects.is_empty() || crate::timeline::layer_styles::any_enabled(&layer.layer_styles)
 }
 
+/// The resolved corner radius of `layer` at `frame` in logical composition units (including
+/// static transform, keyframes, links, expressions, and live overrides).
+pub fn layer_corner_radius(scene: &Scene, layer: &Layer, frame: i64) -> f64 {
+    let local = graph::local(
+        scene,
+        &layer.id,
+        layer_node(scene, layer),
+        frame as f64,
+        scene.fps,
+    );
+    if local.corner_radius.is_finite() {
+        local.corner_radius.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 /// The resolved opacity of `layer` at `frame` (including keyframes, expressions, and fades),
 /// matching what [`layer_placement`], [`pin_layer`], [`text_frame`](super::text_frame), and
 /// [`shape_frame`](super::shape_frame) assign to `placement.opacity`.
 pub fn layer_opacity(scene: &Scene, layer: &Layer, frame: i64) -> f32 {
+    if let Some(t) = scene.neutral_transform(&layer.id) {
+        return t.opacity as f32;
+    }
     let world = graph::world_affine_of(
         scene,
         &layer.id,

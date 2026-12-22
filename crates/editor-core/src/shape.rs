@@ -191,6 +191,15 @@ pub struct ShapeStyle {
     pub live_path_vertices: Option<Vec<MaskVertex>>,
 }
 
+fn eval_kf(k: &ItemKeyframes, p: PropertyId, rel: f64, base: f64) -> f64 {
+    let lane = k.lane(&p);
+    if lane.is_empty() {
+        base
+    } else {
+        interpolate(lane, rel, base)
+    }
+}
+
 pub fn animated_shape(
     style: &ShapeStyle,
     keyframes: Option<&ItemKeyframes>,
@@ -198,14 +207,8 @@ pub fn animated_shape(
 ) -> ShapeStyle {
     let mut out = style.clone();
     if let Some(k) = keyframes {
-        let eval = |p: PropertyId, base: f64| {
-            let lane = k.lane(&p);
-            if lane.is_empty() {
-                base
-            } else {
-                interpolate(lane, relative_frame, base)
-            }
-        };
+        let eval = |p: PropertyId, base: f64| eval_kf(k, p, relative_frame, base);
+        out.corner_radius = eval(PropertyId::CornerRadius, out.corner_radius).max(0.0);
         out.trim_start = eval(PropertyId::TrimPathStart, out.trim_start);
         out.trim_end = eval(PropertyId::TrimPathEnd, out.trim_end);
         out.trim_offset = eval(PropertyId::TrimPathOffset, out.trim_offset);
@@ -223,14 +226,7 @@ pub fn animated_shape(
         } else if k.has_path_vertex_lanes() {
             let mut verts = base.clone();
             for (idx, v) in verts.iter_mut().enumerate() {
-                let eval_v = |id: PropertyId, cur: f64| {
-                    let lane = k.lane(&id);
-                    if lane.is_empty() {
-                        cur
-                    } else {
-                        interpolate(lane, relative_frame, cur)
-                    }
-                };
+                let eval_v = |id: PropertyId, cur: f64| eval_kf(k, id, relative_frame, cur);
                 v.position[0] = eval_v(PropertyId::MaskVertexPositionX(idx), v.position[0]);
                 v.position[1] = eval_v(PropertyId::MaskVertexPositionY(idx), v.position[1]);
                 v.in_handle[0] = eval_v(PropertyId::MaskVertexInX(idx), v.in_handle[0]);
