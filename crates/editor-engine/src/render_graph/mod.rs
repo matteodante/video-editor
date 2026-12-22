@@ -7,6 +7,7 @@ pub mod particles;
 pub mod plugins;
 mod precomp;
 pub mod scene3d;
+mod scene3d_assets;
 mod scene3d_cache;
 mod scene3d_layers;
 mod styles;
