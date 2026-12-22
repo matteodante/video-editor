@@ -93,6 +93,7 @@ fn execute_with_depth(
         | Command::RippleDelete { .. }
         | Command::SetTransform { .. }
         | Command::SetCrop { .. }
+        | Command::SetFit { .. }
         | Command::SetGuide { .. }
         | Command::SetBlendMode { .. }
         | Command::SetMotionBlur { .. }
@@ -510,6 +511,7 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreRippleDelete { .. }
         | InverseOp::RestoreTransform { .. }
         | InverseOp::RestoreCrop { .. }
+        | InverseOp::RestoreFit { .. }
         | InverseOp::RestoreGuide { .. }
         | InverseOp::RestoreBlendMode { .. }
         | InverseOp::RestoreMotionBlur { .. }

@@ -16,10 +16,10 @@ pub use types::{
     CameraViewPreset, ClipLook, ColorManagement, Composition, Content, Controller,
     CustomCameraOrbit, Draw, EmbeddedAudio, ExtrusionBevelStyle, ExtrusionMaterial,
     ExtrusionSettings, GltfModelRef, Layer, LayerStyle, Light3D, Light3DKind, LightFalloff,
-    MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project,
-    ResolvedLight3D, Scene3dCameraState, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
-    TimelineMarker, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection,
-    WorkingFormat,
+    MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MediaFit, MetadataValue, MotionBlurSpec,
+    Project, ResolvedLight3D, Scene3dCameraState, ShadowPiece, ShadowRange, StabilizationSettings,
+    Timeline, TimelineMarker, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw,
+    TriangleDirection, WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -379,18 +379,20 @@ impl Project {
                     motion_blur,
                     shadow_pieces,
                     shadow_ranges,
+                    fit,
                     ..
                 } => {
                     resolved_media(media_id).hash(hasher);
                     format!(
-                        "{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                        "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
                         clip,
                         input_color,
                         look,
                         stabilization,
                         motion_blur,
                         shadow_pieces,
-                        shadow_ranges
+                        shadow_ranges,
+                        fit
                     )
                     .hash(hasher);
                 }

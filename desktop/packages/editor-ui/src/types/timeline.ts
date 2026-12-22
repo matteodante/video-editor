@@ -166,6 +166,8 @@ export interface GeneratedCaptionSource {
   importedAt?: number
 }
 
+export type MediaFit = 'contain' | 'cover' | 'stretch'
+
 export type VideoItem = BaseTimelineItem & TrackMatteFields & {
   type: 'video'
   src: string
@@ -177,6 +179,7 @@ export type VideoItem = BaseTimelineItem & TrackMatteFields & {
   audioChannelMap?: number[]
   sourceWidth?: number
   sourceHeight?: number
+  fit?: MediaFit
   stabilization?: StabilizationSettings
   inputColor?: ColorProfileId
   look?: ClipLook
@@ -218,6 +221,7 @@ export type ImageItem = BaseTimelineItem & TrackMatteFields & {
   thumbnailUrl?: string
   sourceWidth?: number
   sourceHeight?: number
+  fit?: MediaFit
 }
 
 export type LottieItem = BaseTimelineItem & TrackMatteFields & {

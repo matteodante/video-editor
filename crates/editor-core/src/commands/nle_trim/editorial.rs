@@ -527,6 +527,7 @@ pub(super) fn plan_insert_freeze_frame<'a>(
         content: Content::Image {
             media_id: req.media_id.to_owned(),
             speed: None,
+            fit: None,
         },
         source_size,
         transform: copied_transform,

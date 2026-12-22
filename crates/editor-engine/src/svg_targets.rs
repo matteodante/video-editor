@@ -2,7 +2,8 @@
 //! scaled-up vector assets stay crisp in preview, single-frame renders, and export up to
 //! [`editor_media::svg::MAX_SVG_DIM`].
 
-use editor_core::project::{Content, Layer, Project, Timeline};
+use editor_core::project::{Content, Layer, MediaFit, Project, Timeline};
+use editor_core::transforms::covered_rect;
 use editor_media::svg::MAX_SVG_DIM;
 use editor_types::property::{PropertyId, PropertyValue};
 use std::collections::HashMap;
@@ -58,8 +59,16 @@ fn layer_needed_size(
         1.0
     };
 
-    let w = ((max_w * sx3d * scale_x).ceil() as u32).clamp(1, MAX_SVG_DIM);
-    let h = ((max_h * sy3d * scale_y).ceil() as u32).clamp(1, MAX_SVG_DIM);
+    let (target_w, target_h) = if layer.media_fit() == Some(MediaFit::Cover)
+        && let Some((sw, sh)) = layer.source_size
+    {
+        let covered = covered_rect(sw, sh, max_w, max_h);
+        (covered.width, covered.height)
+    } else {
+        (max_w, max_h)
+    };
+    let w = ((target_w * sx3d * scale_x).ceil() as u32).clamp(1, MAX_SVG_DIM);
+    let h = ((target_h * sy3d * scale_y).ceil() as u32).clamp(1, MAX_SVG_DIM);
     (w, h)
 }
 

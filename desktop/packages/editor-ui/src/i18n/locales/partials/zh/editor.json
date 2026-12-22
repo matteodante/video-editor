@@ -509,7 +509,12 @@
       "horizontal": "水平",
       "horizontalMixed": "水平（混合）",
       "vertical": "垂直",
-      "verticalMixed": "垂直（混合）"
+      "verticalMixed": "垂直（混合）",
+      "fit": "适配",
+      "fitContain": "包含",
+      "fitCover": "覆盖",
+      "fitStretch": "拉伸",
+      "fitMixed": "混合"
     },
     "shapeSection": {
       "shape": "形状",

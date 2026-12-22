@@ -89,6 +89,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setFit",
+        domain: "timeline",
+        description: "Set how a video or image fits its transform box: contain (default, letterboxed), cover (cropped to fill), or stretch (distorted to fill)",
+        params: "{ itemId, fit: \"contain\"|\"cover\"|\"stretch\" | null, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "setGuide",
         domain: "timeline",
         description: "Toggle preview-only guide flag on a layer",

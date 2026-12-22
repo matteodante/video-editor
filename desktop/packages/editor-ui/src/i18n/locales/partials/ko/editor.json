@@ -509,7 +509,12 @@
       "horizontal": "좌우",
       "horizontalMixed": "좌우(혼합)",
       "vertical": "상하",
-      "verticalMixed": "상하(혼합)"
+      "verticalMixed": "상하(혼합)",
+      "fit": "맞춤",
+      "fitContain": "포함",
+      "fitCover": "채우기",
+      "fitStretch": "늘리기",
+      "fitMixed": "혼합"
     },
     "shapeSection": {
       "shape": "도형",

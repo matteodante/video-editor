@@ -58,6 +58,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
             tl.layers.push(base_layer(Content::Image {
                 media_id: media_id.clone(),
                 speed: None,
+                fit: None,
             }));
         }
         NewLayerKind::Null => {
@@ -166,6 +167,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
                 motion_blur: None,
                 shadow_pieces: Vec::new(),
                 shadow_ranges: Vec::new(),
+                fit: None,
             }));
         }
         NewLayerKind::Composition {

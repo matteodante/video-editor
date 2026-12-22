@@ -8,6 +8,7 @@ import {
 } from '@/studio/speed'
 import { normalizeMotionBlurField } from '@/studio/motion-blur'
 import { normalizeAudioEqSettings } from '@/shared/utils/audio-eq'
+import { resolveMediaCropFitMode } from '@/shared/utils/media-crop'
 import { resolveCornerPinTargetRect } from '@/features/timeline/deps/composition-runtime'
 import {
   applyOptionalClamps,
@@ -41,6 +42,7 @@ function normalizeCornerPinReference(item: TimelineItem): void {
           sourceWidth: item.sourceWidth,
           sourceHeight: item.sourceHeight,
           crop: item.crop,
+          fitMode: resolveMediaCropFitMode(item),
         }
       : undefined,
   )

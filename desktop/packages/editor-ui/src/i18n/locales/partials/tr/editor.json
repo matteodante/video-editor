@@ -509,7 +509,12 @@
       "horizontal": "Yatay",
       "horizontalMixed": "Yatay (karışık)",
       "vertical": "Dikey",
-      "verticalMixed": "Dikey (karışık)"
+      "verticalMixed": "Dikey (karışık)",
+      "fit": "Sığdırma",
+      "fitContain": "İçine sığdır",
+      "fitCover": "Kapla",
+      "fitStretch": "Esnet",
+      "fitMixed": "Karışık"
     },
     "shapeSection": {
       "shape": "Şekil",

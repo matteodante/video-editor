@@ -10,8 +10,8 @@ use super::super::{
 use super::audio::{audio_ducking_from_value, audio_eq_from_item_map, audio_item, channel_map};
 use super::helpers::{
     LOTTIE_ITEM_KEYS, flag, invalid_enum, invalid_enum_value, number, object, opt_metadata,
-    parse_mask_vertices, parse_source_frame_offset, required_number, string, warn_unknown_keys,
-    whole_frames,
+    parse_mask_vertices, parse_media_fit, parse_source_frame_offset, required_number, string,
+    warn_unknown_keys, whole_frames,
 };
 use super::keyframes::{parse_motion_layers_with_warnings, parse_motion_modifiers_with_warnings};
 use super::properties::{
@@ -66,7 +66,7 @@ const ITEM_KEYS: &[&str] = &[
     "transcriptCaptions",
 ];
 
-const IMAGE_ITEM_KEYS: &[&str] = &["speed"];
+const IMAGE_ITEM_KEYS: &[&str] = &["speed", "fit"];
 
 const COMPOSITION_ITEM_KEYS: &[&str] = &[
     "compositionId",
@@ -122,6 +122,7 @@ const VIDEO_ITEM_KEYS: &[&str] = &[
     "motionBlur",
     "shadowRemoval",
     "audioChannelMap",
+    "fit",
 ];
 
 const GLTF_ITEM_KEYS: &[&str] = &[
@@ -696,6 +697,7 @@ fn video_content(
         motion_blur,
         shadow_pieces,
         shadow_ranges,
+        fit: parse_media_fit(map, what)?,
     })
 }
 
@@ -1067,6 +1069,7 @@ pub(super) fn item(
                 }
                 other => other,
             },
+            fit: parse_media_fit(map, &what)?,
         },
     };
     let source_size = match (

@@ -24,6 +24,7 @@ import {
   useSessionEvaluatedItems,
 } from '@/features/editor/deps/keyframes'
 import { PropertySection, PropertyRow, NumberInput, SliderInput } from '../components'
+import { MediaFitRow } from './media-fit-row'
 import { applyAutoKeyframedTransformChange } from './auto-keyframe-transform'
 import { useKeyframesByItemId } from './use-keyframes-by-item-id'
 import { demixValue } from '../utils'
@@ -846,6 +847,8 @@ export const LayoutSection = memo(function LayoutSection({
         </div>
       </PropertyRow>
 
+      <MediaFitRow items={items} />
+
       {/* Rotation */}
       <PropertyRow label={t('editor.layoutSection.rotation')}>
         <div className="flex items-center gap-1 w-full">
@@ -859,11 +862,7 @@ export const LayoutSection = memo(function LayoutSection({
             unit="°"
             className="flex-1 min-w-0"
           />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property="rotation"
-            currentValue={demixValue(rotation, 0)}
-          />
+          <KeyframeToggle itemIds={itemIds} property="rotation" currentValue={demixValue(rotation, 0)} />
           <Button
             variant="ghost"
             size="icon"

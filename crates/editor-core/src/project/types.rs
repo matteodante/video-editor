@@ -171,11 +171,31 @@ impl EmbeddedAudio {
     }
 }
 
+/// How a video or image layer fits inside its transform box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaFit {
+    Contain,
+    Cover,
+    Stretch,
+}
+
+impl MediaFit {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Contain => "contain",
+            Self::Cover => "cover",
+            Self::Stretch => "stretch",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
     Image {
         media_id: String,
         speed: Option<f64>,
+        fit: Option<MediaFit>,
     },
     Composition {
         id: String,
@@ -202,6 +222,7 @@ pub enum Content {
         motion_blur: Option<MotionBlurSpec>,
         shadow_pieces: Vec<ShadowPiece>,
         shadow_ranges: Vec<ShadowRange>,
+        fit: Option<MediaFit>,
     },
     Shape(Box<ShapeStyle>),
     Subtitle(Box<SubtitleSegment>),
@@ -364,6 +385,16 @@ pub struct Layer {
     pub linked_group_id: Option<String>,
     /// `originId`: original clip lineage id shared by split halves of one take.
     pub origin_id: Option<String>,
+}
+
+impl Layer {
+    /// Explicit media fit mode (`contain`, `cover`, `stretch`) on video and image layers.
+    pub fn media_fit(&self) -> Option<MediaFit> {
+        match &self.content {
+            Content::Image { fit, .. } | Content::Video { fit, .. } => *fit,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

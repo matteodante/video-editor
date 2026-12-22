@@ -478,6 +478,7 @@ pub(super) fn convert_composition(
                     Content::Image {
                         media_id,
                         speed: None,
+                        fit: None,
                     }
                 } else {
                     let speed = stretch_to_speed(ae_layer.stretch);
@@ -540,6 +541,7 @@ pub(super) fn convert_composition(
                         motion_blur: None,
                         shadow_pieces: Vec::new(),
                         shadow_ranges: Vec::new(),
+                        fit: None,
                     }
                 }
             }

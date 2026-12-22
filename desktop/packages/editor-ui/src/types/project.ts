@@ -6,7 +6,7 @@ import type { TextStylePresetId } from '@/shared/typography/text-style-preset-id
 import type { TextLayoutDrafts, TextSpan, TextStyleFields } from './text'
 import type { TextMotionSpec } from './text-motion'
 import type { MaskMode, MaskVertex, TrackMatte } from './masks'
-import type { ShapeStyleFields } from './timeline'
+import type { MediaFit, ShapeStyleFields } from './timeline'
 import type { CompositionControlOverrides, CompositionControlSchema } from './composition-controls'
 import type { Subclip } from '@/studio/subclips/model'
 import type { ProjectSchemaVersion } from '@/shared/projects/migrations/types'
@@ -138,6 +138,7 @@ export interface ProjectTimeline {
       compositionControlOverrides?: CompositionControlOverrides
       sourceWidth?: number
       sourceHeight?: number
+      fit?: MediaFit
       transform?: {
         x?: number
         y?: number

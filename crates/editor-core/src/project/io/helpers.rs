@@ -1,6 +1,6 @@
 use super::super::{
     ProjectError, refuse,
-    types::{MaskVertex, MetadataValue, TimelineMarker},
+    types::{MaskVertex, MediaFit, MetadataValue, TimelineMarker},
 };
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -457,6 +457,22 @@ pub(super) const FONT_WEIGHT_ALLOWED: &str = "normal, medium, semibold, bold, or
 pub(super) const TRANSITION_TIMING_ALLOWED: &str =
     "linear, spring, ease-in, ease-out, ease-in-out, cubic-bezier";
 pub(super) const TRANSITION_DIR_ALLOWED: &str = "from-left, from-right, from-top, from-bottom";
+pub(super) const MEDIA_FIT_ALLOWED: &str = "contain, cover, stretch";
+
+pub(super) fn parse_media_fit(
+    map: &Map<String, Value>,
+    what: &str,
+) -> Result<Option<MediaFit>, ProjectError> {
+    match map.get("fit") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_str() {
+            Some("contain") => Ok(Some(MediaFit::Contain)),
+            Some("cover") => Ok(Some(MediaFit::Cover)),
+            Some("stretch") => Ok(Some(MediaFit::Stretch)),
+            _ => Err(invalid_enum_value(what, "fit", v, MEDIA_FIT_ALLOWED)),
+        },
+    }
+}
 
 pub(super) fn parse_transition_timing_val(
     value: Option<&Value>,

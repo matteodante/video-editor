@@ -173,11 +173,16 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
     if let Some(origin) = &l.origin_id {
         m.insert("originId".into(), Value::String(origin.clone()));
     }
+    if let Some(f) = l.media_fit() {
+        m.insert("fit".into(), Value::String(f.as_str().into()));
+    }
     match &l.content {
         Content::Null => {
             m.insert("type".into(), Value::String("null".into()));
         }
-        Content::Image { media_id, speed } => {
+        Content::Image {
+            media_id, speed, ..
+        } => {
             m.insert("type".into(), Value::String("image".into()));
             m.insert("mediaId".into(), Value::String(media_id.clone()));
             if let Some(s) = speed {
@@ -253,6 +258,7 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
             motion_blur,
             shadow_pieces,
             shadow_ranges,
+            ..
         } => {
             m.insert("type".into(), Value::String("video".into()));
             m.insert("mediaId".into(), Value::String(media_id.clone()));

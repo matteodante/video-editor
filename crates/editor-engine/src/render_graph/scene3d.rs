@@ -15,7 +15,7 @@ use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
 use editor_core::project::{
-    CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, Layer,
+    CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, Layer, MediaFit,
     Scene3dCameraState,
 };
 use editor_core::scene3d::{
@@ -1283,7 +1283,7 @@ fn prepare_3d_layer_picture(
 
     let has_effects = !drawer.layer_effects(scene, layer, frame).is_empty();
     let has_masks = !scene.timeline.masks_over(layer, frame).is_empty();
-    let has_crop = layer.crop.is_some();
+    let has_crop = layer.crop.is_some() || layer.media_fit().is_some();
 
     if !has_effects
         && !has_masks
@@ -1367,7 +1367,7 @@ fn prepare_3d_layer_picture(
     let may_have_alpha = matches!(
         layer.content,
         Content::Text(_) | Content::Subtitle(_) | Content::Lottie { .. }
-    );
+    ) || layer.media_fit() == Some(MediaFit::Contain);
     Ok(Some((pic, may_have_alpha)))
 }
 

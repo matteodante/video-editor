@@ -247,6 +247,7 @@ pub(super) fn fresh_visual(
         EditSourceKind::Image => Content::Image {
             media_id: src.media_id.clone(),
             speed: None,
+            fit: None,
         },
         EditSourceKind::Lottie => {
             source_size = Some(lottie_size(src));
@@ -317,6 +318,7 @@ pub(super) fn fresh_visual(
                 motion_blur: None,
                 shadow_pieces: Vec::new(),
                 shadow_ranges: Vec::new(),
+                fit: None,
             }
         }
     };

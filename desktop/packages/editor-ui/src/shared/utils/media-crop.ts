@@ -32,7 +32,25 @@ export interface MediaCropLayout {
   featherPixels: CropInsets
 }
 
-export type MediaCropFitMode = 'contain' | 'fill'
+export type MediaCropFitMode = 'contain' | 'cover' | 'fill'
+
+export function resolveMediaCropFitMode(
+  item: {
+    type?: string
+    fit?: 'contain' | 'cover' | 'stretch'
+    transform?: { aspectRatioLocked?: boolean }
+  },
+  currentAspectRatioLocked?: boolean,
+): MediaCropFitMode {
+  if (item.type === 'composition') return 'fill'
+  if (item.fit === 'cover') return 'cover'
+  if (item.fit === 'stretch') return 'fill'
+  if (item.fit === 'contain') return 'contain'
+  if (currentAspectRatioLocked === false || item.transform?.aspectRatioLocked === false) {
+    return 'fill'
+  }
+  return 'contain'
+}
 
 const MAX_EDGE_SUM = 0.999
 
@@ -189,6 +207,42 @@ function calculateContainedRect(
   }
 }
 
+function calculateCoveredRect(
+  sourceWidth: number,
+  sourceHeight: number,
+  containerWidth: number,
+  containerHeight: number,
+): Rect {
+  if (
+    !Number.isFinite(sourceWidth) ||
+    sourceWidth <= 0 ||
+    !Number.isFinite(sourceHeight) ||
+    sourceHeight <= 0 ||
+    !Number.isFinite(containerWidth) ||
+    containerWidth <= 0 ||
+    !Number.isFinite(containerHeight) ||
+    containerHeight <= 0
+  ) {
+    return {
+      x: 0,
+      y: 0,
+      width: Math.max(0, containerWidth),
+      height: Math.max(0, containerHeight),
+    }
+  }
+
+  const fitScale = Math.max(containerWidth / sourceWidth, containerHeight / sourceHeight)
+  const width = sourceWidth * fitScale
+  const height = sourceHeight * fitScale
+
+  return {
+    x: (containerWidth - width) / 2,
+    y: (containerHeight - height) / 2,
+    width,
+    height,
+  }
+}
+
 function isPositiveFinite(value: number): boolean {
   return Number.isFinite(value) && value > 0
 }
@@ -199,12 +253,16 @@ function calculateRefitMediaRect(
   containerWidth: number,
   containerHeight: number,
   resolvedCrop: ResolvedCropSettings,
+  fitMode: MediaCropFitMode,
 ): Rect {
   const remainingW = Math.max(1e-6, 1 - resolvedCrop.left - resolvedCrop.right)
   const remainingH = Math.max(1e-6, 1 - resolvedCrop.top - resolvedCrop.bottom)
   const croppedW = sourceWidth * remainingW
   const croppedH = sourceHeight * remainingH
-  const fitted = calculateContainedRect(croppedW, croppedH, containerWidth, containerHeight)
+  const fitted =
+    fitMode === 'cover'
+      ? calculateCoveredRect(croppedW, croppedH, containerWidth, containerHeight)
+      : calculateContainedRect(croppedW, croppedH, containerWidth, containerHeight)
   const scale = fitted.width / croppedW
   return {
     x: fitted.x - sourceWidth * resolvedCrop.left * scale,
@@ -233,6 +291,7 @@ function resolveMediaRect(
       containerWidth,
       containerHeight,
       resolvedCrop,
+      fitMode,
     )
   }
   if (fitMode === 'fill') {
@@ -242,6 +301,9 @@ function resolveMediaRect(
       width: Math.max(0, containerWidth),
       height: Math.max(0, containerHeight),
     }
+  }
+  if (fitMode === 'cover') {
+    return calculateCoveredRect(sourceWidth, sourceHeight, containerWidth, containerHeight)
   }
   return calculateContainedRect(sourceWidth, sourceHeight, containerWidth, containerHeight)
 }
@@ -272,12 +334,28 @@ export function calculateMediaCropLayout(
     bottom: mediaRect.height * resolvedCrop.bottom,
   }
 
-  const cropViewportRect = {
+  const rawCropViewportRect = {
     x: mediaRect.x + cropPixels.left,
     y: mediaRect.y + cropPixels.top,
     width: Math.max(0, mediaRect.width - cropPixels.left - cropPixels.right),
     height: Math.max(0, mediaRect.height - cropPixels.top - cropPixels.bottom),
   }
+  const clampToBox = (x: number, y: number, r: number, b: number): Rect => {
+    const bx = Math.max(0, x)
+    const by = Math.max(0, y)
+    const br = Math.min(Math.max(0, containerWidth), r)
+    const bb = Math.min(Math.max(0, containerHeight), b)
+    return { x: bx, y: by, width: Math.max(0, br - bx), height: Math.max(0, bb - by) }
+  }
+  const cropViewportRect =
+    fitMode === 'cover'
+      ? clampToBox(
+          rawCropViewportRect.x,
+          rawCropViewportRect.y,
+          rawCropViewportRect.x + rawCropViewportRect.width,
+          rawCropViewportRect.y + rawCropViewportRect.height,
+        )
+      : rawCropViewportRect
   const rawSoftnessPixels = cropSignedRatioToPixels(
     resolvedCrop.softness,
     getCropSoftnessReferenceDimension(mediaRect.width, mediaRect.height),
@@ -298,12 +376,15 @@ export function calculateMediaCropLayout(
     rawVpX + Math.max(0, cropViewportRect.width + outerExpansion.left + outerExpansion.right)
   const rawVpB =
     rawVpY + Math.max(0, cropViewportRect.height + outerExpansion.top + outerExpansion.bottom)
-  const viewportRect = {
-    x: Math.floor(rawVpX),
-    y: Math.floor(rawVpY),
-    width: Math.ceil(rawVpR) - Math.floor(rawVpX),
-    height: Math.ceil(rawVpB) - Math.floor(rawVpY),
-  }
+  const viewportRect =
+    fitMode === 'cover'
+      ? clampToBox(rawVpX, rawVpY, rawVpR, rawVpB)
+      : {
+          x: Math.floor(rawVpX),
+          y: Math.floor(rawVpY),
+          width: Math.ceil(rawVpR) - Math.floor(rawVpX),
+          height: Math.ceil(rawVpB) - Math.floor(rawVpY),
+        }
   const featherInput: CropInsets = {
     left: cropPixels.left > 0 ? (rawSoftnessPixels > 0 ? outerExpansion.left : softnessPixels) : 0,
     right:

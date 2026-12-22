@@ -437,6 +437,11 @@ pub(crate) enum InverseOp {
         item_id: String,
         old_crop: Option<CropSettings>,
     },
+    RestoreFit {
+        composition_id: Option<String>,
+        item_id: String,
+        old_fit: Option<crate::project::MediaFit>,
+    },
     RestoreGuide {
         composition_id: Option<String>,
         item_id: String,

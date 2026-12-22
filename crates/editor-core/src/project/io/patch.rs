@@ -153,9 +153,10 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
                                 | "look"
                                 | "stabilization"
                                 | "motionBlur"
+                                | "fit"
                         )
                 }
-                "image" => key == "speed",
+                "image" => matches!(key, "speed" | "fit"),
                 "composition" => matches!(
                     key,
                     "compositionControlOverrides"
@@ -632,13 +633,10 @@ fn keep_engine_owned_layer(
         linked_group_id: _,
         origin_id: _,
     } = next;
-    match old_overrides {
-        Some(prev) if matches!(content, Content::Composition { .. }) => {
-            control_overrides.clone_from(prev)
-        }
-        Some(_) => control_overrides.clear(),
-        None if strip_new => control_overrides.clear(),
-        None => {}
+    if let Some(prev) = old_overrides.filter(|_| matches!(content, Content::Composition { .. })) {
+        control_overrides.clone_from(prev);
+    } else if old_overrides.is_some() || strip_new {
+        control_overrides.clear();
     }
     match content {
         Content::Video {
@@ -652,6 +650,7 @@ fn keep_engine_owned_layer(
             motion_blur: _,
             shadow_pieces: _,
             shadow_ranges: _,
+            fit: _,
         } => {
             let EmbeddedAudio {
                 muted: _,
@@ -678,6 +677,7 @@ fn keep_engine_owned_layer(
         Content::Image {
             media_id: _,
             speed: _,
+            fit: _,
         }
         | Content::Composition {
             id: _,

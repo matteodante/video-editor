@@ -36,6 +36,7 @@ export interface LimiterConfig { readonly enabled?: boolean; readonly ceilingDbt
 export interface LoudnessNormalizerConfig { readonly enabled?: boolean; readonly targetLufs?: number; readonly truePeakLimitDbtp?: number; readonly measuredLufs?: number | null; readonly measuredTruePeakDbtp?: number | null }
 export interface MaskTrackCurve { readonly referenceFrame: number; readonly width: number; readonly height: number; readonly samples: readonly MaskTrackSample[] }
 export interface MaskTrackSample { readonly frame: number; readonly vertices: readonly TrackPathVertex[]; readonly homography: readonly [number, number, number, number, number, number, number, number, number]; readonly confidence: number; readonly occluded: boolean }
+export type MediaFit = 'contain' | 'cover' | 'stretch'
 export interface MotionBlurPatch { readonly shutterDegrees: number; readonly smoothSlowMotion?: string | null; readonly flowDetail?: string | null; readonly flowEdges?: string | null }
 export interface MoveItemTarget { readonly item_id: string; readonly new_from: number; readonly new_track_id?: string | null }
 export interface MulticamAngle { readonly angleIndex: number; readonly label: string; readonly mediaId: string; readonly syncOffsetFrames?: number; readonly sourceStartFrames?: number; readonly sourceDurationFrames?: number | null; readonly sourceFps?: number | null; readonly audioEnabled?: boolean; readonly confidence?: number | null }
@@ -93,6 +94,7 @@ export type EditorCommand =
   | { readonly op: 'rippleDelete'; readonly composition_id?: string | null; readonly item_id: string }
   | { readonly op: 'setTransform'; readonly composition_id?: string | null; readonly item_id: string; readonly transform: TransformPatch }
   | { readonly op: 'setCrop'; readonly composition_id?: string | null; readonly item_id: string; readonly crop?: CropPatch | null }
+  | { readonly op: 'setFit'; readonly composition_id?: string | null; readonly item_id: string; readonly fit?: MediaFit | null }
   | { readonly op: 'setGuide'; readonly composition_id?: string | null; readonly item_id: string; readonly is_guide: boolean }
   | { readonly op: 'setBlendMode'; readonly composition_id?: string | null; readonly item_id: string; readonly blend_mode: number }
   | { readonly op: 'setMotionBlur'; readonly composition_id?: string | null; readonly item_id: string; readonly motion_blur?: MotionBlurPatch | null }
@@ -210,6 +212,7 @@ export const EDITOR_COMMAND_OPS = [
   'rippleDelete',
   'setTransform',
   'setCrop',
+  'setFit',
   'setGuide',
   'setBlendMode',
   'setMotionBlur',

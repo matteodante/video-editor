@@ -1,14 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::project::Project;
-use editor_types::property::PropertyId;
-
 pub use catalog::{COMMAND_CATALOG, CommandMeta};
 pub use dispatch::apply_compat_json_patch_preview;
 pub(crate) use dispatch::{apply_inverse, execute, validate_timeline_invariants};
 use io::double_option_of;
 pub use io::normalize_command_json;
+pub(in crate::commands) use meta::{check_floats_finite, default_true, invalid, not_found};
+pub(crate) use meta::{parse_property_id, timeline_mut};
 pub use types::{
     ChangeKind, CommandPropertyValue, CropPatch, DuplicateItemSpec, EffectParamValue,
     MotionBlurPatch, MoveItemTarget, NewLayerKind, NewLayerSpec, NewTransitionSpec, SessionDelta,
@@ -125,6 +124,13 @@ pub enum Command {
         composition_id: Option<String>,
         item_id: String,
         crop: Option<CropPatch>,
+    },
+    SetFit {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        fit: Option<crate::project::MediaFit>,
     },
     SetGuide {
         composition_id: Option<String>,
@@ -1002,55 +1008,4 @@ pub enum Command {
         #[serde(default)]
         id_prefix: Option<String>,
     },
-}
-
-pub(crate) fn timeline_mut<'a>(
-    project: &'a mut Project,
-    comp_id: Option<&str>,
-) -> Result<&'a mut crate::project::Timeline, SessionError> {
-    match comp_id {
-        None => Ok(&mut project.timeline),
-        Some(id) => project
-            .compositions
-            .get_mut(id)
-            .map(|c| &mut c.timeline)
-            .ok_or_else(|| SessionError::NotFound {
-                what: format!("composition `{id}`"),
-            }),
-    }
-}
-
-pub(crate) fn parse_property_id(name: &str) -> Result<PropertyId, SessionError> {
-    crate::property_registry::PropertyRegistry::parse_id(name).ok_or_else(|| {
-        SessionError::Invalid {
-            reason: format!("unknown property `{name}`"),
-        }
-    })
-}
-
-pub(in crate::commands) fn invalid(reason: impl Into<String>) -> SessionError {
-    SessionError::Invalid {
-        reason: reason.into(),
-    }
-}
-
-pub(in crate::commands) fn not_found(what: impl Into<String>) -> SessionError {
-    SessionError::NotFound { what: what.into() }
-}
-
-pub(in crate::commands) fn check_floats_finite(
-    vals: &[f64],
-    field: &str,
-) -> Result<(), SessionError> {
-    if vals.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(invalid(format!(
-            "`{field}` must contain only finite numbers"
-        )))
-    }
-}
-
-pub(in crate::commands) fn default_true() -> bool {
-    true
 }
