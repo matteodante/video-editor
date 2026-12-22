@@ -121,7 +121,8 @@ pub const FAMILIES: [&str; 120] = [
     "M PLUS 1p",
 ];
 
-pub const BUNDLED_FAMILIES: [&str; 20] = [
+pub const BUNDLED_FAMILIES: [&str; 21] = [
+    "Bricolage Grotesque",
     "Inter",
     "Roboto",
     "Montserrat",

@@ -204,6 +204,18 @@ export const CATALOG_FONT_SOURCES: ReadonlyMap<string, BundledCatalogFont> = new
     }),
   ],
   [
+    'Bricolage Grotesque',
+    bundled('Bricolage Grotesque', {
+      200: () => import('@fontsource/bricolage-grotesque/200.css'),
+      300: () => import('@fontsource/bricolage-grotesque/300.css'),
+      400: () => import('@fontsource/bricolage-grotesque/400.css'),
+      500: () => import('@fontsource/bricolage-grotesque/500.css'),
+      600: () => import('@fontsource/bricolage-grotesque/600.css'),
+      700: () => import('@fontsource/bricolage-grotesque/700.css'),
+      800: () => import('@fontsource/bricolage-grotesque/800.css'),
+    }),
+  ],
+  [
     'Bebas Neue',
     bundled('Bebas Neue', {
       400: () => import('@fontsource/bebas-neue/400.css'),

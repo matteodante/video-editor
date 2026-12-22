@@ -754,10 +754,11 @@ mod tests {
     fn shared_font_book_loads_inter_and_core_families() {
         let book = BundledFontBook::shared();
         assert!(
-            book.family_count() >= 20,
-            "expected all 20 bundled Latin families, got {}",
+            book.family_count() >= BUNDLED_FAMILIES.len(),
+            "expected all bundled Latin families, got {}",
             book.family_count()
         );
+        assert!(book.weights("Bricolage Grotesque").contains(&700));
         assert!(book.weights("Inter").contains(&400));
         assert!(book.face("Inter", 400).is_some());
         assert!(book.face("Inter", 700).is_some());

@@ -39,6 +39,7 @@
   "dependencies": {
     "@fontsource/anton": "5.3.0",
     "@fontsource/bebas-neue": "5.3.0",
+    "@fontsource/bricolage-grotesque": "5.3.2",
     "@fontsource/dancing-script": "5.3.0",
     "@fontsource/dm-sans": "5.3.0",
     "@fontsource/fira-sans": "5.3.0",

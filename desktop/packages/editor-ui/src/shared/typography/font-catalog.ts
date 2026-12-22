@@ -99,6 +99,12 @@ export const FONT_CATALOG: readonly FontCatalogEntry[] = [
     weights: [300, 400, 500, 600, 700],
   },
   {
+    value: 'Bricolage Grotesque',
+    label: 'Bricolage Grotesque',
+    family: 'Bricolage Grotesque',
+    weights: [200, 300, 400, 500, 600, 700, 800],
+  },
+  {
     value: 'Bebas Neue',
     label: 'Bebas Neue',
     family: 'Bebas Neue',
