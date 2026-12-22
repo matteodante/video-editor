@@ -594,6 +594,8 @@ fn keyframed_light_position_target_direction_color_intensity_and_cone_animate() 
     let f0 = render_frame(&gpu, &spot_proj, &media, 0);
     let f40 = render_frame(&gpu, &spot_proj, &media, 40);
 
+    // Each frame compares the light's dominant channel: `linearShading` decodes the picked colour, so
+    // the weak channels barely change the luma.
     // At frame 0, light is on the LEFT (-100) -> shadow falls to the RIGHT (x=118, y=74) while LEFT (x=42, y=74) is lit & red.
     // At frame 40, light is on the RIGHT (+100) -> shadow moves to the LEFT (x=42, y=74) while RIGHT (x=118, y=74) is lit & blue.
     let f0_left = px_at(&f0, 160, 42, 74);
@@ -602,11 +604,11 @@ fn keyframed_light_position_target_direction_color_intensity_and_cone_animate() 
     let f40_right = px_at(&f40, 160, 118, 74);
 
     assert!(
-        luma(f0_left) > luma(f0_right) + 0.10,
+        f0_left[0] > f0_right[0] + 0.2,
         "at frame 0 (light left), right side must be in shadow: left={f0_left:?}, right={f0_right:?}"
     );
     assert!(
-        luma(f40_right) > luma(f40_left) + 0.10,
+        f40_right[2] > f40_left[2] + 0.2,
         "at frame 40 (light right), shadow must move to left side: left={f40_left:?}, right={f40_right:?}"
     );
     assert!(
