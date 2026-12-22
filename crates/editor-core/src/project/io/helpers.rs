@@ -217,7 +217,7 @@ pub(super) fn whole_frames(
     Ok(v as i64)
 }
 
-pub(super) fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
+pub(crate) fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
     let digits = text.strip_prefix('#')?;
     match digits.len() {
         6 => hex_colour(text).map(|[r, g, b]| [r, g, b, 255]),

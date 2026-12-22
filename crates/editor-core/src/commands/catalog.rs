@@ -609,7 +609,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "updateLight3d",
         domain: "scene3d",
-        description: "Update color, intensity, cone, falloff, transform, or shadow parameters on a 3D light",
+        description: "Update color, intensity, cone, falloff, transform, or shadow parameters on a 3D light (set shadowResolution to 0 to reset to automatic 1024)",
         params: "{ lightId, patch: Light3dPatch, compositionId? }",
         mutates_timeline: false,
     },
@@ -805,14 +805,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setScene3dSettings",
         domain: "scene3d",
-        description: "Update composition-wide 3D scene settings: linear-light shading (linearShading), camera-tied sky (solid/gradient/image), linear/exponential distance fog, and sub-frame linear-light motionBlur (off by default)",
+        description: "Update composition-wide 3D scene settings: linearShading, camera-tied sky (solid/gradient/image; kind `image` requires mediaId), fog, and motionBlur (patching shutterDegrees without shutterPhase re-centers phase when previously centered)",
         params: "{ patch: { linearShading?: boolean, sky?: { enabled?, kind?, color?, topColor?, bottomColor?, mediaId?, intensity?, rotationDeg? }, fog?: { enabled?, mode?, color?, start?, end?, density? }, motionBlur?: { enabled?, shutterDegrees?, shutterPhase?, samples?, previewSamples?, accumulateDof? } }, compositionId? }",
         mutates_timeline: false,
     },
     CommandMeta {
         name: "setMaterial3d",
         domain: "scene3d",
-        description: "Set or clear per-layer 3D surface material options on a flat 3D layer (acceptsLights, receivesShadows, shadowStrength, castsShadows, metallic, roughness, reflection)",
+        description: "Set or clear per-layer 3D surface material options on a non-extruded, non-glTF 3D layer (acceptsLights, receivesShadows, shadowStrength, castsShadows, metallic, roughness, reflection)",
         params: "{ itemId, material?: { acceptsLights?, receivesShadows?, shadowStrength?, castsShadows?, metallic?, roughness?, reflection? } | null, compositionId? }",
         mutates_timeline: false,
     },

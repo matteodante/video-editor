@@ -463,19 +463,15 @@ fn to_property_value(
         CommandPropertyValue::Text(s) => match expected {
             PropertyKind::Text => Ok(PropertyValue::Text(s.clone())),
             PropertyKind::ColorRgba => {
-                let hex = s.trim().trim_start_matches('#');
-                if (hex.len() == 6 || hex.len() == 8)
-                    && let (Ok(r), Ok(g), Ok(b)) = (
-                        u8::from_str_radix(&hex[0..2], 16),
-                        u8::from_str_radix(&hex[2..4], 16),
-                        u8::from_str_radix(&hex[4..6], 16),
-                    )
-                {
-                    let a = if hex.len() == 8 {
-                        u8::from_str_radix(&hex[6..8], 16).unwrap_or(255)
-                    } else {
-                        255
-                    };
+                let trimmed = s.trim();
+                let normalized;
+                let candidate = if trimmed.starts_with('#') {
+                    trimmed
+                } else {
+                    normalized = format!("#{trimmed}");
+                    &normalized
+                };
+                if let Some([r, g, b, a]) = crate::project::io::hex_colour_alpha(candidate) {
                     Ok(PropertyValue::ColorRgba([
                         f32::from(r) / 255.0,
                         f32::from(g) / 255.0,

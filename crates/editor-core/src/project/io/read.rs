@@ -204,6 +204,15 @@ pub(super) fn read_document(
         }
     }
     let media = parse_native_media_map(root);
+    super::scene3d::warn_timeline_scene3d_issues(&body, &media, "the timeline", &mut warnings);
+    for (cid, comp) in &compositions {
+        super::scene3d::warn_timeline_scene3d_issues(
+            &comp.timeline,
+            &media,
+            &format!("composition `{cid}`"),
+            &mut warnings,
+        );
+    }
     let project = Project {
         width: size("width")?,
         height: size("height")?,

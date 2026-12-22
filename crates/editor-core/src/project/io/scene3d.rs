@@ -154,6 +154,11 @@ fn parse_sky_3d(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
+    if kind == Sky3dKind::Image && media_id.is_none() {
+        warnings.push(format!(
+            "{swhat} has kind `image` without `mediaId` (falls back to solid sky color)"
+        ));
+    }
     let intensity = number(m, "intensity", &swhat)?
         .unwrap_or(d.intensity)
         .clamp(0.0, 8.0);
@@ -417,6 +422,50 @@ pub(super) fn parse_extrusion(
         bevel_material,
         side_material,
     }))
+}
+
+pub(super) fn warn_timeline_scene3d_issues(
+    timeline: &super::super::types::Timeline,
+    media: &std::collections::HashMap<String, String>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) {
+    if let Some(sky) = &timeline.scene_3d.sky
+        && sky.kind == Sky3dKind::Image
+        && let Some(mid) = &sky.media_id
+        && !media.is_empty()
+        && !media.contains_key(mid)
+    {
+        warnings.push(format!(
+            "{what}'s `scene3d.sky` references missing media `{mid}` (falls back to solid sky color)"
+        ));
+    }
+    for layer in &timeline.layers {
+        if layer.material_3d.is_none() {
+            continue;
+        }
+        if matches!(layer.content, super::super::types::Content::GltfModel(_)) {
+            warnings.push(format!(
+                "{what}'s glTF layer `{}` has `material3d` (ignored; glTF uses its own PBR materials)",
+                layer.id
+            ));
+        } else if matches!(layer.content, super::super::types::Content::Null) {
+            warnings.push(format!(
+                "{what}'s null layer `{}` has `material3d` (ignored)",
+                layer.id
+            ));
+        } else if timeline.extrusions.contains_key(&layer.id) {
+            warnings.push(format!(
+                "{what}'s extruded layer `{}` has `material3d` (ignored; extrusion uses front/bevel/side materials)",
+                layer.id
+            ));
+        } else if !layer.transform_3d.is_3d {
+            warnings.push(format!(
+                "{what}'s 2D layer `{}` has `material3d` (inactive while `transform3d.is3d` is false)",
+                layer.id
+            ));
+        }
+    }
 }
 
 pub(super) fn keep_engine_owned_scene3d(

@@ -173,8 +173,7 @@ function hydrateLight3D(raw: unknown): Light3DState | null {
     shadowBias: asFiniteNumber(raw.shadowBias, base.shadowBias),
     shadowResolution: asFiniteNumber(raw.shadowResolution, base.shadowResolution),
     shadowLightSize: asFiniteNumber(raw.shadowLightSize, base.shadowLightSize),
-    shadowFitCamera:
-      typeof raw.shadowFitCamera === 'boolean' ? raw.shadowFitCamera : base.shadowFitCamera,
+    shadowFitCamera: typeof raw.shadowFitCamera === 'boolean' ? raw.shadowFitCamera : false,
     position: asVec3(raw.position, base.position),
     target: asVec3(raw.target, base.target),
     direction: asVec3(raw.direction, base.direction),
@@ -483,6 +482,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
         target: nextLight.target,
         direction: nextLight.direction,
         castsShadows: nextLight.castsShadows,
+        shadowFitCamera: nextLight.shadowFitCamera,
       },
     }
     void useSessionStore.getState().dispatchCommand(cmd, { type: 'ADD_LIGHT_3D' })
@@ -516,7 +516,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           shadowDarkness: updated.shadowDarkness,
           shadowDiffusion: updated.shadowDiffusion,
           shadowBias: updated.shadowBias,
-          shadowResolution: updated.shadowResolution,
+          shadowResolution: updated.shadowResolution === 1024 ? 0 : updated.shadowResolution,
           shadowLightSize: updated.shadowLightSize,
           shadowFitCamera: updated.shadowFitCamera,
           enabled: updated.enabled,

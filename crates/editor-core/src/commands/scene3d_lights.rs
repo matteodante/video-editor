@@ -201,12 +201,15 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
         next.shadow_bias = bias;
     }
     if let Some(res) = patch.shadow_resolution {
-        if !(256..=4096).contains(&res) {
+        if res == 0 {
+            next.shadow_resolution = None;
+        } else if (256..=4096).contains(&res) {
+            next.shadow_resolution = Some(res);
+        } else {
             return Err(SessionError::Invalid {
-                reason: "`shadowResolution` must be in 256..=4096".into(),
+                reason: "`shadowResolution` must be 0 (auto) or in 256..=4096".into(),
             });
         }
-        next.shadow_resolution = Some(res);
     }
     if let Some(ls) = patch.shadow_light_size {
         if !ls.is_finite() || !(0.0..=1000.0).contains(&ls) {

@@ -9,7 +9,6 @@ use super::read::read_document;
 use super::write::project_to_value;
 use crate::audio::mixer::Routing;
 use crate::keyframes::ItemKeyframes;
-use crate::template::ControlValue;
 use crate::ui_meta::{apply_map_diff, diff_map, timeline_ref};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -103,6 +102,7 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
                     | "sourceHeight"
                     | "transform"
                     | "transform3d"
+                    | "material3d"
                     | "collapseTransformations"
                     | "crop"
                     | "blendMode"
@@ -432,39 +432,27 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
         keep_engine_owned_track(old_tracks.get(track.id.as_str()).copied(), track, strip_new);
     }
 
-    let old_maps: HashMap<&str, &Option<Vec<u16>>> = old
+    let old_audio_maps: HashMap<&str, &Option<Vec<u16>>> = old
         .map(|t| {
             t.audio
                 .iter()
                 .map(|a| (a.id.as_str(), &a.channel_map))
-                .chain(t.layers.iter().filter_map(|l| match &l.content {
-                    Content::Video { embedded_audio, .. } => {
-                        Some((l.id.as_str(), &embedded_audio.channel_map))
-                    }
-                    _ => None,
-                }))
                 .collect()
         })
         .unwrap_or_default();
-    let old_overrides: HashMap<&str, &BTreeMap<String, ControlValue>> = old
-        .map(|t| {
-            t.layers
-                .iter()
-                .map(|l| (l.id.as_str(), &l.control_overrides))
-                .collect()
-        })
+    let old_layers: HashMap<&str, &Layer> = old
+        .map(|t| t.layers.iter().map(|l| (l.id.as_str(), l)).collect())
         .unwrap_or_default();
 
     for clip in audio.iter_mut() {
-        keep_engine_owned_audio(old_maps.get(clip.id.as_str()).copied(), clip, strip_new);
-    }
-    for layer in layers.iter_mut() {
-        keep_engine_owned_layer(
-            old_maps.get(layer.id.as_str()).copied(),
-            old_overrides.get(layer.id.as_str()).copied(),
-            layer,
+        keep_engine_owned_audio(
+            old_audio_maps.get(clip.id.as_str()).copied(),
+            clip,
             strip_new,
         );
+    }
+    for layer in layers.iter_mut() {
+        keep_engine_owned_layer(old_layers.get(layer.id.as_str()).copied(), layer, strip_new);
     }
     for mask in masks.iter_mut() {
         keep_engine_owned_mask(mask);
@@ -558,15 +546,8 @@ pub(crate) fn keep_engine_owned_item_against_timeline(
 ) {
     match item {
         super::super::types::Item::Image(layer) => {
-            if let Some(prev) = tl.layers.iter().find(|l| l.id == layer.id) {
-                let prev_map = match &prev.content {
-                    Content::Video { embedded_audio, .. } => Some(&embedded_audio.channel_map),
-                    _ => None,
-                };
-                keep_engine_owned_layer(prev_map, Some(&prev.control_overrides), layer, false);
-            } else {
-                keep_engine_owned_layer(None, None, layer, false);
-            }
+            let prev = tl.layers.iter().find(|l| l.id == layer.id);
+            keep_engine_owned_layer(prev, layer, false);
         }
         super::super::types::Item::Audio(clip) => {
             let prev_map = tl
@@ -582,12 +563,12 @@ pub(crate) fn keep_engine_owned_item_against_timeline(
     }
 }
 
-fn keep_engine_owned_layer(
-    old_channel_map: Option<&Option<Vec<u16>>>,
-    old_overrides: Option<&BTreeMap<String, ControlValue>>,
-    next: &mut Layer,
-    strip_new: bool,
-) {
+fn keep_engine_owned_layer(old: Option<&Layer>, next: &mut Layer, strip_new: bool) {
+    let old_channel_map = old.and_then(|prev| match &prev.content {
+        Content::Video { embedded_audio, .. } => Some(&embedded_audio.channel_map),
+        _ => None,
+    });
+    let old_overrides = old.map(|prev| &prev.control_overrides);
     let Layer {
         id: _,
         track_id: _,
@@ -597,7 +578,7 @@ fn keep_engine_owned_layer(
         source_size: _,
         transform: _,
         transform_3d: _,
-        material_3d: _,
+        material_3d,
         collapse_transformations: _,
         crop: _,
         blend_mode: _,
@@ -620,6 +601,13 @@ fn keep_engine_owned_layer(
         linked_group_id: _,
         origin_id: _,
     } = next;
+    if material_3d.is_none()
+        && let Some(prev) = old
+    {
+        *material_3d = prev.material_3d;
+    } else if old.is_none() && strip_new {
+        *material_3d = None;
+    }
     if let Some(prev) = old_overrides.filter(|_| matches!(content, Content::Composition { .. })) {
         control_overrides.clone_from(prev);
     } else if old_overrides.is_some() || strip_new {

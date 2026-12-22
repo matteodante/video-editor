@@ -16,6 +16,7 @@ mod write;
 mod tests;
 
 pub(crate) use audio::parse_audio_eq_json;
+pub(crate) use helpers::hex_colour_alpha;
 pub(crate) use keyframes::expressible;
 pub use keyframes::{
     EXPRESSION_LANGUAGE_AE, parse_item_keyframes_json, parse_motion_layers_json,

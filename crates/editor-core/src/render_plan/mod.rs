@@ -2,6 +2,7 @@ mod builder;
 mod hash;
 #[cfg(kani)]
 mod kani_proofs;
+mod scene3d_hash;
 mod sha256;
 #[cfg(test)]
 mod tests;

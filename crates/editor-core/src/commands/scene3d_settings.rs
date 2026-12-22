@@ -383,6 +383,11 @@ pub(super) fn exec(
                         }
                         sky.rotation_deg = r;
                     }
+                    if sky.kind == Sky3dKind::Image && sky.media_id.is_none() {
+                        return Err(SessionError::Invalid {
+                            reason: "sky kind `image` requires a non-empty `mediaId`".into(),
+                        });
+                    }
                     next.sky = Some(sky);
                 }
             }
@@ -433,7 +438,10 @@ pub(super) fn exec(
                 if mbp.enabled == Some(false) {
                     next.motion_blur = None;
                 } else {
+                    let was_enabled = next.motion_blur.is_some();
                     let mut mb = next.motion_blur.unwrap_or_default();
+                    let was_centered =
+                        !was_enabled || (mb.shutter_phase + mb.shutter_degrees * 0.5).abs() < 1e-6;
                     if let Some(deg) = mbp.shutter_degrees {
                         if !deg.is_finite() || !(0.0..=360.0).contains(&deg) {
                             return Err(SessionError::Invalid {
@@ -442,6 +450,9 @@ pub(super) fn exec(
                             });
                         }
                         mb.shutter_degrees = deg;
+                        if mbp.shutter_phase.is_none() && was_centered {
+                            mb.shutter_phase = -deg * 0.5;
+                        }
                     }
                     if let Some(phase) = mbp.shutter_phase {
                         if !phase.is_finite() || !(-360.0..=360.0).contains(&phase) {
@@ -489,6 +500,7 @@ pub(super) fn exec(
             material,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
+            let is_extruded = tl.extrusions.contains_key(item_id);
             let layer = tl
                 .layers
                 .iter_mut()
@@ -496,6 +508,34 @@ pub(super) fn exec(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("layer `{item_id}`"),
                 })?;
+            if material.is_some() {
+                if matches!(layer.content, crate::project::Content::GltfModel(_)) {
+                    return Err(SessionError::Invalid {
+                        reason: format!(
+                            "layer `{item_id}` is a glTF model; use glTF material overrides instead of `material3d`"
+                        ),
+                    });
+                }
+                if matches!(layer.content, crate::project::Content::Null) {
+                    return Err(SessionError::Invalid {
+                        reason: format!("null layer `{item_id}` cannot use `material3d`"),
+                    });
+                }
+                if is_extruded {
+                    return Err(SessionError::Invalid {
+                        reason: format!(
+                            "extruded layer `{item_id}` uses extrusion materials; use `setExtrusion` instead of `material3d`"
+                        ),
+                    });
+                }
+                if !layer.transform_3d.is_3d {
+                    return Err(SessionError::Invalid {
+                        reason: format!(
+                            "layer `{item_id}` is 2D; enable 3D with `setTransform3d` before setting `material3d`"
+                        ),
+                    });
+                }
+            }
             let old_material = layer.material_3d;
             let (from, dur) = (layer.from, layer.duration_in_frames);
             layer.material_3d = match material {

@@ -347,7 +347,7 @@ impl<'a> GraphBuilder<'a> {
             active_draws
         };
 
-        let out_hash = self.hash_output(comp_id, &final_inputs, canvas, background);
+        let out_hash = self.hash_output(comp_id, timeline, &final_inputs, canvas, background);
         let root_id = self.push_node(
             RenderNodeKind::Output {
                 comp_id: comp_id.map(str::to_owned),
@@ -758,6 +758,7 @@ impl<'a> GraphBuilder<'a> {
     fn hash_output(
         &self,
         comp_id: Option<&str>,
+        timeline: &Timeline,
         inputs: &[RenderNodeId],
         canvas: (u32, u32),
         background: Option<[u8; 3]>,
@@ -775,6 +776,12 @@ impl<'a> GraphBuilder<'a> {
             }
             None => h.u8(0),
         }
+        super::scene3d_hash::hash_timeline_scene_3d(
+            self.project,
+            self.media_fingerprints,
+            timeline,
+            &mut h,
+        );
         h.u64_le(inputs.len() as u64);
         for &id in inputs {
             h.bytes(&self.node_hash(id).0);
@@ -833,6 +840,7 @@ impl<'a> GraphBuilder<'a> {
         }
         hash_transform_props(&mut h, layer.transform.as_ref());
         hash_transform_3d(&mut h, &layer.transform_3d);
+        super::scene3d_hash::hash_layer_material_3d(&mut h, layer.material_3d.as_ref());
         h.u8(u8::from(layer.collapse_transformations));
         hash_crop(&mut h, layer.crop.as_ref());
         hash_pin(&mut h, layer.pin.as_ref());
@@ -980,16 +988,6 @@ impl<'a> GraphBuilder<'a> {
     }
 
     fn hash_media_ref(&self, h: &mut Sha256, media_id: &str) {
-        h.str(media_id);
-        h.option_str(self.project.media.get(media_id).map(String::as_str));
-        if let Some(fp) = self.media_fingerprints.get(media_id) {
-            h.u8(1);
-            h.str(&fp.path);
-            h.u64_le(fp.byte_len);
-            h.u64_le(fp.modified_unix_secs);
-            h.u32_le(fp.modified_nanos);
-        } else {
-            h.u8(0);
-        }
+        super::scene3d_hash::hash_media_ref(self.project, self.media_fingerprints, h, media_id);
     }
 }
