@@ -34,11 +34,24 @@ describe('installExampleProjects', () => {
     expect(await installExampleProjects(options())).toEqual(['demo'])
     const project = await read('workspace/projects/demo/project.json')
     expect(project).toMatchObject({ name: 'Demo', createdAt: 1000, updatedAt: 1000 })
+    expect(project).not.toHaveProperty('thumbnailId')
     expect(project.media).toEqual({ lake: path.join(dir('workspace'), 'media', 'lake', 'lake.mp4') })
     expect(await fs.readFile(project.media.lake, 'utf8')).toBe('pictures')
     expect((await read('workspace/projects/demo/media-links.json')).mediaIds).toHaveLength(1)
     // No index was there: the home page scans the folders of a library without one.
     await expect(fs.access(dir('workspace/index.json'))).rejects.toThrow()
+  })
+
+  it('links the bundled cover on first launch and leaves later edits alone', async () => {
+    await write('shipped/projects/demo/thumbnail.jpg', 'cover')
+    await installExampleProjects(options())
+    const project = await read('workspace/projects/demo/project.json')
+    expect(project.thumbnailId).toBe('project:demo:cover')
+    const cover = 'workspace/projects/demo/thumbnail.jpg'
+    expect(await fs.readFile(dir(cover), 'utf8')).toBe('cover')
+    await write(cover, 'user edit')
+    expect(await installExampleProjects(options())).toEqual([])
+    expect(await fs.readFile(dir(cover), 'utf8')).toBe('user edit')
   })
 
   it('lists the example next to the projects of a library in use', async () => {

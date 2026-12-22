@@ -119,7 +119,15 @@ async function installExample(options: InstallExamplesOptions, id: string, now: 
     }
     const stagedProject = path.join(staging, 'project')
     await fs.cp(source, stagedProject, { recursive: true })
-    const document = { ...project, media, createdAt: now, updatedAt: now }
+    // The project list loads the workspace cover only when the document refers to it.
+    const cover = path.join(stagedProject, 'thumbnail.jpg')
+    const document = {
+      ...project,
+      media,
+      createdAt: now,
+      updatedAt: now,
+      thumbnailId: existsSync(cover) ? `project:${id}:cover` : undefined,
+    }
     await writeFileAtomic(path.join(stagedProject, 'project.json'), `${JSON.stringify(document)}\n`)
     for (const copy of copies) await fs.rename(copy.from, copy.to)
     await fs.rename(stagedProject, path.join(workspaceDir, 'projects', id))
