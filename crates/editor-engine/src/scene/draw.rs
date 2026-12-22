@@ -147,15 +147,30 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         size.1
                     };
                     if needed_w > size.0 || needed_h > size.1 {
-                        let (rgba, new_size) =
-                            editor_media::svg::read_svg_for_target(path, needed_w, needed_h)?;
-                        size = new_size;
-                        upscaled_svg = Some(Rc::new(Picture::upload(
-                            self.device,
-                            queue,
-                            &rgba,
-                            new_size,
-                        )));
+                        if let Some(cache) = crate::svg_targets::SvgRasterCache::current() {
+                            let (pic, new_size) = cache.get_or_rasterize(
+                                self.device,
+                                queue,
+                                media_id,
+                                path,
+                                needed_w,
+                                needed_h,
+                            )?;
+                            size = new_size;
+                            upscaled_svg = Some(Rc::new(pic));
+                        } else {
+                            let qw = crate::svg_targets::quantize_svg_dim(needed_w);
+                            let qh = crate::svg_targets::quantize_svg_dim(needed_h);
+                            let (rgba, new_size) =
+                                editor_media::svg::read_svg_for_target(path, qw, qh)?;
+                            size = new_size;
+                            upscaled_svg = Some(Rc::new(Picture::upload(
+                                self.device,
+                                queue,
+                                &rgba,
+                                new_size,
+                            )));
+                        }
                     }
                 }
                 let active_pic = upscaled_svg.as_deref().unwrap_or(loaded_pic);

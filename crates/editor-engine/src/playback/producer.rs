@@ -255,6 +255,7 @@ fn serve_project<P: FramePresenter>(
         pictures,
         picture_paths,
         picture_svg_targets,
+        svg_cache: crate::svg_targets::SvgRasterCache::new(),
         offline_slate,
         size,
         color: None,

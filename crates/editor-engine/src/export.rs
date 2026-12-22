@@ -1048,6 +1048,8 @@ pub fn export_project_with_alpha_hooks(
             node_cache: None,
             color: color.as_ref(),
         };
+        let svg_cache = crate::svg_targets::SvgRasterCache::new();
+        let _svg_guard = svg_cache.enter();
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("export canvas"),
             size: wgpu::Extent3d {
@@ -1667,6 +1669,8 @@ fn export_rgba_pipeline(
         node_cache: None,
         color,
     };
+    let svg_cache = crate::svg_targets::SvgRasterCache::new();
+    let _svg_guard = svg_cache.enter();
 
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("export rgba canvas"),

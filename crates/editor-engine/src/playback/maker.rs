@@ -193,6 +193,7 @@ pub(super) struct ProjectMaker<'a> {
     pub(super) pictures: HashMap<String, (Picture, (u32, u32))>,
     pub(super) picture_paths: HashMap<String, PathBuf>,
     pub(super) picture_svg_targets: HashMap<String, (u32, u32)>,
+    pub(super) svg_cache: Arc<crate::svg_targets::SvgRasterCache>,
     pub(super) offline_slate: (Rc<Picture>, (u32, u32)),
     pub(super) size: (u32, u32),
     /// The project's colour management, rebuilt when its settings change.
@@ -287,6 +288,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
         self.node_cache.clear_vram();
+        self.svg_cache.clear();
         self.lotties.clear_frames();
         self.videos.abandon();
     }
@@ -332,6 +334,7 @@ impl Maker for ProjectMaker<'_> {
                     crate::svg_targets::read_project_picture(&svg_targets, &id, &file)
                 {
                     let pic = Picture::upload(self.device, self.queue, &rgba, dim);
+                    self.svg_cache.invalidate_media(&id);
                     self.pictures.insert(id.clone(), (pic, dim));
                     self.picture_paths.insert(id.clone(), file);
                     if let Some(&t) = svg_targets.get(&id) {
@@ -340,11 +343,13 @@ impl Maker for ProjectMaker<'_> {
                         self.picture_svg_targets.remove(&id);
                     }
                 } else {
+                    self.svg_cache.invalidate_media(&id);
                     self.pictures.remove(&id);
                     self.picture_paths.remove(&id);
                     self.picture_svg_targets.remove(&id);
                 }
             } else {
+                self.svg_cache.invalidate_media(&id);
                 self.pictures.remove(&id);
                 self.picture_paths.remove(&id);
                 self.picture_svg_targets.remove(&id);
@@ -360,6 +365,7 @@ impl Maker for ProjectMaker<'_> {
             .cloned()
             .collect();
         for id in removed {
+            self.svg_cache.invalidate_media(&id);
             self.picture_paths.remove(&id);
             self.pictures.remove(&id);
             self.picture_svg_targets.remove(&id);
@@ -621,6 +627,7 @@ impl ProjectMaker<'_> {
         // Scene evaluation may cache textures written by this encoder. Once
         // it starts, submit the commands even if the request becomes stale.
         // The producer checks the request again before presenting the still.
+        let _svg_guard = self.svg_cache.enter();
         let (placed, _) = drawer
             .layers_with_passes(
                 encoder,
@@ -649,6 +656,7 @@ impl ProjectMaker<'_> {
             return Ok(());
         }
         self.node_cache.clear_vram();
+        self.svg_cache.clear();
         self.kits().passes.clear_caches();
         self.kits().compositor.pool().clear();
         if working == self.kits.working {
