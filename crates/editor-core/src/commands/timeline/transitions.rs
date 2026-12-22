@@ -15,7 +15,9 @@ pub(in crate::commands) fn parse_transition_timing(
         Some("ease-in-out") => Ok(Timing::EaseInOut),
         Some("cubic-bezier") => Ok(Timing::CubicBezier(bezier)),
         Some(other) => Err(SessionError::Invalid {
-            reason: format!("unknown transition timing `{other}`"),
+            reason: format!(
+                "invalid transition `timing`: `{other}` (allowed: linear, spring, ease-in, ease-out, ease-in-out, cubic-bezier)"
+            ),
         }),
     }
 }
@@ -31,7 +33,9 @@ pub(in crate::commands) fn parse_transition_direction(
         Some("from-top") => Ok(2),
         Some("from-bottom") => Ok(3),
         Some(other) => Err(SessionError::Invalid {
-            reason: format!("unknown transition direction `{other}`"),
+            reason: format!(
+                "invalid transition `direction`: `{other}` (allowed: from-left, from-right, from-top, from-bottom)"
+            ),
         }),
     }
 }

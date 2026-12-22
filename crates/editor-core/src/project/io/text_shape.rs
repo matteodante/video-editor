@@ -3,9 +3,9 @@ use super::super::{
     types::{MaskShapeKind, MaskVertex, TriangleDirection},
 };
 use super::helpers::{
-    css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, metadata_to_value, number, object,
-    parse_mask_vertices, parse_vertex_list, path_vertices_to_value, required_number, string,
-    to_metadata, warn_unknown_keys,
+    css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, invalid_enum, metadata_to_value, number,
+    object, parse_font_weight, parse_mask_vertices, parse_vertex_list, path_vertices_to_value,
+    required_number, string, to_metadata, warn_unknown_keys,
 };
 use crate::shape::{ShapeLinearGradient, ShapeStyle};
 use crate::subtitle::{SubtitleCue, SubtitleSegment};
@@ -368,11 +368,7 @@ pub(super) fn text_style(
     let inline = match text("spanLayout")? {
         None | Some("stack") => false,
         Some("inline") => true,
-        Some(other) => {
-            return Err(refuse(format!(
-                "{what} has `spanLayout: {other}`, which 0.1.11 does not have"
-            )));
-        }
+        Some(other) => return Err(invalid_enum(what, "spanLayout", other, "stack, inline")),
     };
     let shadow = match map.get("textShadow") {
         None | Some(Value::Null) => None,
@@ -409,7 +405,7 @@ pub(super) fn text_style(
             let width = number(s, "width", what)?.unwrap_or(0.0);
             if width < 0.0 {
                 return Err(refuse(format!(
-                    "{what}: the stroke's width {width} is negative, which 0.1.11 does not write"
+                    "{what}: `stroke.width` ({width}) must be >= 0"
                 )));
             }
             let color = s.get("color").and_then(Value::as_str).and_then(hex_colour);
@@ -424,20 +420,6 @@ pub(super) fn text_style(
             }
         }
     };
-    let unknown = |key: &str, value: &str| {
-        refuse(format!(
-            "{what} has `{key}: {value}`, which 0.1.11 does not have"
-        ))
-    };
-    let weight = |name: &str| -> Result<u16, ProjectError> {
-        Ok(match name {
-            "normal" => 400,
-            "medium" => 500,
-            "semibold" => 600,
-            "bold" => 700,
-            other => return Err(unknown("fontWeight", other)),
-        })
-    };
     let resolve_family = |raw: &str| -> String {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -451,12 +433,15 @@ pub(super) fn text_style(
         match name {
             "normal" => Ok(false),
             "italic" => Ok(true),
-            other => Err(unknown("fontStyle", other)),
+            other => Err(invalid_enum(what, "fontStyle", other, "normal, italic")),
         }
     };
     let italic = style_name(text("fontStyle")?.unwrap_or("normal"))?;
     let font_size = number(map, "fontSize", what)?.unwrap_or(60.0);
-    let font_weight = weight(text("fontWeight")?.unwrap_or("normal"))?;
+    let font_weight = match map.get("fontWeight") {
+        None | Some(Value::Null) => 400,
+        Some(v) => parse_font_weight(v, what)?,
+    };
     let color = colour("color", [255, 255, 255])?.unwrap_or([255, 255, 255]);
     let letter_spacing = number(map, "letterSpacing", what)?.unwrap_or(0.0);
     let underline = flag(map, "underline", what)? == Some(true);
@@ -494,8 +479,8 @@ pub(super) fn text_style(
             if size.is_nan() || size <= 0.0 {
                 return Err(not_yet(&format!("is {size} px")));
             }
-            let span_weight = match span_text("fontWeight")? {
-                Some(name) => weight(name)?,
+            let span_weight = match field("fontWeight")? {
+                Some(v) => parse_font_weight(v, what)?,
                 None => font_weight,
             };
             let span_color = match field("color")? {
@@ -560,13 +545,27 @@ pub(super) fn text_style(
         "left" => HAlign::Left,
         "right" => HAlign::Right,
         "center" => HAlign::Center,
-        other => return Err(unknown("textAlign", other)),
+        other => {
+            return Err(invalid_enum(
+                what,
+                "textAlign",
+                other,
+                "left, center, right",
+            ));
+        }
     };
     let vertical = match text("verticalAlign")?.unwrap_or("middle") {
         "top" => VAlign::Top,
         "bottom" => VAlign::Bottom,
         "middle" => VAlign::Middle,
-        other => return Err(unknown("verticalAlign", other)),
+        other => {
+            return Err(invalid_enum(
+                what,
+                "verticalAlign",
+                other,
+                "top, middle, bottom",
+            ));
+        }
     };
     let background = match map.get("backgroundColor") {
         None | Some(Value::Null) => None,

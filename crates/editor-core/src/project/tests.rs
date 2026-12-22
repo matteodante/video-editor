@@ -448,7 +448,7 @@ fn refuses_the_graph_it_does_not_resolve() {
                 r#"{"id": "n", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "controller",
                     "controllerKind": "spline"}"#
                     .to_string(),
-                "a controller of a kind",
+                "controllerKind",
             ),
         ];
     for (items, needle) in cases {
@@ -496,7 +496,7 @@ fn refuses_what_it_does_not_draw() {
                 r#""type": "image", "effects": [{"id": "e", "enabled": true,
                         "effect": {"type": "css-filter"}}]"#,
             ),
-            "not a GPU effect",
+            "effect.type",
         ),
         (
             IMAGE.replace(
@@ -1317,8 +1317,8 @@ fn refuses_the_text_it_does_not_draw() {
         ),
         (
             r##""fontWeight": "semibold""##,
-            r##""fontWeight": 600"##,
-            "not text",
+            r##""fontWeight": 950"##,
+            "`fontWeight: 950`",
         ),
     ];
     for (from, to, needle) in cases {
@@ -1444,7 +1444,7 @@ fn refuses_the_transitions_it_does_not_draw() {
         (
             r#""alignment": 0.5"#,
             r#""alignment": 0.5, "direction": "sideways""#,
-            "the direction",
+            "`direction: \"sideways\"`",
         ),
         (
             r#""alignment": 0.5"#,
@@ -1454,7 +1454,7 @@ fn refuses_the_transitions_it_does_not_draw() {
         (
             r#""timing": "linear""#,
             r#""timing": "bounce""#,
-            "the timing",
+            "`timing: \"bounce\"`",
         ),
     ];
     for (from, to, needle) in cases {
@@ -2423,4 +2423,217 @@ fn reversed_video_embedded_audio_anchors_at_source_end() {
     assert!(audio[0].is_reversed);
     assert!((audio[0].source_start_exact - 30.0).abs() < 1e-6);
     assert_eq!(audio[0].source_start, 30);
+}
+
+#[test]
+fn accepts_css_numeric_font_weights_in_projects_and_commands() {
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let cases: &[(&str, u16, &str)] = &[
+        ("100", 400, "normal"),
+        ("200", 400, "normal"),
+        ("300", 400, "normal"),
+        ("400", 400, "normal"),
+        ("500", 500, "medium"),
+        ("600", 600, "semibold"),
+        ("700", 700, "bold"),
+        ("800", 700, "bold"),
+        ("900", 700, "bold"),
+        ("\"100\"", 400, "normal"),
+        ("\"400\"", 400, "normal"),
+        ("\"500\"", 500, "medium"),
+        ("\"600\"", 600, "semibold"),
+        ("\"700\"", 700, "bold"),
+        ("\"900\"", 700, "bold"),
+    ];
+    for &(raw, expected_weight, expected_name) in cases {
+        let item = TEXT.replace(
+            r##""fontWeight": "semibold""##,
+            &format!(r##""fontWeight": {raw}"##),
+        );
+        let p = Project::parse(&project(&item, ""))
+            .unwrap_or_else(|e| panic!("fontWeight {raw} should parse: {e}"));
+        let Content::Text(style) = &p.layers_at(0)[0].content else {
+            panic!("expected text layer");
+        };
+        assert_eq!(style.font_weight, expected_weight, "top-level {raw}");
+        let saved = p.to_json().unwrap();
+        assert!(
+            saved.contains(&format!(r#""fontWeight":"{expected_name}""#)),
+            "saved JSON for {raw} should map to {expected_name}: {saved}"
+        );
+        let reloaded = Project::parse(&saved).unwrap();
+        let Content::Text(reloaded_style) = &reloaded.layers_at(0)[0].content else {
+            panic!("expected reloaded text layer");
+        };
+        assert_eq!(reloaded_style.font_weight, expected_weight);
+    }
+
+    // Text spans and subtitles accept numeric weights too.
+    let spanned = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "textSpans": [{"text": "A", "fontWeight": 600}, {"text": "B", "fontWeight": "800"}]"##,
+    );
+    let p = Project::parse(&project(&spanned, "")).expect("span numeric weights");
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("expected text layer");
+    };
+    assert_eq!(style.spans[0].font.weight, 600);
+    assert_eq!(style.spans[1].font.weight, 700);
+
+    let subtitle = r##"{"id": "cap", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "subtitle",
+        "cues": [{"id": "c0", "startSeconds": 0, "endSeconds": 1, "text": "Hello"}],
+        "fontFamily": "Inter", "fontSize": 32, "fontWeight": 600, "color": "#ffffff",
+        "transform": {"x": 0, "y": 0, "width": 200, "height": 60}}"##;
+    let sub_p = Project::parse(&project(subtitle, "")).expect("subtitle numeric weight");
+    let Content::Subtitle(sub) = &sub_p.layers_at(0)[0].content else {
+        panic!("expected subtitle layer");
+    };
+    assert_eq!(sub.font_weight, 600);
+
+    // Commands (`insertItems` and `patchItems`) accept numeric weights and persist mapped names.
+    let mut session = Session::from_json(&project("", ""), 1).unwrap();
+    session
+        .apply(
+            Command::InsertItems {
+                composition_id: None,
+                items_json: r##"[{"id": "t1", "trackId": "track-0", "from": 0, "durationInFrames": 30, "type": "text", "text": "Hello", "fontWeight": 600, "color": "#ffffff"}]"##.into(),
+                repair_transitions: false,
+            },
+            Some(1),
+        )
+        .expect("insertItems with fontWeight: 600");
+    let Content::Text(t1) = &session.project().timeline.layer("t1").unwrap().content else {
+        panic!("expected text layer");
+    };
+    assert_eq!(t1.font_weight, 600);
+
+    session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: r##"[{"id": "t1", "fontWeight": "900"}]"##.into(),
+                repair_transitions: false,
+            },
+            Some(2),
+        )
+        .expect("patchItems with fontWeight: \"900\"");
+    let Content::Text(t1_after) = &session.project().timeline.layer("t1").unwrap().content else {
+        panic!("expected text layer");
+    };
+    assert_eq!(t1_after.font_weight, 700);
+}
+
+#[test]
+fn enum_validation_errors_name_field_and_allowed_values_without_0_1_11() {
+    let text_cases: &[(&str, &str, &str, &str)] = &[
+        (
+            r##""fontWeight": "semibold""##,
+            r##""fontWeight": 950"##,
+            "fontWeight",
+            "semibold",
+        ),
+        (
+            r##""fontWeight": "semibold""##,
+            r##""fontWeight": "black""##,
+            "fontWeight",
+            "bold",
+        ),
+        (
+            r##""text": "Hi""##,
+            r##""text": "Hi", "fontStyle": "oblique""##,
+            "fontStyle",
+            "italic",
+        ),
+        (
+            r##""textAlign": "left""##,
+            r##""textAlign": "justify""##,
+            "textAlign",
+            "center",
+        ),
+        (
+            r##""text": "Hi""##,
+            r##""text": "Hi", "verticalAlign": "baseline""##,
+            "verticalAlign",
+            "middle",
+        ),
+        (
+            r##""text": "Hi""##,
+            r##""text": "Hi", "spanLayout": "grid""##,
+            "spanLayout",
+            "inline",
+        ),
+    ];
+    for &(from, to, field, allowed_sample) in text_cases {
+        let item = TEXT.replace(from, to);
+        let err = Project::parse(&project(&item, "")).unwrap_err().0;
+        assert!(err.contains(field), "missing field `{field}` in: {err}");
+        assert!(
+            err.contains(allowed_sample),
+            "missing allowed value `{allowed_sample}` in: {err}"
+        );
+        assert!(
+            !err.contains("0.1.11"),
+            "misleading 0.1.11 reference still present in: {err}"
+        );
+    }
+
+    let other_cases: &[(&str, &str, &str)] = &[
+        (
+            &LOTTIE.replace(r#""src""#, r#""loopMode": "bounce", "src""#),
+            "loopMode",
+            "pingpong",
+        ),
+        (
+            r#"{"id": "n", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "controller", "controllerKind": "spline"}"#,
+            "controllerKind",
+            "null",
+        ),
+        (
+            &IMAGE.replace(
+                r#""type": "image""#,
+                r#""type": "image", "blendMode": "plus-lighter""#,
+            ),
+            "blendMode",
+            "multiply",
+        ),
+        (
+            &IMAGE.replace(
+                r#""type": "image""#,
+                r#""type": "image", "effects": [{"id": "e", "enabled": true, "effect": {"type": "css-filter"}}]"#,
+            ),
+            "effect.type",
+            "gpu-effect",
+        ),
+    ];
+    for &(items, field, allowed_sample) in other_cases {
+        let err = Project::parse(&project(items, "")).unwrap_err().0;
+        assert!(err.contains(field), "missing field `{field}` in: {err}");
+        assert!(
+            err.contains(allowed_sample),
+            "missing allowed value `{allowed_sample}` in: {err}"
+        );
+        assert!(
+            !err.contains("0.1.11"),
+            "misleading 0.1.11 reference still present in: {err}"
+        );
+    }
+
+    let tr_timing_err = Project::parse(&with_transition(
+        &FADE.replace(r#""timing": "linear""#, r#""timing": "bounce""#),
+    ))
+    .unwrap_err()
+    .0;
+    assert!(tr_timing_err.contains("timing") && tr_timing_err.contains("ease-in-out"));
+    assert!(!tr_timing_err.contains("0.1.11"), "{tr_timing_err}");
+
+    let tr_dir_err = Project::parse(&with_transition(&FADE.replace(
+        r#""alignment": 0.5"#,
+        r#""alignment": 0.5, "direction": "sideways""#,
+    )))
+    .unwrap_err()
+    .0;
+    assert!(tr_dir_err.contains("direction") && tr_dir_err.contains("from-left"));
+    assert!(!tr_dir_err.contains("0.1.11"), "{tr_dir_err}");
 }

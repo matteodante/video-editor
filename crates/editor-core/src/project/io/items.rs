@@ -9,8 +9,9 @@ use super::super::{
 };
 use super::audio::{audio_ducking_from_value, audio_eq_from_item_map, audio_item, channel_map};
 use super::helpers::{
-    LOTTIE_ITEM_KEYS, flag, number, object, opt_metadata, parse_mask_vertices,
-    parse_source_frame_offset, required_number, string, warn_unknown_keys, whole_frames,
+    LOTTIE_ITEM_KEYS, flag, invalid_enum, invalid_enum_value, number, object, opt_metadata,
+    parse_mask_vertices, parse_source_frame_offset, required_number, string, warn_unknown_keys,
+    whole_frames,
 };
 use super::keyframes::{parse_motion_layers_with_warnings, parse_motion_modifiers_with_warnings};
 use super::properties::{
@@ -721,11 +722,7 @@ fn lottie_content(map: &Map<String, Value>, what: &str) -> Result<Content, Proje
         Some(v) => match v.as_str() {
             Some("loop") => LoopMode::Loop,
             Some("pingpong") => LoopMode::PingPong,
-            _ => {
-                return Err(refuse(format!(
-                    "{what} has `loopMode: {v}`, which 0.1.11 does not have"
-                )));
-            }
+            _ => return Err(invalid_enum_value(what, "loopMode", v, "loop, pingpong")),
         },
     };
     let required = |key: &str| {
@@ -915,10 +912,10 @@ pub(super) fn item(
     }
     if kind == "controller" {
         warn_unknown_keys(map, CONTROLLER_KEYS, &what, warnings);
-        if map.get("controllerKind").and_then(Value::as_str) != Some("null") {
-            return Err(refuse(format!(
-                "{what} is a controller of a kind 0.1.11 does not have"
-            )));
+        match map.get("controllerKind") {
+            Some(Value::String(s)) if s == "null" => {}
+            Some(v) => return Err(invalid_enum_value(&what, "controllerKind", v, "null")),
+            None => return Err(invalid_enum(&what, "controllerKind", "missing", "null")),
         }
         let live = live_preview(map, &what, false, false, warnings)?;
         return Ok(Item::Controller(Controller {
@@ -1027,9 +1024,8 @@ pub(super) fn item(
         Some(v) => {
             let name = v.as_str().unwrap_or_default();
             editor_types::blend::blend_index(name).ok_or_else(|| {
-                refuse(format!(
-                    "{what} has `blendMode: {v}`, which 0.1.11 does not have"
-                ))
+                let allowed = editor_types::blend::BLEND_MODES.join(", ");
+                invalid_enum_value(&what, "blendMode", v, &allowed)
             })?
         }
     };

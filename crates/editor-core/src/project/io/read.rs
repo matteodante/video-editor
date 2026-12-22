@@ -9,14 +9,15 @@ use super::super::{
 use super::audio::{audio_bus, audio_eq_from_value, routing};
 use super::helpers::{
     COMPOSITION_KEYS, TIMELINE_KEYS, flag, hex_colour, number, object, parse_timeline_markers,
-    required_number, string, warn_unknown_keys,
+    parse_transition_dir_val, parse_transition_timing_val, required_number, string,
+    warn_unknown_keys,
 };
 use super::items::{item, parse_extrusion};
 use super::keyframes::parse_item_keyframes_with_warnings;
 use super::templates::composition_controls;
 use crate::keyframes::{Bezier, ItemKeyframes};
 use crate::transitions::{
-    Property as TransitionProperty, Timing, Transition, is_supported_transition, resolve_windows,
+    Property as TransitionProperty, Transition, is_supported_transition, resolve_windows,
 };
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -295,38 +296,8 @@ fn transition(value: &Value, warnings: &mut Vec<String>) -> Result<Transition, P
             })
         }
     };
-    let timing = match map.get("timing").and_then(Value::as_str) {
-        None | Some("linear") | Some("spring") => Timing::Linear,
-        Some("ease-in") => Timing::EaseIn,
-        Some("ease-out") => Timing::EaseOut,
-        Some("ease-in-out") => Timing::EaseInOut,
-        Some("cubic-bezier") => Timing::CubicBezier(bezier),
-        Some(other) => {
-            return Err(refuse(format!(
-                "{what} has the timing `{other}`, which 0.1.11 does not have"
-            )));
-        }
-    };
-    let direction = match map.get("direction") {
-        None | Some(Value::Null) => {
-            if presentation == "edgeWipe" {
-                2
-            } else {
-                0
-            }
-        }
-        Some(v) => match v.as_str() {
-            Some("from-left") => 0,
-            Some("from-right") => 1,
-            Some("from-top") => 2,
-            Some("from-bottom") => 3,
-            _ => {
-                return Err(refuse(format!(
-                    "{what} has the direction {v}, which 0.1.11 does not have"
-                )));
-            }
-        },
-    };
+    let timing = parse_transition_timing_val(map.get("timing"), bezier, &what)?;
+    let direction = parse_transition_dir_val(map.get("direction"), &presentation, &what)?;
     let mut properties = BTreeMap::new();
     if let Some(p) = map.get("properties").filter(|v| !v.is_null()) {
         for (key, v) in object(p, &what)? {

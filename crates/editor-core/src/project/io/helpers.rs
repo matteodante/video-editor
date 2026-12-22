@@ -453,6 +453,111 @@ pub(super) fn parse_timeline_markers(
     Ok(markers)
 }
 
+pub(super) const FONT_WEIGHT_ALLOWED: &str = "normal, medium, semibold, bold, or CSS numeric weight 100-900 (100, 200, 300, 400, 500, 600, 700, 800, 900)";
+pub(super) const TRANSITION_TIMING_ALLOWED: &str =
+    "linear, spring, ease-in, ease-out, ease-in-out, cubic-bezier";
+pub(super) const TRANSITION_DIR_ALLOWED: &str = "from-left, from-right, from-top, from-bottom";
+
+pub(super) fn parse_transition_timing_val(
+    value: Option<&Value>,
+    bezier: Option<crate::keyframes::Bezier>,
+    what: &str,
+) -> Result<crate::transitions::Timing, ProjectError> {
+    use crate::transitions::Timing;
+    match value {
+        None | Some(Value::Null) => Ok(Timing::Linear),
+        Some(v) => match v.as_str() {
+            Some("linear") | Some("spring") => Ok(Timing::Linear),
+            Some("ease-in") => Ok(Timing::EaseIn),
+            Some("ease-out") => Ok(Timing::EaseOut),
+            Some("ease-in-out") => Ok(Timing::EaseInOut),
+            Some("cubic-bezier") => Ok(Timing::CubicBezier(bezier)),
+            _ => Err(invalid_enum_value(
+                what,
+                "timing",
+                v,
+                TRANSITION_TIMING_ALLOWED,
+            )),
+        },
+    }
+}
+
+pub(super) fn parse_transition_dir_val(
+    value: Option<&Value>,
+    presentation: &str,
+    what: &str,
+) -> Result<u32, ProjectError> {
+    match value {
+        None | Some(Value::Null) => Ok(if presentation == "edgeWipe" { 2 } else { 0 }),
+        Some(v) => match v.as_str() {
+            Some("from-left") => Ok(0),
+            Some("from-right") => Ok(1),
+            Some("from-top") => Ok(2),
+            Some("from-bottom") => Ok(3),
+            _ => Err(invalid_enum_value(
+                what,
+                "direction",
+                v,
+                TRANSITION_DIR_ALLOWED,
+            )),
+        },
+    }
+}
+
+pub(super) fn invalid_enum(what: &str, field: &str, value: &str, allowed: &str) -> ProjectError {
+    refuse(format!(
+        "{what} has invalid `{field}: {value}` (allowed: {allowed})"
+    ))
+}
+
+pub(super) fn invalid_enum_value(
+    what: &str,
+    field: &str,
+    value: &Value,
+    allowed: &str,
+) -> ProjectError {
+    refuse(format!(
+        "{what} has invalid `{field}: {value}` (allowed: {allowed})"
+    ))
+}
+
+pub(super) fn parse_font_weight(value: &Value, what: &str) -> Result<u16, ProjectError> {
+    match value {
+        Value::String(s) => match s.as_str() {
+            "normal" | "100" | "200" | "300" | "400" => Ok(400),
+            "medium" | "500" => Ok(500),
+            "semibold" | "600" => Ok(600),
+            "bold" | "700" | "800" | "900" => Ok(700),
+            other => Err(invalid_enum(what, "fontWeight", other, FONT_WEIGHT_ALLOWED)),
+        },
+        Value::Number(n) => {
+            let int = n.as_u64().or_else(|| {
+                n.as_f64()
+                    .filter(|f| f.is_finite() && f.fract() == 0.0 && *f >= 0.0)
+                    .map(|f| f as u64)
+            });
+            match int {
+                Some(100 | 200 | 300 | 400) => Ok(400),
+                Some(500) => Ok(500),
+                Some(600) => Ok(600),
+                Some(700 | 800 | 900) => Ok(700),
+                _ => Err(invalid_enum_value(
+                    what,
+                    "fontWeight",
+                    value,
+                    FONT_WEIGHT_ALLOWED,
+                )),
+            }
+        }
+        other => Err(invalid_enum_value(
+            what,
+            "fontWeight",
+            other,
+            FONT_WEIGHT_ALLOWED,
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
