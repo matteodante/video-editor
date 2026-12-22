@@ -5,6 +5,7 @@ export { LayerMaterialInspector } from './layer-material-inspector'
 export { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
 export {
   EXTRUSION_BEVEL_STYLES,
+  EXTRUSION_DIRECTIONS,
   FOG3D_MODES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
@@ -18,6 +19,7 @@ export {
   createDefaultLight3D,
   createDefaultSky3D,
   hexToRgbUnit,
+  hydrateExtrusionFromRecord,
   hydrateLayerMaterial3DFromRecord,
   hydrateScene3DEnvironment,
   normalizeExtrusion,
@@ -26,6 +28,7 @@ export {
   normalizeLight3D,
   rgbUnitToHex,
   type ExtrusionBevelStyle,
+  type ExtrusionDirection,
   type ExtrusionMaterialState,
   type ExtrusionSettingsState,
   type Fog3DMode,

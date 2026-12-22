@@ -46,7 +46,13 @@
       "bevelSegments": "Fasensegmente",
       "frontMaterial": "Vorderseitenmaterial",
       "bevelMaterial": "Fasenmaterial",
-      "sideMaterial": "Seitenmaterial"
+      "sideMaterial": "Seitenmaterial",
+      "direction": "Richtung",
+      "directions": {
+        "both": "Beide (Zentriert)",
+        "back": "Hinten (+Z)",
+        "front": "Vorne (-Z)"
+      }
     },
     "material": {
       "title": "3D-Material",

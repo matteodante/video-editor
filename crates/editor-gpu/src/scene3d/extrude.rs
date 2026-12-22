@@ -3,7 +3,7 @@
 //! ear-clipping triangulation, front/back caps, miter-safe bevel profiles (`None`, `Angular`,
 //! `Concave`, `Convex`), and side walls with outward-facing unit normals and UV coordinates.
 
-use editor_types::scene3d::{ExtrusionBevelStyle, ExtrusionSettings};
+use editor_types::scene3d::{ExtrusionBevelStyle, ExtrusionDirection, ExtrusionSettings};
 use editor_types::text::PathVerb;
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -762,14 +762,19 @@ fn ear_clip(pts: &[Vec2], mut poly: Vec<usize>) -> Vec<[usize; 3]> {
 /// to back face (`z = z_back`).
 fn build_profile_stations(
     depth: f32,
+    direction: ExtrusionDirection,
     bevel_style: ExtrusionBevelStyle,
     bevel_depth: f32,
     bevel_segments: u32,
 ) -> Vec<(f32, f32, bool)> {
     // Returns `(radial_inset_factor in [0, 1], z_pos, is_bevel_segment_after_this_station)`
     let half_d = (depth * 0.5).max(0.05);
-    let z_front = -half_d;
-    let z_back = half_d;
+    let full_d = half_d * 2.0;
+    let (z_front, z_back) = match direction {
+        ExtrusionDirection::Both => (-half_d, half_d),
+        ExtrusionDirection::Back => (0.0, full_d),
+        ExtrusionDirection::Front => (-full_d, 0.0),
+    };
 
     if bevel_style == ExtrusionBevelStyle::None || bevel_depth <= 1e-4 {
         return vec![(0.0, z_front, false), (0.0, z_back, false)];
@@ -872,8 +877,13 @@ pub fn extrude_contours(
         } else {
             ExtrusionBevelStyle::None
         };
-        let stations =
-            build_profile_stations(depth, eff_style, safe_inset, settings.bevel_segments);
+        let stations = build_profile_stations(
+            depth,
+            settings.direction,
+            eff_style,
+            safe_inset,
+            settings.bevel_segments,
+        );
 
         let cap_inset = stations.first().map_or(0.0, |s| s.0) * safe_inset;
         let z_front = stations.first().map_or(-depth * 0.5, |s| s.1);
@@ -1142,128 +1152,5 @@ pub fn verify_watertight(vertices: &[PbrVertex], indices: &[u32]) -> Result<(), 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rect_ring(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<[f32; 2]> {
-        vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-    }
-
-    #[test]
-    fn extruded_rectangle_is_watertight_across_all_bevel_styles() {
-        let contours = vec![rect_ring(0.0, 0.0, 200.0, 100.0)];
-        for style in ExtrusionBevelStyle::ALL {
-            let settings = ExtrusionSettings {
-                depth: 48.0,
-                bevel_style: style,
-                bevel_depth: 6.0,
-                bevel_segments: 4,
-                ..ExtrusionSettings::default()
-            };
-            let mesh = extrude_contours(&contours, [100.0, 50.0], &settings);
-            assert!(
-                !mesh.is_empty(),
-                "extruded rectangle should produce triangles for {style:?}"
-            );
-            verify_watertight(&mesh.vertices, &mesh.indices)
-                .unwrap_or_else(|e| panic!("bevel {style:?} not watertight: {e}"));
-            if style != ExtrusionBevelStyle::None {
-                assert!(
-                    !mesh.bevel_range.is_empty(),
-                    "bevel {style:?} must emit bevel submesh triangles"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn extruded_glyph_with_single_and_double_holes_is_watertight() {
-        // Letter 'O' (outer square with inner square hole).
-        let letter_o = vec![
-            rect_ring(0.0, 0.0, 120.0, 140.0),
-            rect_ring(30.0, 30.0, 90.0, 110.0),
-        ];
-        for style in ExtrusionBevelStyle::ALL {
-            let settings = ExtrusionSettings {
-                depth: 36.0,
-                bevel_style: style,
-                bevel_depth: 4.0,
-                bevel_segments: 3,
-                ..ExtrusionSettings::default()
-            };
-            let mesh = extrude_contours(&letter_o, [60.0, 70.0], &settings);
-            verify_watertight(&mesh.vertices, &mesh.indices)
-                .unwrap_or_else(|e| panic!("letter O with {style:?} not watertight: {e}"));
-        }
-
-        // Letter 'B' (outer contour with TWO separate interior holes).
-        let letter_b = vec![
-            rect_ring(0.0, 0.0, 120.0, 160.0),
-            rect_ring(25.0, 20.0, 95.0, 65.0),
-            rect_ring(25.0, 95.0, 95.0, 140.0),
-        ];
-        let mesh_b = extrude_contours(
-            &letter_b,
-            [60.0, 80.0],
-            &ExtrusionSettings {
-                depth: 30.0,
-                bevel_style: ExtrusionBevelStyle::Convex,
-                bevel_depth: 3.0,
-                bevel_segments: 4,
-                ..ExtrusionSettings::default()
-            },
-        );
-        verify_watertight(&mesh_b.vertices, &mesh_b.indices)
-            .expect("double-hole letter B must be strictly watertight");
-    }
-
-    #[test]
-    fn extruded_concave_l_shape_and_curved_path_verbs_are_watertight() {
-        // Concave L-shape.
-        let l_shape = vec![vec![
-            [0.0, 0.0],
-            [40.0, 0.0],
-            [40.0, 100.0],
-            [110.0, 100.0],
-            [110.0, 140.0],
-            [0.0, 140.0],
-        ]];
-        let mesh_l = extrude_contours(
-            &l_shape,
-            [55.0, 70.0],
-            &ExtrusionSettings {
-                depth: 40.0,
-                bevel_style: ExtrusionBevelStyle::Concave,
-                bevel_depth: 4.0,
-                bevel_segments: 4,
-                ..ExtrusionSettings::default()
-            },
-        );
-        verify_watertight(&mesh_l.vertices, &mesh_l.indices)
-            .expect("concave L-shape must be watertight");
-
-        // Curved glyph-like PathVerb loop (Move + Cubic + Quad + Close).
-        let verbs = vec![
-            PathVerb::Move([50.0, 0.0]),
-            PathVerb::Cubic([100.0, 0.0], [100.0, 100.0], [50.0, 100.0]),
-            PathVerb::Quad([0.0, 100.0], [0.0, 50.0]),
-            PathVerb::Quad([0.0, 0.0], [50.0, 0.0]),
-            PathVerb::Close,
-        ];
-        let flattened = flatten_path_verbs(&verbs, 0.5);
-        assert_eq!(flattened.len(), 1);
-        let mesh_curved = extrude_contours(
-            &flattened,
-            [50.0, 50.0],
-            &ExtrusionSettings {
-                depth: 32.0,
-                bevel_style: ExtrusionBevelStyle::Angular,
-                bevel_depth: 3.0,
-                bevel_segments: 1,
-                ..ExtrusionSettings::default()
-            },
-        );
-        verify_watertight(&mesh_curved.vertices, &mesh_curved.indices)
-            .expect("curved PathVerb contour must be watertight");
-    }
-}
+#[path = "extrude_tests.rs"]
+mod tests;

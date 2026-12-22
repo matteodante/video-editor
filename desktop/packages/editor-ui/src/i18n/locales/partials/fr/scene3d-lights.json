@@ -46,7 +46,13 @@
       "bevelSegments": "Segments du biseau",
       "frontMaterial": "Matériau avant",
       "bevelMaterial": "Matériau du biseau",
-      "sideMaterial": "Matériau latéral"
+      "sideMaterial": "Matériau latéral",
+      "direction": "Direction",
+      "directions": {
+        "both": "Les deux (Centré)",
+        "back": "Arrière (+Z)",
+        "front": "Avant (-Z)"
+      }
     },
     "material": {
       "title": "Matériau 3D",

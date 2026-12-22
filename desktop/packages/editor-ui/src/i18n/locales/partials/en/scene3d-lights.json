@@ -46,7 +46,13 @@
       "bevelSegments": "Bevel Segments",
       "frontMaterial": "Front Material",
       "bevelMaterial": "Bevel Material",
-      "sideMaterial": "Side Material"
+      "sideMaterial": "Side Material",
+      "direction": "Direction",
+      "directions": {
+        "both": "Both (Centered)",
+        "back": "Back (+Z)",
+        "front": "Front (-Z)"
+      }
     },
     "material": {
       "title": "3D Material",

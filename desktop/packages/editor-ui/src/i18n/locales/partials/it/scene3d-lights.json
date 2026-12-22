@@ -46,7 +46,13 @@
       "bevelSegments": "Segmenti smusso",
       "frontMaterial": "Materiale frontale",
       "bevelMaterial": "Materiale smusso",
-      "sideMaterial": "Materiale laterale"
+      "sideMaterial": "Materiale laterale",
+      "direction": "Direzione",
+      "directions": {
+        "both": "Entrambe (Centrata)",
+        "back": "Indietro (+Z)",
+        "front": "Avanti (-Z)"
+      }
     },
     "material": {
       "title": "Materiale 3D",

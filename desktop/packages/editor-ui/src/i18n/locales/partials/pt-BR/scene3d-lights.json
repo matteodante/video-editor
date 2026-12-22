@@ -46,7 +46,13 @@
       "bevelSegments": "Segmentos do chanfro",
       "frontMaterial": "Material frontal",
       "bevelMaterial": "Material do chanfro",
-      "sideMaterial": "Material lateral"
+      "sideMaterial": "Material lateral",
+      "direction": "Direção",
+      "directions": {
+        "both": "Ambos (Centralizado)",
+        "back": "Trás (+Z)",
+        "front": "Frente (-Z)"
+      }
     },
     "material": {
       "title": "Material 3D",

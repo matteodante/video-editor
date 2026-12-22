@@ -21,7 +21,6 @@ import {
   type Transform3DState,
 } from '@/features/editor/deps/preview'
 import {
-  EXTRUSION_BEVEL_STYLES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
   ExtrusionInspector,
@@ -29,17 +28,13 @@ import {
   LayerMaterialInspector,
   LightInspector,
   Scene3DEnvironmentPanel,
-  createDefaultExtrusion,
-  createDefaultExtrusionMaterial,
   createDefaultGltfModel,
   createDefaultLight3D,
+  hydrateExtrusionFromRecord,
   hydrateLayerMaterial3DFromRecord,
   hydrateScene3DEnvironment,
-  normalizeExtrusion,
   normalizeGltfModel,
   normalizeLight3D,
-  type ExtrusionBevelStyle,
-  type ExtrusionMaterialState,
   type ExtrusionSettingsState,
   type GltfModelState,
   type LayerMaterial3DState,
@@ -87,51 +82,6 @@ function asRgba(raw: unknown, fallback: RgbaColor): [number, number, number, num
 
 function asFiniteNumber(raw: unknown, fallback: number): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback
-}
-
-function hydrateExtrusionMaterial(
-  raw: unknown,
-  fallback: ExtrusionMaterialState,
-): ExtrusionMaterialState {
-  if (!isRecord(raw)) return fallback
-  return {
-    baseColor: asRgba(raw.baseColor, fallback.baseColor),
-    metallic: asFiniteNumber(raw.metallic, fallback.metallic),
-    roughness: asFiniteNumber(raw.roughness, fallback.roughness),
-    emissive: asVec3(raw.emissive, fallback.emissive),
-    castsShadows: typeof raw.castsShadows === 'boolean' ? raw.castsShadows : fallback.castsShadows,
-    receivesShadows:
-      typeof raw.receivesShadows === 'boolean' ? raw.receivesShadows : fallback.receivesShadows,
-  }
-}
-
-function hydrateExtrusionFromRecord(
-  record: Record<string, unknown> | null,
-): ExtrusionSettingsState | null {
-  if (!record || !isRecord(record.extrusion)) return null
-  const raw = record.extrusion
-  const defaults = createDefaultExtrusion()
-  const bevelStyle = EXTRUSION_BEVEL_STYLES.includes(raw.bevelStyle as ExtrusionBevelStyle)
-    ? (raw.bevelStyle as ExtrusionBevelStyle)
-    : defaults.bevelStyle
-  return normalizeExtrusion({
-    depth: asFiniteNumber(raw.depth, defaults.depth),
-    bevelStyle,
-    bevelDepth: asFiniteNumber(raw.bevelDepth, defaults.bevelDepth),
-    bevelSegments: asFiniteNumber(raw.bevelSegments, defaults.bevelSegments),
-    frontMaterial: hydrateExtrusionMaterial(
-      raw.frontMaterial,
-      createDefaultExtrusionMaterial(defaults.frontMaterial),
-    ),
-    bevelMaterial: hydrateExtrusionMaterial(
-      raw.bevelMaterial,
-      createDefaultExtrusionMaterial(defaults.bevelMaterial),
-    ),
-    sideMaterial: hydrateExtrusionMaterial(
-      raw.sideMaterial,
-      createDefaultExtrusionMaterial(defaults.sideMaterial),
-    ),
-  })
 }
 
 function hydrateGltfFromRecord(
@@ -605,6 +555,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
         extrusion: next
           ? {
               depth: next.depth,
+              direction: next.direction,
               bevelStyle: next.bevelStyle,
               bevelDepth: next.bevelDepth,
               bevelSegments: next.bevelSegments,

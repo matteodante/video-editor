@@ -7,6 +7,9 @@ export type LightFalloffMode = (typeof LIGHT_FALLOFF_MODES)[number]
 export const EXTRUSION_BEVEL_STYLES = ['none', 'angular', 'concave', 'convex'] as const
 export type ExtrusionBevelStyle = (typeof EXTRUSION_BEVEL_STYLES)[number]
 
+export const EXTRUSION_DIRECTIONS = ['both', 'back', 'front'] as const
+export type ExtrusionDirection = (typeof EXTRUSION_DIRECTIONS)[number]
+
 export const SHADOW_RESOLUTIONS = [512, 1024, 2048, 4096] as const
 export type ShadowResolution = (typeof SHADOW_RESOLUTIONS)[number]
 
@@ -77,6 +80,7 @@ export interface ExtrusionMaterialState {
 
 export interface ExtrusionSettingsState {
   depth: number
+  direction: ExtrusionDirection
   bevelStyle: ExtrusionBevelStyle
   bevelDepth: number
   bevelSegments: number
@@ -195,6 +199,7 @@ export function createDefaultExtrusionMaterial(
 export function createDefaultExtrusion(): ExtrusionSettingsState {
   return {
     depth: 40,
+    direction: 'both',
     bevelStyle: 'angular',
     bevelDepth: 4,
     bevelSegments: 4,
@@ -232,15 +237,66 @@ function normalizeExtrusionMaterial(mat: ExtrusionMaterialState): ExtrusionMater
 }
 
 export function normalizeExtrusion(ext: ExtrusionSettingsState): ExtrusionSettingsState {
+  const direction: ExtrusionDirection = EXTRUSION_DIRECTIONS.includes(ext.direction)
+    ? ext.direction
+    : 'both'
   return {
     ...ext,
     depth: Math.max(0, Number.isFinite(ext.depth) ? ext.depth : 0),
+    direction,
     bevelDepth: Math.max(0, Number.isFinite(ext.bevelDepth) ? ext.bevelDepth : 0),
     bevelSegments: Math.round(clamp(ext.bevelSegments, 1, 16)),
     frontMaterial: normalizeExtrusionMaterial(ext.frontMaterial),
     bevelMaterial: normalizeExtrusionMaterial(ext.bevelMaterial),
     sideMaterial: normalizeExtrusionMaterial(ext.sideMaterial),
   }
+}
+
+export function hydrateExtrusionFromRecord(
+  record: Record<string, unknown> | null,
+): ExtrusionSettingsState | null {
+  if (!record || !record.extrusion || typeof record.extrusion !== 'object' || Array.isArray(record.extrusion)) {
+    return null
+  }
+  const raw = record.extrusion as Record<string, unknown>
+  const defaults = createDefaultExtrusion()
+  const num = (v: unknown, fb: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fb)
+  const vec3 = (v: unknown, fb: Vec3): Vec3 =>
+    Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => typeof n === 'number' && Number.isFinite(n))
+      ? [v[0] as number, v[1] as number, v[2] as number]
+      : fb
+  const rgba = (v: unknown, fb: RgbaColor): RgbaColor =>
+    Array.isArray(v) && v.length >= 4 && v.slice(0, 4).every((n) => typeof n === 'number' && Number.isFinite(n))
+      ? [v[0] as number, v[1] as number, v[2] as number, v[3] as number]
+      : fb
+  const mat = (v: unknown, fb: ExtrusionMaterialState): ExtrusionMaterialState => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return fb
+    const m = v as Record<string, unknown>
+    return {
+      baseColor: rgba(m.baseColor, fb.baseColor),
+      metallic: num(m.metallic, fb.metallic),
+      roughness: num(m.roughness, fb.roughness),
+      emissive: vec3(m.emissive, fb.emissive),
+      castsShadows: typeof m.castsShadows === 'boolean' ? m.castsShadows : fb.castsShadows,
+      receivesShadows: typeof m.receivesShadows === 'boolean' ? m.receivesShadows : fb.receivesShadows,
+    }
+  }
+  const bevelStyle = EXTRUSION_BEVEL_STYLES.includes(raw.bevelStyle as ExtrusionBevelStyle)
+    ? (raw.bevelStyle as ExtrusionBevelStyle)
+    : defaults.bevelStyle
+  const direction = EXTRUSION_DIRECTIONS.includes(raw.direction as ExtrusionDirection)
+    ? (raw.direction as ExtrusionDirection)
+    : defaults.direction
+  return normalizeExtrusion({
+    depth: num(raw.depth, defaults.depth),
+    direction,
+    bevelStyle,
+    bevelDepth: num(raw.bevelDepth, defaults.bevelDepth),
+    bevelSegments: num(raw.bevelSegments, defaults.bevelSegments),
+    frontMaterial: mat(raw.frontMaterial, createDefaultExtrusionMaterial(defaults.frontMaterial)),
+    bevelMaterial: mat(raw.bevelMaterial, createDefaultExtrusionMaterial(defaults.bevelMaterial)),
+    sideMaterial: mat(raw.sideMaterial, createDefaultExtrusionMaterial(defaults.sideMaterial)),
+  })
 }
 
 export function createDefaultLayerMaterial3D(

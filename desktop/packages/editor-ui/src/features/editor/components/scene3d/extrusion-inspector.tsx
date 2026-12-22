@@ -1,11 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import {
   EXTRUSION_BEVEL_STYLES,
+  EXTRUSION_DIRECTIONS,
   createDefaultExtrusion,
   hexToRgbUnit,
   normalizeExtrusion,
   rgbUnitToHex,
   type ExtrusionBevelStyle,
+  type ExtrusionDirection,
   type ExtrusionMaterialState,
   type ExtrusionSettingsState,
 } from './types'
@@ -134,6 +136,24 @@ export function ExtrusionInspector({ extrusion, onChange }: ExtrusionInspectorPr
               }}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
+          </label>
+
+          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">
+              {t('scene3dLights.extrusion.direction')}
+            </span>
+            <select
+              data-testid="extrusion-direction"
+              value={extrusion.direction}
+              onChange={(e) => patch({ direction: e.target.value as ExtrusionDirection })}
+              className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
+            >
+              {EXTRUSION_DIRECTIONS.map((dir) => (
+                <option key={dir} value={dir}>
+                  {t(`scene3dLights.extrusion.directions.${dir}`)}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">

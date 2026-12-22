@@ -46,7 +46,13 @@
       "bevelSegments": "斜角分段",
       "frontMaterial": "正面材质",
       "bevelMaterial": "斜角材质",
-      "sideMaterial": "侧面材质"
+      "sideMaterial": "侧面材质",
+      "direction": "方向",
+      "directions": {
+        "both": "双向（居中）",
+        "back": "向后 (+Z)",
+        "front": "向前 (-Z)"
+      }
     },
     "material": {
       "title": "3D 材质",

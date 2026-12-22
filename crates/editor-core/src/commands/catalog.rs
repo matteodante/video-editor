@@ -623,7 +623,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setExtrusion",
         domain: "scene3d",
-        description: "Set or clear 3D extrusion depth, bevel profile, and PBR materials on a 3D text or shape layer",
+        description: "Set or clear 3D extrusion depth, direction (`both` centered on the layer plane by default, `back` into +Z, `front` toward -Z), bevel profile, and PBR materials on a 3D text or shape layer",
         params: "{ itemId, extrusion: ExtrusionSettingsSpec | null, compositionId? }",
         mutates_timeline: false,
     },

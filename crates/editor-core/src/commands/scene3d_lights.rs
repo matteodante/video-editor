@@ -1,15 +1,15 @@
 //! Undoable 3D lighting, vector/text extrusion, and glTF/GLB model commands
 //! (`addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`).
 
-use super::scene3d_settings::apply_material_spec;
+use super::scene3d_settings::apply_extrusion_spec;
 pub use super::scene3d_settings::{ExtrusionMaterialSpec, ExtrusionSettingsSpec};
 use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
 };
 use crate::keyframes::ItemKeyframes;
 use crate::project::{
-    AutoOrientMode, Content, ExtrusionBevelStyle, ExtrusionSettings, GltfModelRef, Layer, Light3D,
-    Light3DKind, LightFalloff, Project, Transform3D,
+    AutoOrientMode, Content, ExtrusionSettings, GltfModelRef, Layer, Light3D, Light3DKind,
+    LightFalloff, Project, Transform3D,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -394,51 +394,7 @@ pub(super) fn exec(
                     tl.extrusions.remove(item_id);
                 }
                 Some(spec) => {
-                    let mut next = old_extrusion.unwrap_or_default();
-                    if let Some(depth) = spec.depth {
-                        if !depth.is_finite() || depth < 0.0 {
-                            return Err(SessionError::Invalid {
-                                reason: "`extrusion.depth` must be finite and >= 0".into(),
-                            });
-                        }
-                        next.depth = depth;
-                    }
-                    if let Some(style_str) = &spec.bevel_style {
-                        next.bevel_style =
-                            ExtrusionBevelStyle::from_str_id(style_str).ok_or_else(|| {
-                                SessionError::Invalid {
-                                    reason: format!("unknown bevel style `{style_str}`"),
-                                }
-                            })?;
-                    }
-                    if let Some(bevel_depth) = spec.bevel_depth {
-                        if !bevel_depth.is_finite() || bevel_depth < 0.0 {
-                            return Err(SessionError::Invalid {
-                                reason: "`extrusion.bevelDepth` must be finite and >= 0".into(),
-                            });
-                        }
-                        next.bevel_depth = bevel_depth;
-                    }
-                    if let Some(segs) = spec.bevel_segments {
-                        if segs == 0 || segs > 16 {
-                            return Err(SessionError::Invalid {
-                                reason: "`extrusion.bevelSegments` must be in 1..=16".into(),
-                            });
-                        }
-                        next.bevel_segments = segs;
-                    }
-                    if let Some(mat) = &spec.front_material {
-                        next.front_material =
-                            apply_material_spec(next.front_material, mat, "frontMaterial")?;
-                    }
-                    if let Some(mat) = &spec.bevel_material {
-                        next.bevel_material =
-                            apply_material_spec(next.bevel_material, mat, "bevelMaterial")?;
-                    }
-                    if let Some(mat) = &spec.side_material {
-                        next.side_material =
-                            apply_material_spec(next.side_material, mat, "sideMaterial")?;
-                    }
+                    let next = apply_extrusion_spec(old_extrusion.unwrap_or_default(), spec)?;
                     tl.extrusions.insert(item_id.clone(), next);
                 }
             }
@@ -793,6 +749,7 @@ mod tests {
             "itemId": "title",
             "extrusion": {
                 "depth": 64.0,
+                "direction": "back",
                 "bevelStyle": "convex",
                 "bevelDepth": 6.0,
                 "bevelSegments": 6,
@@ -808,7 +765,8 @@ mod tests {
             .copied()
             .expect("extrusion set");
         assert_eq!(ext.depth, 64.0);
-        assert_eq!(ext.bevel_style, ExtrusionBevelStyle::Convex);
+        assert_eq!(ext.direction, crate::project::ExtrusionDirection::Back);
+        assert_eq!(ext.bevel_style, crate::project::ExtrusionBevelStyle::Convex);
         assert_eq!(ext.bevel_segments, 6);
 
         // Add glTF model layer.

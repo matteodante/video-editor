@@ -46,7 +46,13 @@
       "bevelSegments": "ベベル分割数",
       "frontMaterial": "前面マテリアル",
       "bevelMaterial": "ベベルマテリアル",
-      "sideMaterial": "側面マテリアル"
+      "sideMaterial": "側面マテリアル",
+      "direction": "方向",
+      "directions": {
+        "both": "両方向 (中央)",
+        "back": "背面 (+Z)",
+        "front": "前面 (-Z)"
+      }
     },
     "material": {
       "title": "3Dマテリアル",

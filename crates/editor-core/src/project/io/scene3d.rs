@@ -4,8 +4,8 @@
 use super::super::{
     ProjectError, refuse,
     types::{
-        ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, Fog3dMode, Fog3dSettings,
-        LayerMaterial3D, Scene3dSettings, Sky3dKind, Sky3dSettings,
+        ExtrusionBevelStyle, ExtrusionDirection, ExtrusionMaterial, ExtrusionSettings, Fog3dMode,
+        Fog3dSettings, LayerMaterial3D, Scene3dSettings, Sky3dKind, Sky3dSettings,
     },
 };
 use super::helpers::{flag, number, object, warn_unknown_keys};
@@ -38,6 +38,7 @@ const LAYER_MATERIAL_3D_KEYS: &[&str] = &[
 
 const EXTRUSION_KEYS: &[&str] = &[
     "depth",
+    "direction",
     "bevelStyle",
     "bevelDepth",
     "bevelSegments",
@@ -313,6 +314,11 @@ pub(super) fn parse_extrusion(
     let depth = number(em, "depth", &ewhat)?
         .unwrap_or(defaults.depth)
         .max(0.0);
+    let direction = match em.get("direction").and_then(Value::as_str) {
+        None => defaults.direction,
+        Some(s) => ExtrusionDirection::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{ewhat} has unknown `direction: {s}`")))?,
+    };
     let bevel_style = match em.get("bevelStyle").and_then(Value::as_str) {
         None => defaults.bevel_style,
         Some(s) => ExtrusionBevelStyle::from_str_id(s)
@@ -344,6 +350,7 @@ pub(super) fn parse_extrusion(
     )?;
     Ok(Some(ExtrusionSettings {
         depth,
+        direction,
         bevel_style,
         bevel_depth,
         bevel_segments,
@@ -401,13 +408,31 @@ pub(super) fn extrusion_material_to_value(mat: &ExtrusionMaterial) -> Value {
 }
 
 pub(super) fn extrusion_to_value(ext: &ExtrusionSettings) -> Value {
-    json!({
-        "depth": ext.depth,
-        "bevelStyle": ext.bevel_style.as_str(),
-        "bevelDepth": ext.bevel_depth,
-        "bevelSegments": ext.bevel_segments,
-        "frontMaterial": extrusion_material_to_value(&ext.front_material),
-        "bevelMaterial": extrusion_material_to_value(&ext.bevel_material),
-        "sideMaterial": extrusion_material_to_value(&ext.side_material),
-    })
+    let mut m = Map::new();
+    m.insert("depth".into(), json!(ext.depth));
+    if ext.direction != ExtrusionDirection::Both {
+        m.insert(
+            "direction".into(),
+            Value::String(ext.direction.as_str().into()),
+        );
+    }
+    m.insert(
+        "bevelStyle".into(),
+        Value::String(ext.bevel_style.as_str().into()),
+    );
+    m.insert("bevelDepth".into(), json!(ext.bevel_depth));
+    m.insert("bevelSegments".into(), json!(ext.bevel_segments));
+    m.insert(
+        "frontMaterial".into(),
+        extrusion_material_to_value(&ext.front_material),
+    );
+    m.insert(
+        "bevelMaterial".into(),
+        extrusion_material_to_value(&ext.bevel_material),
+    );
+    m.insert(
+        "sideMaterial".into(),
+        extrusion_material_to_value(&ext.side_material),
+    );
+    Value::Object(m)
 }

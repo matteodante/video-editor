@@ -111,6 +111,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     const html = renderToStaticMarkup(<ExtrusionInspector extrusion={ext} onChange={() => {}} />)
     expect(html).toContain('data-testid="scene3d-extrusion-inspector"')
     expect(html).toContain('data-testid="extrusion-depth-input"')
+    expect(html).toContain('data-testid="extrusion-direction"')
     expect(html).toContain('data-testid="extrusion-bevel-style"')
     expect(html).toContain('data-testid="extrusion-bevel-depth"')
     expect(html).toContain('data-testid="extrusion-bevel-segments"')

@@ -14,13 +14,13 @@ pub(crate) use timeline::validate_timeline;
 pub use types::{
     AdjustmentLayer, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode,
     CameraViewPreset, ClipLook, ColorManagement, Composition, Content, Controller,
-    CustomCameraOrbit, Draw, EmbeddedAudio, ExtrusionBevelStyle, ExtrusionMaterial,
-    ExtrusionSettings, Fog3dMode, Fog3dSettings, GltfModelRef, Layer, LayerMaterial3D, LayerStyle,
-    Light3D, Light3DKind, LightFalloff, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
-    MediaFit, MetadataValue, MotionBlurSpec, Project, ResolvedLight3D, Scene3dCameraState,
-    Scene3dSettings, ShadowPiece, ShadowRange, Sky3dKind, Sky3dSettings, StabilizationSettings,
-    Timeline, TimelineMarker, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw,
-    TriangleDirection, WorkingFormat,
+    CustomCameraOrbit, Draw, EmbeddedAudio, ExtrusionBevelStyle, ExtrusionDirection,
+    ExtrusionMaterial, ExtrusionSettings, Fog3dMode, Fog3dSettings, GltfModelRef, Layer,
+    LayerMaterial3D, LayerStyle, Light3D, Light3DKind, LightFalloff, MaskBooleanMode, MaskLayer,
+    MaskShapeKind, MaskVertex, MediaFit, MetadataValue, MotionBlurSpec, Project, ResolvedLight3D,
+    Scene3dCameraState, Scene3dSettings, ShadowPiece, ShadowRange, Sky3dKind, Sky3dSettings,
+    StabilizationSettings, Timeline, TimelineMarker, TrackMatte, TrackMatteMode, Transform3D,
+    TransitionDraw, TriangleDirection, WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]

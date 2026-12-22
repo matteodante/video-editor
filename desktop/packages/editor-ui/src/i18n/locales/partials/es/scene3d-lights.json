@@ -46,7 +46,13 @@
       "bevelSegments": "Segmentos de bisel",
       "frontMaterial": "Material frontal",
       "bevelMaterial": "Material de bisel",
-      "sideMaterial": "Material lateral"
+      "sideMaterial": "Material lateral",
+      "direction": "Dirección",
+      "directions": {
+        "both": "Ambos (Centrado)",
+        "back": "Atrás (+Z)",
+        "front": "Adelante (-Z)"
+      }
     },
     "material": {
       "title": "Material 3D",

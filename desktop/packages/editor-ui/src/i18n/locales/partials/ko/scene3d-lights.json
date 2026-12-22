@@ -46,7 +46,13 @@
       "bevelSegments": "베벨 세그먼트",
       "frontMaterial": "전면 재질",
       "bevelMaterial": "베벨 재질",
-      "sideMaterial": "측면 재질"
+      "sideMaterial": "측면 재질",
+      "direction": "방향",
+      "directions": {
+        "both": "양방향 (중앙)",
+        "back": "뒤쪽 (+Z)",
+        "front": "앞쪽 (-Z)"
+      }
     },
     "material": {
       "title": "3D 재질",

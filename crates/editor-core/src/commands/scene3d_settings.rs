@@ -5,7 +5,8 @@ use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
 };
 use crate::project::{
-    ExtrusionMaterial, Fog3dMode, LayerMaterial3D, Project, Scene3dSettings, Sky3dKind,
+    ExtrusionBevelStyle, ExtrusionDirection, ExtrusionMaterial, ExtrusionSettings, Fog3dMode,
+    LayerMaterial3D, Project, Scene3dSettings, Sky3dKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +115,8 @@ pub struct ExtrusionSettingsSpec {
     #[serde(default)]
     pub depth: Option<f64>,
     #[serde(default)]
+    pub direction: Option<String>,
+    #[serde(default)]
     pub bevel_style: Option<String>,
     #[serde(default)]
     pub bevel_depth: Option<f64>,
@@ -197,6 +200,59 @@ pub(super) fn apply_material_spec(
         out.reflection = refl;
     }
     Ok(out)
+}
+
+pub(super) fn apply_extrusion_spec(
+    base: ExtrusionSettings,
+    spec: &ExtrusionSettingsSpec,
+) -> Result<ExtrusionSettings, SessionError> {
+    let mut next = base;
+    if let Some(depth) = spec.depth {
+        if !depth.is_finite() || depth < 0.0 {
+            return Err(SessionError::Invalid {
+                reason: "`extrusion.depth` must be finite and >= 0".into(),
+            });
+        }
+        next.depth = depth;
+    }
+    if let Some(dir_str) = &spec.direction {
+        next.direction =
+            ExtrusionDirection::from_str_id(dir_str).ok_or_else(|| SessionError::Invalid {
+                reason: format!("unknown extrusion direction `{dir_str}`"),
+            })?;
+    }
+    if let Some(style_str) = &spec.bevel_style {
+        next.bevel_style =
+            ExtrusionBevelStyle::from_str_id(style_str).ok_or_else(|| SessionError::Invalid {
+                reason: format!("unknown bevel style `{style_str}`"),
+            })?;
+    }
+    if let Some(bevel_depth) = spec.bevel_depth {
+        if !bevel_depth.is_finite() || bevel_depth < 0.0 {
+            return Err(SessionError::Invalid {
+                reason: "`extrusion.bevelDepth` must be finite and >= 0".into(),
+            });
+        }
+        next.bevel_depth = bevel_depth;
+    }
+    if let Some(segs) = spec.bevel_segments {
+        if segs == 0 || segs > 16 {
+            return Err(SessionError::Invalid {
+                reason: "`extrusion.bevelSegments` must be in 1..=16".into(),
+            });
+        }
+        next.bevel_segments = segs;
+    }
+    if let Some(mat) = &spec.front_material {
+        next.front_material = apply_material_spec(next.front_material, mat, "frontMaterial")?;
+    }
+    if let Some(mat) = &spec.bevel_material {
+        next.bevel_material = apply_material_spec(next.bevel_material, mat, "bevelMaterial")?;
+    }
+    if let Some(mat) = &spec.side_material {
+        next.side_material = apply_material_spec(next.side_material, mat, "sideMaterial")?;
+    }
+    Ok(next)
 }
 
 fn apply_layer_material_patch(

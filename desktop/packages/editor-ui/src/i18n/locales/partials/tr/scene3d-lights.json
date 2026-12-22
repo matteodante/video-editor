@@ -46,7 +46,13 @@
       "bevelSegments": "Eğim Segmentleri",
       "frontMaterial": "Ön Malzeme",
       "bevelMaterial": "Eğim Malzemesi",
-      "sideMaterial": "Yan Malzeme"
+      "sideMaterial": "Yan Malzeme",
+      "direction": "Yön",
+      "directions": {
+        "both": "İki Yön (Ortalı)",
+        "back": "Arka (+Z)",
+        "front": "Ön (-Z)"
+      }
     },
     "material": {
       "title": "3B Malzeme",

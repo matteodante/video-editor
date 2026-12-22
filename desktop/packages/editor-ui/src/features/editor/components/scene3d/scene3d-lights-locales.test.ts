@@ -3,6 +3,7 @@ import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTranslator } from '@/i18n/test-locale-trees'
 import {
   EXTRUSION_BEVEL_STYLES,
+  EXTRUSION_DIRECTIONS,
   FOG3D_MODES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
@@ -51,6 +52,8 @@ const KEYS = [
   'scene3dLights.extrusion.title',
   'scene3dLights.extrusion.enable',
   'scene3dLights.extrusion.depth',
+  'scene3dLights.extrusion.direction',
+  ...EXTRUSION_DIRECTIONS.map((d) => `scene3dLights.extrusion.directions.${d}`),
   'scene3dLights.extrusion.bevelStyle',
   ...EXTRUSION_BEVEL_STYLES.map((s) => `scene3dLights.extrusion.bevelStyles.${s}`),
   'scene3dLights.extrusion.bevelDepth',

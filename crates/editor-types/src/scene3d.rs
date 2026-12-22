@@ -453,6 +453,39 @@ impl ExtrusionBevelStyle {
     }
 }
 
+/// Direction in which 3D extrusion grows relative to the layer's local `z = 0` plane.
+/// - `Both` (default): grows symmetrically across `[-depth / 2, +depth / 2]`.
+/// - `Back`: keeps the front cap flush on `z = 0` and grows backward into `[0, +depth]` (away from the default camera).
+/// - `Front`: keeps the back cap flush on `z = 0` and grows forward into `[-depth, 0]` (toward the default camera).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ExtrusionDirection {
+    #[default]
+    Both,
+    Back,
+    Front,
+}
+
+impl ExtrusionDirection {
+    pub const ALL: [Self; 3] = [Self::Both, Self::Back, Self::Front];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Both => "both",
+            Self::Back => "back",
+            Self::Front => "front",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "both" => Some(Self::Both),
+            "back" => Some(Self::Back),
+            "front" => Some(Self::Front),
+            _ => None,
+        }
+    }
+}
+
 /// PBR surface material for front, bevel, or side faces of an extruded 3D shape/text layer.
 /// Shares the same lighting, shadow, roughness, metallic, and reflection vocabulary as
 /// [`LayerMaterial3D`].
@@ -529,8 +562,10 @@ impl Default for LayerMaterial3D {
 /// 3D extrusion geometry and per-face PBR materials attached to a 3D text or vector shape layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ExtrusionSettings {
-    /// Extrusion thickness along `+Z` in composition pixels.
+    /// Total extrusion thickness in composition pixels.
     pub depth: f64,
+    /// Direction of extrusion relative to the layer's local `z = 0` plane (`both` default: `[-depth/2, +depth/2]`, `back`: `[0, +depth]`, `front`: `[-depth, 0]`).
+    pub direction: ExtrusionDirection,
     pub bevel_style: ExtrusionBevelStyle,
     /// Bevel width and Z depth in composition pixels.
     pub bevel_depth: f64,
@@ -545,6 +580,7 @@ impl Default for ExtrusionSettings {
     fn default() -> Self {
         Self {
             depth: 40.0,
+            direction: ExtrusionDirection::Both,
             bevel_style: ExtrusionBevelStyle::Angular,
             bevel_depth: 4.0,
             bevel_segments: 4,
