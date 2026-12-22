@@ -446,14 +446,6 @@ fn text_painter_mask_eviction_does_not_overwrite_unsubmitted_mask() {
     });
 
     let make_outline_mask = |x0: f32, x1: f32| -> MaskSet {
-        let mut set = MaskSet::default();
-        set.count = 1;
-        set.segments = vec![
-            [x0, 0.0, x1, 0.0],
-            [x1, 0.0, x1, h as f32],
-            [x1, h as f32, x0, h as f32],
-            [x0, h as f32, x0, 0.0],
-        ];
         let mut masks = [MaskShape::default(); MAX_MASKS];
         masks[0] = MaskShape {
             coverage: MaskCoverage::Outline,
@@ -465,8 +457,16 @@ fn text_painter_mask_eviction_does_not_overwrite_unsubmitted_mask() {
             mode: editor_types::layer::MaskBooleanMode::Add,
             expansion: 0.0,
         };
-        set.masks = masks;
-        set
+        MaskSet {
+            count: 1,
+            segments: vec![
+                [x0, 0.0, x1, 0.0],
+                [x1, 0.0, x1, h as f32],
+                [x1, h as f32, x0, h as f32],
+                [x0, h as f32, x0, 0.0],
+            ],
+            masks,
+        }
     };
 
     let mask_left = make_outline_mask(0.0, 512.0);

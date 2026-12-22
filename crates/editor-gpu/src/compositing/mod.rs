@@ -621,7 +621,7 @@ enum PictureBacking {
 /// Returns `true` if any pixel in tightly-packed `RGBA8` `rgba` has alpha `< 255`.
 /// Short-circuits on the first translucent pixel so scanning is cheap and cached on [`Picture`].
 pub fn rgba8_has_alpha(rgba: &[u8]) -> bool {
-    rgba.chunks_exact(4).any(|px| px[3] < 255)
+    rgba.as_chunks::<4>().0.iter().any(|px| px[3] < 255)
 }
 
 #[derive(Clone)]
