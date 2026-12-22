@@ -6,7 +6,15 @@ import { Button } from '@/components/ui/button'
 import { useSpeedCurvePanelStore } from '@/studio/speed/panel'
 import { MotionBlurRows } from '@/studio/motion-blur/ui/MotionBlurRows'
 import { useSelectionStore } from '@/shared/state/selection'
-import type { TimelineItem, VideoItem, AudioItem, CompositionItem } from '@/types/timeline'
+import type {
+  TimelineItem,
+  VideoItem,
+  AudioItem,
+  CompositionItem,
+  ImageItem,
+  TextItem,
+  ShapeItem,
+} from '@/types/timeline'
 import type { CropSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
 import {
@@ -61,7 +69,8 @@ interface VideoSectionProps {
 type CropEdge = 'left' | 'right' | 'top' | 'bottom'
 type CropProperty = 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom' | 'cropSoftness'
 type CropDimensions = { width: number; height: number }
-type CropItem = VideoItem | CompositionItem
+type PlaybackItem = VideoItem | CompositionItem
+type CropItem = VideoItem | ImageItem | CompositionItem | TextItem | ShapeItem
 type ResolvedCropState = {
   crop: CropSettings | undefined
   dimensions: CropDimensions
@@ -86,10 +95,15 @@ function getCropDimensions(item: CropItem): CropDimensions {
       height: Math.max(1, item.compositionHeight),
     }
   }
-
+  if (item.type === 'video' || item.type === 'image') {
+    return {
+      width: Math.max(1, item.sourceWidth ?? item.transform?.width ?? DEFAULT_PROJECT_WIDTH),
+      height: Math.max(1, item.sourceHeight ?? item.transform?.height ?? DEFAULT_PROJECT_HEIGHT),
+    }
+  }
   return {
-    width: Math.max(1, item.sourceWidth ?? item.transform?.width ?? DEFAULT_PROJECT_WIDTH),
-    height: Math.max(1, item.sourceHeight ?? item.transform?.height ?? DEFAULT_PROJECT_HEIGHT),
+    width: Math.max(1, item.transform?.width ?? DEFAULT_PROJECT_WIDTH),
+    height: Math.max(1, item.transform?.height ?? DEFAULT_PROJECT_HEIGHT),
   }
 }
 
@@ -165,10 +179,23 @@ export function VideoSection({ items }: VideoSectionProps) {
     [items],
   )
 
+  const playbackItems = useMemo(
+    () =>
+      items.filter(
+        (item): item is PlaybackItem => item.type === 'video' || item.type === 'composition',
+      ),
+    [items],
+  )
+
   const cropItems = useMemo(
     () =>
       items.filter(
-        (item): item is CropItem => item.type === 'video' || item.type === 'composition',
+        (item): item is CropItem =>
+          item.type === 'video' ||
+          item.type === 'image' ||
+          item.type === 'composition' ||
+          item.type === 'text' ||
+          (item.type === 'shape' && !item.isMask),
       ),
     [items],
   )
@@ -222,7 +249,7 @@ export function VideoSection({ items }: VideoSectionProps) {
   }, [cropItems, currentFrame, keyframesByItemId, sessionEvaluatedById])
 
   const speed = getMixedValue(
-    cropItems,
+    playbackItems,
     (item) =>
       resolveEffectiveItemSpeed(item, compositionById, keyframesByItemId, {
         activeCompositionId,
@@ -473,10 +500,11 @@ export function VideoSection({ items }: VideoSectionProps) {
     }
   }, [videoItemIds])
 
-  if (cropItems.length === 0) return null
+  if (cropItems.length === 0 && playbackItems.length === 0) return null
 
   return (
     <>
+      {playbackItems.length > 0 && (
       <PropertySection title={t('editor.videoSection.playback')} icon={Video} defaultOpen={true}>
         <PropertyRow label={t('editor.videoSection.speed')}>
           <div className="flex items-center gap-1 w-full">
@@ -571,7 +599,9 @@ export function VideoSection({ items }: VideoSectionProps) {
           </>
         )}
       </PropertySection>
+      )}
 
+      {cropItems.length > 0 && (
       <PropertySection title={t('editor.videoSection.cropping')} icon={Crop} defaultOpen={true}>
         <PropertyRow label={t('editor.videoSection.cropLeft')}>
           <div className="flex items-center gap-1 w-full">
@@ -733,6 +763,7 @@ export function VideoSection({ items }: VideoSectionProps) {
           </div>
         </PropertyRow>
       </PropertySection>
+      )}
     </>
   )
 }

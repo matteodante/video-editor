@@ -12,7 +12,7 @@ import {
   setDefaultRootTimelineTracks,
 } from '@/features/timeline/test-helpers'
 import type { ItemKeyframes } from '@/types/keyframe'
-import type { VideoItem } from '@/types/timeline'
+import type { TextItem, TimelineItem, VideoItem } from '@/types/timeline'
 import type { SliderInput } from '../components'
 import { VideoSection } from './video-section'
 
@@ -39,7 +39,7 @@ vi.mock('@/features/editor/deps/timeline-store', async (importOriginal) => {
 const clip = (id: string, from = 0, crop?: VideoItem['crop']) =>
   makeTimelineVideoItem({ id, from, sourceWidth: 320, sourceHeight: 180, crop })
 
-async function open(items: VideoItem[], keyframes: ItemKeyframes[] = []) {
+async function open(items: TimelineItem[], keyframes: ItemKeyframes[] = []) {
   useItemsStore.getState().setItems(items)
   useKeyframesStore.getState().setKeyframes(keyframes)
   installTestSessionBridge()
@@ -126,5 +126,23 @@ describe('crop inspector', () => {
     controls[0]!.onChange(240)
     await useSessionStore.getState().flush()
     expect(storedCrop('a')).toMatchObject({ left: 0.75, right: 0.5 })
+  })
+
+  it('exposes crop controls for text layers using transform dimensions', async () => {
+    const textItem: TextItem = {
+      id: 't1',
+      type: 'text',
+      trackId: 'track-1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Title',
+      text: 'Hello',
+      color: '#ffffff',
+      transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0, opacity: 1 },
+    }
+    await open([textItem])
+    controls[1]!.onChange(100)
+    await useSessionStore.getState().flush()
+    expect(storedCrop('t1')).toMatchObject({ right: 0.5 })
   })
 })

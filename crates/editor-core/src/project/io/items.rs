@@ -1098,7 +1098,7 @@ pub(super) fn item(
         .get("crop")
         .map(|v| crop(v, &what, warnings))
         .transpose()?;
-    let crop = if matches!(kind, "text" | "subtitle" | "null") {
+    let crop = if matches!(kind, "subtitle" | "null") {
         None
     } else {
         crop

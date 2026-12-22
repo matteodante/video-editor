@@ -663,7 +663,20 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         pre_size,
                         Some(Signal::Sdr),
                     )?;
-                    let warped = warper.warp(self.device, encoder, &picture, &pinned.mesh, size);
+                    let cropped = if placement.viewport
+                        != [0.0, 0.0, pre_size.0 as f32, pre_size.1 as f32]
+                        || placement.feather != [0.0; 4]
+                        || placement.masks.count > 0
+                    {
+                        self.place_on_canvas(
+                            encoder,
+                            &(placement, Source::Drawn(picture)),
+                            pre_size,
+                        )?
+                    } else {
+                        picture
+                    };
+                    let warped = warper.warp(self.device, encoder, &cropped, &pinned.mesh, size);
                     out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
                 } else {
                     let picture =
@@ -763,7 +776,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 pre_size,
                 Some(Signal::Sdr),
             )?;
-            let warped = warper.warp(self.device, encoder, &picture, &pinned.mesh, size);
+            let cropped = if text.placement.viewport
+                != [0.0, 0.0, pre_size.0 as f32, pre_size.1 as f32]
+                || text.placement.feather != [0.0; 4]
+                || text.placement.masks.count > 0
+            {
+                self.place_on_canvas(encoder, &(text.placement, Source::Drawn(picture)), pre_size)?
+            } else {
+                picture
+            };
+            let warped = warper.warp(self.device, encoder, &cropped, &pinned.mesh, size);
             out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
         } else {
             let picture = kit

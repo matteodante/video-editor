@@ -70,10 +70,16 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         ...styleAndEffectProperties,
       ]
     case 'text':
-      return [...VISUAL_ANIMATABLE_PROPERTIES, ...TEXT_ANIMATABLE_PROPERTIES, ...styleAndEffectProperties]
+      return [
+        ...VISUAL_ANIMATABLE_PROPERTIES,
+        ...VIDEO_ANIMATABLE_PROPERTIES,
+        ...TEXT_ANIMATABLE_PROPERTIES,
+        ...styleAndEffectProperties,
+      ]
     case 'shape':
       return [
         ...VISUAL_ANIMATABLE_PROPERTIES,
+        ...(item.isMask ? [] : VIDEO_ANIMATABLE_PROPERTIES),
         'trimPathStart',
         'trimPathEnd',
         'trimPathOffset',
@@ -90,6 +96,10 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
     case 'controller':
       return CONTROLLER_ANIMATABLE_PROPERTIES
     default:
-      return [...VISUAL_ANIMATABLE_PROPERTIES, ...styleAndEffectProperties]
+      return [
+        ...VISUAL_ANIMATABLE_PROPERTIES,
+        ...(item.type === 'image' ? VIDEO_ANIMATABLE_PROPERTIES : []),
+        ...styleAndEffectProperties,
+      ]
   }
 }

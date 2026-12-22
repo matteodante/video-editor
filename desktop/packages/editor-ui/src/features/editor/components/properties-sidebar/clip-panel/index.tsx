@@ -761,7 +761,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
 
   const {
     hasVisualItems,
-    hasVideoItems,
     hasCompositionItems,
     hasLottieItems,
     hasGifItems,
@@ -1122,7 +1121,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 aspectLocked={aspectLocked}
                 onAspectLockToggle={handleAspectLockToggle}
               />
-              {(hasVideoItems || hasCompositionItems) && <VideoSection items={selectedItems} />}
+              {hasVisualItems && <VideoSection items={selectedItems} />}
               {hasCompositionItems && <TimeRemapSection items={selectedItems} />}
               {extraClipSections.map((ExtraSection, index) => (
                 <ExtraSection key={index} items={selectedItems} />

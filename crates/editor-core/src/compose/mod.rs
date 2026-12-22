@@ -1,3 +1,4 @@
+mod box_crop;
 mod placement;
 mod properties;
 mod text_shape;

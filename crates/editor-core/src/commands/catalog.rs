@@ -84,7 +84,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setCrop",
         domain: "timeline",
-        description: "Set or clear crop properties on a layer",
+        description: "Set or clear crop properties on any visual layer (text, shape, composition, image, video) in 2D and 3D",
         params: "{ itemId, crop: { left?, right?, top?, bottom?, softness?, refit? } | null, compositionId? }",
         mutates_timeline: false,
     },

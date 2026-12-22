@@ -1,3 +1,4 @@
+use super::box_crop::apply_box_crop;
 use super::placement::{anchor_y_explicit, faded_opacity, mask_set};
 use super::{Scene, layer_node};
 use crate::graph;
@@ -407,7 +408,7 @@ fn text_frame_inner(
                 eff.preset_id == crate::text_motion::TextMotionPresetId::SlideMask
             })
     });
-    let clip = if !slide_mask_active {
+    let mut clip = if !slide_mask_active {
         [0.0, 0.0, w, h]
     } else {
         let corners = [
@@ -462,6 +463,21 @@ fn text_frame_inner(
             [0.0, 0.0, w, h]
         }
     };
+    let mut feather = [0.0f32; 4];
+    let box_top = top + (height - resolved.height) / 2.0;
+    if !apply_box_crop(
+        scene,
+        layer,
+        relative_frame,
+        (left, box_top, width, resolved.height),
+        matrix,
+        &mut clip,
+        &mut feather,
+        &mut masks,
+        "text",
+    )? {
+        return Ok(None);
+    }
     Ok(Some(TextFrame {
         layout: laid,
         origin: (left, top),
@@ -474,7 +490,7 @@ fn text_frame_inner(
             blend_mode: if strip_transform { 0 } else { layer.blend_mode },
             rounded: None,
             mip_level: 0,
-            feather: [0.0; 4],
+            feather,
             masks,
         },
         turn,
@@ -482,6 +498,63 @@ fn text_frame_inner(
         relative_frame,
         duration_in_frames,
         fps: scene.fps,
+    }))
+}
+
+/// Builds a cropped `LayerPlacement` for a vector shape layer painted onto `paint_canvas`.
+#[allow(clippy::too_many_arguments)]
+fn cropped_shape_placement(
+    scene: &Scene,
+    layer: &Layer,
+    resolved: &crate::transforms::ResolvedTransform,
+    paint_canvas: (f64, f64),
+    flip_h: bool,
+    flip_v: bool,
+    opacity: f64,
+    blend_mode: u32,
+    mut masks: MaskSet,
+    frame: i64,
+) -> Result<Option<LayerPlacement>, ProjectError> {
+    let (w, h) = (paint_canvas.0 as f32, paint_canvas.1 as f32);
+    let mut clip = [0.0, 0.0, w, h];
+    let mut feather = [0.0f32; 4];
+    let left = paint_canvas.0 / 2.0 + resolved.x - resolved.width / 2.0;
+    let top = paint_canvas.1 / 2.0 + resolved.y - resolved.height / 2.0;
+    let matrix = (resolved.rotation != 0.0 || flip_h || flip_v).then(|| {
+        let [a, b, c, d, e, f] = Turn {
+            cx: left + resolved.anchor_x,
+            cy: top + resolved.anchor_y,
+            degrees: resolved.rotation,
+            flip_h,
+            flip_v,
+        }
+        .matrix();
+        Affine { a, b, c, d, e, f }
+    });
+    let relative_frame = scene.frame_time(frame) - layer.from as f64;
+    if !apply_box_crop(
+        scene,
+        layer,
+        relative_frame,
+        (left, top, resolved.width, resolved.height),
+        matrix,
+        &mut clip,
+        &mut feather,
+        &mut masks,
+        "shape",
+    )? {
+        return Ok(None);
+    }
+    Ok(Some(LayerPlacement {
+        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        media: [0.0, 0.0, w, h],
+        viewport: [clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]],
+        opacity: opacity as f32,
+        blend_mode,
+        rounded: None,
+        mip_level: 0,
+        feather,
+        masks,
     }))
 }
 
@@ -563,18 +636,21 @@ pub fn shape_frame_with_modifiers(
     if paint.draws.is_empty() {
         return Ok(None);
     }
-    let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
     let masks = mask_set(scene, layer, frame)?;
-    let placement = LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w, h],
-        viewport: [0.0, 0.0, w, h],
-        opacity: opacity as f32,
-        blend_mode: layer.blend_mode,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
+    let Some(placement) = cropped_shape_placement(
+        scene,
+        layer,
+        &resolved,
+        scene.canvas,
+        resolved.flip_horizontal,
+        resolved.flip_vertical,
+        opacity,
+        layer.blend_mode,
         masks,
+        frame,
+    )?
+    else {
+        return Ok(None);
     };
     Ok(Some((placement, paint)))
 }
@@ -673,22 +749,25 @@ fn shape_frame_inner(
     if paint.draws.is_empty() {
         return Ok(None);
     }
-    let (w, h) = (paint_canvas.0 as f32, paint_canvas.1 as f32);
     let masks = if strip_transform {
         MaskSet::default()
     } else {
         mask_set(scene, layer, frame)?
     };
-    let placement = LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w, h],
-        viewport: [0.0, 0.0, w, h],
-        opacity: opacity as f32,
-        blend_mode: if strip_transform { 0 } else { layer.blend_mode },
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
+    let Some(placement) = cropped_shape_placement(
+        scene,
+        layer,
+        &resolved,
+        paint_canvas,
+        flip_h,
+        flip_v,
+        opacity,
+        if strip_transform { 0 } else { layer.blend_mode },
         masks,
+        frame,
+    )?
+    else {
+        return Ok(None);
     };
     Ok(Some((placement, paint)))
 }
