@@ -56,17 +56,19 @@ impl Scene3dShadingOptions {
     }
 
     pub fn for_scene(linear_shading: bool, color_managed: bool) -> Self {
-        if !linear_shading {
-            Self::legacy()
-        } else if color_managed {
+        if color_managed {
+            // Colour-managed projects (e.g. ACEScg) are already scene-referred linear:
+            // never apply sRGB decode/encode and never clamp HDR values above 1.0.
             Self {
                 linear_shading: true,
                 decode_srgb_input: false,
                 encode_srgb_output: false,
                 ..Self::default()
             }
-        } else {
+        } else if linear_shading {
             Self::linear_srgb()
+        } else {
+            Self::legacy()
         }
     }
 
