@@ -4,7 +4,7 @@
 use crate::render_graph::particles::ParticlePass;
 use crate::scene::{FrameDrawer, TextKit};
 use editor_core::compose::Scene;
-use editor_core::project::Scene3dCameraState;
+use editor_core::project::{Content, Scene3dCameraState};
 use editor_core::scene3d::RenderBin;
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::pool::{PooledTexture, texture_bytes};
@@ -242,7 +242,15 @@ pub(super) fn check_scene_3d_memory_budget(
 }
 
 /// Number of sub-frame samples recorded per command-buffer submission batch.
-pub(super) fn motion_blur_batch_size(per_sample_bytes: u64) -> u32 {
+pub(super) fn motion_blur_batch_size(per_sample_bytes: u64, bins: &[RenderBin]) -> u32 {
+    // The canvas estimate excludes the intermediate textures drawn inside precomps.
+    // Submit each such sample separately so the queue can retire those resources.
+    if bins.iter().any(|bin| {
+        matches!(bin, RenderBin::Bin3D { items, .. }
+        if items.iter().any(|item| matches!(item.layer.content, Content::Composition { .. })))
+    }) {
+        return 1;
+    }
     if per_sample_bytes >= HEAVY_SAMPLE_THRESHOLD_BYTES {
         HEAVY_BATCH_SAMPLES
     } else {
@@ -623,4 +631,39 @@ pub(super) fn draw_particle_only_bin(
         );
     }
     Rc::new(renderer.finalize_bin(drawer.device, encoder, target, camera))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_core::project::{Project, SCHEMA_VERSION};
+
+    #[test]
+    fn nested_3d_content_bounds_batches_even_when_the_canvas_is_small() -> Result<(), String> {
+        let project = Project::parse(&serde_json::json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "metadata": {"width": 640, "height": 360, "fps": 30},
+            "timeline": {
+                "tracks": [{"id":"t","name":"Video","kind":"video","order":0}],
+                "items": [
+                    {"id":"pre","type":"composition","trackId":"t","compositionId":"sub",
+                     "from":0,"durationInFrames":30,"compositionWidth":640,"compositionHeight":360,
+                     "transform3d":{"is3d":true}},
+                    {"id":"shape","type":"shape","shapeType":"rectangle","trackId":"t",
+                     "from":30,"durationInFrames":30,"transform3d":{"is3d":true}}
+                ],
+                "compositions": [{"id":"sub","name":"Sub","width":640,"height":360,
+                    "fps":30,"durationInFrames":30,"tracks":[],"items":[]}]
+            }
+        }).to_string()).map_err(|e| e.to_string())?;
+        let scene = Scene::root(&project);
+        let bins = |frame| editor_core::scene3d::split_render_bins(&project, &scene, frame, true);
+        assert_eq!(motion_blur_batch_size(0, &bins(0)), 1);
+        assert_eq!(motion_blur_batch_size(0, &bins(30)), LIGHT_BATCH_SAMPLES);
+        assert_eq!(
+            motion_blur_batch_size(HEAVY_SAMPLE_THRESHOLD_BYTES, &bins(30)),
+            HEAVY_BATCH_SAMPLES
+        );
+        Ok(())
+    }
 }

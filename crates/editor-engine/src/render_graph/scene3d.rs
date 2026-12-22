@@ -459,7 +459,7 @@ fn execute_scene_3d_inner(
             .queue
             .or_else(|| drawer.video.and_then(|v| v.queue))
             .or_else(|| drawer.text.map(|t| t.queue));
-        let batch_size = motion_blur_batch_size(per_sample_bytes);
+        let batch_size = motion_blur_batch_size(per_sample_bytes, &first_bins);
         let mut prev_submission: Option<wgpu::SubmissionIndex> = None;
         let convert_srgb = drawer.color.is_none();
         let mut diag = RenderGraphDiagnostics::default();
