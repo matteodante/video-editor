@@ -204,6 +204,30 @@ fn hash_metadata(h: &mut DefaultHasher, v: &MetadataValue) {
 }
 
 fn hash_shape_style(h: &mut DefaultHasher, s: &ShapeStyle, metadata: Option<&MetadataValue>) {
+    // A new field must be added to the hash below: this pattern stops compiling until it is.
+    let ShapeStyle {
+        shape: _,
+        corner_radius: _,
+        aspect_locked: _,
+        path_closed: _,
+        fill_enabled: _,
+        fill_color: _,
+        fill_gradient: _,
+        stroke_enabled: _,
+        stroke_color: _,
+        stroke_width: _,
+        stroke_cap: _,
+        stroke_join: _,
+        stroke_miter_limit: _,
+        trim_start: _,
+        trim_end: _,
+        trim_offset: _,
+        taper_start_width: _,
+        taper_end_width: _,
+        taper_start_length: _,
+        taper_end_length: _,
+        live_path_vertices: _,
+    } = s;
     match &s.shape {
         MaskShapeKind::Rectangle => 0u8.hash(h),
         MaskShapeKind::Ellipse => 1u8.hash(h),
@@ -277,6 +301,33 @@ fn hash_shape_style(h: &mut DefaultHasher, s: &ShapeStyle, metadata: Option<&Met
 }
 
 fn hash_text_style(h: &mut DefaultHasher, t: &TextStyle) {
+    // A new field must be added to the hash below: this pattern stops compiling until it is.
+    let TextStyle {
+        text: _,
+        font_size: _,
+        font_family: _,
+        font_weight: _,
+        color: _,
+        letter_spacing: _,
+        line_height: _,
+        align: _,
+        vertical: _,
+        padding: _,
+        background: _,
+        background_radius: _,
+        underline: _,
+        stroke: _,
+        shadow: _,
+        spans: _,
+        inline: _,
+        preset: _,
+        preset_id: _,
+        motion: _,
+        animators: _,
+        path: _,
+        text_role: _,
+        caption_source: _,
+    } = t;
     t.text.hash(h);
     hash_f64(h, t.font_size);
     t.font_family.hash(h);
