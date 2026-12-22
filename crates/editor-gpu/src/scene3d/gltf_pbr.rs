@@ -9,8 +9,8 @@ use crate::scene3d::lights::{
 };
 use crate::scene3d::{Scene3dBinTarget, Scene3dCamera};
 use crate::working::{self, WorkingFormat};
-use editor_types::scene3d::{ExtrusionMaterial, ResolvedLight3D};
-use glam::{Mat3, Mat4};
+use editor_types::scene3d::ResolvedLight3D;
+use glam::Mat4;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
@@ -146,38 +146,6 @@ impl Default for PbrMaterialParams {
     }
 }
 
-impl From<&ExtrusionMaterial> for PbrMaterialParams {
-    fn from(m: &ExtrusionMaterial) -> Self {
-        let reflection = m.reflection.clamp(0.0, 4.0) as f32;
-        Self {
-            base_color: [
-                m.base_color[0] as f32,
-                m.base_color[1] as f32,
-                m.base_color[2] as f32,
-                m.base_color[3] as f32,
-            ],
-            metallic: m.metallic.clamp(0.0, 1.0) as f32,
-            roughness: m.roughness.clamp(0.04, 1.0) as f32,
-            ibl_intensity: if m.accepts_lights { 0.4 } else { 0.0 },
-            opacity: 1.0,
-            emissive: [
-                m.emissive[0] as f32,
-                m.emissive[1] as f32,
-                m.emissive[2] as f32,
-            ],
-            alpha_cutoff: 1.0e-4,
-            casts_shadows: m.casts_shadows,
-            receives_shadows: m.receives_shadows,
-            shadow_strength: m.shadow_strength.clamp(0.0, 1.0) as f32,
-            reflection,
-            fresnel_glass: reflection > 1e-5 && m.base_color[3] < 0.999,
-            double_sided: false,
-            unlit: !m.accepts_lights,
-            has_alpha: m.base_color[3] < 0.999,
-        }
-    }
-}
-
 /// One mesh sub-range draw submitted to [`PbrMeshRenderer`].
 pub struct PbrDrawItem<'a> {
     pub mesh: &'a GpuMesh,
@@ -190,18 +158,7 @@ pub struct PbrDrawItem<'a> {
     pub clamp_uv: bool,
 }
 
-/// Computes the inverse-transpose normal matrix (packed in a 4x4) for transforming local normals
-/// into world space even under non-uniform scaling.
-pub fn normal_matrix_from_model(model: Mat4) -> Mat4 {
-    let m3 = Mat3::from_mat4(model);
-    let det = m3.determinant();
-    let n3 = if det.abs() > 1e-8 {
-        m3.inverse().transpose()
-    } else {
-        Mat3::IDENTITY
-    };
-    Mat4::from_mat3(n3)
-}
+pub use super::lights::{PbrReuseScratch, normal_matrix_from_model};
 
 /// GPU Cook-Torrance GGX PBR + IBL + 3x3 PCF shadow-atlas renderer.
 /// Uses [`TexturePool`] exclusively for all temporary shadow maps and fallback textures (zero `.create_texture(` calls).
@@ -504,6 +461,37 @@ impl PbrMeshRenderer {
     pub fn draw_meshes_into_with_options(
         &self,
         device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        target: &mut Scene3dBinTarget,
+        clear_target: bool,
+        camera: &Scene3dCamera,
+        lights: &[ResolvedLight3D],
+        draws: &[PbrDrawItem<'_>],
+        global_ibl_scale: f32,
+        shading: Scene3dShadingOptions,
+    ) {
+        self.draw_meshes_into_with_reuse(
+            device,
+            queue,
+            encoder,
+            pool,
+            target,
+            clear_target,
+            camera,
+            lights,
+            draws,
+            global_ibl_scale,
+            shading,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_meshes_into_with_reuse(
+        &self,
+        device: &wgpu::Device,
         _queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
         pool: &TexturePool,
@@ -514,6 +502,7 @@ impl PbrMeshRenderer {
         draws: &[PbrDrawItem<'_>],
         global_ibl_scale: f32,
         shading: Scene3dShadingOptions,
+        mut reuse: Option<PbrReuseScratch<'_>>,
     ) {
         if draws.is_empty() {
             if clear_target {
@@ -556,9 +545,10 @@ impl PbrMeshRenderer {
             })
             .collect();
 
+        let prev_atlas = reuse.as_mut().and_then(|r| r.shadow_atlas.take());
         let (atlas, shadow_slots) = self
             .shadow_renderer
-            .render_shadow_atlas(device, encoder, pool, lights, &casters);
+            .render_shadow_atlas_reusing(device, encoder, pool, lights, &casters, prev_atlas);
 
         // 2. Pack scene light uniforms & bind group.
         let scene_bytes = pack_scene_light_uniforms(
@@ -612,6 +602,9 @@ impl PbrMeshRenderer {
         // recycling a 1x1 pooled texture within the same unsubmitted command buffer stays ordered.
         let needs_white = draws.iter().any(|d| d.base_color_view.is_none());
         let white_tex = needs_white.then(|| {
+            if let Some(existing) = reuse.as_mut().and_then(|r| r.white_tex.take()) {
+                return existing;
+            }
             let tex = pool.take(
                 device,
                 "scene3d pbr white 1x1",
@@ -857,8 +850,15 @@ impl PbrMeshRenderer {
             }
         }
 
-        // Explicitly drop pooled textures so TexturePool returns to 0 live bytes immediately.
-        drop(white_tex);
-        drop(atlas);
+        // Return held targets to caller scratch or drop back to TexturePool immediately.
+        if let Some(r) = reuse {
+            if let Some(wt) = white_tex {
+                *r.white_tex = Some(wt);
+            }
+            *r.shadow_atlas = Some(atlas);
+        } else {
+            drop(white_tex);
+            drop(atlas);
+        }
     }
 }

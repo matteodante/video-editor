@@ -228,6 +228,26 @@ impl Gpu {
     }
 }
 
+/// Best-effort GPU working-set / VRAM budget in bytes for `device`.
+pub fn device_working_set_budget_bytes(device: &wgpu::Device) -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return crate::interop::corevideo::device_recommended_working_set(device);
+    #[cfg(windows)]
+    {
+        let _ = device;
+        ADAPTER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|(_, _, adapter)| crate::interop::d3d11::adapter_vram_bytes(adapter))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = device;
+        None
+    }
+}
+
 pub fn allocated_bytes(device: &wgpu::Device) -> Option<u64> {
     #[cfg(target_os = "macos")]
     return crate::interop::corevideo::device_allocated_bytes(device);

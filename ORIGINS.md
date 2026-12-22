@@ -124,6 +124,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/render_graph/matte.rs` | `v2` | track mattes: the matte layer drawn alone on the canvas as a cached graph node, the layer shown through its alpha or luma before its effects and styles |
 | `crates/editor-engine/src/render_graph/scene3d_layers.rs` | `v2` | per-layer 3D picture rasterisation, extrusion contour extraction, and isolated barrier finishing with neutral local-space transforms |
 | `crates/editor-engine/src/render_graph/scene3d_cache.rs` | `v2` | projection-aware 3D mip-level selection and content-hashed caching for static 3D shapes, texts, and compositions |
+| `crates/editor-engine/src/render_graph/scene3d_assets.rs` | `v2` | file-identity keyed bounded LRU caches for 3D glTF models and extruded meshes |
+| `crates/editor-engine/src/render_graph/scene3d_motion.rs` | `v2` | per-loop 3D motion-blur scratch target reuse, upfront GPU memory validation, and batched submission |
 | `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
 | `crates/editor-engine/tests/hdr10_export_metadata.rs` | `v2` | independent ISO BMFF (`colr`/`mdcv`/`clli`), libavformat probe, and P010 software-decode round-trip verification of HDR10 export metadata vs OpenColorIO CPU reference |
 | `crates/editor-engine/src/project_collect.rs` | `v2` | native Rust Collect Project Files archiver with SHA-256 manifest, lossless packet-copy trimming, handles, and safe path validation |

@@ -48,6 +48,10 @@ pub struct Scene<'a> {
     /// Fractional sub-frame offset added to integer frame queries during 3D motion-blur
     /// accumulation (`0.0` outside sub-frame sampling).
     pub subframe_offset: f64,
+    /// True when an enclosing composition is already executing a multi-sample 3D motion-blur loop
+    /// so nested 3D compositions evaluate at the parent's exact sub-frame time without multiplying
+    /// sample counts (`N * M`).
+    pub parent_sampling_motion_blur: bool,
 }
 
 impl std::fmt::Debug for Scene<'_> {
@@ -170,6 +174,7 @@ impl<'a> Scene<'a> {
             measurer: None,
             neutral_layer: None,
             subframe_offset: 0.0,
+            parent_sampling_motion_blur: false,
         }
     }
 
@@ -185,6 +190,15 @@ impl<'a> Scene<'a> {
     pub fn with_subframe(self, subframe_offset: f64) -> Self {
         Scene {
             subframe_offset,
+            ..self
+        }
+    }
+
+    /// Marks whether an enclosing composition is already running a multi-sample motion-blur loop.
+    #[inline]
+    pub fn with_parent_sampling_motion_blur(self, parent_sampling_motion_blur: bool) -> Self {
+        Scene {
+            parent_sampling_motion_blur,
             ..self
         }
     }
@@ -207,6 +221,7 @@ impl<'a> Scene<'a> {
             measurer,
             neutral_layer: None,
             subframe_offset: 0.0,
+            parent_sampling_motion_blur: false,
         })
     }
 
@@ -254,6 +269,7 @@ impl<'a> Scene<'a> {
                 },
             )),
             subframe_offset: self.subframe_offset,
+            parent_sampling_motion_blur: self.parent_sampling_motion_blur,
         }
     }
 
@@ -344,6 +360,7 @@ impl<'a> Scene<'a> {
                 measurer: self.measurer,
                 neutral_layer: None,
                 subframe_offset: local_subframe,
+                parent_sampling_motion_blur: self.parent_sampling_motion_blur,
             },
             local,
         ))

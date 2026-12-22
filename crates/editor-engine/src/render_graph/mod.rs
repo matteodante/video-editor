@@ -7,8 +7,10 @@ pub mod particles;
 pub mod plugins;
 mod precomp;
 pub mod scene3d;
+mod scene3d_assets;
 mod scene3d_cache;
 mod scene3d_layers;
+mod scene3d_motion;
 mod styles;
 pub mod warp;
 
@@ -80,6 +82,7 @@ pub struct PersistentScenePasses {
     warp: Mutex<Option<WarpPass>>,
     ofx: Arc<Mutex<OfxPluginPool>>,
     wasm: Arc<Mutex<Option<WasmPluginPool>>>,
+    scene3d_samples: std::sync::atomic::AtomicU64,
 }
 
 impl PersistentScenePasses {
@@ -94,7 +97,20 @@ impl PersistentScenePasses {
             warp: Mutex::new(None),
             ofx: shared_ofx_plugin_pool(),
             wasm: shared_wasm_plugin_pool(),
+            scene3d_samples: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// Total 3D scene samples executed through this persistent pass bundle (including nested 3D
+    /// compositions and motion-blur sub-frames).
+    pub fn scene3d_samples_executed(&self) -> u64 {
+        self.scene3d_samples
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(crate) fn record_scene3d_sample(&self) {
+        self.scene3d_samples
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {

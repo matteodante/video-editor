@@ -6,9 +6,11 @@ mod scene3d_hash;
 mod sha256;
 #[cfg(test)]
 mod tests;
+mod visual_hashes;
 
 pub use builder::compile_render_graph;
 pub use sha256::sha256_hex;
+pub(crate) use visual_hashes::visual_frame_hashes;
 
 use std::collections::VecDeque;
 use std::fmt;

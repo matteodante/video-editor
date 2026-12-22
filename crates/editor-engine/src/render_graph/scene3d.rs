@@ -7,8 +7,10 @@
 //! [`Scene3dRenderer`] with a pooled `Depth32Float` buffer, optional 3D lights/shadows/PBR passes,
 //! and optional GPU bokeh Depth of Field.
 
-use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
+use crate::render_graph::scene3d_assets::{
+    BoundedExtrusionCache, BoundedGltfCache, CachedExtrusionGpu, CachedGltfGpu,
+};
 use crate::render_graph::scene3d_cache::{
     MippedPictureCache, StaticLayerPictureCache, required_3d_mip_levels,
 };
@@ -17,6 +19,10 @@ use crate::render_graph::scene3d_layers::{
     finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
     last_non_barrier_3d_bin_index, lookup_extrusion, quad_pbr_material, resolve_bin_item_scene,
     resolve_media_file, upload_rgba8_on_encoder,
+};
+use crate::render_graph::scene3d_motion::{
+    Scene3dSampleScratch, check_scene_3d_memory_budget, draw_lit_bin_pass, draw_particle_only_bin,
+    draw_unlit_bin_pass, motion_blur_batch_size, submit_motion_blur_batch,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
@@ -38,9 +44,8 @@ use editor_gpu::scene3d::{
 };
 use editor_types::scene3d::srgb_to_linear_f32;
 use glam::{Mat4, Vec3};
-use std::collections::HashMap;
-use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Optional viewport overlay controls when rendering a 3D scene from a camera view.
 #[derive(Clone, Copy, Debug, Default)]
@@ -52,37 +57,14 @@ pub struct Scene3dViewOptions {
     pub show_camera_wireframe: bool,
 }
 
-struct CachedGltfPrimitiveGpu {
-    mesh: GpuMesh,
-    node_matrix: Mat4,
-    material: GltfMaterialData,
-    base_color_pic: Option<Picture>,
-    tex_has_alpha: bool,
-}
-
-fn gltf_texture_has_alpha(base_color_rgba: Option<&(u32, u32, Vec<u8>)>) -> bool {
-    base_color_rgba.is_some_and(|(_, _, px)| px.as_chunks::<4>().0.iter().any(|c| c[3] < 255))
-}
-
-struct CachedGltfGpu {
-    primitives: Vec<CachedGltfPrimitiveGpu>,
-}
-
-struct CachedExtrusionGpu {
-    mesh: GpuMesh,
-    front_range: Range<u32>,
-    bevel_range: Range<u32>,
-    side_range: Range<u32>,
-}
-
-/// Reusable GPU asset cache for glTF models, extruded 3D text/shapes, lit 3D quads, and
-/// hardware-mipmapped 3D layer textures across frames.
+/// Reusable bounded GPU asset cache for glTF models (keyed by file identity), extruded 3D
+/// text/shapes, a single shared unit lit-quad mesh, and hardware-mipmapped 3D layer textures.
 /// Dropping this cache releases every GPU buffer and pooled mipmap texture immediately with zero leaks.
 #[derive(Default)]
 pub struct Scene3dAssetCache {
-    gltf_models: HashMap<String, CachedGltfGpu>,
-    extrusions: HashMap<u64, CachedExtrusionGpu>,
-    lit_quads: HashMap<(u32, u32), GpuMesh>,
+    gltf_models: BoundedGltfCache,
+    extrusions: BoundedExtrusionCache,
+    unit_lit_quad: Option<GpuMesh>,
     mipped_pictures: MippedPictureCache,
     static_layers: StaticLayerPictureCache,
 }
@@ -91,7 +73,7 @@ impl Scene3dAssetCache {
     pub fn clear(&mut self) {
         self.gltf_models.clear();
         self.extrusions.clear();
-        self.lit_quads.clear();
+        self.unit_lit_quad = None;
         self.mipped_pictures.clear();
         self.static_layers.clear();
     }
@@ -100,8 +82,20 @@ impl Scene3dAssetCache {
         self.gltf_models.len()
     }
 
+    pub fn cached_gltf_bytes(&self) -> u64 {
+        self.gltf_models.total_bytes()
+    }
+
     pub fn cached_extrusion_count(&self) -> usize {
         self.extrusions.len()
+    }
+
+    pub fn cached_extrusion_bytes(&self) -> u64 {
+        self.extrusions.total_bytes()
+    }
+
+    pub fn cached_lit_quad_count(&self) -> usize {
+        usize::from(self.unit_lit_quad.is_some())
     }
 
     pub fn cached_mip_count(&self) -> usize {
@@ -125,6 +119,11 @@ impl Scene3dAssetCache {
     /// Returns total GPU bytes held by the 3D static-layer picture cache.
     pub fn static_layer_cache_bytes(&self) -> u64 {
         self.static_layers.cached_bytes()
+    }
+
+    fn unit_lit_quad(&mut self, device: &wgpu::Device) -> &GpuMesh {
+        self.unit_lit_quad
+            .get_or_insert_with(|| GpuMesh::quad(device, 1.0, 1.0))
     }
 
     fn ensure_mipped(
@@ -400,70 +399,124 @@ fn execute_scene_3d_inner(
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-    if let Some(mb) = base_scene.timeline.scene_3d().motion_blur {
-        let sample_count = if omit_guide_layers {
-            mb.samples.clamp(2, 64)
-        } else {
-            mb.preview_samples.clamp(1, 64)
-        };
-        let cam_has_dof = !options.view_preset.is_orthographic()
-            && resolve_camera_state(base_scene, frame, options.view_preset, options.custom_orbit)
-                .dof_enabled;
-        if sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)) {
-            let accum_pass = renderer.accum(drawer.device);
-            let mut accum = accum_pass.begin(drawer.device, renderer.pool(), size);
-            let convert_srgb = drawer.color.is_none();
-            let mut diag = RenderGraphDiagnostics::default();
-            for k in 0..sample_count {
-                let subframe_offset = base_scene.subframe_offset
-                    + (mb.shutter_phase / 360.0)
-                    + ((f64::from(k) + 0.5) / f64::from(sample_count))
-                        * (mb.shutter_degrees / 360.0);
-                let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
-                let (raw, sample_diag) = execute_scene_3d_sample(
-                    drawer,
-                    renderer,
-                    cache,
-                    particle_pass.as_deref_mut(),
-                    passes,
-                    encoder,
+    // Nested 3D compositions inside a parent that is already sampling evaluate once per parent
+    // sample at the parent's exact fractional sub-frame time (never multiplying N * M samples).
+    let active_mb = (!base_scene.parent_sampling_motion_blur)
+        .then_some(base_scene.timeline.scene_3d().motion_blur)
+        .flatten()
+        .and_then(|mb| {
+            let sample_count = if omit_guide_layers {
+                mb.samples.clamp(2, 64)
+            } else {
+                mb.preview_samples.clamp(1, 64)
+            };
+            let cam_has_dof = !options.view_preset.is_orthographic()
+                && resolve_camera_state(
                     base_scene,
                     frame,
-                    subframe_offset,
-                    dof_jitter,
-                    size,
-                    omit_guide_layers,
-                    options,
-                    emitters,
-                )?;
-                diag = sample_diag;
-                let sub_pic = drawer.flush_layers_to_picture(encoder, &raw, size)?;
-                accum_pass.accumulate(
-                    drawer.device,
-                    encoder,
-                    &mut accum,
-                    &sub_pic,
-                    k,
-                    convert_srgb,
-                );
-            }
-            let final_pic = accum_pass.resolve(
+                    options.view_preset,
+                    options.custom_orbit,
+                )
+                .dof_enabled;
+            (sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)))
+                .then_some((mb, sample_count))
+        });
+
+    let effective_samples = active_mb.map_or(1, |(_, n)| n);
+    let per_sample_bytes = check_scene_3d_memory_budget(
+        drawer.device,
+        renderer,
+        base_scene,
+        frame,
+        size,
+        effective_samples,
+    )?;
+
+    if let Some((mb, sample_count)) = active_mb {
+        let accum_pass = renderer.accum(drawer.device);
+        let mut accum = accum_pass.begin(drawer.device, renderer.pool(), size);
+        let mut scratch = Scene3dSampleScratch::default();
+        let submit_queue = drawer
+            .queue
+            .or_else(|| drawer.video.and_then(|v| v.queue))
+            .or_else(|| drawer.text.map(|t| t.queue));
+        let batch_size = motion_blur_batch_size(per_sample_bytes);
+        let mut prev_submission: Option<wgpu::SubmissionIndex> = None;
+        let sample_base = base_scene.with_parent_sampling_motion_blur(true);
+        let convert_srgb = drawer.color.is_none();
+        let mut diag = RenderGraphDiagnostics::default();
+
+        for k in 0..sample_count {
+            scratch.begin_sample();
+            let subframe_offset = base_scene.subframe_offset
+                + (mb.shutter_phase / 360.0)
+                + ((f64::from(k) + 0.5) / f64::from(sample_count)) * (mb.shutter_degrees / 360.0);
+            let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
+            let (raw, sample_diag) = execute_scene_3d_sample(
+                drawer,
+                renderer,
+                cache,
+                particle_pass.as_deref_mut(),
+                passes,
+                encoder,
+                &sample_base,
+                frame,
+                subframe_offset,
+                dof_jitter,
+                size,
+                omit_guide_layers,
+                options,
+                emitters,
+                Some(&mut scratch),
+            )?;
+            diag = sample_diag;
+            let sub_pic = drawer.flush_layers_into_scratch(
+                encoder,
+                &raw,
+                size,
+                &mut scratch.sample_composite,
+            )?;
+            accum_pass.accumulate(
                 drawer.device,
                 encoder,
-                renderer.pool(),
-                accum,
-                sample_count,
+                &mut accum,
+                &sub_pic,
+                k,
                 convert_srgb,
             );
-            return Ok((
-                vec![PlacedLayer {
-                    placement: full_canvas_placement(size, 0),
-                    source: Source::Drawn(Rc::new(final_pic)),
-                    mask: None,
-                }],
-                diag,
-            ));
+            drop(sub_pic);
+            drop(raw);
+            if let Some(q) = submit_queue
+                && (k + 1) % batch_size == 0
+                && k + 1 < sample_count
+            {
+                submit_motion_blur_batch(
+                    drawer.device,
+                    q,
+                    encoder,
+                    drawer.text,
+                    &mut prev_submission,
+                );
+            }
         }
+        let reuse_out = scratch.take_resolve_target();
+        let final_pic = accum_pass.resolve_into(
+            drawer.device,
+            encoder,
+            renderer.pool(),
+            accum,
+            sample_count,
+            convert_srgb,
+            reuse_out,
+        );
+        return Ok((
+            vec![PlacedLayer {
+                placement: full_canvas_placement(size, 0),
+                source: Source::Drawn(Rc::new(final_pic)),
+                mask: None,
+            }],
+            diag,
+        ));
     }
 
     let (raw, diag) = execute_scene_3d_sample(
@@ -481,6 +534,7 @@ fn execute_scene_3d_inner(
         omit_guide_layers,
         options,
         emitters,
+        None,
     )?;
     let placed = raw
         .into_iter()
@@ -512,7 +566,11 @@ fn execute_scene_3d_sample(
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    mut scratch: Option<&mut Scene3dSampleScratch>,
 ) -> Result<(Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics), String> {
+    if let Some(p) = passes {
+        p.record_scene3d_sample();
+    }
     let root_scene = base_scene.with_subframe(subframe_offset);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
     let mut camera = resolve_camera_state(
@@ -579,6 +637,7 @@ fn execute_scene_3d_sample(
                         };
                         inner.canvas = root_scene.canvas;
                         inner.subframe_offset = pass_subframe;
+                        inner.parent_sampling_motion_blur = root_scene.parent_sampling_motion_blur;
                         let d = if omit_guide_layers {
                             inner.timeline.draws_for_export(pass_frame)
                         } else {
@@ -689,6 +748,7 @@ fn execute_scene_3d_sample(
                     frame,
                     omit_guide_layers,
                     first_3d_bin_idx == Some(bin_idx),
+                    scratch.as_deref_mut(),
                 )?;
                 if isolated_barrier && items.len() == 1 {
                     let barrier = items[0].layer;
@@ -698,17 +758,14 @@ fn execute_scene_3d_sample(
                         encoder,
                         &root_scene,
                         barrier,
-                        (barrier_placement, Source::Drawn(Rc::new(bin_pic))),
+                        (barrier_placement, Source::Drawn(bin_pic)),
                         frame,
                         omit_guide_layers,
                         passes,
                     )?;
                     raw.extend(finished);
                 } else {
-                    raw.push((
-                        full_canvas_placement(size, 0),
-                        Source::Drawn(Rc::new(bin_pic)),
-                    ));
+                    raw.push((full_canvas_placement(size, 0), Source::Drawn(bin_pic)));
                 }
             }
         }
@@ -724,24 +781,20 @@ fn execute_scene_3d_sample(
                 .or_else(|| drawer.text.map(|t| t.queue)),
         )
     {
-        let mut target = renderer.begin_bin(drawer.device, size);
-        renderer.draw_quads_into(drawer.device, encoder, &mut target, &camera, &[]);
-        for (_, spec, opacity) in emitters {
-            ppass.render_into_bin(
-                drawer.device,
-                queue,
-                encoder,
-                &mut target,
-                &camera,
-                spec,
-                frame,
-                root_scene.fps as f32,
-                *opacity,
-                None,
-            );
-        }
-        let pic = renderer.finalize_bin(drawer.device, encoder, target, &camera);
-        raw.push((full_canvas_placement(size, 0), Source::Drawn(Rc::new(pic))));
+        let pic = draw_particle_only_bin(
+            drawer,
+            renderer,
+            ppass,
+            queue,
+            encoder,
+            size,
+            &camera,
+            emitters,
+            frame,
+            root_scene.fps as f32,
+            scratch,
+        );
+        raw.push((full_canvas_placement(size, 0), Source::Drawn(pic)));
     }
 
     if let Some(node_cache) = drawer.node_cache {
@@ -758,53 +811,15 @@ fn ensure_gltf_cached(
     device: &wgpu::Device,
     drawer: &FrameDrawer<'_, '_>,
     media_id: &str,
-) -> Result<String, String> {
+) -> Result<Arc<CachedGltfGpu>, String> {
     let path = resolve_media_file(drawer, media_id)?;
-    let key = path.to_string_lossy().into_owned();
     let queue = drawer
         .queue
         .or_else(|| drawer.video.and_then(|v| v.queue))
         .or_else(|| drawer.text.map(|t| t.queue));
-    if !cache.gltf_models.contains_key(&key) {
-        let loaded = load_gltf_file(&path)?;
-        let mut prims = Vec::with_capacity(loaded.primitives.len());
-        for (i, prim) in loaded.primitives.into_iter().enumerate() {
-            let mesh = GpuMesh::upload(
-                device,
-                &format!("scene3d gltf {media_id}#{i}"),
-                &prim.vertices,
-                &prim.indices,
-            );
-            let tex_has_alpha = gltf_texture_has_alpha(prim.material.base_color_rgba.as_ref());
-            let base_color_pic = match (&prim.material.base_color_rgba, queue) {
-                (Some((tw, th, rgba)), Some(q)) => {
-                    Some(Picture::upload(device, q, rgba, (*tw, *th)))
-                }
-                _ => None,
-            };
-            prims.push(CachedGltfPrimitiveGpu {
-                mesh,
-                node_matrix: prim.node_matrix,
-                material: prim.material,
-                base_color_pic,
-                tex_has_alpha,
-            });
-        }
-        cache
-            .gltf_models
-            .insert(key.clone(), CachedGltfGpu { primitives: prims });
-    } else if let Some(q) = queue
-        && let Some(cached) = cache.gltf_models.get_mut(&key)
-    {
-        for prim in &mut cached.primitives {
-            if prim.base_color_pic.is_none()
-                && let Some((tw, th, rgba)) = &prim.material.base_color_rgba
-            {
-                prim.base_color_pic = Some(Picture::upload(device, q, rgba, (*tw, *th)));
-            }
-        }
-    }
-    Ok(key)
+    cache
+        .gltf_models
+        .get_or_load(device, queue, media_id, &path)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -825,7 +840,8 @@ fn render_3d_bin(
     frame: i64,
     omit_guide_layers: bool,
     draw_sky: bool,
-) -> Result<Picture, String> {
+    scratch: Option<&mut Scene3dSampleScratch>,
+) -> Result<Rc<Picture>, String> {
     let scene_3d = root_scene.timeline.scene_3d();
     let shading = Scene3dShadingOptions::for_scene(scene_3d.linear_shading, drawer.color.is_some())
         .with_fog(scene_3d.fog.as_ref());
@@ -865,6 +881,7 @@ fn render_3d_bin(
             omit_guide_layers,
             shading,
             sky_input,
+            scratch,
         );
     }
 
@@ -872,7 +889,6 @@ fn render_3d_bin(
         picture: Rc<Picture>,
         world_matrix: Mat4,
         size: (f32, f32),
-        quad_key: (u32, u32),
         opacity: f32,
         blend_mode: u32,
         is_transparent: bool,
@@ -880,14 +896,14 @@ fn render_3d_bin(
     }
 
     struct PendingExtrusion {
-        cache_key: u64,
+        cached: Arc<CachedExtrusionGpu>,
         world_matrix: Mat4,
         opacity: f32,
         settings: ExtrusionSettings,
     }
 
     struct PendingGltf {
-        cache_key: String,
+        cached: Arc<CachedGltfGpu>,
         world_matrix: Mat4,
         opacity: f32,
         scale: f32,
@@ -903,6 +919,7 @@ fn render_3d_bin(
     let mut pending_extrusions: Vec<PendingExtrusion> = Vec::new();
     let mut pending_gltfs: Vec<PendingGltf> = Vec::new();
     let mut temp_pooled_textures: Vec<PooledTexture> = Vec::new();
+    let mut needs_unit_lit_quad = false;
 
     for item in items {
         let opacity = item.opacity.clamp(0.0, 1.0);
@@ -912,9 +929,9 @@ fn render_3d_bin(
         let item_scene = resolve_bin_item_scene(drawer.project, root_scene, item)?;
 
         if let Content::GltfModel(model_ref) = &item.layer.content {
-            let cache_key = ensure_gltf_cached(cache, drawer.device, drawer, &model_ref.media_id)?;
+            let cached = ensure_gltf_cached(cache, drawer.device, drawer, &model_ref.media_id)?;
             pending_gltfs.push(PendingGltf {
-                cache_key,
+                cached,
                 world_matrix: item.world_matrix,
                 opacity,
                 scale: model_ref.scale as f32,
@@ -940,31 +957,41 @@ fn render_3d_bin(
                 extract_extrusion_contours(drawer, &item_scene, item.layer, item.size, item.frame);
             if !contours.is_empty() {
                 let key = extrusion_cache_key(item.layer, item.size, ext, &contours);
-                if let std::collections::hash_map::Entry::Vacant(slot) = cache.extrusions.entry(key)
-                {
+                let cached_ext = if let Some(hit) = cache.extrusions.get(key) {
+                    Some(hit)
+                } else {
                     let mesh_cpu = extrude_contours(
                         &contours,
                         [(item.size.0 * 0.5) as f32, (item.size.1 * 0.5) as f32],
                         ext,
                     );
-                    if !mesh_cpu.is_empty() {
+                    if mesh_cpu.is_empty() {
+                        None
+                    } else {
+                        let v_len = mesh_cpu.vertices.len();
+                        let i_len = mesh_cpu.indices.len();
                         let gpu = GpuMesh::upload(
                             drawer.device,
                             &format!("scene3d extrude {}", item.layer.id),
                             &mesh_cpu.vertices,
                             &mesh_cpu.indices,
                         );
-                        slot.insert(CachedExtrusionGpu {
-                            mesh: gpu,
-                            front_range: mesh_cpu.front_range,
-                            bevel_range: mesh_cpu.bevel_range,
-                            side_range: mesh_cpu.side_range,
-                        });
+                        Some(cache.extrusions.insert(
+                            key,
+                            v_len,
+                            i_len,
+                            CachedExtrusionGpu {
+                                mesh: gpu,
+                                front_range: mesh_cpu.front_range,
+                                bevel_range: mesh_cpu.bevel_range,
+                                side_range: mesh_cpu.side_range,
+                            },
+                        ))
                     }
-                }
-                if cache.extrusions.contains_key(&key) {
+                };
+                if let Some(cached) = cached_ext {
                     pending_extrusions.push(PendingExtrusion {
-                        cache_key: key,
+                        cached,
                         world_matrix: item.world_matrix,
                         opacity,
                         settings: *ext,
@@ -1004,23 +1031,15 @@ fn render_3d_bin(
             let cacheable = matches!(item.layer.content, Content::Image { .. }) && !pic.is_pooled();
             cache.ensure_mipped(drawer.device, encoder, renderer, pic, cacheable, needed)
         };
-        let w = (item.size.0.round() as u32).max(1);
-        let h = (item.size.1.round() as u32).max(1);
-        let quad_key = (w, h);
         let use_pbr_quad = has_lights
             || item.layer.material_3d.is_some()
             || (has_pbr_items && item.blend_mode == 0);
-        if use_pbr_quad {
-            cache.lit_quads.entry(quad_key).or_insert_with(|| {
-                GpuMesh::quad(drawer.device, item.size.0 as f32, item.size.1 as f32)
-            });
-        }
+        needs_unit_lit_quad |= use_pbr_quad;
         let transparent = is_transparent || opacity < 0.999 || item.blend_mode != 0;
         prepared_quads.push(PreparedQuad {
             picture: pic,
             world_matrix: item.world_matrix,
             size: (item.size.0 as f32, item.size.1 as f32),
-            quad_key,
             opacity,
             blend_mode: item.blend_mode,
             is_transparent: transparent,
@@ -1028,54 +1047,45 @@ fn render_3d_bin(
         });
     }
 
-    // Ensure cached glTF textures have hardware mip chains (generated once per primitive), and
-    // only fall back to encoder-ordered staging copies if cached without a queue.
+    // Upload staging textures on encoder only when a glTF model was cached without a queue.
     let mut gltf_tex_indices: Vec<Vec<Option<usize>>> = Vec::with_capacity(pending_gltfs.len());
     for g in &pending_gltfs {
-        let mut per_prim = Vec::new();
-        if let Some(cached) = cache.gltf_models.get_mut(&g.cache_key) {
-            for prim in &mut cached.primitives {
-                if let Some(pic) = &prim.base_color_pic {
-                    if !pic.has_hardware_mips() {
-                        prim.base_color_pic = Some(renderer.mip_generator().generate(
-                            drawer.device,
-                            encoder,
-                            renderer.pool(),
-                            pic,
-                        ));
-                    }
-                    per_prim.push(None);
-                } else if let Some((tw, th, rgba)) = &prim.material.base_color_rgba {
-                    let tex = upload_rgba8_on_encoder(
-                        drawer.device,
-                        encoder,
-                        renderer.pool(),
-                        "scene3d gltf baseColor",
-                        (*tw, *th),
-                        rgba,
-                    );
-                    let idx = temp_pooled_textures.len();
-                    temp_pooled_textures.push(tex);
-                    per_prim.push(Some(idx));
-                } else {
-                    per_prim.push(None);
-                }
+        let mut per_prim = Vec::with_capacity(g.cached.primitives.len());
+        for prim in &g.cached.primitives {
+            if prim.base_color_pic.is_some() {
+                per_prim.push(None);
+            } else if let Some((tw, th, rgba)) = &prim.material.base_color_rgba {
+                let tex = upload_rgba8_on_encoder(
+                    drawer.device,
+                    encoder,
+                    renderer.pool(),
+                    "scene3d gltf baseColor",
+                    (*tw, *th),
+                    rgba,
+                );
+                let idx = temp_pooled_textures.len();
+                temp_pooled_textures.push(tex);
+                per_prim.push(Some(idx));
+            } else {
+                per_prim.push(None);
             }
         }
         gltf_tex_indices.push(per_prim);
     }
 
+    let unit_quad_mesh = needs_unit_lit_quad.then(|| cache.unit_lit_quad(drawer.device));
     let mut unlit_quads: Vec<Scene3dQuad<'_>> = Vec::new();
     let mut pbr_draws: Vec<PbrDrawItem<'_>> = Vec::new();
 
     for q in &prepared_quads {
         let route_pbr =
             has_lights || q.material_3d.is_some() || (has_pbr_items && q.blend_mode == 0);
-        if route_pbr && let Some(mesh) = cache.lit_quads.get(&q.quad_key) {
+        if route_pbr && let Some(mesh) = unit_quad_mesh {
+            let size_scale = Mat4::from_scale(Vec3::new(q.size.0, q.size.1, 1.0));
             pbr_draws.push(PbrDrawItem {
                 mesh,
                 index_range: 0..mesh.index_count,
-                world_matrix: q.world_matrix,
+                world_matrix: q.world_matrix * size_scale,
                 material: quad_pbr_material(q.material_3d, has_lights, q.opacity, q.is_transparent),
                 base_color_view: Some(q.picture.sampled_view()),
                 clamp_uv: true,
@@ -1095,168 +1105,111 @@ fn render_3d_bin(
     }
 
     for ext in &pending_extrusions {
-        if let Some(cached) = cache.extrusions.get(&ext.cache_key) {
-            for (range, mat) in [
-                (&cached.front_range, &ext.settings.front_material),
-                (&cached.bevel_range, &ext.settings.bevel_material),
-                (&cached.side_range, &ext.settings.side_material),
-            ] {
-                if range.is_empty() {
-                    continue;
-                }
-                let mut params = PbrMaterialParams::from(mat);
-                if shading.decode_srgb_input {
-                    params.base_color = [
-                        srgb_to_linear_f32(params.base_color[0]),
-                        srgb_to_linear_f32(params.base_color[1]),
-                        srgb_to_linear_f32(params.base_color[2]),
-                        params.base_color[3],
-                    ];
-                    params.emissive = [
-                        srgb_to_linear_f32(params.emissive[0]),
-                        srgb_to_linear_f32(params.emissive[1]),
-                        srgb_to_linear_f32(params.emissive[2]),
-                    ];
-                }
-                params.opacity *= ext.opacity;
-                pbr_draws.push(PbrDrawItem {
-                    mesh: &cached.mesh,
-                    index_range: range.clone(),
-                    world_matrix: ext.world_matrix,
-                    material: params,
-                    base_color_view: None,
-                    clamp_uv: false,
-                });
+        let cached = &ext.cached;
+        for (range, mat) in [
+            (&cached.front_range, &ext.settings.front_material),
+            (&cached.bevel_range, &ext.settings.bevel_material),
+            (&cached.side_range, &ext.settings.side_material),
+        ] {
+            if range.is_empty() {
+                continue;
             }
+            let mut params = PbrMaterialParams::from(mat);
+            if shading.decode_srgb_input {
+                params.base_color = [
+                    srgb_to_linear_f32(params.base_color[0]),
+                    srgb_to_linear_f32(params.base_color[1]),
+                    srgb_to_linear_f32(params.base_color[2]),
+                    params.base_color[3],
+                ];
+                params.emissive = [
+                    srgb_to_linear_f32(params.emissive[0]),
+                    srgb_to_linear_f32(params.emissive[1]),
+                    srgb_to_linear_f32(params.emissive[2]),
+                ];
+            }
+            params.opacity *= ext.opacity;
+            pbr_draws.push(PbrDrawItem {
+                mesh: &cached.mesh,
+                index_range: range.clone(),
+                world_matrix: ext.world_matrix,
+                material: params,
+                base_color_view: None,
+                clamp_uv: false,
+            });
         }
     }
 
     for (gi, g) in pending_gltfs.iter().enumerate() {
-        if let Some(cached) = cache.gltf_models.get(&g.cache_key) {
-            let scale_mat = Mat4::from_scale(Vec3::splat(g.scale.max(1e-4)));
-            for (pi, prim) in cached.primitives.iter().enumerate() {
-                let tex_view = prim
-                    .base_color_pic
-                    .as_ref()
-                    .map(|p| p.sampled_view())
-                    .or_else(|| {
-                        gltf_tex_indices
-                            .get(gi)
-                            .and_then(|v| v.get(pi))
-                            .and_then(|opt| *opt)
-                            .map(|idx| temp_pooled_textures[idx].view())
-                    });
-                let base_color = [
-                    prim.material.base_color_factor[0] * g.base_color_tint[0],
-                    prim.material.base_color_factor[1] * g.base_color_tint[1],
-                    prim.material.base_color_factor[2] * g.base_color_tint[2],
-                    prim.material.base_color_factor[3] * g.base_color_tint[3],
-                ];
-                pbr_draws.push(PbrDrawItem {
-                    mesh: &prim.mesh,
-                    index_range: 0..prim.mesh.index_count,
-                    world_matrix: g.world_matrix * scale_mat * prim.node_matrix,
-                    material: PbrMaterialParams {
-                        base_color,
-                        metallic: g.metallic_override.unwrap_or(prim.material.metallic_factor),
-                        roughness: g
-                            .roughness_override
-                            .unwrap_or(prim.material.roughness_factor),
-                        ibl_intensity: g.ibl_intensity,
-                        opacity: g.opacity,
-                        emissive: prim.material.emissive_factor,
-                        alpha_cutoff: prim.material.alpha_cutoff,
-                        casts_shadows: g.casts_shadows,
-                        receives_shadows: g.receives_shadows,
-                        shadow_strength: 1.0,
-                        reflection: 0.0,
-                        fresnel_glass: false,
-                        double_sided: prim.material.double_sided,
-                        unlit: false,
-                        has_alpha: base_color[3] < 0.999 || prim.tex_has_alpha,
-                    },
-                    base_color_view: tex_view,
-                    clamp_uv: false,
+        let cached = &g.cached;
+        let scale_mat = Mat4::from_scale(Vec3::splat(g.scale.max(1e-4)));
+        for (pi, prim) in cached.primitives.iter().enumerate() {
+            let tex_view = prim
+                .base_color_pic
+                .as_ref()
+                .map(|p| p.sampled_view())
+                .or_else(|| {
+                    gltf_tex_indices
+                        .get(gi)
+                        .and_then(|v| v.get(pi))
+                        .and_then(|opt| *opt)
+                        .map(|idx| temp_pooled_textures[idx].view())
                 });
-            }
+            let base_color = [
+                prim.material.base_color_factor[0] * g.base_color_tint[0],
+                prim.material.base_color_factor[1] * g.base_color_tint[1],
+                prim.material.base_color_factor[2] * g.base_color_tint[2],
+                prim.material.base_color_factor[3] * g.base_color_tint[3],
+            ];
+            pbr_draws.push(PbrDrawItem {
+                mesh: &prim.mesh,
+                index_range: 0..prim.mesh.index_count,
+                world_matrix: g.world_matrix * scale_mat * prim.node_matrix,
+                material: PbrMaterialParams {
+                    base_color,
+                    metallic: g.metallic_override.unwrap_or(prim.material.metallic_factor),
+                    roughness: g
+                        .roughness_override
+                        .unwrap_or(prim.material.roughness_factor),
+                    ibl_intensity: g.ibl_intensity,
+                    opacity: g.opacity,
+                    emissive: prim.material.emissive_factor,
+                    alpha_cutoff: prim.material.alpha_cutoff,
+                    casts_shadows: g.casts_shadows,
+                    receives_shadows: g.receives_shadows,
+                    shadow_strength: 1.0,
+                    reflection: 0.0,
+                    fresnel_glass: false,
+                    double_sided: prim.material.double_sided,
+                    unlit: false,
+                    has_alpha: base_color[3] < 0.999 || prim.tex_has_alpha,
+                },
+                base_color_view: tex_view,
+                clamp_uv: false,
+            });
         }
     }
 
     let global_ibl = if has_lights { 0.35 } else { 1.0 };
-    let out = if emitters.is_empty() {
-        renderer.render_lit_bin_with_sky(
-            drawer.device,
-            drawer.queue,
-            encoder,
-            canvas_size,
-            camera,
-            lights,
-            &unlit_quads,
-            &pbr_draws,
-            wireframe,
-            global_ibl,
-            shading,
-            sky_input,
-        )
-    } else {
-        let mut target = renderer.begin_bin(drawer.device, canvas_size);
-        let mut cleared = false;
-        if let Some(s) = sky_input {
-            renderer.draw_sky_into(drawer.device, encoder, &target, camera, s, shading);
-            cleared = true;
-        }
-        if !unlit_quads.is_empty() {
-            renderer.draw_quads_into_with_clear(
-                drawer.device,
-                encoder,
-                &mut target,
-                camera,
-                &unlit_quads,
-                shading,
-                !cleared,
-            );
-            cleared = true;
-        }
-        renderer.pbr().draw_meshes_into_with_options(
-            drawer.device,
-            drawer.queue,
-            encoder,
-            renderer.pool(),
-            &mut target,
-            !cleared,
-            camera,
-            lights,
-            &pbr_draws,
-            global_ibl,
-            shading,
-        );
-        if let (Some(ppass), Some(queue)) = (
-            particle_pass,
-            drawer
-                .queue
-                .or_else(|| drawer.video.and_then(|v| v.queue))
-                .or_else(|| drawer.text.map(|t| t.queue)),
-        ) {
-            for (_, spec, opacity) in emitters {
-                ppass.render_into_bin(
-                    drawer.device,
-                    queue,
-                    encoder,
-                    &mut target,
-                    camera,
-                    spec,
-                    frame,
-                    root_scene.fps as f32,
-                    *opacity,
-                    None,
-                );
-            }
-        }
-        if !wireframe.is_empty() {
-            renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
-        }
-        renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading)
-    };
+    let out = draw_lit_bin_pass(
+        drawer,
+        renderer,
+        particle_pass,
+        encoder,
+        canvas_size,
+        camera,
+        lights,
+        &unlit_quads,
+        &pbr_draws,
+        wireframe,
+        emitters,
+        frame,
+        root_scene.fps as f32,
+        global_ibl,
+        shading,
+        sky_input,
+        scratch,
+    );
     drop(pbr_draws);
     drop(temp_pooled_textures);
     Ok(out)
@@ -1280,7 +1233,8 @@ fn render_3d_bin_unlit(
     omit_guide_layers: bool,
     shading: Scene3dShadingOptions,
     sky_input: Option<SkyPassInput<'_>>,
-) -> Result<Picture, String> {
+    scratch: Option<&mut Scene3dSampleScratch>,
+) -> Result<Rc<Picture>, String> {
     struct PreparedQuad {
         picture: Rc<Picture>,
         world_matrix: Mat4,
@@ -1353,60 +1307,22 @@ fn render_3d_bin_unlit(
         })
         .collect();
 
-    if emitters.is_empty() {
-        return Ok(renderer.render_bin_with_sky(
-            drawer.device,
-            encoder,
-            canvas_size,
-            camera,
-            &quads,
-            wireframe,
-            shading,
-            sky_input,
-        ));
-    }
-    let mut target = renderer.begin_bin(drawer.device, canvas_size);
-    let clear = if let Some(s) = sky_input {
-        renderer.draw_sky_into(drawer.device, encoder, &target, camera, s, shading);
-        false
-    } else {
-        true
-    };
-    renderer.draw_quads_into_with_clear(
-        drawer.device,
+    Ok(draw_unlit_bin_pass(
+        drawer,
+        renderer,
+        particle_pass,
         encoder,
-        &mut target,
+        canvas_size,
         camera,
         &quads,
+        wireframe,
+        emitters,
+        frame,
+        root_scene.fps as f32,
         shading,
-        clear,
-    );
-    if let (Some(ppass), Some(queue)) = (
-        particle_pass,
-        drawer
-            .queue
-            .or_else(|| drawer.video.and_then(|v| v.queue))
-            .or_else(|| drawer.text.map(|t| t.queue)),
-    ) {
-        for (_, spec, opacity) in emitters {
-            ppass.render_into_bin(
-                drawer.device,
-                queue,
-                encoder,
-                &mut target,
-                camera,
-                spec,
-                frame,
-                root_scene.fps as f32,
-                *opacity,
-                None,
-            );
-        }
-    }
-    if !wireframe.is_empty() {
-        renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
-    }
-    Ok(renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading))
+        sky_input,
+        scratch,
+    ))
 }
 
 /// Computes the camera-space depth of a world point (useful for verifying Z-order and focus planes).
@@ -1419,6 +1335,7 @@ pub fn camera_space_depth(camera: &Scene3dCameraState, world_pos: Vec3) -> f32 {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::render_graph::scene3d_assets::gltf_texture_has_alpha;
 
     #[test]
     fn gltf_texture_has_alpha_distinguishes_opaque_and_translucent_textures() {
