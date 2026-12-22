@@ -10,6 +10,35 @@ export type ExtrusionBevelStyle = (typeof EXTRUSION_BEVEL_STYLES)[number]
 export const SHADOW_RESOLUTIONS = [512, 1024, 2048, 4096] as const
 export type ShadowResolution = (typeof SHADOW_RESOLUTIONS)[number]
 
+export const SKY3D_KINDS = ['solid', 'gradient', 'image'] as const
+export type Sky3DKind = (typeof SKY3D_KINDS)[number]
+
+export const FOG3D_MODES = ['linear', 'exponential'] as const
+export type Fog3DMode = (typeof FOG3D_MODES)[number]
+
+export interface Sky3DState {
+  kind: Sky3DKind
+  color: Vec3
+  topColor: Vec3
+  bottomColor: Vec3
+  mediaId: string
+  intensity: number
+  rotationDeg: number
+}
+
+export interface Fog3DState {
+  mode: Fog3DMode
+  color: Vec3
+  start: number
+  end: number
+}
+
+export interface Scene3DEnvironmentState {
+  linearShading: boolean
+  sky: Sky3DState | null
+  fog: Fog3DState | null
+}
+
 export type Vec3 = readonly [number, number, number]
 export type RgbaColor = readonly [number, number, number, number]
 
@@ -274,6 +303,76 @@ export function hydrateLayerMaterial3DFromRecord(
         ? raw.reflection
         : d.reflection,
   })
+}
+
+export function createDefaultSky3D(): Sky3DState {
+  return {
+    kind: 'gradient',
+    color: [0.62, 0.7, 0.82],
+    topColor: [0.16, 0.3, 0.58],
+    bottomColor: [0.14, 0.14, 0.16],
+    mediaId: '',
+    intensity: 1,
+    rotationDeg: 0,
+  }
+}
+
+export function createDefaultFog3D(): Fog3DState {
+  return {
+    mode: 'linear',
+    color: [0.62, 0.7, 0.82],
+    start: 400,
+    end: 3000,
+  }
+}
+
+export function hydrateScene3DEnvironment(raw: unknown): Scene3DEnvironmentState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { linearShading: false, sky: null, fog: null }
+  }
+  const obj = raw as Record<string, unknown>
+  const vec3 = (v: unknown, fb: Vec3): Vec3 =>
+    Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => typeof n === 'number' && Number.isFinite(n))
+      ? [v[0] as number, v[1] as number, v[2] as number]
+      : fb
+  let sky: Sky3DState | null = null
+  if (obj.sky && typeof obj.sky === 'object' && !Array.isArray(obj.sky)) {
+    const s = obj.sky as Record<string, unknown>
+    const d = createDefaultSky3D()
+    const kind: Sky3DKind = SKY3D_KINDS.includes(s.kind as Sky3DKind)
+      ? (s.kind as Sky3DKind)
+      : d.kind
+    sky = {
+      kind,
+      color: vec3(s.color, d.color),
+      topColor: vec3(s.topColor, d.topColor),
+      bottomColor: vec3(s.bottomColor, d.bottomColor),
+      mediaId: typeof s.mediaId === 'string' ? s.mediaId : '',
+      intensity: typeof s.intensity === 'number' && Number.isFinite(s.intensity) ? clamp(s.intensity, 0, 8) : d.intensity,
+      rotationDeg: typeof s.rotationDeg === 'number' && Number.isFinite(s.rotationDeg) ? s.rotationDeg : 0,
+    }
+  }
+  let fog: Fog3DState | null = null
+  if (obj.fog && typeof obj.fog === 'object' && !Array.isArray(obj.fog)) {
+    const f = obj.fog as Record<string, unknown>
+    const d = createDefaultFog3D()
+    const mode: Fog3DMode = FOG3D_MODES.includes(f.mode as Fog3DMode)
+      ? (f.mode as Fog3DMode)
+      : d.mode
+    const start = typeof f.start === 'number' && Number.isFinite(f.start) ? Math.max(0, f.start) : d.start
+    const end = typeof f.end === 'number' && Number.isFinite(f.end) ? Math.max(start + 1, f.end) : Math.max(start + 1, d.end)
+    fog = {
+      mode,
+      color: vec3(f.color, d.color),
+      start,
+      end,
+    }
+  }
+  return {
+    linearShading: obj.linearShading === true,
+    sky,
+    fog,
+  }
 }
 
 export function createDefaultGltfModel(mediaId: string): GltfModelState {

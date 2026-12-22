@@ -82,6 +82,12 @@ fn scan_timeline_media(
     comp_fps: f64,
     out: &mut BTreeMap<String, MediaTrimUsage>,
 ) {
+    if let Some(sky) = &timeline.scene_3d.sky
+        && let Some(mid) = &sky.media_id
+        && !mid.is_empty()
+    {
+        merge_usage(out, mid, false, 0, 0, comp_fps);
+    }
     for layer in &timeline.layers {
         match &layer.content {
             Content::Image { media_id, .. } | Content::Lottie { media_id, .. } => {

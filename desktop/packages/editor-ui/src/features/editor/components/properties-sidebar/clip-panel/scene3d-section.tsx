@@ -28,11 +28,13 @@ import {
   GltfMaterialPanel,
   LayerMaterialInspector,
   LightInspector,
+  Scene3DEnvironmentPanel,
   createDefaultExtrusion,
   createDefaultExtrusionMaterial,
   createDefaultGltfModel,
   createDefaultLight3D,
   hydrateLayerMaterial3DFromRecord,
+  hydrateScene3DEnvironment,
   normalizeExtrusion,
   normalizeGltfModel,
   normalizeLight3D,
@@ -45,6 +47,7 @@ import {
   type Light3DState,
   type LightFalloffMode,
   type RgbaColor,
+  type Scene3DEnvironmentState,
   type Vec3,
 } from '../../scene3d'
 
@@ -314,7 +317,10 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     const raw = activeCompositionId ? activeComp?.scene3d : rootScene3d
     return isRecord(raw) ? raw : null
   }, [activeComp?.scene3d, activeCompositionId, rootScene3d])
-  const hydratedLinearShading = hydratedScene3d?.linearShading === true
+  const hydratedEnvironment = useMemo(
+    () => hydrateScene3DEnvironment(hydratedScene3d),
+    [hydratedScene3d],
+  )
   const hydratedLayerTransform = useMemo(
     () => hydrateTransform3DFromRecord(latestItemRecord),
     [latestItemRecord],
@@ -336,10 +342,10 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [fallbackMediaId, latestItemRecord],
   )
 
-  const [optimisticLinearShading, setOptimisticLinearShading] = useState<{
+  const [optimisticEnvironment, setOptimisticEnvironment] = useState<{
     revision: number
     compId: string | null
-    value: boolean
+    value: Scene3DEnvironmentState
   } | null>(null)
   const [optimisticLights, setOptimisticLights] = useState<{
     revision: number
@@ -372,7 +378,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   }, [hydratedCameras, setActiveCamera])
 
   useEffect(() => {
-    setOptimisticLinearShading(null)
+    setOptimisticEnvironment(null)
     setOptimisticLights(null)
     setOptimisticExtrusion(null)
     setOptimisticLayerMaterial(null)
@@ -381,12 +387,12 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
 
   const layerTransform = storedLayerTransform ?? hydratedLayerTransform
   const resolvedActiveCamera = activeCamera ?? hydratedCameras[0] ?? null
-  const linearShading =
-    optimisticLinearShading &&
-    optimisticLinearShading.revision === revision &&
-    optimisticLinearShading.compId === activeCompositionId
-      ? optimisticLinearShading.value
-      : hydratedLinearShading
+  const environment =
+    optimisticEnvironment &&
+    optimisticEnvironment.revision === revision &&
+    optimisticEnvironment.compId === activeCompositionId
+      ? optimisticEnvironment.value
+      : hydratedEnvironment
   const lights =
     optimisticLights &&
     optimisticLights.revision === revision &&
@@ -653,17 +659,40 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [compositionIdOpt, primary, revision],
   )
 
-  const handleLinearShadingChange = useCallback(
-    (enabled: boolean) => {
-      setOptimisticLinearShading({
+  const handleEnvironmentChange = useCallback(
+    (next: Scene3DEnvironmentState) => {
+      setOptimisticEnvironment({
         revision,
         compId: activeCompositionId,
-        value: enabled,
+        value: next,
       })
       const cmd: EditorCommand = {
         op: 'setScene3dSettings',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
-        patch: { linearShading: enabled },
+        patch: {
+          linearShading: next.linearShading,
+          sky: next.sky
+            ? {
+                enabled: true,
+                kind: next.sky.kind,
+                color: next.sky.color,
+                topColor: next.sky.topColor,
+                bottomColor: next.sky.bottomColor,
+                ...(next.sky.mediaId ? { mediaId: next.sky.mediaId } : {}),
+                intensity: next.sky.intensity,
+                rotationDeg: next.sky.rotationDeg,
+              }
+            : { enabled: false },
+          fog: next.fog
+            ? {
+                enabled: true,
+                mode: next.fog.mode,
+                color: next.fog.color,
+                start: next.fog.start,
+                end: next.fog.end,
+              }
+            : { enabled: false },
+        },
       }
       void useSessionStore
         .getState()
@@ -730,17 +759,15 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           </Button>
         </div>
 
-        {(layerTransform.is3d || lights.length > 0 || linearShading) && (
-          <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>{t('scene3dLights.scene.linearShading')}</span>
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5 accent-primary"
-              data-testid="scene3d-linear-shading-toggle"
-              checked={linearShading}
-              onChange={(e) => handleLinearShadingChange(e.target.checked)}
-            />
-          </label>
+        {(layerTransform.is3d ||
+          lights.length > 0 ||
+          environment.linearShading ||
+          environment.sky !== null ||
+          environment.fog !== null) && (
+          <Scene3DEnvironmentPanel
+            environment={environment}
+            onChange={handleEnvironmentChange}
+          />
         )}
 
         {isTextOrShape && layerTransform.is3d && (

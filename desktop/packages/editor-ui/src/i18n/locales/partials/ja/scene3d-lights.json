@@ -70,7 +70,27 @@
       "receivesShadows": "シャドウを受ける"
     },
     "scene": {
-      "linearShading": "リニアライトシェーディング"
+      "linearShading": "リニアライトシェーディング",
+      "skyTitle": "3Dスカイ",
+      "skyKind": "スカイ種別",
+      "skyKinds": {
+        "solid": "単色",
+        "gradient": "グラデーション",
+        "image": "正距円筒画像"
+      },
+      "skyColor": "地平線 / 単色",
+      "skyTopColor": "天頂色",
+      "skyBottomColor": "地面色",
+      "skyIntensity": "スカイ強度",
+      "fogTitle": "距離フォグ",
+      "fogMode": "フォグモード",
+      "fogModes": {
+        "linear": "リニア",
+        "exponential": "指数"
+      },
+      "fogColor": "フォグ色",
+      "fogStart": "フォグ開始",
+      "fogEnd": "フォグ終了"
     }
   }
 }

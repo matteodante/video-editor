@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTranslator } from '@/i18n/test-locale-trees'
-import { EXTRUSION_BEVEL_STYLES, LIGHT3D_KINDS, LIGHT_FALLOFF_MODES } from './types'
+import {
+  EXTRUSION_BEVEL_STYLES,
+  FOG3D_MODES,
+  LIGHT3D_KINDS,
+  LIGHT_FALLOFF_MODES,
+  SKY3D_KINDS,
+} from './types'
 
 const partials = import.meta.glob<{ default: Record<string, unknown> }>(
   '@/i18n/locales/partials/*/scene3d-lights.json',
@@ -70,6 +76,19 @@ const KEYS = [
   'scene3dLights.gltf.castsShadows',
   'scene3dLights.gltf.receivesShadows',
   'scene3dLights.scene.linearShading',
+  'scene3dLights.scene.skyTitle',
+  'scene3dLights.scene.skyKind',
+  ...SKY3D_KINDS.map((k) => `scene3dLights.scene.skyKinds.${k}`),
+  'scene3dLights.scene.skyColor',
+  'scene3dLights.scene.skyTopColor',
+  'scene3dLights.scene.skyBottomColor',
+  'scene3dLights.scene.skyIntensity',
+  'scene3dLights.scene.fogTitle',
+  'scene3dLights.scene.fogMode',
+  ...FOG3D_MODES.map((m) => `scene3dLights.scene.fogModes.${m}`),
+  'scene3dLights.scene.fogColor',
+  'scene3dLights.scene.fogStart',
+  'scene3dLights.scene.fogEnd',
 ]
 
 describe('scene3d-lights 10-locale completeness', () => {

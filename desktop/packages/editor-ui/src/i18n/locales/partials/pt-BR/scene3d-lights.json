@@ -70,7 +70,27 @@
       "receivesShadows": "Recebe sombras"
     },
     "scene": {
-      "linearShading": "Sombreamento em luz linear"
+      "linearShading": "Sombreamento em luz linear",
+      "skyTitle": "Céu 3D",
+      "skyKind": "Tipo de céu",
+      "skyKinds": {
+        "solid": "Cor sólida",
+        "gradient": "Gradiente",
+        "image": "Imagem equiretangular"
+      },
+      "skyColor": "Horizonte / Sólido",
+      "skyTopColor": "Cor do zênite",
+      "skyBottomColor": "Cor do solo",
+      "skyIntensity": "Intensidade do céu",
+      "fogTitle": "Névoa de distância",
+      "fogMode": "Modo de névoa",
+      "fogModes": {
+        "linear": "Linear",
+        "exponential": "Exponencial"
+      },
+      "fogColor": "Cor da névoa",
+      "fogStart": "Início da névoa",
+      "fogEnd": "Fim da névoa"
     }
   }
 }

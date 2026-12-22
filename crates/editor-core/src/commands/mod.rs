@@ -46,7 +46,8 @@ pub use nle_trim::{
 pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
 pub use scene3d_lights::Light3dPatch;
 pub use scene3d_settings::{
-    ExtrusionMaterialSpec, ExtrusionSettingsSpec, Material3dPatch, Scene3dSettingsPatch,
+    ExtrusionMaterialSpec, ExtrusionSettingsSpec, Fog3dPatch, Material3dPatch,
+    Scene3dSettingsPatch, Sky3dPatch,
 };
 pub use text::{
     AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,

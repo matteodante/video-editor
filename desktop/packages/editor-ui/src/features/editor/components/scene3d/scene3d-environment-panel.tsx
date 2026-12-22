@@ -1,0 +1,237 @@
+import { useTranslation } from 'react-i18next'
+import {
+  FOG3D_MODES,
+  SKY3D_KINDS,
+  createDefaultFog3D,
+  createDefaultSky3D,
+  hexToRgbUnit,
+  rgbUnitToHex,
+  type Fog3DMode,
+  type Fog3DState,
+  type Scene3DEnvironmentState,
+  type Sky3DKind,
+  type Sky3DState,
+} from './types'
+
+export interface Scene3DEnvironmentPanelProps {
+  environment: Scene3DEnvironmentState
+  onChange: (next: Scene3DEnvironmentState) => void
+}
+
+export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnvironmentPanelProps) {
+  const { t } = useTranslation()
+
+  const patchSky = (partial: Partial<Sky3DState>) => {
+    const base = environment.sky ?? createDefaultSky3D()
+    onChange({ ...environment, sky: { ...base, ...partial } })
+  }
+
+  const patchFog = (partial: Partial<Fog3DState>) => {
+    const base = environment.fog ?? createDefaultFog3D()
+    const nextStart = Math.max(0, partial.start ?? base.start)
+    const nextEnd = Math.max(nextStart + 1, partial.end ?? base.end)
+    onChange({ ...environment, fog: { ...base, ...partial, start: nextStart, end: nextEnd } })
+  }
+
+  return (
+    <section
+      data-testid="scene3d-environment-panel"
+      className="flex flex-col gap-2 rounded border border-border/60 p-2.5 text-xs"
+    >
+      <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>{t('scene3dLights.scene.linearShading')}</span>
+        <input
+          type="checkbox"
+          className="h-3.5 w-3.5 accent-primary"
+          data-testid="scene3d-linear-shading-toggle"
+          checked={environment.linearShading}
+          onChange={(e) => onChange({ ...environment, linearShading: e.target.checked })}
+        />
+      </label>
+
+      <div className="flex flex-col gap-1.5 border-t border-border/50 pt-2">
+        <label className="flex items-center justify-between gap-2 text-[11px] font-medium text-foreground">
+          <span>{t('scene3dLights.scene.skyTitle')}</span>
+          <input
+            type="checkbox"
+            data-testid="scene3d-sky-toggle"
+            checked={environment.sky !== null}
+            onChange={(e) =>
+              onChange({ ...environment, sky: e.target.checked ? createDefaultSky3D() : null })
+            }
+          />
+        </label>
+
+        {environment.sky ? (
+          <div className="flex flex-col gap-1.5 pl-1">
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.skyKind')}
+              </span>
+              <select
+                data-testid="scene3d-sky-kind"
+                value={environment.sky.kind}
+                onChange={(e) => patchSky({ kind: e.target.value as Sky3DKind })}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
+              >
+                {SKY3D_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {t(`scene3dLights.scene.skyKinds.${k}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {environment.sky.kind !== 'image' ? (
+              <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">
+                  {t('scene3dLights.scene.skyColor')}
+                </span>
+                <input
+                  type="color"
+                  data-testid="scene3d-sky-color"
+                  value={rgbUnitToHex(environment.sky.color)}
+                  onChange={(e) => patchSky({ color: hexToRgbUnit(e.target.value) })}
+                  className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                />
+              </div>
+            ) : null}
+
+            {environment.sky.kind === 'gradient' ? (
+              <>
+                <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">
+                    {t('scene3dLights.scene.skyTopColor')}
+                  </span>
+                  <input
+                    type="color"
+                    data-testid="scene3d-sky-top-color"
+                    value={rgbUnitToHex(environment.sky.topColor)}
+                    onChange={(e) => patchSky({ topColor: hexToRgbUnit(e.target.value) })}
+                    className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                  />
+                </div>
+                <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">
+                    {t('scene3dLights.scene.skyBottomColor')}
+                  </span>
+                  <input
+                    type="color"
+                    data-testid="scene3d-sky-bottom-color"
+                    value={rgbUnitToHex(environment.sky.bottomColor)}
+                    onChange={(e) => patchSky({ bottomColor: hexToRgbUnit(e.target.value) })}
+                    className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                  />
+                </div>
+              </>
+            ) : null}
+
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.skyIntensity')}
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={8}
+                step={0.1}
+                data-testid="scene3d-sky-intensity"
+                value={Number(environment.sky.intensity.toFixed(2))}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v)) patchSky({ intensity: Math.max(0, Math.min(8, v)) })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1.5 border-t border-border/50 pt-2">
+        <label className="flex items-center justify-between gap-2 text-[11px] font-medium text-foreground">
+          <span>{t('scene3dLights.scene.fogTitle')}</span>
+          <input
+            type="checkbox"
+            data-testid="scene3d-fog-toggle"
+            checked={environment.fog !== null}
+            onChange={(e) =>
+              onChange({ ...environment, fog: e.target.checked ? createDefaultFog3D() : null })
+            }
+          />
+        </label>
+
+        {environment.fog ? (
+          <div className="flex flex-col gap-1.5 pl-1">
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.fogMode')}
+              </span>
+              <select
+                data-testid="scene3d-fog-mode"
+                value={environment.fog.mode}
+                onChange={(e) => patchFog({ mode: e.target.value as Fog3DMode })}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
+              >
+                {FOG3D_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {t(`scene3dLights.scene.fogModes.${m}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.fogColor')}
+              </span>
+              <input
+                type="color"
+                data-testid="scene3d-fog-color"
+                value={rgbUnitToHex(environment.fog.color)}
+                onChange={(e) => patchFog({ color: hexToRgbUnit(e.target.value) })}
+                className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+              />
+            </div>
+
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.fogStart')}
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={50}
+                data-testid="scene3d-fog-start"
+                value={Math.round(environment.fog.start)}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v)) patchFog({ start: v })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.fogEnd')}
+              </span>
+              <input
+                type="number"
+                min={1}
+                step={50}
+                data-testid="scene3d-fog-end"
+                value={Math.round(environment.fog.end)}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v)) patchFog({ end: v })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  )
+}

@@ -5,11 +5,15 @@ import {
   GltfMaterialPanel,
   LayerMaterialInspector,
   LightInspector,
+  Scene3DEnvironmentPanel,
   createDefaultExtrusion,
+  createDefaultFog3D,
   createDefaultGltfModel,
   createDefaultLayerMaterial3D,
   createDefaultLight3D,
+  createDefaultSky3D,
   hexToRgbUnit,
+  hydrateScene3DEnvironment,
   normalizeExtrusion,
   normalizeGltfModel,
   normalizeLayerMaterial3D,
@@ -156,5 +160,30 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(html).toContain('data-testid="layer-material-metallic"')
     expect(html).toContain('data-testid="layer-material-roughness"')
     expect(html).toContain('data-testid="layer-material-reflection"')
+  })
+
+  it('renders Scene3DEnvironmentPanel with linear shading, sky, and fog controls', () => {
+    const env = hydrateScene3DEnvironment({
+      linearShading: true,
+      sky: { ...createDefaultSky3D(), kind: 'gradient' },
+      fog: { ...createDefaultFog3D(), mode: 'exponential', start: 400, end: 2200 },
+    })
+    expect(env.linearShading).toBe(true)
+    expect(env.sky?.kind).toBe('gradient')
+    expect(env.fog?.mode).toBe('exponential')
+
+    const html = renderToStaticMarkup(
+      <Scene3DEnvironmentPanel environment={env} onChange={() => {}} />,
+    )
+    expect(html).toContain('data-testid="scene3d-environment-panel"')
+    expect(html).toContain('data-testid="scene3d-linear-shading-toggle"')
+    expect(html).toContain('data-testid="scene3d-sky-toggle"')
+    expect(html).toContain('data-testid="scene3d-sky-kind"')
+    expect(html).toContain('data-testid="scene3d-sky-top-color"')
+    expect(html).toContain('data-testid="scene3d-sky-bottom-color"')
+    expect(html).toContain('data-testid="scene3d-fog-toggle"')
+    expect(html).toContain('data-testid="scene3d-fog-mode"')
+    expect(html).toContain('data-testid="scene3d-fog-start"')
+    expect(html).toContain('data-testid="scene3d-fog-end"')
   })
 })

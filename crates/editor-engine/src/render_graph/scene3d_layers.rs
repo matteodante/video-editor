@@ -13,17 +13,22 @@ use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, Source};
 use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, layer_corner_radius, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
-use editor_core::project::{Content, Layer, LayerMaterial3D, MaskShapeKind, MediaFit, Project};
+use editor_core::project::{
+    Content, Layer, LayerMaterial3D, MaskShapeKind, MediaFit, Project, Scene3dCameraState,
+};
 use editor_core::scene3d::RenderBin;
 use editor_core::scene3d_lights::DirectionalShadowBounds;
 use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::transforms::TransformProperties;
 use editor_gpu::compositing::{LayerPlacement, Picture};
-use editor_gpu::scene3d::{PbrMaterialParams, flatten_path_verbs};
+use editor_gpu::scene3d::{
+    PbrMaterialParams, ResolvedLight3D, Scene3dWireVertex, axis_gizmo_wireframe,
+    camera_frustum_wireframe, flatten_path_verbs, light_gizmo_wireframe,
+};
 use editor_types::property::PropertyId;
 use editor_types::text::TextShape;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use std::rc::Rc;
 
 const MAX_3D_LAYER_DIM: f64 = 4096.0;
@@ -523,4 +528,64 @@ pub(super) fn finish_barrier_layer(
         raw.push((placement, Source::Styled(Rc::new(styled))));
     }
     Ok(raw)
+}
+
+pub(super) fn first_non_barrier_3d_bin_index(bins: &[RenderBin<'_>]) -> Option<usize> {
+    bins.iter().position(|b| {
+        matches!(
+            b,
+            RenderBin::Bin3D {
+                items,
+                isolated_barrier: false,
+            } if !items.is_empty()
+        )
+    })
+}
+
+pub(super) fn last_non_barrier_3d_bin_index(bins: &[RenderBin<'_>]) -> Option<usize> {
+    bins.iter().rposition(|b| {
+        matches!(
+            b,
+            RenderBin::Bin3D {
+                items,
+                isolated_barrier: false,
+            } if !items.is_empty()
+        )
+    })
+}
+
+pub(super) fn build_view_wireframe(
+    active_camera: Option<&Scene3dCameraState>,
+    scene: &Scene<'_>,
+    lights: &[ResolvedLight3D],
+) -> Vec<Scene3dWireVertex> {
+    let Some(active) = active_camera else {
+        return Vec::new();
+    };
+    let span = (scene.logical.0.max(scene.logical.1) as f32).max(64.0);
+    let mut verts = axis_gizmo_wireframe(Mat4::IDENTITY, span * 0.25);
+    verts.extend(camera_frustum_wireframe(
+        active,
+        span * 0.5,
+        [0.95, 0.85, 0.25, 0.9],
+    ));
+    for light in lights {
+        verts.extend(light_gizmo_wireframe(light, span * 0.3));
+    }
+    verts
+}
+
+pub(super) fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> LayerPlacement {
+    let (w, h) = (canvas.0 as f32, canvas.1 as f32);
+    LayerPlacement {
+        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        media: [0.0, 0.0, w, h],
+        viewport: [0.0, 0.0, w, h],
+        opacity: 1.0,
+        blend_mode,
+        rounded: None,
+        mip_level: 0,
+        feather: [0.0; 4],
+        masks: Default::default(),
+    }
 }

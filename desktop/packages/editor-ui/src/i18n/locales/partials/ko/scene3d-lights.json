@@ -70,7 +70,27 @@
       "receivesShadows": "그림자 수신"
     },
     "scene": {
-      "linearShading": "선형 광원 셰이딩"
+      "linearShading": "선형 광원 셰이딩",
+      "skyTitle": "3D 스카이",
+      "skyKind": "스카이 유형",
+      "skyKinds": {
+        "solid": "단색",
+        "gradient": "그라데이션",
+        "image": "등거리 원통 이미지"
+      },
+      "skyColor": "수평선 / 단색",
+      "skyTopColor": "천정 색상",
+      "skyBottomColor": "지면 색상",
+      "skyIntensity": "스카이 강도",
+      "fogTitle": "거리 안개",
+      "fogMode": "안개 모드",
+      "fogModes": {
+        "linear": "선형",
+        "exponential": "지수"
+      },
+      "fogColor": "안개 색상",
+      "fogStart": "안개 시작",
+      "fogEnd": "안개 끝"
     }
   }
 }

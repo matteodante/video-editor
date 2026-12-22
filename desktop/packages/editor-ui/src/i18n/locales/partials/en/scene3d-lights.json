@@ -70,7 +70,27 @@
       "receivesShadows": "Receives Shadows"
     },
     "scene": {
-      "linearShading": "Linear-Light Shading"
+      "linearShading": "Linear-Light Shading",
+      "skyTitle": "3D Sky",
+      "skyKind": "Sky Type",
+      "skyKinds": {
+        "solid": "Solid Color",
+        "gradient": "Gradient",
+        "image": "Equirectangular Image"
+      },
+      "skyColor": "Horizon / Solid",
+      "skyTopColor": "Zenith Color",
+      "skyBottomColor": "Ground Color",
+      "skyIntensity": "Sky Intensity",
+      "fogTitle": "Distance Fog",
+      "fogMode": "Fog Mode",
+      "fogModes": {
+        "linear": "Linear",
+        "exponential": "Exponential"
+      },
+      "fogColor": "Fog Color",
+      "fogStart": "Fog Start",
+      "fogEnd": "Fog End"
     }
   }
 }

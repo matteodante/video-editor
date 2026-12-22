@@ -70,7 +70,27 @@
       "receivesShadows": "Riceve ombre"
     },
     "scene": {
-      "linearShading": "Illuminazione in luce lineare"
+      "linearShading": "Illuminazione in luce lineare",
+      "skyTitle": "Cielo 3D",
+      "skyKind": "Tipo di cielo",
+      "skyKinds": {
+        "solid": "Colore pieno",
+        "gradient": "Gradiente",
+        "image": "Immagine equirettangolare"
+      },
+      "skyColor": "Orizzonte / Pieno",
+      "skyTopColor": "Colore zenit",
+      "skyBottomColor": "Colore suolo",
+      "skyIntensity": "Intensità cielo",
+      "fogTitle": "Nebbia di distanza",
+      "fogMode": "Modalità nebbia",
+      "fogModes": {
+        "linear": "Lineare",
+        "exponential": "Esponenziale"
+      },
+      "fogColor": "Colore nebbia",
+      "fogStart": "Inizio nebbia",
+      "fogEnd": "Fine nebbia"
     }
   }
 }

@@ -29,6 +29,10 @@ struct SceneLightUniforms {
     counts_and_atlas: vec4<f32>,
     // x: decode_srgb_input (>0.5), y: linear_shading (>0.5), zw: reserved
     shading_flags: vec4<f32>,
+    // rgb: fog color in active shading space, w: fog_mode (0=off, 1=linear, 2=exponential)
+    fog_color_mode: vec4<f32>,
+    // x: fog_start, y: fog_end, z: fog_density, w: unused
+    fog_params: vec4<f32>,
     lights: array<LightEntry, 8>,
 }
 
@@ -289,6 +293,24 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     );
 }
 
+fn fog_factor(dist: f32) -> f32 {
+    let mode = scene.fog_color_mode.w;
+    let start_d = scene.fog_params.x;
+    if (mode < 0.5 || dist <= start_d) {
+        return 0.0;
+    }
+    if (mode < 1.5) {
+        return clamp((dist - start_d) / max(scene.fog_params.y - start_d, 1.0e-4), 0.0, 1.0);
+    }
+    let d = dist - start_d;
+    return clamp(1.0 - exp(-max(scene.fog_params.z, 0.0) * d), 0.0, 1.0);
+}
+
+fn apply_fog_rgb(rgb: vec3<f32>, dist: f32) -> vec3<f32> {
+    let f = fog_factor(dist);
+    return mix(rgb, scene.fog_color_mode.rgb, f);
+}
+
 fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let tex_sample = textureSample(base_color_tex, base_color_sampler, in.uv);
     let base_rgba = tex_sample * draw_u.base_color * in.vert_color;
@@ -353,14 +375,16 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
                 let f_scalar = clamp(max(f_env.r, max(f_env.g, f_env.b)) * min(reflection, 1.0), 0.0, 1.0);
                 let out_alpha = clamp(alpha + (1.0 - alpha) * f_scalar * glass_cov, 0.0, 1.0);
                 let raw_premul = max(raw_unlit, vec3<f32>(0.0)) * alpha + env_refl * glass_cov;
-                let clamped_unlit_glass = clamp(raw_premul, vec3<f32>(0.0), vec3<f32>(out_alpha)); // float32: let clamped_unlit_glass = max(raw_premul, vec3<f32>(0.0));
-                let out_premul = select(clamped_unlit_glass, max(raw_premul, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+                let fogged_premul = mix(raw_premul, scene.fog_color_mode.rgb * out_alpha, fog_factor(v_len));
+                let clamped_unlit_glass = clamp(fogged_premul, vec3<f32>(0.0), vec3<f32>(out_alpha)); // float32: let clamped_unlit_glass = max(fogged_premul, vec3<f32>(0.0));
+                let out_premul = select(clamped_unlit_glass, max(fogged_premul, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
                 return vec4<f32>(out_premul, out_alpha);
             }
             raw_unlit = raw_unlit + env_refl;
         }
-        let clamped_unlit = clamp(raw_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = max(raw_unlit, vec3<f32>(0.0));
-        let out_unlit = select(clamped_unlit, max(raw_unlit, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+        let fogged_unlit = apply_fog_rgb(raw_unlit, v_len);
+        let clamped_unlit = clamp(fogged_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = max(fogged_unlit, vec3<f32>(0.0));
+        let out_unlit = select(clamped_unlit, max(fogged_unlit, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
         return vec4<f32>(out_unlit * alpha, alpha);
     }
 
@@ -463,15 +487,17 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
             let f_scalar = clamp(max(f_env.r, max(f_env.g, f_env.b)) * min(reflection, 1.0), 0.0, 1.0);
             let out_alpha = clamp(alpha + (1.0 - alpha) * f_scalar * glass_cov, 0.0, 1.0);
             let raw_premul = max(lit_rgb, vec3<f32>(0.0)) * alpha + env_refl * glass_cov;
-            let clamped_glass = clamp(raw_premul, vec3<f32>(0.0), vec3<f32>(out_alpha)); // float32: let clamped_glass = max(raw_premul, vec3<f32>(0.0));
-            let out_premul = select(clamped_glass, max(raw_premul, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+            let fogged_premul = mix(raw_premul, scene.fog_color_mode.rgb * out_alpha, fog_factor(v_len));
+            let clamped_glass = clamp(fogged_premul, vec3<f32>(0.0), vec3<f32>(out_alpha)); // float32: let clamped_glass = max(fogged_premul, vec3<f32>(0.0));
+            let out_premul = select(clamped_glass, max(fogged_premul, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
             return vec4<f32>(out_premul, out_alpha);
         }
         lit_rgb = lit_rgb + env_refl;
     }
 
-    let clamped_rgb = clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_rgb = max(lit_rgb, vec3<f32>(0.0));
-    let tone_rgb = select(clamped_rgb, max(lit_rgb, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
+    let fogged_rgb = apply_fog_rgb(lit_rgb, v_len);
+    let clamped_rgb = clamp(fogged_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_rgb = max(fogged_rgb, vec3<f32>(0.0));
+    let tone_rgb = select(clamped_rgb, max(fogged_rgb, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
     return vec4<f32>(tone_rgb * alpha, alpha);
 }
 

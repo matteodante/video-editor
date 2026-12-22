@@ -70,7 +70,27 @@
       "receivesShadows": "接收阴影"
     },
     "scene": {
-      "linearShading": "线性光照着色"
+      "linearShading": "线性光照着色",
+      "skyTitle": "3D 天空",
+      "skyKind": "天空类型",
+      "skyKinds": {
+        "solid": "纯色",
+        "gradient": "渐变",
+        "image": "等距柱状图像"
+      },
+      "skyColor": "地平线 / 纯色",
+      "skyTopColor": "天顶颜色",
+      "skyBottomColor": "地面颜色",
+      "skyIntensity": "天空强度",
+      "fogTitle": "距离雾效",
+      "fogMode": "雾效模式",
+      "fogModes": {
+        "linear": "线性",
+        "exponential": "指数"
+      },
+      "fogColor": "雾效颜色",
+      "fogStart": "雾效起始",
+      "fogEnd": "雾效结束"
     }
   }
 }

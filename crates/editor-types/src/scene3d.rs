@@ -596,6 +596,136 @@ impl GltfModelRef {
     }
 }
 
+/// Sky background kind for a 3D scene (`solid`, `gradient`, or equirectangular `image`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Sky3dKind {
+    #[default]
+    Solid,
+    Gradient,
+    Image,
+}
+
+impl Sky3dKind {
+    pub const ALL: [Self; 3] = [Self::Solid, Self::Gradient, Self::Image];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Gradient => "gradient",
+            Self::Image => "image",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "solid" => Some(Self::Solid),
+            "gradient" => Some(Self::Gradient),
+            "image" => Some(Self::Image),
+            _ => None,
+        }
+    }
+
+    pub fn gpu_id(self) -> u32 {
+        match self {
+            Self::Solid => 0,
+            Self::Gradient => 1,
+            Self::Image => 2,
+        }
+    }
+}
+
+/// Camera-tied 3D sky background (solid color, vertical sky dome gradient, or equirectangular image).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sky3dSettings {
+    pub kind: Sky3dKind,
+    /// Solid color, or horizon color for `Gradient`, in `[0, 1]`.
+    pub color: [f64; 3],
+    /// Zenith (upper sky) color for `Gradient` in `[0, 1]`.
+    pub top_color: [f64; 3],
+    /// Nadir (ground) color for `Gradient` in `[0, 1]`.
+    pub bottom_color: [f64; 3],
+    /// Equirectangular panorama media ID for `Image` sky.
+    pub media_id: Option<String>,
+    /// Brightness multiplier (`1.0` default, range `[0, 8]`).
+    pub intensity: f64,
+    /// Horizontal yaw rotation in degrees around the world vertical axis.
+    pub rotation_deg: f64,
+}
+
+impl Default for Sky3dSettings {
+    fn default() -> Self {
+        Self {
+            kind: Sky3dKind::Gradient,
+            color: [0.62, 0.70, 0.82],
+            top_color: [0.16, 0.30, 0.58],
+            bottom_color: [0.14, 0.14, 0.16],
+            media_id: None,
+            intensity: 1.0,
+            rotation_deg: 0.0,
+        }
+    }
+}
+
+/// Distance attenuation mode for 3D scene fog.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Fog3dMode {
+    #[default]
+    Linear,
+    Exponential,
+}
+
+impl Fog3dMode {
+    pub const ALL: [Self; 2] = [Self::Linear, Self::Exponential];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::Exponential => "exponential",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "linear" => Some(Self::Linear),
+            "exponential" | "exp" => Some(Self::Exponential),
+            _ => None,
+        }
+    }
+
+    pub fn gpu_id(self) -> u32 {
+        match self {
+            Self::Linear => 1,
+            Self::Exponential => 2,
+        }
+    }
+}
+
+/// Distance fog settings for a 3D scene (off when `Scene3dSettings::fog` is `None`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fog3dSettings {
+    pub mode: Fog3dMode,
+    /// Fog RGB color in `[0, 1]`.
+    pub color: [f64; 3],
+    /// Camera distance in composition pixels where fog starts (`>= 0`).
+    pub start: f64,
+    /// Camera distance in composition pixels where linear fog reaches 100% (or ~95% for exponential).
+    pub end: f64,
+    /// Optional explicit exponential density (`> 0`). When `None`, derived as `3.0 / max(end - start, 1.0)`.
+    pub density: Option<f64>,
+}
+
+impl Default for Fog3dSettings {
+    fn default() -> Self {
+        Self {
+            mode: Fog3dMode::Linear,
+            color: [0.62, 0.70, 0.82],
+            start: 400.0,
+            end: 3000.0,
+            density: None,
+        }
+    }
+}
+
 /// Composition-wide 3D scene settings (shading space, sky, fog, 3D motion blur).
 /// All fields default to the legacy/off behaviour so existing projects render byte-identically.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -604,6 +734,10 @@ pub struct Scene3dSettings {
     /// (decoding display sRGB textures/materials on input and encoding back to sRGB on output
     /// unless the project is already colour-managed in a scene-linear working space).
     pub linear_shading: bool,
+    /// Optional camera-tied 3D sky background (off by default).
+    pub sky: Option<Sky3dSettings>,
+    /// Optional linear or exponential distance fog (off by default).
+    pub fog: Option<Fog3dSettings>,
 }
 
 /// Exact IEC 61966-2-1 sRGB-to-linear transfer function for a single channel.

@@ -4,7 +4,7 @@
 use crate::pool::{PooledTexture, TexturePool};
 use crate::scene3d::extrude::PbrVertex;
 use crate::scene3d::{Scene3dCamera, Scene3dWireVertex};
-use editor_types::scene3d::{Light3DKind, ResolvedLight3D};
+use editor_types::scene3d::{Fog3dSettings, Light3DKind, ResolvedLight3D, srgb_to_linear_f32};
 use glam::{Mat4, Vec3};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
@@ -20,7 +20,7 @@ pub const MAX_SHADOW_MAPS: usize = 4;
 /// Resolution of the pooled 2x2 shadow atlas (`1024x1024` per quadrant).
 pub const SHADOW_ATLAS_SIZE: u32 = 2048;
 
-/// Per-bin shading and color-space controls for [`crate::scene3d::Scene3dRenderer`].
+/// Per-bin shading, color-space, and distance-fog controls for [`crate::scene3d::Scene3dRenderer`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Scene3dShadingOptions {
     /// Compute lighting, blending, sky, fog, and DoF in unclamped linear light inside the 3D bin.
@@ -29,6 +29,16 @@ pub struct Scene3dShadingOptions {
     pub decode_srgb_input: bool,
     /// Encode linear bin output back to sRGB during finalization (`linear_shading && !color_managed`).
     pub encode_srgb_output: bool,
+    /// Distance fog mode (`0` = off, `1` = linear, `2` = exponential).
+    pub fog_mode: u32,
+    /// Fog RGB color in the active shading space (decoded to linear when `decode_srgb_input`).
+    pub fog_color: [f32; 3],
+    /// Distance from camera where fog begins.
+    pub fog_start: f32,
+    /// Distance from camera where linear fog reaches 100% (or ~95% for exponential).
+    pub fog_end: f32,
+    /// Exponential fog density `k` (`1 - exp(-k * max(dist - start, 0))`).
+    pub fog_density: f32,
 }
 
 impl Scene3dShadingOptions {
@@ -41,6 +51,7 @@ impl Scene3dShadingOptions {
             linear_shading: true,
             decode_srgb_input: true,
             encode_srgb_output: true,
+            ..Self::default()
         }
     }
 
@@ -52,10 +63,38 @@ impl Scene3dShadingOptions {
                 linear_shading: true,
                 decode_srgb_input: false,
                 encode_srgb_output: false,
+                ..Self::default()
             }
         } else {
             Self::linear_srgb()
         }
+    }
+
+    pub fn with_fog(mut self, fog: Option<&Fog3dSettings>) -> Self {
+        let Some(f) = fog else {
+            return self;
+        };
+        let mut col = [f.color[0] as f32, f.color[1] as f32, f.color[2] as f32];
+        if self.decode_srgb_input {
+            col = [
+                srgb_to_linear_f32(col[0]),
+                srgb_to_linear_f32(col[1]),
+                srgb_to_linear_f32(col[2]),
+            ];
+        }
+        let start = f.start.max(0.0) as f32;
+        let end = (f.end.max(f.start + 1.0)) as f32;
+        let density = f
+            .density
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .map(|d| d as f32)
+            .unwrap_or_else(|| 3.0 / (end - start).max(1.0));
+        self.fog_mode = f.mode.gpu_id();
+        self.fog_color = col;
+        self.fog_start = start;
+        self.fog_end = end;
+        self.fog_density = density;
+        self
     }
 }
 
@@ -338,7 +377,7 @@ pub fn shadow_atlas_quadrant_rect(slot: i32) -> [f32; 4] {
     }
 }
 
-/// Packs `SceneLightUniforms` (1392 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.
+/// Packs `SceneLightUniforms` (1424 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.
 pub fn pack_scene_light_uniforms(
     camera: &Scene3dCamera,
     lights: &[ResolvedLight3D],
@@ -347,7 +386,7 @@ pub fn pack_scene_light_uniforms(
     global_ibl_scale: f32,
     shading: Scene3dShadingOptions,
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(1392);
+    let mut out = Vec::with_capacity(1424);
     let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| {
         for &v in vals {
             buf.extend_from_slice(&v.to_le_bytes());
@@ -381,6 +420,21 @@ pub fn pack_scene_light_uniforms(
             0.0,
             0.0,
         ],
+    );
+    // fog_color_mode (16 bytes)
+    push_f32s(
+        &mut out,
+        &[
+            shading.fog_color[0],
+            shading.fog_color[1],
+            shading.fog_color[2],
+            shading.fog_mode as f32,
+        ],
+    );
+    // fog_params (16 bytes)
+    push_f32s(
+        &mut out,
+        &[shading.fog_start, shading.fog_end, shading.fog_density, 0.0],
     );
 
     // 8 x LightEntry (8 * 160 = 1280 bytes)
@@ -440,7 +494,7 @@ pub fn pack_scene_light_uniforms(
         }
     }
 
-    debug_assert_eq!(out.len(), 1392);
+    debug_assert_eq!(out.len(), 1424);
     out
 }
 
@@ -519,6 +573,98 @@ pub fn light_gizmo_wireframe(light: &ResolvedLight3D, length: f32) -> Vec<Scene3
             }
         }
         Light3DKind::Ambient => {}
+    }
+    out
+}
+
+/// Builds RGB 3D axis gizmo line vertices (X red, Y green, Z blue) at `world_matrix`.
+pub fn axis_gizmo_wireframe(world_matrix: Mat4, axis_len: f32) -> Vec<Scene3dWireVertex> {
+    let o = world_matrix.transform_point3(Vec3::ZERO).to_array();
+    let x = world_matrix
+        .transform_point3(Vec3::new(axis_len, 0.0, 0.0))
+        .to_array();
+    let y = world_matrix
+        .transform_point3(Vec3::new(0.0, axis_len, 0.0))
+        .to_array();
+    let z = world_matrix
+        .transform_point3(Vec3::new(0.0, 0.0, axis_len))
+        .to_array();
+    let red = [1.0, 0.25, 0.25, 1.0];
+    let green = [0.25, 1.0, 0.35, 1.0];
+    let blue = [0.25, 0.55, 1.0, 1.0];
+    vec![
+        Scene3dWireVertex {
+            position: o,
+            color: red,
+        },
+        Scene3dWireVertex {
+            position: x,
+            color: red,
+        },
+        Scene3dWireVertex {
+            position: o,
+            color: green,
+        },
+        Scene3dWireVertex {
+            position: y,
+            color: green,
+        },
+        Scene3dWireVertex {
+            position: o,
+            color: blue,
+        },
+        Scene3dWireVertex {
+            position: z,
+            color: blue,
+        },
+    ]
+}
+
+/// Builds a camera frustum wireframe in world space for inspecting the active camera from Top/Front/Custom views.
+pub fn camera_frustum_wireframe(
+    active_camera: &Scene3dCamera,
+    frustum_depth: f32,
+    color: [f32; 4],
+) -> Vec<Scene3dWireVertex> {
+    let inv_vp = Mat4::from_cols_array(&active_camera.view_proj).inverse();
+    let unproject = |nx: f32, ny: f32, nz: f32| -> Vec3 {
+        let p = inv_vp * glam::Vec4::new(nx, ny, nz, 1.0);
+        if p.w.abs() > 1e-6 {
+            p.truncate() / p.w
+        } else {
+            Vec3::ZERO
+        }
+    };
+    let eye = Vec3::from_array(active_camera.eye_world);
+    let far_corners = [
+        unproject(-1.0, 1.0, 0.5),
+        unproject(1.0, 1.0, 0.5),
+        unproject(1.0, -1.0, 0.5),
+        unproject(-1.0, -1.0, 0.5),
+    ];
+    let scaled: [Vec3; 4] = far_corners.map(|c| {
+        let dir = (c - eye).normalize_or(Vec3::Z);
+        eye + dir * frustum_depth
+    });
+    let mut out = Vec::with_capacity(16);
+    for i in 0..4 {
+        let next = (i + 1) % 4;
+        out.push(Scene3dWireVertex {
+            position: eye.to_array(),
+            color,
+        });
+        out.push(Scene3dWireVertex {
+            position: scaled[i].to_array(),
+            color,
+        });
+        out.push(Scene3dWireVertex {
+            position: scaled[i].to_array(),
+            color,
+        });
+        out.push(Scene3dWireVertex {
+            position: scaled[next].to_array(),
+            color,
+        });
     }
     out
 }

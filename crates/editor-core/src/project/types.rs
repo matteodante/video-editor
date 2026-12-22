@@ -19,8 +19,9 @@ pub use editor_types::layer::{
 };
 pub use editor_types::scene3d::{
     Camera3D, CameraDepthOfField, CameraNodeMode, CameraViewPreset, CustomCameraOrbit,
-    ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, LayerMaterial3D,
-    Light3D, Light3DKind, LightFalloff, ResolvedLight3D, Scene3dCameraState, Scene3dSettings,
+    ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, Fog3dMode, Fog3dSettings,
+    GltfModelRef, LayerMaterial3D, Light3D, Light3DKind, LightFalloff, ResolvedLight3D,
+    Scene3dCameraState, Scene3dSettings, Sky3dKind, Sky3dSettings,
 };
 use std::collections::{BTreeMap, HashMap};
 

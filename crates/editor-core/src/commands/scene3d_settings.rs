@@ -4,8 +4,52 @@
 use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
 };
-use crate::project::{ExtrusionMaterial, LayerMaterial3D, Project, Scene3dSettings};
+use crate::project::{
+    ExtrusionMaterial, Fog3dMode, LayerMaterial3D, Project, Scene3dSettings, Sky3dKind,
+};
 use serde::{Deserialize, Serialize};
+
+/// Typed partial patch for [`Sky3dSettings`] (`setScene3dSettings.patch.sky`).
+/// Set `enabled: false` to disable the 3D sky background.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sky3dPatch {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub color: Option<[f64; 3]>,
+    #[serde(default)]
+    pub top_color: Option<[f64; 3]>,
+    #[serde(default)]
+    pub bottom_color: Option<[f64; 3]>,
+    #[serde(default)]
+    pub media_id: Option<String>,
+    #[serde(default)]
+    pub intensity: Option<f64>,
+    #[serde(default)]
+    pub rotation_deg: Option<f64>,
+}
+
+/// Typed partial patch for [`Fog3dSettings`] (`setScene3dSettings.patch.fog`).
+/// Set `enabled: false` to disable 3D distance fog.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fog3dPatch {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub color: Option<[f64; 3]>,
+    #[serde(default)]
+    pub start: Option<f64>,
+    #[serde(default)]
+    pub end: Option<f64>,
+    #[serde(default)]
+    pub density: Option<f64>,
+}
 
 /// Typed partial patch for [`Scene3dSettings`] (`setScene3dSettings`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -13,6 +57,10 @@ use serde::{Deserialize, Serialize};
 pub struct Scene3dSettingsPatch {
     #[serde(default)]
     pub linear_shading: Option<bool>,
+    #[serde(default)]
+    pub sky: Option<Sky3dPatch>,
+    #[serde(default)]
+    pub fog: Option<Fog3dPatch>,
 }
 
 /// Typed partial patch for [`LayerMaterial3D`] (`setMaterial3d`).
@@ -212,9 +260,99 @@ pub(super) fn exec(
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let old_settings = tl.scene_3d.clone();
+            let mut next = old_settings.clone();
             if let Some(linear) = patch.linear_shading {
-                tl.scene_3d.linear_shading = linear;
+                next.linear_shading = linear;
             }
+            if let Some(sp) = &patch.sky {
+                if sp.enabled == Some(false) {
+                    next.sky = None;
+                } else {
+                    let mut sky = next.sky.unwrap_or_default();
+                    if let Some(k) = &sp.kind {
+                        sky.kind =
+                            Sky3dKind::from_str_id(k).ok_or_else(|| SessionError::Invalid {
+                                reason: format!("unknown sky kind `{k}`"),
+                            })?;
+                    }
+                    if let Some(c) = sp.color {
+                        check_floats_finite(&c, "sky.color")?;
+                        sky.color = c;
+                    }
+                    if let Some(c) = sp.top_color {
+                        check_floats_finite(&c, "sky.topColor")?;
+                        sky.top_color = c;
+                    }
+                    if let Some(c) = sp.bottom_color {
+                        check_floats_finite(&c, "sky.bottomColor")?;
+                        sky.bottom_color = c;
+                    }
+                    if let Some(mid) = &sp.media_id {
+                        sky.media_id = (!mid.is_empty()).then(|| mid.clone());
+                    }
+                    if let Some(i) = sp.intensity {
+                        if !i.is_finite() || !(0.0..=8.0).contains(&i) {
+                            return Err(SessionError::Invalid {
+                                reason: "`sky.intensity` must be finite in [0, 8]".into(),
+                            });
+                        }
+                        sky.intensity = i;
+                    }
+                    if let Some(r) = sp.rotation_deg {
+                        if !r.is_finite() {
+                            return Err(SessionError::Invalid {
+                                reason: "`sky.rotationDeg` must be finite".into(),
+                            });
+                        }
+                        sky.rotation_deg = r;
+                    }
+                    next.sky = Some(sky);
+                }
+            }
+            if let Some(fp) = &patch.fog {
+                if fp.enabled == Some(false) {
+                    next.fog = None;
+                } else {
+                    let mut fog = next.fog.unwrap_or_default();
+                    if let Some(m) = &fp.mode {
+                        fog.mode =
+                            Fog3dMode::from_str_id(m).ok_or_else(|| SessionError::Invalid {
+                                reason: format!("unknown fog mode `{m}`"),
+                            })?;
+                    }
+                    if let Some(c) = fp.color {
+                        check_floats_finite(&c, "fog.color")?;
+                        fog.color = c;
+                    }
+                    if let Some(s) = fp.start {
+                        if !s.is_finite() || s < 0.0 {
+                            return Err(SessionError::Invalid {
+                                reason: "`fog.start` must be finite and >= 0".into(),
+                            });
+                        }
+                        fog.start = s;
+                    }
+                    if let Some(e) = fp.end {
+                        if !e.is_finite() || e <= 0.0 {
+                            return Err(SessionError::Invalid {
+                                reason: "`fog.end` must be finite and > 0".into(),
+                            });
+                        }
+                        fog.end = e;
+                    }
+                    fog.end = fog.end.max(fog.start + 1.0);
+                    if let Some(d) = fp.density {
+                        if !d.is_finite() || d <= 0.0 {
+                            return Err(SessionError::Invalid {
+                                reason: "`fog.density` must be finite and > 0".into(),
+                            });
+                        }
+                        fog.density = Some(d);
+                    }
+                    next.fog = Some(fog);
+                }
+            }
+            tl.scene_3d = next;
             delta.changes.push(ChangeKind::Effects);
             Ok(InverseOp::RestoreScene3dSettings(Box::new(
                 Scene3dSettingsUndo::RestoreScene3dSettings {
@@ -357,17 +495,38 @@ mod tests {
                 composition_id: None,
                 patch: Box::new(Scene3dSettingsPatch {
                     linear_shading: Some(true),
+                    sky: Some(Sky3dPatch {
+                        enabled: Some(true),
+                        kind: Some("gradient".into()),
+                        color: Some([0.5, 0.6, 0.7]),
+                        top_color: Some([0.1, 0.2, 0.6]),
+                        bottom_color: Some([0.2, 0.15, 0.1]),
+                        ..Default::default()
+                    }),
+                    fog: Some(Fog3dPatch {
+                        enabled: Some(true),
+                        mode: Some("exponential".into()),
+                        color: Some([0.5, 0.6, 0.7]),
+                        start: Some(250.0),
+                        end: Some(2500.0),
+                        density: None,
+                    }),
                 }),
             },
             None,
         )
         .expect("apply");
         assert!(s.project().timeline.scene_3d().linear_shading);
+        assert!(s.project().timeline.scene_3d().sky.is_some());
+        assert!(s.project().timeline.scene_3d().fog.is_some());
 
         let saved = s.to_json().expect("save");
         let reloaded = Project::parse(&saved).expect("reload");
         assert!(reloaded.warnings.is_empty(), "{:?}", reloaded.warnings);
-        assert!(reloaded.timeline.scene_3d().linear_shading);
+        assert_eq!(
+            reloaded.timeline.scene_3d(),
+            s.project().timeline.scene_3d()
+        );
 
         s.undo(None).expect("undo");
         assert!(!s.project().timeline.scene_3d().linear_shading);

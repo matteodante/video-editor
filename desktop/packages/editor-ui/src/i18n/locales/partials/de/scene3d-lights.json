@@ -70,7 +70,27 @@
       "receivesShadows": "Empfängt Schatten"
     },
     "scene": {
-      "linearShading": "Lineares Licht-Shading"
+      "linearShading": "Lineares Licht-Shading",
+      "skyTitle": "3D-Himmel",
+      "skyKind": "Himmelstyp",
+      "skyKinds": {
+        "solid": "Volltonfarbe",
+        "gradient": "Verlauf",
+        "image": "Panorama-Bild"
+      },
+      "skyColor": "Horizont / Farbe",
+      "skyTopColor": "Zenitfarbe",
+      "skyBottomColor": "Bodenfarbe",
+      "skyIntensity": "Himmelsintensität",
+      "fogTitle": "Distanznebel",
+      "fogMode": "Nebelmodus",
+      "fogModes": {
+        "linear": "Linear",
+        "exponential": "Exponentiell"
+      },
+      "fogColor": "Nebelfarbe",
+      "fogStart": "Nebelstart",
+      "fogEnd": "Nebelende"
     }
   }
 }

@@ -70,7 +70,27 @@
       "receivesShadows": "Reçoit des ombres"
     },
     "scene": {
-      "linearShading": "Éclairage linéaire"
+      "linearShading": "Éclairage linéaire",
+      "skyTitle": "Ciel 3D",
+      "skyKind": "Type de ciel",
+      "skyKinds": {
+        "solid": "Couleur unie",
+        "gradient": "Dégradé",
+        "image": "Image équirectangulaire"
+      },
+      "skyColor": "Horizon / Uni",
+      "skyTopColor": "Couleur zénith",
+      "skyBottomColor": "Couleur sol",
+      "skyIntensity": "Intensité du ciel",
+      "fogTitle": "Brouillard de distance",
+      "fogMode": "Mode de brouillard",
+      "fogModes": {
+        "linear": "Linéaire",
+        "exponential": "Exponentiel"
+      },
+      "fogColor": "Couleur du brouillard",
+      "fogStart": "Début du brouillard",
+      "fogEnd": "Fin du brouillard"
     }
   }
 }

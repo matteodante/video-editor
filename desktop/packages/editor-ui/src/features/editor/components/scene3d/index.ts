@@ -2,18 +2,24 @@ export { LightInspector } from './light-inspector'
 export { ExtrusionInspector } from './extrusion-inspector'
 export { GltfMaterialPanel } from './gltf-material-panel'
 export { LayerMaterialInspector } from './layer-material-inspector'
+export { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
 export {
   EXTRUSION_BEVEL_STYLES,
+  FOG3D_MODES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
   SHADOW_RESOLUTIONS,
+  SKY3D_KINDS,
   createDefaultExtrusion,
   createDefaultExtrusionMaterial,
+  createDefaultFog3D,
   createDefaultGltfModel,
   createDefaultLayerMaterial3D,
   createDefaultLight3D,
+  createDefaultSky3D,
   hexToRgbUnit,
   hydrateLayerMaterial3DFromRecord,
+  hydrateScene3DEnvironment,
   normalizeExtrusion,
   normalizeGltfModel,
   normalizeLayerMaterial3D,
@@ -22,11 +28,16 @@ export {
   type ExtrusionBevelStyle,
   type ExtrusionMaterialState,
   type ExtrusionSettingsState,
+  type Fog3DMode,
+  type Fog3DState,
   type GltfModelState,
   type LayerMaterial3DState,
   type Light3DKind,
   type Light3DState,
   type LightFalloffMode,
   type RgbaColor,
+  type Scene3DEnvironmentState,
+  type Sky3DKind,
+  type Sky3DState,
   type Vec3,
 } from './types'

@@ -10,8 +10,9 @@
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
 use crate::render_graph::scene3d_layers::{
-    compute_scene_3d_bounds, extract_extrusion_contours, finish_barrier_layer,
-    prepare_3d_layer_picture, quad_pbr_material,
+    build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours,
+    finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
+    last_non_barrier_3d_bin_index, prepare_3d_layer_picture, quad_pbr_material,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
@@ -28,8 +29,7 @@ use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::pool::{PooledTexture, mip_level_count_for, texture_mip_bytes};
 use editor_gpu::scene3d::{
     GpuMesh, PbrDrawItem, PbrMaterialParams, ResolvedLight3D, Scene3dQuad, Scene3dRenderer,
-    Scene3dShadingOptions, Scene3dWireVertex, axis_gizmo_wireframe, camera_frustum_wireframe,
-    extrude_contours, light_gizmo_wireframe,
+    Scene3dShadingOptions, Scene3dWireVertex, SkyPassInput, extrude_contours,
 };
 use editor_types::scene3d::srgb_to_linear_f32;
 use glam::{Mat4, Vec3};
@@ -60,18 +60,6 @@ struct CachedGltfPrimitiveGpu {
 
 fn gltf_texture_has_alpha(base_color_rgba: Option<&(u32, u32, Vec<u8>)>) -> bool {
     base_color_rgba.is_some_and(|(_, _, px)| px.as_chunks::<4>().0.iter().any(|c| c[3] < 255))
-}
-
-fn last_non_barrier_3d_bin_index(bins: &[RenderBin<'_>]) -> Option<usize> {
-    bins.iter().rposition(|b| {
-        matches!(
-            b,
-            RenderBin::Bin3D {
-                items,
-                isolated_barrier: false,
-            } if !items.is_empty()
-        )
-    })
 }
 
 struct CachedGltfGpu {
@@ -461,6 +449,7 @@ fn execute_scene_3d_inner(
 
     let mut raw: Vec<(LayerPlacement, Source)> = Vec::new();
     let total_bins = bins.len();
+    let first_3d_bin_idx = first_non_barrier_3d_bin_index(&bins);
     let last_3d_bin_idx = last_non_barrier_3d_bin_index(&bins);
     let mut particles_rendered = false;
 
@@ -583,6 +572,7 @@ fn execute_scene_3d_inner(
                     bin_emitters,
                     frame,
                     omit_guide_layers,
+                    first_3d_bin_idx == Some(bin_idx),
                 )?;
                 if isolated_barrier && items.len() == 1 {
                     let barrier = items[0].layer;
@@ -656,27 +646,6 @@ fn execute_scene_3d_inner(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok((placed, diag))
-}
-
-fn build_view_wireframe(
-    active_camera: Option<&Scene3dCameraState>,
-    scene: &Scene<'_>,
-    lights: &[ResolvedLight3D],
-) -> Vec<Scene3dWireVertex> {
-    let Some(active) = active_camera else {
-        return Vec::new();
-    };
-    let span = (scene.logical.0.max(scene.logical.1) as f32).max(64.0);
-    let mut verts = axis_gizmo_wireframe(Mat4::IDENTITY, span * 0.25);
-    verts.extend(camera_frustum_wireframe(
-        active,
-        span * 0.5,
-        [0.95, 0.85, 0.25, 0.9],
-    ));
-    for light in lights {
-        verts.extend(light_gizmo_wireframe(light, span * 0.3));
-    }
-    verts
 }
 
 fn lookup_extrusion<'a>(
@@ -847,11 +816,21 @@ fn render_3d_bin(
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
     frame: i64,
     omit_guide_layers: bool,
+    draw_sky: bool,
 ) -> Result<Picture, String> {
-    let shading = Scene3dShadingOptions::for_scene(
-        root_scene.timeline.scene_3d().linear_shading,
-        drawer.color.is_some(),
-    );
+    let scene_3d = root_scene.timeline.scene_3d();
+    let shading = Scene3dShadingOptions::for_scene(scene_3d.linear_shading, drawer.color.is_some())
+        .with_fog(scene_3d.fog.as_ref());
+    let sky_input = draw_sky
+        .then_some(scene_3d.sky.as_ref())
+        .flatten()
+        .map(|settings| SkyPassInput {
+            settings,
+            image_view: settings
+                .media_id
+                .as_deref()
+                .and_then(|mid| (drawer.pictures)(mid).map(|(p, _)| p.sampled_view())),
+        });
     let has_lights = !lights.is_empty();
     let has_pbr_items = items.iter().any(|item| {
         matches!(item.layer.content, Content::GltfModel(_))
@@ -877,6 +856,7 @@ fn render_3d_bin(
             frame,
             omit_guide_layers,
             shading,
+            sky_input,
         );
     }
 
@@ -1184,7 +1164,7 @@ fn render_3d_bin(
 
     let global_ibl = if has_lights { 0.35 } else { 1.0 };
     let out = if emitters.is_empty() {
-        renderer.render_lit_bin_with_options(
+        renderer.render_lit_bin_with_sky(
             drawer.device,
             drawer.queue,
             encoder,
@@ -1196,19 +1176,26 @@ fn render_3d_bin(
             wireframe,
             global_ibl,
             shading,
+            sky_input,
         )
     } else {
         let mut target = renderer.begin_bin(drawer.device, canvas_size);
-        let cleared_by_quads = !unlit_quads.is_empty();
-        if cleared_by_quads {
-            renderer.draw_quads_into_with_options(
+        let mut cleared = false;
+        if let Some(s) = sky_input {
+            renderer.draw_sky_into(drawer.device, encoder, &target, camera, s, shading);
+            cleared = true;
+        }
+        if !unlit_quads.is_empty() {
+            renderer.draw_quads_into_with_clear(
                 drawer.device,
                 encoder,
                 &mut target,
                 camera,
                 &unlit_quads,
                 shading,
+                !cleared,
             );
+            cleared = true;
         }
         renderer.pbr().draw_meshes_into_with_options(
             drawer.device,
@@ -1216,7 +1203,7 @@ fn render_3d_bin(
             encoder,
             renderer.pool(),
             &mut target,
-            !cleared_by_quads,
+            !cleared,
             camera,
             lights,
             &pbr_draws,
@@ -1272,6 +1259,7 @@ fn render_3d_bin_unlit(
     frame: i64,
     omit_guide_layers: bool,
     shading: Scene3dShadingOptions,
+    sky_input: Option<SkyPassInput<'_>>,
 ) -> Result<Picture, String> {
     struct PreparedQuad {
         picture: Rc<Picture>,
@@ -1334,7 +1322,7 @@ fn render_3d_bin_unlit(
         .collect();
 
     if emitters.is_empty() {
-        return Ok(renderer.render_bin_with_options(
+        return Ok(renderer.render_bin_with_sky(
             drawer.device,
             encoder,
             canvas_size,
@@ -1342,16 +1330,24 @@ fn render_3d_bin_unlit(
             &quads,
             wireframe,
             shading,
+            sky_input,
         ));
     }
     let mut target = renderer.begin_bin(drawer.device, canvas_size);
-    renderer.draw_quads_into_with_options(
+    let clear = if let Some(s) = sky_input {
+        renderer.draw_sky_into(drawer.device, encoder, &target, camera, s, shading);
+        false
+    } else {
+        true
+    };
+    renderer.draw_quads_into_with_clear(
         drawer.device,
         encoder,
         &mut target,
         camera,
         &quads,
         shading,
+        clear,
     );
     if let (Some(ppass), Some(queue)) = (
         particle_pass,
@@ -1379,21 +1375,6 @@ fn render_3d_bin_unlit(
         renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
     }
     Ok(renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading))
-}
-
-fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> LayerPlacement {
-    let (w, h) = (canvas.0 as f32, canvas.1 as f32);
-    LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w, h],
-        viewport: [0.0, 0.0, w, h],
-        opacity: 1.0,
-        blend_mode,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    }
 }
 
 /// Computes the camera-space depth of a world point (useful for verifying Z-order and focus planes).

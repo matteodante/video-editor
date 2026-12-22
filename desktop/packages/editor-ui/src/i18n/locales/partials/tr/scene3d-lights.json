@@ -70,7 +70,27 @@
       "receivesShadows": "Gölge Al"
     },
     "scene": {
-      "linearShading": "Doğrusal Işık Gölgelendirme"
+      "linearShading": "Doğrusal Işık Gölgelendirme",
+      "skyTitle": "3D Gökyüzü",
+      "skyKind": "Gökyüzü Türü",
+      "skyKinds": {
+        "solid": "Düz Renk",
+        "gradient": "Gradyan",
+        "image": "Eşdikdörtgen Görsel"
+      },
+      "skyColor": "Ufuk / Düz",
+      "skyTopColor": "Zirve Rengi",
+      "skyBottomColor": "Zemin Rengi",
+      "skyIntensity": "Gökyüzü Yoğunluğu",
+      "fogTitle": "Mesafe Sisi",
+      "fogMode": "Sis Modu",
+      "fogModes": {
+        "linear": "Doğrusal",
+        "exponential": "Üstel"
+      },
+      "fogColor": "Sis Rengi",
+      "fogStart": "Sis Başlangıcı",
+      "fogEnd": "Sis Bitişi"
     }
   }
 }

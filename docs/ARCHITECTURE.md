@@ -23,7 +23,7 @@
 - `wgpu` Metal/DX12 device, texture pool (`with_limits(0, 0)` for immediately-submitted outputs), scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`).
 - Scene compositor parameterized by project `WorkingFormat` (`Rgba16Float` default, `Rgba32Float` with `// float32:` shader variants in `working.rs`; normal layers blend in place where supported and composite in shader otherwise).
 - 60+ GPU effects behind modular `effect_chain/` (`mod`, `registry`, `data_cache`, `wgsl`): secondary Hue curves, shot color match, upgraded Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP skinning, cross-layer Displacement Map/Set Matte/Compound Blur/Calculations, 6 layer styles (`styles/`), signed-distance boolean masks with expansion (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector motion blur.
-- Native 2.5D/3D compositor (`scene3d/`): cameras, DoF, bin-splitting, shadows, extrusion, glTF PBR+IBL, flat-layer `material3d`, linear shading (`scene3d.linearShading`), mipmaps, `has_alpha()`, and 3D particles (`effects/particles.rs`).
+- Native 2.5D/3D compositor (`scene3d/`): cameras, DoF, bin-splitting, 4K PCSS shadows, extrusion, glTF PBR+IBL, `material3d`, `scene3d` (linear shading, sky, fog), mipmaps, `has_alpha()`, and 3D particles.
 - Color pipeline: `.cube` 3D LUTs, `Lut3dPass` for OpenColorIO baked LUTs, BT.2390 PQ/HLG tone-mapping (`hdr.rs`), HDR viewport blit (`Presentation::Pq` on `Rgba16Float`), optional `R16Uint`/`Rg16Uint` fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent.
 - CPU `naga` validation of every WGSL shader and uniform layout (`tests/wgsl_validate.rs`).
 

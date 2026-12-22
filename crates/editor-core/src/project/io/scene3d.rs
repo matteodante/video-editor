@@ -4,13 +4,26 @@
 use super::super::{
     ProjectError, refuse,
     types::{
-        ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, LayerMaterial3D, Scene3dSettings,
+        ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, Fog3dMode, Fog3dSettings,
+        LayerMaterial3D, Scene3dSettings, Sky3dKind, Sky3dSettings,
     },
 };
 use super::helpers::{flag, number, object, warn_unknown_keys};
 use serde_json::{Map, Value, json};
 
-const SCENE3D_KEYS: &[&str] = &["linearShading"];
+const SCENE3D_KEYS: &[&str] = &["linearShading", "sky", "fog"];
+
+const SKY3D_KEYS: &[&str] = &[
+    "kind",
+    "color",
+    "topColor",
+    "bottomColor",
+    "mediaId",
+    "intensity",
+    "rotationDeg",
+];
+
+const FOG3D_KEYS: &[&str] = &["mode", "color", "start", "end", "density"];
 
 const LAYER_MATERIAL_3D_KEYS: &[&str] = &[
     "acceptsLights",
@@ -58,7 +71,83 @@ pub(super) fn parse_scene_3d_settings(
     let obj = object(v, &swhat)?;
     warn_unknown_keys(obj, SCENE3D_KEYS, &swhat, warnings);
     let linear_shading = flag(obj, "linearShading", &swhat)?.unwrap_or(false);
-    Ok(Scene3dSettings { linear_shading })
+    let sky = parse_sky_3d(obj.get("sky"), &swhat, warnings)?;
+    let fog = parse_fog_3d(obj.get("fog"), &swhat, warnings)?;
+    Ok(Scene3dSettings {
+        linear_shading,
+        sky,
+        fog,
+    })
+}
+
+fn parse_sky_3d(
+    v: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Sky3dSettings>, ProjectError> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let swhat = format!("{what}.sky");
+    let m = object(v, &swhat)?;
+    warn_unknown_keys(m, SKY3D_KEYS, &swhat, warnings);
+    let d = Sky3dSettings::default();
+    let kind = match m.get("kind").and_then(Value::as_str) {
+        None => d.kind,
+        Some(s) => Sky3dKind::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{swhat} has unknown `kind: {s}`")))?,
+    };
+    let color = parse_f64_array(m, "color", d.color, &swhat)?;
+    let top_color = parse_f64_array(m, "topColor", d.top_color, &swhat)?;
+    let bottom_color = parse_f64_array(m, "bottomColor", d.bottom_color, &swhat)?;
+    let media_id = m
+        .get("mediaId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let intensity = number(m, "intensity", &swhat)?
+        .unwrap_or(d.intensity)
+        .clamp(0.0, 8.0);
+    let rotation_deg = number(m, "rotationDeg", &swhat)?.unwrap_or(d.rotation_deg);
+    Ok(Some(Sky3dSettings {
+        kind,
+        color,
+        top_color,
+        bottom_color,
+        media_id,
+        intensity,
+        rotation_deg,
+    }))
+}
+
+fn parse_fog_3d(
+    v: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Fog3dSettings>, ProjectError> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let fwhat = format!("{what}.fog");
+    let m = object(v, &fwhat)?;
+    warn_unknown_keys(m, FOG3D_KEYS, &fwhat, warnings);
+    let d = Fog3dSettings::default();
+    let mode = match m.get("mode").and_then(Value::as_str) {
+        None => d.mode,
+        Some(s) => Fog3dMode::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{fwhat} has unknown `mode: {s}`")))?,
+    };
+    let color = parse_f64_array(m, "color", d.color, &fwhat)?;
+    let start = number(m, "start", &fwhat)?.unwrap_or(d.start).max(0.0);
+    let end = number(m, "end", &fwhat)?.unwrap_or(d.end).max(start + 1.0);
+    let density = number(m, "density", &fwhat)?.filter(|x| x.is_finite() && *x > 0.0);
+    Ok(Some(Fog3dSettings {
+        mode,
+        color,
+        start,
+        end,
+        density,
+    }))
 }
 
 pub(super) fn scene_3d_to_value(settings: &Scene3dSettings) -> Option<Value> {
@@ -68,6 +157,32 @@ pub(super) fn scene_3d_to_value(settings: &Scene3dSettings) -> Option<Value> {
     let mut m = Map::new();
     if settings.linear_shading {
         m.insert("linearShading".into(), Value::Bool(true));
+    }
+    if let Some(sky) = &settings.sky {
+        let mut sm = Map::new();
+        sm.insert("kind".into(), Value::String(sky.kind.as_str().into()));
+        sm.insert("color".into(), json!(sky.color));
+        sm.insert("topColor".into(), json!(sky.top_color));
+        sm.insert("bottomColor".into(), json!(sky.bottom_color));
+        if let Some(mid) = &sky.media_id {
+            sm.insert("mediaId".into(), Value::String(mid.clone()));
+        }
+        sm.insert("intensity".into(), json!(sky.intensity));
+        if sky.rotation_deg.abs() > 1e-6 {
+            sm.insert("rotationDeg".into(), json!(sky.rotation_deg));
+        }
+        m.insert("sky".into(), Value::Object(sm));
+    }
+    if let Some(fog) = &settings.fog {
+        let mut fm = Map::new();
+        fm.insert("mode".into(), Value::String(fog.mode.as_str().into()));
+        fm.insert("color".into(), json!(fog.color));
+        fm.insert("start".into(), json!(fog.start));
+        fm.insert("end".into(), json!(fog.end));
+        if let Some(dens) = fog.density {
+            fm.insert("density".into(), json!(dens));
+        }
+        m.insert("fog".into(), Value::Object(fm));
     }
     if m.is_empty() {
         None
