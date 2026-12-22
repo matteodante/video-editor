@@ -797,8 +797,8 @@ fn light_3d_to_value(l: &Light3D) -> Value {
     if l.shadow_light_size > 0.0 {
         m.insert("shadowLightSize".into(), json!(l.shadow_light_size));
     }
-    if !l.shadow_fit_camera {
-        m.insert("shadowFitCamera".into(), Value::Bool(false));
+    if l.shadow_fit_camera {
+        m.insert("shadowFitCamera".into(), Value::Bool(true));
     }
     m.insert("position".into(), json!(l.position));
     m.insert("target".into(), json!(l.target));

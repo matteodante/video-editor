@@ -782,9 +782,7 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
     if let Some(v) = number(map, "shadowLightSize", &what)? {
         light.shadow_light_size = v.clamp(0.0, 1000.0);
     }
-    if let Some(v) = flag(map, "shadowFitCamera", &what)? {
-        light.shadow_fit_camera = v;
-    }
+    light.shadow_fit_camera = flag(map, "shadowFitCamera", &what)?.unwrap_or(false);
     light.position = parse_vec3(map, "position", light.position, &what)?;
     light.target = parse_vec3(map, "target", light.target, &what)?;
     light.direction = parse_vec3(map, "direction", light.direction, &what)?;

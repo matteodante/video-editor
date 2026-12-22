@@ -356,7 +356,8 @@ fn directional_shadow_fits_camera_region_far_from_origin_by_default() {
                     "castsShadows": true,
                     "shadowDarkness": 1.0,
                     "shadowDiffusion": 0.5,
-                    "shadowBias": 0.002
+                    "shadowBias": 0.002,
+                    "shadowFitCamera": true
                 }}],
                 "transitions": [],
                 "keyframes": [],
@@ -546,7 +547,8 @@ fn keyframed_light_position_target_direction_color_intensity_and_cone_animate() 
                     "castsShadows": true,
                     "shadowDarkness": 1.0,
                     "shadowDiffusion": 0.5,
-                    "shadowBias": 0.002
+                    "shadowBias": 0.002,
+                    "shadowFitCamera": true
                 }}],
                 "transitions": [],
                 "keyframes": [{{
@@ -664,7 +666,8 @@ fn keyframed_light_position_target_direction_color_intensity_and_cone_animate() 
                     "castsShadows": true,
                     "shadowDarkness": 1.0,
                     "shadowDiffusion": 0.5,
-                    "shadowBias": 0.002
+                    "shadowBias": 0.002,
+                    "shadowFitCamera": true
                 }}],
                 "transitions": [],
                 "keyframes": [{{
@@ -931,4 +934,409 @@ fn shadows_1080p_20_layers_cost_and_unchanged_legacy_render() {
          pcss_2048={pcss2048_ms:.2} ms/frame, pcss_4096={pcss4096_ms:.2} ms/frame"
     );
     assert!(pcf1024_ms.is_finite() && pcss2048_ms.is_finite() && pcss4096_ms.is_finite());
+}
+
+#[test]
+fn a_legacy_directional_shadow_without_shadow_fit_camera_keeps_legacy_bounds() {
+    use editor_core::commands::Command;
+    use editor_core::session::Session;
+
+    let gpu = Gpu::new(true).expect("GPU");
+    let mut media = HashMap::new();
+    media.insert(
+        "m-white".to_owned(),
+        (
+            solid_picture(&gpu, [255, 255, 255, 255], (32, 32)),
+            (32, 32),
+        ),
+    );
+
+    // 1. Saved file WITHOUT `shadowFitCamera` must parse as `false` and match legacy 3864f7c61 bounds
+    // (centered around light target [0,0,0] with extent*0.85, so floor at x=4000 is outside the shadow map).
+    let legacy_json = format!(
+        r##"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "metadata": {{"width": 160, "height": 160, "fps": 30, "backgroundColor": "#000000"}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "cameras": [{{
+                    "id": "cam",
+                    "name": "FarCam",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "mode": "twoNode",
+                    "position": [4000, 0, -240],
+                    "pointOfInterest": [4000, 0, 120]
+                }}],
+                "items": [
+                    {{
+                        "id": "floor",
+                        "type": "image",
+                        "mediaId": "m-white",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "transform": {{"x": 0, "y": 0, "width": 240, "height": 240, "opacity": 1.0}},
+                        "transform3d": {{"is3d": true, "position": [4000, 0, 120]}},
+                        "material3d": {{"acceptsLights": true, "receivesShadows": true, "castsShadows": false}}
+                    }},
+                    {{
+                        "id": "blocker",
+                        "type": "image",
+                        "mediaId": "m-white",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "transform": {{"x": 0, "y": 0, "width": 140, "height": 140, "opacity": 1.0}},
+                        "transform3d": {{"is3d": true, "position": [3910, -90, 0]}},
+                        "material3d": {{"acceptsLights": true, "receivesShadows": false, "castsShadows": true}}
+                    }}
+                ],
+                "lights": [{{
+                    "id": "sun",
+                    "name": "Sun",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "kind": "directional",
+                    "color": [1.0, 1.0, 1.0],
+                    "intensity": 2.0,
+                    "direction": [0.55, 0.55, 0.63],
+                    "castsShadows": true,
+                    "shadowDarkness": 1.0,
+                    "shadowDiffusion": 0.5,
+                    "shadowBias": 0.002
+                }}],
+                "transitions": [],
+                "keyframes": [],
+                "scene3d": {{"linearShading": true}}
+            }}
+        }}"##
+    );
+    let legacy = Project::parse(&legacy_json).expect("parse legacy");
+    assert!(
+        !legacy.timeline.lights()[0].shadow_fit_camera,
+        "missing shadowFitCamera in saved file must default to false"
+    );
+
+    // Explicit `shadowFitCamera: false` must render bit-identically to omitted field.
+    let explicit_false_json = legacy_json.replace(
+        r#""shadowBias": 0.002"#,
+        r#""shadowBias": 0.002, "shadowFitCamera": false"#,
+    );
+    let explicit_false = Project::parse(&explicit_false_json).expect("parse explicit false");
+    let px_legacy = render_frame(&gpu, &legacy, &media, 0);
+    let px_false = render_frame(&gpu, &explicit_false, &media, 0);
+    assert_eq!(
+        px_legacy, px_false,
+        "omitted shadowFitCamera must produce bit-identical pixels to shadowFitCamera: false"
+    );
+    // And floor at x=4000 is uniformly lit (no shadow because legacy map sits around origin).
+    let center = luma(px_at(&px_legacy, 160, 80, 80));
+    let corner = luma(px_at(&px_legacy, 160, 140, 20));
+    assert!(
+        (center - corner).abs() < 0.02,
+        "legacy directional shadow at origin must not cast onto x=4000: center={center:.4}, corner={corner:.4}"
+    );
+
+    // 2. New directional light added via Command::AddLight3d explicitly gets shadowFitCamera: true and saves it.
+    let mut session = Session::from_json(&legacy_json, 1).expect("session");
+    session
+        .apply(
+            Command::AddLight3d {
+                composition_id: None,
+                id: "new_sun".into(),
+                name: Some("New Sun".into()),
+                track_id: Some("t0".into()),
+                from: 0,
+                duration_in_frames: 30,
+                kind: Some("directional".into()),
+                patch: None,
+            },
+            None,
+        )
+        .expect("addLight3d");
+    let new_sun = session
+        .project()
+        .timeline
+        .lights()
+        .iter()
+        .find(|l| l.id == "new_sun")
+        .unwrap();
+    assert!(
+        new_sun.shadow_fit_camera,
+        "Command::AddLight3d must default shadow_fit_camera to true"
+    );
+    let saved = session.saved_project_json(None, None).expect("save");
+    let reloaded = Project::parse(&saved).expect("reload");
+    assert!(
+        !reloaded
+            .timeline
+            .lights()
+            .iter()
+            .find(|l| l.id == "sun")
+            .unwrap()
+            .shadow_fit_camera,
+        "legacy sun must stay shadow_fit_camera == false after save/reload"
+    );
+    assert!(
+        reloaded
+            .timeline
+            .lights()
+            .iter()
+            .find(|l| l.id == "new_sun")
+            .unwrap()
+            .shadow_fit_camera,
+        "new_sun must persist shadowFitCamera: true across save/reload"
+    );
+}
+
+#[test]
+fn d_per_light_shadow_maps_allocate_requested_resolution_not_max_across_lights() {
+    use editor_gpu::pool::TexturePool;
+    use editor_gpu::scene3d::{GpuMesh, ShadowCaster, ShadowRenderer};
+    use editor_types::scene3d::{Light3DKind, LightFalloff, ResolvedLight3D};
+    use glam::Mat4;
+
+    let gpu = Gpu::new(true).expect("GPU");
+    let pool = TexturePool::default();
+    let renderer = ShadowRenderer::new(&gpu.device);
+    let quad = GpuMesh::quad(&gpu.device, 100.0, 100.0);
+    let caster = ShadowCaster {
+        vertex_buffer: &quad.vertex_buffer,
+        index_buffer: &quad.index_buffer,
+        index_range: 0..quad.index_count,
+        world_matrix: Mat4::IDENTITY,
+    };
+
+    let make_light = |res: u32| ResolvedLight3D {
+        kind: Light3DKind::Directional,
+        position: [0.0, 0.0, -300.0],
+        direction: [0.0, 0.0, 1.0],
+        color: [1.0, 1.0, 1.0],
+        intensity: 1.0,
+        falloff: LightFalloff::None,
+        radius: 300.0,
+        falloff_distance: 2500.0,
+        cone_cos_inner: 0.9,
+        cone_cos_outer: 0.8,
+        casts_shadows: true,
+        shadow_darkness: 1.0,
+        shadow_diffusion: 1.0,
+        shadow_bias: 0.002,
+        shadow_resolution: res,
+        shadow_pcss_light_size_uv: 0.0,
+        shadow_near: 0.0,
+        shadow_far: 1000.0,
+        shadow_view_proj: Mat4::IDENTITY.to_cols_array(),
+    };
+
+    // 4 lights: one at 4096, three at 1024.
+    // Uniform 2D array would allocate 4 * 4096^2 * 4 = 256 MiB; per-light textures allocate 64 + 3*4 = 76 MiB.
+    let lights = [
+        make_light(4096),
+        make_light(1024),
+        make_light(1024),
+        make_light(1024),
+    ];
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let (atlas, slots) =
+        renderer.render_shadow_atlas(&gpu.device, &mut enc, &pool, &lights, &[caster]);
+    assert_eq!(slots[..4], [0, 1, 2, 3]);
+    assert_eq!(
+        atlas.slot_sizes,
+        [(4096, 4096), (1024, 1024), (1024, 1024), (1024, 1024)]
+    );
+    let expected_bytes = (4096u64 * 4096 + 3 * 1024 * 1024) * 4;
+    assert_eq!(
+        atlas.total_bytes, expected_bytes,
+        "expected 76 MiB ({expected_bytes} bytes), got {} bytes",
+        atlas.total_bytes
+    );
+    eprintln!(
+        "[shadow-mem] 4 lights [4096,1024,1024,1024]: allocated {} MiB (vs 256 MiB uniform array)",
+        atlas.total_bytes / (1024 * 1024)
+    );
+    gpu.queue.submit([enc.finish()]);
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
+    drop(atlas);
+    assert_eq!(pool.live_bytes(), 0, "pool leak");
+}
+
+#[test]
+fn e_fitted_directional_shadow_is_texel_locked_under_slow_camera_pan_and_motion_blur() {
+    use editor_core::compose::Scene;
+    use editor_core::scene3d::resolve_camera_state;
+    use editor_core::scene3d_lights::{
+        DirectionalShadowBounds, ShadowFitContext, resolve_active_lights_with_fit,
+    };
+    use glam::{Mat4, Vec3, Vec4};
+
+    let gpu = Gpu::new(true).expect("GPU");
+    let mut media = HashMap::new();
+    media.insert(
+        "m-white".to_owned(),
+        (
+            solid_picture(&gpu, [255, 255, 255, 255], (32, 32)),
+            (32, 32),
+        ),
+    );
+
+    let make_scene = |pan_camera: bool, motion_blur: bool| -> Project {
+        let cam_keyframes = if pan_camera {
+            r#"[
+                {"itemId": "cam", "lanes": [
+                    {"property": "x", "keyframes": [
+                        {"id": "cx0", "frame": 0, "value": -30.0, "easing": "linear"},
+                        {"id": "cx1", "frame": 29, "value": 30.0, "easing": "linear"}
+                    ]}
+                ]}
+            ]"#
+        } else {
+            "[]"
+        };
+        let mb_field = if motion_blur {
+            r#", "motionBlur": {"shutterDegrees": 180, "samples": 16, "previewSamples": 16}"#
+        } else {
+            ""
+        };
+        let json = format!(
+            r##"{{
+                "schemaVersion": "{SCHEMA_VERSION}",
+                "metadata": {{"width": 256, "height": 256, "fps": 30, "backgroundColor": "#000000"}},
+                "timeline": {{
+                    "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                    "cameras": [{{
+                        "id": "cam",
+                        "name": "PanCam",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "mode": "twoNode",
+                        "position": [0, 0, -280],
+                        "pointOfInterest": [0, 0, 120]
+                    }}],
+                    "items": [
+                        {{
+                            "id": "floor",
+                            "type": "image",
+                            "mediaId": "m-white",
+                            "trackId": "t0",
+                            "from": 0,
+                            "durationInFrames": 30,
+                            "transform": {{"x": 0, "y": 0, "width": 520, "height": 520, "opacity": 1.0}},
+                            "transform3d": {{"is3d": true, "position": [0, 0, 120]}},
+                            "material3d": {{"acceptsLights": true, "receivesShadows": true, "castsShadows": false}}
+                        }},
+                        {{
+                            "id": "blocker",
+                            "type": "image",
+                            "mediaId": "m-white",
+                            "trackId": "t0",
+                            "from": 0,
+                            "durationInFrames": 30,
+                            "transform": {{"x": 0, "y": 0, "width": 160, "height": 220, "opacity": 1.0}},
+                            "transform3d": {{"is3d": true, "position": [-150, 0, 20]}},
+                            "material3d": {{"acceptsLights": true, "receivesShadows": false, "castsShadows": true}}
+                        }}
+                    ],
+                    "lights": [{{
+                        "id": "sun",
+                        "name": "Sun",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "kind": "directional",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 2.0,
+                        "direction": [0.6, 0.0, 0.8],
+                        "castsShadows": true,
+                        "shadowDarkness": 1.0,
+                        "shadowDiffusion": 0.5,
+                        "shadowResolution": 1024,
+                        "shadowBias": 0.001,
+                        "shadowFitCamera": true
+                    }}],
+                    "transitions": [],
+                    "keyframes": {cam_keyframes},
+                    "scene3d": {{"linearShading": true{mb_field}}}
+                }}
+            }}"##
+        );
+        Project::parse(&json).expect("parse stable shadow scene")
+    };
+
+    // 1. Over 30 frames of slow camera pan, verify light-space texel phase of a fixed world point
+    // shifts ONLY by exact integer texels (zero sub-texel crawl!).
+    let pan_proj = make_scene(true, false);
+    let bounds = Some(DirectionalShadowBounds {
+        world_min: Vec3::new(-260.0, -260.0, 20.0),
+        world_max: Vec3::new(260.0, 260.0, 120.0),
+    });
+    let probe_world = Vec4::new(-40.0, 0.0, 120.0, 1.0);
+    let eval_texel_coord = |frame_i: i64, sub: f64| -> [f32; 3] {
+        let scene = Scene::root(&pan_proj).with_subframe(sub);
+        let cam = resolve_camera_state(&scene, frame_i, Default::default(), None);
+        let ctx = ShadowFitContext {
+            camera: &cam,
+            scene_bounds: bounds,
+        };
+        let lights =
+            resolve_active_lights_with_fit(&scene, scene.frame_time(frame_i), 256.0, Some(&ctx));
+        let vp = Mat4::from_cols_array(&lights[0].shadow_view_proj);
+        let ndc = vp * probe_world;
+        let u = (ndc.x * 0.5 + 0.5) * 1024.0;
+        let v = (0.5 - ndc.y * 0.5) * 1024.0;
+        [u, v, ndc.z]
+    };
+
+    let ref_t = eval_texel_coord(0, 0.0);
+    let mut max_subtexel_drift = 0.0f32;
+    let mut max_z_drift = 0.0f32;
+    for f in 1..30 {
+        let cur = eval_texel_coord(f, 0.0);
+        let du = (cur[0] - ref_t[0]) - (cur[0] - ref_t[0]).round();
+        let dv = (cur[1] - ref_t[1]) - (cur[1] - ref_t[1]).round();
+        max_subtexel_drift = max_subtexel_drift.max(du.abs()).max(dv.abs());
+        max_z_drift = max_z_drift.max((cur[2] - ref_t[2]).abs());
+    }
+    // Also check all 16 sub-frame samples of frame 15 during camera pan!
+    for k in 0..16 {
+        let sub = -0.25 + ((k as f64 + 0.5) / 16.0) * 0.5;
+        let cur = eval_texel_coord(15, sub);
+        let du = (cur[0] - ref_t[0]) - (cur[0] - ref_t[0]).round();
+        let dv = (cur[1] - ref_t[1]) - (cur[1] - ref_t[1]).round();
+        max_subtexel_drift = max_subtexel_drift.max(du.abs()).max(dv.abs());
+        max_z_drift = max_z_drift.max((cur[2] - ref_t[2]).abs());
+    }
+    eprintln!(
+        "[shadow-stability] 30-frame pan + 16 sub-frames: max_subtexel_drift={max_subtexel_drift:.6} texels, max_z_drift={max_z_drift:.6}"
+    );
+    assert!(
+        max_subtexel_drift < 1e-3,
+        "fitted directional shadow crawled by {max_subtexel_drift} texels during slow camera pan"
+    );
+    assert!(
+        max_z_drift < 1e-5,
+        "fitted directional shadow depth drifted by {max_z_drift} during slow camera pan"
+    );
+
+    // 2. Static scene with 16-sample sub-frame motion blur must NOT blur the static shadow edge.
+    let still_no_mb = make_scene(false, false);
+    let still_16_mb = make_scene(false, true);
+    let px_no_mb = render_frame(&gpu, &still_no_mb, &media, 0);
+    let px_16_mb = render_frame(&gpu, &still_16_mb, &media, 0);
+    let mut max_diff = 0.0f32;
+    for (a, b) in px_no_mb.iter().zip(px_16_mb.iter()) {
+        for ch in 0..3 {
+            max_diff = max_diff.max((a[ch] - b[ch]).abs());
+        }
+    }
+    assert!(
+        max_diff < 0.005,
+        "16-sample motion blur must not blur a static shadow (max_diff={max_diff:.5})"
+    );
 }

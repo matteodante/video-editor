@@ -203,8 +203,24 @@ fn aabb_corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
     ]
 }
 
-/// Computes a tight camera-fitted orthographic light `projection * view` matrix along `dir_world`,
-/// returning `(view_proj, ortho_width, ortho_depth)`.
+fn quantize_shadow_half_span(raw_half_span: f32) -> f32 {
+    let clamped = raw_half_span.max(32.0);
+    // Power-of-2 ladder with 1.5x intermediate rungs (32, 48, 64, 96, 128, 192, 256, 384, ...):
+    // keeps ortho_width and shadow texel size constant during slow camera moves & sub-frame steps
+    // while staying within 1.5x of tight visible bounds.
+    let exp = (clamped / 32.0).log2().floor().max(0.0);
+    let base = 32.0 * 2.0f32.powf(exp);
+    if clamped <= base {
+        base
+    } else if clamped <= base * 1.5 {
+        base * 1.5
+    } else {
+        base * 2.0
+    }
+}
+
+/// Computes a tight, texel-stable camera-fitted orthographic light `projection * view` matrix
+/// along `dir_world`, returning `(view_proj, ortho_width, ortho_depth)`.
 fn fit_directional_shadow_to_camera(
     dir_world: Vec3,
     extent: f32,
@@ -221,7 +237,7 @@ fn fit_directional_shadow_to_camera(
         let cam_fwd = cam_inv.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
         let focus = Vec3::from_array(ctx.camera.eye_world)
             + cam_fwd * ctx.camera.focus_distance.max(extent * 0.5);
-        let half_span = extent * 0.85;
+        let half_span = quantize_shadow_half_span(extent * 0.85);
         let dist = extent * 1.5;
         let eye = focus - dir_world * dist;
         let view = look_at_view_matrix(eye, focus, up);
@@ -239,8 +255,8 @@ fn fit_directional_shadow_to_camera(
         cam_z_max = cam_z_max.max(vc.z);
     }
 
-    let scene_center = (bounds.world_min + bounds.world_max) * 0.5;
-    let temp_view = look_at_view_matrix(scene_center - dir_world * 1000.0, scene_center, up);
+    // Anchor canonical light space at world origin so the texel lattice never drifts across frames.
+    let temp_view = look_at_view_matrix(-dir_world * 1000.0, Vec3::ZERO, up);
 
     let mut s_min = Vec3::splat(f32::INFINITY);
     let mut s_max = Vec3::splat(f32::NEG_INFINITY);
@@ -253,8 +269,9 @@ fn fit_directional_shadow_to_camera(
     // Unproject camera frustum slices over the visible scene Z range when scene lies in front of camera.
     let (mut xy_min_x, mut xy_max_x, mut xy_min_y, mut xy_max_y) =
         (s_min.x, s_max.x, s_min.y, s_max.y);
-    let mut z_min = s_min.z;
-    let mut z_max = s_max.z;
+    // Keep light Z range tied strictly to scene casters so camera motion never shifts depth precision.
+    let z_min = s_min.z;
+    let z_max = s_max.z;
 
     let near = ctx.camera.near_plane.max(0.1);
     let far = ctx.camera.far_plane.max(near + 10.0);
@@ -292,7 +309,7 @@ fn fit_directional_shadow_to_camera(
         }
         if valid_frustum && f_min.is_finite() && f_max.is_finite() {
             // Intersect camera frustum XY with scene bounds XY so huge off-screen geometry doesn't
-            // dilute texel density, while keeping Z spanning all casters upstream of the frustum.
+            // dilute texel density.
             let ix0 = f_min.x.max(s_min.x);
             let ix1 = f_max.x.min(s_max.x);
             let iy0 = f_min.y.max(s_min.y);
@@ -303,18 +320,16 @@ fn fit_directional_shadow_to_camera(
                 xy_min_y = iy0;
                 xy_max_y = iy1;
             }
-            z_min = z_min.min(f_min.z);
-            z_max = z_max.max(f_max.z);
         }
     }
 
     let span_x = (xy_max_x - xy_min_x).max(32.0);
     let span_y = (xy_max_y - xy_min_y).max(32.0);
-    // 10% margin around tight bounds prevents edge clipping during PCF/PCSS sampling.
-    let half_span = (span_x.max(span_y) * 0.55).max(32.0);
+    // Quantized extent with >=10% margin prevents both edge clipping and texel-size drift.
+    let half_span = quantize_shadow_half_span(span_x.max(span_y) * 0.55);
     let ortho_width = half_span * 2.0;
 
-    // Snap orthographic center to shadow-map texel grid to prevent shimmering during camera moves.
+    // Snap orthographic center to world-anchored shadow-map texel grid so static shadow edges never crawl.
     let texel = ortho_width / (shadow_resolution.max(256) as f32);
     let mut cx = (xy_min_x + xy_max_x) * 0.5;
     let mut cy = (xy_min_y + xy_max_y) * 0.5;

@@ -98,10 +98,13 @@ impl Scene3dShadingOptions {
     }
 }
 
-/// Pooled `Depth32Float` shadow atlas returned to [`TexturePool`] immediately on drop.
+/// Per-light pooled `Depth32Float` shadow maps returned to [`TexturePool`] immediately on drop.
+/// Each active shadow slot is allocated at the exact resolution requested by its light (clamped to
+/// adapter limits); unused slots hold a tiny 4x4 cleared dummy texture.
 pub struct ShadowAtlas {
-    pub depth: PooledTexture,
-    pub size: (u32, u32),
+    pub maps: [PooledTexture; MAX_SHADOW_MAPS],
+    pub slot_sizes: [(u32, u32); MAX_SHADOW_MAPS],
+    pub total_bytes: u64,
     pub shadow_count: u32,
 }
 
@@ -201,8 +204,9 @@ impl ShadowRenderer {
         &self.comparison_sampler
     }
 
-    /// Renders up to [`MAX_SHADOW_MAPS`] shadow-casting Spot/Directional lights into layers
-    /// of a pooled `Depth32Float` 2D array texture at up to 4096x4096 (clamped to adapter limit).
+    /// Renders up to [`MAX_SHADOW_MAPS`] shadow-casting Spot/Directional lights into per-light
+    /// pooled `Depth32Float` 2D textures at each light's requested resolution (up to 4096, clamped
+    /// to adapter limits) so one high-resolution light does not multiply VRAM for other lights.
     pub fn render_shadow_atlas(
         &self,
         device: &wgpu::Device,
@@ -232,41 +236,37 @@ impl ShadowRenderer {
 
         let depth_usage =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-
-        if shadow_lights.is_empty() || casters.is_empty() {
-            let dummy = pool.take_2d_array(
+        let mut take_dummy = || {
+            let tex = pool.take(
                 device,
                 "scene3d shadow dummy",
                 (4, 4),
-                1,
                 wgpu::TextureFormat::Depth32Float,
                 depth_usage,
             );
-            let layer_view = dummy.texture().create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: 0,
-                array_layer_count: Some(1),
+            let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene3d shadow dummy clear"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: tex.view(),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
                 ..Default::default()
             });
-            {
-                let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("scene3d shadow dummy clear"),
-                    color_attachments: &[],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &layer_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    ..Default::default()
-                });
-            }
+            tex
+        };
+
+        if shadow_lights.is_empty() || casters.is_empty() {
+            let maps = std::array::from_fn(|_| take_dummy());
             return (
                 ShadowAtlas {
-                    depth: dummy,
-                    size: (4, 4),
+                    maps,
+                    slot_sizes: [(4, 4); MAX_SHADOW_MAPS],
+                    total_bytes: 0,
                     shadow_count: 0,
                 },
                 [-1i32; MAX_GPU_LIGHTS],
@@ -274,22 +274,24 @@ impl ShadowRenderer {
         }
 
         let adapter_max = device.limits().max_texture_dimension_2d.clamp(256, 4096);
-        let map_res = shadow_lights
-            .iter()
-            .map(|&(_, _, r)| r)
-            .max()
-            .unwrap_or(1024)
-            .clamp(256, adapter_max);
-        let layer_count = shadow_lights.len() as u32;
-
-        let atlas_tex = pool.take_2d_array(
-            device,
-            "scene3d shadow map array",
-            (map_res, map_res),
-            layer_count,
-            wgpu::TextureFormat::Depth32Float,
-            depth_usage,
-        );
+        let mut slot_sizes = [(4u32, 4u32); MAX_SHADOW_MAPS];
+        let mut total_bytes = 0u64;
+        let maps: [PooledTexture; MAX_SHADOW_MAPS] = std::array::from_fn(|slot_idx| {
+            if let Some(&(_, _, req_res)) = shadow_lights.get(slot_idx) {
+                let res = req_res.clamp(256, adapter_max);
+                slot_sizes[slot_idx] = (res, res);
+                total_bytes += u64::from(res) * u64::from(res) * 4;
+                pool.take(
+                    device,
+                    "scene3d shadow map",
+                    (res, res),
+                    wgpu::TextureFormat::Depth32Float,
+                    depth_usage,
+                )
+            } else {
+                take_dummy()
+            }
+        });
 
         let mut draw_bgs: Vec<Vec<wgpu::BindGroup>> = Vec::with_capacity(shadow_lights.len());
         for &(_, light_vp, _) in &shadow_lights {
@@ -319,19 +321,12 @@ impl ShadowRenderer {
         }
 
         for (slot_idx, per_light) in draw_bgs.iter().enumerate() {
-            let layer_view = atlas_tex
-                .texture()
-                .create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: slot_idx as u32,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                });
+            let res = slot_sizes[slot_idx].0;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene3d shadow layer pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &layer_view,
+                    view: maps[slot_idx].view(),
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -341,8 +336,8 @@ impl ShadowRenderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.shadow_pipeline);
-            pass.set_viewport(0.0, 0.0, map_res as f32, map_res as f32, 0.0, 1.0);
-            pass.set_scissor_rect(0, 0, map_res, map_res);
+            pass.set_viewport(0.0, 0.0, res as f32, res as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, 0, res, res);
 
             for (caster, bg) in casters.iter().zip(per_light.iter()) {
                 if caster.index_range.is_empty() {
@@ -357,9 +352,10 @@ impl ShadowRenderer {
 
         (
             ShadowAtlas {
-                depth: atlas_tex,
-                size: (map_res, map_res),
-                shadow_count: layer_count,
+                maps,
+                slot_sizes,
+                total_bytes,
+                shadow_count: shadow_lights.len() as u32,
             },
             slots,
         )
@@ -407,8 +403,8 @@ pub fn pack_scene_light_uniforms(
     );
     // counts_and_atlas (16 bytes)
     let active_count = lights.len().min(MAX_GPU_LIGHTS) as f32;
-    let inv_w = 1.0 / (atlas.size.0.max(1) as f32);
-    let inv_h = 1.0 / (atlas.size.1.max(1) as f32);
+    let inv_w = 1.0 / (atlas.slot_sizes[0].0.max(1) as f32);
+    let inv_h = 1.0 / (atlas.slot_sizes[0].1.max(1) as f32);
     let has_atlas = if atlas.shadow_count > 0 { 1.0 } else { 0.0 };
     push_f32s(&mut out, &[active_count, inv_w, inv_h, has_atlas]);
     // shading_flags (16 bytes)
@@ -440,11 +436,16 @@ pub fn pack_scene_light_uniforms(
     // 8 x LightEntry (8 * 160 = 1280 bytes)
     for (i, &slot) in shadow_slots.iter().enumerate().take(MAX_GPU_LIGHTS) {
         if let Some(l) = lights.get(i) {
+            let slot_inv_res = if slot >= 0 && (slot as usize) < MAX_SHADOW_MAPS {
+                1.0 / (atlas.slot_sizes[slot as usize].0.max(1) as f32)
+            } else {
+                inv_w
+            };
             let pcss = [
                 l.shadow_pcss_light_size_uv,
                 l.shadow_near,
                 l.shadow_far,
-                inv_w,
+                slot_inv_res,
             ];
             push_f32s(
                 &mut out,
@@ -495,6 +496,56 @@ pub fn pack_scene_light_uniforms(
     }
 
     debug_assert_eq!(out.len(), 1424);
+    out
+}
+
+/// Packs `DrawUniforms` (208 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.
+pub(super) fn pack_draw_uniforms(
+    world_matrix: Mat4,
+    mat: &crate::scene3d::gltf_pbr::PbrMaterialParams,
+) -> Vec<u8> {
+    let normal_mat = crate::scene3d::gltf_pbr::normal_matrix_from_model(world_matrix);
+    let mut out = Vec::with_capacity(208);
+    let push = |buf: &mut Vec<u8>, vals: &[f32]| {
+        for &v in vals {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+    };
+    push(&mut out, &world_matrix.to_cols_array());
+    push(&mut out, &normal_mat.to_cols_array());
+    push(&mut out, &mat.base_color);
+    push(
+        &mut out,
+        &[mat.metallic, mat.roughness, mat.ibl_intensity, mat.opacity],
+    );
+    push(
+        &mut out,
+        &[
+            mat.emissive[0],
+            mat.emissive[1],
+            mat.emissive[2],
+            mat.alpha_cutoff,
+        ],
+    );
+    push(
+        &mut out,
+        &[
+            if mat.receives_shadows { 1.0 } else { 0.0 },
+            if mat.double_sided { 1.0 } else { 0.0 },
+            if mat.unlit { 1.0 } else { 0.0 },
+            mat.shadow_strength.clamp(0.0, 1.0),
+        ],
+    );
+    push(
+        &mut out,
+        &[
+            mat.reflection.clamp(0.0, 4.0),
+            if mat.fresnel_glass { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+        ],
+    );
+    debug_assert_eq!(out.len(), 208);
     out
 }
 

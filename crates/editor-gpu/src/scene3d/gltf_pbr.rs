@@ -4,7 +4,8 @@
 use crate::pool::TexturePool;
 use crate::scene3d::extrude::{PbrVertex, compute_bounds};
 use crate::scene3d::lights::{
-    Scene3dShadingOptions, ShadowCaster, ShadowRenderer, pack_scene_light_uniforms,
+    Scene3dShadingOptions, ShadowCaster, ShadowRenderer, pack_draw_uniforms,
+    pack_scene_light_uniforms,
 };
 use crate::scene3d::{Scene3dBinTarget, Scene3dCamera};
 use crate::working::{self, WorkingFormat};
@@ -202,52 +203,6 @@ pub fn normal_matrix_from_model(model: Mat4) -> Mat4 {
     Mat4::from_mat3(n3)
 }
 
-fn pack_draw_uniforms(world_matrix: Mat4, mat: &PbrMaterialParams) -> Vec<u8> {
-    let normal_mat = normal_matrix_from_model(world_matrix);
-    let mut out = Vec::with_capacity(208);
-    let push = |buf: &mut Vec<u8>, vals: &[f32]| {
-        for &v in vals {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-    };
-    push(&mut out, &world_matrix.to_cols_array());
-    push(&mut out, &normal_mat.to_cols_array());
-    push(&mut out, &mat.base_color);
-    push(
-        &mut out,
-        &[mat.metallic, mat.roughness, mat.ibl_intensity, mat.opacity],
-    );
-    push(
-        &mut out,
-        &[
-            mat.emissive[0],
-            mat.emissive[1],
-            mat.emissive[2],
-            mat.alpha_cutoff,
-        ],
-    );
-    push(
-        &mut out,
-        &[
-            if mat.receives_shadows { 1.0 } else { 0.0 },
-            if mat.double_sided { 1.0 } else { 0.0 },
-            if mat.unlit { 1.0 } else { 0.0 },
-            mat.shadow_strength.clamp(0.0, 1.0),
-        ],
-    );
-    push(
-        &mut out,
-        &[
-            mat.reflection.clamp(0.0, 4.0),
-            if mat.fresnel_glass { 1.0 } else { 0.0 },
-            0.0,
-            0.0,
-        ],
-    );
-    debug_assert_eq!(out.len(), 208);
-    out
-}
-
 /// GPU Cook-Torrance GGX PBR + IBL + 3x3 PCF shadow-atlas renderer.
 /// Uses [`TexturePool`] exclusively for all temporary shadow maps and fallback textures (zero `.create_texture(` calls).
 pub struct PbrMeshRenderer {
@@ -291,6 +246,16 @@ impl PbrMeshRenderer {
             ..Default::default()
         });
 
+        let depth_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
         let scene_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d pbr scene bgl"),
             entries: &[
@@ -304,18 +269,12 @@ impl PbrMeshRenderer {
                     },
                     count: None,
                 },
+                depth_entry(1),
+                depth_entry(2),
+                depth_entry(3),
+                depth_entry(4),
                 wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
+                    binding: 5,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
@@ -625,10 +584,22 @@ impl PbrMeshRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(atlas.depth.view()),
+                    resource: wgpu::BindingResource::TextureView(atlas.maps[0].view()),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
+                    resource: wgpu::BindingResource::TextureView(atlas.maps[1].view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(atlas.maps[2].view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(atlas.maps[3].view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
                     resource: wgpu::BindingResource::Sampler(
                         self.shadow_renderer.comparison_sampler(),
                     ),

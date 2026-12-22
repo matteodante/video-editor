@@ -51,8 +51,11 @@ struct DrawUniforms {
 }
 
 @group(0) @binding(0) var<uniform> scene: SceneLightUniforms;
-@group(0) @binding(1) var shadow_atlas: texture_depth_2d_array;
-@group(0) @binding(2) var shadow_sampler: sampler_comparison;
+@group(0) @binding(1) var shadow_map_0: texture_depth_2d;
+@group(0) @binding(2) var shadow_map_1: texture_depth_2d;
+@group(0) @binding(3) var shadow_map_2: texture_depth_2d;
+@group(0) @binding(4) var shadow_map_3: texture_depth_2d;
+@group(0) @binding(5) var shadow_sampler: sampler_comparison;
 
 @group(1) @binding(0) var<uniform> draw_u: DrawUniforms;
 @group(1) @binding(1) var base_color_tex: texture_2d<f32>;
@@ -168,6 +171,45 @@ fn vogel_disk_offset(idx: u32, count: u32) -> vec2<f32> {
     return vec2<f32>(cos(theta), sin(theta)) * r;
 }
 
+fn shadow_map_dims(slot: i32) -> vec2<i32> {
+    if (slot == 0) {
+        return vec2<i32>(textureDimensions(shadow_map_0));
+    }
+    if (slot == 1) {
+        return vec2<i32>(textureDimensions(shadow_map_1));
+    }
+    if (slot == 2) {
+        return vec2<i32>(textureDimensions(shadow_map_2));
+    }
+    return vec2<i32>(textureDimensions(shadow_map_3));
+}
+
+fn shadow_map_load(slot: i32, coord: vec2<i32>) -> f32 {
+    if (slot == 0) {
+        return textureLoad(shadow_map_0, coord, 0);
+    }
+    if (slot == 1) {
+        return textureLoad(shadow_map_1, coord, 0);
+    }
+    if (slot == 2) {
+        return textureLoad(shadow_map_2, coord, 0);
+    }
+    return textureLoad(shadow_map_3, coord, 0);
+}
+
+fn shadow_map_compare(slot: i32, uv: vec2<f32>, depth_ref: f32) -> f32 {
+    if (slot == 0) {
+        return textureSampleCompareLevel(shadow_map_0, shadow_sampler, uv, depth_ref);
+    }
+    if (slot == 1) {
+        return textureSampleCompareLevel(shadow_map_1, shadow_sampler, uv, depth_ref);
+    }
+    if (slot == 2) {
+        return textureSampleCompareLevel(shadow_map_2, shadow_sampler, uv, depth_ref);
+    }
+    return textureSampleCompareLevel(shadow_map_3, shadow_sampler, uv, depth_ref);
+}
+
 fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     if (scene.counts_and_atlas.w < 0.5 || light.shadow_params.x < -0.5) {
         return 1.0;
@@ -182,7 +224,7 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
     }
 
     let layer = i32(round(light.shadow_params.x));
-    let inv_texel = scene.counts_and_atlas.yz;
+    let inv_texel = vec2<f32>(light.shadow_pcss.w, light.shadow_pcss.w);
     let pad = inv_texel * 0.5;
     let uv_min = pad;
     let uv_max = vec2<f32>(1.0) - pad;
@@ -202,13 +244,7 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
             for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
                 let offset = vec2<f32>(f32(dx), f32(dy)) * spread;
                 let tap_uv = clamp(base_uv + offset, uv_min, uv_max);
-                lit_sum = lit_sum + textureSampleCompareLevel(
-                    shadow_atlas,
-                    shadow_sampler,
-                    tap_uv,
-                    layer,
-                    depth_ref,
-                );
+                lit_sum = lit_sum + shadow_map_compare(layer, tap_uv, depth_ref);
             }
         }
         let pcf = lit_sum / 9.0;
@@ -216,7 +252,7 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
     }
 
     // Distance-growing PCSS: 16-tap Vogel-disk blocker search + 24-tap penumbra PCF.
-    let tex_dims = vec2<i32>(textureDimensions(shadow_atlas));
+    let tex_dims = shadow_map_dims(layer);
     let is_persp = light.shadow_pcss.y > 1.0e-5;
     let near_p = light.shadow_pcss.y;
     let far_p = max(light.shadow_pcss.z, near_p + 1.0);
@@ -240,7 +276,7 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
             vec2<i32>(0),
             tex_dims - vec2<i32>(1),
         );
-        let d = textureLoad(shadow_atlas, coord, layer, 0);
+        let d = shadow_map_load(layer, coord);
         if (d < depth_ref) {
             blocker_sum = blocker_sum + d;
             blocker_count = blocker_count + 1.0;
@@ -265,13 +301,7 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
     var lit_sum: f32 = 0.0;
     for (var j: u32 = 0u; j < 24u; j = j + 1u) {
         let tap_uv = clamp(base_uv + vogel_disk_offset(j, 24u) * filter_uv, uv_min, uv_max);
-        lit_sum = lit_sum + textureSampleCompareLevel(
-            shadow_atlas,
-            shadow_sampler,
-            tap_uv,
-            layer,
-            depth_ref,
-        );
+        lit_sum = lit_sum + shadow_map_compare(layer, tap_uv, depth_ref);
     }
     let pcf = lit_sum / 24.0;
     return 1.0 - darkness * (1.0 - pcf);
