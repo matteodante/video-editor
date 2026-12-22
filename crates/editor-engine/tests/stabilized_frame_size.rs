@@ -29,7 +29,10 @@ impl ClipStageProvider for AskedSizes {
         _source_texture: &wgpu::Texture,
         req: &VideoStageRequest<'_>,
     ) -> Result<StageOutput, String> {
-        self.0.lock().unwrap().push(req.project_size);
+        self.0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .push(req.project_size);
         Ok(None)
     }
 }
@@ -40,7 +43,7 @@ const CLIP: &str = r##""trackId":"t0","from":0,"durationInFrames":30,"type":"vid
 const TRACKS: &str = r##"[{"id":"t0","kind":"video","visible":true,"order":0,"items":[]}]"##;
 
 /// A 320x180 project showing a 90x160 composition with one stabilized clip.
-fn nested(motion_blur: &str, layer: &str) -> Project {
+fn nested(motion_blur: &str, layer: &str) -> Result<Project, String> {
     Project::parse(&format!(
         r##"{{"schemaVersion":"2.1","id":"p","name":"p",
           "metadata":{{"width":320,"height":180,"fps":30,"backgroundColor":"#000000"}},
@@ -52,11 +55,11 @@ fn nested(motion_blur: &str, layer: &str) -> Project {
             "compositions":[{{"id":"c","name":"c","fps":30,"width":90,"height":160,"durationInFrames":30,
               "tracks":{TRACKS},"items":[{{"id":"shaky",{CLIP}{motion_blur}}}],"transitions":[],"keyframes":[]}}]}}}}"##
     ))
-    .expect("parse")
+    .map_err(|e| e.to_string())
 }
 
 #[test]
-fn a_nested_stabilized_clip_is_reframed_to_its_composition() {
+fn a_nested_stabilized_clip_is_reframed_to_its_composition() -> Result<(), String> {
     let gpu = Gpu::new(true).expect("gpu");
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
@@ -65,9 +68,9 @@ fn a_nested_stabilized_clip_is_reframed_to_its_composition() {
     let blur = r##","motionBlur":{"shutterDegrees":180}"##;
 
     for (case, project) in [
-        ("flat", nested("", "")),
-        ("retimed", nested(blur, "")),
-        ("3D", nested("", three_d)),
+        ("flat", nested("", "")?),
+        ("retimed", nested(blur, "")?),
+        ("3D", nested("", three_d)?),
     ] {
         let importer = Importer::new(&gpu).expect("importer");
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media.clone());
@@ -118,11 +121,12 @@ fn a_nested_stabilized_clip_is_reframed_to_its_composition() {
         );
     }
 
-    let warmed = nested("", "").stabilized_clips();
+    let warmed = nested("", "")?.stabilized_clips();
     assert_eq!(warmed.len(), 1);
     assert_eq!(
         warmed[0].2,
         (90, 160),
         "the prewarmed stabilizer is the one drawn"
     );
+    Ok(())
 }
