@@ -90,6 +90,7 @@ import {
 import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
 import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveShippedAi } from './ai-host'
 import { LiveLog } from './live-log'
+import { installExampleProjects } from './example-projects'
 import { WorkspaceFs } from './workspace-fs'
 import {
   createAppProtocolHandler,
@@ -120,6 +121,8 @@ export interface DesktopShellOptions {
   readonly mediaMap?: Record<string, string>
   readonly startRoute?: string
   readonly defaultWorkspace?: string
+  /** The example library of a build that is not packaged; a packaged one has it in `resources/examples`. */
+  readonly developmentExamples?: string
   readonly enableAgentSetupMenu?: boolean
   readonly windowsAppUserModelId?: string
 }
@@ -305,7 +308,28 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       scheme: options.scheme,
       defaultWorkspace,
     })
-    await workspaceFs.ensureInitialized()
+    const { activePath } = await workspaceFs.ensureInitialized()
+    // A library named by the environment belongs to a script or a test: it gets the examples only when asked to.
+    const examplesDir =
+      process.env.EDITOR_EXAMPLES_DIR ??
+      (process.env.EDITOR_WORKSPACE
+        ? undefined
+        : app.isPackaged
+          ? path.join(process.resourcesPath, 'examples')
+          : options.developmentExamples)
+    if (activePath && examplesDir) {
+      await installExampleProjects({
+        examplesDir,
+        workspaceDir: activePath,
+        userDataDir: app.getPath('userData'),
+      })
+        .then((added) => {
+          if (added.length > 0) liveLog?.write('main', 'examples.installed', { added })
+        })
+        .catch((error: unknown) => {
+          liveLog?.write('main', 'examples.error', { message: String(error) }, 'warn')
+        })
+    }
 
     protocol.handle(
       options.scheme,

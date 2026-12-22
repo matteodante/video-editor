@@ -10,5 +10,6 @@ launchDesktopShell({
   preloadPath: path.join(__dirname, 'preload.cjs'),
   workerScript: path.join(__dirname, 'engine-worker.cjs'),
   addonPath: process.env.EDITOR_ADDON ?? path.join(__dirname, 'editor_bridge.node'),
+  developmentExamples: path.join(__dirname, '../../../../docs/examples/library'),
   enableAgentSetupMenu: true,
 })
