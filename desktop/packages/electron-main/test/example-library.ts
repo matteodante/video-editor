@@ -36,7 +36,7 @@ export async function expectShippedLibrary(examplesDir: string, projectId: strin
       if (!entry.isFile()) continue
       const data = await fs.readFile(path.join(entry.parentPath, entry.name))
       bytes += data.length
-      const normalized = data.toString('latin1').replaceAll(String.fromCharCode(92), '/')      expect(/[/](?:Users|Volumes|home)[/]/i.test(normalized), entry.name).toBe(false)
+      expect(/[\\/](?:Users|Volumes|home)[\\/]/i.test(data.toString('latin1')), entry.name).toBe(false)
     }
     expect(bytes).toBeLessThan(maxBytes)
   } finally {
