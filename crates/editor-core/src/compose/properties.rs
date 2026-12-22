@@ -12,7 +12,13 @@ pub fn express_effects(
     effects: &mut [crate::effects::Effect],
     frame: i64,
 ) {
-    graph::expressed_effects(scene, &layer.id, effects, frame as f64, scene.fps);
+    graph::expressed_effects(
+        scene,
+        &layer.id,
+        effects,
+        scene.frame_time(frame),
+        scene.fps,
+    );
 }
 
 pub fn is_text_property(p: &PropertyId) -> bool {

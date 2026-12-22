@@ -96,7 +96,13 @@
       },
       "fogColor": "안개 색상",
       "fogStart": "안개 시작",
-      "fogEnd": "안개 끝"
+      "fogEnd": "안개 끝",
+      "motionBlurTitle": "3D 모션 블러",
+      "shutterDegrees": "셔터 각도 (°)",
+      "shutterPhase": "셔터 위상 (°)",
+      "exportSamples": "내보내기 샘플",
+      "previewSamples": "미리보기 샘플",
+      "accumulateDof": "렌즈 피사계 심도 누적"
     }
   }
 }

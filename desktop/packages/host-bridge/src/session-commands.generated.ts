@@ -39,6 +39,7 @@ export interface MaskTrackCurve { readonly referenceFrame: number; readonly widt
 export interface MaskTrackSample { readonly frame: number; readonly vertices: readonly TrackPathVertex[]; readonly homography: readonly [number, number, number, number, number, number, number, number, number]; readonly confidence: number; readonly occluded: boolean }
 export interface Material3dPatch { readonly acceptsLights?: boolean | null; readonly receivesShadows?: boolean | null; readonly shadowStrength?: number | null; readonly castsShadows?: boolean | null; readonly metallic?: number | null; readonly roughness?: number | null; readonly reflection?: number | null }
 export type MediaFit = 'contain' | 'cover' | 'stretch'
+export interface MotionBlur3dPatch { readonly enabled?: boolean | null; readonly shutterDegrees?: number | null; readonly shutterPhase?: number | null; readonly samples?: number | null; readonly previewSamples?: number | null; readonly accumulateDof?: boolean | null }
 export interface MotionBlurPatch { readonly shutterDegrees: number; readonly smoothSlowMotion?: string | null; readonly flowDetail?: string | null; readonly flowEdges?: string | null }
 export interface MoveItemTarget { readonly item_id: string; readonly new_from: number; readonly new_track_id?: string | null }
 export interface MulticamAngle { readonly angleIndex: number; readonly label: string; readonly mediaId: string; readonly syncOffsetFrames?: number; readonly sourceStartFrames?: number; readonly sourceDurationFrames?: number | null; readonly sourceFps?: number | null; readonly audioEnabled?: boolean; readonly confidence?: number | null }
@@ -61,7 +62,7 @@ export interface PromotedControlSpec { readonly id: string; readonly name?: stri
 export type RateStretchRippleMode = 'always' | 'growthOnly' | 'overlapOnly' | 'none'
 export interface RateStretchTarget { readonly item_id: string; readonly new_from: number; readonly new_duration: number; readonly new_speed: number; readonly linked_item_ids?: readonly string[] | null; readonly keep_speed_curve?: boolean }
 export interface RollPair { readonly leftItemId: string; readonly rightItemId: string }
-export interface Scene3dSettingsPatch { readonly linearShading?: boolean | null; readonly sky?: Sky3dPatch | null; readonly fog?: Fog3dPatch | null }
+export interface Scene3dSettingsPatch { readonly linearShading?: boolean | null; readonly sky?: Sky3dPatch | null; readonly fog?: Fog3dPatch | null; readonly motionBlur?: MotionBlur3dPatch | null }
 export interface Sky3dPatch { readonly enabled?: boolean | null; readonly kind?: string | null; readonly color?: readonly [number, number, number] | null; readonly topColor?: readonly [number, number, number] | null; readonly bottomColor?: readonly [number, number, number] | null; readonly mediaId?: string | null; readonly intensity?: number | null; readonly rotationDeg?: number | null }
 export interface SolvedCameraKeyframe { readonly frame: number; readonly position: readonly [number, number, number]; readonly orientation: readonly [number, number, number]; readonly zoomPx?: number | null }
 export interface SourceRange { readonly start: number; readonly end: number }

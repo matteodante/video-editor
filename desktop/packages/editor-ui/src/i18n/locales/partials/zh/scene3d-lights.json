@@ -96,7 +96,13 @@
       },
       "fogColor": "雾效颜色",
       "fogStart": "雾效起始",
-      "fogEnd": "雾效结束"
+      "fogEnd": "雾效结束",
+      "motionBlurTitle": "3D 运动模糊",
+      "shutterDegrees": "快门角度 (°)",
+      "shutterPhase": "快门相位 (°)",
+      "exportSamples": "导出采样数",
+      "previewSamples": "预览采样数",
+      "accumulateDof": "累积镜头景深"
     }
   }
 }

@@ -96,7 +96,13 @@
       },
       "fogColor": "フォグ色",
       "fogStart": "フォグ開始",
-      "fogEnd": "フォグ終了"
+      "fogEnd": "フォグ終了",
+      "motionBlurTitle": "3Dモーションブラー",
+      "shutterDegrees": "シャッター角度 (°)",
+      "shutterPhase": "シャッター位相 (°)",
+      "exportSamples": "書き出しサンプル数",
+      "previewSamples": "プレビューサンプル数",
+      "accumulateDof": "レンズ被写界深度を積算"
     }
   }
 }

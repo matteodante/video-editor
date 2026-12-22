@@ -11,6 +11,7 @@ import {
   createDefaultGltfModel,
   createDefaultLayerMaterial3D,
   createDefaultLight3D,
+  createDefaultMotionBlur3D,
   createDefaultSky3D,
   hexToRgbUnit,
   hydrateScene3DEnvironment,
@@ -168,10 +169,13 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
       linearShading: true,
       sky: { ...createDefaultSky3D(), kind: 'gradient' },
       fog: { ...createDefaultFog3D(), mode: 'exponential', start: 400, end: 2200 },
+      motionBlur: { ...createDefaultMotionBlur3D(), samples: 24, previewSamples: 6 },
     })
     expect(env.linearShading).toBe(true)
     expect(env.sky?.kind).toBe('gradient')
     expect(env.fog?.mode).toBe('exponential')
+    expect(env.motionBlur?.samples).toBe(24)
+    expect(env.motionBlur?.previewSamples).toBe(6)
 
     const html = renderToStaticMarkup(
       <Scene3DEnvironmentPanel environment={env} onChange={() => {}} />,
@@ -186,5 +190,11 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(html).toContain('data-testid="scene3d-fog-mode"')
     expect(html).toContain('data-testid="scene3d-fog-start"')
     expect(html).toContain('data-testid="scene3d-fog-end"')
+    expect(html).toContain('data-testid="scene3d-motion-blur-toggle"')
+    expect(html).toContain('data-testid="scene3d-mb-shutter-degrees"')
+    expect(html).toContain('data-testid="scene3d-mb-shutter-phase"')
+    expect(html).toContain('data-testid="scene3d-mb-samples"')
+    expect(html).toContain('data-testid="scene3d-mb-preview-samples"')
+    expect(html).toContain('data-testid="scene3d-mb-accumulate-dof"')
   })
 })

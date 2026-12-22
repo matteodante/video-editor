@@ -4,7 +4,7 @@
 
 use crate::compose::Scene;
 use crate::keyframes::{Easing, UnifiedKeyframe, interpolate, interpolate_vector, timing};
-use crate::project::{Scene3dCameraState, Timeline};
+use crate::project::Scene3dCameraState;
 use crate::scene3d::{
     look_at_view_matrix, orthographic_projection_wgpu, perspective_projection_wgpu, world_matrix_3d,
 };
@@ -48,21 +48,14 @@ fn choose_light_up(forward: Vec3) -> Vec3 {
 }
 
 fn eval_light_scalar(
-    timeline: &Timeline,
+    scene: &Scene<'_>,
     light_id: &str,
-    rel_frame: f64,
+    from: i64,
+    frame: f64,
     prop: &PropertyId,
     base: f64,
 ) -> f64 {
-    let Some(kf) = timeline.keyframes(light_id) else {
-        return base;
-    };
-    let lane = kf.lane(prop);
-    if lane.is_empty() {
-        base
-    } else {
-        interpolate(lane, rel_frame, base)
-    }
+    crate::graph::eval_scalar(scene, light_id, from as f64, prop, base, frame, scene.fps)
 }
 
 fn eval_vec3_lane(lane: &[UnifiedKeyframe], rel_frame: f64, base: [f64; 3]) -> [f64; 3] {
@@ -167,8 +160,31 @@ fn eval_light_vec3(
     }
     for (idx, sp) in scalar_props.iter().enumerate() {
         let lane = kf.lane(sp);
-        if !lane.is_empty() {
-            v[idx] = interpolate(lane, rel_frame, v[idx]);
+        let base_c = if !lane.is_empty() {
+            interpolate(lane, rel_frame, v[idx])
+        } else {
+            v[idx]
+        };
+        let has_link_or_expr = kf.links.iter().any(|l| l.enabled && &l.target == *sp)
+            || kf.expressions.iter().any(|e| e.enabled && &e.target == *sp);
+        if has_link_or_expr {
+            let from = scene
+                .timeline
+                .lights()
+                .iter()
+                .find(|l| l.id == light_id)
+                .map_or(0, |l| l.from);
+            v[idx] = crate::graph::eval_scalar(
+                scene,
+                light_id,
+                from as f64,
+                sp,
+                v[idx],
+                from as f64 + rel_frame,
+                scene.fps,
+            );
+        } else {
+            v[idx] = base_c;
         }
     }
     v
@@ -329,12 +345,18 @@ pub fn evaluate_light_3d_at(
     shadow_extent: f32,
     fit: Option<&ShadowFitContext<'_>>,
 ) -> ResolvedLight3D {
-    let frame_i64 = frame.round() as i64;
+    let frame_i64 = (frame - scene.subframe_offset).round() as i64;
     let rel = frame - light.from as f64;
     let parent_world = light
         .parent_id
         .as_deref()
-        .map(|pid| world_matrix_3d(scene, pid, frame_i64))
+        .map(|pid| {
+            world_matrix_3d(
+                &scene.with_subframe(frame - frame_i64 as f64),
+                pid,
+                frame_i64,
+            )
+        })
         .unwrap_or(Mat4::IDENTITY);
 
     let pos_arr = eval_light_vec3(
@@ -378,23 +400,26 @@ pub fn evaluate_light_3d_at(
         .map(|kf| eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color))
         .unwrap_or(light.color);
     let intensity = eval_light_scalar(
-        scene.timeline,
+        scene,
         &light.id,
-        rel,
+        light.from,
+        frame,
         &PropertyId::LightIntensity,
         light.intensity,
     );
     let cone_angle_deg = eval_light_scalar(
-        scene.timeline,
+        scene,
         &light.id,
-        rel,
+        light.from,
+        frame,
         &PropertyId::LightConeAngle,
         light.cone_angle_deg,
     );
     let cone_feather = eval_light_scalar(
-        scene.timeline,
+        scene,
         &light.id,
-        rel,
+        light.from,
+        frame,
         &PropertyId::LightConeFeather,
         light.cone_feather,
     );
@@ -546,7 +571,7 @@ pub fn resolve_active_lights_with_fit(
     shadow_extent: f32,
     fit: Option<&ShadowFitContext<'_>>,
 ) -> Vec<ResolvedLight3D> {
-    let frame_i64 = frame.round() as i64;
+    let frame_i64 = (frame - scene.subframe_offset).round() as i64;
     scene
         .timeline
         .active_lights(frame_i64)

@@ -762,6 +762,35 @@ impl Default for Fog3dSettings {
     }
 }
 
+/// Composition-wide 3D sub-frame motion blur and optional accumulation Depth of Field settings.
+/// Reuses the 2D `motionBlur.shutterDegrees` vocabulary (`0..=360`) and adds phase and sample counts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scene3dMotionBlurSettings {
+    /// Shutter angle in degrees (`0.0..=360.0`, default `180.0`).
+    pub shutter_degrees: f64,
+    /// Shutter phase offset in degrees (`-360.0..=360.0`, default `-90.0` centered on the frame).
+    pub shutter_phase: f64,
+    /// Sub-frame sample count used during export (`2..=64`, default `16`).
+    pub samples: u32,
+    /// Sub-frame sample count used during interactive preview (`1..=64`, default `4`).
+    pub preview_samples: u32,
+    /// When `true` (default) and camera Depth of Field is enabled, jitters the camera across the
+    /// thin-lens disk over the same samples instead of running the post-pass DoF blur.
+    pub accumulate_dof: bool,
+}
+
+impl Default for Scene3dMotionBlurSettings {
+    fn default() -> Self {
+        Self {
+            shutter_degrees: 180.0,
+            shutter_phase: -90.0,
+            samples: 16,
+            preview_samples: 4,
+            accumulate_dof: true,
+        }
+    }
+}
+
 /// Composition-wide 3D scene settings (shading space, sky, fog, 3D motion blur).
 /// All fields default to the legacy/off behaviour so existing projects render byte-identically.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -774,6 +803,8 @@ pub struct Scene3dSettings {
     pub sky: Option<Sky3dSettings>,
     /// Optional linear or exponential distance fog (off by default).
     pub fog: Option<Fog3dSettings>,
+    /// Optional 3D sub-frame motion blur and accumulation DoF (off by default).
+    pub motion_blur: Option<Scene3dMotionBlurSettings>,
 }
 
 /// Exact IEC 61966-2-1 sRGB-to-linear transfer function for a single channel.

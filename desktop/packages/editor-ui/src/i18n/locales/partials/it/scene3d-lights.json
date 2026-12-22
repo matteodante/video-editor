@@ -96,7 +96,13 @@
       },
       "fogColor": "Colore nebbia",
       "fogStart": "Inizio nebbia",
-      "fogEnd": "Fine nebbia"
+      "fogEnd": "Fine nebbia",
+      "motionBlurTitle": "Motion blur 3D",
+      "shutterDegrees": "Angolo otturatore (°)",
+      "shutterPhase": "Fase otturatore (°)",
+      "exportSamples": "Campioni esportazione",
+      "previewSamples": "Campioni anteprima",
+      "accumulateDof": "Accumula DoF lente"
     }
   }
 }

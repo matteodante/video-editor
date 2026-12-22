@@ -96,7 +96,13 @@
       },
       "fogColor": "Sis Rengi",
       "fogStart": "Sis Başlangıcı",
-      "fogEnd": "Sis Bitişi"
+      "fogEnd": "Sis Bitişi",
+      "motionBlurTitle": "3D Hareket Bulanıklığı",
+      "shutterDegrees": "Enstantane Açısı (°)",
+      "shutterPhase": "Enstantane Fazı (°)",
+      "exportSamples": "Dışa Aktarım Örnekleri",
+      "previewSamples": "Önizleme Örnekleri",
+      "accumulateDof": "Lens Alan Derinliği Biriktir"
     }
   }
 }

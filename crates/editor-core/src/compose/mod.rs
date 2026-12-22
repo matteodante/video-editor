@@ -44,6 +44,9 @@ pub struct Scene<'a> {
     /// and clip fades. Used while rasterising a 3D layer into its own local picture so the 3D pass
     /// applies the layer's spatial transform and opacity once.
     pub neutral_layer: Option<(&'a str, ResolvedTransform)>,
+    /// Fractional sub-frame offset added to integer frame queries during 3D motion-blur
+    /// accumulation (`0.0` outside sub-frame sampling).
+    pub subframe_offset: f64,
 }
 
 impl std::fmt::Debug for Scene<'_> {
@@ -115,8 +118,7 @@ impl graph::Items for Scene<'_> {
                     m.parent.as_ref(),
                     m.live.as_ref(),
                 )
-            } else {
-                let c = t.controller(id)?;
+            } else if let Some(c) = t.controller(id) {
                 (
                     c.from,
                     c.transform.as_ref(),
@@ -125,6 +127,11 @@ impl graph::Items for Scene<'_> {
                     c.parent.as_ref(),
                     c.live.as_ref(),
                 )
+            } else if let Some(cam) = t.camera(id) {
+                (cam.from, None, &[][..], &[][..], None, None)
+            } else {
+                let light = t.lights().iter().find(|l| l.id == id)?;
+                (light.from, None, &[][..], &[][..], None, None)
             };
         Some(graph::Node {
             from: from as f64,
@@ -161,6 +168,23 @@ impl<'a> Scene<'a> {
             comp: None,
             measurer: None,
             neutral_layer: None,
+            subframe_offset: 0.0,
+        }
+    }
+
+    /// Fractional frame time (`frame as f64 + self.subframe_offset`) used by all animation,
+    /// expression, link, and nested composition evaluators.
+    #[inline]
+    pub fn frame_time(&self, frame: i64) -> f64 {
+        frame as f64 + self.subframe_offset
+    }
+
+    /// Returns a copy of this scene evaluating continuous animations at `subframe_offset`.
+    #[inline]
+    pub fn with_subframe(self, subframe_offset: f64) -> Self {
+        Scene {
+            subframe_offset,
+            ..self
         }
     }
 
@@ -181,6 +205,7 @@ impl<'a> Scene<'a> {
             comp: Some(id.as_str()),
             measurer,
             neutral_layer: None,
+            subframe_offset: 0.0,
         })
     }
 
@@ -227,6 +252,7 @@ impl<'a> Scene<'a> {
                     corner_radius: corner_radius.max(0.0),
                 },
             )),
+            subframe_offset: self.subframe_offset,
         }
     }
 
@@ -297,6 +323,13 @@ impl<'a> Scene<'a> {
             project.compositions.get_key_value(id)?;
         let dims = composition_dims(project, id, (*width, *height));
         let local = crate::timeline::precomp::nested_frame(self, layer, composition, frame)?;
+        let local_subframe = crate::timeline::precomp::nested_subframe_offset(
+            self,
+            layer,
+            composition,
+            frame,
+            local,
+        );
         let canvas =
             crate::timeline::precomp::nested_canvas(self, project, layer, composition, dims, frame);
         Some((
@@ -309,6 +342,7 @@ impl<'a> Scene<'a> {
                 comp: Some(id.as_str()),
                 measurer: self.measurer,
                 neutral_layer: None,
+                subframe_offset: local_subframe,
             },
             local,
         ))

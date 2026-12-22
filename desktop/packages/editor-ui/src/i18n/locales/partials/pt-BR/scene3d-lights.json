@@ -96,7 +96,13 @@
       },
       "fogColor": "Cor da névoa",
       "fogStart": "Início da névoa",
-      "fogEnd": "Fim da névoa"
+      "fogEnd": "Fim da névoa",
+      "motionBlurTitle": "Desfoque de movimento 3D",
+      "shutterDegrees": "Ângulo do obturador (°)",
+      "shutterPhase": "Fase do obturador (°)",
+      "exportSamples": "Amostras de exportação",
+      "previewSamples": "Amostras de prévia",
+      "accumulateDof": "Acumular DoF da lente"
     }
   }
 }

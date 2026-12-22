@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::expression::{
     self, CompInfo, Diagnostic, EffectInfo, Input, Key, LayerInfo, LayerRef, Lookup, Program,
-    js_max,
+    js_hypot, js_max,
 };
 use crate::keyframes::{ItemKeyframes, interpolate, interpolate_vector};
 use crate::project::{Content, Layer, Project, Timeline};
@@ -1484,6 +1484,32 @@ pub(crate) fn keyed_value(
     }
 }
 
+/// Evaluates a scalar property on `id` at fractional composition `frame` with its keyframe lane,
+/// link, and expression applied, falling back to `base`.
+pub fn eval_scalar(
+    items: &dyn Items,
+    id: &str,
+    from: f64,
+    property: &PropertyId,
+    base: f64,
+    frame: f64,
+    fps: f64,
+) -> f64 {
+    let c = Context { frame, fps };
+    let mut s = State::default();
+    let pre_kf = items
+        .node(id)
+        .and_then(|n| n.keyframes)
+        .map(|k| k.lane(property))
+        .filter(|l| !l.is_empty())
+        .map_or(base, |l| interpolate(l, frame - from, base));
+    let pre = linked_scalar(items, id, property, pre_kf, c, &mut s);
+    expressed(items, id, property, PropertyValue::Scalar(pre), c, &mut s)
+        .value
+        .as_scalar()
+        .unwrap_or(pre)
+}
+
 /// The value of `property` on the item `id` at the composition frame `frame`, with its
 /// keyframes, link and expression applied (an expression that fails falls back to the value
 /// before it).
@@ -2252,29 +2278,6 @@ fn reference(t: &ResolvedTransform) -> Reference {
     }
 }
 
-fn js_hypot(x: f64, y: f64) -> f64 {
-    if x.is_infinite() || y.is_infinite() {
-        return f64::INFINITY;
-    }
-    if x.is_nan() || y.is_nan() {
-        return f64::NAN;
-    }
-    let values = [x.abs(), y.abs()];
-    let max = values[0].max(values[1]);
-    if max == 0.0 {
-        return 0.0;
-    }
-    let (mut sum, mut compensation) = (0.0f64, 0.0f64);
-    for v in values {
-        let n = v / max;
-        let summand = n * n - compensation;
-        let preliminary = sum + summand;
-        compensation = (preliminary - sum) - summand;
-        sum = preliminary;
-    }
-    sum.sqrt() * max
-}
-
 fn apply(local: &ResolvedTransform, m: Affine) -> ResolvedTransform {
     let width = js_max(MIN_DIMENSION, js_hypot(m.a, m.b));
     let det = m.a * m.d - m.b * m.c;
@@ -2402,13 +2405,5 @@ fn hierarchy<'a>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hypot_follows_v8() {
-        assert_eq!(js_hypot(3.0, 4.0), 5.0);
-        assert_eq!(js_hypot(0.0, -0.0), 0.0);
-        assert_eq!(js_hypot(-2.0, 0.0), 2.0);
-    }
-}
+#[path = "graph_tests.rs"]
+mod tests;

@@ -96,7 +96,13 @@
       },
       "fogColor": "Nebelfarbe",
       "fogStart": "Nebelstart",
-      "fogEnd": "Nebelende"
+      "fogEnd": "Nebelende",
+      "motionBlurTitle": "3D-Bewegungsunschärfe",
+      "shutterDegrees": "Verschlusswinkel (°)",
+      "shutterPhase": "Verschlussphase (°)",
+      "exportSamples": "Export-Samples",
+      "previewSamples": "Vorschau-Samples",
+      "accumulateDof": "Schärfentiefe akkumulieren"
     }
   }
 }

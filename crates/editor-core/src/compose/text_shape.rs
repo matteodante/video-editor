@@ -54,7 +54,7 @@ pub fn text_style_at(
     style: &TextStyle,
     frame: i64,
 ) -> Result<TextStyle, String> {
-    graph::text_style(scene, layer, style, frame as f64, scene.fps)
+    graph::text_style(scene, layer, style, scene.frame_time(frame), scene.fps)
 }
 
 /// `sourceRectAtTime()` of a text layer: the laid-out lines' bounds in the text box, from its
@@ -324,7 +324,7 @@ fn text_frame_inner(
                 scene,
                 &layer.id,
                 layer_node(scene, layer),
-                frame as f64,
+                scene.frame_time(frame),
                 scene.fps,
             ),
             false,
@@ -398,7 +398,7 @@ fn text_frame_inner(
         mask_set(scene, layer, frame)?
     };
     let laid = layout(style, width, height, m);
-    let relative_frame = (frame - layer.from) as f64;
+    let relative_frame = scene.frame_time(frame) - layer.from as f64;
     let duration_in_frames = layer.duration_in_frames as f64;
     let slide_mask_active = style.motion.as_ref().is_some_and(|spec| {
         let line_texts: Vec<&str> = laid.lines.iter().map(|l| l.text.as_str()).collect();
@@ -508,14 +508,15 @@ pub fn shape_frame_with_modifiers(
         Some(t) => (t, true),
         None => {
             let node = layer_node(scene, layer);
-            let mut r = graph::world_of(scene, &layer.id, node, frame as f64, scene.fps);
+            let frame_f = scene.frame_time(frame);
+            let mut r = graph::world_of(scene, &layer.id, node, frame_f, scene.fps);
             if layer.auto_orient != auto_orient
                 && auto_orient == crate::auto_orient::AutoOrientMode::AlongPath
             {
                 r = crate::auto_orient::apply_auto_orient(
                     r,
                     node.keyframes,
-                    frame as f64 - node.from,
+                    frame_f - node.from,
                     scene.fps,
                     auto_orient,
                 );
@@ -545,8 +546,8 @@ pub fn shape_frame_with_modifiers(
         return Ok(None);
     }
     let (_, _, uniform) = scene.scale();
-    let animated = graph::shape_style(scene, layer, style, frame as f64, scene.fps);
-    let time_seconds = (frame - layer.from) as f64 / scene.fps.max(1.0);
+    let animated = graph::shape_style(scene, layer, style, scene.frame_time(frame), scene.fps);
+    let time_seconds = (scene.frame_time(frame) - layer.from as f64) / scene.fps.max(1.0);
     let paint = crate::shape::shape_paint_stack(
         &animated,
         extra_shapes,
@@ -601,7 +602,7 @@ fn shape_frame_inner(
                 scene,
                 &layer.id,
                 layer_node(scene, layer),
-                frame as f64,
+                scene.frame_time(frame),
                 scene.fps,
             ),
             false,
@@ -642,7 +643,7 @@ fn shape_frame_inner(
         )
     };
     let (_, _, uniform) = scene.scale();
-    let animated = graph::shape_style(scene, layer, style, frame as f64, scene.fps);
+    let animated = graph::shape_style(scene, layer, style, scene.frame_time(frame), scene.fps);
     let modifiers = crate::shape::shape_modifiers_from_metadata(layer.metadata.as_ref());
     let paint = if modifiers.is_empty() {
         shape_paint_with_flip(
@@ -655,7 +656,7 @@ fn shape_frame_inner(
             flip_v,
         )
     } else {
-        let time_seconds = (frame - layer.from) as f64 / scene.fps.max(1.0);
+        let time_seconds = (scene.frame_time(frame) - layer.from as f64) / scene.fps.max(1.0);
         crate::shape::shape_paint_stack(
             &animated,
             &[],

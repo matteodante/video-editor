@@ -10,6 +10,7 @@ pub mod extrude;
 pub mod gltf_pbr;
 pub mod lights;
 pub mod mipmap;
+pub mod motion_blur;
 pub mod sky;
 
 use crate::compositing::Picture;
@@ -27,6 +28,7 @@ pub use lights::{
     light_gizmo_wireframe,
 };
 pub use mipmap::MipGenerator;
+pub use motion_blur::{Accum3dState, MotionBlurAccumulator, jitter_camera_for_dof};
 pub use sky::{SkyPassInput, SkyRenderer};
 use wgpu::util::DeviceExt;
 
@@ -105,6 +107,7 @@ pub struct Scene3dRenderer {
     pbr: PbrMeshRenderer,
     mip_gen: MipGenerator,
     sky: SkyRenderer,
+    accum: MotionBlurAccumulator,
 }
 
 impl Scene3dRenderer {
@@ -475,6 +478,7 @@ impl Scene3dRenderer {
         let pbr = PbrMeshRenderer::new(device, format, working);
         let mip_gen = MipGenerator::new(device, format);
         let sky = SkyRenderer::new(device, format, working);
+        let accum = MotionBlurAccumulator::new(device, format, working);
 
         Self {
             format,
@@ -495,7 +499,12 @@ impl Scene3dRenderer {
             pbr,
             mip_gen,
             sky,
+            accum,
         }
+    }
+
+    pub fn accum(&self) -> &MotionBlurAccumulator {
+        &self.accum
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {

@@ -14,7 +14,6 @@
 
 use crate::compose::{Scene, layer_node, layer_opacity};
 use crate::graph;
-use crate::keyframes::interpolate;
 use crate::project::{
     AutoOrientMode, Camera3D, CameraNodeMode, CameraViewPreset, Content, CustomCameraOrbit, Draw,
     Layer, MetadataValue, Project, Scene3dCameraState, Timeline,
@@ -69,22 +68,22 @@ pub fn euler_zyx_quat(deg: Vec3) -> Quat {
 }
 
 fn eval_scalar_lane(
-    timeline: &Timeline,
+    scene: &Scene<'_>,
     item_id: &str,
     from: i64,
     frame: i64,
     prop: &PropertyId,
     base: f64,
 ) -> f64 {
-    let Some(kf) = timeline.keyframes(item_id) else {
-        return base;
-    };
-    let lane = kf.lane(prop);
-    if lane.is_empty() {
-        base
-    } else {
-        interpolate(lane, (frame - from) as f64, base)
-    }
+    graph::eval_scalar(
+        scene,
+        item_id,
+        from as f64,
+        prop,
+        base,
+        scene.frame_time(frame),
+        scene.fps,
+    )
 }
 
 fn has_2d_driver(timeline: &Timeline, layer: &Layer, props: &[PropertyId], live_set: bool) -> bool {
@@ -103,20 +102,20 @@ fn has_2d_driver(timeline: &Timeline, layer: &Layer, props: &[PropertyId], live_
 }
 
 fn eval_orientation_lane(
-    timeline: &Timeline,
+    scene: &Scene<'_>,
     item_id: &str,
     from: i64,
     frame: i64,
     base: [f64; 3],
 ) -> [f64; 3] {
-    let Some(kf) = timeline.keyframes(item_id) else {
+    let Some(kf) = scene.timeline.keyframes(item_id) else {
         return base;
     };
     let lane = kf.lane(&PropertyId::Orientation);
     if lane.is_empty() {
         return base;
     }
-    let rel = (frame - from) as f64;
+    let rel = scene.frame_time(frame) - from as f64;
     // Keyframe lanes may store Orientation as a vector value (or fallback to scalar).
     let mut prev: Option<(f64, [f64; 3])> = None;
     let mut next: Option<(f64, [f64; 3])> = None;
@@ -163,12 +162,12 @@ pub fn resolve_layer_transform_3d(
     if t3.rotation[2] != 0.0 {
         node.base.rotation = t3.rotation[2];
     }
-    let local_2d = graph::local(scene, &layer.id, node, frame as f64, scene.fps);
+    let local_2d = graph::local(scene, &layer.id, node, scene.frame_time(frame), scene.fps);
 
     let px = local_2d.x;
     let py = local_2d.y;
     let pz = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -177,7 +176,7 @@ pub fn resolve_layer_transform_3d(
     );
 
     let sx = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -185,7 +184,7 @@ pub fn resolve_layer_transform_3d(
         t3.scale[0],
     ) / 100.0;
     let sy = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -193,7 +192,7 @@ pub fn resolve_layer_transform_3d(
         t3.scale[1],
     ) / 100.0;
     let sz = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -222,7 +221,7 @@ pub fn resolve_layer_transform_3d(
         t3.anchor[1]
     };
     let az = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -231,7 +230,7 @@ pub fn resolve_layer_transform_3d(
     );
 
     let rx = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -239,7 +238,7 @@ pub fn resolve_layer_transform_3d(
         t3.rotation[0],
     );
     let ry = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
@@ -247,15 +246,14 @@ pub fn resolve_layer_transform_3d(
         t3.rotation[1],
     );
     let rz = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &layer.id,
         layer.from,
         frame,
         &PropertyId::RotationZ,
         local_2d.rotation,
     );
-    let base_orient =
-        eval_orientation_lane(scene.timeline, &layer.id, layer.from, frame, t3.orientation);
+    let base_orient = eval_orientation_lane(scene, &layer.id, layer.from, frame, t3.orientation);
     let orient = match layer.auto_orient {
         AutoOrientMode::TowardsCamera | AutoOrientMode::TowardsPointOfInterest => {
             let target = auto_orient_3d_target(scene, layer, frame, layer.auto_orient);
@@ -324,7 +322,7 @@ fn auto_orient_3d_target(
     match mode {
         AutoOrientMode::TowardsCamera => {
             let px = eval_scalar_lane(
-                scene.timeline,
+                scene,
                 &cam.id,
                 cam.from,
                 frame,
@@ -332,7 +330,7 @@ fn auto_orient_3d_target(
                 cam.position[0],
             );
             let py = eval_scalar_lane(
-                scene.timeline,
+                scene,
                 &cam.id,
                 cam.from,
                 frame,
@@ -340,7 +338,7 @@ fn auto_orient_3d_target(
                 cam.position[1],
             );
             let pz = eval_scalar_lane(
-                scene.timeline,
+                scene,
                 &cam.id,
                 cam.from,
                 frame,
@@ -485,7 +483,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
     let aspect = (cw / ch) as f32;
 
     let px = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -493,7 +491,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
         camera.position[0],
     );
     let py = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -501,7 +499,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
         camera.position[1],
     );
     let pz = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -509,7 +507,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
         camera.position[2],
     );
     let rx = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -517,7 +515,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
         camera.rotation[0],
     );
     let ry = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -525,26 +523,20 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
         camera.rotation[1],
     );
     let rz = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
         &PropertyId::RotationZ,
         camera.rotation[2],
     );
-    let orient = eval_orientation_lane(
-        scene.timeline,
-        &camera.id,
-        camera.from,
-        frame,
-        camera.orientation,
-    );
+    let orient = eval_orientation_lane(scene, &camera.id, camera.from, frame, camera.orientation);
 
     let base_zoom = camera
         .zoom_px
         .unwrap_or_else(|| default_zoom_px(cw, camera.focal_length_mm, camera.film_size_mm));
     let zoom_px = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -609,7 +601,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
     let view_proj = projection * view;
 
     let focus_distance = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -618,7 +610,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
     )
     .max(1.0) as f32;
     let aperture = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -627,7 +619,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
     )
     .max(0.0) as f32;
     let blur_level = eval_scalar_lane(
-        scene.timeline,
+        scene,
         &camera.id,
         camera.from,
         frame,
@@ -865,6 +857,8 @@ pub struct Bin3DItem<'a> {
     pub comp_id: Option<String>,
     /// Local frame inside `comp_id` at which `layer` is evaluated.
     pub frame: i64,
+    /// Fractional sub-frame offset inside `comp_id` (`0.0` outside 3D motion-blur sampling).
+    pub subframe_offset: f64,
     /// Index in the owning scene's `draws` slice (used when non-collapsed).
     pub draw_index: usize,
     /// Full 3D world matrix (local-to-world, including any collapsed parent precomp matrices).
@@ -886,6 +880,8 @@ pub enum RenderBin<'a> {
         comp_id: Option<String>,
         /// Local frame inside `comp_id` at which the 2D draw is evaluated.
         frame: i64,
+        /// Fractional sub-frame offset inside `comp_id` (`0.0` outside 3D motion-blur sampling).
+        subframe_offset: f64,
     },
     /// A contiguous group of 3D layers sharing one `Depth32Float` buffer and camera.
     /// When `isolated_barrier` is `true`, the bin holds a single 3D layer with Layer Styles or Track Matte
@@ -925,6 +921,7 @@ pub fn split_render_bins<'a>(
                     draw_index,
                     comp_id: scene.comp.map(str::to_owned),
                     frame,
+                    subframe_offset: scene.subframe_offset,
                 });
             }
             Draw::Layer(layer) => {
@@ -936,6 +933,7 @@ pub fn split_render_bins<'a>(
                             draw_index,
                             comp_id: scene.comp.map(str::to_owned),
                             frame,
+                            subframe_offset: scene.subframe_offset,
                         });
                     }
                     continue;
@@ -986,6 +984,7 @@ pub fn split_render_bins<'a>(
                         draw_index,
                         comp_id: scene.comp.map(str::to_owned),
                         frame,
+                        subframe_offset: scene.subframe_offset,
                     });
                     continue;
                 }
@@ -995,6 +994,7 @@ pub fn split_render_bins<'a>(
                     layer,
                     comp_id: scene.comp.map(str::to_owned),
                     frame,
+                    subframe_offset: scene.subframe_offset,
                     draw_index,
                     world_matrix: world_matrix_3d(scene, &layer.id, frame),
                     size: (local.width, local.height),
@@ -1051,6 +1051,7 @@ fn collect_collapsed_precomp<'a>(
                     draw_index,
                     comp_id: Some(comp_id.to_owned()),
                     frame: local_frame,
+                    subframe_offset: inner.subframe_offset,
                 });
             }
             Draw::Layer(child) => {
@@ -1089,6 +1090,7 @@ fn collect_collapsed_precomp<'a>(
                         draw_index,
                         comp_id: Some(comp_id.to_owned()),
                         frame: local_frame,
+                        subframe_offset: inner.subframe_offset,
                     });
                     continue;
                 }
@@ -1097,6 +1099,7 @@ fn collect_collapsed_precomp<'a>(
                     layer: child,
                     comp_id: Some(comp_id.to_owned()),
                     frame: local_frame,
+                    subframe_offset: inner.subframe_offset,
                     draw_index,
                     world_matrix: parent_world * world_matrix_3d(inner, &child.id, local_frame),
                     size: (local.width, local.height),

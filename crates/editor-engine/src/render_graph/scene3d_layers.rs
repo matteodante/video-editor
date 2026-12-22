@@ -14,14 +14,16 @@ use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, layer_corner_radius, text_frame};
 use editor_core::outline::{self, ShapeBox, Tessellation};
 use editor_core::project::{
-    Content, Layer, LayerMaterial3D, MaskShapeKind, MediaFit, Project, Scene3dCameraState,
+    Content, ExtrusionSettings, Layer, LayerMaterial3D, MaskShapeKind, MediaFit, Project,
+    Scene3dCameraState,
 };
-use editor_core::scene3d::RenderBin;
+use editor_core::scene3d::{Bin3DItem, RenderBin};
 use editor_core::scene3d_lights::DirectionalShadowBounds;
 use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::transforms::TransformProperties;
 use editor_gpu::compositing::{LayerPlacement, Picture};
+use editor_gpu::pool::PooledTexture;
 use editor_gpu::scene3d::{
     PbrMaterialParams, ResolvedLight3D, Scene3dWireVertex, axis_gizmo_wireframe,
     camera_frustum_wireframe, flatten_path_verbs, light_gizmo_wireframe,
@@ -29,6 +31,9 @@ use editor_gpu::scene3d::{
 use editor_types::property::PropertyId;
 use editor_types::text::TextShape;
 use glam::{Mat4, Vec3};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 const MAX_3D_LAYER_DIM: f64 = 4096.0;
@@ -98,7 +103,7 @@ pub(super) fn extract_extrusion_contours(
     let (w, h) = (size.0.max(2.0), size.1.max(2.0));
     match &layer.content {
         Content::Shape(style) => {
-            let rel = (frame - layer.from) as f64;
+            let rel = scene.frame_time(frame) - layer.from as f64;
             let anim = animated_shape(style, scene.timeline.keyframes(&layer.id), rel);
             let sbox = ShapeBox {
                 shape: &anim.shape,
@@ -351,7 +356,7 @@ fn slow_path_may_have_alpha(
                     .is_some_and(|src| aspects_differ(src, local_size))
         }
         Content::Shape(style) => {
-            let rel = (frame - layer.from) as f64;
+            let rel = scene.frame_time(frame) - layer.from as f64;
             let anim = animated_shape(style, scene.timeline.keyframes(&layer.id), rel);
             let full_opaque_rect = matches!(anim.shape, MaskShapeKind::Rectangle)
                 && anim.corner_radius <= 0.0
@@ -588,4 +593,104 @@ pub(super) fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> Laye
         feather: [0.0; 4],
         masks: Default::default(),
     }
+}
+
+pub(super) fn lookup_extrusion<'a>(
+    project: &'a Project,
+    item: &Bin3DItem<'_>,
+) -> Option<&'a ExtrusionSettings> {
+    let tl = match item.comp_id.as_deref() {
+        None => &project.timeline,
+        Some(cid) => &project.compositions.get(cid)?.timeline,
+    };
+    tl.extrusion(&item.layer.id).filter(|ext| ext.depth > 0.0)
+}
+
+pub(super) fn resolve_media_file(
+    drawer: &FrameDrawer<'_, '_>,
+    media_id: &str,
+) -> Result<PathBuf, String> {
+    if let Some(paths) = drawer.media_paths
+        && let Some(p) = paths.get(media_id)
+    {
+        return Ok(p.clone());
+    }
+    if let Some(raw) = drawer.project.media.get(media_id) {
+        return Ok(PathBuf::from(raw));
+    }
+    Err(format!("glTF media `{media_id}` path not found"))
+}
+
+pub(super) fn upload_rgba8_on_encoder(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    pool: &editor_gpu::pool::TexturePool,
+    label: &str,
+    (tw, th): (u32, u32),
+    rgba: &[u8],
+) -> PooledTexture {
+    let tex = pool.take(
+        device,
+        label,
+        (tw, th),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
+    let tight_row = (tw * 4) as usize;
+    let padded_row = tight_row.div_ceil(256) * 256;
+    let mut padded = vec![0u8; padded_row.saturating_mul(th as usize)];
+    for y in 0..th as usize {
+        let src = y * tight_row;
+        let dst = y * padded_row;
+        if let Some(row) = rgba.get(src..src + tight_row) {
+            padded[dst..dst + tight_row].copy_from_slice(row);
+        }
+    }
+    let staging = wgpu::util::DeviceExt::create_buffer_init(
+        device,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("scene3d gltf staging"),
+            contents: &padded,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        },
+    );
+    encoder.copy_buffer_to_texture(
+        wgpu::TexelCopyBufferInfo {
+            buffer: &staging,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row as u32),
+                rows_per_image: Some(th),
+            },
+        },
+        tex.texture().as_image_copy(),
+        wgpu::Extent3d {
+            width: tw,
+            height: th,
+            depth_or_array_layers: 1,
+        },
+    );
+    tex
+}
+
+pub(super) fn extrusion_cache_key(
+    layer: &Layer,
+    size: (f64, f64),
+    ext: &ExtrusionSettings,
+    contours: &[Vec<[f32; 2]>],
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    layer.id.hash(&mut h);
+    size.0.to_bits().hash(&mut h);
+    size.1.to_bits().hash(&mut h);
+    format!("{ext:?}").hash(&mut h);
+    contours.len().hash(&mut h);
+    for c in contours {
+        c.len().hash(&mut h);
+        for p in c {
+            p[0].to_bits().hash(&mut h);
+            p[1].to_bits().hash(&mut h);
+        }
+    }
+    h.finish()
 }

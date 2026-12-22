@@ -273,7 +273,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 let seconds = source_seconds(clip, frame, scene.fps);
                 let orig_path = kit.original_path.and_then(|f| f(media_id));
                 let resolve_framing = |stab: &StabilizationSettings| {
-                    let rel_frame = (frame - layer.from) as f64;
+                    let rel_frame = scene.frame_time(frame) - layer.from as f64;
                     scene.timeline.keyframes(&layer.id).map_or_else(
                         || match (stab.framing_x, stab.framing_y) {
                             (None, None) => None,

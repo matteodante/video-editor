@@ -253,3 +253,27 @@ pub(crate) fn js_max(a: f64, b: f64) -> f64 {
         b
     }
 }
+
+/// JavaScript `Math.hypot(x, y)` with Kahan summation matching V8.
+pub(crate) fn js_hypot(x: f64, y: f64) -> f64 {
+    if x.is_infinite() || y.is_infinite() {
+        return f64::INFINITY;
+    }
+    if x.is_nan() || y.is_nan() {
+        return f64::NAN;
+    }
+    let values = [x.abs(), y.abs()];
+    let max = values[0].max(values[1]);
+    if max == 0.0 {
+        return 0.0;
+    }
+    let (mut sum, mut compensation) = (0.0f64, 0.0f64);
+    for v in values {
+        let n = v / max;
+        let summand = n * n - compensation;
+        let preliminary = sum + summand;
+        compensation = (preliminary - sum) - summand;
+        sum = preliminary;
+    }
+    sum.sqrt() * max
+}

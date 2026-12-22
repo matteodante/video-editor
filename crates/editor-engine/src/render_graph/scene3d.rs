@@ -10,15 +10,16 @@
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
 use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
 use crate::render_graph::scene3d_layers::{
-    build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours,
+    build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours, extrusion_cache_key,
     finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
-    last_non_barrier_3d_bin_index, prepare_3d_layer_picture, quad_pbr_material,
+    last_non_barrier_3d_bin_index, lookup_extrusion, prepare_3d_layer_picture, quad_pbr_material,
+    resolve_media_file, upload_rgba8_on_encoder,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
 use editor_core::compose::Scene;
 use editor_core::project::{
-    CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, Layer, LayerMaterial3D,
+    CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, LayerMaterial3D,
     Scene3dCameraState,
 };
 use editor_core::scene3d::{
@@ -30,14 +31,12 @@ use editor_gpu::pool::{PooledTexture, mip_level_count_for, texture_mip_bytes};
 use editor_gpu::scene3d::{
     GpuMesh, PbrDrawItem, PbrMaterialParams, ResolvedLight3D, Scene3dQuad, Scene3dRenderer,
     Scene3dShadingOptions, Scene3dWireVertex, SkyPassInput, extrude_contours,
+    jitter_camera_for_dof,
 };
 use editor_types::scene3d::srgb_to_linear_f32;
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// Optional viewport overlay controls when rendering a 3D scene from a camera view.
@@ -404,25 +403,148 @@ fn execute_scene_3d_inner(
     options: Scene3dViewOptions,
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+    if let Some(mb) = drawer.project.timeline.scene_3d().motion_blur {
+        let sample_count = if omit_guide_layers {
+            mb.samples.clamp(2, 64)
+        } else {
+            mb.preview_samples.clamp(1, 64)
+        };
+        let base_scene = Scene::root_at(drawer.project, size);
+        let cam_has_dof = !options.view_preset.is_orthographic()
+            && resolve_camera_state(
+                &base_scene,
+                frame,
+                options.view_preset,
+                options.custom_orbit,
+            )
+            .dof_enabled;
+        if sample_count >= 2 && (mb.shutter_degrees > 0.0 || (mb.accumulate_dof && cam_has_dof)) {
+            let mut accum = renderer.accum().begin(drawer.device, renderer.pool(), size);
+            let convert_srgb = drawer.color.is_none();
+            let mut diag = RenderGraphDiagnostics::default();
+            for k in 0..sample_count {
+                let subframe_offset = (mb.shutter_phase / 360.0)
+                    + ((f64::from(k) + 0.5) / f64::from(sample_count))
+                        * (mb.shutter_degrees / 360.0);
+                let dof_jitter = mb.accumulate_dof.then_some((k, sample_count));
+                let (raw, sample_diag) = execute_scene_3d_sample(
+                    drawer,
+                    renderer,
+                    cache,
+                    particle_pass.as_deref_mut(),
+                    passes,
+                    encoder,
+                    frame,
+                    subframe_offset,
+                    dof_jitter,
+                    size,
+                    omit_guide_layers,
+                    options,
+                    emitters,
+                )?;
+                diag = sample_diag;
+                let sub_pic = drawer.flush_layers_to_picture(encoder, &raw, size)?;
+                renderer.accum().accumulate(
+                    drawer.device,
+                    encoder,
+                    &mut accum,
+                    &sub_pic,
+                    k,
+                    convert_srgb,
+                );
+            }
+            let final_pic = renderer.accum().resolve(
+                drawer.device,
+                encoder,
+                renderer.pool(),
+                accum,
+                sample_count,
+                convert_srgb,
+            );
+            return Ok((
+                vec![PlacedLayer {
+                    placement: full_canvas_placement(size, 0),
+                    source: Source::Drawn(Rc::new(final_pic)),
+                    mask: None,
+                }],
+                diag,
+            ));
+        }
+    }
+
+    let (raw, diag) = execute_scene_3d_sample(
+        drawer,
+        renderer,
+        cache,
+        particle_pass,
+        passes,
+        encoder,
+        frame,
+        0.0,
+        None,
+        size,
+        omit_guide_layers,
+        options,
+        emitters,
+    )?;
+    let placed = raw
+        .into_iter()
+        .map(|(placement, source)| {
+            let mask = drawer.rasterize_mask(&placement.masks, size)?;
+            Ok(PlacedLayer {
+                placement,
+                source,
+                mask,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok((placed, diag))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_scene_3d_sample(
+    drawer: &FrameDrawer<'_, '_>,
+    renderer: &Scene3dRenderer,
+    cache: &mut Scene3dAssetCache,
+    mut particle_pass: Option<&mut ParticlePass>,
+    passes: Option<&PersistentScenePasses>,
+    encoder: &mut wgpu::CommandEncoder,
+    frame: i64,
+    subframe_offset: f64,
+    dof_jitter: Option<(u32, u32)>,
+    size: (u32, u32),
+    omit_guide_layers: bool,
+    options: Scene3dViewOptions,
+    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+) -> Result<(Vec<(LayerPlacement, Source)>, RenderGraphDiagnostics), String> {
     let measurer = drawer
         .text
         .map(|kit| kit as &dyn editor_core::text::Measurer);
-    let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
+    let root_scene = Scene::root_at(drawer.project, size)
+        .measured(measurer)
+        .with_subframe(subframe_offset);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
-    let camera = resolve_camera_state(
+    let mut camera = resolve_camera_state(
         &root_scene,
         frame,
         options.view_preset,
         options.custom_orbit,
     );
+    if let Some((sample_idx, total_samples)) = dof_jitter {
+        camera = jitter_camera_for_dof(&camera, sample_idx, total_samples);
+    }
     let shadow_extent = (root_scene.logical.0.max(root_scene.logical.1) as f32).max(256.0);
     let scene_bounds = compute_scene_3d_bounds(drawer.project, &bins);
     let shadow_fit = ShadowFitContext {
         camera: &camera,
         scene_bounds,
     };
-    let lights =
-        resolve_active_lights_with_fit(&root_scene, frame as f64, shadow_extent, Some(&shadow_fit));
+    let lights = resolve_active_lights_with_fit(
+        &root_scene,
+        root_scene.frame_time(frame),
+        shadow_extent,
+        Some(&shadow_fit),
+    );
     let active_camera =
         if options.show_camera_wireframe && options.view_preset != CameraViewPreset::ActiveCamera {
             Some(resolve_camera_state(
@@ -459,6 +581,7 @@ fn execute_scene_3d_inner(
                 draw_index,
                 comp_id,
                 frame: pass_frame,
+                subframe_offset: pass_subframe,
             } => {
                 let (pass_scene, owned_draws) = if let Some(cid) = comp_id.as_deref() {
                     let Some(mut inner) =
@@ -467,6 +590,7 @@ fn execute_scene_3d_inner(
                         continue;
                     };
                     inner.canvas = root_scene.canvas;
+                    inner.subframe_offset = pass_subframe;
                     let d = if omit_guide_layers {
                         inner.timeline.draws_for_export(pass_frame)
                     } else {
@@ -634,93 +758,7 @@ fn execute_scene_3d_inner(
         diag.ssd_bytes = ssd_bytes;
     }
 
-    let placed = raw
-        .into_iter()
-        .map(|(placement, source)| {
-            let mask = drawer.rasterize_mask(&placement.masks, size)?;
-            Ok(PlacedLayer {
-                placement,
-                source,
-                mask,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok((placed, diag))
-}
-
-fn lookup_extrusion<'a>(
-    project: &'a editor_core::project::Project,
-    item: &Bin3DItem<'_>,
-) -> Option<&'a ExtrusionSettings> {
-    let tl = match item.comp_id.as_deref() {
-        None => &project.timeline,
-        Some(cid) => &project.compositions.get(cid)?.timeline,
-    };
-    tl.extrusion(&item.layer.id).filter(|ext| ext.depth > 0.0)
-}
-
-fn resolve_media_file(drawer: &FrameDrawer<'_, '_>, media_id: &str) -> Result<PathBuf, String> {
-    if let Some(paths) = drawer.media_paths
-        && let Some(p) = paths.get(media_id)
-    {
-        return Ok(p.clone());
-    }
-    if let Some(raw) = drawer.project.media.get(media_id) {
-        return Ok(PathBuf::from(raw));
-    }
-    Err(format!("glTF media `{media_id}` path not found"))
-}
-
-fn upload_rgba8_on_encoder(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    pool: &editor_gpu::pool::TexturePool,
-    label: &str,
-    (tw, th): (u32, u32),
-    rgba: &[u8],
-) -> PooledTexture {
-    let tex = pool.take(
-        device,
-        label,
-        (tw, th),
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-    );
-    let tight_row = (tw * 4) as usize;
-    let padded_row = tight_row.div_ceil(256) * 256;
-    let mut padded = vec![0u8; padded_row.saturating_mul(th as usize)];
-    for y in 0..th as usize {
-        let src = y * tight_row;
-        let dst = y * padded_row;
-        if let Some(row) = rgba.get(src..src + tight_row) {
-            padded[dst..dst + tight_row].copy_from_slice(row);
-        }
-    }
-    let staging = wgpu::util::DeviceExt::create_buffer_init(
-        device,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some("scene3d gltf staging"),
-            contents: &padded,
-            usage: wgpu::BufferUsages::COPY_SRC,
-        },
-    );
-    encoder.copy_buffer_to_texture(
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_row as u32),
-                rows_per_image: Some(th),
-            },
-        },
-        tex.texture().as_image_copy(),
-        wgpu::Extent3d {
-            width: tw,
-            height: th,
-            depth_or_array_layers: 1,
-        },
-    );
-    tex
+    Ok((raw, diag))
 }
 
 fn ensure_gltf_cached(
@@ -775,28 +813,6 @@ fn ensure_gltf_cached(
         }
     }
     Ok(key)
-}
-
-fn extrusion_cache_key(
-    layer: &Layer,
-    size: (f64, f64),
-    ext: &ExtrusionSettings,
-    contours: &[Vec<[f32; 2]>],
-) -> u64 {
-    let mut h = DefaultHasher::new();
-    layer.id.hash(&mut h);
-    size.0.to_bits().hash(&mut h);
-    size.1.to_bits().hash(&mut h);
-    format!("{ext:?}").hash(&mut h);
-    contours.len().hash(&mut h);
-    for c in contours {
-        c.len().hash(&mut h);
-        for p in c {
-            p[0].to_bits().hash(&mut h);
-            p[1].to_bits().hash(&mut h);
-        }
-    }
-    h.finish()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -902,8 +918,9 @@ fn render_3d_bin(
             continue;
         }
         let item_scene = match item.comp_id.as_deref() {
-            None => *root_scene,
+            None => root_scene.with_subframe(item.subframe_offset),
             Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
+                .map(|s| s.with_subframe(item.subframe_offset))
                 .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
         };
 
@@ -1274,8 +1291,9 @@ fn render_3d_bin_unlit(
 
     for item in items {
         let item_scene = match item.comp_id.as_deref() {
-            None => *root_scene,
+            None => root_scene.with_subframe(item.subframe_offset),
             Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
+                .map(|s| s.with_subframe(item.subframe_offset))
                 .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
         };
         let Some((pic, is_transparent)) = prepare_3d_layer_picture(
@@ -1409,6 +1427,7 @@ mod tests {
             layer,
             comp_id: None,
             frame: 0,
+            subframe_offset: 0.0,
             world_matrix: Mat4::IDENTITY,
             size: (16.0, 16.0),
             opacity: 1.0,

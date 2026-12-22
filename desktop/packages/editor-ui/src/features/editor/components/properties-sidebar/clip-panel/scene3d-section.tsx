@@ -643,6 +643,16 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
                 end: next.fog.end,
               }
             : { enabled: false },
+          motionBlur: next.motionBlur
+            ? {
+                enabled: true,
+                shutterDegrees: next.motionBlur.shutterDegrees,
+                shutterPhase: next.motionBlur.shutterPhase,
+                samples: next.motionBlur.samples,
+                previewSamples: next.motionBlur.previewSamples,
+                accumulateDof: next.motionBlur.accumulateDof,
+              }
+            : { enabled: false },
         },
       }
       void useSessionStore
@@ -714,7 +724,8 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           lights.length > 0 ||
           environment.linearShading ||
           environment.sky !== null ||
-          environment.fog !== null) && (
+          environment.fog !== null ||
+          environment.motionBlur !== null) && (
           <Scene3DEnvironmentPanel
             environment={environment}
             onChange={handleEnvironmentChange}

@@ -3,11 +3,13 @@ import {
   FOG3D_MODES,
   SKY3D_KINDS,
   createDefaultFog3D,
+  createDefaultMotionBlur3D,
   createDefaultSky3D,
   hexToRgbUnit,
   rgbUnitToHex,
   type Fog3DMode,
   type Fog3DState,
+  type MotionBlur3DState,
   type Scene3DEnvironmentState,
   type Sky3DKind,
   type Sky3DState,
@@ -31,6 +33,11 @@ export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnviro
     const nextStart = Math.max(0, partial.start ?? base.start)
     const nextEnd = Math.max(nextStart + 1, partial.end ?? base.end)
     onChange({ ...environment, fog: { ...base, ...partial, start: nextStart, end: nextEnd } })
+  }
+
+  const patchMotionBlur = (partial: Partial<MotionBlur3DState>) => {
+    const base = environment.motionBlur ?? createDefaultMotionBlur3D()
+    onChange({ ...environment, motionBlur: { ...base, ...partial } })
   }
 
   return (
@@ -227,6 +234,117 @@ export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnviro
                   if (Number.isFinite(v)) patchFog({ end: v })
                 }}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1.5 border-t border-border/50 pt-2">
+        <label className="flex items-center justify-between gap-2 text-[11px] font-medium text-foreground">
+          <span>{t('scene3dLights.scene.motionBlurTitle')}</span>
+          <input
+            type="checkbox"
+            data-testid="scene3d-motion-blur-toggle"
+            checked={environment.motionBlur !== null}
+            onChange={(e) =>
+              onChange({
+                ...environment,
+                motionBlur: e.target.checked ? createDefaultMotionBlur3D() : null,
+              })
+            }
+          />
+        </label>
+
+        {environment.motionBlur ? (
+          <div className="flex flex-col gap-1.5 pl-1">
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.shutterDegrees')}
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={360}
+                step={15}
+                data-testid="scene3d-mb-shutter-degrees"
+                value={Math.round(environment.motionBlur.shutterDegrees)}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v))
+                    patchMotionBlur({ shutterDegrees: Math.max(0, Math.min(360, v)) })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.shutterPhase')}
+              </span>
+              <input
+                type="number"
+                min={-360}
+                max={360}
+                step={15}
+                data-testid="scene3d-mb-shutter-phase"
+                value={Math.round(environment.motionBlur.shutterPhase)}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v))
+                    patchMotionBlur({ shutterPhase: Math.max(-360, Math.min(360, v)) })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.exportSamples')}
+              </span>
+              <input
+                type="number"
+                min={2}
+                max={64}
+                step={1}
+                data-testid="scene3d-mb-samples"
+                value={environment.motionBlur.samples}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v))
+                    patchMotionBlur({ samples: Math.round(Math.max(2, Math.min(64, v))) })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+
+            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">
+                {t('scene3dLights.scene.previewSamples')}
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={64}
+                step={1}
+                data-testid="scene3d-mb-preview-samples"
+                value={environment.motionBlur.previewSamples}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v))
+                    patchMotionBlur({ previewSamples: Math.round(Math.max(1, Math.min(64, v))) })
+                }}
+                className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span>{t('scene3dLights.scene.accumulateDof')}</span>
+              <input
+                type="checkbox"
+                data-testid="scene3d-mb-accumulate-dof"
+                checked={environment.motionBlur.accumulateDof}
+                onChange={(e) => patchMotionBlur({ accumulateDof: e.target.checked })}
               />
             </label>
           </div>

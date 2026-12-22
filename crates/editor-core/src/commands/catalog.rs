@@ -805,8 +805,8 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setScene3dSettings",
         domain: "scene3d",
-        description: "Update composition-wide 3D scene settings: linear-light shading (linearShading), camera-tied sky (solid/gradient/image), and linear/exponential distance fog (off by default)",
-        params: "{ patch: { linearShading?: boolean, sky?: { enabled?, kind?, color?, topColor?, bottomColor?, mediaId?, intensity?, rotationDeg? }, fog?: { enabled?, mode?, color?, start?, end?, density? } }, compositionId? }",
+        description: "Update composition-wide 3D scene settings: linear-light shading (linearShading), camera-tied sky (solid/gradient/image), linear/exponential distance fog, and sub-frame linear-light motionBlur (off by default)",
+        params: "{ patch: { linearShading?: boolean, sky?: { enabled?, kind?, color?, topColor?, bottomColor?, mediaId?, intensity?, rotationDeg? }, fog?: { enabled?, mode?, color?, start?, end?, density? }, motionBlur?: { enabled?, shutterDegrees?, shutterPhase?, samples?, previewSamples?, accumulateDof? } }, compositionId? }",
         mutates_timeline: false,
     },
     CommandMeta {

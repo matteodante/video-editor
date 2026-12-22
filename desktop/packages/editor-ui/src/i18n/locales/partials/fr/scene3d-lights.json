@@ -96,7 +96,13 @@
       },
       "fogColor": "Couleur du brouillard",
       "fogStart": "Début du brouillard",
-      "fogEnd": "Fin du brouillard"
+      "fogEnd": "Fin du brouillard",
+      "motionBlurTitle": "Flou de mouvement 3D",
+      "shutterDegrees": "Angle d'obturation (°)",
+      "shutterPhase": "Phase d'obturation (°)",
+      "exportSamples": "Échantillons d'export",
+      "previewSamples": "Échantillons d'aperçu",
+      "accumulateDof": "Accumuler la profondeur de champ"
     }
   }
 }

@@ -5,13 +5,23 @@ use super::super::{
     ProjectError, refuse,
     types::{
         ExtrusionBevelStyle, ExtrusionDirection, ExtrusionMaterial, ExtrusionSettings, Fog3dMode,
-        Fog3dSettings, LayerMaterial3D, Scene3dSettings, Sky3dKind, Sky3dSettings,
+        Fog3dSettings, LayerMaterial3D, Scene3dMotionBlurSettings, Scene3dSettings, Sky3dKind,
+        Sky3dSettings,
     },
 };
 use super::helpers::{flag, number, object, warn_unknown_keys};
 use serde_json::{Map, Value, json};
 
-const SCENE3D_KEYS: &[&str] = &["linearShading", "sky", "fog"];
+const SCENE3D_KEYS: &[&str] = &["linearShading", "sky", "fog", "motionBlur"];
+
+const MOTION_BLUR_3D_KEYS: &[&str] = &[
+    "shutterDegrees",
+    "shutterAngle",
+    "shutterPhase",
+    "samples",
+    "previewSamples",
+    "accumulateDof",
+];
 
 const SKY3D_KEYS: &[&str] = &[
     "kind",
@@ -74,11 +84,49 @@ pub(super) fn parse_scene_3d_settings(
     let linear_shading = flag(obj, "linearShading", &swhat)?.unwrap_or(false);
     let sky = parse_sky_3d(obj.get("sky"), &swhat, warnings)?;
     let fog = parse_fog_3d(obj.get("fog"), &swhat, warnings)?;
+    let motion_blur = parse_motion_blur_3d(obj.get("motionBlur"), &swhat, warnings)?;
     Ok(Scene3dSettings {
         linear_shading,
         sky,
         fog,
+        motion_blur,
     })
+}
+
+fn parse_motion_blur_3d(
+    v: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Scene3dMotionBlurSettings>, ProjectError> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let mbwhat = format!("{what}.motionBlur");
+    let m = object(v, &mbwhat)?;
+    warn_unknown_keys(m, MOTION_BLUR_3D_KEYS, &mbwhat, warnings);
+    let d = Scene3dMotionBlurSettings::default();
+    let shutter_degrees = match number(m, "shutterDegrees", &mbwhat)? {
+        Some(v) => v,
+        None => number(m, "shutterAngle", &mbwhat)?.unwrap_or(d.shutter_degrees),
+    }
+    .clamp(0.0, 360.0);
+    let shutter_phase = number(m, "shutterPhase", &mbwhat)?
+        .unwrap_or(-shutter_degrees * 0.5)
+        .clamp(-360.0, 360.0);
+    let samples = number(m, "samples", &mbwhat)?
+        .map(|n| n.round().clamp(2.0, 64.0) as u32)
+        .unwrap_or(d.samples);
+    let preview_samples = number(m, "previewSamples", &mbwhat)?
+        .map(|n| n.round().clamp(1.0, 64.0) as u32)
+        .unwrap_or(d.preview_samples);
+    let accumulate_dof = flag(m, "accumulateDof", &mbwhat)?.unwrap_or(d.accumulate_dof);
+    Ok(Some(Scene3dMotionBlurSettings {
+        shutter_degrees,
+        shutter_phase,
+        samples,
+        preview_samples,
+        accumulate_dof,
+    }))
 }
 
 fn parse_sky_3d(
@@ -184,6 +232,17 @@ pub(super) fn scene_3d_to_value(settings: &Scene3dSettings) -> Option<Value> {
             fm.insert("density".into(), json!(dens));
         }
         m.insert("fog".into(), Value::Object(fm));
+    }
+    if let Some(mb) = &settings.motion_blur {
+        let mut mbm = Map::new();
+        mbm.insert("shutterDegrees".into(), json!(mb.shutter_degrees));
+        mbm.insert("shutterPhase".into(), json!(mb.shutter_phase));
+        mbm.insert("samples".into(), json!(mb.samples));
+        mbm.insert("previewSamples".into(), json!(mb.preview_samples));
+        if !mb.accumulate_dof {
+            mbm.insert("accumulateDof".into(), Value::Bool(false));
+        }
+        m.insert("motionBlur".into(), Value::Object(mbm));
     }
     if m.is_empty() {
         None

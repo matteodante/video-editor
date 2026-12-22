@@ -36,10 +36,19 @@ export interface Fog3DState {
   end: number
 }
 
+export interface MotionBlur3DState {
+  shutterDegrees: number
+  shutterPhase: number
+  samples: number
+  previewSamples: number
+  accumulateDof: boolean
+}
+
 export interface Scene3DEnvironmentState {
   linearShading: boolean
   sky: Sky3DState | null
   fog: Fog3DState | null
+  motionBlur: MotionBlur3DState | null
 }
 
 export type Vec3 = readonly [number, number, number]
@@ -382,9 +391,19 @@ export function createDefaultFog3D(): Fog3DState {
   }
 }
 
+export function createDefaultMotionBlur3D(): MotionBlur3DState {
+  return {
+    shutterDegrees: 180,
+    shutterPhase: -90,
+    samples: 16,
+    previewSamples: 4,
+    accumulateDof: true,
+  }
+}
+
 export function hydrateScene3DEnvironment(raw: unknown): Scene3DEnvironmentState {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { linearShading: false, sky: null, fog: null }
+    return { linearShading: false, sky: null, fog: null, motionBlur: null }
   }
   const obj = raw as Record<string, unknown>
   const vec3 = (v: unknown, fb: Vec3): Vec3 =>
@@ -424,10 +443,37 @@ export function hydrateScene3DEnvironment(raw: unknown): Scene3DEnvironmentState
       end,
     }
   }
+  let motionBlur: MotionBlur3DState | null = null
+  if (obj.motionBlur && typeof obj.motionBlur === 'object' && !Array.isArray(obj.motionBlur)) {
+    const mb = obj.motionBlur as Record<string, unknown>
+    const d = createDefaultMotionBlur3D()
+    const rawDeg = typeof mb.shutterDegrees === 'number' ? mb.shutterDegrees : mb.shutterAngle
+    const shutterDegrees = typeof rawDeg === 'number' && Number.isFinite(rawDeg) ? clamp(rawDeg, 0, 360) : d.shutterDegrees
+    const shutterPhase =
+      typeof mb.shutterPhase === 'number' && Number.isFinite(mb.shutterPhase)
+        ? clamp(mb.shutterPhase, -360, 360)
+        : -shutterDegrees * 0.5
+    const samples =
+      typeof mb.samples === 'number' && Number.isFinite(mb.samples)
+        ? Math.round(clamp(mb.samples, 2, 64))
+        : d.samples
+    const previewSamples =
+      typeof mb.previewSamples === 'number' && Number.isFinite(mb.previewSamples)
+        ? Math.round(clamp(mb.previewSamples, 1, 64))
+        : d.previewSamples
+    motionBlur = {
+      shutterDegrees,
+      shutterPhase,
+      samples,
+      previewSamples,
+      accumulateDof: typeof mb.accumulateDof === 'boolean' ? mb.accumulateDof : d.accumulateDof,
+    }
+  }
   return {
     linearShading: obj.linearShading === true,
     sky,
     fog,
+    motionBlur,
   }
 }
 

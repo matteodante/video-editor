@@ -96,7 +96,13 @@
       },
       "fogColor": "Color de niebla",
       "fogStart": "Inicio de niebla",
-      "fogEnd": "Fin de niebla"
+      "fogEnd": "Fin de niebla",
+      "motionBlurTitle": "Desenfoque de movimiento 3D",
+      "shutterDegrees": "Ángulo de obturación (°)",
+      "shutterPhase": "Fase de obturación (°)",
+      "exportSamples": "Muestras de exportación",
+      "previewSamples": "Muestras de vista previa",
+      "accumulateDof": "Acumular DoF de lente"
     }
   }
 }

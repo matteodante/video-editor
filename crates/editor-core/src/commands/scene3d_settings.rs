@@ -52,6 +52,25 @@ pub struct Fog3dPatch {
     pub density: Option<f64>,
 }
 
+/// Typed partial patch for [`crate::project::Scene3dMotionBlurSettings`] (`setScene3dSettings.patch.motionBlur`).
+/// Set `enabled: false` to disable 3D sub-frame motion blur.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionBlur3dPatch {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub shutter_degrees: Option<f64>,
+    #[serde(default)]
+    pub shutter_phase: Option<f64>,
+    #[serde(default)]
+    pub samples: Option<u32>,
+    #[serde(default)]
+    pub preview_samples: Option<u32>,
+    #[serde(default)]
+    pub accumulate_dof: Option<bool>,
+}
+
 /// Typed partial patch for [`Scene3dSettings`] (`setScene3dSettings`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,6 +81,8 @@ pub struct Scene3dSettingsPatch {
     pub sky: Option<Sky3dPatch>,
     #[serde(default)]
     pub fog: Option<Fog3dPatch>,
+    #[serde(default)]
+    pub motion_blur: Option<MotionBlur3dPatch>,
 }
 
 /// Typed partial patch for [`LayerMaterial3D`] (`setMaterial3d`).
@@ -408,6 +429,51 @@ pub(super) fn exec(
                     next.fog = Some(fog);
                 }
             }
+            if let Some(mbp) = &patch.motion_blur {
+                if mbp.enabled == Some(false) {
+                    next.motion_blur = None;
+                } else {
+                    let mut mb = next.motion_blur.unwrap_or_default();
+                    if let Some(deg) = mbp.shutter_degrees {
+                        if !deg.is_finite() || !(0.0..=360.0).contains(&deg) {
+                            return Err(SessionError::Invalid {
+                                reason: "`motionBlur.shutterDegrees` must be finite in [0, 360]"
+                                    .into(),
+                            });
+                        }
+                        mb.shutter_degrees = deg;
+                    }
+                    if let Some(phase) = mbp.shutter_phase {
+                        if !phase.is_finite() || !(-360.0..=360.0).contains(&phase) {
+                            return Err(SessionError::Invalid {
+                                reason: "`motionBlur.shutterPhase` must be finite in [-360, 360]"
+                                    .into(),
+                            });
+                        }
+                        mb.shutter_phase = phase;
+                    }
+                    if let Some(samples) = mbp.samples {
+                        if !(2..=64).contains(&samples) {
+                            return Err(SessionError::Invalid {
+                                reason: "`motionBlur.samples` must be in 2..=64".into(),
+                            });
+                        }
+                        mb.samples = samples;
+                    }
+                    if let Some(prev) = mbp.preview_samples {
+                        if !(1..=64).contains(&prev) {
+                            return Err(SessionError::Invalid {
+                                reason: "`motionBlur.previewSamples` must be in 1..=64".into(),
+                            });
+                        }
+                        mb.preview_samples = prev;
+                    }
+                    if let Some(acc) = mbp.accumulate_dof {
+                        mb.accumulate_dof = acc;
+                    }
+                    next.motion_blur = Some(mb);
+                }
+            }
             tl.scene_3d = next;
             delta.changes.push(ChangeKind::Effects);
             Ok(InverseOp::RestoreScene3dSettings(Box::new(
@@ -567,6 +633,14 @@ mod tests {
                         end: Some(2500.0),
                         density: None,
                     }),
+                    motion_blur: Some(MotionBlur3dPatch {
+                        enabled: Some(true),
+                        shutter_degrees: Some(180.0),
+                        shutter_phase: Some(-90.0),
+                        samples: Some(16),
+                        preview_samples: Some(4),
+                        accumulate_dof: Some(true),
+                    }),
                 }),
             },
             None,
@@ -575,6 +649,7 @@ mod tests {
         assert!(s.project().timeline.scene_3d().linear_shading);
         assert!(s.project().timeline.scene_3d().sky.is_some());
         assert!(s.project().timeline.scene_3d().fog.is_some());
+        assert!(s.project().timeline.scene_3d().motion_blur.is_some());
 
         let saved = s.to_json().expect("save");
         let reloaded = Project::parse(&saved).expect("reload");

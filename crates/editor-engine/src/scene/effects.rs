@@ -26,7 +26,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         frame: i64,
         owner_id: &str,
     ) -> Result<Vec<Pass>, String> {
-        let time = frame as f64 / scene.fps;
+        let time = scene.frame_time(frame) / scene.fps;
         let missing = || format!("the layer `{owner_id}` has an effect v2 does not draw yet");
         if scene.unscaled() {
             return (kit.plan)(effects, scene.canvas.0, scene.canvas.1, time).ok_or_else(missing);
@@ -114,7 +114,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
 
         let mut current: Option<Picture> = None;
         let mut idx = 0usize;
-        let time_sec = frame as f64 / scene.fps.max(1.0);
+        let time_sec = scene.frame_time(frame) / scene.fps.max(1.0);
         while idx < effects.len() {
             let eff = &effects[idx];
             if crate::render_graph::warp::is_warp_effect_kind(&eff.kind) {

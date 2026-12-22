@@ -217,9 +217,10 @@ pub fn mask_set_tessellated(
             binding: mask.parent.as_ref(),
             live: mask.live.as_ref(),
         };
-        let mut resolved = graph::world_of(scene, &mask.id, node, frame as f64, scene.fps);
+        let mut resolved =
+            graph::world_of(scene, &mask.id, node, scene.frame_time(frame), scene.fps);
         scene.to_canvas(&mut resolved);
-        let relative_frame = (frame - mask.from) as f64;
+        let relative_frame = scene.frame_time(frame) - mask.from as f64;
         let shape = resolve_mask_shape(mask, keyframes, relative_frame);
         *slot = mask_shape_with_shape(
             mask,
@@ -271,7 +272,7 @@ pub(super) fn faded_opacity(scene: &Scene, layer: &Layer, frame: i64, opacity: f
     // Transitions extend a participant's draw span. Its fades use the original clip span.
     let layer = scene.timeline.layer(&layer.id).unwrap_or(layer);
     let duration = layer.duration_in_frames as f64;
-    let relative_frame = (frame - layer.from) as f64;
+    let relative_frame = scene.frame_time(frame) - layer.from as f64;
     let ramp = |seconds: f64, elapsed: f64| {
         let frames = (seconds * scene.fps).min(duration);
         if frames > 0.0 {
@@ -334,7 +335,7 @@ fn layer_placement_inner(
     }
     let canvas = scene.canvas;
     let keyframes = scene.timeline.keyframes(&layer.id);
-    let relative = (frame - layer.from) as f64;
+    let relative = scene.frame_time(frame) - layer.from as f64;
     let composition = match &layer.content {
         Content::Composition {
             id, width, height, ..
@@ -357,7 +358,7 @@ fn layer_placement_inner(
                 scene,
                 &layer.id,
                 layer_node(scene, layer),
-                frame as f64,
+                scene.frame_time(frame),
                 scene.fps,
             );
             (world.resolved, Some(world.affine), false)
@@ -533,7 +534,7 @@ pub fn pin_layer(
                 scene,
                 &layer.id,
                 layer_node(scene, layer),
-                frame as f64,
+                scene.frame_time(frame),
                 scene.fps,
             );
             (world.resolved, Some(world.affine), false)
@@ -556,7 +557,7 @@ pub fn pin_layer(
     }
     let canvas = scene.canvas;
     let keyframes = scene.timeline.keyframes(&layer.id);
-    let relative = (frame - layer.from) as f64;
+    let relative = scene.frame_time(frame) - layer.from as f64;
     let is_comp = matches!(layer.content, Content::Composition { .. });
     let dims = match &layer.content {
         Content::Composition {
@@ -708,7 +709,7 @@ pub fn layer_corner_radius(scene: &Scene, layer: &Layer, frame: i64) -> f64 {
         scene,
         &layer.id,
         layer_node(scene, layer),
-        frame as f64,
+        scene.frame_time(frame),
         scene.fps,
     );
     if local.corner_radius.is_finite() {
@@ -729,7 +730,7 @@ pub fn layer_opacity(scene: &Scene, layer: &Layer, frame: i64) -> f32 {
         scene,
         &layer.id,
         layer_node(scene, layer),
-        frame as f64,
+        scene.frame_time(frame),
         scene.fps,
     );
     let mut opacity = world.resolved.opacity;

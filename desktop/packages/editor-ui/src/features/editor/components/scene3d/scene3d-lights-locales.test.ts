@@ -92,6 +92,12 @@ const KEYS = [
   'scene3dLights.scene.fogColor',
   'scene3dLights.scene.fogStart',
   'scene3dLights.scene.fogEnd',
+  'scene3dLights.scene.motionBlurTitle',
+  'scene3dLights.scene.shutterDegrees',
+  'scene3dLights.scene.shutterPhase',
+  'scene3dLights.scene.exportSamples',
+  'scene3dLights.scene.previewSamples',
+  'scene3dLights.scene.accumulateDof',
 ]
 
 describe('scene3d-lights 10-locale completeness', () => {

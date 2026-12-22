@@ -155,6 +155,60 @@ pub fn nested_frame(
     Some(remapped_frame(seconds, composition))
 }
 
+/// Fractional nested sub-frame offset corresponding to `scene.subframe_offset` at `frame`
+/// (relative to the integer `local` frame returned by [`nested_frame`]).
+pub fn nested_subframe_offset(
+    scene: &Scene,
+    layer: &Layer,
+    composition: &Composition,
+    frame: i64,
+    local: i64,
+) -> f64 {
+    if scene.subframe_offset == 0.0 || !scene.subframe_offset.is_finite() {
+        return 0.0;
+    }
+    let Content::Composition {
+        speed, source_fps, ..
+    } = &layer.content
+    else {
+        return 0.0;
+    };
+    let lane = scene
+        .timeline
+        .keyframes(&layer.id)
+        .map_or(&[][..], |k| k.lane(&PropertyId::TimeRemap));
+    if !lane.is_empty() || layer.time_remap.is_some() {
+        if composition.duration_in_frames <= 0
+            || !composition.fps.is_finite()
+            || composition.fps <= 0.0
+        {
+            return 0.0;
+        }
+        let rel_f64 = (frame - layer.from) as f64 + scene.subframe_offset;
+        let base = layer.time_remap.unwrap_or(local as f64 / composition.fps);
+        let seconds = if lane.is_empty() {
+            base
+        } else {
+            interpolate(lane, rel_f64, base)
+        };
+        let last = (composition.duration_in_frames - 1).max(0) as f64;
+        return (seconds * composition.fps).clamp(0.0, last) - local as f64;
+    }
+    let inner_fps = source_fps.unwrap_or(composition.fps);
+    let ratio =
+        if scene.fps.is_finite() && scene.fps > 0.0 && inner_fps.is_finite() && inner_fps > 0.0 {
+            inner_fps / scene.fps
+        } else {
+            1.0
+        };
+    let eff_speed = if speed.is_finite() && *speed > 0.0 {
+        *speed
+    } else {
+        1.0
+    };
+    scene.subframe_offset * eff_speed * ratio
+}
+
 /// The last nested time a composition can show: its final frame, in seconds.
 pub fn nested_duration_seconds(composition: &Composition) -> f64 {
     if composition.duration_in_frames <= 1 || !composition.fps.is_finite() || composition.fps <= 0.0
@@ -253,7 +307,7 @@ pub fn magnification(scene: &Scene, layer: &Layer, picture: (f64, f64), frame: i
         scene,
         &layer.id,
         layer_node(scene, layer),
-        frame as f64,
+        scene.frame_time(frame),
         scene.fps,
     );
     let a = scene.affine_to_canvas(world.affine);

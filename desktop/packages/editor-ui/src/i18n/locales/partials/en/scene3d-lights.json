@@ -96,7 +96,13 @@
       },
       "fogColor": "Fog Color",
       "fogStart": "Fog Start",
-      "fogEnd": "Fog End"
+      "fogEnd": "Fog End",
+      "motionBlurTitle": "3D Motion Blur",
+      "shutterDegrees": "Shutter Angle (°)",
+      "shutterPhase": "Shutter Phase (°)",
+      "exportSamples": "Export Samples",
+      "previewSamples": "Preview Samples",
+      "accumulateDof": "Accumulate Lens DoF"
     }
   }
 }
