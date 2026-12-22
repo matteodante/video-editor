@@ -76,6 +76,7 @@
       "sequencesGroup": "Sekanslar"
     },
     "deleteDialog": {
+      "skyReset": "Bu medyayı kullanan 3D gökyüzü düz renge döner.",
       "bodyMultiple": "Bu projeden {{count}} medya öğesi kalıcı olarak kaldırılacak. Bu işlem geri alınamaz.",
       "bodySingle": "\"{{name}}\" bu projeden kalıcı olarak kaldırılacak. Bu işlem geri alınamaz.",
       "confirmWithClips": "Kliplerle Birlikte Sil",

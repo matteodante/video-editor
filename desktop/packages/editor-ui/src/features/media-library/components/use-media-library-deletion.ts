@@ -7,6 +7,7 @@ import {
   getCompoundClipDeletionImpact,
   getMediaDeletionImpact,
   removeProjectItems,
+  resetSkiesUsingMedia,
   saveTimeline,
   useSequencesStore,
 } from '@/features/media-library/deps/timeline-stores'
@@ -147,11 +148,10 @@ export function useMediaLibraryDeletion({
     if (shadowPieceCount === null) return
     setShowDeleteDialog(false)
     try {
-      if (affectedMediaImpact.itemIds.length > 0) {
-        const removedTimelineReferences = removeProjectItems(affectedMediaImpact.itemIds)
-        if (removedTimelineReferences && currentProjectId) {
-          await saveTimeline(currentProjectId)
-        }
+      const removedItems = removeProjectItems(affectedMediaImpact.itemIds)
+      const resetSkies = await resetSkiesUsingMedia(pendingDeletion.mediaIds)
+      if ((removedItems || resetSkies) && currentProjectId) {
+        await saveTimeline(currentProjectId)
       }
 
       if (pendingDeletion.mediaIds.length > 0) {

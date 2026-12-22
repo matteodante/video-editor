@@ -76,6 +76,7 @@
       "sequencesGroup": "Séquences"
     },
     "deleteDialog": {
+      "skyReset": "Le ciel 3D qui utilise ce média reviendra à une couleur unie.",
       "bodyMultiple": "Cela supprimera définitivement {{count}} éléments multimédias de ce projet. Cette action est irréversible.",
       "bodySingle": "Cela supprimera définitivement \"{{name}}\" de ce projet. Cette action est irréversible.",
       "confirmWithClips": "Supprimer avec les clips",

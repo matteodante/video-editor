@@ -76,6 +76,7 @@
       "sequencesGroup": "시퀀스"
     },
     "deleteDialog": {
+      "skyReset": "이 미디어를 사용하는 3D 하늘은 단색으로 돌아갑니다.",
       "bodyMultiple": "이 프로젝트에서 미디어 항목 {{count}}개를 영구적으로 제거합니다. 이 작업은 되돌릴 수 없습니다.",
       "bodySingle": "이 프로젝트에서 \"{{name}}\"을(를) 영구적으로 제거합니다. 이 작업은 되돌릴 수 없습니다.",
       "confirmWithClips": "클립과 함께 삭제",

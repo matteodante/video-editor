@@ -5,13 +5,14 @@ import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('MediaGrid')
 import { GridMediaCard, ListMediaCard } from './media-card'
-import { SubclipDeletionNotice } from '@/studio/subclips/library/subclip-deletion-notice'
+import { MediaDeletionNotices } from './media-deletion-notices'
 import { useEditorExtensions } from '@/extensions'
 import { useMediaLibraryStore, useFilteredMediaItems } from '../stores/media-library-store'
 import type { MediaMetadata } from '@/types/storage'
 import {
   getMediaDeletionImpact,
   removeProjectItems,
+  resetSkiesUsingMedia,
   saveTimeline,
 } from '@/features/media-library/deps/timeline-stores'
 import { useEditorStore } from '@/shared/state/editor'
@@ -144,12 +145,11 @@ const MediaGridBase = memo(function MediaGridBase({
 
     setShowDeleteDialog(false)
     try {
-      if (affectedMediaImpact.itemIds.length > 0) {
-        const removedTimelineReferences = removeProjectItems(affectedMediaImpact.itemIds)
-        const currentProjectId = useMediaLibraryStore.getState().currentProjectId
-        if (removedTimelineReferences && currentProjectId) {
-          await saveTimeline(currentProjectId)
-        }
+      const removedItems = removeProjectItems(affectedMediaImpact.itemIds)
+      const resetSkies = await resetSkiesUsingMedia(mediaIdsToDelete)
+      const currentProjectId = useMediaLibraryStore.getState().currentProjectId
+      if ((removedItems || resetSkies) && currentProjectId) {
+        await saveTimeline(currentProjectId)
       }
 
       const runDelete = () =>
@@ -328,7 +328,7 @@ const MediaGridBase = memo(function MediaGridBase({
                           filteredItems.find((m) => m.id === mediaIdsToDelete[0])?.fileName ?? '',
                       })}
                 </p>
-                <SubclipDeletionNotice mediaIds={mediaIdsToDelete} />
+                <MediaDeletionNotices mediaIds={mediaIdsToDelete} />
                 {DeletionWarningNotice ? <DeletionWarningNotice count={shadowPieceCount} /> : null}
                 {affectedMediaImpact.totalReferenceCount > 0 && (
                   <div className="flex items-start gap-2 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-md">

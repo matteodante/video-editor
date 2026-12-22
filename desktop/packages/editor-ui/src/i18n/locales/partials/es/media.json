@@ -76,6 +76,7 @@
       "sequencesGroup": "Secuencias"
     },
     "deleteDialog": {
+      "skyReset": "El cielo 3D que usa este medio volverá a un color liso.",
       "bodyMultiple": "Esto eliminará permanentemente {{count}} elementos de medios de este proyecto. Esta acción no se puede deshacer.",
       "bodySingle": "Esto eliminará permanentemente \"{{name}}\" de este proyecto. Esta acción no se puede deshacer.",
       "confirmWithClips": "Eliminar con clips",

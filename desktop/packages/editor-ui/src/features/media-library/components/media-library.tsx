@@ -81,7 +81,7 @@ import { cn } from '@/shared/ui/cn'
 import { GridMediaGrid, ListMediaGrid } from './media-grid'
 import { CompositionsSection } from './compositions-section'
 import { SubclipsSection } from '@/studio/subclips/library/subclips-section'
-import { SubclipDeletionNotice } from '@/studio/subclips/library/subclip-deletion-notice'
+import { MediaDeletionNotices } from './media-deletion-notices'
 import { useEditorExtensions } from '@/extensions'
 import { BackgroundTaskProgress } from './background-task-progress'
 import { MissingMediaDialog } from './missing-media-dialog'
@@ -1497,7 +1497,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                           t('media.library.selectedAssetsCount', { count: deleteAssetCount }),
                       })}
                 </p>
-                <SubclipDeletionNotice mediaIds={pendingDeletion.mediaIds} />
+                <MediaDeletionNotices mediaIds={pendingDeletion.mediaIds} />
                 {(() => {
                   const Notice = useEditorExtensions().mediaLifecycle?.DeletionWarningNotice
                   return Notice ? <Notice count={shadowPieceCount} /> : null

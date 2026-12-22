@@ -76,6 +76,7 @@
       "sequencesGroup": "Sequences"
     },
     "deleteDialog": {
+      "skyReset": "The 3D sky that uses this media goes back to a plain color.",
       "bodyMultiple": "This will permanently remove {{count}} media items from this project. This action cannot be undone.",
       "bodySingle": "This will permanently remove \"{{name}}\" from this project. This action cannot be undone.",
       "confirmWithClips": "Delete With Clips",

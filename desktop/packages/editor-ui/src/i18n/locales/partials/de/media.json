@@ -76,6 +76,7 @@
       "sequencesGroup": "Sequenzen"
     },
     "deleteDialog": {
+      "skyReset": "Der 3D-Himmel, der dieses Medium verwendet, wird wieder einfarbig.",
       "bodyMultiple": "Dadurch werden {{count}} Medienelemente dauerhaft aus diesem Projekt entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
       "bodySingle": "Dadurch wird \"{{name}}\" dauerhaft aus diesem Projekt entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
       "confirmWithClips": "Mit Clips löschen",

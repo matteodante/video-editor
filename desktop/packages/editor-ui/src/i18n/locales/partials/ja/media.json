@@ -76,6 +76,7 @@
       "sequencesGroup": "シーケンス"
     },
     "deleteDialog": {
+      "skyReset": "このメディアを使用している3Dの空は単色に戻ります。",
       "bodyMultiple": "{{count}} 個のメディア項目をこのプロジェクトから完全に削除します。この操作は元に戻せません。",
       "bodySingle": "\"{{name}}\" をこのプロジェクトから完全に削除します。この操作は元に戻せません。",
       "confirmWithClips": "クリップごと削除",
