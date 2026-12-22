@@ -391,14 +391,14 @@ pub(super) fn exec(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("layer `{item_id}`"),
                 })?;
-            let old_extrusion = tl.extrusions.get(item_id).copied();
+            let old_extrusion = tl.extrusion(item_id).copied();
             match extrusion {
                 None => {
-                    tl.extrusions.remove(item_id);
+                    tl.set_extrusion(item_id.clone(), None);
                 }
                 Some(spec) => {
                     let next = apply_extrusion_spec(old_extrusion.unwrap_or_default(), spec)?;
-                    tl.extrusions.insert(item_id.clone(), next);
+                    tl.set_extrusion(item_id.clone(), Some(next));
                 }
             }
             delta.changes.push(ChangeKind::Effects);
@@ -630,14 +630,7 @@ pub(super) fn apply_inverse(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("layer `{item_id}`"),
                 })?;
-            match old_extrusion {
-                Some(ext) => {
-                    tl.extrusions.insert(item_id.clone(), **ext);
-                }
-                None => {
-                    tl.extrusions.remove(item_id);
-                }
-            }
+            tl.restore_extrusion(item_id.clone(), old_extrusion.as_deref().copied());
             Ok(SessionDelta {
                 affected_frame_ranges: vec![(from, from + dur)],
                 ..SessionDelta::with_changes(
@@ -656,7 +649,7 @@ pub(super) fn apply_inverse(
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.layers.retain(|l| l.id != *item_id);
             tl.keyframes.remove(item_id);
-            tl.extrusions.remove(item_id);
+            tl.remove_extrusion(item_id);
             tl.last_end = *old_last_end;
             Ok(SessionDelta::with_changes(
                 delta_command,

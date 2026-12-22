@@ -87,6 +87,7 @@ pub(in crate::commands) fn apply_inverse(
             tl.controllers.retain(|c| c.id != *item_id);
             tl.adjustments.retain(|a| a.id != *item_id);
             tl.audio.retain(|a| a.id != *item_id);
+            tl.remove_extrusion(item_id);
             recompute_timeline_derived(tl);
             Ok(make_delta(
                 delta_command,
@@ -100,6 +101,7 @@ pub(in crate::commands) fn apply_inverse(
             item,
             keyframes,
             transitions,
+            extrusion,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let id = restore_snapshot_item(tl, item.clone());
@@ -109,6 +111,9 @@ pub(in crate::commands) fn apply_inverse(
             for (idx, tr) in transitions {
                 let pos = (*idx).min(tl.transitions.len());
                 tl.transitions.insert(pos, tr.clone());
+            }
+            if let Some(ext) = extrusion {
+                tl.restore_extrusion(id.clone(), Some(**ext));
             }
             recompute_timeline_derived(tl);
             Ok(make_delta(
@@ -224,6 +229,7 @@ pub(in crate::commands) fn apply_inverse(
                 }
             }
             let keyframes_changed = tl.keyframes.remove(right_item_id).is_some();
+            tl.remove_extrusion(right_item_id);
             if !retargeted_transition_ids.is_empty() {
                 for t in &mut tl.transitions {
                     if retargeted_transition_ids.iter().any(|id| id == &t.id) {
@@ -251,8 +257,8 @@ pub(in crate::commands) fn apply_inverse(
             deleted_item,
             deleted_keyframes,
             deleted_transitions,
+            deleted_extrusion,
             shifted_ids,
-            ..
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             for (sid, old_from) in shifted_ids {
@@ -265,6 +271,9 @@ pub(in crate::commands) fn apply_inverse(
             for (idx, tr) in deleted_transitions {
                 let pos = (*idx).min(tl.transitions.len());
                 tl.transitions.insert(pos, tr.clone());
+            }
+            if let Some(ext) = deleted_extrusion {
+                tl.restore_extrusion(id.clone(), Some(**ext));
             }
             recompute_timeline_derived(tl);
             let mut affected = Vec::with_capacity(1 + shifted_ids.len());

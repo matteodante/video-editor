@@ -677,7 +677,7 @@ pub(super) fn apply_inverse(
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.layers.retain(|l| l.id != *item_id);
             tl.keyframes.remove(item_id);
-            tl.extrusions.remove(item_id);
+            tl.remove_extrusion(item_id);
             tl.last_end = *old_last_end;
             Ok(SessionDelta::with_changes(
                 delta_command,

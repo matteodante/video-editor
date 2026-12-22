@@ -237,6 +237,7 @@ pub(in crate::commands) type RemovedResult = (
     Option<(String, ItemKeyframes)>,
     Vec<(usize, Transition)>,
     (i64, i64),
+    Option<crate::project::types::ExtrusionSettings>,
 );
 
 pub(in crate::commands) fn remove_item_with_attachments(
@@ -284,7 +285,8 @@ pub(in crate::commands) fn remove_item_with_attachments(
         }
         orig += 1;
     }
-    Ok((snapshot, old_kf, old_trans, removed_span))
+    let old_ext = tl.remove_extrusion(item_id);
+    Ok((snapshot, old_kf, old_trans, removed_span, old_ext))
 }
 
 pub(in crate::commands) fn restore_snapshot_item(

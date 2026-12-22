@@ -64,6 +64,16 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             )));
         }
     }
+    if !timeline.extrusions.is_empty() {
+        let layer_ids: HashSet<&str> = layers.iter().map(|l| l.id.as_str()).collect();
+        for id in timeline.extrusions.keys() {
+            if !layer_ids.contains(id.as_str()) {
+                return Err(refuse(format!(
+                    "{what} has an orphan 3D extrusion for missing layer `{id}`"
+                )));
+            }
+        }
+    }
     let untracked =
         |id: &str| adjustments.iter().any(|a| a.id == id) || audio.iter().any(|a| a.id == id);
     let parents = layers
@@ -249,6 +259,147 @@ impl Timeline {
         &self,
     ) -> &std::collections::BTreeMap<String, super::types::ExtrusionSettings> {
         &self.extrusions
+    }
+
+    /// Sets or clears a layer's 3D extrusion, returning the prior value for undo. Refuses to insert
+    /// an orphan entry if `item_id` is not present in `self.layers`.
+    pub(crate) fn set_extrusion(
+        &mut self,
+        item_id: String,
+        ext: Option<super::types::ExtrusionSettings>,
+    ) -> Option<super::types::ExtrusionSettings> {
+        match ext {
+            Some(settings) if self.layers.iter().any(|l| l.id == item_id) => {
+                self.extrusions.insert(item_id, settings)
+            }
+            _ => self.extrusions.remove(&item_id),
+        }
+    }
+
+    /// Copies `source_id`'s extrusion onto `new_id` when `source_id` is extruded and `new_id` is a
+    /// live layer. Returns the undo record `(new_id, prior)` if the map changed.
+    pub(crate) fn copy_extrusion(
+        &mut self,
+        source_id: &str,
+        new_id: &str,
+    ) -> Option<(String, Option<super::types::ExtrusionSettings>)> {
+        let ext = self.extrusions.get(source_id).copied()?;
+        if !self.layers.iter().any(|l| l.id == new_id) {
+            return None;
+        }
+        let prev = self.extrusions.insert(new_id.to_owned(), ext);
+        Some((new_id.to_owned(), prev))
+    }
+
+    /// Removes and returns any extrusion attached to `item_id`.
+    pub(crate) fn remove_extrusion(
+        &mut self,
+        item_id: &str,
+    ) -> Option<super::types::ExtrusionSettings> {
+        self.extrusions.remove(item_id)
+    }
+
+    /// Restores a single extrusion slot during undo/redo.
+    pub(crate) fn restore_extrusion(
+        &mut self,
+        item_id: String,
+        ext: Option<super::types::ExtrusionSettings>,
+    ) {
+        match ext {
+            Some(settings) => {
+                self.extrusions.insert(item_id, settings);
+            }
+            None => {
+                self.extrusions.remove(&item_id);
+            }
+        }
+    }
+
+    /// Replays a recorded extrusion change log in reverse order during undo.
+    pub(crate) fn restore_extrusions(
+        &mut self,
+        log: &[(String, Option<super::types::ExtrusionSettings>)],
+    ) {
+        for (id, prev) in log.iter().rev() {
+            self.restore_extrusion(id.clone(), *prev);
+        }
+    }
+
+    /// Single synchronization entry point keeping `self.extrusions` aligned with `self.layers`
+    /// after any split, copy, duplicate, rename, or removal. Snapshots source extrusions before
+    /// pruning so edits that both split and remove an anchor preserve the extrusion on surviving
+    /// split pieces. Returns an exact undo log for [`Self::restore_extrusions`].
+    pub(crate) fn sync_extrusions_for_layer_changes(
+        &mut self,
+        cloned_from: &[(String, String)],
+        removed_ids: &[String],
+    ) -> Vec<(String, Option<super::types::ExtrusionSettings>)> {
+        if self.extrusions.is_empty() {
+            return Vec::new();
+        }
+        let layer_ids: HashSet<&str> = self.layers.iter().map(|l| l.id.as_str()).collect();
+        let mut resolved: std::collections::HashMap<&str, super::types::ExtrusionSettings> =
+            std::collections::HashMap::new();
+        let mut pending_copies: Vec<(String, super::types::ExtrusionSettings)> = Vec::new();
+        for (src, dst) in cloned_from {
+            if let Some(&ext) = resolved
+                .get(src.as_str())
+                .or_else(|| self.extrusions.get(src))
+            {
+                resolved.insert(dst.as_str(), ext);
+                if layer_ids.contains(dst.as_str()) {
+                    pending_copies.push((dst.clone(), ext));
+                }
+            }
+        }
+
+        let mut undo = Vec::new();
+        for (dst, ext) in pending_copies {
+            let prev = self.extrusions.insert(dst.clone(), ext);
+            undo.push((dst, prev));
+        }
+        for id in removed_ids {
+            if !layer_ids.contains(id.as_str())
+                && let Some(old) = self.extrusions.remove(id)
+            {
+                undo.push((id.clone(), Some(old)));
+            }
+        }
+        let orphans: Vec<String> = self
+            .extrusions
+            .keys()
+            .filter(|id| !layer_ids.contains(id.as_str()))
+            .cloned()
+            .collect();
+        for id in orphans {
+            if let Some(old) = self.extrusions.remove(&id) {
+                undo.push((id, Some(old)));
+            }
+        }
+        undo
+    }
+
+    /// Drops any extrusion entries whose layer id is no longer present in `self.layers`.
+    pub(crate) fn prune_orphan_extrusions(
+        &mut self,
+    ) -> Vec<(String, super::types::ExtrusionSettings)> {
+        if self.extrusions.is_empty() {
+            return Vec::new();
+        }
+        let layer_ids: HashSet<&str> = self.layers.iter().map(|l| l.id.as_str()).collect();
+        let orphans: Vec<String> = self
+            .extrusions
+            .keys()
+            .filter(|id| !layer_ids.contains(id.as_str()))
+            .cloned()
+            .collect();
+        let mut dropped = Vec::with_capacity(orphans.len());
+        for id in orphans {
+            if let Some(ext) = self.extrusions.remove(&id) {
+                dropped.push((id, ext));
+            }
+        }
+        dropped
     }
 
     pub fn scene_3d(&self) -> &super::types::Scene3dSettings {
@@ -471,5 +622,29 @@ impl Timeline {
             );
         }
         draws
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::types::ExtrusionSettings;
+
+    #[test]
+    fn validate_timeline_rejects_orphan_extrusion() {
+        let mut tl = Timeline::default();
+        tl.extrusions
+            .insert("ghost-layer".into(), ExtrusionSettings::default());
+        let err = validate_timeline(&tl, "the timeline")
+            .expect_err("orphan extrusion must fail validate_timeline");
+        assert!(
+            err.0.contains("orphan 3D extrusion") && err.0.contains("ghost-layer"),
+            "unexpected error: {}",
+            err.0
+        );
+        let dropped = tl.prune_orphan_extrusions();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].0, "ghost-layer");
+        validate_timeline(&tl, "the timeline").expect("clean timeline validates");
     }
 }

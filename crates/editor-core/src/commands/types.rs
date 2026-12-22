@@ -399,6 +399,7 @@ pub(crate) enum InverseOp {
         item: RemovedItemSnapshot,
         keyframes: Option<(String, ItemKeyframes)>,
         transitions: Vec<(usize, Transition)>,
+        extrusion: Option<Box<crate::project::types::ExtrusionSettings>>,
     },
     RestoreMove {
         composition_id: Option<String>,
@@ -430,6 +431,7 @@ pub(crate) enum InverseOp {
         deleted_item: RemovedItemSnapshot,
         deleted_keyframes: Option<(String, ItemKeyframes)>,
         deleted_transitions: Vec<(usize, Transition)>,
+        deleted_extrusion: Option<Box<crate::project::types::ExtrusionSettings>>,
         shifted_ids: Vec<(String, i64)>,
     },
     RestoreTransform {

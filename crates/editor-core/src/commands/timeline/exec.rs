@@ -213,7 +213,8 @@ pub(in crate::commands) fn exec(
             item_id,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
-            let (removed, old_kf, old_trans, span) = remove_item_with_attachments(tl, item_id)?;
+            let (removed, old_kf, old_trans, span, old_ext) =
+                remove_item_with_attachments(tl, item_id)?;
             recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Items);
             delta.affected_item_ids.push(item_id.clone());
@@ -223,6 +224,7 @@ pub(in crate::commands) fn exec(
                 item: removed,
                 keyframes: old_kf,
                 transitions: old_trans,
+                extrusion: old_ext.map(Box::new),
             })
         }
         Command::MoveItem {
@@ -333,6 +335,7 @@ pub(in crate::commands) fn exec(
                 effective_fps,
                 inner_fps,
             )?;
+            tl.copy_extrusion(item_id, new_item_id);
             if let Some(mut keys) = tl.keyframes.get(item_id).cloned() {
                 let shift = (*split_frame - split_restore.full_span.0) as f64;
                 for lane in &mut keys.lanes {
@@ -382,7 +385,7 @@ pub(in crate::commands) fn exec(
             let deleted_from = track_id.1;
             let shift_amount = track_id.2;
             let track_str = track_id.0;
-            let (deleted_item, deleted_keyframes, deleted_transitions, _) =
+            let (deleted_item, deleted_keyframes, deleted_transitions, _, deleted_extrusion) =
                 remove_item_with_attachments(tl, item_id)?;
             let shifted_ids = shift_track_items_after(tl, &track_str, deleted_from, -shift_amount);
             recompute_timeline_derived(tl);
@@ -399,6 +402,7 @@ pub(in crate::commands) fn exec(
                 deleted_item,
                 deleted_keyframes,
                 deleted_transitions,
+                deleted_extrusion: deleted_extrusion.map(Box::new),
                 shifted_ids,
             })
         }

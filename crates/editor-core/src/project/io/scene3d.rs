@@ -479,6 +479,37 @@ pub(super) fn warn_timeline_scene3d_issues(
     }
 }
 
+pub(super) fn parse_timeline_extrusions_map(
+    map: &Map<String, Value>,
+    layers: &[super::super::types::Layer],
+    extrusions: &mut std::collections::BTreeMap<String, ExtrusionSettings>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<(), ProjectError> {
+    let Some(raw) = map.get("extrusions").filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    let obj = object(raw, &format!("{what}'s `extrusions`"))?;
+    let layer_ids: std::collections::HashSet<&str> = layers.iter().map(|l| l.id.as_str()).collect();
+    for (id, entry_val) in obj {
+        if !layer_ids.contains(id.as_str()) {
+            warnings.push(format!(
+                "{what}'s `extrusions` has orphan entry `{id}` (dropped)"
+            ));
+            continue;
+        }
+        if extrusions.contains_key(id) || entry_val.is_null() {
+            continue;
+        }
+        let mut wrapper = Map::new();
+        wrapper.insert("extrusion".into(), entry_val.clone());
+        if let Some(ext) = parse_extrusion(&wrapper, &format!("item `{id}`"), warnings)? {
+            extrusions.insert(id.clone(), ext);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn keep_engine_owned_scene3d(
     old: Option<&super::super::types::Timeline>,
     next: &mut super::super::types::Timeline,
@@ -488,14 +519,8 @@ pub(super) fn keep_engine_owned_scene3d(
             next.cameras.clone_from(&prev.cameras);
             next.lights.clone_from(&prev.lights);
             next.scene_3d.clone_from(&prev.scene_3d);
-            let live_ids: std::collections::HashSet<&str> =
-                next.layers.iter().map(|l| l.id.as_str()).collect();
-            next.extrusions.clear();
-            for (id, ext) in &prev.extrusions {
-                if live_ids.contains(id.as_str()) {
-                    next.extrusions.insert(id.clone(), *ext);
-                }
-            }
+            next.extrusions.clone_from(&prev.extrusions);
+            next.prune_orphan_extrusions();
         }
         None => {
             next.cameras.clear();

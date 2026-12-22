@@ -393,7 +393,7 @@ fn exec_create(
         tl.lights.retain(|l| !replace_item_ids.contains(&l.id));
         for id in replace_item_ids {
             tl.keyframes.remove(id);
-            tl.extrusions.remove(id);
+            tl.remove_extrusion(id);
         }
         tl.transitions.retain(|t| {
             !replace_item_ids
@@ -619,7 +619,7 @@ fn exec_flatten(
     // Remove the multicam composition layer itself and its associated keyframes/transitions/extrusions.
     tl.layers.retain(|l| l.id != item_id);
     tl.keyframes.remove(item_id);
-    tl.extrusions.remove(item_id);
+    tl.remove_extrusion(item_id);
     tl.transitions
         .retain(|t| t.left_clip_id != item_id && t.right_clip_id != item_id);
 

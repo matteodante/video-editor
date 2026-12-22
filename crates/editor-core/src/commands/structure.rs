@@ -387,12 +387,12 @@ fn exec_set_tracks(
         if !orphan_item_ids.is_empty() {
             let trans_before = tl.transitions.clone();
             for item_id in &orphan_item_ids {
-                if let Ok((snap, kf, _, span)) = remove_item_with_attachments(tl, item_id) {
+                if let Ok((snap, kf, _, span, ext)) = remove_item_with_attachments(tl, item_id) {
                     removed_items.push(snap);
                     if let Some(kf_entry) = kf {
                         removed_keyframes.push(kf_entry);
                     }
-                    if let Some(ext) = tl.extrusions.remove(item_id) {
+                    if let Some(ext) = ext {
                         removed_extrusions.push((item_id.clone(), ext));
                     }
                     delta.affected_item_ids.push(item_id.clone());
@@ -540,7 +540,7 @@ fn exec_insert_items(
             let span = item.span();
             let prev = upsert_single_item(tl, item);
             if let Some(ext) = parsed.extrusions.remove(&id) {
-                let prev_ext = tl.extrusions.insert(id.clone(), ext);
+                let prev_ext = tl.set_extrusion(id.clone(), Some(ext));
                 prior_extrusions.push((id.clone(), prev_ext));
             }
             prior_items.push((id.clone(), prev));
@@ -589,7 +589,7 @@ fn exec_patch_items(
             let is_layer = matches!(item, Item::Image(_));
             let new_span = item.span();
             let prev = upsert_single_item(tl, item);
-            if !is_layer && let Some(prev_ext) = tl.extrusions.remove(&id) {
+            if !is_layer && let Some(prev_ext) = tl.remove_extrusion(&id) {
                 prior_extrusions.push((id.clone(), Some(prev_ext)));
             }
             prior_items.push((id.clone(), prev));
@@ -643,12 +643,12 @@ fn exec_remove_items(
     {
         let tl = timeline_mut(project, composition_id)?;
         for item_id in &unique_ids {
-            if let Ok((snap, kf, _, span)) = remove_item_with_attachments(tl, item_id) {
+            if let Ok((snap, kf, _, span, ext)) = remove_item_with_attachments(tl, item_id) {
                 removed_items.push(snap);
                 if let Some(kf_entry) = kf {
                     removed_keyframes.push(kf_entry);
                 }
-                if let Some(ext) = tl.extrusions.remove(item_id) {
+                if let Some(ext) = ext {
                     removed_extrusions.push((item_id.clone(), ext));
                 }
                 actually_removed_ids.push(item_id.clone());
@@ -855,9 +855,7 @@ fn exec_duplicate_items(
                 }
                 let span = (cloned.from, cloned.from + cloned.duration_in_frames);
                 tl.layers.push(cloned);
-                if let Some(ext) = tl.extrusions.get(&spec.source_id).copied() {
-                    tl.extrusions.insert(spec.new_id.clone(), ext);
-                }
+                tl.copy_extrusion(&spec.source_id, &spec.new_id);
                 delta.affected_frame_ranges.push(span);
             } else if let Some(src) = tl.masks.iter().find(|m| m.id == spec.source_id).cloned() {
                 let mut cloned = src;
@@ -1132,7 +1130,7 @@ pub(super) fn apply_inverse(
                 tl.keyframes.insert(id.clone(), kf.clone());
             }
             for (id, ext) in &undo.removed_extrusions {
-                tl.extrusions.insert(id.clone(), *ext);
+                tl.restore_extrusion(id.clone(), Some(*ext));
             }
             let mut changes = vec![ChangeKind::Tracks];
             if !undo.removed_items.is_empty()
@@ -1166,16 +1164,7 @@ pub(super) fn apply_inverse(
                 }
                 affected.push(id.clone());
             }
-            for (id, prev_ext) in undo.extrusions.iter().rev() {
-                match prev_ext {
-                    Some(ext) => {
-                        tl.extrusions.insert(id.clone(), *ext);
-                    }
-                    None => {
-                        tl.extrusions.remove(id);
-                    }
-                }
-            }
+            tl.restore_extrusions(&undo.extrusions);
             let mut changes = vec![ChangeKind::Items];
             if let Some(tr) = &undo.old_transitions {
                 tl.transitions = tr.clone();
@@ -1199,7 +1188,7 @@ pub(super) fn apply_inverse(
                 tl.keyframes.insert(id.clone(), kf.clone());
             }
             for (id, ext) in &undo.extrusions {
-                tl.extrusions.insert(id.clone(), *ext);
+                tl.restore_extrusion(id.clone(), Some(*ext));
             }
             let mut changes = vec![ChangeKind::Items];
             if !undo.keyframes.is_empty() {
@@ -1246,7 +1235,7 @@ pub(super) fn apply_inverse(
             tl.adjustments.retain(|a| !item_set.contains(a.id.as_str()));
             tl.audio.retain(|a| !item_set.contains(a.id.as_str()));
             for id in &undo.item_ids {
-                tl.extrusions.remove(id);
+                tl.remove_extrusion(id);
             }
             for id in &undo.keyframe_item_ids {
                 tl.keyframes.remove(id);

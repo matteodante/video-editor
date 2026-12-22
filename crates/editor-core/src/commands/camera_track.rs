@@ -562,6 +562,7 @@ pub(super) fn apply_inverse(
     let mut affected = vec![snap.camera_id.clone()];
     if let Some(lid) = &snap.added_layer_id {
         tl.layers.retain(|l| l.id != *lid);
+        tl.remove_extrusion(lid);
         affected.push(lid.clone());
     }
     tl.last_end = snap.old_last_end;

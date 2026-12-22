@@ -50,6 +50,8 @@ pub(crate) struct NleUndo {
     pub(super) removed: Vec<RemovedItemSnapshot>,
     /// The keyframes of every id whose keyframes changed, as they were (`None`: none).
     pub(super) keyframes: Vec<(String, Option<ItemKeyframes>)>,
+    /// The extrusions of every id whose extrusion changed, as they were (`None`: none).
+    pub(super) extrusions: Vec<(String, Option<crate::project::types::ExtrusionSettings>)>,
     /// The transitions as they were, when the command changed them.
     pub(super) transitions: Option<Vec<Transition>>,
     pub(super) report: Report,
@@ -122,6 +124,7 @@ impl NleUndo {
                 None => tl.keyframes.remove(id),
             };
         }
+        tl.restore_extrusions(&self.extrusions);
         if let Some(transitions) = &self.transitions {
             tl.transitions.clone_from(transitions);
         }
@@ -847,6 +850,7 @@ pub(super) fn commit(
             last_anchor.insert(orig, item_id);
         }
     }
+    undo.extrusions = tl.sync_extrusions_for_layer_changes(&undo.split_origins, &removed_ids);
     let changed: HashSet<&str> = undo.report.item_ids.iter().map(String::as_str).collect();
     let (transitions, breakages) = repair_transitions(
         tl,
