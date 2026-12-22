@@ -271,6 +271,9 @@ pub struct SessionDelta {
     /// so UI projections can inherit display-only metadata (`label`, `src`, `transcriptCaptions`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub split_origins: Vec<(String, String)>,
+    /// Non-fatal warnings produced while parsing or applying the command (e.g. mapped CSS font weights).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl SessionDelta {
@@ -284,6 +287,7 @@ impl SessionDelta {
             affected_frame_ranges: Vec::new(),
             transition_breakages: Vec::new(),
             split_origins: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 

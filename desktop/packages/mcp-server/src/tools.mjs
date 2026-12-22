@@ -160,6 +160,7 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
       revision: parsed.revision,
       delta: parsed.delta,
       ...(parsed.deltas !== undefined && { deltas: parsed.deltas }),
+      ...(Array.isArray(parsed.warnings) && parsed.warnings.length > 0 && { warnings: parsed.warnings }),
       ...(options.label ? { label: options.label } : {}),
       durationMs: Math.round(performance.now() - started),
     }

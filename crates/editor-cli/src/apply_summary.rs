@@ -61,6 +61,9 @@ pub fn summarize_apply(
                 breakage.transition_id, breakage.message
             ));
         }
+        for warning in &delta.warnings {
+            push_warning(warning.clone());
+        }
     }
 
     ApplySummaryResult {
@@ -90,6 +93,7 @@ mod tests {
             affected_frame_ranges: Vec::new(),
             transition_breakages: Vec::new(),
             split_origins: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -105,6 +109,9 @@ mod tests {
             message: "Transition removed: clip deleted".into(),
             affected_clip_ids: vec!["item-0".into()],
         });
+        deltas[1]
+            .warnings
+            .push("text item `item-1`: fontWeight 100 maps to normal (400)".into());
 
         let summary = summarize_apply(81, true, &deltas, &["ignored unknown key".into()]);
         assert_eq!(summary.revision, 81);
@@ -119,7 +126,8 @@ mod tests {
             summary.warnings,
             vec![
                 "ignored unknown key".to_owned(),
-                "transition `tr-1`: Transition removed: clip deleted".to_owned()
+                "transition `tr-1`: Transition removed: clip deleted".to_owned(),
+                "text item `item-1`: fontWeight 100 maps to normal (400)".to_owned(),
             ]
         );
         assert!(!summary.warnings_truncated);

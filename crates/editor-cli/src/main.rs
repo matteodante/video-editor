@@ -1288,6 +1288,8 @@ struct ApplyResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     deltas: Option<Vec<SessionDelta>>,
     written: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
 }
 
 fn structured_session_error(err: SessionError) -> CliError {
@@ -1617,14 +1619,24 @@ fn apply_commands_to_file_detailed(
         .last()
         .cloned()
         .ok_or_else(|| CliError::from("no commands executed"))?;
-    let warnings = session.project().warnings.clone();
+    let project_warnings = session.project().warnings.clone();
+    let mut all_warnings = Vec::new();
+    for w in project_warnings
+        .iter()
+        .chain(deltas.iter().flat_map(|d| d.warnings.iter()))
+    {
+        if !all_warnings.contains(w) {
+            all_warnings.push(w.clone());
+        }
+    }
     let result = ApplyResult {
         revision: session.revision(),
         delta: last_delta,
         deltas: if is_batch { Some(deltas.clone()) } else { None },
         written: dest.is_some(),
+        warnings: all_warnings,
     };
-    Ok((result, deltas, warnings))
+    Ok((result, deltas, project_warnings))
 }
 
 fn validate_cli_command_ocio_pre(cmd: &Command) -> Result<(), CliError> {

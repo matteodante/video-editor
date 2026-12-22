@@ -549,6 +549,7 @@ fn exec_insert_items(
             delta.affected_frame_ranges.push(span);
         }
     }
+    delta.warnings.extend(parsed.warnings);
 
     finish_item_updates(
         project,
@@ -603,6 +604,7 @@ fn exec_patch_items(
             }
         }
     }
+    delta.warnings.extend(parsed.warnings);
 
     finish_item_updates(
         project,

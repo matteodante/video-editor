@@ -63,6 +63,11 @@ fn execute_with_depth(
                             .transition_breakages
                             .extend(sub_delta.transition_breakages);
                         delta.split_origins.extend(sub_delta.split_origins);
+                        for warning in sub_delta.warnings {
+                            if !delta.warnings.contains(&warning) {
+                                delta.warnings.push(warning);
+                            }
+                        }
                     }
                     Err(err) => {
                         *project = project_snapshot;

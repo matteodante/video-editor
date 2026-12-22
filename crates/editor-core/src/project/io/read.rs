@@ -805,6 +805,7 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
 pub(crate) struct ParsedItemsPayload {
     pub items: Vec<Item>,
     pub extrusions: BTreeMap<String, super::super::types::ExtrusionSettings>,
+    pub warnings: Vec<String>,
 }
 
 pub(crate) fn parse_tracks_json(tracks_json: &str) -> Result<Vec<Track>, ProjectError> {
@@ -870,12 +871,17 @@ fn parse_items_value(val: &Value) -> Result<ParsedItemsPayload, PatchItemsParseE
         }
         items.push(parsed);
     }
-    Ok(ParsedItemsPayload { items, extrusions })
+    Ok(ParsedItemsPayload {
+        items,
+        extrusions,
+        warnings,
+    })
 }
 
 pub(crate) struct ParsedPatchedItemsPayload {
     pub(crate) items: Vec<Item>,
     pub(crate) old_spans: std::collections::HashMap<String, (i64, i64)>,
+    pub(crate) warnings: Vec<String>,
 }
 
 pub(crate) enum PatchItemsParseError {
@@ -888,40 +894,35 @@ pub(crate) fn parse_patched_items_json(
     tl: &Timeline,
     patches_json: &str,
 ) -> Result<ParsedPatchedItemsPayload, PatchItemsParseError> {
-    let raw: Value = serde_json::from_str(patches_json)
-        .map_err(|e| PatchItemsParseError::Parse(format!("patches JSON: {e}")))?;
+    use PatchItemsParseError::{Invalid, NotFound, Parse};
+    let raw: Value =
+        serde_json::from_str(patches_json).map_err(|e| Parse(format!("patches JSON: {e}")))?;
     let patch_list = raw
         .as_array()
-        .ok_or_else(|| PatchItemsParseError::Parse("patchesJson must be a JSON array".into()))?;
+        .ok_or_else(|| Parse("patchesJson must be a JSON array".into()))?;
 
     let mut merged_entries = Vec::with_capacity(patch_list.len());
     let mut old_spans = std::collections::HashMap::with_capacity(patch_list.len());
     let mut seen = std::collections::HashSet::with_capacity(patch_list.len());
 
     for entry in patch_list {
-        let patch_obj = entry.as_object().ok_or_else(|| {
-            PatchItemsParseError::Invalid("each entry in patchesJson must be a JSON object".into())
-        })?;
+        let patch_obj = entry
+            .as_object()
+            .ok_or_else(|| Invalid("each entry in patchesJson must be a JSON object".into()))?;
         let id = patch_obj
             .get("id")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                PatchItemsParseError::Invalid(
-                    "patchItems entry requires a non-empty string `id`".into(),
-                )
-            })?;
+            .ok_or_else(|| Invalid("patchItems entry requires a non-empty string `id`".into()))?;
         if !seen.insert(id.to_owned()) {
-            return Err(PatchItemsParseError::Invalid(format!(
-                "duplicate item id `{id}` in patchItems"
-            )));
+            return Err(Invalid(format!("duplicate item id `{id}` in patchItems")));
         }
         let Some(mut base_val) = super::write::serialize_item_in_timeline(tl, id) else {
-            return Err(PatchItemsParseError::NotFound(format!("item `{id}`")));
+            return Err(NotFound(format!("item `{id}`")));
         };
-        let base_obj = base_val.as_object_mut().ok_or_else(|| {
-            PatchItemsParseError::Invalid(format!("failed to serialize authoritative item `{id}`"))
-        })?;
+        let base_obj = base_val
+            .as_object_mut()
+            .ok_or_else(|| Invalid(format!("failed to serialize authoritative item `{id}`")))?;
         if let Some(old_from) = base_obj.get("from").and_then(Value::as_i64)
             && let Some(old_dur) = base_obj.get("durationInFrames").and_then(Value::as_i64)
         {
@@ -929,18 +930,16 @@ pub(crate) fn parse_patched_items_json(
         }
         if let Some(patch_type) = patch_obj.get("type") {
             if patch_type.is_null() {
-                return Err(PatchItemsParseError::Invalid(format!(
-                    "patchItems cannot clear `type` on `{id}`"
-                )));
+                return Err(Invalid(format!("patchItems cannot clear `type` on `{id}`")));
             }
-            fn normalize_kind(v: &Value) -> Option<&str> {
+            fn norm(v: &Value) -> Option<&str> {
                 match v.as_str() {
                     Some("gltfModel") => Some("gltf"),
                     other => other,
                 }
             }
-            if base_obj.get("type").and_then(normalize_kind) != normalize_kind(patch_type) {
-                return Err(PatchItemsParseError::Invalid(format!(
+            if base_obj.get("type").and_then(norm) != norm(patch_type) {
+                return Err(Invalid(format!(
                     "patchItems cannot change `type` on `{id}`"
                 )));
             }
@@ -1031,6 +1030,7 @@ pub(crate) fn parse_patched_items_json(
     Ok(ParsedPatchedItemsPayload {
         items: parsed.items,
         old_spans,
+        warnings: parsed.warnings,
     })
 }
 
@@ -1039,6 +1039,5 @@ pub(crate) fn parse_composition_json(
 ) -> Result<(String, Composition), ProjectError> {
     let val: Value = serde_json::from_str(composition_json)
         .map_err(|e| refuse(format!("composition JSON: {e}")))?;
-    let mut warnings = Vec::new();
-    composition(&val, &mut warnings)
+    composition(&val, &mut Vec::new())
 }

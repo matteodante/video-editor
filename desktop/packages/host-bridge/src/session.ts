@@ -178,6 +178,7 @@ export interface SessionDelta {
   readonly affectedFrameRanges: readonly (readonly [number, number])[]
   readonly transitionBreakages?: readonly SessionTransitionBreakage[]
   readonly splitOrigins?: readonly (readonly [string, string])[]
+  readonly warnings?: readonly string[]
   readonly playbackNeedsReopen?: boolean
 }
 

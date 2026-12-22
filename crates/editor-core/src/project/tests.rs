@@ -2676,3 +2676,97 @@ fn mapped_css_font_weights_emit_project_warnings_while_exact_weights_do_not() {
         );
     }
 }
+
+#[test]
+fn patch_items_and_insert_items_surface_parse_warnings_in_session_delta() {
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let mut session = Session::from_json(&project("", ""), 1).expect("empty session");
+
+    let insert_delta = session
+        .apply(
+            Command::InsertItems {
+                composition_id: None,
+                items_json: r##"[{"id":"t1","type":"text","trackId":"track-0","from":0,"durationInFrames":30,"text":"Hi","fontWeight":200}]"##.into(),
+                repair_transitions: false,
+            },
+            Some(1),
+        )
+        .expect("insertItems with fontWeight 200");
+    let insert_json = serde_json::to_value(&insert_delta).expect("serialize insert delta");
+    let insert_warns = insert_json["warnings"]
+        .as_array()
+        .expect("insertItems delta must carry warnings");
+    assert!(
+        insert_warns.iter().any(|w| {
+            let s = w.as_str().unwrap_or("");
+            s.contains("fontWeight") && s.contains("200") && s.contains("normal (400)")
+        }),
+        "expected fontWeight 200 warning in insertItems delta, got: {insert_json}"
+    );
+
+    let patch_delta = session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: r##"[{"id":"t1","fontWeight":900}]"##.into(),
+                repair_transitions: false,
+            },
+            Some(2),
+        )
+        .expect("patchItems with fontWeight 900");
+    let patch_json = serde_json::to_value(&patch_delta).expect("serialize patch delta");
+    let patch_warns = patch_json["warnings"]
+        .as_array()
+        .expect("patchItems delta must carry warnings");
+    assert!(
+        patch_warns.iter().any(|w| {
+            let s = w.as_str().unwrap_or("");
+            s.contains("fontWeight") && s.contains("900") && s.contains("bold (700)")
+        }),
+        "expected fontWeight 900 warning in patchItems delta, got: {patch_json}"
+    );
+
+    let batch_delta = session
+        .apply(
+            Command::Batch {
+                composition_id: None,
+                cross_scope: false,
+                commands: vec![Command::PatchItems {
+                    composition_id: None,
+                    patches_json: r##"[{"id":"t1","fontWeight":100}]"##.into(),
+                    repair_transitions: false,
+                }],
+            },
+            Some(3),
+        )
+        .expect("batch patchItems with fontWeight 100");
+    let batch_json = serde_json::to_value(&batch_delta).expect("serialize batch delta");
+    let batch_warns = batch_json["warnings"]
+        .as_array()
+        .expect("batch delta must preserve sub-command warnings");
+    assert!(
+        batch_warns.iter().any(|w| {
+            let s = w.as_str().unwrap_or("");
+            s.contains("fontWeight") && s.contains("100") && s.contains("normal (400)")
+        }),
+        "expected fontWeight 100 warning in batch delta, got: {batch_json}"
+    );
+
+    let clean_delta = session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: r##"[{"id":"t1","fontWeight":600}]"##.into(),
+                repair_transitions: false,
+            },
+            Some(4),
+        )
+        .expect("patchItems with exact fontWeight 600");
+    let clean_json = serde_json::to_value(&clean_delta).expect("serialize clean delta");
+    assert!(
+        clean_json.get("warnings").is_none(),
+        "exact fontWeight 600 must omit empty warnings field, got: {clean_json}"
+    );
+}

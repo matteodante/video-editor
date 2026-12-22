@@ -435,3 +435,70 @@ test('SVG files probe, generate media library thumbnails, and render frames', as
     )
   })
 })
+
+test('patchItems and insertItems warnings reach both summary and default run replies', async () => {
+  await withLibraries(1, async ({ projectPath }) => {
+    const insertCmd = {
+      op: 'insertItems',
+      itemsJson: JSON.stringify([
+        {
+          id: 'warn-txt',
+          type: 'text',
+          trackId: 't0',
+          from: 0,
+          durationInFrames: 30,
+          text: 'Hello',
+          fontWeight: 200,
+        },
+      ]),
+    }
+    const inserted = await cli(['run', projectPath, '--summary', '--command', JSON.stringify(insertCmd)])
+    assert.equal(inserted.code, 0, inserted.stderr)
+    const insertedJson = JSON.parse(inserted.stdout)
+    assert.ok(
+      Array.isArray(insertedJson.warnings) &&
+        insertedJson.warnings.some((w) => w.includes('200') && w.includes('normal (400)')),
+      `expected insertItems fontWeight warning in summary reply, got ${inserted.stdout}`,
+    )
+
+    const patchSummary = await cli([
+      'run',
+      projectPath,
+      '--summary',
+      '--command',
+      JSON.stringify({
+        op: 'patchItems',
+        patchesJson: JSON.stringify([{ id: 'warn-txt', fontWeight: 900 }]),
+      }),
+    ])
+    assert.equal(patchSummary.code, 0, patchSummary.stderr)
+    const patchSummaryJson = JSON.parse(patchSummary.stdout)
+    assert.ok(
+      Array.isArray(patchSummaryJson.warnings) &&
+        patchSummaryJson.warnings.some((w) => w.includes('900') && w.includes('bold (700)')),
+      `expected patchItems fontWeight warning in summary reply, got ${patchSummary.stdout}`,
+    )
+
+    const patchFull = await cli([
+      'run',
+      projectPath,
+      '--command',
+      JSON.stringify({
+        op: 'patchItems',
+        patchesJson: JSON.stringify([{ id: 'warn-txt', fontWeight: 100 }]),
+      }),
+    ])
+    assert.equal(patchFull.code, 0, patchFull.stderr)
+    const patchFullJson = JSON.parse(patchFull.stdout)
+    assert.ok(
+      Array.isArray(patchFullJson.warnings) &&
+        patchFullJson.warnings.some((w) => w.includes('100') && w.includes('normal (400)')),
+      `expected patchItems warning in top-level default reply, got ${patchFull.stdout}`,
+    )
+    assert.ok(
+      Array.isArray(patchFullJson.delta?.warnings) &&
+        patchFullJson.delta.warnings.some((w) => w.includes('100') && w.includes('normal (400)')),
+      `expected patchItems warning in delta.warnings, got ${patchFull.stdout}`,
+    )
+  })
+})
