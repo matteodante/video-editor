@@ -11,6 +11,7 @@ import {
   useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
+import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
 import {
   Scene3DInspector,
@@ -28,6 +29,7 @@ import {
   LayerMaterialInspector,
   LightInspector,
   Scene3DEnvironmentPanel,
+  collectProjectSkyImages,
   createDefaultGltfModel,
   createDefaultLight3D,
   hydrateExtrusionFromRecord,
@@ -35,6 +37,7 @@ import {
   hydrateScene3DEnvironment,
   normalizeGltfModel,
   normalizeLight3D,
+  supportsLayerMaterial3D,
   type ExtrusionSettingsState,
   type GltfModelState,
   type LayerMaterial3DState,
@@ -230,6 +233,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   )
   const lastCommittedDoc = useSessionStore((s) => s.lastCommittedDoc)
   const revision = useSessionStore((s) => s.revision)
+  const mediaItems = useMediaLibraryStore((s) => s.mediaItems)
 
   const storedLayerTransform = useScene3DViewportStore((s) => s.layerTransformsByItemId[itemId])
   const activeCamera = useScene3DViewportStore((s) => s.activeCamera)
@@ -367,8 +371,33 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
       ? optimisticGltf.value
       : hydratedGltfModel
 
-  const isTextOrShape = primary?.type === 'text' || primary?.type === 'shape'
+  const rawItemType =
+    typeof latestItemRecord?.type === 'string' ? latestItemRecord.type : (primary?.type ?? '')
+  const isMaskLayer =
+    rawItemType === 'shape' &&
+    Boolean(
+      typeof latestItemRecord?.isMask === 'boolean'
+        ? latestItemRecord.isMask
+        : primary?.type === 'shape' && primary.isMask,
+    )
+  const isTextOrShape = rawItemType === 'text' || (rawItemType === 'shape' && !isMaskLayer)
   const isGltfCandidate = isGltfTimelineItem(primary, latestItemRecord)
+  const canEditLayerMaterial = supportsLayerMaterial3D({
+    type: rawItemType,
+    isMask: isMaskLayer,
+    isGltf: isGltfCandidate,
+    is3d: layerTransform.is3d,
+    hasExtrusion: extrusion !== null,
+  })
+  const availableSkyImages = useMemo(
+    () =>
+      collectProjectSkyImages(
+        mediaItems,
+        lastCommittedDoc?.media ?? null,
+        environment.sky?.mediaId ?? null,
+      ),
+    [environment.sky?.mediaId, lastCommittedDoc?.media, mediaItems],
+  )
   const compositionIdOpt = activeCompositionId ?? undefined
 
   const handleLayerTransformChange = useCallback(
@@ -582,12 +611,12 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
       }
       void useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_EXTRUSION' })
     },
-    [compositionIdOpt, primary, revision],
+    [canEditLayerMaterial, compositionIdOpt, primary, revision],
   )
 
   const handleLayerMaterialChange = useCallback(
     (next: LayerMaterial3DState | null) => {
-      if (!primary) return
+      if (!primary || !canEditLayerMaterial) return
       setOptimisticLayerMaterial({ itemId: primary.id, revision, value: next })
       const cmd: EditorCommand = {
         op: 'setMaterial3d',
@@ -607,11 +636,14 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
       }
       void useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' })
     },
-    [compositionIdOpt, primary, revision],
+    [canEditLayerMaterial, compositionIdOpt, primary, revision],
   )
 
   const handleEnvironmentChange = useCallback(
     (next: Scene3DEnvironmentState) => {
+      if (next.sky?.kind === 'image' && !next.sky.mediaId) {
+        return
+      }
       setOptimisticEnvironment({
         revision,
         compId: activeCompositionId,
@@ -629,7 +661,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
                 color: next.sky.color,
                 topColor: next.sky.topColor,
                 bottomColor: next.sky.bottomColor,
-                ...(next.sky.mediaId ? { mediaId: next.sky.mediaId } : {}),
+                mediaId: next.sky.mediaId,
                 intensity: next.sky.intensity,
                 rotationDeg: next.sky.rotationDeg,
               }
@@ -729,6 +761,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           <Scene3DEnvironmentPanel
             environment={environment}
             onChange={handleEnvironmentChange}
+            availableImages={availableSkyImages}
           />
         )}
 
@@ -736,7 +769,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           <ExtrusionInspector extrusion={extrusion} onChange={handleExtrusionChange} />
         )}
 
-        {layerTransform.is3d && !isGltfCandidate && extrusion === null && (
+        {canEditLayerMaterial && (
           <LayerMaterialInspector material={layerMaterial} onChange={handleLayerMaterialChange} />
         )}
 

@@ -40,8 +40,7 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.gltf.scale')}</span>
         <input
           type="number"
-          min={0.01}
-          max={10000}
+          min={0.001}
           step={0.1}
           data-testid="gltf-scale-input"
           value={Number(model.scale.toFixed(3))}

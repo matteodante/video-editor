@@ -126,7 +126,6 @@ export function ExtrusionInspector({ extrusion, onChange }: ExtrusionInspectorPr
             <input
               type="number"
               min={0}
-              max={1000}
               step={2}
               data-testid="extrusion-depth-input"
               value={Number(extrusion.depth.toFixed(1))}
@@ -183,7 +182,6 @@ export function ExtrusionInspector({ extrusion, onChange }: ExtrusionInspectorPr
                 <input
                   type="number"
                   min={0}
-                  max={200}
                   step={0.5}
                   data-testid="extrusion-bevel-depth"
                   value={Number(extrusion.bevelDepth.toFixed(1))}

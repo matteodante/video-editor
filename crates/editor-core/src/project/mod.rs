@@ -10,7 +10,7 @@ pub use collect::{
     CollectedExtraAsset, ExtraAssetKind, InlineCubeLut, MediaTrimUsage, TrimmedMediaOffset,
 };
 pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_overlay};
-pub(crate) use timeline::validate_timeline;
+pub(crate) use timeline::{Material3dIneligible, validate_timeline};
 pub use types::{
     AdjustmentLayer, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode,
     CameraViewPreset, ClipLook, ColorManagement, Composition, Content, Controller,

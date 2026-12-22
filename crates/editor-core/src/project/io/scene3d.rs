@@ -455,26 +455,26 @@ pub(super) fn warn_timeline_scene3d_issues(
         if layer.material_3d.is_none() {
             continue;
         }
-        if matches!(layer.content, super::super::types::Content::GltfModel(_)) {
-            warnings.push(format!(
-                "{what}'s glTF layer `{}` has `material3d` (ignored; glTF uses its own PBR materials)",
-                layer.id
-            ));
-        } else if matches!(layer.content, super::super::types::Content::Null) {
-            warnings.push(format!(
-                "{what}'s null layer `{}` has `material3d` (ignored)",
-                layer.id
-            ));
-        } else if timeline.extrusions.contains_key(&layer.id) {
-            warnings.push(format!(
-                "{what}'s extruded layer `{}` has `material3d` (ignored; extrusion uses front/bevel/side materials)",
-                layer.id
-            ));
-        } else if !layer.transform_3d.is_3d {
-            warnings.push(format!(
-                "{what}'s 2D layer `{}` has `material3d` (inactive while `transform3d.is3d` is false)",
-                layer.id
-            ));
+        if let Some(reason) = timeline.layer_material_3d_ineligible(layer) {
+            let msg = match reason {
+                super::super::timeline::Material3dIneligible::GltfModel => format!(
+                    "{what}'s glTF layer `{}` has `material3d` (ignored; glTF uses its own PBR materials)",
+                    layer.id
+                ),
+                super::super::timeline::Material3dIneligible::Null => format!(
+                    "{what}'s null layer `{}` has `material3d` (ignored)",
+                    layer.id
+                ),
+                super::super::timeline::Material3dIneligible::Extruded => format!(
+                    "{what}'s extruded layer `{}` has `material3d` (ignored; extrusion uses front/bevel/side materials)",
+                    layer.id
+                ),
+                super::super::timeline::Material3dIneligible::Not3d => format!(
+                    "{what}'s 2D layer `{}` has `material3d` (inactive while `transform3d.is3d` is false)",
+                    layer.id
+                ),
+            };
+            warnings.push(msg);
         }
     }
 }

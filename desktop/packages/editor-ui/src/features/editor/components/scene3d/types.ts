@@ -10,8 +10,93 @@ export type ExtrusionBevelStyle = (typeof EXTRUSION_BEVEL_STYLES)[number]
 export const EXTRUSION_DIRECTIONS = ['both', 'back', 'front'] as const
 export type ExtrusionDirection = (typeof EXTRUSION_DIRECTIONS)[number]
 
-export const SHADOW_RESOLUTIONS = [512, 1024, 2048, 4096] as const
+export const SHADOW_RESOLUTIONS = [256, 512, 1024, 2048, 4096] as const
 export type ShadowResolution = (typeof SHADOW_RESOLUTIONS)[number]
+
+export interface Sky3DImageOption {
+  readonly id: string
+  readonly label: string
+}
+
+export interface LayerMaterial3DEligibilityInput {
+  readonly type: string
+  readonly isMask?: boolean
+  readonly isGltf?: boolean
+  readonly is3d: boolean
+  readonly hasExtrusion: boolean
+}
+
+const MATERIAL3D_SUPPORTED_LAYER_TYPES = new Set([
+  'image',
+  'composition',
+  'text',
+  'lottie',
+  'video',
+  'shape',
+  'subtitle',
+])
+
+/**
+ * Mirrors Rust `Command::SetMaterial3d` (`commands/scene3d_settings.rs`) eligibility:
+ * only non-mask, non-null, non-glTF, non-extruded 3D visual layers accept `material3d`.
+ */
+export function supportsLayerMaterial3D(input: LayerMaterial3DEligibilityInput): boolean {
+  if (!input.is3d || input.hasExtrusion || input.isGltf || input.isMask) return false
+  return MATERIAL3D_SUPPORTED_LAYER_TYPES.has(input.type)
+}
+
+const IMAGE_MEDIA_EXT_RE = /\.(png|jpe?g|webp|avif|bmp|tiff?|gif|svg|hdr|exr)$/i
+
+export function collectProjectSkyImages(
+  mediaItems: ReadonlyArray<{ readonly id: string; readonly fileName: string; readonly mimeType: string }>,
+  projectMedia?: Readonly<Record<string, string>> | null,
+  currentSkyMediaId?: string | null,
+): Sky3DImageOption[] {
+  const seen = new Set<string>()
+  const options: Sky3DImageOption[] = []
+  for (const item of mediaItems) {
+    if (!item.id || seen.has(item.id)) continue
+    if (!item.mimeType.toLowerCase().startsWith('image/')) continue
+    seen.add(item.id)
+    options.push({ id: item.id, label: item.fileName || item.id })
+  }
+  if (projectMedia) {
+    for (const [id, filePath] of Object.entries(projectMedia)) {
+      if (!id || seen.has(id) || typeof filePath !== 'string') continue
+      if (!IMAGE_MEDIA_EXT_RE.test(filePath)) continue
+      seen.add(id)
+      const label = filePath.split(/[\\/]/).pop() || id
+      options.push({ id, label })
+    }
+  }
+  const activeId = currentSkyMediaId?.trim() ?? ''
+  if (activeId && !seen.has(activeId)) {
+    options.push({ id: activeId, label: activeId })
+  }
+  return options
+}
+
+export function applySkyKindSelection(
+  sky: Sky3DState,
+  nextKind: Sky3DKind,
+  availableImages: readonly Sky3DImageOption[],
+): { readonly nextSky: Sky3DState | null; readonly awaitingImage: boolean } {
+  if (nextKind !== 'image') {
+    return { nextSky: { ...sky, kind: nextKind }, awaitingImage: false }
+  }
+  if (sky.mediaId) {
+    return { nextSky: { ...sky, kind: 'image' }, awaitingImage: false }
+  }
+  const firstImage = availableImages[0]
+  if (firstImage) {
+    return { nextSky: { ...sky, kind: 'image', mediaId: firstImage.id }, awaitingImage: false }
+  }
+  return { nextSky: null, awaitingImage: true }
+}
+
+export function clearSkyImageState(sky: Sky3DState): Sky3DState {
+  return { ...sky, kind: 'solid', mediaId: '' }
+}
 
 export const SKY3D_KINDS = ['solid', 'gradient', 'image'] as const
 export type Sky3DKind = (typeof SKY3D_KINDS)[number]

@@ -178,7 +178,32 @@ impl Project {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Material3dIneligible {
+    GltfModel,
+    Null,
+    Extruded,
+    Not3d,
+}
+
 impl Timeline {
+    pub(crate) fn layer_material_3d_ineligible(
+        &self,
+        layer: &Layer,
+    ) -> Option<Material3dIneligible> {
+        if matches!(layer.content, super::types::Content::GltfModel(_)) {
+            Some(Material3dIneligible::GltfModel)
+        } else if matches!(layer.content, super::types::Content::Null) {
+            Some(Material3dIneligible::Null)
+        } else if self.extrusions.contains_key(&layer.id) {
+            Some(Material3dIneligible::Extruded)
+        } else if !layer.transform_3d.is_3d {
+            Some(Material3dIneligible::Not3d)
+        } else {
+            None
+        }
+    }
+
     pub fn keyframes(&self, id: &str) -> Option<&ItemKeyframes> {
         self.keyframes.get(id).filter(|k| crate::graph::animates(k))
     }

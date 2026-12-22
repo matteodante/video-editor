@@ -1,7 +1,10 @@
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   FOG3D_MODES,
   SKY3D_KINDS,
+  applySkyKindSelection,
+  clearSkyImageState,
   createDefaultFog3D,
   createDefaultMotionBlur3D,
   createDefaultSky3D,
@@ -11,6 +14,7 @@ import {
   type Fog3DState,
   type MotionBlur3DState,
   type Scene3DEnvironmentState,
+  type Sky3DImageOption,
   type Sky3DKind,
   type Sky3DState,
 } from './types'
@@ -18,15 +22,56 @@ import {
 export interface Scene3DEnvironmentPanelProps {
   environment: Scene3DEnvironmentState
   onChange: (next: Scene3DEnvironmentState) => void
+  availableImages?: readonly Sky3DImageOption[]
 }
 
-export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnvironmentPanelProps) {
+export function Scene3DEnvironmentPanel({
+  environment,
+  onChange,
+  availableImages = [],
+}: Scene3DEnvironmentPanelProps) {
   const { t } = useTranslation()
+  const [awaitingImagePick, setAwaitingImagePick] = useState(false)
+
+  useEffect(() => {
+    if (!environment.sky || environment.sky.kind === 'image') {
+      setAwaitingImagePick(false)
+    }
+  }, [environment.sky])
+
+  const imageOptions = useMemo(() => {
+    const activeId = environment.sky?.mediaId ?? ''
+    if (!activeId || availableImages.some((img) => img.id === activeId)) {
+      return availableImages
+    }
+    return [...availableImages, { id: activeId, label: activeId }]
+  }, [availableImages, environment.sky?.mediaId])
 
   const patchSky = (partial: Partial<Sky3DState>) => {
     const base = environment.sky ?? createDefaultSky3D()
     onChange({ ...environment, sky: { ...base, ...partial } })
   }
+
+  const handleSkyKindChange = (nextKind: Sky3DKind) => {
+    const base = environment.sky ?? createDefaultSky3D()
+    const { nextSky, awaitingImage } = applySkyKindSelection(base, nextKind, imageOptions)
+    setAwaitingImagePick(awaitingImage)
+    if (nextSky) {
+      onChange({ ...environment, sky: nextSky })
+    }
+  }
+
+  const handleClearSkyImage = () => {
+    setAwaitingImagePick(false)
+    const base = environment.sky ?? createDefaultSky3D()
+    onChange({ ...environment, sky: clearSkyImageState(base) })
+  }
+
+  const showImageSkyControls =
+    environment.sky !== null && (environment.sky.kind === 'image' || awaitingImagePick)
+  const displayedSkyKind: Sky3DKind = showImageSkyControls
+    ? 'image'
+    : (environment.sky?.kind ?? 'gradient')
 
   const patchFog = (partial: Partial<Fog3DState>) => {
     const base = environment.fog ?? createDefaultFog3D()
@@ -77,8 +122,8 @@ export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnviro
               </span>
               <select
                 data-testid="scene3d-sky-kind"
-                value={environment.sky.kind}
-                onChange={(e) => patchSky({ kind: e.target.value as Sky3DKind })}
+                value={displayedSkyKind}
+                onChange={(e) => handleSkyKindChange(e.target.value as Sky3DKind)}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
               >
                 {SKY3D_KINDS.map((k) => (
@@ -89,7 +134,77 @@ export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnviro
               </select>
             </label>
 
-            {environment.sky.kind !== 'image' ? (
+            {showImageSkyControls ? (
+              <>
+                <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">
+                    {t('scene3dLights.scene.skyImage')}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <select
+                      data-testid="scene3d-sky-image"
+                      disabled={imageOptions.length === 0}
+                      value={environment.sky.mediaId}
+                      onChange={(e) => {
+                        const mediaId = e.target.value
+                        if (!mediaId) {
+                          handleClearSkyImage()
+                          return
+                        }
+                        setAwaitingImagePick(false)
+                        patchSky({ kind: 'image', mediaId })
+                      }}
+                      className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] disabled:opacity-60"
+                    >
+                      {imageOptions.length === 0 ? (
+                        <option value="">{t('scene3dLights.scene.skyImageEmpty')}</option>
+                      ) : (
+                        <>
+                          <option value="">{t('scene3dLights.scene.skyImageSelect')}</option>
+                          {imageOptions.map((img) => (
+                            <option key={img.id} value={img.id}>
+                              {img.label}
+                            </option>
+                          ))}
+                        </>
+                      )}
+                    </select>
+                    {environment.sky.mediaId ? (
+                      <button
+                        type="button"
+                        data-testid="scene3d-sky-image-clear"
+                        onClick={handleClearSkyImage}
+                        className="h-6 shrink-0 rounded border border-border px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                      >
+                        {t('scene3dLights.scene.skyImageClear')}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">
+                    {t('scene3dLights.scene.skyRotation')}
+                  </span>
+                  <input
+                    type="number"
+                    step={1}
+                    disabled={!environment.sky.mediaId}
+                    data-testid="scene3d-sky-rotation"
+                    value={Number(environment.sky.rotationDeg.toFixed(1))}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      if (Number.isFinite(v) && environment.sky?.mediaId) {
+                        patchSky({ kind: 'image', rotationDeg: v })
+                      }
+                    }}
+                    className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-60"
+                  />
+                </label>
+              </>
+            ) : null}
+
+            {!showImageSkyControls ? (
               <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.scene.skyColor')}
@@ -104,7 +219,7 @@ export function Scene3DEnvironmentPanel({ environment, onChange }: Scene3DEnviro
               </div>
             ) : null}
 
-            {environment.sky.kind === 'gradient' ? (
+            {displayedSkyKind === 'gradient' ? (
               <>
                 <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground">

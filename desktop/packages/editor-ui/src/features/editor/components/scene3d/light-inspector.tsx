@@ -126,7 +126,6 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
         <input
           type="number"
           min={0}
-          max={20}
           step={0.1}
           data-testid="light-intensity-input"
           value={Number(light.intensity.toFixed(2))}
@@ -314,7 +313,7 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
                 <input
                   type="number"
                   min={0}
-                  max={500}
+                  max={1000}
                   step={2}
                   data-testid="light-shadow-light-size"
                   value={Number(light.shadowLightSize.toFixed(1))}

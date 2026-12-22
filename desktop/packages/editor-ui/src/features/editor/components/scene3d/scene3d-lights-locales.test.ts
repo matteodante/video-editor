@@ -7,6 +7,7 @@ import {
   FOG3D_MODES,
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
+  SHADOW_RESOLUTIONS,
   SKY3D_KINDS,
 } from './types'
 
@@ -85,6 +86,11 @@ const KEYS = [
   'scene3dLights.scene.skyColor',
   'scene3dLights.scene.skyTopColor',
   'scene3dLights.scene.skyBottomColor',
+  'scene3dLights.scene.skyImage',
+  'scene3dLights.scene.skyImageSelect',
+  'scene3dLights.scene.skyImageEmpty',
+  'scene3dLights.scene.skyImageClear',
+  'scene3dLights.scene.skyRotation',
   'scene3dLights.scene.skyIntensity',
   'scene3dLights.scene.fogTitle',
   'scene3dLights.scene.fogMode',

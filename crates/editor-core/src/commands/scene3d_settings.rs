@@ -500,42 +500,33 @@ pub(super) fn exec(
             material,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
-            let is_extruded = tl.extrusions.contains_key(item_id);
-            let layer = tl
+            let idx = tl
                 .layers
-                .iter_mut()
-                .find(|l| l.id == *item_id)
+                .iter()
+                .position(|l| l.id == *item_id)
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("layer `{item_id}`"),
                 })?;
-            if material.is_some() {
-                if matches!(layer.content, crate::project::Content::GltfModel(_)) {
-                    return Err(SessionError::Invalid {
-                        reason: format!(
-                            "layer `{item_id}` is a glTF model; use glTF material overrides instead of `material3d`"
-                        ),
-                    });
-                }
-                if matches!(layer.content, crate::project::Content::Null) {
-                    return Err(SessionError::Invalid {
-                        reason: format!("null layer `{item_id}` cannot use `material3d`"),
-                    });
-                }
-                if is_extruded {
-                    return Err(SessionError::Invalid {
-                        reason: format!(
-                            "extruded layer `{item_id}` uses extrusion materials; use `setExtrusion` instead of `material3d`"
-                        ),
-                    });
-                }
-                if !layer.transform_3d.is_3d {
-                    return Err(SessionError::Invalid {
-                        reason: format!(
-                            "layer `{item_id}` is 2D; enable 3D with `setTransform3d` before setting `material3d`"
-                        ),
-                    });
-                }
+            if material.is_some()
+                && let Some(reason) = tl.layer_material_3d_ineligible(&tl.layers[idx])
+            {
+                let msg = match reason {
+                    crate::project::Material3dIneligible::GltfModel => format!(
+                        "layer `{item_id}` is a glTF model; use glTF material overrides instead of `material3d`"
+                    ),
+                    crate::project::Material3dIneligible::Null => {
+                        format!("null layer `{item_id}` cannot use `material3d`")
+                    }
+                    crate::project::Material3dIneligible::Extruded => format!(
+                        "extruded layer `{item_id}` uses extrusion materials; use `setExtrusion` instead of `material3d`"
+                    ),
+                    crate::project::Material3dIneligible::Not3d => format!(
+                        "layer `{item_id}` is 2D; enable 3D with `setTransform3d` before setting `material3d`"
+                    ),
+                };
+                return Err(SessionError::Invalid { reason: msg });
             }
+            let layer = &mut tl.layers[idx];
             let old_material = layer.material_3d;
             let (from, dur) = (layer.from, layer.duration_in_frames);
             layer.material_3d = match material {

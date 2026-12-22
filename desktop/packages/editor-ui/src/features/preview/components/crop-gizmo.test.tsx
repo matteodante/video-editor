@@ -2,6 +2,7 @@ import type { ComponentProps, MouseEvent as ReactMouseEvent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTimelineVideoItem } from '@/features/timeline/test-helpers'
+import type { ImageItem } from '@/types/timeline'
 import { useGizmoStore } from '../stores/gizmo-store'
 import type { GizmoHandles } from './gizmo-handles'
 import { TransformGizmo } from './transform-gizmo'
@@ -121,5 +122,48 @@ describe('crop handle interaction', () => {
     move('mouseup', 48, 0)
     expect(commit).not.toHaveBeenCalled()
     expect(useGizmoStore.getState().preview?.clip?.properties).toEqual({ fadeIn: 3 })
+  })
+
+  it('respects image fit modes (cover and stretch) in the crop gizmo', () => {
+    const size = { width: 200, height: 200 }
+    const renderImage = (fit?: 'contain' | 'cover' | 'stretch') => {
+      const item: ImageItem = {
+        id: `img-${fit ?? 'default'}`,
+        type: 'image',
+        trackId: 't1',
+        from: 0,
+        durationInFrames: 30,
+        label: 'photo.png',
+        src: '',
+        mediaId: 'm-img',
+        sourceWidth: 200,
+        sourceHeight: 100,
+        fit,
+        crop: { left: 0.25 },
+        transform: { width: 200, height: 200, x: 0, y: 0 },
+      }
+      renderToStaticMarkup(
+        <TransformGizmo
+          item={item}
+          coordParams={{
+            projectSize: size,
+            playerSize: size,
+            containerRect: { left: 0, top: 0, ...size } as DOMRect,
+            zoom: 1,
+          }}
+          onTransformStart={vi.fn()}
+          onTransformEnd={vi.fn()}
+          onCropEnd={vi.fn()}
+        />,
+      )
+      return handles.cropRect
+    }
+
+    // Contain letterboxes 200x100 inside 200x200 -> top: 50, height: 100
+    expect(renderImage('contain')).toMatchObject({ left: 50, top: 50, width: 150, height: 100 })
+    // Stretch fills 200x200 -> top: 0, height: 200, left: 50, width: 150
+    expect(renderImage('stretch')).toMatchObject({ left: 50, top: 0, width: 150, height: 200 })
+    // Cover scales 200x100 to 400x200 centered (-100..300); left crop 25% of 400 is 100 -> left: 0, top: 0, width: 200, height: 200
+    expect(renderImage('cover')).toMatchObject({ left: 0, top: 0, width: 200, height: 200 })
   })
 })

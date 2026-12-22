@@ -204,7 +204,7 @@ export function TransformGizmo({
   )
 
   const sourceDimensions = useMemo(() => {
-    if (item.type !== 'video' && item.type !== 'composition') return null
+    if (item.type !== 'video' && item.type !== 'image' && item.type !== 'composition') return null
     return (
       getSourceDimensions(item) ?? {
         width: Math.max(1, currentTransform.width),
@@ -242,7 +242,9 @@ export function TransformGizmo({
   const cropLayout = useMemo(() => {
     if (!sourceDimensions || hasCornerPin(item.cornerPin)) return null
     const fitMode = resolveMediaCropFitMode(
-      item.type === 'video' ? item : { type: item.type, transform: item.transform },
+      item.type === 'video' || item.type === 'image'
+        ? item
+        : { type: item.type, transform: item.transform },
       currentTransform.aspectRatioLocked,
     )
     return calculateMediaCropLayout(

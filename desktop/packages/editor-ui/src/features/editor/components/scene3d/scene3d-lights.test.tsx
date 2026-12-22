@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Scene3DSection } from '../properties-sidebar/clip-panel/scene3d-section'
+import { useSessionStore } from '@/features/editor/deps/timeline-store'
+import type { TimelineItem } from '@/types/timeline'
 import {
   ExtrusionInspector,
   GltfMaterialPanel,
   LayerMaterialInspector,
   LightInspector,
+  SHADOW_RESOLUTIONS,
   Scene3DEnvironmentPanel,
+  applySkyKindSelection,
+  clearSkyImageState,
+  collectProjectSkyImages,
   createDefaultExtrusion,
   createDefaultFog3D,
   createDefaultGltfModel,
@@ -20,6 +27,7 @@ import {
   normalizeLayerMaterial3D,
   normalizeLight3D,
   rgbUnitToHex,
+  supportsLayerMaterial3D,
 } from './index'
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -196,5 +204,157 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(html).toContain('data-testid="scene3d-mb-samples"')
     expect(html).toContain('data-testid="scene3d-mb-preview-samples"')
     expect(html).toContain('data-testid="scene3d-mb-accumulate-dof"')
+  })
+
+  it('aligns UI light and extrusion limits with Rust bounds', () => {
+    expect([...SHADOW_RESOLUTIONS]).toEqual([256, 512, 1024, 2048, 4096])
+
+    const lightHtml = renderToStaticMarkup(
+      <LightInspector light={createDefaultLight3D('spot-limits', 'spot')} onChange={() => {}} />,
+    )
+    expect(lightHtml).toContain('value="256"')
+    expect(lightHtml).toMatch(/max="1000"[^>]*data-testid="light-shadow-light-size"|data-testid="light-shadow-light-size"[^>]*max="1000"/)
+    expect(lightHtml).not.toMatch(/max="500"[^>]*data-testid="light-shadow-light-size"/)
+    expect(lightHtml).not.toMatch(/max="20"[^>]*data-testid="light-intensity-input"/)
+
+    const extHtml = renderToStaticMarkup(
+      <ExtrusionInspector extrusion={createDefaultExtrusion()} onChange={() => {}} />,
+    )
+    expect(extHtml).not.toMatch(/max="1000"[^>]*data-testid="extrusion-depth-input"/)
+    expect(extHtml).not.toMatch(/max="200"[^>]*data-testid="extrusion-bevel-depth"/)
+  })
+
+  it('renders a clearable project image picker and rotation control for image sky', () => {
+    const images = collectProjectSkyImages(
+      [
+        { id: 'img-sky', fileName: 'sunset.hdr', mimeType: 'image/vnd.radiance' },
+        { id: 'vid-1', fileName: 'clip.mp4', mimeType: 'video/mp4' },
+      ],
+      { 'img-2': '/tmp/clouds.png', 'aud-1': '/tmp/bgm.wav' },
+      null,
+    )
+    expect(images).toEqual([
+      { id: 'img-sky', label: 'sunset.hdr' },
+      { id: 'img-2', label: 'clouds.png' },
+    ])
+
+    // Switching to image sky without any images never produces an invalid Rust sky payload.
+    const emptySwitch = applySkyKindSelection(createDefaultSky3D(), 'image', [])
+    expect(emptySwitch.nextSky).toBeNull()
+    expect(emptySwitch.awaitingImage).toBe(true)
+
+    // Switching to image sky with available project images auto-selects the first image.
+    const populatedSwitch = applySkyKindSelection(createDefaultSky3D(), 'image', images)
+    expect(populatedSwitch.nextSky?.kind).toBe('image')
+    expect(populatedSwitch.nextSky?.mediaId).toBe('img-sky')
+
+    // Clearing the sky image resets mediaId and switches back to solid sky cleanly.
+    const cleared = clearSkyImageState(populatedSwitch.nextSky!)
+    expect(cleared.kind).toBe('solid')
+    expect(cleared.mediaId).toBe('')
+
+    const env = hydrateScene3DEnvironment({
+      linearShading: false,
+      sky: { ...createDefaultSky3D(), kind: 'image', mediaId: 'img-sky', rotationDeg: 45 },
+    })
+    const html = renderToStaticMarkup(
+      <Scene3DEnvironmentPanel environment={env} onChange={() => {}} availableImages={images} />,
+    )
+    expect(html).toContain('data-testid="scene3d-sky-image"')
+    expect(html).toContain('data-testid="scene3d-sky-image-clear"')
+    expect(html).toContain('data-testid="scene3d-sky-rotation"')
+    expect(html).toContain('sunset.hdr')
+    expect(html).toContain('clouds.png')
+    expect(html).toContain('value="45"')
+  })
+
+  it('hides LayerMaterialInspector for layers Rust setMaterial3d refuses and shows it for valid 3D layers', () => {
+    expect(supportsLayerMaterial3D({ type: 'image', is3d: true, hasExtrusion: false })).toBe(true)
+    expect(supportsLayerMaterial3D({ type: 'controller', is3d: true, hasExtrusion: false })).toBe(false)
+    expect(supportsLayerMaterial3D({ type: 'null', is3d: true, hasExtrusion: false })).toBe(false)
+    expect(supportsLayerMaterial3D({ type: 'adjustment', is3d: true, hasExtrusion: false })).toBe(false)
+    expect(supportsLayerMaterial3D({ type: 'shape', isMask: true, is3d: true, hasExtrusion: false })).toBe(false)
+    expect(supportsLayerMaterial3D({ type: 'gltf', isGltf: true, is3d: true, hasExtrusion: false })).toBe(false)
+    expect(supportsLayerMaterial3D({ type: 'shape', is3d: true, hasExtrusion: true })).toBe(false)
+    expect(supportsLayerMaterial3D({ type: 'image', is3d: false, hasExtrusion: false })).toBe(false)
+    const renderSection = (item: TimelineItem, extraDoc: Record<string, unknown> = {}) => {
+      useSessionStore.setState({
+        lastCommittedDoc: {
+          schemaVersion: '2.1',
+          id: 'p1',
+          name: 'p1',
+          metadata: { width: 1280, height: 720, fps: 30 },
+          timeline: {
+            tracks: [{ id: 't1', kind: 'video', order: 0, items: [] }],
+            items: [{ ...item, transform3d: { is3d: true }, ...extraDoc }],
+            transitions: [],
+            keyframes: [],
+          },
+        } as unknown as ReturnType<typeof useSessionStore.getState>['lastCommittedDoc'],
+      })
+      return renderToStaticMarkup(<Scene3DSection items={[item]} />)
+    }
+
+    const controllerItem: TimelineItem = {
+      id: 'ctrl-3d',
+      type: 'controller',
+      controllerKind: 'null',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Null 1',
+    }
+    const adjustmentItem: TimelineItem = {
+      id: 'adj-3d',
+      type: 'adjustment',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Adjustment',
+      effects: [],
+    }
+    const maskShapeItem: TimelineItem = {
+      id: 'mask-3d',
+      type: 'shape',
+      shapeType: 'rectangle',
+      isMask: true,
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Mask',
+      fillColor: '#ffffff',
+    }
+    const extrudedShapeItem: TimelineItem = {
+      id: 'ext-3d',
+      type: 'shape',
+      shapeType: 'rectangle',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Extruded',
+      fillColor: '#ffffff',
+    }
+    const validImageItem: TimelineItem = {
+      id: 'img-3d',
+      type: 'image',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Photo.png',
+      src: '',
+      mediaId: 'm-1',
+    }
+
+    expect(renderSection(validImageItem)).toContain('data-testid="scene3d-layer-material-inspector"')
+    expect(renderSection(controllerItem)).not.toContain('data-testid="scene3d-layer-material-inspector"')
+    expect(renderSection(adjustmentItem)).not.toContain('data-testid="scene3d-layer-material-inspector"')
+    expect(renderSection(maskShapeItem)).not.toContain('data-testid="scene3d-layer-material-inspector"')
+    expect(renderSection(extrudedShapeItem, { extrusion: { depth: 20 } })).not.toContain(
+      'data-testid="scene3d-layer-material-inspector"',
+    )
+    expect(renderSection(validImageItem, { type: 'null' })).not.toContain(
+      'data-testid="scene3d-layer-material-inspector"',
+    )
+    useSessionStore.setState({ lastCommittedDoc: null })
   })
 })
