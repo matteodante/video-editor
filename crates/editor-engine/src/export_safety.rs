@@ -8,7 +8,7 @@ use editor_core::effects::{Effect, layer_ref};
 use editor_core::project::{
     Content, Draw, Layer, RenderProject, ShadowPiece, Timeline, TrackMatteMode,
 };
-use editor_core::scene3d::scene_has_3d;
+use editor_core::scene3d::{resolve_layer_transform_3d, scene_has_3d};
 use editor_core::timeline::motion_blur::plan_retime_frames;
 use editor_core::timeline::video::source_frame;
 use std::collections::HashMap;
@@ -422,18 +422,32 @@ where
                 return Ok(false);
             };
             let size = (nested.canvas.0 as u32, nested.canvas.1 as u32);
-            let bypass_2d_place =
-                in_3d && (layer.transform_3d.is_3d || layer.collapse_transformations);
-            if !bypass_2d_place
+            let collapsed_3d = in_3d
+                && layer.collapse_transformations
+                && (layer.transform_3d.is_3d || scene_has_3d(scene.project, &nested, local, true));
+            let local_3d_comp = in_3d && !collapsed_3d && layer.transform_3d.is_3d;
+            if local_3d_comp {
+                let resolved = resolve_layer_transform_3d(scene, layer, frame);
+                if !resolved.width.is_finite()
+                    || !resolved.height.is_finite()
+                    || resolved.width <= 0.0
+                    || resolved.height <= 0.0
+                    || resolved.opacity <= 1.0e-5
+                {
+                    return Ok(false);
+                }
+            } else if !collapsed_3d
                 && layer.pin.is_none()
                 && matches!(place(scene, layer, size, frame), Ok(None))
             {
                 return Ok(false);
             }
-            let nested_3d = in_3d && layer.collapse_transformations;
-            visit_exported_layers_inner(&nested, local, nested_3d, reading, visit)?;
-            if bypass_2d_place {
-                return Ok(!layer.collapse_transformations);
+            visit_exported_layers_inner(&nested, local, collapsed_3d, reading, visit)?;
+            if collapsed_3d {
+                return Ok(false);
+            }
+            if local_3d_comp {
+                return Ok(true);
             }
             if layer.pin.is_some()
                 && matches!(pin_layer(scene, layer, Some(size), None, frame), Ok(None))

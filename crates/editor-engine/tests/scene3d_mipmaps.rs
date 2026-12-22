@@ -297,6 +297,132 @@ fn distant_oblique_3d_checkerboard_uses_mips_and_avoids_shimmer() {
 }
 
 #[test]
+fn lit_3d_quad_clamps_uv_edges_without_wrapping_opposite_side() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let (w, h) = (320u32, 180u32);
+    // Top half bright white, bottom half pure black: Repeat addressing under linear/anisotropic
+    // filtering wraps black into the top edge of an oblique lit 3D quad.
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        let v = if y < 32 { 240u8 } else { 0u8 };
+        for _ in 0..64u32 {
+            pixels.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let split_pic = Picture::upload(&gpu.device, &gpu.queue, &pixels, (64, 64));
+    let mut media: HashMap<String, (Picture, (u32, u32))> = HashMap::new();
+    media.insert("split".into(), (split_pic, (64, 64)));
+
+    let json = format!(
+        r##"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "metadata": {{"width": {w}, "height": {h}, "fps": 30, "backgroundColor": "#000000"}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "Floor", "kind": "video", "order": 0, "visible": true}}],
+                "items": [{{
+                    "id": "card", "type": "image", "mediaId": "split", "trackId": "t0",
+                    "from": 0, "durationInFrames": 30,
+                    "transform": {{"x": 0, "y": 0, "width": 520, "height": 520, "rotation": 0, "opacity": 1}},
+                    "transform3d": {{"is3d": true, "position": [0, 62, 55], "rotation": [-90, 0, 0]}}
+                }}],
+                "cameras": [{{
+                    "id": "cam", "name": "Cam", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                    "mode": "twoNode",
+                    "position": [0, -165, -400],
+                    "pointOfInterest": [0, 40, 35],
+                    "focalLengthMm": 45,
+                    "filmSizeMm": 36
+                }}],
+                "lights": [{{
+                    "id": "amb", "name": "Ambient", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                    "kind": "ambient", "color": [1, 1, 1], "intensity": 1.0, "castsShadows": false
+                }}],
+                "transitions": [],
+                "keyframes": []
+            }}
+        }}"##
+    );
+    let project = Project::parse(&json).expect("parse lit clamp test project");
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+    let renderer = Scene3dRenderer::new(
+        &gpu.device,
+        format,
+        WorkingFormat::Float16,
+        compositor.pool().clone(),
+    );
+    let mut cache = Scene3dAssetCache::default();
+    let pictures = |id: &str| media.get(id).map(|(p, sz)| (p, *sz));
+    let drawer = FrameDrawer {
+        device: &gpu.device,
+        queue: Some(&gpu.queue),
+        compositor: &compositor,
+        format,
+        project: &project,
+        pictures: &pictures,
+        place: &place,
+        text: None,
+        lottie: None,
+        transitions: None,
+        effects: None,
+        pin: None,
+        video: None,
+        media_paths: None,
+        node_cache: None,
+        color: None,
+    };
+    let target_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("scene3d clamp target"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let (placed, _) = execute_scene_3d_with_cache(
+        &drawer,
+        &renderer,
+        &mut cache,
+        &mut enc,
+        0,
+        (w, h),
+        false,
+        Scene3dViewOptions::default(),
+    )
+    .expect("execute lit clamp scene");
+    let resolved = drawer.resolve(&placed).expect("resolve");
+    drawer
+        .composite_frame(&mut enc, &target_tex, &resolved, OutputTarget::Sdr)
+        .expect("composite");
+    gpu.queue.submit([enc.finish()]);
+    let rgba = readback_rgba8(&gpu, &target_tex);
+    drop(resolved);
+    drop(placed);
+    drop(cache);
+    assert_eq!(compositor.pool().live_bytes(), 0);
+
+    // Find the first non-black row along x = w / 2 (the far edge of the quad, v ≈ 0, bright white).
+    let cx = w / 2;
+    let top_y = (0..h)
+        .find(|&y| pixel(&rgba, w, cx, y)[0] > 10)
+        .expect("expected lit quad to be visible at center x");
+    let edge_luma = pixel(&rgba, w, cx, top_y)[0];
+    let inner_luma = pixel(&rgba, w, cx, top_y + 4)[0];
+    assert!(
+        edge_luma.abs_diff(inner_luma) <= 8,
+        "lit 3D quad far edge wrapped dark opposite side: edge={edge_luma}, inner={inner_luma} at y={top_y}"
+    );
+}
+
+#[test]
 #[ignore = "needs --release and an uncontended GPU"]
 fn perf_20_layer_3d_1080p_mipmaps() {
     let gpu = Gpu::new(true).expect("GPU");

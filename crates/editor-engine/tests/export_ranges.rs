@@ -393,12 +393,49 @@ fn an_export_checks_clips_read_only_by_cross_layer_effects() {
 #[test]
 fn an_export_checks_3d_compositions_of_zero_size() {
     let sized_0 = json!({ "transform": { "x": 0, "y": 0, "width": 0, "height": 0 } });
-    // A 3D composition sized 0x0 is still rasterized at >=2x2 by the 3D bin executor, so it reads its child.
+    // A non-collapsed 3D composition sized 0x0 draws nothing and skips rasterization of its child.
     let comp_3d = compound(
         0,
         40,
-        with(sized_0, json!({ "transform3d": { "is3d": true } })),
+        with(sized_0.clone(), json!({ "transform3d": { "is3d": true } })),
     );
     let nested_3d = nesting(json!([comp_3d]), 30, json!([steady(0, 10), shaky(10, 10)]));
-    assert_refused("3d composition sized 0", nested_3d, &[10..20]);
+    assert_refused("3d composition sized 0", nested_3d, &[]);
+
+    // A non-collapsed 3D composition with non-zero size still reads its child.
+    let sized_ok = json!({ "transform": { "x": 0, "y": 0, "width": 64, "height": 64 } });
+    let comp_3d_ok = compound(
+        0,
+        40,
+        with(sized_ok, json!({ "transform3d": { "is3d": true } })),
+    );
+    let nested_3d_ok = nesting(
+        json!([comp_3d_ok]),
+        30,
+        json!([steady(0, 10), shaky(10, 10)]),
+    );
+    assert_refused("3d composition non-zero", nested_3d_ok, &[10..20]);
+
+    // A collapsed 3D composition flattens its children into the parent scene regardless of its own size.
+    let comp_3d_collapsed = compound(
+        0,
+        40,
+        with(
+            sized_0,
+            json!({
+                "collapseTransformations": true,
+                "transform3d": { "is3d": true }
+            }),
+        ),
+    );
+    let nested_3d_collapsed = nesting(
+        json!([comp_3d_collapsed]),
+        30,
+        json!([steady(0, 10), shaky(10, 10)]),
+    );
+    assert_refused(
+        "collapsed 3d composition sized 0",
+        nested_3d_collapsed,
+        &[10..20],
+    );
 }
