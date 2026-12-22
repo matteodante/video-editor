@@ -26,7 +26,7 @@ type ProjectMediaReadResult =
   | { kind: 'missing'; mediaId: string }
   | { kind: 'error'; error: unknown }
 
-const PROJECT_MEDIA_ITEM_TYPES = new Set(['video', 'audio', 'image'])
+const PROJECT_MEDIA_ITEM_TYPES = new Set(['video', 'audio', 'image', 'lottie', 'gltf', 'gltfModel'])
 
 const LINKS_VERSION = '1.0'
 
@@ -69,14 +69,23 @@ function collectMediaIdsFromItems(
   }
 }
 
+/** The panorama of a 3D scene's sky is a reference to a library file, like a layer's media. */
+function collectSkyMediaId(timeline: object, mediaIds: Set<string>): void {
+  const { scene3d } = timeline as { scene3d?: { sky?: { mediaId?: unknown } | null } }
+  const mediaId = scene3d?.sky?.mediaId
+  if (typeof mediaId === 'string' && mediaId) mediaIds.add(mediaId)
+}
+
 function collectProjectTimelineMediaIds(
   project: Pick<Project, 'timeline'> | null | undefined,
 ): string[] {
   if (!project?.timeline) return []
   const mediaIds = new Set<string>()
   collectMediaIdsFromItems(project.timeline.items, mediaIds)
+  collectSkyMediaId(project.timeline, mediaIds)
   for (const composition of project.timeline.compositions ?? []) {
     collectMediaIdsFromItems(composition.items, mediaIds)
+    collectSkyMediaId(composition, mediaIds)
   }
   return [...mediaIds]
 }
