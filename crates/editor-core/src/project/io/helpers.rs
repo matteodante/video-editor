@@ -39,7 +39,6 @@ pub(super) const TIMELINE_KEYS: &[&str] = &[
     "audioBuses",
     "cameras",
     "lights",
-    "extrusions",
     "scene3d",
     "currentFrame",
     "zoomLevel",
@@ -68,7 +67,6 @@ pub(super) const COMPOSITION_KEYS: &[&str] = &[
     "busAudioEq",
     "cameras",
     "lights",
-    "extrusions",
     "scene3d",
 ];
 
