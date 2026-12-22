@@ -538,6 +538,36 @@ impl GltfModelRef {
     }
 }
 
+/// Composition-wide 3D scene settings (shading space, sky, fog, 3D motion blur).
+/// All fields default to the legacy/off behaviour so existing projects render byte-identically.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene3dSettings {
+    /// When true, 3D lighting, blending, sky, fog, and DoF compute in linear light
+    /// (decoding display sRGB textures/materials on input and encoding back to sRGB on output
+    /// unless the project is already colour-managed in a scene-linear working space).
+    pub linear_shading: bool,
+}
+
+/// Exact IEC 61966-2-1 sRGB-to-linear transfer function for a single channel.
+pub fn srgb_to_linear_f32(c: f32) -> f32 {
+    let x = c.max(0.0);
+    if x <= 0.04045 {
+        x / 12.92
+    } else {
+        ((x + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Exact IEC 61966-2-1 linear-to-sRGB transfer function for a single channel.
+pub fn linear_to_srgb_f32(c: f32) -> f32 {
+    let x = c.max(0.0);
+    if x <= 0.0031308 {
+        x * 12.92
+    } else {
+        1.055 * x.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 /// Evaluated 3D light parameters ready for GPU uniform upload and shadow-map rendering.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedLight3D {

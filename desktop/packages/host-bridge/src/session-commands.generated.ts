@@ -59,6 +59,7 @@ export interface PromotedControlSpec { readonly id: string; readonly name?: stri
 export type RateStretchRippleMode = 'always' | 'growthOnly' | 'overlapOnly' | 'none'
 export interface RateStretchTarget { readonly item_id: string; readonly new_from: number; readonly new_duration: number; readonly new_speed: number; readonly linked_item_ids?: readonly string[] | null; readonly keep_speed_curve?: boolean }
 export interface RollPair { readonly leftItemId: string; readonly rightItemId: string }
+export interface Scene3dSettingsPatch { readonly linearShading?: boolean | null }
 export interface SolvedCameraKeyframe { readonly frame: number; readonly position: readonly [number, number, number]; readonly orientation: readonly [number, number, number]; readonly zoomPx?: number | null }
 export interface SourceRange { readonly start: number; readonly end: number }
 export interface SourceRangeCutTarget { readonly item_id: string; readonly ranges: readonly SourceRange[] }
@@ -192,6 +193,7 @@ export type EditorCommand =
   | { readonly op: 'updateLight3d'; readonly composition_id?: string | null; readonly light_id: string; readonly patch: Light3dPatch }
   | { readonly op: 'removeLight3d'; readonly composition_id?: string | null; readonly light_id: string }
   | { readonly op: 'setExtrusion'; readonly composition_id?: string | null; readonly item_id: string; readonly extrusion?: ExtrusionSettingsSpec | null }
+  | { readonly op: 'setScene3dSettings'; readonly composition_id?: string | null; readonly patch: Scene3dSettingsPatch }
   | { readonly op: 'addGltfModel'; readonly composition_id?: string | null; readonly id: string; readonly track_id: string; readonly from?: number; readonly duration_in_frames: number; readonly media_id: string; readonly scale?: number | null; readonly ibl_intensity?: number | null; readonly casts_shadows?: boolean | null; readonly receives_shadows?: boolean | null; readonly position?: readonly [number, number, number] | null; readonly rotation?: readonly [number, number, number] | null }
   | { readonly op: 'applyCameraSolve'; readonly composition_id?: string | null; readonly camera_id: string; readonly camera_name?: string | null; readonly track_id?: string | null; readonly from?: number; readonly duration_in_frames: number; readonly focal_length_mm: number; readonly film_size_mm?: number | null; readonly zoom_px?: number | null; readonly keyframes: readonly SolvedCameraKeyframe[]; readonly spawn_target?: GroundPlaneSpawnSpec | null; readonly timeline_frames?: boolean }
   | { readonly op: 'createMulticamSequence'; readonly composition_id?: string | null; readonly sequence_id: string; readonly item_id: string; readonly track_id: string; readonly name?: string; readonly from: number; readonly duration_in_frames: number; readonly angles: readonly MulticamAngle[]; readonly audio_mode?: MulticamAudioMode; readonly sync_method?: MulticamSyncMethod; readonly active_angle?: number; readonly replace_item_ids?: readonly string[] }
@@ -310,6 +312,7 @@ export const EDITOR_COMMAND_OPS = [
   'updateLight3d',
   'removeLight3d',
   'setExtrusion',
+  'setScene3dSettings',
   'addGltfModel',
   'applyCameraSolve',
   'createMulticamSequence',

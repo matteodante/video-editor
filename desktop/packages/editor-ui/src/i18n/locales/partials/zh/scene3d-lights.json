@@ -58,6 +58,9 @@
       "baseColorTint": "基础色调",
       "castsShadows": "投射阴影",
       "receivesShadows": "接收阴影"
+    },
+    "scene": {
+      "linearShading": "线性光照着色"
     }
   }
 }

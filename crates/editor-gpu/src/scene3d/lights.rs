@@ -20,6 +20,45 @@ pub const MAX_SHADOW_MAPS: usize = 4;
 /// Resolution of the pooled 2x2 shadow atlas (`1024x1024` per quadrant).
 pub const SHADOW_ATLAS_SIZE: u32 = 2048;
 
+/// Per-bin shading and color-space controls for [`crate::scene3d::Scene3dRenderer`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scene3dShadingOptions {
+    /// Compute lighting, blending, sky, fog, and DoF in unclamped linear light inside the 3D bin.
+    pub linear_shading: bool,
+    /// Decode sRGB input textures to linear inside 3D shaders (`linear_shading && !color_managed`).
+    pub decode_srgb_input: bool,
+    /// Encode linear bin output back to sRGB during finalization (`linear_shading && !color_managed`).
+    pub encode_srgb_output: bool,
+}
+
+impl Scene3dShadingOptions {
+    pub fn legacy() -> Self {
+        Self::default()
+    }
+
+    pub fn linear_srgb() -> Self {
+        Self {
+            linear_shading: true,
+            decode_srgb_input: true,
+            encode_srgb_output: true,
+        }
+    }
+
+    pub fn for_scene(linear_shading: bool, color_managed: bool) -> Self {
+        if !linear_shading {
+            Self::legacy()
+        } else if color_managed {
+            Self {
+                linear_shading: true,
+                decode_srgb_input: false,
+                encode_srgb_output: false,
+            }
+        } else {
+            Self::linear_srgb()
+        }
+    }
+}
+
 /// Pooled `Depth32Float` shadow atlas returned to [`TexturePool`] immediately on drop.
 pub struct ShadowAtlas {
     pub depth: PooledTexture,
@@ -277,15 +316,16 @@ pub fn shadow_atlas_quadrant_rect(slot: i32) -> [f32; 4] {
     }
 }
 
-/// Packs `SceneLightUniforms` (1376 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.
+/// Packs `SceneLightUniforms` (1392 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.
 pub fn pack_scene_light_uniforms(
     camera: &Scene3dCamera,
     lights: &[ResolvedLight3D],
     shadow_slots: &[i32; MAX_GPU_LIGHTS],
     atlas: &ShadowAtlas,
     global_ibl_scale: f32,
+    shading: Scene3dShadingOptions,
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(1376);
+    let mut out = Vec::with_capacity(1392);
     let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| {
         for &v in vals {
             buf.extend_from_slice(&v.to_le_bytes());
@@ -310,6 +350,16 @@ pub fn pack_scene_light_uniforms(
     let inv_h = 1.0 / (atlas.size.1.max(1) as f32);
     let has_atlas = if atlas.shadow_count > 0 { 1.0 } else { 0.0 };
     push_f32s(&mut out, &[active_count, inv_w, inv_h, has_atlas]);
+    // shading_flags (16 bytes)
+    push_f32s(
+        &mut out,
+        &[
+            if shading.decode_srgb_input { 1.0 } else { 0.0 },
+            if shading.linear_shading { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+        ],
+    );
 
     // 8 x LightEntry (8 * 160 = 1280 bytes)
     for (i, &slot) in shadow_slots.iter().enumerate().take(MAX_GPU_LIGHTS) {
@@ -363,7 +413,7 @@ pub fn pack_scene_light_uniforms(
         }
     }
 
-    debug_assert_eq!(out.len(), 1376);
+    debug_assert_eq!(out.len(), 1392);
     out
 }
 

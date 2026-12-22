@@ -17,9 +17,9 @@ pub use types::{
     CustomCameraOrbit, Draw, EmbeddedAudio, ExtrusionBevelStyle, ExtrusionMaterial,
     ExtrusionSettings, GltfModelRef, Layer, LayerStyle, Light3D, Light3DKind, LightFalloff,
     MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MediaFit, MetadataValue, MotionBlurSpec,
-    Project, ResolvedLight3D, Scene3dCameraState, ShadowPiece, ShadowRange, StabilizationSettings,
-    Timeline, TimelineMarker, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw,
-    TriangleDirection, WorkingFormat,
+    Project, ResolvedLight3D, Scene3dCameraState, Scene3dSettings, ShadowPiece, ShadowRange,
+    StabilizationSettings, Timeline, TimelineMarker, TrackMatte, TrackMatteMode, Transform3D,
+    TransitionDraw, TriangleDirection, WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -424,6 +424,9 @@ impl Project {
                     format!("{:?}", comp.timeline.masks).hash(h);
                     format!("{:?}", comp.timeline.transitions).hash(h);
                     format!("{:?}", comp.timeline.windows).hash(h);
+                    if comp.timeline.scene_3d != Scene3dSettings::default() {
+                        format!("{:?}", comp.timeline.scene_3d).hash(h);
+                    }
                     let mut kf_keys: Vec<&String> = comp.timeline.keyframes.keys().collect();
                     kf_keys.sort();
                     for k in kf_keys {
@@ -485,6 +488,9 @@ impl Project {
             }
             if let Some(color) = &self.color_management {
                 color.hash(h);
+            }
+            if self.timeline.scene_3d != Scene3dSettings::default() {
+                format!("{:?}", self.timeline.scene_3d).hash(h);
             }
             comps_hash.hash(h);
             tracks_hash.hash(h);

@@ -27,9 +27,10 @@ use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::pool::{PooledTexture, mip_level_count_for, texture_mip_bytes};
 use editor_gpu::scene3d::{
     GpuMesh, PbrDrawItem, PbrMaterialParams, ResolvedLight3D, Scene3dQuad, Scene3dRenderer,
-    Scene3dWireVertex, axis_gizmo_wireframe, camera_frustum_wireframe, extrude_contours,
-    light_gizmo_wireframe,
+    Scene3dShadingOptions, Scene3dWireVertex, axis_gizmo_wireframe, camera_frustum_wireframe,
+    extrude_contours, light_gizmo_wireframe,
 };
+use editor_types::scene3d::srgb_to_linear_f32;
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -840,6 +841,10 @@ fn render_3d_bin(
     frame: i64,
     omit_guide_layers: bool,
 ) -> Result<Picture, String> {
+    let shading = Scene3dShadingOptions::for_scene(
+        root_scene.timeline.scene_3d().linear_shading,
+        drawer.color.is_some(),
+    );
     let has_lights = !lights.is_empty();
     let has_pbr_items = items.iter().any(|item| {
         matches!(item.layer.content, Content::GltfModel(_))
@@ -863,6 +868,7 @@ fn render_3d_bin(
             emitters,
             frame,
             omit_guide_layers,
+            shading,
         );
     }
 
@@ -1101,6 +1107,19 @@ fn render_3d_bin(
                     continue;
                 }
                 let mut params = PbrMaterialParams::from(mat);
+                if shading.decode_srgb_input {
+                    params.base_color = [
+                        srgb_to_linear_f32(params.base_color[0]),
+                        srgb_to_linear_f32(params.base_color[1]),
+                        srgb_to_linear_f32(params.base_color[2]),
+                        params.base_color[3],
+                    ];
+                    params.emissive = [
+                        srgb_to_linear_f32(params.emissive[0]),
+                        srgb_to_linear_f32(params.emissive[1]),
+                        srgb_to_linear_f32(params.emissive[2]),
+                    ];
+                }
                 params.opacity *= ext.opacity;
                 pbr_draws.push(PbrDrawItem {
                     mesh: &cached.mesh,
@@ -1164,7 +1183,7 @@ fn render_3d_bin(
 
     let global_ibl = if has_lights { 0.35 } else { 1.0 };
     let out = if emitters.is_empty() {
-        renderer.render_lit_bin(
+        renderer.render_lit_bin_with_options(
             drawer.device,
             drawer.queue,
             encoder,
@@ -1175,14 +1194,22 @@ fn render_3d_bin(
             &pbr_draws,
             wireframe,
             global_ibl,
+            shading,
         )
     } else {
         let mut target = renderer.begin_bin(drawer.device, canvas_size);
         let cleared_by_quads = !unlit_quads.is_empty();
         if cleared_by_quads {
-            renderer.draw_quads_into(drawer.device, encoder, &mut target, camera, &unlit_quads);
+            renderer.draw_quads_into_with_options(
+                drawer.device,
+                encoder,
+                &mut target,
+                camera,
+                &unlit_quads,
+                shading,
+            );
         }
-        renderer.pbr().draw_meshes_into(
+        renderer.pbr().draw_meshes_into_with_options(
             drawer.device,
             drawer.queue,
             encoder,
@@ -1193,6 +1220,7 @@ fn render_3d_bin(
             lights,
             &pbr_draws,
             global_ibl,
+            shading,
         );
         if let (Some(ppass), Some(queue)) = (
             particle_pass,
@@ -1219,7 +1247,7 @@ fn render_3d_bin(
         if !wireframe.is_empty() {
             renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
         }
-        renderer.finalize_bin(drawer.device, encoder, target, camera)
+        renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading)
     };
     drop(pbr_draws);
     drop(temp_pooled_textures);
@@ -1242,6 +1270,7 @@ fn render_3d_bin_unlit(
     emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
     frame: i64,
     omit_guide_layers: bool,
+    shading: Scene3dShadingOptions,
 ) -> Result<Picture, String> {
     struct PreparedQuad {
         picture: Rc<Picture>,
@@ -1304,17 +1333,25 @@ fn render_3d_bin_unlit(
         .collect();
 
     if emitters.is_empty() {
-        return Ok(renderer.render_bin(
+        return Ok(renderer.render_bin_with_options(
             drawer.device,
             encoder,
             canvas_size,
             camera,
             &quads,
             wireframe,
+            shading,
         ));
     }
     let mut target = renderer.begin_bin(drawer.device, canvas_size);
-    renderer.draw_quads_into(drawer.device, encoder, &mut target, camera, &quads);
+    renderer.draw_quads_into_with_options(
+        drawer.device,
+        encoder,
+        &mut target,
+        camera,
+        &quads,
+        shading,
+    );
     if let (Some(ppass), Some(queue)) = (
         particle_pass,
         drawer
@@ -1340,7 +1377,7 @@ fn render_3d_bin_unlit(
     if !wireframe.is_empty() {
         renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
     }
-    Ok(renderer.finalize_bin(drawer.device, encoder, target, camera))
+    Ok(renderer.finalize_bin_with_options(drawer.device, encoder, target, camera, shading))
 }
 
 fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> LayerPlacement {

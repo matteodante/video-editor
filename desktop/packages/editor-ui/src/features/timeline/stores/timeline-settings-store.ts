@@ -11,6 +11,7 @@ interface TimelineSettingsState {
   isTimelineLoading: boolean
   rootCameras: unknown[]
   rootLights: unknown[]
+  rootScene3d: Record<string, unknown> | null
 }
 
 interface TimelineSettingsActions {
@@ -26,6 +27,7 @@ interface TimelineSettingsActions {
   setTimelineLoading: (loading: boolean) => void
   setRootCameras: (cameras: unknown[]) => void
   setRootLights: (lights: unknown[]) => void
+  setRootScene3d: (scene3d: Record<string, unknown> | null) => void
 }
 
 export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineSettingsActions>()(
@@ -40,6 +42,7 @@ export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineS
     isTimelineLoading: true,
     rootCameras: [],
     rootLights: [],
+    rootScene3d: null,
 
     setFps: (fps) => set({ fps }),
     setScrollPosition: (position) => set({ scrollPosition: position }),
@@ -68,5 +71,6 @@ export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineS
     setTimelineLoading: (loading) => set({ isTimelineLoading: loading }),
     setRootCameras: (cameras) => set({ rootCameras: cameras }),
     setRootLights: (lights) => set({ rootLights: lights }),
+    setRootScene3d: (scene3d) => set({ rootScene3d: scene3d }),
   }),
 )

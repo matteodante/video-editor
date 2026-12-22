@@ -251,6 +251,10 @@ impl Timeline {
         &self.extrusions
     }
 
+    pub fn scene_3d(&self) -> &super::types::Scene3dSettings {
+        &self.scene_3d
+    }
+
     pub fn markers(&self) -> &[super::types::TimelineMarker] {
         &self.markers
     }

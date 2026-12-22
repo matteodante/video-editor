@@ -20,7 +20,7 @@ pub use editor_types::layer::{
 pub use editor_types::scene3d::{
     Camera3D, CameraDepthOfField, CameraNodeMode, CameraViewPreset, CustomCameraOrbit,
     ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, Light3D, Light3DKind,
-    LightFalloff, ResolvedLight3D, Scene3dCameraState,
+    LightFalloff, ResolvedLight3D, Scene3dCameraState, Scene3dSettings,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -74,6 +74,8 @@ pub struct Timeline {
     pub(crate) lights: Vec<Light3D>,
     /// Per-layer 3D extrusion geometry & PBR material settings keyed by `Layer::id`.
     pub(crate) extrusions: BTreeMap<String, ExtrusionSettings>,
+    /// Composition-wide 3D scene settings (shading space, sky, fog, 3D motion blur).
+    pub(crate) scene_3d: Scene3dSettings,
     pub(crate) markers: Vec<TimelineMarker>,
 }
 

@@ -1,7 +1,7 @@
 use super::{
     Command, InverseOp, SessionDelta, SessionError, audio, camera_track, composition, effects,
-    keyframes, multicam, nle_trim, scene3d, scene3d_lights, structure, templates, text, timeline,
-    track, transcript,
+    keyframes, multicam, nle_trim, scene3d, scene3d_lights, scene3d_settings, structure, templates,
+    text, timeline, track, transcript,
 };
 use crate::project::Project;
 
@@ -191,6 +191,7 @@ fn execute_with_depth(
         | Command::RemoveLight3d { .. }
         | Command::SetExtrusion { .. }
         | Command::AddGltfModel { .. } => scene3d_lights::exec(project, cmd, &mut delta)?,
+        Command::SetScene3dSettings { .. } => scene3d_settings::exec(project, cmd, &mut delta)?,
         Command::ApplyCameraSolve { .. } => camera_track::exec(project, cmd, &mut delta)?,
         Command::CreateMulticamSequence { .. }
         | Command::SwitchMulticamAngle { .. }
@@ -561,6 +562,9 @@ pub(crate) fn apply_inverse(
         InverseOp::RestoreScene3d(_) => scene3d::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreScene3dLights(_) => {
             scene3d_lights::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RestoreScene3dSettings(_) => {
+            scene3d_settings::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreCameraSolve(_) => {
             camera_track::apply_inverse(project, inv, delta_command)

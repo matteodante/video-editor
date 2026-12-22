@@ -58,6 +58,9 @@
       "baseColorTint": "ベースカラーティント",
       "castsShadows": "シャドウを落とす",
       "receivesShadows": "シャドウを受ける"
+    },
+    "scene": {
+      "linearShading": "リニアライトシェーディング"
     }
   }
 }

@@ -58,6 +58,9 @@
       "baseColorTint": "Teinte de base",
       "castsShadows": "Projette des ombres",
       "receivesShadows": "Reçoit des ombres"
+    },
+    "scene": {
+      "linearShading": "Éclairage linéaire"
     }
   }
 }

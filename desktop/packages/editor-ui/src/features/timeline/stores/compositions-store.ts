@@ -27,6 +27,7 @@ export interface SubComposition {
   outPoint?: number | null
   cameras?: unknown[]
   lights?: unknown[]
+  scene3d?: Record<string, unknown>
 }
 
 function buildCompositionsMediaDependencyIds(compositions: SubComposition[]): string[] {

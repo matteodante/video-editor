@@ -3,7 +3,9 @@
 
 use crate::pool::TexturePool;
 use crate::scene3d::extrude::{PbrVertex, compute_bounds};
-use crate::scene3d::lights::{ShadowCaster, ShadowRenderer, pack_scene_light_uniforms};
+use crate::scene3d::lights::{
+    Scene3dShadingOptions, ShadowCaster, ShadowRenderer, pack_scene_light_uniforms,
+};
 use crate::scene3d::{Scene3dBinTarget, Scene3dCamera};
 use crate::working::{self, WorkingFormat};
 use editor_types::scene3d::{ExtrusionMaterial, ResolvedLight3D};
@@ -495,6 +497,35 @@ impl PbrMeshRenderer {
     pub fn draw_meshes_into(
         &self,
         device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        target: &mut Scene3dBinTarget,
+        clear_target: bool,
+        camera: &Scene3dCamera,
+        lights: &[ResolvedLight3D],
+        draws: &[PbrDrawItem<'_>],
+        global_ibl_scale: f32,
+    ) {
+        self.draw_meshes_into_with_options(
+            device,
+            queue,
+            encoder,
+            pool,
+            target,
+            clear_target,
+            camera,
+            lights,
+            draws,
+            global_ibl_scale,
+            Scene3dShadingOptions::legacy(),
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_meshes_into_with_options(
+        &self,
+        device: &wgpu::Device,
         _queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
         pool: &TexturePool,
@@ -504,6 +535,7 @@ impl PbrMeshRenderer {
         lights: &[ResolvedLight3D],
         draws: &[PbrDrawItem<'_>],
         global_ibl_scale: f32,
+        shading: Scene3dShadingOptions,
     ) {
         if draws.is_empty() {
             if clear_target {
@@ -551,8 +583,14 @@ impl PbrMeshRenderer {
             .render_shadow_atlas(device, encoder, pool, lights, &casters);
 
         // 2. Pack scene light uniforms & bind group.
-        let scene_bytes =
-            pack_scene_light_uniforms(camera, lights, &shadow_slots, &atlas, global_ibl_scale);
+        let scene_bytes = pack_scene_light_uniforms(
+            camera,
+            lights,
+            &shadow_slots,
+            &atlas,
+            global_ibl_scale,
+            shading,
+        );
         let scene_ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scene3d pbr scene uniform"),
             contents: &scene_bytes,

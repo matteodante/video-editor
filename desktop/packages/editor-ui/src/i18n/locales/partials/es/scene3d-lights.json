@@ -58,6 +58,9 @@
       "baseColorTint": "Tinte de color base",
       "castsShadows": "Proyecta sombras",
       "receivesShadows": "Recibe sombras"
+    },
+    "scene": {
+      "linearShading": "Sombreado en luz lineal"
     }
   }
 }

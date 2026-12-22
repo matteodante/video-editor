@@ -34,6 +34,7 @@ export interface ExportableSequence {
   audioBuses?: unknown[]
   cameras?: unknown[]
   lights?: unknown[]
+  scene3d?: Record<string, unknown>
   durationFrames: number
   inPoint: number | null
   outPoint: number | null
@@ -164,6 +165,9 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
       ...(audioBuses.length > 0 ? { audioBuses } : {}),
       ...(settings.rootCameras.length > 0 ? { cameras: settings.rootCameras } : {}),
       ...(settings.rootLights.length > 0 ? { lights: settings.rootLights } : {}),
+      ...(settings.rootScene3d && Object.keys(settings.rootScene3d).length > 0
+        ? { scene3d: settings.rootScene3d }
+        : {}),
       durationFrames: furthestItemEnd(root.items),
       ...range(heldRoot),
     }
@@ -190,6 +194,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     ...(audioBuses.length > 0 ? { audioBuses } : {}),
     ...(comp.cameras?.length ? { cameras: comp.cameras } : {}),
     ...(comp.lights?.length ? { lights: comp.lights } : {}),
+    ...(comp.scene3d && Object.keys(comp.scene3d).length > 0 ? { scene3d: comp.scene3d } : {}),
     durationFrames: comp.durationInFrames || furthestItemEnd(comp.items),
     ...range(stashed ?? comp),
   }

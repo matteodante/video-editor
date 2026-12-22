@@ -5,6 +5,7 @@ mod keyframes;
 mod patch;
 mod properties;
 mod read;
+mod scene3d;
 mod templates;
 mod text_shape;
 mod ui_meta_io;

@@ -6,7 +6,7 @@ struct QuadUniforms {
     uv_rect: vec4<f32>,
     // x: half_width, y: half_height, z: opacity, w: alpha_cutoff
     size_and_params: vec4<f32>,
-    // x: blend_mode (0 = normal), y: unused, z: unused, w: unused
+    // x: blend_mode (0 = normal), y: decode_srgb (>0.5), z: unused, w: unused
     flags: vec4<f32>,
 }
 
@@ -63,6 +63,22 @@ fn vs(@builtin(vertex_index) idx: u32) -> VsOut {
     return out;
 }
 
+fn srgb_to_linear_channel(c: f32) -> f32 {
+    let x = max(c, 0.0);
+    if (x <= 0.04045) {
+        return x / 12.92;
+    }
+    return pow((x + 0.055) / 1.055, 2.4);
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        srgb_to_linear_channel(c.r),
+        srgb_to_linear_channel(c.g),
+        srgb_to_linear_channel(c.b),
+    );
+}
+
 @fragment
 fn fs_premul(in: VsOut) -> @location(0) vec4<f32> {
     let sample = textureSample(picture, picture_sampler, in.uv);
@@ -70,5 +86,6 @@ fn fs_premul(in: VsOut) -> @location(0) vec4<f32> {
     if (alpha <= quad.size_and_params.w) {
         discard;
     }
-    return vec4<f32>(sample.rgb * alpha, alpha);
+    let rgb = select(sample.rgb, srgb_to_linear(sample.rgb), quad.flags.y > 0.5);
+    return vec4<f32>(rgb * alpha, alpha);
 }

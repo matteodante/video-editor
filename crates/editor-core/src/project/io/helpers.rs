@@ -39,6 +39,7 @@ pub(super) const TIMELINE_KEYS: &[&str] = &[
     "audioBuses",
     "cameras",
     "lights",
+    "scene3d",
     "currentFrame",
     "zoomLevel",
     "scrollPosition",
@@ -66,6 +67,7 @@ pub(super) const COMPOSITION_KEYS: &[&str] = &[
     "busAudioEq",
     "cameras",
     "lights",
+    "scene3d",
 ];
 
 pub(super) const LOTTIE_ITEM_KEYS: &[&str] = &[

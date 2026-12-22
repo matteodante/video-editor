@@ -58,6 +58,9 @@
       "baseColorTint": "기본 색상 틴트",
       "castsShadows": "그림자 생성",
       "receivesShadows": "그림자 수신"
+    },
+    "scene": {
+      "linearShading": "선형 광원 셰이딩"
     }
   }
 }

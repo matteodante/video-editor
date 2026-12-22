@@ -29,6 +29,7 @@ pub mod multicam;
 pub mod nle_trim;
 pub mod scene3d;
 pub mod scene3d_lights;
+pub mod scene3d_settings;
 pub mod structure;
 pub mod templates;
 pub mod text;
@@ -44,6 +45,7 @@ pub use nle_trim::{
 };
 pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
 pub use scene3d_lights::{ExtrusionMaterialSpec, ExtrusionSettingsSpec, Light3dPatch};
+pub use scene3d_settings::Scene3dSettingsPatch;
 pub use text::{
     AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
 };
@@ -920,6 +922,11 @@ pub enum Command {
         item_id: String,
         #[serde(default)]
         extrusion: Option<Box<scene3d_lights::ExtrusionSettingsSpec>>,
+    },
+    SetScene3dSettings {
+        #[serde(default)]
+        composition_id: Option<String>,
+        patch: Box<scene3d_settings::Scene3dSettingsPatch>,
     },
     AddGltfModel {
         #[serde(default)]

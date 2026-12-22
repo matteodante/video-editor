@@ -7,7 +7,7 @@ struct QuadUniforms {
     uv_rect: vec4<f32>,
     // x: half_width, y: half_height, z: opacity, w: alpha_cutoff
     size_and_params: vec4<f32>,
-    // x: blend_mode index, yzw: unused
+    // x: blend_mode index, y: decode_srgb (>0.5), zw: unused
     flags: vec4<f32>,
 }
 
@@ -214,9 +214,26 @@ fn dissolve_hash21(p: vec2<f32>) -> f32 {
     return fract((q.x + q.y) * q.z);
 }
 
+fn srgb_to_linear_channel(c: f32) -> f32 {
+    let x = max(c, 0.0);
+    if (x <= 0.04045) {
+        return x / 12.92;
+    }
+    return pow((x + 0.055) / 1.055, 2.4);
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        srgb_to_linear_channel(c.r),
+        srgb_to_linear_channel(c.g),
+        srgb_to_linear_channel(c.b),
+    );
+}
+
 @fragment
 fn fs_blend(in: VsOut) -> @location(0) vec4<f32> {
     let sample = textureSample(picture, picture_sampler, in.uv);
+    let src_rgb = select(sample.rgb, srgb_to_linear(sample.rgb), quad.flags.y > 0.5);
     var sa = clamp(sample.a, 0.0, 1.0) * clamp(quad.size_and_params.z, 0.0, 1.0);
     let mode = u32(quad.flags.x + 0.5);
     if (mode == 1u) {
@@ -229,11 +246,11 @@ fn fs_blend(in: VsOut) -> @location(0) vec4<f32> {
     let coord = clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), dims - vec2<i32>(1));
     let dst = textureLoad(base_tex, coord, 0);
     if (mode == 0u || mode == 1u || dst.a <= 1.0e-6) {
-        return vec4<f32>(sample.rgb * sa, sa) + dst * (1.0 - sa);
+        return vec4<f32>(src_rgb * sa, sa) + dst * (1.0 - sa);
     }
     let base_straight = dst.rgb / dst.a;
-    let blended = blend_rgb(base_straight, sample.rgb, mode);
-    let out_rgb = dst.rgb * (1.0 - sa) + sample.rgb * sa * (1.0 - dst.a) + blended * sa * dst.a;
+    let blended = blend_rgb(base_straight, src_rgb, mode);
+    let out_rgb = dst.rgb * (1.0 - sa) + src_rgb * sa * (1.0 - dst.a) + blended * sa * dst.a;
     let out_a = sa + dst.a * (1.0 - sa);
     return vec4<f32>(out_rgb, out_a);
 }

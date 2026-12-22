@@ -265,6 +265,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const rootCameras = useTimelineSettingsStore((s) => s.rootCameras)
   const rootLights = useTimelineSettingsStore((s) => s.rootLights)
+  const rootScene3d = useTimelineSettingsStore((s) => s.rootScene3d)
   const activeComp = useCompositionsStore((s) =>
     activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
   )
@@ -302,6 +303,11 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     return list
   }, [activeComp?.lights, activeCompositionId, rootLights])
 
+  const hydratedScene3d = useMemo(() => {
+    const raw = activeCompositionId ? activeComp?.scene3d : rootScene3d
+    return isRecord(raw) ? raw : null
+  }, [activeComp?.scene3d, activeCompositionId, rootScene3d])
+  const hydratedLinearShading = hydratedScene3d?.linearShading === true
   const hydratedLayerTransform = useMemo(
     () => hydrateTransform3DFromRecord(latestItemRecord),
     [latestItemRecord],
@@ -319,6 +325,11 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [fallbackMediaId, latestItemRecord],
   )
 
+  const [optimisticLinearShading, setOptimisticLinearShading] = useState<{
+    revision: number
+    compId: string | null
+    value: boolean
+  } | null>(null)
   const [optimisticLights, setOptimisticLights] = useState<{
     revision: number
     compId: string | null
@@ -345,6 +356,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   }, [hydratedCameras, setActiveCamera])
 
   useEffect(() => {
+    setOptimisticLinearShading(null)
     setOptimisticLights(null)
     setOptimisticExtrusion(null)
     setOptimisticGltf(null)
@@ -352,6 +364,12 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
 
   const layerTransform = storedLayerTransform ?? hydratedLayerTransform
   const resolvedActiveCamera = activeCamera ?? hydratedCameras[0] ?? null
+  const linearShading =
+    optimisticLinearShading &&
+    optimisticLinearShading.revision === revision &&
+    optimisticLinearShading.compId === activeCompositionId
+      ? optimisticLinearShading.value
+      : hydratedLinearShading
   const lights =
     optimisticLights &&
     optimisticLights.revision === revision &&
@@ -584,6 +602,25 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [compositionIdOpt, primary, revision],
   )
 
+  const handleLinearShadingChange = useCallback(
+    (enabled: boolean) => {
+      setOptimisticLinearShading({
+        revision,
+        compId: activeCompositionId,
+        value: enabled,
+      })
+      const cmd: EditorCommand = {
+        op: 'setScene3dSettings',
+        ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
+        patch: { linearShading: enabled },
+      }
+      void useSessionStore
+        .getState()
+        .dispatchCommand(cmd, { type: 'SET_SCENE3D_SETTINGS' })
+    },
+    [activeCompositionId, compositionIdOpt, revision],
+  )
+
   const handleGltfChange = useCallback(
     (next: GltfModelState) => {
       if (!primary) return
@@ -641,6 +678,19 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             {t('scene3dLights.light.title')}
           </Button>
         </div>
+
+        {(layerTransform.is3d || lights.length > 0 || linearShading) && (
+          <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>{t('scene3dLights.scene.linearShading')}</span>
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 accent-primary"
+              data-testid="scene3d-linear-shading-toggle"
+              checked={linearShading}
+              onChange={(e) => handleLinearShadingChange(e.target.checked)}
+            />
+          </label>
+        )}
 
         {isTextOrShape && layerTransform.is3d && (
           <ExtrusionInspector extrusion={extrusion} onChange={handleExtrusionChange} />

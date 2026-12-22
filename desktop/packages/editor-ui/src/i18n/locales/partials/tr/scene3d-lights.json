@@ -58,6 +58,9 @@
       "baseColorTint": "Temel Renk Tonu",
       "castsShadows": "Gölge Düşür",
       "receivesShadows": "Gölge Al"
+    },
+    "scene": {
+      "linearShading": "Doğrusal Işık Gölgelendirme"
     }
   }
 }

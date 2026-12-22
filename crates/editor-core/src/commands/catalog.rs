@@ -803,6 +803,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setScene3dSettings",
+        domain: "scene3d",
+        description: "Update composition-wide 3D scene settings such as linear-light shading (linearShading, off by default for legacy display-encoded compatibility)",
+        params: "{ patch: { linearShading?: boolean }, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "setUiMeta",
         domain: "timeline",
         description: "Patch persisted UI display metadata for tracks, items, compositions, or separated vector properties",

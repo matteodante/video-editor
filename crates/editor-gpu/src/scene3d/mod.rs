@@ -21,8 +21,8 @@ pub use extrude::{
 use glam::{Mat4, Vec3};
 pub use gltf_pbr::{GpuMesh, PbrDrawItem, PbrMaterialParams, PbrMeshRenderer};
 pub use lights::{
-    MAX_GPU_LIGHTS, MAX_SHADOW_MAPS, SHADOW_ATLAS_SIZE, ShadowAtlas, ShadowCaster, ShadowRenderer,
-    light_gizmo_wireframe,
+    MAX_GPU_LIGHTS, MAX_SHADOW_MAPS, SHADOW_ATLAS_SIZE, Scene3dShadingOptions, ShadowAtlas,
+    ShadowCaster, ShadowRenderer, light_gizmo_wireframe,
 };
 pub use mipmap::MipGenerator;
 use wgpu::util::DeviceExt;
@@ -528,12 +528,49 @@ impl Scene3dRenderer {
         wireframe: &[Scene3dWireVertex],
         global_ibl_scale: f32,
     ) -> Picture {
+        self.render_lit_bin_with_options(
+            device,
+            queue,
+            encoder,
+            size,
+            camera,
+            lights,
+            unlit_quads,
+            pbr_draws,
+            wireframe,
+            global_ibl_scale,
+            Scene3dShadingOptions::legacy(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_lit_bin_with_options(
+        &self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        encoder: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+        camera: &Scene3dCamera,
+        lights: &[ResolvedLight3D],
+        unlit_quads: &[Scene3dQuad<'_>],
+        pbr_draws: &[PbrDrawItem<'_>],
+        wireframe: &[Scene3dWireVertex],
+        global_ibl_scale: f32,
+        shading: Scene3dShadingOptions,
+    ) -> Picture {
         let mut target = self.begin_bin(device, size);
         let cleared_by_quads = !unlit_quads.is_empty();
         if cleared_by_quads {
-            self.draw_quads_into(device, encoder, &mut target, camera, unlit_quads);
+            self.draw_quads_into_with_options(
+                device,
+                encoder,
+                &mut target,
+                camera,
+                unlit_quads,
+                shading,
+            );
         }
-        self.pbr.draw_meshes_into(
+        self.pbr.draw_meshes_into_with_options(
             device,
             queue,
             encoder,
@@ -544,11 +581,12 @@ impl Scene3dRenderer {
             lights,
             pbr_draws,
             global_ibl_scale,
+            shading,
         );
         if !wireframe.is_empty() {
             self.draw_wireframe_into(device, encoder, &target, camera, wireframe);
         }
-        self.finalize_bin(device, encoder, target, camera)
+        self.finalize_bin_with_options(device, encoder, target, camera, shading)
     }
 
     /// Acquires pooled color + `Depth32Float` targets for a 3D render bin.
@@ -584,12 +622,34 @@ impl Scene3dRenderer {
         quads: &[Scene3dQuad<'_>],
         wireframe: &[Scene3dWireVertex],
     ) -> Picture {
+        self.render_bin_with_options(
+            device,
+            encoder,
+            size,
+            camera,
+            quads,
+            wireframe,
+            Scene3dShadingOptions::legacy(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_bin_with_options(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+        camera: &Scene3dCamera,
+        quads: &[Scene3dQuad<'_>],
+        wireframe: &[Scene3dWireVertex],
+        shading: Scene3dShadingOptions,
+    ) -> Picture {
         let mut target = self.begin_bin(device, size);
-        self.draw_quads_into(device, encoder, &mut target, camera, quads);
+        self.draw_quads_into_with_options(device, encoder, &mut target, camera, quads, shading);
         if !wireframe.is_empty() {
             self.draw_wireframe_into(device, encoder, &target, camera, wireframe);
         }
-        self.finalize_bin(device, encoder, target, camera)
+        self.finalize_bin_with_options(device, encoder, target, camera, shading)
     }
 
     /// Draws `quads` into `target` (clearing color to transparent and depth to `1.0`).
@@ -603,6 +663,25 @@ impl Scene3dRenderer {
         target: &mut Scene3dBinTarget,
         camera: &Scene3dCamera,
         quads: &[Scene3dQuad<'_>],
+    ) {
+        self.draw_quads_into_with_options(
+            device,
+            encoder,
+            target,
+            camera,
+            quads,
+            Scene3dShadingOptions::legacy(),
+        );
+    }
+
+    pub fn draw_quads_into_with_options(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &mut Scene3dBinTarget,
+        camera: &Scene3dCamera,
+        quads: &[Scene3dQuad<'_>],
+        shading: Scene3dShadingOptions,
     ) {
         let view = Mat4::from_cols_array(&camera.view);
         let view_proj = Mat4::from_cols_array(&camera.view_proj);
@@ -628,7 +707,9 @@ impl Scene3dRenderer {
 
         let opaque_bgs: Vec<wgpu::BindGroup> = opaque_indices
             .iter()
-            .map(|&idx| self.quad_bind_group(device, view_proj, &quads[idx]))
+            .map(|&idx| {
+                self.quad_bind_group(device, view_proj, &quads[idx], shading.decode_srgb_input)
+            })
             .collect();
 
         // Pass 1: clear color & depth, render all opaque quads with hardware depth test + depth write.
@@ -673,7 +754,9 @@ impl Scene3dRenderer {
         if all_hw_blendable && let Some(ref trans_pipe) = self.transparent_hw_pipeline {
             let trans_bgs: Vec<wgpu::BindGroup> = transparent_entries
                 .iter()
-                .map(|&(_, idx)| self.quad_bind_group(device, view_proj, &quads[idx]))
+                .map(|&(_, idx)| {
+                    self.quad_bind_group(device, view_proj, &quads[idx], shading.decode_srgb_input)
+                })
                 .collect();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene3d transparent hw pass"),
@@ -724,7 +807,13 @@ impl Scene3dRenderer {
                 next_color.texture().as_image_copy(),
                 target.color.texture().size(),
             );
-            let bg = self.quad_blend_bind_group(device, view_proj, q, target.color.view());
+            let bg = self.quad_blend_bind_group(
+                device,
+                view_proj,
+                q,
+                target.color.view(),
+                shading.decode_srgb_input,
+            );
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("scene3d shader blend pass"),
@@ -837,6 +926,23 @@ impl Scene3dRenderer {
         target: Scene3dBinTarget,
         camera: &Scene3dCamera,
     ) -> Picture {
+        self.finalize_bin_with_options(
+            device,
+            encoder,
+            target,
+            camera,
+            Scene3dShadingOptions::legacy(),
+        )
+    }
+
+    pub fn finalize_bin_with_options(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: Scene3dBinTarget,
+        camera: &Scene3dCamera,
+        shading: Scene3dShadingOptions,
+    ) -> Picture {
         let out_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC;
@@ -860,7 +966,7 @@ impl Scene3dRenderer {
             if camera.is_orthographic { 1.0 } else { 0.0 },
             24.0,
             1.0, // unpremultiply_out = true -> straight-alpha Picture for Compositor
-            0.0,
+            if shading.encode_srgb_output { 1.0 } else { 0.0 },
         ];
         let mut pbytes = Vec::with_capacity(48);
         for v in params {
@@ -928,6 +1034,7 @@ impl Scene3dRenderer {
         device: &wgpu::Device,
         view_proj: Mat4,
         q: &Scene3dQuad<'_>,
+        decode_srgb: bool,
     ) -> wgpu::Buffer {
         let mvp = view_proj * q.world_matrix;
         let mut bytes = Vec::with_capacity(112);
@@ -941,7 +1048,12 @@ impl Scene3dRenderer {
         for v in params {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
-        let flags = [q.blend_mode as f32, 0.0, 0.0, 0.0];
+        let flags = [
+            q.blend_mode as f32,
+            if decode_srgb { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+        ];
         for v in flags {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
@@ -957,8 +1069,9 @@ impl Scene3dRenderer {
         device: &wgpu::Device,
         view_proj: Mat4,
         q: &Scene3dQuad<'_>,
+        decode_srgb: bool,
     ) -> wgpu::BindGroup {
-        let ubuf = self.quad_uniform_buffer(device, view_proj, q);
+        let ubuf = self.quad_uniform_buffer(device, view_proj, q, decode_srgb);
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene3d quad bg"),
             layout: &self.quad_bgl,
@@ -985,8 +1098,9 @@ impl Scene3dRenderer {
         view_proj: Mat4,
         q: &Scene3dQuad<'_>,
         base_view: &wgpu::TextureView,
+        decode_srgb: bool,
     ) -> wgpu::BindGroup {
-        let ubuf = self.quad_uniform_buffer(device, view_proj, q);
+        let ubuf = self.quad_uniform_buffer(device, view_proj, q, decode_srgb);
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene3d quad blend bg"),
             layout: &self.quad_blend_bgl,

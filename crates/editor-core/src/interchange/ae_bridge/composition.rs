@@ -759,6 +759,7 @@ pub(super) fn convert_composition(
         cameras,
         lights,
         extrusions: BTreeMap::new(),
+        scene_3d: Default::default(),
         markers: Vec::new(),
     };
 

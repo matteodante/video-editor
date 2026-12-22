@@ -1,9 +1,8 @@
 use super::super::{
     ProjectError, refuse,
     types::{
-        AutoOrientMode, Camera3D, Composition, Content, ExtrusionMaterial, ExtrusionSettings,
-        Layer, Light3D, MaskBooleanMode, Project, Timeline, TimelineMarker, Transform3D,
-        WorkingFormat,
+        AutoOrientMode, Camera3D, Composition, Content, ExtrusionSettings, Layer, Light3D,
+        MaskBooleanMode, Project, Timeline, TimelineMarker, Transform3D, WorkingFormat,
     },
 };
 use super::audio::{
@@ -88,7 +87,7 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
         );
     }
     if let Some(ext) = extrusion {
-        m.insert("extrusion".into(), extrusion_to_value(ext));
+        m.insert("extrusion".into(), super::scene3d::extrusion_to_value(ext));
     }
     if l.collapse_transformations {
         m.insert("collapseTransformations".into(), Value::Bool(true));
@@ -691,6 +690,9 @@ fn timeline_to_value(
             Value::Array(tl.lights.iter().map(light_3d_to_value).collect()),
         );
     }
+    if let Some(scene_3d) = super::scene3d::scene_3d_to_value(&tl.scene_3d) {
+        out.insert("scene3d".into(), scene_3d);
+    }
     if !tl.markers.is_empty() {
         let mut sorted = tl.markers.clone();
         sorted.sort_by(|a, b| a.frame.cmp(&b.frame).then_with(|| a.id.cmp(&b.id)));
@@ -760,29 +762,6 @@ fn camera_3d_to_value(c: &Camera3D) -> Value {
         m.insert("enabled".into(), Value::Bool(false));
     }
     Value::Object(m)
-}
-
-fn extrusion_material_to_value(mat: &ExtrusionMaterial) -> Value {
-    json!({
-        "baseColor": mat.base_color,
-        "metallic": mat.metallic,
-        "roughness": mat.roughness,
-        "emissive": mat.emissive,
-        "castsShadows": mat.casts_shadows,
-        "receivesShadows": mat.receives_shadows,
-    })
-}
-
-fn extrusion_to_value(ext: &ExtrusionSettings) -> Value {
-    json!({
-        "depth": ext.depth,
-        "bevelStyle": ext.bevel_style.as_str(),
-        "bevelDepth": ext.bevel_depth,
-        "bevelSegments": ext.bevel_segments,
-        "frontMaterial": extrusion_material_to_value(&ext.front_material),
-        "bevelMaterial": extrusion_material_to_value(&ext.bevel_material),
-        "sideMaterial": extrusion_material_to_value(&ext.side_material),
-    })
 }
 
 fn light_3d_to_value(l: &Light3D) -> Value {

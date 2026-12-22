@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::{
-    Command, audio, camera_track, multicam, nle_trim, scene3d, scene3d_lights, structure, track,
+    Command, audio, camera_track, multicam, nle_trim, scene3d, scene3d_lights, scene3d_settings,
+    structure, track,
 };
 use crate::effects::{Effect, Param};
 use crate::keyframes::ItemKeyframes;
@@ -618,6 +619,7 @@ pub(crate) enum InverseOp {
     },
     RestoreScene3d(Box<scene3d::Scene3dUndo>),
     RestoreScene3dLights(Box<scene3d_lights::Scene3dLightsUndo>),
+    RestoreScene3dSettings(Box<scene3d_settings::Scene3dSettingsUndo>),
     RestoreCameraSolve(Box<camera_track::CameraSolveUndoSnapshot>),
     RestoreMulticam(Box<multicam::MulticamUndoSnapshot>),
     RestoreMulticamSwitch(Box<multicam::MulticamSwitchSnapshot>),

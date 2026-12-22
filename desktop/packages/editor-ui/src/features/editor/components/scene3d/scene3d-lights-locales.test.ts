@@ -59,6 +59,7 @@ const KEYS = [
   'scene3dLights.gltf.baseColorTint',
   'scene3dLights.gltf.castsShadows',
   'scene3dLights.gltf.receivesShadows',
+  'scene3dLights.scene.linearShading',
 ]
 
 describe('scene3d-lights 10-locale completeness', () => {

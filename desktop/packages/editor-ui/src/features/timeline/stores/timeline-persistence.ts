@@ -158,6 +158,7 @@ async function prepareTimelineHydration(
           const compWithExtras = c as typeof c & {
             cameras?: unknown[]
             lights?: unknown[]
+            scene3d?: Record<string, unknown>
             separatedVectorProperties?: Record<string, string[]>
           }
           const rev = await reverseConformService.hydrateItems(
@@ -199,6 +200,9 @@ async function prepareTimelineHydration(
               : {}),
             ...(Array.isArray(compWithExtras.lights) && compWithExtras.lights.length > 0
               ? { lights: compWithExtras.lights }
+              : {}),
+            ...(compWithExtras.scene3d && typeof compWithExtras.scene3d === 'object'
+              ? { scene3d: compWithExtras.scene3d }
               : {}),
           }
         }),
@@ -259,13 +263,24 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
       .getState()
       .setInOutPoints(sanitizedInOutPoints.inPoint, sanitizedInOutPoints.outPoint, autoMark)
     useTimelineSettingsStore.getState().setScrollPosition(t.scrollPosition || 0)
-    const timelineWith3d = t as ProjectTimeline & { cameras?: unknown[]; lights?: unknown[] }
+    const timelineWith3d = t as ProjectTimeline & {
+      cameras?: unknown[]
+      lights?: unknown[]
+      scene3d?: Record<string, unknown>
+    }
     useTimelineSettingsStore
       .getState()
       .setRootCameras(Array.isArray(timelineWith3d.cameras) ? timelineWith3d.cameras : [])
     useTimelineSettingsStore
       .getState()
       .setRootLights(Array.isArray(timelineWith3d.lights) ? timelineWith3d.lights : [])
+    useTimelineSettingsStore
+      .getState()
+      .setRootScene3d(
+        timelineWith3d.scene3d && typeof timelineWith3d.scene3d === 'object'
+          ? timelineWith3d.scene3d
+          : null,
+      )
     usePlaybackStore.getState().setBusAudioEq(t.busAudioEq)
     usePlaybackStore.getState().setMasterBusDb(t.masterBusDb ?? 0)
     useCompositionsStore.getState().setCompositions(hydratedCompositions)

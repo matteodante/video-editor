@@ -531,6 +531,7 @@ fn timeline_body(
             lights.push(parse_light_3d(v, warnings)?);
         }
     }
+    let scene_3d = super::scene3d::parse_scene_3d_settings(map, what, warnings)?;
     let markers = parse_timeline_markers(map, what, warnings)?;
     let timeline = Timeline {
         tracks,
@@ -547,6 +548,7 @@ fn timeline_body(
         cameras,
         lights,
         extrusions,
+        scene_3d,
         markers,
     };
     validate_timeline(&timeline, what)?;

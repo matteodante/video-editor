@@ -6,7 +6,7 @@ struct DofUniforms {
     size_and_planes: vec4<f32>,
     // x: focus_distance, y: aperture_px, z: blur_level, w: focal_length_px
     lens: vec4<f32>,
-    // x: is_orthographic (>0.5), y: max_radius_px, z: unpremultiply_out (>0.5), w: unused
+    // x: is_orthographic (>0.5), y: max_radius_px, z: unpremultiply_out (>0.5), w: encode_srgb_out (>0.5)
     flags: vec4<f32>,
 }
 
@@ -43,14 +43,35 @@ fn coc_radius_px(ndc_z: f32) -> f32 {
     return min(raw, dof.flags.y);
 }
 
+fn linear_to_srgb_channel(c: f32) -> f32 {
+    let x = max(c, 0.0);
+    if (x <= 0.0031308) {
+        return x * 12.92;
+    }
+    return 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+}
+
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        linear_to_srgb_channel(c.r),
+        linear_to_srgb_channel(c.g),
+        linear_to_srgb_channel(c.b),
+    );
+}
+
 fn finalize_color(premul: vec4<f32>) -> vec4<f32> {
+    var out = premul;
     if (dof.flags.z > 0.5) {
         if (premul.a <= 1.0e-6) {
             return vec4<f32>(0.0);
         }
-        return vec4<f32>(premul.rgb / premul.a, clamp(premul.a, 0.0, 1.0));
+        out = vec4<f32>(premul.rgb / premul.a, clamp(premul.a, 0.0, 1.0));
     }
-    return premul;
+    if (dof.flags.w > 0.5) {
+        let rgb = clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let rgb = max(out.rgb, vec3<f32>(0.0));
+        out = vec4<f32>(linear_to_srgb(rgb), out.a);
+    }
+    return out;
 }
 
 @fragment

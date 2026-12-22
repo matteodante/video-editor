@@ -27,6 +27,8 @@ struct SceneLightUniforms {
     eye_and_ibl: vec4<f32>,
     // x: active light count (0..8), y: 1.0 / atlas_w, z: 1.0 / atlas_h, w: shadow_atlas_enabled (>0.5)
     counts_and_atlas: vec4<f32>,
+    // x: decode_srgb_input (>0.5), y: linear_shading (>0.5), zw: reserved
+    shading_flags: vec4<f32>,
     lights: array<LightEntry, 8>,
 }
 
@@ -196,6 +198,22 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
     return 1.0 - darkness * (1.0 - pcf);
 }
 
+fn srgb_to_linear_channel(c: f32) -> f32 {
+    let x = max(c, 0.0);
+    if (x <= 0.04045) {
+        return x / 12.92;
+    }
+    return pow((x + 0.055) / 1.055, 2.4);
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        srgb_to_linear_channel(c.r),
+        srgb_to_linear_channel(c.g),
+        srgb_to_linear_channel(c.b),
+    );
+}
+
 fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let tex_sample = textureSample(base_color_tex, base_color_sampler, in.uv);
     let base_rgba = tex_sample * draw_u.base_color * in.vert_color;
@@ -204,9 +222,21 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, -1.0);
     }
 
-    let albedo = max(base_rgba.rgb, vec3<f32>(0.0));
+    let linear_tex_rgb = select(
+        tex_sample.rgb,
+        srgb_to_linear(tex_sample.rgb),
+        scene.shading_flags.x > 0.5,
+    );
+    let raw_albedo = select(
+        base_rgba.rgb,
+        linear_tex_rgb * draw_u.base_color.rgb * in.vert_color.rgb,
+        scene.shading_flags.x > 0.5,
+    );
+    let albedo = max(raw_albedo, vec3<f32>(0.0));
     if (draw_u.flags.z > 0.5) {
-        let out_unlit = clamp(albedo + draw_u.emissive_cutoff.rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let out_unlit = max(albedo + draw_u.emissive_cutoff.rgb, vec3<f32>(0.0));
+        let raw_unlit = albedo + draw_u.emissive_cutoff.rgb;
+        let clamped_unlit = clamp(raw_unlit, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_unlit = max(raw_unlit, vec3<f32>(0.0));
+        let out_unlit = select(clamped_unlit, max(raw_unlit, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
         return vec4<f32>(out_unlit * alpha, alpha);
     }
 
@@ -315,7 +345,8 @@ fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     }
 
     let lit_rgb = direct + ambient + ibl + draw_u.emissive_cutoff.rgb;
-    let tone_rgb = clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let tone_rgb = max(lit_rgb, vec3<f32>(0.0));
+    let clamped_rgb = clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let clamped_rgb = max(lit_rgb, vec3<f32>(0.0));
+    let tone_rgb = select(clamped_rgb, max(lit_rgb, vec3<f32>(0.0)), scene.shading_flags.y > 0.5);
     return vec4<f32>(tone_rgb * alpha, alpha);
 }
 

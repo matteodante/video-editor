@@ -96,6 +96,7 @@ interface TimelinePersistenceSnapshot {
   audioBuses: AudioBus[]
   rootCameras: unknown[]
   rootLights: unknown[]
+  rootScene3d: Record<string, unknown> | null
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
@@ -158,6 +159,7 @@ function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
     audioBuses: useMixerStore.getState().buses,
     rootCameras: settings.rootCameras,
     rootLights: settings.rootLights,
+    rootScene3d: settings.rootScene3d,
     markers: heldRoot ? heldRoot.markers : markers.markers,
     inPoint: heldRoot ? heldRoot.inPoint : markers.inPoint,
     outPoint: heldRoot ? heldRoot.outPoint : markers.outPoint,
@@ -177,6 +179,8 @@ function buildTimelineFromPersistenceSnapshot(
     ...(snapshot.audioBuses.length > 0 && { audioBuses: snapshot.audioBuses }),
     ...(snapshot.rootCameras.length > 0 && { cameras: snapshot.rootCameras }),
     ...(snapshot.rootLights.length > 0 && { lights: snapshot.rootLights }),
+    ...(snapshot.rootScene3d &&
+      Object.keys(snapshot.rootScene3d).length > 0 && { scene3d: snapshot.rootScene3d }),
     currentFrame: snapshot.currentFrame,
     zoomLevel: snapshot.zoomLevel,
     scrollPosition: snapshot.scrollPosition,
@@ -254,6 +258,7 @@ function buildTimelineFromPersistenceSnapshot(
           ...(c.outPoint != null && { outPoint: c.outPoint }),
           ...(c.cameras?.length && { cameras: c.cameras }),
           ...(c.lights?.length && { lights: c.lights }),
+          ...(c.scene3d && Object.keys(c.scene3d).length > 0 && { scene3d: c.scene3d }),
         })),
       }
     })(),

@@ -400,6 +400,7 @@ pub(crate) fn keep_engine_owned_composition(old: Option<&Composition>, next: &mu
 }
 
 fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
+    super::scene3d::keep_engine_owned_scene3d(old, next);
     let Timeline {
         tracks,
         layers,
@@ -414,29 +415,14 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
         audio_buses,
         cameras,
         lights,
-        extrusions,
+        extrusions: _,
+        scene_3d: _,
         markers: _,
     } = next;
     let strip_new = old.is_none();
     match old {
-        Some(prev) => {
-            audio_buses.clone_from(&prev.audio_buses);
-            cameras.clone_from(&prev.cameras);
-            lights.clone_from(&prev.lights);
-            let live_ids: HashSet<&str> = layers.iter().map(|l| l.id.as_str()).collect();
-            extrusions.clear();
-            for (id, ext) in &prev.extrusions {
-                if live_ids.contains(id.as_str()) {
-                    extrusions.insert(id.clone(), *ext);
-                }
-            }
-        }
-        None => {
-            audio_buses.clear();
-            cameras.clear();
-            lights.clear();
-            extrusions.clear();
-        }
+        Some(prev) => audio_buses.clone_from(&prev.audio_buses),
+        None => audio_buses.clear(),
     }
 
     let old_tracks: HashMap<&str, &Track> = old
@@ -924,6 +910,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
                 | "audioBuses"
                 | "cameras"
                 | "lights"
+                | "scene3d"
                 | "id"
                 | "fps"
                 | "durationInFrames"

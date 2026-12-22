@@ -206,6 +206,9 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
   const timelineSettings = useTimelineSettingsStore.getState()
   if (timelineSettings.rootCameras.length > 0) rootTimeline.cameras = timelineSettings.rootCameras
   if (timelineSettings.rootLights.length > 0) rootTimeline.lights = timelineSettings.rootLights
+  if (timelineSettings.rootScene3d && Object.keys(timelineSettings.rootScene3d).length > 0) {
+    rootTimeline.scene3d = timelineSettings.rootScene3d
+  }
 
   const compositions = compositionsState.compositions.map((comp) => {
     if (comp.id !== activeCompId) {
@@ -663,6 +666,14 @@ export function projectSessionJsonToStores(
   useTimelineSettingsStore
     .getState()
     .setRootLights(Array.isArray(raw.timeline?.lights) ? raw.timeline.lights : [])
+  const rawScene3d = raw.timeline?.scene3d
+  useTimelineSettingsStore
+    .getState()
+    .setRootScene3d(
+      rawScene3d && typeof rawScene3d === 'object' && !Array.isArray(rawScene3d)
+        ? (rawScene3d as Record<string, unknown>)
+        : null,
+    )
   usePlaybackStore
     .getState()
     .setBusAudioEq((activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined)

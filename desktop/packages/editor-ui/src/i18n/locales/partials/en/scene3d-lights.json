@@ -58,6 +58,9 @@
       "baseColorTint": "Base Color Tint",
       "castsShadows": "Casts Shadows",
       "receivesShadows": "Receives Shadows"
+    },
+    "scene": {
+      "linearShading": "Linear-Light Shading"
     }
   }
 }
