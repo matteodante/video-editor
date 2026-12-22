@@ -15,8 +15,8 @@ use crate::render_graph::scene3d_cache::{
 use crate::render_graph::scene3d_layers::{
     build_view_wireframe, compute_scene_3d_bounds, extract_extrusion_contours, extrusion_cache_key,
     finish_barrier_layer, first_non_barrier_3d_bin_index, full_canvas_placement,
-    last_non_barrier_3d_bin_index, lookup_extrusion, quad_pbr_material, resolve_media_file,
-    upload_rgba8_on_encoder,
+    last_non_barrier_3d_bin_index, lookup_extrusion, quad_pbr_material, resolve_bin_item_scene,
+    resolve_media_file, upload_rgba8_on_encoder,
 };
 use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
@@ -147,6 +147,17 @@ impl Scene3dAssetCache {
     }
 }
 
+/// Returns `true` when `scene` has any active 3D layer or 3D particle emitter at `frame`.
+pub(crate) fn scene_needs_3d(
+    project: &editor_core::project::Project,
+    scene: &Scene<'_>,
+    frame: i64,
+    omit_guide_layers: bool,
+) -> bool {
+    scene_has_3d(project, scene, frame, omit_guide_layers)
+        || !collect_scene_particle_emitters(scene, frame, omit_guide_layers).is_empty()
+}
+
 /// Returns `true` when `drawer.project` has any active 3D layer or 3D particle emitter at `frame`.
 pub fn has_3d_layers(
     drawer: &FrameDrawer<'_, '_>,
@@ -158,26 +169,21 @@ pub fn has_3d_layers(
         .text
         .map(|kit| kit as &dyn editor_core::text::Measurer);
     let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
-    scene_has_3d(drawer.project, &root_scene, frame, omit_guide_layers)
-        || !collect_scene_particle_emitters(&root_scene, frame, omit_guide_layers).is_empty()
+    scene_needs_3d(drawer.project, &root_scene, frame, omit_guide_layers)
 }
 
-/// Executes a 3D-capable scene reusing optional [`PersistentScenePasses`] (zero per-frame shader
-/// recompilation, zero glTF/extrusion re-upload, and integrated 3D GPU particle passes).
-pub fn execute_scene_3d_with_passes(
+#[allow(clippy::too_many_arguments)]
+fn execute_scene_3d_for_scene(
     drawer: &FrameDrawer<'_, '_>,
     encoder: &mut wgpu::CommandEncoder,
+    scene: &Scene<'_>,
     frame: i64,
     size: (u32, u32),
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
     passes: Option<&PersistentScenePasses>,
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-    let measurer = drawer
-        .text
-        .map(|kit| kit as &dyn editor_core::text::Measurer);
-    let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
-    let emitters = collect_scene_particle_emitters(&root_scene, frame, omit_guide_layers);
+    let emitters = collect_scene_particle_emitters(scene, frame, omit_guide_layers);
     if let Some(p) = passes {
         p.with_scene3d(
             drawer.device,
@@ -190,7 +196,7 @@ pub fn execute_scene_3d_with_passes(
                     particle_pass,
                     Some(p),
                     encoder,
-                    &root_scene,
+                    scene,
                     frame,
                     size,
                     omit_guide_layers,
@@ -222,7 +228,7 @@ pub fn execute_scene_3d_with_passes(
             ppass.as_mut(),
             None,
             encoder,
-            &root_scene,
+            scene,
             frame,
             size,
             omit_guide_layers,
@@ -232,8 +238,36 @@ pub fn execute_scene_3d_with_passes(
     }
 }
 
+/// Executes a 3D-capable scene reusing optional [`PersistentScenePasses`] (zero per-frame shader
+/// recompilation, zero glTF/extrusion re-upload, and integrated 3D GPU particle passes).
+pub fn execute_scene_3d_with_passes(
+    drawer: &FrameDrawer<'_, '_>,
+    encoder: &mut wgpu::CommandEncoder,
+    frame: i64,
+    size: (u32, u32),
+    omit_guide_layers: bool,
+    options: Scene3dViewOptions,
+    passes: Option<&PersistentScenePasses>,
+) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+    let measurer = drawer
+        .text
+        .map(|kit| kit as &dyn editor_core::text::Measurer);
+    let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
+    execute_scene_3d_for_scene(
+        drawer,
+        encoder,
+        &root_scene,
+        frame,
+        size,
+        omit_guide_layers,
+        options,
+        passes,
+    )
+}
+
 /// Executes a non-collapsed nested composition's own 3D scene (honoring that composition's own
-/// `cameras`, `lights`, and `scene3d` settings).
+/// `cameras`, `lights`, and `scene3d` settings) while reusing persistent 3D passes and caches.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn execute_nested_scene_3d(
     drawer: &FrameDrawer<'_, '_>,
     encoder: &mut wgpu::CommandEncoder,
@@ -241,6 +275,7 @@ pub(crate) fn execute_nested_scene_3d(
     frame: i64,
     size: (u32, u32),
     omit_guide_layers: bool,
+    passes: Option<&PersistentScenePasses>,
 ) -> Result<Vec<PlacedLayer>, String> {
     let measurer = drawer
         .text
@@ -250,35 +285,15 @@ pub(crate) fn execute_nested_scene_3d(
         measurer: scene.measurer.or(measurer),
         ..*scene
     };
-    let emitters = collect_scene_particle_emitters(&nested_scene, frame, omit_guide_layers);
-    let renderer = Scene3dRenderer::new(
-        drawer.device,
-        drawer.format,
-        drawer.compositor.working(),
-        drawer.compositor.pool().clone(),
-    );
-    let mut cache = Scene3dAssetCache::default();
-    let mut ppass = (!emitters.is_empty()).then(|| {
-        ParticlePass::new(
-            drawer.device,
-            drawer.format,
-            drawer.compositor.working(),
-            drawer.compositor.pool().clone(),
-        )
-    });
-    let (placed, _) = execute_scene_3d_inner(
+    let (placed, _) = execute_scene_3d_for_scene(
         drawer,
-        &renderer,
-        &mut cache,
-        ppass.as_mut(),
-        None,
         encoder,
         &nested_scene,
         frame,
         size,
         omit_guide_layers,
         Scene3dViewOptions::default(),
-        &emitters,
+        passes,
     )?;
     Ok(placed)
 }
@@ -293,20 +308,14 @@ pub fn execute_scene_3d(
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-    let renderer = Scene3dRenderer::new(
-        drawer.device,
-        drawer.format,
-        drawer.compositor.working(),
-        drawer.compositor.pool().clone(),
-    );
-    execute_scene_3d_with_renderer(
+    execute_scene_3d_with_passes(
         drawer,
-        &renderer,
         encoder,
         frame,
         size,
         omit_guide_layers,
         options,
+        None,
     )
 }
 
@@ -589,13 +598,14 @@ fn execute_scene_3d_sample(
                 match draw {
                     Draw::Layer(layer) => {
                         let mut drawn = Vec::new();
-                        drawer.draw_layer(
+                        drawer.draw_layer_with_passes(
                             encoder,
                             &pass_scene,
                             layer,
                             pass_frame,
                             omit_guide_layers,
                             &mut drawn,
+                            passes,
                         )?;
                         raw.extend(drawer.finish_layer_with_passes(
                             encoder,
@@ -899,16 +909,7 @@ fn render_3d_bin(
         if opacity <= 1.0e-5 {
             continue;
         }
-        let item_scene = if item.comp_id.as_deref() == root_scene.comp {
-            root_scene.with_subframe(item.subframe_offset)
-        } else {
-            match item.comp_id.as_deref() {
-                None => root_scene.with_subframe(item.subframe_offset),
-                Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
-                    .map(|s| s.with_subframe(item.subframe_offset))
-                    .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
-            }
-        };
+        let item_scene = resolve_bin_item_scene(drawer.project, root_scene, item)?;
 
         if let Content::GltfModel(model_ref) = &item.layer.content {
             let cache_key = ensure_gltf_cached(cache, drawer.device, drawer, &model_ref.media_id)?;
@@ -1296,16 +1297,7 @@ fn render_3d_bin_unlit(
         if opacity <= 1.0e-5 {
             continue;
         }
-        let item_scene = if item.comp_id.as_deref() == root_scene.comp {
-            root_scene.with_subframe(item.subframe_offset)
-        } else {
-            match item.comp_id.as_deref() {
-                None => root_scene.with_subframe(item.subframe_offset),
-                Some(cid) => Scene::composition(drawer.project, cid, root_scene.measurer)
-                    .map(|s| s.with_subframe(item.subframe_offset))
-                    .ok_or_else(|| format!("missing composition `{cid}` in 3D bin"))?,
-            }
-        };
+        let item_scene = resolve_bin_item_scene(drawer.project, root_scene, item)?;
         let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
             drawer,
             renderer,

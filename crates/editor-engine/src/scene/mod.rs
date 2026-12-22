@@ -290,6 +290,20 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
+    /// Returns the direct picture when `layers` holds a single untouched, unmasked full-canvas
+    /// [`Source::Drawn`] layer of `size`, avoiding a redundant full-screen blit pass.
+    pub(crate) fn covering_placed(layers: &[PlacedLayer], size: (u32, u32)) -> Option<Picture> {
+        if layers.len() == 1
+            && layers[0].mask.is_none()
+            && untouched(&layers[0].placement, size)
+            && let Source::Drawn(pic) = &layers[0].source
+            && pic.dimensions() == size
+        {
+            return Some(Picture::clone(pic));
+        }
+        None
+    }
+
     /// The picture of `raw`'s one layer when it is drawn at the canvas's exact size and place, untouched.
     fn covering(raw: &[(LayerPlacement, Source)], size: (u32, u32)) -> Option<Rc<Picture>> {
         if raw.len() == 1
@@ -355,12 +369,13 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
-    pub(super) fn scene_layers_mode(
+    pub(super) fn scene_layers_mode_with_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         frame: i64,
         omit_guide_layers: bool,
+        passes: Option<&PersistentScenePasses>,
     ) -> Result<Vec<PlacedLayer>, String> {
         let mut raw = Vec::new();
         let draws = if omit_guide_layers {
@@ -373,8 +388,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             match draw {
                 Draw::Layer(layer) => {
                     let mut drawn = Vec::new();
-                    self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut drawn)?;
-                    raw.extend(self.finish_layer(
+                    self.draw_layer_with_passes(
+                        encoder,
+                        scene,
+                        layer,
+                        frame,
+                        omit_guide_layers,
+                        &mut drawn,
+                        passes,
+                    )?;
+                    raw.extend(self.finish_layer_with_passes(
                         encoder,
                         scene,
                         layer,
@@ -386,6 +409,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             strip_masks_and_blend: false,
                         },
                         None,
+                        passes,
                     )?);
                 }
                 Draw::Transition(t) => {
@@ -398,13 +422,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     }
                     let below_pic = self.flush_layers_to_picture(encoder, &raw, size)?;
                     raw.clear();
-                    let result = self.run_effect_chain(
+                    let result = self.run_effect_chain_with_passes(
                         encoder,
                         scene,
                         &adj.id,
                         &below_pic,
                         &effects,
                         (frame, omit_guide_layers),
+                        passes,
                     )?;
                     let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
                     let placement = LayerPlacement {

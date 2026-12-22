@@ -266,13 +266,14 @@ pub(super) fn prepare_3d_layer_picture(
     );
 
     let mut drawn = Vec::new();
-    drawer.draw_layer(
+    drawer.draw_layer_with_passes(
         encoder,
         &local_scene,
         &flat,
         frame,
         omit_guide_layers,
         &mut drawn,
+        passes,
     )?;
     if drawn.is_empty() {
         return Ok(None);
@@ -597,6 +598,22 @@ pub(super) fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> Laye
         mip_level: 0,
         feather: [0.0; 4],
         masks: Default::default(),
+    }
+}
+
+pub(super) fn resolve_bin_item_scene<'a>(
+    project: &'a Project,
+    root_scene: &Scene<'a>,
+    item: &Bin3DItem<'_>,
+) -> Result<Scene<'a>, String> {
+    if item.comp_id.as_deref() == root_scene.comp {
+        return Ok(root_scene.with_subframe(item.subframe_offset));
+    }
+    match item.comp_id.as_deref() {
+        None => Ok(root_scene.with_subframe(item.subframe_offset)),
+        Some(cid) => Scene::composition(project, cid, root_scene.measurer)
+            .map(|s| s.with_subframe(item.subframe_offset))
+            .ok_or_else(|| format!("missing composition `{cid}` in 3D bin")),
     }
 }
 

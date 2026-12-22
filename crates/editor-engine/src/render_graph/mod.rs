@@ -31,7 +31,33 @@ pub use warp::{WarpOp, WarpPass};
 use editor_gpu::pool::TexturePool;
 use editor_gpu::scene3d::Scene3dRenderer;
 use editor_gpu::working::WorkingFormat;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+
+struct ReturnSlot<'a, T> {
+    pool: &'a Mutex<Vec<T>>,
+    slot: Option<T>,
+}
+
+impl<T> Drop for ReturnSlot<'_, T> {
+    fn drop(&mut self) {
+        if let Some(v) = self.slot.take() {
+            self.pool.lock().unwrap_or_else(|e| e.into_inner()).push(v);
+        }
+    }
+}
+
+fn with_pooled_slot<T, R>(
+    pool: &Mutex<Vec<T>>,
+    init: impl FnOnce() -> T,
+    f: impl FnOnce(&mut T) -> R,
+) -> R {
+    let mut lease = ReturnSlot {
+        pool,
+        slot: pool.lock().unwrap_or_else(|e| e.into_inner()).pop(),
+    };
+    let val = lease.slot.get_or_insert_with(init);
+    f(val)
+}
 
 /// Owned, thread-safe collection of lazily-compiled 2.1.0 render passes and shared plugin pools
 /// persisted across frames in playback (`ProjectKits`), export, CLI, and MCP rendering.
@@ -39,13 +65,18 @@ use std::sync::{Arc, Mutex};
 /// Zero pipelines or plugin runtimes are compiled until the first frame that actually uses
 /// 3D scenes, particles, warps, OFX, or WASM plugins — keeping 2D startup cost unchanged
 /// while eliminating per-frame shader recompilation and glTF/extrusion reloading.
+///
+/// [`Scene3dRenderer`] is immutable after lazy initialization (`OnceLock`), while
+/// [`Scene3dAssetCache`] and [`ParticlePass`] use LIFO checkout pools so nested 3D compositions
+/// (inside either 2D or 3D parent scenes, at arbitrary nesting depth and across motion-blur
+/// sub-frame samples) reuse persistent pipelines and warm per-depth caches without deadlocking.
 pub struct PersistentScenePasses {
     format: wgpu::TextureFormat,
     working: WorkingFormat,
     pool: TexturePool,
-    scene3d: Mutex<Option<Scene3dRenderer>>,
-    scene3d_cache: Mutex<Scene3dAssetCache>,
-    particles: Mutex<Option<ParticlePass>>,
+    scene3d: OnceLock<Scene3dRenderer>,
+    scene3d_caches: Mutex<Vec<Scene3dAssetCache>>,
+    particles: Mutex<Vec<ParticlePass>>,
     warp: Mutex<Option<WarpPass>>,
     ofx: Arc<Mutex<OfxPluginPool>>,
     wasm: Arc<Mutex<Option<WasmPluginPool>>>,
@@ -57,9 +88,9 @@ impl PersistentScenePasses {
             format,
             working,
             pool,
-            scene3d: Mutex::new(None),
-            scene3d_cache: Mutex::new(Scene3dAssetCache::default()),
-            particles: Mutex::new(None),
+            scene3d: OnceLock::new(),
+            scene3d_caches: Mutex::new(Vec::new()),
+            particles: Mutex::new(Vec::new()),
             warp: Mutex::new(None),
             ofx: shared_ofx_plugin_pool(),
             wasm: shared_wasm_plugin_pool(),
@@ -74,28 +105,57 @@ impl PersistentScenePasses {
         self.working
     }
 
-    /// Runs `f` with the persistent [`Scene3dRenderer`], [`Scene3dAssetCache`], and optional
-    /// [`ParticlePass`] (lazily initialized only when `need_particles` is true).
+    /// Returns the number of persistent [`Scene3dAssetCache`] slots currently held in the pool.
+    pub fn scene3d_cache_slot_count(&self) -> usize {
+        self.scene3d_caches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
+    }
+
+    /// Returns the number of persistent [`ParticlePass`] slots currently held in the pool.
+    pub fn particle_pass_slot_count(&self) -> usize {
+        self.particles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
+    }
+
+    /// Sums `(hits, misses)` across all idle persistent [`Scene3dAssetCache`] static-layer caches.
+    pub fn aggregate_static_layer_cache_stats(&self) -> (u64, u64) {
+        self.scene3d_caches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .fold((0u64, 0u64), |(h, m), c| {
+                let (ch, cm) = c.static_layer_cache_stats();
+                (h.saturating_add(ch), m.saturating_add(cm))
+            })
+    }
+
+    /// Runs `f` with the persistent [`Scene3dRenderer`], a checked-out [`Scene3dAssetCache`], and
+    /// optional [`ParticlePass`] (lazily initialized only when `need_particles` is true).
+    /// Re-entrant safe for nested 3D compositions inside an active 3D scene.
     pub fn with_scene3d<R>(
         &self,
         device: &wgpu::Device,
         need_particles: bool,
         f: impl FnOnce(&Scene3dRenderer, &mut Scene3dAssetCache, Option<&mut ParticlePass>) -> R,
     ) -> R {
-        let mut s3d_guard = self.scene3d.lock().unwrap_or_else(|e| e.into_inner());
-        let renderer = s3d_guard.get_or_insert_with(|| {
+        let renderer = self.scene3d.get_or_init(|| {
             Scene3dRenderer::new(device, self.format, self.working, self.pool.clone())
         });
-        let mut cache_guard = self.scene3d_cache.lock().unwrap_or_else(|e| e.into_inner());
-        if need_particles {
-            let mut p_guard = self.particles.lock().unwrap_or_else(|e| e.into_inner());
-            let ppass = p_guard.get_or_insert_with(|| {
-                ParticlePass::new(device, self.format, self.working, self.pool.clone())
-            });
-            f(renderer, &mut cache_guard, Some(ppass))
-        } else {
-            f(renderer, &mut cache_guard, None)
-        }
+        with_pooled_slot(&self.scene3d_caches, Scene3dAssetCache::default, |cache| {
+            if need_particles {
+                with_pooled_slot(
+                    &self.particles,
+                    || ParticlePass::new(device, self.format, self.working, self.pool.clone()),
+                    |ppass| f(renderer, cache, Some(ppass)),
+                )
+            } else {
+                f(renderer, cache, None)
+            }
+        })
     }
 
     /// Runs `f` with the persistent [`WarpPass`] (Puppet Pin / Mesh Warp / Bezier Warp / Liquify).
@@ -134,9 +194,12 @@ impl PersistentScenePasses {
     /// Shared process-wide plugin pools are intentionally preserved so concurrent exports and
     /// N-API crash telemetry / registered WASM modules remain intact.
     pub fn clear_caches(&self) {
-        self.scene3d_cache
+        let mut caches = self
+            .scene3d_caches
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+            .unwrap_or_else(|e| e.into_inner());
+        for cache in caches.iter_mut() {
+            cache.clear();
+        }
     }
 }

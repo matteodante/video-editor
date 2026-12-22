@@ -60,26 +60,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
 
     /// Runs `effects` (`owner_id`'s, on `scene` at `frame`) over the canvas-size `input`. A cross-layer effect's pass
     /// reads its source layer as [`FrameDrawer::layer_input`] draws it, and is skipped when that reads nothing.
-    pub(crate) fn run_effect_chain(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        scene: &Scene,
-        owner_id: &str,
-        input: &Picture,
-        effects: &[Effect],
-        (frame, omit_guide_layers): (i64, bool),
-    ) -> Result<Picture, String> {
-        self.run_effect_chain_with_passes(
-            encoder,
-            scene,
-            owner_id,
-            input,
-            effects,
-            (frame, omit_guide_layers),
-            None,
-        )
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_effect_chain_with_passes(
         &self,

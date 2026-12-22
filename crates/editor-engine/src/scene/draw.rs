@@ -3,6 +3,7 @@ use super::look::{apply_inline_look, color_kit_hash};
 use super::shadow::fetch_video_source_frame;
 use super::{FrameDrawer, Source};
 use crate::color_kit::{OutputTarget, Signal};
+use crate::render_graph::PersistentScenePasses;
 use crate::text::{Faces, face_for, paint};
 use editor_core::compose::{
     Scene, pin_layer, pre_pin_layer_placement, pre_pin_shape_frame, pre_pin_text_frame,
@@ -120,6 +121,20 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         omit_guide_layers: bool,
         out: &mut Vec<(LayerPlacement, Source)>,
     ) -> Result<(), String> {
+        self.draw_layer_with_passes(encoder, scene, layer, frame, omit_guide_layers, out, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_layer_with_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        frame: i64,
+        omit_guide_layers: bool,
+        out: &mut Vec<(LayerPlacement, Source)>,
+        passes: Option<&PersistentScenePasses>,
+    ) -> Result<(), String> {
         match &layer.content {
             Content::Null | Content::GltfModel(_) => {}
             Content::Image { media_id, .. } => {
@@ -230,7 +245,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 {
                     return Ok(());
                 }
-                let children = if editor_core::scene3d::scene_has_3d(
+                let children = if crate::render_graph::scene3d::scene_needs_3d(
                     self.project,
                     &inner,
                     local,
@@ -243,27 +258,38 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         local,
                         size,
                         omit_guide_layers,
+                        passes,
                     )?
                 } else {
-                    self.scene_layers_mode(encoder, &inner, local, omit_guide_layers)?
+                    self.scene_layers_mode_with_passes(
+                        encoder,
+                        &inner,
+                        local,
+                        omit_guide_layers,
+                        passes,
+                    )?
                 };
-                let usage =
-                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-                let target = self.compositor.pool().take(
-                    self.device,
-                    "sub-composition",
-                    size,
-                    self.format,
-                    usage,
-                );
-                let refs = self.resolve(&children)?;
-                self.compositor.encode_picture_layers(
-                    self.device,
-                    encoder,
-                    target.texture(),
-                    &refs,
-                );
-                let picture = Picture::from_pooled(target);
+                let picture = if let Some(direct) = Self::covering_placed(&children, size) {
+                    direct
+                } else {
+                    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING;
+                    let target = self.compositor.pool().take(
+                        self.device,
+                        "sub-composition",
+                        size,
+                        self.format,
+                        usage,
+                    );
+                    let refs = self.resolve(&children)?;
+                    self.compositor.encode_picture_layers(
+                        self.device,
+                        encoder,
+                        target.texture(),
+                        &refs,
+                    );
+                    Picture::from_pooled(target)
+                };
                 self.finish_media_layer(
                     encoder,
                     scene,

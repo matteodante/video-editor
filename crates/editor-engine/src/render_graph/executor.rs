@@ -667,7 +667,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         .map_or(ContentHash::ZERO, |n| n.hash);
                     let pic = if let Some(cached_sub) = self.lookup_cached(encoder, sub_hash) {
                         cached_sub
-                    } else if editor_core::scene3d::scene_has_3d(
+                    } else if crate::render_graph::scene3d::scene_needs_3d(
                         self.drawer.project,
                         &inner,
                         local,
@@ -681,24 +681,32 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                             local,
                             inner_size,
                             self.omit_guide_layers,
+                            self.passes,
                         )?;
-                        let refs = self.drawer.resolve(&children)?;
-                        let target = self.drawer.compositor.pool().take(
-                            self.drawer.device,
-                            "sub-composition-3d",
-                            inner_size,
-                            self.drawer.format,
-                            self.target_usage(),
-                        );
-                        self.drawer.compositor.encode_picture_layers(
-                            self.drawer.device,
-                            encoder,
-                            target.texture(),
-                            &refs,
-                        );
-                        let sub_pic = Picture::from_pooled(target);
-                        self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
-                        sub_pic
+                        if self.drawer.node_cache.is_none()
+                            && let Some(direct) =
+                                FrameDrawer::covering_placed(&children, inner_size)
+                        {
+                            direct
+                        } else {
+                            let refs = self.drawer.resolve(&children)?;
+                            let target = self.drawer.compositor.pool().take(
+                                self.drawer.device,
+                                "sub-composition-3d",
+                                inner_size,
+                                self.drawer.format,
+                                self.target_usage(),
+                            );
+                            self.drawer.compositor.encode_picture_layers(
+                                self.drawer.device,
+                                encoder,
+                                target.texture(),
+                                &refs,
+                            );
+                            let sub_pic = Picture::from_pooled(target);
+                            self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
+                            sub_pic
+                        }
                     } else {
                         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
                         let sub_node = self
@@ -769,13 +777,14 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                 }
             }
         } else {
-            self.drawer.draw_layer(
+            self.drawer.draw_layer_with_passes(
                 encoder,
                 scene,
                 layer,
                 frame,
                 self.omit_guide_layers,
                 &mut raw,
+                self.passes,
             )?;
         }
 
