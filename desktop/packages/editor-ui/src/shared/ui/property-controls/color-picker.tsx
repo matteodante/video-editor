@@ -38,6 +38,7 @@ interface HexInputProps {
   color: string
   onLiveChange: (color: string) => void
   onCommit: (color: string) => void
+  onCancel: () => void
   allowAlpha?: boolean
   disabled?: boolean
   className?: string
@@ -47,6 +48,7 @@ function HexInput({
   color,
   onLiveChange,
   onCommit,
+  onCancel,
   allowAlpha,
   disabled,
   className,
@@ -86,13 +88,14 @@ function HexInput({
         skipBlurCommitRef.current = true
         e.currentTarget.blur()
       } else if (e.key === 'Escape') {
+        if (editedRef.current) onCancel()
         editedRef.current = false
         setDraft(normalizeHexDraft(color, maxDigits))
         skipBlurCommitRef.current = true
         e.currentTarget.blur()
       }
     },
-    [commit, color, maxDigits],
+    [commit, color, maxDigits, onCancel],
   )
 
   return (
@@ -152,16 +155,19 @@ export const ColorPicker = memo(function ColorPicker({
   const [picking, setPicking] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const touchedRef = useRef(false)
-  const showsMixed = mixed && localColor === color
+  const [chosen, setChosen] = useState(false)
+  const showsMixed = mixed && !chosen
   const PickerSurface = allowAlpha ? HexAlphaColorPicker : HexColorPicker
 
   useEffect(() => {
     setLocalColor(color)
-  }, [color])
+    setChosen(false)
+  }, [color, mixed])
 
   const handleColorChange = useCallback(
     (newColor: string) => {
       touchedRef.current = true
+      setChosen(true)
       setLocalColor(newColor)
       onLiveChange?.(newColor)
     },
@@ -177,11 +183,27 @@ export const ColorPicker = memo(function ColorPicker({
   const commitColor = useCallback(
     (newColor: string) => {
       touchedRef.current = false
+      setChosen(true)
       setLocalColor(newColor)
       onChange(newColor)
     },
     [onChange],
   )
+
+  /** The blur of a field that closes the picker comes after the picker has stored the same colour. */
+  const commitHex = useCallback(
+    (hex: string) => {
+      if (touchedRef.current) commitColor(hex)
+    },
+    [commitColor],
+  )
+
+  const cancelHex = useCallback(() => {
+    touchedRef.current = false
+    setChosen(false)
+    setLocalColor(color)
+    onLiveChange?.(color)
+  }, [color, onLiveChange])
 
   const handleClose = useCallback(() => {
     handleCommit()
@@ -191,6 +213,7 @@ export const ColorPicker = memo(function ColorPicker({
   const handlePresetClick = useCallback(
     (preset: string) => {
       touchedRef.current = false
+      setChosen(true)
       setLocalColor(preset)
       onChange(preset)
     },
@@ -228,7 +251,11 @@ export const ColorPicker = memo(function ColorPicker({
     <div ref={containerRef} className="relative flex items-center gap-1 w-full">
       <button
         type="button"
-        onClick={() => !disabled && setIsOpen(!isOpen)}
+        onClick={() => {
+          if (disabled) return
+          if (isOpen) handleClose()
+          else setIsOpen(true)
+        }}
         className={`flex-shrink-0 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
         disabled={disabled}
         title="Open color picker"
@@ -260,7 +287,8 @@ export const ColorPicker = memo(function ColorPicker({
         <HexInput
           color={showsMixed ? '' : localColor}
           onLiveChange={handleColorChange}
-          onCommit={commitColor}
+          onCommit={commitHex}
+          onCancel={cancelHex}
           allowAlpha={allowAlpha}
           disabled={disabled}
           className="min-w-0 flex-1 bg-transparent uppercase text-foreground outline-none"
@@ -304,7 +332,8 @@ export const ColorPicker = memo(function ColorPicker({
             <HexInput
               color={showsMixed ? '' : localColor}
               onLiveChange={handleColorChange}
-              onCommit={commitColor}
+              onCommit={commitHex}
+          onCancel={cancelHex}
               allowAlpha={allowAlpha}
               className="min-w-0 flex-1 bg-transparent uppercase text-foreground outline-none"
             />

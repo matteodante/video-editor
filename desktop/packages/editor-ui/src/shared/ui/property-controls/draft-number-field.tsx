@@ -15,7 +15,7 @@ interface DraftNumberFieldProps extends Omit<
  * the field store at once. A number that was refused, rounded or limited gives way to the real one.
  */
 export function DraftNumberField({ value: stored, onCommit, ...props }: DraftNumberFieldProps) {
-  const value = Number(stored.toFixed(3))
+  const value = Number(stored.toFixed(Math.abs(stored) < 1 ? 4 : 3))
   const typed = useTypedText(value, (text) => {
     const next = text.trim() === '' ? Number.NaN : Number(text)
     if (!Number.isFinite(next) || next === value) return false

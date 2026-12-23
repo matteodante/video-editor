@@ -25,6 +25,17 @@ export function focalToZoom(focalMm: number, filmSizeMm: number, canvasWidth: nu
   return (canvasWidth * focalMm) / filmSizeMm
 }
 
+/** The camera that films this frame. */
+export function cameraAtFrame(
+  cameras: readonly Camera3DState[],
+  frame: number,
+): Camera3DState | undefined {
+  return cameras.find(
+    (camera) =>
+      camera.enabled && frame >= camera.from && frame < camera.from + camera.durationInFrames,
+  )
+}
+
 /** A camera with the values its keyframes give it at the playhead. */
 export function cameraAtPlayhead(
   camera: Camera3DState,

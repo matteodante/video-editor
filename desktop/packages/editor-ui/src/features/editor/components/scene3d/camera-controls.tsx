@@ -8,7 +8,13 @@ import { useProjectStore } from '@/features/editor/deps/projects'
 import { useCompositionsStore, useSessionStore } from '@/features/editor/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import type { AnimatableProperty } from '@/types/keyframe'
-import { CAMERA_PROPERTIES, cameraAtPlayhead, commitCamera, focalToZoom } from './camera-edit'
+import {
+  CAMERA_PROPERTIES,
+  cameraAtFrame,
+  cameraAtPlayhead,
+  commitCamera,
+  focalToZoom,
+} from './camera-edit'
 import { CameraKeyframeStrip } from './camera-keyframe-strip'
 
 interface CameraControlsProps {
@@ -20,13 +26,11 @@ export function CameraControls({ cameras, compositionId }: CameraControlsProps) 
   const { t } = useTranslation()
   const [chosenId, setChosenId] = useState<string | null>(null)
   const frame = usePlaybackStore((s) => (s.isPlaying ? null : s.currentFrame))
-  const isOn = (camera: Camera3DState) =>
-    camera.enabled &&
-    frame !== null &&
-    frame >= camera.from &&
-    frame < camera.from + camera.durationInFrames
   const camera =
-    cameras.find((entry) => entry.id === chosenId) ?? cameras.find(isOn) ?? cameras[0] ?? null
+    cameras.find((entry) => entry.id === chosenId) ??
+    (frame === null ? undefined : cameraAtFrame(cameras, frame)) ??
+    cameras[0] ??
+    null
   if (!camera) return null
 
   return (

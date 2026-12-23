@@ -318,6 +318,7 @@ async function checkCamera(me) {
   await me.oneEdit('undo of the light name', me.undo)
   await me.undoAtOnce('a light name', () => me.write(testId('light-name'), 'Torch'))
   assert(!(await lights()).some((light) => light.name === 'Torch'), 'undo takes back the name just typed')
+  await waitFor('the field to show the stored name', async () => (await me.locate(testId('light-name'))).value !== 'Torch')
   await me.escape()
   await me.oneEdit('undo of the light', me.undo)
 

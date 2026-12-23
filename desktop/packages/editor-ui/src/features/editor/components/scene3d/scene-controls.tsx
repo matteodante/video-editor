@@ -15,6 +15,7 @@ import { getCachedSessionEvaluatedScalar } from '@/features/editor/deps/keyframe
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { CameraControls } from './camera-controls'
+import { cameraAtFrame } from './camera-edit'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
 import { LightInspector } from './light-inspector'
 import { dispatchOptimistic } from './optimistic'
@@ -178,8 +179,8 @@ export const SceneControls = memo(function SceneControls({
   )
 
   const handleAddLight = useCallback(() => {
-    const camera = cameras.find((entry) => entry.enabled)
     const frame = usePlaybackStore.getState().currentFrame
+    const camera = cameraAtFrame(cameras, frame) ?? cameras.find((entry) => entry.enabled)
     const at = (axis: 'x' | 'y' | 'z', stored: number) =>
       (camera && getCachedSessionEvaluatedScalar(camera.id, axis, frame)) ?? stored
     const light = createLightForCamera(
