@@ -10,8 +10,7 @@ import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { addItem, addItems, setTracks } from '../stores/actions'
 import type { TimelineState } from '../types'
 import { useCompositionsStore } from '../stores/compositions-store'
-import { pixelsToFrameNow } from '../utils/zoom-conversions'
-import { snapDropFrame } from '../hooks/use-snap-calculator'
+import { dropFrameAtPointer } from '../hooks/use-snap-calculator'
 import {
   registerNewTrackZoneGhostOverlay,
   useNewTrackZonePreviewStore,
@@ -173,21 +172,10 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
   const importHandlesForPlacement = useMediaLibraryStore((s) => s.importHandlesForPlacement)
   const { frameToPixels } = useTimelineCommittedZoomContext()
 
-  const getDropFrame = useCallback((event: React.DragEvent): number | null => {
-    if (!zoneRef.current) {
-      return null
-    }
-
-    const timelineContainer = zoneRef.current.closest('.timeline-container') as HTMLElement | null
-    if (!timelineContainer) {
-      return null
-    }
-
-    const scrollLeft = timelineContainer.scrollLeft || 0
-    const containerRect = timelineContainer.getBoundingClientRect()
-    const offsetX = event.clientX - containerRect.left + scrollLeft
-    return snapDropFrame(pixelsToFrameNow(offsetX))
-  }, [])
+  const getDropFrame = useCallback(
+    (event: React.DragEvent) => dropFrameAtPointer(event.clientX, zoneRef.current),
+    [],
+  )
 
   const ensureVideoZoneTrack = useCallback(
     (tracks: TimelineState['tracks']) => {

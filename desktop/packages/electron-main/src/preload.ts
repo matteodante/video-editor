@@ -24,6 +24,7 @@ import {
   type EditorCommand,
   type EngineFrame,
   type EvaluatedItemAtFrame,
+  type LayerLayout3d,
   type ExportCapabilities,
   type ExpressionDiagnostic,
   type ExpressionReport,
@@ -281,6 +282,10 @@ export interface ExposeHostBridgeOptions {
     record(kind: string, value: unknown): void
     log(line: string): void
   }
+}
+
+async function askSession<T>(query: Record<string, unknown>): Promise<T> {
+  return JSON.parse((await ipcRenderer.invoke(SESSION_QUERY_EXPRESSION_CHANNEL, JSON.stringify(query))) as string) as T
 }
 
 export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBridge {
@@ -575,42 +580,24 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         (ipcRenderer.invoke(SESSION_SNAPSHOT_CHANNEL, compositionId) as Promise<SessionSnapshot>).catch((err) => {
           throw classifySessionError(err)
         }),
-      checkExpression: async (source: string) =>
-        JSON.parse(
-          (await ipcRenderer.invoke(SESSION_QUERY_EXPRESSION_CHANNEL, JSON.stringify({ op: 'check', source }))) as string,
-        ) as ExpressionDiagnostic | null,
-      expressionReport: async (itemId: string, property: string, frame: number, compositionId?: string | null) =>
-        JSON.parse(
-          (await ipcRenderer.invoke(
-            SESSION_QUERY_EXPRESSION_CHANNEL,
-            JSON.stringify({ op: 'report', itemId, property, frame, compositionId: compositionId ?? null }),
-          )) as string,
-        ) as ExpressionReport | null,
-      evaluateItemAtFrame: async (
-        itemId: string,
+      checkExpression: (source: string) => askSession<ExpressionDiagnostic | null>({ op: 'check', source }),
+      expressionReport: (itemId: string, property: string, frame: number, compositionId?: string | null) =>
+        askSession<ExpressionReport | null>({ op: 'report', itemId, property, frame, compositionId: compositionId ?? null }),
+      evaluateItemAtFrame: (itemId: string, frame: number, properties?: readonly string[], compositionId?: string | null) =>
+        askSession<EvaluatedItemAtFrame | null>({
+          op: 'evaluateItem',
+          itemId,
+          frame,
+          properties: properties ?? [],
+          compositionId: compositionId ?? null,
+        }),
+      scene3dLayout: (
         frame: number,
-        properties?: readonly string[],
+        view: Pick<CameraViewOptions, 'viewPreset' | 'customOrbit'>,
         compositionId?: string | null,
-      ) =>
-        JSON.parse(
-          (await ipcRenderer.invoke(
-            SESSION_QUERY_EXPRESSION_CHANNEL,
-            JSON.stringify({
-              op: 'evaluateItem',
-              itemId,
-              frame,
-              properties: properties ? [...properties] : [],
-              compositionId: compositionId ?? null,
-            }),
-          )) as string,
-        ) as EvaluatedItemAtFrame | null,
-      templatePackage: async (compositionId: string, name: string) =>
-        JSON.parse(
-          (await ipcRenderer.invoke(
-            SESSION_QUERY_EXPRESSION_CHANNEL,
-            JSON.stringify({ op: 'templatePackage', compositionId, name }),
-          )) as string,
-        ) as string,
+      ) => askSession<LayerLayout3d[]>({ op: 'scene3d', frame, view, compositionId: compositionId ?? null }),
+      templatePackage: (compositionId: string, name: string) =>
+        askSession<string>({ op: 'templatePackage', compositionId, name }),
       setItemExtensionOverlay: (
         compositionId: string | null | undefined,
         itemId: string,

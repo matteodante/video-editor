@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { dispatchSceneEnvironment, Scene3DSection } from '../properties-sidebar/clip-panel/scene3d-section'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { Scene3DSection } from '../properties-sidebar/clip-panel/scene3d-section'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
 import {
@@ -20,6 +21,7 @@ import {
   createDefaultLight3D,
   createDefaultMotionBlur3D,
   createDefaultSky3D,
+  dispatchSceneEnvironment,
   hexToRgbUnit,
   hydrateScene3DEnvironment,
   normalizeExtrusion,
@@ -329,7 +331,11 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
           },
         } as unknown as ReturnType<typeof useSessionStore.getState>['lastCommittedDoc'],
       })
-      return renderToStaticMarkup(<Scene3DSection items={[item]} />)
+      return renderToStaticMarkup(
+        <TooltipProvider>
+          <Scene3DSection items={[item]} />
+        </TooltipProvider>,
+      )
     }
 
     const controllerItem: TimelineItem = {

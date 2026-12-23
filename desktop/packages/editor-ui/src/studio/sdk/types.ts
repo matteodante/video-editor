@@ -957,6 +957,7 @@ export type PathVertexComponent = 'positionX' | 'positionY' | 'inX' | 'inY' | 'o
  * `framingY`, which are the value where the lane has no keyframe). `layerStyle:<kind>:<styleId>:<param>` animates
  * a layer style number (`buildLayerStyleAnimatableProperty`), `timeRemap` a composition clip's nested time in seconds.
  * `maskExpansion` grows (positive) or shrinks (negative) a mask shape's edge, in composition pixels.
+ * `z`, `scaleX` to `scaleZ`, `anchorZ` and `rotationX` to `rotationZ` belong to 3D layers, `camera...` to 3D cameras.
  */
 export type KeyframeProperty =
   | 'x'
@@ -995,6 +996,8 @@ export type KeyframeProperty =
   | 'maskExpansion'
   | 'framingX'
   | 'framingY'
+  | 'z' | 'scaleX' | 'scaleY' | 'scaleZ' | 'anchorZ' | 'rotationX' | 'rotationY' | 'rotationZ'
+  | 'cameraZoom' | 'cameraFocusDistance' | 'cameraAperture' | 'cameraBlurLevel'
   | `effect:${string}:${string}:${string}`
   | `pathVertex:${number}:${PathVertexComponent}`
   | `layerStyle:${string}:${string}:${string}`

@@ -1,4 +1,7 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Input } from '@/components/ui/input'
+import type { AnimatableProperty } from '@/types/keyframe'
 import { NumberInput } from '@/shared/ui/property-controls/number-input'
 import type { Camera3DState, CameraNodeMode, Transform3DState, Vec3 } from './math3d'
 
@@ -7,7 +10,18 @@ export interface Scene3DInspectorProps {
   camera?: Camera3DState
   onLayerTransformChange?: (next: Transform3DState) => void
   onCameraChange?: (next: Camera3DState) => void
+  /** The lane the Z rotation of the layer lives on. */
+  rotationZProperty?: AnimatableProperty
+  /** Draws the keyframe button of a field; a field without a lane gets none. */
+  renderKeyframeToggle?: KeyframeToggleRenderer
 }
+
+type KeyframeToggleRenderer = (property: AnimatableProperty, value: number) => ReactNode
+type AxisProperties = readonly [
+  AnimatableProperty | null,
+  AnimatableProperty | null,
+  AnimatableProperty | null,
+]
 
 /** Two decimals at most, and none that say nothing: 12.5, not 12.50 or 12.499999. */
 function formatNumber(value: number): string {
@@ -18,11 +32,15 @@ function Vec3Row({
   label,
   value,
   testIdPrefix,
+  properties,
+  renderKeyframeToggle,
   onChange,
 }: {
   label: string
   value: Vec3
   testIdPrefix: string
+  properties?: AxisProperties
+  renderKeyframeToggle?: KeyframeToggleRenderer
   onChange: (next: Vec3) => void
 }) {
   const axes = ['X', 'Y', 'Z'] as const
@@ -30,23 +48,28 @@ function Vec3Row({
     <div className="flex flex-col gap-1">
       <span className="text-[11px] text-muted-foreground">{label}</span>
       <div className="grid grid-cols-3 gap-1">
-        {axes.map((axis, idx) => (
-          <NumberInput
-            key={axis}
-            label={axis}
-            aria-label={`${label} ${axis}`}
-            data-testid={`${testIdPrefix}-${axis.toLowerCase()}`}
-            value={value[idx]!}
-            formatInputValue={formatNumber}
-            unitWidth={0}
-            onChange={(num) => {
-              const next: [number, number, number] = [value[0], value[1], value[2]]
-              next[idx] = num
-              onChange(next)
-            }}
-            className="min-w-0! h-6"
-          />
-        ))}
+        {axes.map((axis, idx) => {
+          const property = properties?.[idx]
+          return (
+            <div key={axis} className="flex min-w-0 items-center">
+              <NumberInput
+                label={axis}
+                aria-label={`${label} ${axis}`}
+                data-testid={`${testIdPrefix}-${axis.toLowerCase()}`}
+                value={value[idx]!}
+                formatInputValue={formatNumber}
+                unitWidth={0}
+                onChange={(num) => {
+                  const next: [number, number, number] = [value[0], value[1], value[2]]
+                  next[idx] = num
+                  onChange(next)
+                }}
+                className="min-w-0! h-6 flex-1"
+              />
+              {property && renderKeyframeToggle?.(property, value[idx]!)}
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -59,10 +82,12 @@ function CameraNumberRow({
   min,
   max,
   step,
+  keyframeToggle,
   onChange,
 }: {
   label: string
   testId: string
+  keyframeToggle?: ReactNode
   value: number
   min: number
   max?: number
@@ -72,18 +97,21 @@ function CameraNumberRow({
   return (
     <div className="grid grid-cols-[110px_1fr] items-center gap-1.5">
       <span className="text-[11px] text-muted-foreground">{label}</span>
-      <NumberInput
-        aria-label={label}
-        data-testid={testId}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        formatInputValue={formatNumber}
-        unitWidth={0}
-        onChange={onChange}
-        className="min-w-0! h-6"
-      />
+      <div className="flex min-w-0 items-center">
+        <NumberInput
+          aria-label={label}
+          data-testid={testId}
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          formatInputValue={formatNumber}
+          unitWidth={0}
+          onChange={onChange}
+          className="min-w-0! h-6 flex-1"
+        />
+        {keyframeToggle}
+      </div>
     </div>
   )
 }
@@ -93,6 +121,8 @@ export function Scene3DInspector({
   camera,
   onLayerTransformChange,
   onCameraChange,
+  rotationZProperty = 'rotation',
+  renderKeyframeToggle,
 }: Scene3DInspectorProps) {
   const { t } = useTranslation()
 
@@ -136,24 +166,32 @@ export function Scene3DInspector({
                 label={t('scene3d.inspector.position')}
                 value={layerTransform.position}
                 testIdPrefix="scene3d-pos"
+                properties={['x', 'y', 'z']}
+                renderKeyframeToggle={renderKeyframeToggle}
                 onChange={(position) => onLayerTransformChange({ ...layerTransform, position })}
               />
               <Vec3Row
                 label={t('scene3d.inspector.anchor')}
                 value={layerTransform.anchor}
                 testIdPrefix="scene3d-anchor"
+                properties={[null, null, 'anchorZ']}
+                renderKeyframeToggle={renderKeyframeToggle}
                 onChange={(anchor) => onLayerTransformChange({ ...layerTransform, anchor })}
               />
               <Vec3Row
                 label={t('scene3d.inspector.scale')}
                 value={layerTransform.scale}
                 testIdPrefix="scene3d-scale"
+                properties={['scaleX', 'scaleY', 'scaleZ']}
+                renderKeyframeToggle={renderKeyframeToggle}
                 onChange={(scale) => onLayerTransformChange({ ...layerTransform, scale })}
               />
               <Vec3Row
                 label={t('scene3d.inspector.rotation')}
                 value={layerTransform.rotation}
                 testIdPrefix="scene3d-rot"
+                properties={['rotationX', 'rotationY', rotationZProperty]}
+                renderKeyframeToggle={renderKeyframeToggle}
                 onChange={(rotation) => onLayerTransformChange({ ...layerTransform, rotation })}
               />
               <Vec3Row
@@ -170,9 +208,22 @@ export function Scene3DInspector({
       ) : null}
 
       {camera && onCameraChange ? (
-        <section className="flex flex-col gap-2 border-t border-border/60 pt-2">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-foreground">{t('scene3d.inspector.cameraTitle')}</h3>
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center gap-1.5">
+            <Input
+              key={camera.name}
+              aria-label={t('scene3d.inspector.cameraName')}
+              data-testid="scene3d-camera-name"
+              defaultValue={camera.name}
+              className="h-6 min-w-0 flex-1 px-1.5 text-[11px]"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur()
+              }}
+              onBlur={(event) => {
+                const name = event.target.value.trim()
+                if (name && name !== camera.name) onCameraChange({ ...camera, name })
+              }}
+            />
             <select
               data-testid="scene3d-camera-mode"
               value={camera.mode}
@@ -190,6 +241,8 @@ export function Scene3DInspector({
             label={t('scene3d.inspector.position')}
             value={camera.position}
             testIdPrefix="scene3d-cam-pos"
+            properties={['x', 'y', 'z']}
+            renderKeyframeToggle={renderKeyframeToggle}
             onChange={(position) => onCameraChange({ ...camera, position })}
           />
           {camera.mode === 'twoNode' ? (
@@ -200,10 +253,19 @@ export function Scene3DInspector({
               onChange={(pointOfInterest) => onCameraChange({ ...camera, pointOfInterest })}
             />
           ) : null}
+          <Vec3Row
+            label={t('scene3d.inspector.rotation')}
+            value={camera.rotation}
+            testIdPrefix="scene3d-cam-rot"
+            properties={['rotationX', 'rotationY', 'rotationZ']}
+            renderKeyframeToggle={renderKeyframeToggle}
+            onChange={(rotation) => onCameraChange({ ...camera, rotation })}
+          />
 
           <CameraNumberRow
                 label={t('scene3d.camera.focalLength')}
                 testId="scene3d-cam-focal"
+                keyframeToggle={renderKeyframeToggle?.('cameraZoom', camera.focalLengthMm)}
                 value={camera.focalLengthMm}
                 min={8} max={400}
                 step={1}
@@ -227,6 +289,7 @@ export function Scene3DInspector({
               <CameraNumberRow
                 label={t('scene3d.dof.focusDistance')}
                 testId="scene3d-dof-focus"
+                keyframeToggle={renderKeyframeToggle?.('cameraFocusDistance', camera.dof.focusDistance)}
                 value={camera.dof.focusDistance}
                 min={1}
                 step={10}
@@ -235,6 +298,7 @@ export function Scene3DInspector({
               <CameraNumberRow
                 label={t('scene3d.dof.aperture')}
                 testId="scene3d-dof-aperture"
+                keyframeToggle={renderKeyframeToggle?.('cameraAperture', camera.dof.aperture)}
                 value={camera.dof.aperture}
                 min={0}
                 step={1}
@@ -243,6 +307,7 @@ export function Scene3DInspector({
               <CameraNumberRow
                 label={t('scene3d.dof.blurLevel')}
                 testId="scene3d-dof-blur"
+                keyframeToggle={renderKeyframeToggle?.('cameraBlurLevel', camera.dof.blurLevel)}
                 value={camera.dof.blurLevel}
                 min={0} max={5}
                 step={0.1}

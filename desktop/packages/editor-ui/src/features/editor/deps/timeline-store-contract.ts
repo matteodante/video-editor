@@ -50,6 +50,7 @@ export {
   removePresetKeyframeApplication,
   removeManualKeyframes,
   trimAnimationToItemBounds,
+  updateKeyframes,
 } from '@/features/timeline/stores/actions/keyframe-actions'
 export type {
   MotionPresetClear,

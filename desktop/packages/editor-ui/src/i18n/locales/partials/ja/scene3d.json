@@ -34,7 +34,12 @@
       "anchor": "アンカーポイント",
       "scale": "スケール",
       "rotation": "回転",
-      "orientation": "方向"
+      "orientation": "方向",
+      "sceneTitle": "3Dシーン",
+      "cameraName": "カメラ名",
+      "removeCamera": "カメラを削除",
+      "keyframeTime": "キーフレームの時間",
+      "keyframeEasing": "キーフレームのイージング"
     },
     "camera": {
       "oneNode": "1ノードカメラ",

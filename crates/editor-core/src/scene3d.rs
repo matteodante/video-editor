@@ -477,6 +477,13 @@ fn default_zoom_px(canvas_w: f64, focal_length_mm: f64, film_size_mm: f64) -> f6
     (canvas_w.max(1.0) * focal_length_mm.max(1.0)) / film_size_mm.max(1.0)
 }
 
+/// The camera's stored zoom in pixels: its own, or the one its lens gives on this canvas.
+pub(crate) fn camera_zoom_px(camera: &Camera3D, canvas_w: f64) -> f64 {
+    camera
+        .zoom_px
+        .unwrap_or_else(|| default_zoom_px(canvas_w, camera.focal_length_mm, camera.film_size_mm))
+}
+
 /// Evaluates an explicit `Camera3D` (1-node or 2-node, with animated lanes and optional 3D parent).
 pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> Scene3dCameraState {
     let (cw, ch) = (scene.logical.0.max(1.0), scene.logical.1.max(1.0));
@@ -532,9 +539,7 @@ pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> S
     );
     let orient = eval_orientation_lane(scene, &camera.id, camera.from, frame, camera.orientation);
 
-    let base_zoom = camera
-        .zoom_px
-        .unwrap_or_else(|| default_zoom_px(cw, camera.focal_length_mm, camera.film_size_mm));
+    let base_zoom = camera_zoom_px(camera, cw);
     let zoom_px = eval_scalar_lane(
         scene,
         &camera.id,

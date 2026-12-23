@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "Bölünmüş renk düzenleme karşılaştırması",
       "gradeComparisonBefore": "Önce",
       "gradeComparisonAfter": "Sonra",
-      "gradeComparisonWipe": "Bölünmüş karşılaştırmayı ayarla"
+      "gradeComparisonWipe": "Bölünmüş karşılaştırmayı ayarla",
+      "selectLayer": "Katman Seç"
     },
     "zoom": {
       "ariaLabel": "Önizleme yakınlaştırması: {{label}}",

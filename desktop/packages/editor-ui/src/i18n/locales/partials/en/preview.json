@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "Split grade comparison",
       "gradeComparisonBefore": "Before",
       "gradeComparisonAfter": "After",
-      "gradeComparisonWipe": "Adjust split comparison"
+      "gradeComparisonWipe": "Adjust split comparison",
+      "selectLayer": "Select Layer"
     },
     "zoom": {
       "ariaLabel": "Zoom level: {{label}}",

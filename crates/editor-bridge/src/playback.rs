@@ -1642,7 +1642,7 @@ struct CustomCameraOrbitDto {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct CameraViewOptionsDto {
+pub(crate) struct CameraViewOptionsDto {
     #[serde(default, alias = "preset", alias = "view_preset")]
     view_preset: Option<String>,
     #[serde(default, alias = "orbit", alias = "custom_orbit")]
@@ -1679,6 +1679,12 @@ fn parse_camera_view_options(
     }
     let dto: CameraViewOptionsDto =
         serde_json::from_str(raw).map_err(|e| format!("invalid camera view JSON: {e}"))?;
+    camera_view_options(dto)
+}
+
+pub(crate) fn camera_view_options(
+    dto: CameraViewOptionsDto,
+) -> std::result::Result<Scene3dViewOptions, String> {
     let view_preset = match dto.view_preset.as_deref() {
         Some(raw_preset) if !raw_preset.trim().is_empty() => {
             CameraViewPreset::from_str_id(raw_preset.trim())

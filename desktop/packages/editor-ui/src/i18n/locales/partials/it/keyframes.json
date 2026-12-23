@@ -126,7 +126,9 @@
       "crop": "Ritaglio",
       "audio": "Audio",
       "effects": "Effetti",
-      "other": "Altro"
+      "other": "Altro",
+      "transform3d": "Livello 3D",
+      "textAnimators": "Animatori di testo"
     },
     "properties": {
       "x": "Posizione X",
@@ -154,7 +156,19 @@
       "textShadowBlur": "Sfocatura dell'ombra",
       "strokeWidth": "Spessore del contorno",
       "framingX": "Inquadratura della stabilizzazione X",
-      "framingY": "Inquadratura della stabilizzazione Y"
+      "framingY": "Inquadratura della stabilizzazione Y",
+      "z": "Posizione Z",
+      "scaleX": "Scala X",
+      "scaleY": "Scala Y",
+      "scaleZ": "Scala Z",
+      "anchorZ": "Ancoraggio Z",
+      "rotationX": "Rotazione X",
+      "rotationY": "Rotazione Y",
+      "rotationZ": "Rotazione Z",
+      "cameraZoom": "Zoom videocamera",
+      "cameraFocusDistance": "Distanza di messa a fuoco",
+      "cameraAperture": "Apertura",
+      "cameraBlurLevel": "Livello sfocatura"
     }
   }
 }

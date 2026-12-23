@@ -41,6 +41,18 @@ export type BuiltInAnimatableProperty =
   | 'maskExpansion'
   | 'framingX'
   | 'framingY'
+  | 'z'
+  | 'scaleX'
+  | 'scaleY'
+  | 'scaleZ'
+  | 'anchorZ'
+  | 'rotationX'
+  | 'rotationY'
+  | 'rotationZ'
+  | 'cameraZoom'
+  | 'cameraFocusDistance'
+  | 'cameraAperture'
+  | 'cameraBlurLevel'
 
 export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
 
@@ -463,6 +475,18 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   maskExpansion: 'Mask Expansion',
   framingX: 'Stabilization Framing X',
   framingY: 'Stabilization Framing Y',
+  z: 'Z Position',
+  scaleX: 'Scale X',
+  scaleY: 'Scale Y',
+  scaleZ: 'Scale Z',
+  anchorZ: 'Anchor Z',
+  rotationX: 'Rotation X',
+  rotationY: 'Rotation Y',
+  rotationZ: 'Rotation Z',
+  cameraZoom: 'Camera Zoom',
+  cameraFocusDistance: 'Focus Distance',
+  cameraAperture: 'Aperture',
+  cameraBlurLevel: 'Blur Level',
 }
 
 const BUILT_IN_ANIMATABLE_PROPERTIES = new Set<BuiltInAnimatableProperty>(

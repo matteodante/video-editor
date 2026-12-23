@@ -34,7 +34,12 @@
       "anchor": "기준점",
       "scale": "비율",
       "rotation": "회전",
-      "orientation": "방향"
+      "orientation": "방향",
+      "sceneTitle": "3D 장면",
+      "cameraName": "카메라 이름",
+      "removeCamera": "카메라 제거",
+      "keyframeTime": "키프레임 시간",
+      "keyframeEasing": "키프레임 이징"
     },
     "camera": {
       "oneNode": "1노드 카메라",

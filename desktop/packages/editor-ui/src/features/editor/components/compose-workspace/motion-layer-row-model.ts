@@ -15,7 +15,7 @@ import {
 import type { AnimatableProperty, ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import {
-  getAnimatablePropertiesForItem,
+  getKeyframeEditorProperties,
   getProceduralBands,
 } from '@/features/editor/deps/timeline-motion'
 import {
@@ -155,7 +155,7 @@ function getRowVisibleProperties(
   const activeInlineCurve = input.activeInlineCurve
   const alwaysInclude =
     activeInlineCurve?.itemId === input.item.id ? activeInlineCurve.property : null
-  return getVisibleMotionPathProperties(getAnimatablePropertiesForItem(input.item), {
+  return getVisibleMotionPathProperties(getKeyframeEditorProperties(input.item, input.itemKeyframes), {
     itemKeyframes: input.itemKeyframes,
     selectedVertexIndices:
       input.maskEditingItemId === input.item.id ? input.selectedPathVertexIndices : [],

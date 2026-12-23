@@ -36,6 +36,13 @@ enum ExpressionQuery {
         #[serde(default)]
         properties: Vec<String>,
     },
+    #[serde(rename = "scene3d")]
+    Scene3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        frame: i64,
+        view: crate::playback::CameraViewOptionsDto,
+    },
     TemplatePackage {
         composition_id: String,
         name: String,
@@ -338,7 +345,8 @@ impl EngineSession {
     /// session (JSON in, JSON out): `{ op: "check", source }` -> a diagnostic or `null`;
     /// `{ op: "report", itemId, property, frame, compositionId? }` -> `{ pre, value, error }` or
     /// `null`; `{ op: "evaluateItem", itemId, frame, properties?, compositionId? }` ->
-    /// `{ world, local, properties }` or `null`; `{ op: "templatePackage", compositionId, name }`
+    /// `{ world, local, properties }` or `null`; `{ op: "scene3d", frame, view: { viewPreset,
+    /// customOrbit? }, compositionId? }` -> the 3D layers as drawn; `{ op: "templatePackage", compositionId, name }`
     /// -> the package as a JSON string.
     #[napi]
     pub fn query_expression(&self, request_json: String) -> Result<String> {
@@ -444,6 +452,41 @@ impl EngineSession {
                             }
                         }
                     }
+                }
+                ExpressionQuery::Scene3d {
+                    composition_id,
+                    frame,
+                    view,
+                } => {
+                    let view = crate::playback::camera_view_options(view).map_err(reason)?;
+                    let guard = self
+                        .api
+                        .lock()
+                        .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                    let api = guard.as_ref().ok_or_else(|| {
+                        Error::from_reason("no session yet: open a project first")
+                    })?;
+                    let measurer = editor_engine::scene::FontMeasurer(
+                        editor_engine::fonts::BundledFontBook::shared(),
+                    );
+                    let project = api.project();
+                    let scene = match composition_id.as_deref() {
+                        None => Some(
+                            editor_core::compose::Scene::root(project).measured(Some(&measurer)),
+                        ),
+                        Some(id) => {
+                            editor_core::compose::Scene::composition(project, id, Some(&measurer))
+                        }
+                    };
+                    let layers = scene.map_or_else(Vec::new, |scene| {
+                        editor_core::scene3d_layout::layer_layouts_3d(
+                            &scene,
+                            frame,
+                            view.view_preset,
+                            view.custom_orbit,
+                        )
+                    });
+                    serde_json::to_value(layers).map_err(reason)?
                 }
                 ExpressionQuery::TemplatePackage {
                     composition_id,

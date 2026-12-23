@@ -28,6 +28,7 @@ mod meta;
 pub mod multicam;
 pub mod nle_trim;
 pub mod scene3d;
+mod scene3d_camera;
 pub mod scene3d_lights;
 pub mod scene3d_settings;
 pub mod structure;
@@ -907,6 +908,11 @@ pub enum Command {
         kind: Option<String>,
         #[serde(default)]
         patch: Option<Box<scene3d_lights::Light3dPatch>>,
+    },
+    RemoveCamera {
+        #[serde(default)]
+        composition_id: Option<String>,
+        camera_id: String,
     },
     UpdateLight3d {
         #[serde(default)]

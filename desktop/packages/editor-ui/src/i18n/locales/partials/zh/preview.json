@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "分屏调色对比",
       "gradeComparisonBefore": "之前",
       "gradeComparisonAfter": "之后",
-      "gradeComparisonWipe": "调整分屏对比"
+      "gradeComparisonWipe": "调整分屏对比",
+      "selectLayer": "选择图层"
     },
     "zoom": {
       "ariaLabel": "缩放级别：{{label}}",

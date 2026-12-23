@@ -71,6 +71,18 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   },
   framingX: { property: 'framingX', min: -1, max: 1, unit: '', decimals: 2 },
   framingY: { property: 'framingY', min: -1, max: 1, unit: '', decimals: 2 },
+  z: { property: 'z', min: -5000, max: 5000, unit: 'px', decimals: 0 },
+  scaleX: { property: 'scaleX', min: -400, max: 400, unit: '%', decimals: 1 },
+  scaleY: { property: 'scaleY', min: -400, max: 400, unit: '%', decimals: 1 },
+  scaleZ: { property: 'scaleZ', min: -400, max: 400, unit: '%', decimals: 1 },
+  anchorZ: { property: 'anchorZ', min: -2000, max: 2000, unit: 'px', decimals: 0 },
+  rotationX: { property: 'rotationX', min: -360, max: 360, unit: '°', decimals: 1 },
+  rotationY: { property: 'rotationY', min: -360, max: 360, unit: '°', decimals: 1 },
+  rotationZ: { property: 'rotationZ', min: -360, max: 360, unit: '°', decimals: 1 },
+  cameraZoom: { property: 'cameraZoom', min: 1, max: 20000, unit: 'px', decimals: 0 },
+  cameraFocusDistance: { property: 'cameraFocusDistance', min: 1, max: 20000, unit: 'px', decimals: 0 },
+  cameraAperture: { property: 'cameraAperture', min: 0, max: 1000, unit: 'px', decimals: 1 },
+  cameraBlurLevel: { property: 'cameraBlurLevel', min: 0, max: 5, unit: '', decimals: 2 },
   textPathFirstMargin: { property: 'textPathFirstMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
   textPathLastMargin: { property: 'textPathLastMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
 }
@@ -203,6 +215,30 @@ function getLayerStylePropertyValueRange(property: AnimatableProperty): Property
   }
 }
 
+/** Selector and animator lanes of animated text: percent, but for what turns, moves or counts. */
+function getTextSelectorPropertyValueRange(
+  property: AnimatableProperty,
+): PropertyValueRange | null {
+  const [kind, , selectorOrProp = '', param = ''] = property.split(':')
+  if (kind === 'textSelector') {
+    if (param === 'wigglesPerSecond') return { property, min: 0, max: 30, unit: '', decimals: 1 }
+    if (param.endsWith('Phase')) return { property, min: -360, max: 360, unit: '°', decimals: 0 }
+    const signed = ['offset', 'amount', 'easeHigh', 'easeLow', 'maxAmount', 'minAmount']
+    return { property, min: signed.includes(param) ? -100 : 0, max: 100, unit: '%', decimals: 1 }
+  }
+  if (kind === 'textAnimator') {
+    if (/^(rotation|skew)/.test(selectorOrProp)) {
+      return { property, min: -360, max: 360, unit: '°', decimals: 1 }
+    }
+    if (/^scale/.test(selectorOrProp)) {
+      return { property, min: -400, max: 400, unit: '%', decimals: 1 }
+    }
+    if (selectorOrProp === 'opacity') return { property, min: 0, max: 100, unit: '%', decimals: 0 }
+    return { property, min: -1000, max: 1000, unit: 'px', decimals: 1 }
+  }
+  return null
+}
+
 function getPropertyValueRange(property: AnimatableProperty): PropertyValueRange | null {
   if (isBuiltInAnimatableProperty(property)) {
     return BUILT_IN_PROPERTY_VALUE_RANGES[property]
@@ -210,7 +246,8 @@ function getPropertyValueRange(property: AnimatableProperty): PropertyValueRange
   return (
     getPathPropertyValueRange(property) ??
     getEffectPropertyValueRange(property) ??
-    getLayerStylePropertyValueRange(property)
+    getLayerStylePropertyValueRange(property) ??
+    getTextSelectorPropertyValueRange(property)
   )
 }
 

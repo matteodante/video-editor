@@ -860,7 +860,6 @@ export const LayoutSection = memo(function LayoutSection({
             max={180}
             inputMin={-3600}
             inputMax={3600}
-            step={1}
             unit="°"
             className="flex-1 min-w-0"
           />

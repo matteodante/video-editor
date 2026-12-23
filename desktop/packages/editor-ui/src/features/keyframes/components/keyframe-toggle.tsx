@@ -27,6 +27,8 @@ interface KeyframeToggleProps {
   currentValue: number
   getCurrentValue?: () => number
   currentValuesByItemId?: Readonly<Record<string, number>>
+  /** The span of a target that is not a clip, such as a 3D camera. */
+  bounds?: { from: number; durationInFrames: number }
   className?: string
   disabled?: boolean
 }
@@ -311,6 +313,7 @@ export function KeyframeToggle({
   currentValue,
   getCurrentValue,
   currentValuesByItemId,
+  bounds,
   className,
   disabled = false,
 }: KeyframeToggleProps) {
@@ -331,9 +334,10 @@ export function KeyframeToggle({
         (state) =>
           itemIds.flatMap((itemId): Array<number | undefined> => {
             const item = state.itemById[itemId]
-            return item ? [item.from, item.durationInFrames] : [undefined, undefined]
+            const span = item ?? bounds
+            return span ? [span.from, span.durationInFrames] : [undefined, undefined]
           }),
-        [itemIds],
+        [bounds, itemIds],
       ),
     ),
   )

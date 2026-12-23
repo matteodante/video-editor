@@ -593,6 +593,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "removeCamera",
+        domain: "scene3d",
+        description: "Remove a 3D camera and its keyframes from a timeline by id",
+        params: "{ cameraId, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
         name: "addNull3d",
         domain: "scene3d",
         description: "Add a 3D Null layer for hierarchical 3D parenting rigs",

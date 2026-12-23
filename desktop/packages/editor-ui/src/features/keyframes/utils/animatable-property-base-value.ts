@@ -15,6 +15,8 @@ import {
   getPathVertexPropertyValue,
   isPathVertexAnimatableProperty,
 } from './path-animatable-properties'
+import { getScene3dPropertyBaseValue } from './scene3d-animatable-properties'
+import { getTextLaneBaseValue } from './text-lane-properties'
 
 function isCropAnimatableProperty(property: AnimatableProperty): property is CropAnimatableProperty {
   return (
@@ -31,6 +33,11 @@ function getItemSpecificBaseValue(
   property: AnimatableProperty,
 ): number | undefined {
   if (property === 'volume') return item.volume ?? 0
+  const layer3dValue = getScene3dPropertyBaseValue(item, property)
+  if (layer3dValue !== undefined) return layer3dValue
+  if (property.startsWith('text') && property.includes(':')) {
+    return getTextLaneBaseValue(item, property)
+  }
   if (item.type === 'text' && isTextAnimatableProperty(property)) {
     return getTextAnimatableBaseValue(item, property)
   }

@@ -126,7 +126,9 @@
       "crop": "Recadrage",
       "audio": "Audio",
       "effects": "Effets",
-      "other": "Autre"
+      "other": "Autre",
+      "transform3d": "Calque 3D",
+      "textAnimators": "Animateurs de texte"
     },
     "properties": {
       "x": "Position X",
@@ -154,7 +156,19 @@
       "textShadowBlur": "Flou de l’ombre",
       "strokeWidth": "Largeur du contour",
       "framingX": "Cadrage de la stabilisation X",
-      "framingY": "Cadrage de la stabilisation Y"
+      "framingY": "Cadrage de la stabilisation Y",
+      "z": "Position Z",
+      "scaleX": "Échelle X",
+      "scaleY": "Échelle Y",
+      "scaleZ": "Échelle Z",
+      "anchorZ": "Ancre Z",
+      "rotationX": "Rotation X",
+      "rotationY": "Rotation Y",
+      "rotationZ": "Rotation Z",
+      "cameraZoom": "Zoom de la caméra",
+      "cameraFocusDistance": "Distance de mise au point",
+      "cameraAperture": "Ouverture",
+      "cameraBlurLevel": "Niveau de flou"
     }
   }
 }

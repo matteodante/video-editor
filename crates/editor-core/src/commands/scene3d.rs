@@ -1,4 +1,4 @@
-//! Undoable 2.5D / 3D scene commands (`setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `addNull3d`).
+//! Undoable 2.5D / 3D scene commands (`setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `removeCamera`, `addNull3d`).
 
 use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
@@ -103,6 +103,7 @@ pub(crate) enum Scene3dUndo {
         camera: Box<Camera3D>,
         old_last_end: i64,
     },
+    ReinsertCamera(Box<super::scene3d_camera::RemovedCamera>),
     RemoveAddedNull3d {
         composition_id: Option<String>,
         item_id: String,
@@ -444,6 +445,10 @@ pub(super) fn exec(
                 },
             )))
         }
+        Command::RemoveCamera {
+            composition_id,
+            camera_id,
+        } => super::scene3d_camera::remove(project, composition_id.as_deref(), camera_id, delta),
         Command::AddNull3d {
             composition_id,
             id,
@@ -669,6 +674,9 @@ pub(super) fn apply_inverse(
                 )
             })
         }
+        Scene3dUndo::ReinsertCamera(removed) => {
+            super::scene3d_camera::reinsert(project, removed, delta_command)
+        }
         Scene3dUndo::RemoveAddedNull3d {
             composition_id,
             item_id,
@@ -722,6 +730,7 @@ mod tests {
             "setTransform3d",
             "addCamera",
             "updateCamera",
+            "removeCamera",
             "addNull3d",
         ] {
             assert!(

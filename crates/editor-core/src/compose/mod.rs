@@ -25,7 +25,7 @@ use crate::graph;
 use crate::project::{Composition, Content, Layer, Project, Timeline};
 use crate::text::Measurer;
 use crate::time::timeline_to_source_frames;
-use crate::transforms::{Affine, ResolvedTransform, resolve_transform};
+use crate::transforms::{Affine, ResolvedTransform, TransformProperties, resolve_transform};
 
 /// A composition's timeline as it draws: canvas pixels, logical size and frame rate, with the
 /// project it belongs to (`comp: None` is the root timeline) and the measurer expressions lay
@@ -113,6 +113,7 @@ impl graph::Items for Scene<'_> {
         if let Some(layer) = t.layer(id) {
             return Some(layer_node(self, layer));
         }
+        let camera_transform;
         let (from, transform, motion_layers, motion_modifiers, binding, live) =
             if let Some(m) = t.mask(id) {
                 (
@@ -133,7 +134,19 @@ impl graph::Items for Scene<'_> {
                     c.live.as_ref(),
                 )
             } else if let Some(cam) = t.camera(id) {
-                (cam.from, None, &[][..], &[][..], None, None)
+                camera_transform = TransformProperties {
+                    x: Some(cam.position[0]),
+                    y: Some(cam.position[1]),
+                    ..TransformProperties::default()
+                };
+                (
+                    cam.from,
+                    Some(&camera_transform),
+                    &[][..],
+                    &[][..],
+                    None,
+                    None,
+                )
             } else {
                 let light = t.lights().iter().find(|l| l.id == id)?;
                 (light.from, None, &[][..], &[][..], None, None)

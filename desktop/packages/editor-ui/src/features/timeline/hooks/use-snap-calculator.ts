@@ -13,7 +13,7 @@ import {
 } from '../utils/timeline-snap-utils'
 import { getVisibleTrackIds } from '../utils/group-utils'
 import { BASE_SNAP_THRESHOLD_PIXELS } from '../constants'
-import { getZoomLevelNow, getPixelsPerSecondNow } from '../utils/zoom-conversions'
+import { getZoomLevelNow, getPixelsPerSecondNow, pixelsToFrameNow } from '../utils/zoom-conversions'
 
 type SnapExclusion = string | string[] | null
 
@@ -35,8 +35,15 @@ function getCurrentSnapThresholdFrames(): number {
   )
 }
 
-/** Where media dropped at `frame` starts: on the nearest clip edge, marker, playhead or the first frame. */
-export function snapDropFrame(frame: number): number {
+/**
+ * Where media dropped at the pointer starts: on the nearest clip edge, marker, playhead or the
+ * first frame. Null outside a timeline.
+ */
+export function dropFrameAtPointer(clientX: number, over: HTMLElement | null): number | null {
+  const timeline = over?.closest('.timeline-container')
+  if (!timeline) return null
+  const left = timeline.getBoundingClientRect().left - timeline.scrollLeft
+  const frame = pixelsToFrameNow(clientX - left)
   if (!useTimelineSettingsStore.getState().snapEnabled) return frame
   const { items, tracks } = useItemsStore.getState()
   const targets: SnapTarget[] = [

@@ -14,7 +14,6 @@ import {
   hydrateTransform3DFromRecord,
   projectPointToViewport,
   projectRotationRingPoints,
-  resolveCameraViewProj,
   Scene3DInspector,
   ViewportGizmo3D,
   type Camera3DState,
@@ -54,6 +53,8 @@ const SAMPLE_TRANSFORM: Transform3DState = {
 const SAMPLE_CAMERA: Camera3DState = {
   id: 'cam-1',
   name: 'Main Camera',
+  from: 0,
+  durationInFrames: 90,
   mode: 'twoNode',
   position: [0, 0, -1600],
   pointOfInterest: [0, 0, 0],
@@ -61,6 +62,7 @@ const SAMPLE_CAMERA: Camera3DState = {
   rotation: [0, 0, 0],
   focalLengthMm: 50,
   filmSizeMm: 36,
+  zoomPx: null,
   nearPlane: 1,
   farPlane: 100_000,
   dof: {
@@ -73,28 +75,17 @@ const SAMPLE_CAMERA: Camera3DState = {
   enabled: true,
 }
 
+/** What the engine returns for a 1000x500 canvas seen from z = -1000 with a zoom of 1000 px. */
+const FRONT_VIEW = [2, 0, 0, 0, 0, -4, 0, 0, 0, 0, 1, 1, 0, 0, 999, 1000]
+
 describe('gizmos3d math & projection', () => {
-  it('projects z=0 canvas corners accurately through the active camera', () => {
-    const { viewProj } = resolveCameraViewProj('activeCamera', [1920, 1080])
-    const center = projectPointToViewport(viewProj, [0, 0, 0], [1920, 1080])
-    expect(center).not.toBeNull()
-    expect(center!.x).toBeCloseTo(960, 1)
-    expect(center!.y).toBeCloseTo(540, 1)
-
-    const topRight = projectPointToViewport(viewProj, [960, -540, 0], [1920, 1080])
-    expect(topRight).not.toBeNull()
-    expect(topRight!.x).toBeCloseTo(1920, 1)
-    expect(topRight!.y).toBeCloseTo(0, 1)
-  })
-
-  it('produces distinct orthographic Top view separation along Z', () => {
-    const { viewProj } = resolveCameraViewProj('top', [1280, 720])
-    const front = projectPointToViewport(viewProj, [0, 0, -200], [1280, 720])
-    const back = projectPointToViewport(viewProj, [0, 0, 200], [1280, 720])
-    expect(front).not.toBeNull()
-    expect(back).not.toBeNull()
-    // In Top view, +Z projects higher (smaller y) than -Z.
-    expect(back!.y).toBeLessThan(front!.y - 20)
+  it('applies the matrix of the engine, with the perspective division', () => {
+    const at = (x: number, y: number, z: number) =>
+      projectPointToViewport(FRONT_VIEW, [x, y, z], [1000, 500])
+    expect(at(0, 0, 0)).toMatchObject({ x: 500, y: 250 })
+    expect(at(100, -50, 0)).toMatchObject({ x: 600, y: 200 })
+    expect(at(100, -50, 1000)).toMatchObject({ x: 550, y: 225 })
+    expect(at(0, 0, -1001)).toBeNull()
   })
 
   it('updates orbit, pan, and dolly controls predictably within safe bounds', () => {
@@ -111,12 +102,10 @@ describe('gizmos3d math & projection', () => {
   })
 
   it('projects rotation rings and axis drag deltas accurately', () => {
-    const { viewProj } = resolveCameraViewProj('customView1', [1280, 720])
-    const ring = projectRotationRingPoints(viewProj, [0, 0, 0], 'y', 120, [1280, 720], 24)
+    const ring = projectRotationRingPoints(FRONT_VIEW, [0, 0, 0], 'y', 120, [1000, 500], 24)
     expect(ring.length).toBe(25)
 
-    const { viewProj: frontVp } = resolveCameraViewProj('activeCamera', [1280, 720])
-    const dxWorld = computeGizmoAxisDelta(frontVp, [0, 0, 0], 'x', [100, 0], [1280, 720], 100)
+    const dxWorld = computeGizmoAxisDelta(FRONT_VIEW, [0, 0, 0], 'x', [100, 0], [1000, 500], 100)
     expect(dxWorld).toBeCloseTo(100, 0)
   })
 })
@@ -125,8 +114,9 @@ describe('gizmos3d React components', () => {
   it('renders translate, rotate, and scale 3D gizmos', () => {
     const htmlTranslate = renderToStaticMarkup(
       <ViewportGizmo3D
-        viewportSize={[1280, 720]}
-        canvasSize={[1280, 720]}
+        viewportSize={[1000, 500]}
+        canvasSize={[1000, 500]}
+        viewProj={FRONT_VIEW}
         viewPreset="customView1"
         gizmoMode="translate"
         transform={SAMPLE_TRANSFORM}
@@ -142,8 +132,9 @@ describe('gizmos3d React components', () => {
 
     const htmlRotate = renderToStaticMarkup(
       <ViewportGizmo3D
-        viewportSize={[1280, 720]}
-        canvasSize={[1280, 720]}
+        viewportSize={[1000, 500]}
+        canvasSize={[1000, 500]}
+        viewProj={FRONT_VIEW}
         viewPreset="customView1"
         gizmoMode="rotate"
         transform={SAMPLE_TRANSFORM}
@@ -156,8 +147,9 @@ describe('gizmos3d React components', () => {
 
     const htmlScale = renderToStaticMarkup(
       <ViewportGizmo3D
-        viewportSize={[1280, 720]}
-        canvasSize={[1280, 720]}
+        viewportSize={[1000, 500]}
+        canvasSize={[1000, 500]}
+        viewProj={FRONT_VIEW}
         viewPreset="customView1"
         gizmoMode="scale"
         transform={SAMPLE_TRANSFORM}
@@ -168,17 +160,17 @@ describe('gizmos3d React components', () => {
 
     const htmlOffset = renderToStaticMarkup(
       <ViewportGizmo3D
-        viewportSize={[1280, 720]}
-        canvasSize={[1280, 720]}
+        viewportSize={[1000, 500]}
+        canvasSize={[1000, 500]}
+        viewProj={FRONT_VIEW}
         viewPreset="activeCamera"
         gizmoMode="translate"
-        transform={SAMPLE_TRANSFORM}
-        displayOrigin={[120, -60, 0]}
+        transform={{ ...SAMPLE_TRANSFORM, position: [120, -60, 0] }}
         onTransformChange={() => {}}
       />,
     )
-    expect(htmlOffset).toContain('cx="760"')
-    expect(htmlOffset).toContain('cy="300"')
+    expect(htmlOffset).toContain('cx="620"')
+    expect(htmlOffset).toContain('cy="190"')
   })
 
   it('defaults 3D layer scale to 100 percent matching editor-core::scene3d and hydrates records', () => {
@@ -262,6 +254,11 @@ describe('scene3d i18n coverage across all 10 locales', () => {
     'scene3d.inspector.scale',
     'scene3d.inspector.rotation',
     'scene3d.inspector.orientation',
+    'scene3d.inspector.sceneTitle',
+    'scene3d.inspector.cameraName',
+    'scene3d.inspector.removeCamera',
+    'scene3d.inspector.keyframeTime',
+    'scene3d.inspector.keyframeEasing',
     'scene3d.camera.oneNode',
     'scene3d.camera.twoNode',
     'scene3d.camera.pointOfInterest',

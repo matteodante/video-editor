@@ -57,8 +57,11 @@ interface AutoKeyframeResult {
   existingKeyframeId?: string
 }
 
+/** A clip, or anything else with a span of its own, such as a 3D camera. */
+type KeyframeTarget = Pick<TimelineItem, 'id' | 'from' | 'durationInFrames'>
+
 function shouldAutoKeyframe(
-  item: TimelineItem,
+  item: KeyframeTarget,
   itemKeyframes: ItemKeyframes | undefined,
   property: AnimatableProperty,
   relativeFrame: number,
@@ -152,7 +155,7 @@ export function getVectorAutoKeyframeOperation(
 }
 
 export function getAutoKeyframeOperation(
-  item: TimelineItem,
+  item: KeyframeTarget,
   itemKeyframes: ItemKeyframes | undefined,
   property: AnimatableProperty,
   value: number,

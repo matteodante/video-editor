@@ -893,12 +893,10 @@ export function parseHotkeyImportDocument(source: unknown): HotkeyImportResult {
 }
 
 const SELECT_WIDGET_SELECTOR = '[role="combobox"], [role="listbox"], [role="option"]';
-
-// A list takes plain keys for its own type-ahead. Ctrl+Z and Ctrl+S still belong to the editor.
+// A list takes plain keys for its own type-ahead; Ctrl+Z and Ctrl+S still belong to the editor.
 function isKeyboardEventInSelectWidget(event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.metaKey) return false;
-  const target = event.target;
-  return target instanceof Element && target.closest(SELECT_WIDGET_SELECTOR) !== null;
+  const inWidget = event.target instanceof Element && event.target.closest(SELECT_WIDGET_SELECTOR);
+  return Boolean(inWidget) && !event.ctrlKey && !event.metaKey;
 }
 
 export const HOTKEY_OPTIONS = {

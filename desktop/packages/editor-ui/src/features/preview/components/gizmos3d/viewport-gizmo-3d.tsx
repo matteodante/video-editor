@@ -12,15 +12,14 @@ import {
   computeGizmoAxisDelta,
   projectPointToViewport,
   projectRotationRingPoints,
-  resolveCameraViewProj,
   vec3Add,
   vec3Scale,
-  type Camera3DState,
   type CameraNavMode,
   type CameraViewPreset,
   type CustomCameraOrbit,
   type GizmoAxis3D,
   type GizmoMode3D,
+  type Mat4,
   type Transform3DState,
   type Vec3,
 } from './math3d'
@@ -37,9 +36,9 @@ export interface ViewportGizmo3DProps {
   viewPreset: CameraViewPreset
   gizmoMode: GizmoMode3D
   cameraNavMode?: CameraNavMode
+  /** From the engine: takes the space of `transform.position` to clip space. */
+  viewProj: Mat4
   transform: Transform3DState
-  displayOrigin?: Vec3
-  activeCamera?: Camera3DState
   customOrbit?: CustomCameraOrbit
   onTransformChange: (next: Transform3DState) => void
   onTransformPreview?: (next: Transform3DState) => void
@@ -66,9 +65,8 @@ export function ViewportGizmo3D({
   viewPreset,
   gizmoMode,
   cameraNavMode = 'orbit',
+  viewProj,
   transform,
-  displayOrigin,
-  activeCamera,
   customOrbit,
   onTransformChange,
   onTransformPreview,
@@ -91,8 +89,7 @@ export function ViewportGizmo3D({
   onOrbitChangeRef.current = onOrbitChange
 
   const [vw, vh] = viewportSize
-  const { viewProj } = resolveCameraViewProj(viewPreset, canvasSize, activeCamera, customOrbit)
-  const origin = displayOrigin ?? transform.position
+  const origin = transform.position
   const origin2d = projectPointToViewport(viewProj, origin, viewportSize)
   const handleLength = Math.max(Math.min(canvasSize[0], canvasSize[1]) * 0.16, 80)
 

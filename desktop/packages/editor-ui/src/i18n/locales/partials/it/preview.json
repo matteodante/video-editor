@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "Confronto colore a schermo diviso",
       "gradeComparisonBefore": "Prima",
       "gradeComparisonAfter": "Dopo",
-      "gradeComparisonWipe": "Regola il confronto a schermo diviso"
+      "gradeComparisonWipe": "Regola il confronto a schermo diviso",
+      "selectLayer": "Seleziona livello"
     },
     "zoom": {
       "ariaLabel": "Livello di zoom: {{label}}",

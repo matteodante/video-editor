@@ -20,7 +20,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 72
+export const LARGE_TS_FILE_CAPS_CAP = 71
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -87,7 +87,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/compose-workspace/compositing-timeline.tsx', 2205],
   ['packages/editor-ui/src/features/editor/components/compose-workspace/motion-dopesheet-content.tsx', 1953],
   ['packages/editor-ui/src/features/editor/components/editor.tsx', 1108],
-  ['packages/editor-ui/src/features/editor/components/media-sidebar.tsx', 1653],
+  ['packages/editor-ui/src/features/editor/components/media-sidebar.tsx', 1416],
   ['packages/editor-ui/src/features/editor/components/particles/particle-emitter-inspector.tsx', 851],
   ['packages/editor-ui/src/features/editor/components/preview-area.tsx', 907],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/audio-eq-curve-editor.tsx', 810],
@@ -95,7 +95,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 985],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/index.tsx', 839],
   ['packages/editor-ui/src/features/editor/components/settings-dialog.tsx', 1122],
-  ['packages/editor-ui/src/features/editor/components/text-animator/text-animator-panel.tsx', 931],
   ['packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx', 1013],
   ['packages/editor-ui/src/features/editor/services/supertonic-tts-service.ts', 1134],
   ['packages/editor-ui/src/features/effects/components/effects-section.tsx', 1042],
@@ -108,7 +107,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', 2046],
   ['packages/editor-ui/src/features/media-library/services/media-transcription-service.ts', 1168],
   ['packages/editor-ui/src/features/media-library/utils/caption-items.ts', 1001],
-  ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1434],
+  ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1385],
   ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
   ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
   ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1351],
@@ -123,8 +122,8 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/timeline/components/timeline-item/clip-content.tsx', 968],
   ['packages/editor-ui/src/features/timeline/components/timeline-item/index.tsx', 870],
   ['packages/editor-ui/src/features/timeline/components/timeline-item/use-fade-editors.ts', 911],
-  ['packages/editor-ui/src/features/timeline/components/timeline-media-drop-zone.tsx', 1133],
-  ['packages/editor-ui/src/features/timeline/components/timeline-track.tsx', 1274],
+  ['packages/editor-ui/src/features/timeline/components/timeline-media-drop-zone.tsx', 1122],
+  ['packages/editor-ui/src/features/timeline/components/timeline-track.tsx', 1264],
   ['packages/editor-ui/src/features/timeline/components/timeline.tsx', 1036],
   ['packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-editor-panel.tsx', 1349],
   ['packages/editor-ui/src/features/timeline/hooks/use-timeline-drag.ts', 1831],
@@ -147,7 +146,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', 1212],
   ['packages/editor-ui/src/studio/sdk/types.ts', 3278],
   ['packages/electron-main/src/app-shell.ts', 878],
-  ['packages/electron-main/src/preload.ts', 1211],
+  ['packages/electron-main/src/preload.ts', 1198],
   ['packages/electron-main/src/workspace-ipc.ts', 888],
   ['packages/host-bridge/src/index.ts', 1570],
 ])

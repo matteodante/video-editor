@@ -232,10 +232,19 @@ export function reportSessionTransitionBreakages(
   }
 }
 
+/** 3D cameras carry keyframes too, but no clip and no transition. */
+function isOpenSceneCamera(id: string): boolean {
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const cameras = compositionId
+    ? useCompositionsStore.getState().compositionById[compositionId]?.cameras
+    : useTimelineSettingsStore.getState().rootCameras
+  return (cameras ?? []).some((camera) => (camera as { id?: unknown }).id === id)
+}
+
 export function canAddKeyframeAtFrame(itemId: string, frame: number): boolean {
   const items = useItemsStore.getState().items
   const item = items.find((i) => i.id === itemId)
-  if (!item) return false
+  if (!item) return isOpenSceneCamera(itemId)
 
   const transitions = useTransitionsStore.getState().transitions
   const blocked = isFrameInTransitionRegion(frame, itemId, item, transitions)

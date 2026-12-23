@@ -11,6 +11,10 @@ function isLayerStyleProperty(property: AnimatableProperty): boolean {
   return parseLayerStyleAnimatableProperty(property) !== null
 }
 
+function isTextLane(property: AnimatableProperty): boolean {
+  return property.startsWith('textSelector:') || property.startsWith('textAnimator:')
+}
+
 export interface PropertyAccordionGroup {
   id: string
   label: string
@@ -26,6 +30,20 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
     id: 'transform',
     label: 'Transform',
     properties: ['x', 'y', 'width', 'height', 'anchorX', 'anchorY', 'rotation'],
+  },
+  {
+    id: 'transform3d',
+    label: '3D Layer',
+    properties: [
+      'z',
+      'scaleX',
+      'scaleY',
+      'scaleZ',
+      'anchorZ',
+      'rotationX',
+      'rotationY',
+      'rotationZ',
+    ],
   },
   {
     id: 'composite',
@@ -135,8 +153,14 @@ export function getPropertyAccordionGroups(
     })
   }
 
+  const textLanes = otherProperties.filter(isTextLane)
+  if (textLanes.length > 0) {
+    groups.push({ id: 'textAnimators', label: 'Text Animators', properties: textLanes })
+  }
+
   const ungroupedProperties = otherProperties.filter(
     (property) =>
+      !isTextLane(property) &&
       !isEffectAnimatableProperty(property) &&
       !isPathVertexAnimatableProperty(property) &&
       !isLayerStyleProperty(property),

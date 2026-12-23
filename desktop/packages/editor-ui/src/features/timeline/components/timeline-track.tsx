@@ -88,7 +88,7 @@ import {
 } from '../utils/drop-preview-owner'
 import { isDragPointInsideElement } from '../utils/effect-drop'
 import { frameToPixelsNow, pixelsToFrameNow } from '@/features/timeline/utils/zoom-conversions'
-import { snapDropFrame } from '@/features/timeline/hooks/use-snap-calculator'
+import { dropFrameAtPointer } from '@/features/timeline/hooks/use-snap-calculator'
 import type { LazyContextMenuEventInit } from '../utils/lazy-context-menu'
 import { captureContextMenuEventInit, replayContextMenuEvent } from '../utils/lazy-context-menu'
 import {
@@ -285,21 +285,10 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
   const getMedia = useMediaLibraryStore((s) => s.mediaItems)
   const importHandlesForPlacement = useMediaLibraryStore((s) => s.importHandlesForPlacement)
 
-  const getDropFrame = useCallback((event: React.DragEvent): number | null => {
-    if (!trackRef.current) {
-      return null
-    }
-
-    const timelineContainer = trackRef.current.closest('.timeline-container') as HTMLElement | null
-    if (!timelineContainer) {
-      return null
-    }
-
-    const scrollLeft = timelineContainer.scrollLeft || 0
-    const containerRect = timelineContainer.getBoundingClientRect()
-    const offsetX = event.clientX - containerRect.left + scrollLeft
-    return snapDropFrame(pixelsToFrameNow(offsetX))
-  }, [])
+  const getDropFrame = useCallback(
+    (event: React.DragEvent) => dropFrameAtPointer(event.clientX, trackRef.current),
+    [],
+  )
 
   const getCurrentCanvasSize = useCallback(() => {
     const liveProject = useProjectStore.getState().currentProject

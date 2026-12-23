@@ -34,7 +34,12 @@
       "anchor": "锚点",
       "scale": "缩放",
       "rotation": "旋转",
-      "orientation": "方向"
+      "orientation": "方向",
+      "sceneTitle": "3D 场景",
+      "cameraName": "摄像机名称",
+      "removeCamera": "移除摄像机",
+      "keyframeTime": "关键帧时间",
+      "keyframeEasing": "关键帧缓动"
     },
     "camera": {
       "oneNode": "单节点摄像机",

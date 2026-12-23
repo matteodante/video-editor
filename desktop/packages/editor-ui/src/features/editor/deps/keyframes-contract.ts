@@ -15,7 +15,7 @@ export {
   getAutoKeyframeOperation,
   type AutoKeyframeOperation,
 } from '@/features/keyframes/utils/auto-keyframe'
-export { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
+export { getAnimatablePropertiesForItem, getKeyframeEditorProperties } from '@/features/keyframes/utils/animatable-properties'
 export {
   VECTOR_PROPERTY_PAIRS,
   findStoredVectorKeyframe,

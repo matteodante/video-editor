@@ -35,6 +35,17 @@ function getLayerLaneLabel(t: TFunction, property: string, withKind: boolean): s
   return withKind ? `${layerStyleKindLabel(t, parsed.kind)}: ${paramLabel}` : paramLabel
 }
 
+/** `textSelector:<animator>:<selector>:<param>` and `textAnimator:<animator>:<property>`. */
+function getTextLaneLabel(t: TFunction, property: string): string | null {
+  const [kind, , ...rest] = property.split(':')
+  const param = rest.at(-1)
+  if (!param) return null
+  if (kind === 'textSelector') {
+    return `${t('textAnimator.selectorsHeading')}: ${t(`textAnimator.selector.${param}`)}`
+  }
+  return kind === 'textAnimator' ? t(`textAnimator.properties.${param}`) : null
+}
+
 export function getKeyframePropertyLabel(t: TFunction, property: AnimatableProperty): string {
   if (isBuiltInAnimatableProperty(property)) {
     return t(`keyframes.properties.${property}`, { defaultValue: PROPERTY_LABELS[property] })
@@ -42,6 +53,8 @@ export function getKeyframePropertyLabel(t: TFunction, property: AnimatablePrope
   if (isPathVertexAnimatableProperty(property)) return PROPERTY_LABELS[property] ?? property
   const layerLaneLabel = getLayerLaneLabel(t, property, true)
   if (layerLaneLabel) return layerLaneLabel
+  const textLaneLabel = getTextLaneLabel(t, property)
+  if (textLaneLabel) return textLaneLabel
 
   const parsed = parseEffectAnimatableProperty(property)
   if (!parsed) {
@@ -71,6 +84,8 @@ export function getKeyframePropertyShortLabel(t: TFunction, property: Animatable
   if (isPathVertexAnimatableProperty(property)) return PROPERTY_LABELS[property] ?? property
   const layerLaneLabel = getLayerLaneLabel(t, property, false)
   if (layerLaneLabel) return layerLaneLabel
+  const textLaneLabel = getTextLaneLabel(t, property)
+  if (textLaneLabel) return textLaneLabel
 
   const parsed = parseEffectAnimatableProperty(property)
   if (!parsed) return property

@@ -18,7 +18,7 @@ import { useClipboardStore } from '@/shared/state/clipboard'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { formatProjectFps } from '@/features/editor/deps/projects'
-import { addItemOnNewTrack, addItemsOnNewTracks, buildSetItemKeyframesCommands, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, getActiveSessionCompositionId, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, serializeItemKeyframesForSession, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
+import { addItemOnNewTrack, addItemsOnNewTracks, buildSetItemKeyframesCommands, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, getActiveSessionCompositionId, PropertyLinkPickWhipOverlay, getKeyframeEditorProperties, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, serializeItemKeyframesForSession, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
 import { clearSpanDragVisuals, clearSpanTrimVisuals, createMotionSpanDragCommands, createMotionSpanTrimCommands, type SpanDragState, type SpanTrimState } from './motion-span-interactions'
 import { createMotionRowReorderCommands, type RowReorderDragState } from './motion-row-reorder'
 import { advanceMotionScrubPan, createMotionTimeViewportController, formatFrameTime, normalizeMotionTimeViewport, resolveMotionFrameFromClientX, resolveMotionScrubFramePaint, resolveMotionScrubRelease, resolveMotionScrubReleaseBounds, type MotionTimeViewport, type MotionTimeViewportController } from './motion-time-viewport-controller'
@@ -780,8 +780,8 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const isActiveCurveLocked =
     activeCurveTrack?.locked === true || activeCurveParentGroup?.locked === true
   const activeCurveProperties = useMemo(
-    () => (activeCurveItem ? getAnimatablePropertiesForItem(activeCurveItem) : []),
-    [activeCurveItem],
+    () => (activeCurveItem ? getKeyframeEditorProperties(activeCurveItem, keyframesByItemId[activeCurveItem.id]) : []),
+    [activeCurveItem, keyframesByItemId],
   )
   const canGroupSelectedLayers = useMemo(
     () =>

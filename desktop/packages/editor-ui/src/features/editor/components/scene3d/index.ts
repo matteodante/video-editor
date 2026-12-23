@@ -1,4 +1,6 @@
 export { LightInspector } from './light-inspector'
+export { SceneControls, dispatchSceneEnvironment, useOpenScene3d } from './scene-controls'
+export { dispatchOptimistic } from './optimistic'
 export { ExtrusionInspector } from './extrusion-inspector'
 export { GltfMaterialPanel } from './gltf-material-panel'
 export { LayerMaterialInspector } from './layer-material-inspector'

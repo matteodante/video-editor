@@ -80,13 +80,14 @@ export function submitKeyframesMutation<T>(
   mutate: () => T,
   payload?: Record<string, unknown>,
   afterCommitUi?: (result: T) => void,
+  alongside: readonly EditorCommand[] = [],
 ): T {
   const before = snapshotItemKeyframesJson(touchedIds)
   const result = mutate()
   const changedIds = changedKeyframeItemIds(before)
-  if (changedIds.length === 0) return result
+  if (changedIds.length === 0 && alongside.length === 0) return result
   const compId = getActiveSessionCompositionId()
-  submitTyped(type, buildSetItemKeyframesCommands(changedIds, compId), {
+  submitTyped(type, [...alongside, ...buildSetItemKeyframesCommands(changedIds, compId)], {
     payload,
     afterCommitUi: afterCommitUi ? () => afterCommitUi(result) : undefined,
     optimisticApply: () => {
@@ -561,8 +562,12 @@ export function updateKeyframes(updates: KeyframeUpdatePayload[]): void {
   )
 }
 
-export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[]): void {
-  if (operations.length === 0) return
+/** `alongside` holds commands that belong to the same edit, and so to the same undo step. */
+export function applyAutoKeyframeOperations(
+  operations: AutoKeyframeOperation[],
+  alongside: readonly EditorCommand[] = [],
+): void {
+  if (operations.length === 0 && alongside.length === 0) return
 
   submitKeyframesMutation(
     'APPLY_AUTO_KEYFRAME_OPERATIONS',
@@ -627,6 +632,8 @@ export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[])
       }
     },
     { count: operations.length },
+    undefined,
+    alongside,
   )
 }
 

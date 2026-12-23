@@ -1354,6 +1354,10 @@ fn layer_property(
         ));
     }
     let scope = items.scope()?;
+    if let Some(base) = crate::scene3d_property::stored(&scope, id, property) {
+        let base = PropertyValue::Scalar(base);
+        return Some(keyed_value(k, property, base, relative, c.fps));
+    }
     let layer = scope.timeline.layer(id)?;
     match property {
         PropertyId::CropLeft

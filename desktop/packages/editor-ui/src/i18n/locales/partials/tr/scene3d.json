@@ -34,7 +34,12 @@
       "anchor": "Dayanak Noktası",
       "scale": "Ölçek",
       "rotation": "Döndürme",
-      "orientation": "Yönelim"
+      "orientation": "Yönelim",
+      "sceneTitle": "3B Sahne",
+      "cameraName": "Kamera Adı",
+      "removeCamera": "Kamerayı Kaldır",
+      "keyframeTime": "Anahtar Kare Zamanı",
+      "keyframeEasing": "Anahtar Kare Yumuşatma"
     },
     "camera": {
       "oneNode": "Tek Düğümlü Kamera",

@@ -19,7 +19,7 @@ export function setCompositionCanvasSettings(
   updates: CompositionCanvasSettingsUpdate,
 ): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
-  if (!composition || composition.editorKind !== 'composite-2d') return
+  if (!composition) return
 
   const next: CompositionCanvasSettingsUpdate = {}
   if (updates.width !== undefined) {

@@ -1,4 +1,4 @@
-import type { AnimatableProperty } from '@/types/keyframe'
+import type { AnimatableProperty, ItemKeyframes } from '@/types/keyframe'
 import { getEditorExtensions } from '@/extensions'
 import type { TimelineItem } from '@/types/timeline'
 import { getAnimatableEffectPropertiesForItem } from './effect-animatable-properties'
@@ -8,6 +8,7 @@ import {
 } from './layer-style-animatable-properties'
 import { TEXT_ANIMATABLE_PROPERTIES } from './animated-text-item'
 import { getPathVertexAnimatableProperties } from './path-animatable-properties'
+import { getScene3dAnimatablePropertiesForItem } from './scene3d-animatable-properties'
 
 const VISUAL_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
   'x',
@@ -43,8 +44,26 @@ const CONTROLLER_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
   'rotation',
 ]
 
+/**
+ * What the keyframe editors show for an item: its properties and any other lane the document has,
+ * so that no animation an agent wrote stays out of sight.
+ */
+export function getKeyframeEditorProperties(
+  item: TimelineItem,
+  itemKeyframes: ItemKeyframes | undefined,
+): AnimatableProperty[] {
+  const known = getAnimatablePropertiesForItem(item)
+  const listed = new Set<string>(known)
+  const others = (itemKeyframes?.properties ?? [])
+    .filter((lane) => lane.keyframes.length > 0 && !listed.has(lane.property))
+    .map((lane) => lane.property)
+    .filter((property) => !property.startsWith('control:'))
+  return others.length > 0 ? [...known, ...others] : known
+}
+
 export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
   const styleAndEffectProperties = [
+    ...getScene3dAnimatablePropertiesForItem(item),
     ...getLayerStyleAnimatablePropertiesForItem(item),
     ...getAnimatableEffectPropertiesForItem(item),
   ]
@@ -99,7 +118,7 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         ...styleAndEffectProperties,
       ]
     case 'controller':
-      return CONTROLLER_ANIMATABLE_PROPERTIES
+      return [...CONTROLLER_ANIMATABLE_PROPERTIES, ...getScene3dAnimatablePropertiesForItem(item)]
     default:
       return [
         ...(item.type === 'subtitle'

@@ -25,7 +25,10 @@ import {
 import { useExclusiveCanvasEditor } from '../hooks/use-exclusive-canvas-editor'
 import { TransformGizmo } from './transform-gizmo'
 import { GroupGizmo } from './group-gizmo'
+import { OverlapMenu } from './overlap-menu'
 import { SelectableItem } from './selectable-item'
+import { Layer3dPickArea, useScene3DViewportStore } from './gizmos3d'
+import { layersAtPoint, layerWindowRect, orderByDepth } from '../utils/layer3d-picking'
 import { MotionPathOverlay } from './motion-path-overlay'
 import { SnapGuides } from './snap-guides'
 import {
@@ -40,11 +43,7 @@ import {
   suppressReleaseClick,
 } from '../utils/gizmo-transform-interaction'
 import { computeItemAabb } from '../utils/canvas-snap-utils'
-import {
-  useMarqueeSelection,
-  isMarqueeJustFinished,
-  type Rect,
-} from '@/shared/marquee/use-marquee-selection'
+import { useMarqueeSelection, isMarqueeJustFinished } from '@/shared/marquee/use-marquee-selection'
 import { MarqueeOverlay } from '@/shared/marquee/marquee-overlay'
 import { useVisualTransforms } from '../hooks/use-visual-transform'
 import { useCanvasMediaDrop } from '../hooks/use-canvas-media-drop'
@@ -426,9 +425,14 @@ export function GizmoOverlay({
     return map
   }, [selectedVisibleItemIds, selectedItemKeyframes])
 
+  // 3D layers are picked by the outline the engine projects; their flat box is not where they are.
+  const layouts3d = useScene3DViewportStore((s) => s.layoutsByItemId)
   const unselectedItems = useMemo(() => {
-    return visibleItems.filter((item) => !selectedItemIdsSet.has(item.id))
-  }, [visibleItems, selectedItemIdsSet])
+    return orderByDepth(
+      visibleItems.filter((item) => !selectedItemIdsSet.has(item.id)),
+      layouts3d,
+    )
+  }, [layouts3d, visibleItems, selectedItemIdsSet])
 
   const coordParams: CoordinateParams | null = useMemo(() => {
     if (!containerRect) return null
@@ -742,40 +746,20 @@ export function GizmoOverlay({
 
   const marqueeItems = useMemo(() => {
     if (!coordParams || !containerRect) return []
-    return visibleItems.map((item) => {
-      const resolved = visualTransformsMap.get(item.id)
-      if (!resolved)
-        return {
-          id: item.id,
-          getBoundingRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
-        }
-
-      const screenBounds = transformToScreenBounds(
-        {
-          x: resolved.x,
-          y: resolved.y,
-          width: resolved.width,
-          height: resolved.height,
-          rotation: resolved.rotation,
-          opacity: resolved.opacity,
-          cornerRadius: resolved.cornerRadius,
-        },
-        coordParams,
-      )
-      const rect: Rect = {
-        left: containerRect.left + screenBounds.left,
-        top: containerRect.top + screenBounds.top,
-        right: containerRect.left + screenBounds.left + screenBounds.width,
-        bottom: containerRect.top + screenBounds.top + screenBounds.height,
-        width: screenBounds.width,
-        height: screenBounds.height,
-      }
-      return {
-        id: item.id,
-        getBoundingRect: () => rect,
-      }
+    const scale = playerSize.width / projectSize.width
+    return visibleItems.map(({ id }) => {
+      const rect = layerWindowRect(id, coordParams, containerRect, visualTransformsMap, layouts3d, scale)
+      return { id, getBoundingRect: () => rect }
     })
-  }, [visibleItems, coordParams, containerRect, visualTransformsMap])
+  }, [
+    visibleItems,
+    coordParams,
+    containerRect,
+    layouts3d,
+    playerSize.width,
+    projectSize.width,
+    visualTransformsMap,
+  ])
 
   const marqueeContainerRef = (hitAreaRef ?? overlayRef) as React.RefObject<HTMLElement>
   const { marquee } = useMarqueeSelection({
@@ -1083,36 +1067,9 @@ export function GizmoOverlay({
   )
 
   const findAllItemsAtPoint = useCallback(
-    (canvasPoint: Point): TimelineItem[] => {
-      const canvasCenterX = projectSize.width / 2
-      const canvasCenterY = projectSize.height / 2
-      const result: TimelineItem[] = []
-
-      for (const item of visibleItems) {
-        const resolved = visualTransformsMap.get(item.id)
-        if (!resolved) continue
-
-        const itemCenterX = canvasCenterX + resolved.x
-        const itemCenterY = canvasCenterY + resolved.y
-
-        const left = itemCenterX - resolved.width / 2
-        const right = itemCenterX + resolved.width / 2
-        const top = itemCenterY - resolved.height / 2
-        const bottom = itemCenterY + resolved.height / 2
-
-        if (
-          canvasPoint.x >= left &&
-          canvasPoint.x <= right &&
-          canvasPoint.y >= top &&
-          canvasPoint.y <= bottom
-        ) {
-          result.push(item)
-        }
-      }
-
-      return result
-    },
-    [visibleItems, projectSize, visualTransformsMap],
+    (canvasPoint: Point): TimelineItem[] =>
+      layersAtPoint(visibleItems, canvasPoint, projectSize, visualTransformsMap, layouts3d),
+    [layouts3d, visibleItems, projectSize, visualTransformsMap],
   )
 
   const handleContextMenu = useCallback(
@@ -1278,7 +1235,7 @@ export function GizmoOverlay({
         {!isExclusiveCanvasEditorActive &&
           visibleItems.map((item) => {
             const resolved = visualTransformsMap.get(item.id)
-            if (!resolved) return null
+            if (!resolved || layouts3d[item.id]) return null
             const transform: Transform = {
               x: resolved.x,
               y: resolved.y,
@@ -1313,6 +1270,18 @@ export function GizmoOverlay({
         {/* Selected items are handled by their respective gizmos (TransformGizmo or GroupGizmo) */}
         {!isExclusiveCanvasEditorActive &&
           unselectedItems.map((item) => {
+            const layout3d = layouts3d[item.id]
+            if (layout3d) {
+              return (
+                <Layer3dPickArea
+                  key={item.id}
+                  layout={layout3d}
+                  scale={playerSize.width / projectSize.width}
+                  selected={false}
+                  onSelect={(e) => handleItemClick(item.id, e)}
+                />
+              )
+            }
             const resolved = visualTransformsMap.get(item.id)
             if (!resolved) return null
             const positionLinkFeedback = getPositionLinkFeedback(item.id)
@@ -1343,9 +1312,26 @@ export function GizmoOverlay({
             )
           })}
 
-        {/* Transform gizmo(s) for selected items - hidden while another canvas editor is active */}
+        {!isExclusiveCanvasEditorActive &&
+          !isPlaying &&
+          selectedItems.map((item) => {
+            const layout3d = layouts3d[item.id]
+            return layout3d ? (
+              <Layer3dPickArea
+                key={`selected-${item.id}`}
+                layout={layout3d}
+                scale={playerSize.width / projectSize.width}
+                selected
+                onSelect={() => {}}
+              />
+            ) : null
+          })}
+
+        {/* Transform gizmo(s) for selected items - hidden while another canvas editor is active.
+            A 3D layer has its own handles (ViewportGizmo3D). */}
         {isExclusiveCanvasEditorActive || isPlaying ? null : selectedItems.length === 1 &&
           selectedItems[0] ? (
+          layouts3d[selectedItems[0].id] ? null : (
           <TransformGizmo
             item={selectedItems[0]}
             coordParams={coordParams}
@@ -1359,7 +1345,8 @@ export function GizmoOverlay({
             translateBlockedLabel={getPositionLinkFeedback(selectedItems[0].id)?.label}
             onTranslateBlocked={() => showPositionLinkFeedback(selectedItems[0]!.id)}
           />
-        ) : selectedItems.length > 1 ? (
+          )
+        ) : selectedItems.length > 1 && !selectedItems.some((item) => layouts3d[item.id]) ? (
           <GroupGizmo
             items={selectedItems}
             coordParams={coordParams}
@@ -1390,34 +1377,7 @@ export function GizmoOverlay({
       {!isExclusiveCanvasEditorActive &&
         contextMenu &&
         createPortal(
-          <div
-            className="fixed z-[9999] bg-popover border border-border rounded-md shadow-lg py-1 min-w-[160px]"
-            style={{
-              left: contextMenu.x,
-              top: contextMenu.y,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-2 py-1.5 text-xs text-muted-foreground border-b border-border mb-1">
-              Select Layer
-            </div>
-            {contextMenu.items.map((item, index) => {
-              const track = tracks.find((t) => t.id === item.trackId)
-              const trackName = track?.name ?? `Track ${index + 1}`
-              const itemName = item.label || `${item.type} clip`
-
-              return (
-                <button
-                  key={item.id}
-                  className="w-full px-3 py-1.5 text-sm text-left hover:bg-accent hover:text-accent-foreground flex items-center gap-2"
-                  onClick={() => handleContextMenuSelect(item.id)}
-                >
-                  <span className="text-muted-foreground text-xs">{trackName}:</span>
-                  <span className="truncate">{itemName}</span>
-                </button>
-              )
-            })}
-          </div>,
+          <OverlapMenu {...contextMenu} tracks={tracks} onSelect={handleContextMenuSelect} />,
           document.body,
         )}
     </div>

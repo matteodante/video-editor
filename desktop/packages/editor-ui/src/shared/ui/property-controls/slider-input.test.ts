@@ -10,7 +10,7 @@ import {
 import {
   computeNextMotionBlurForQuickAction,
   filterEffectsCatalogue,
-} from '@/features/editor/components/media-sidebar'
+} from '@/features/editor/utils/effects-catalogue'
 import { EFFECT_PRESETS } from '@/types/effects'
 
 describe('evaluateMathExpression', () => {

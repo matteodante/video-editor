@@ -34,7 +34,12 @@
       "anchor": "Anchor Point",
       "scale": "Scale",
       "rotation": "Rotation",
-      "orientation": "Orientation"
+      "orientation": "Orientation",
+      "sceneTitle": "3D Scene",
+      "cameraName": "Camera Name",
+      "removeCamera": "Remove Camera",
+      "keyframeTime": "Keyframe Time",
+      "keyframeEasing": "Keyframe Easing"
     },
     "camera": {
       "oneNode": "One-Node Camera",

@@ -11,6 +11,7 @@ export {
   KEYFRAME_DIAMOND_RENDERED_WIDTH_PX,
   ROW_HEIGHT,
   getAnimatablePropertiesForItem,
+  getKeyframeEditorProperties,
   getProceduralBands,
   getPropertyAccordionGroups,
   getPropertyDisplayGroups,

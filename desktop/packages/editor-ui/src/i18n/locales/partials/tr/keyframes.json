@@ -126,7 +126,9 @@
       "crop": "Kırpma",
       "audio": "Ses",
       "effects": "Efektler",
-      "other": "Diğer"
+      "other": "Diğer",
+      "transform3d": "3B Katman",
+      "textAnimators": "Metin Animatörleri"
     },
     "properties": {
       "x": "X Konumu",
@@ -154,7 +156,19 @@
       "textShadowBlur": "Gölge Bulanıklığı",
       "strokeWidth": "Kontur Genişliği",
       "framingX": "Stabilizasyon çerçevesi X",
-      "framingY": "Stabilizasyon çerçevesi Y"
+      "framingY": "Stabilizasyon çerçevesi Y",
+      "z": "Z Konumu",
+      "scaleX": "Ölçek X",
+      "scaleY": "Ölçek Y",
+      "scaleZ": "Ölçek Z",
+      "anchorZ": "Bağlantı Z",
+      "rotationX": "Döndürme X",
+      "rotationY": "Döndürme Y",
+      "rotationZ": "Döndürme Z",
+      "cameraZoom": "Kamera Yakınlaştırması",
+      "cameraFocusDistance": "Odak Mesafesi",
+      "cameraAperture": "Diyafram",
+      "cameraBlurLevel": "Bulanıklık Düzeyi"
     }
   }
 }

@@ -190,6 +190,7 @@ fn execute_with_depth(
         | Command::SetTransform3d { .. }
         | Command::AddCamera { .. }
         | Command::UpdateCamera { .. }
+        | Command::RemoveCamera { .. }
         | Command::AddNull3d { .. } => scene3d::exec(project, cmd, &mut delta)?,
         Command::AddLight3d { .. }
         | Command::UpdateLight3d { .. }

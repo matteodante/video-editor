@@ -126,7 +126,9 @@
       "crop": "Zuschneiden",
       "audio": "Audio",
       "effects": "Effekte",
-      "other": "Sonstige"
+      "other": "Sonstige",
+      "transform3d": "3D-Ebene",
+      "textAnimators": "Textanimatoren"
     },
     "properties": {
       "x": "X-Position",
@@ -154,7 +156,19 @@
       "textShadowBlur": "Schattenunschärfe",
       "strokeWidth": "Konturbreite",
       "framingX": "Stabilisierung Bildausschnitt X",
-      "framingY": "Stabilisierung Bildausschnitt Y"
+      "framingY": "Stabilisierung Bildausschnitt Y",
+      "z": "Z-Position",
+      "scaleX": "Skalierung X",
+      "scaleY": "Skalierung Y",
+      "scaleZ": "Skalierung Z",
+      "anchorZ": "Anker Z",
+      "rotationX": "Drehung X",
+      "rotationY": "Drehung Y",
+      "rotationZ": "Drehung Z",
+      "cameraZoom": "Kamera-Zoom",
+      "cameraFocusDistance": "Fokusdistanz",
+      "cameraAperture": "Blende",
+      "cameraBlurLevel": "Unschärfegrad"
     }
   }
 }

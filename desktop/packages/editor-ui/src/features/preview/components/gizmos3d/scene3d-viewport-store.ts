@@ -1,3 +1,4 @@
+import type { LayerLayout3d } from '@editor/host-bridge'
 import { create } from 'zustand'
 import type {
   Camera3DState,
@@ -77,6 +78,8 @@ export function createDefaultCamera3D(id = 'camera-1', name = 'Camera 1'): Camer
   return {
     id,
     name,
+    from: 0,
+    durationInFrames: 1,
     mode: 'twoNode',
     position: [0, 0, -1400],
     pointOfInterest: [0, 0, 0],
@@ -84,6 +87,7 @@ export function createDefaultCamera3D(id = 'camera-1', name = 'Camera 1'): Camer
     rotation: [0, 0, 0],
     focalLengthMm: 50,
     filmSizeMm: 36,
+    zoomPx: null,
     nearPlane: 1,
     farPlane: 10000,
     dof: {
@@ -102,14 +106,15 @@ export interface Scene3DViewportStoreState {
   gizmoMode: GizmoMode3D
   cameraNavMode: CameraNavMode
   customOrbit: CustomCameraOrbit
-  activeCamera: Camera3DState | null
+  /** The 3D layers at the playhead, as the engine places them. */
+  layoutsByItemId: Readonly<Record<string, LayerLayout3d>>
   layerTransformsByItemId: Record<string, Transform3DState>
   setViewPreset: (preset: CameraViewPreset) => void
   setGizmoMode: (mode: GizmoMode3D) => void
   setCameraNavMode: (mode: CameraNavMode) => void
   setCustomOrbit: (orbit: CustomCameraOrbit) => void
   resetOrbit: () => void
-  setActiveCamera: (camera: Camera3DState | null) => void
+  setLayouts: (layouts: readonly LayerLayout3d[]) => void
   setLayerTransform: (itemId: string, transform: Transform3DState) => void
 }
 
@@ -118,7 +123,7 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
   gizmoMode: 'translate',
   cameraNavMode: 'orbit',
   customOrbit: DEFAULT_CUSTOM_ORBIT,
-  activeCamera: null,
+  layoutsByItemId: {},
   layerTransformsByItemId: {},
 
   setViewPreset: (viewPreset) => set({ viewPreset }),
@@ -126,7 +131,8 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
   setCameraNavMode: (cameraNavMode) => set({ cameraNavMode }),
   setCustomOrbit: (customOrbit) => set({ customOrbit }),
   resetOrbit: () => set({ customOrbit: DEFAULT_CUSTOM_ORBIT }),
-  setActiveCamera: (activeCamera) => set({ activeCamera }),
+  setLayouts: (layouts) =>
+    set({ layoutsByItemId: Object.fromEntries(layouts.map((layout) => [layout.id, layout])) }),
   setLayerTransform: (itemId, transform) =>
     set((state) => ({
       layerTransformsByItemId: {

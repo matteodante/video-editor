@@ -8,7 +8,7 @@ import {
   resolveAnimatedTransform,
 } from '@/features/timeline/deps/keyframes'
 import {
-  getAnimatablePropertiesForItem,
+  getKeyframeEditorProperties,
   type ProceduralPreviewInput,
 } from '@/features/timeline/deps/keyframe-editors'
 import { hasEnabledProceduralMotion } from '@/shared/timeline/procedural-motion'
@@ -108,8 +108,11 @@ export function useKeyframeGraphPanelModel({
 
   const allAvailableProperties = useMemo(() => {
     if (!selectedItemForEditor) return []
-    return getAnimatablePropertiesForItem(selectedItemForEditor)
-  }, [selectedItemForEditor])
+    return getKeyframeEditorProperties(
+      selectedItemForEditor,
+      allKeyframesByItemId[selectedItemForEditor.id],
+    )
+  }, [allKeyframesByItemId, selectedItemForEditor])
 
   const availableProperties = useMemo(
     () =>

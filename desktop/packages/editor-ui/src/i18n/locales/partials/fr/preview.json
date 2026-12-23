@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "Comparaison d’étalonnage partagée",
       "gradeComparisonBefore": "Avant",
       "gradeComparisonAfter": "Après",
-      "gradeComparisonWipe": "Ajuster la comparaison partagée"
+      "gradeComparisonWipe": "Ajuster la comparaison partagée",
+      "selectLayer": "Sélectionner un calque"
     },
     "zoom": {
       "ariaLabel": "Niveau de zoom : {{label}}",

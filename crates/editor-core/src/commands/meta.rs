@@ -109,6 +109,7 @@ impl Command {
             Self::SetTransform3d { .. } => "setTransform3d",
             Self::AddCamera { .. } => "addCamera",
             Self::UpdateCamera { .. } => "updateCamera",
+            Self::RemoveCamera { .. } => "removeCamera",
             Self::AddNull3d { .. } => "addNull3d",
             Self::AddLight3d { .. } => "addLight3d",
             Self::UpdateLight3d { .. } => "updateLight3d",
@@ -231,6 +232,7 @@ impl Command {
             | Self::SetTransform3d { composition_id, .. }
             | Self::AddCamera { composition_id, .. }
             | Self::UpdateCamera { composition_id, .. }
+            | Self::RemoveCamera { composition_id, .. }
             | Self::AddNull3d { composition_id, .. }
             | Self::AddLight3d { composition_id, .. }
             | Self::UpdateLight3d { composition_id, .. }

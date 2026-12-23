@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "Comparación de etalonaje dividida",
       "gradeComparisonBefore": "Antes",
       "gradeComparisonAfter": "Después",
-      "gradeComparisonWipe": "Ajustar la comparación dividida"
+      "gradeComparisonWipe": "Ajustar la comparación dividida",
+      "selectLayer": "Seleccionar capa"
     },
     "zoom": {
       "ariaLabel": "Nivel de zoom: {{label}}",

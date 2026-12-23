@@ -48,7 +48,7 @@ export {
 } from '@/features/keyframes/components/dopesheet-editor/layout'
 export { getNiceTickStep } from '@/features/keyframes/components/dopesheet-editor/dopesheet-helpers'
 export { useRafCoalescedValue } from '@/features/keyframes/components/use-raf-coalesced-value'
-export { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
+export { getAnimatablePropertiesForItem, getKeyframeEditorProperties } from '@/features/keyframes/utils/animatable-properties'
 export {
   findStoredVectorKeyframe,
   getEditorVectorKeyframeId,

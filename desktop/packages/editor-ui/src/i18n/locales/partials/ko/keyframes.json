@@ -126,7 +126,9 @@
       "crop": "자르기",
       "audio": "오디오",
       "effects": "효과",
-      "other": "기타"
+      "other": "기타",
+      "transform3d": "3D 레이어",
+      "textAnimators": "텍스트 애니메이터"
     },
     "properties": {
       "x": "X 위치",
@@ -154,7 +156,19 @@
       "textShadowBlur": "그림자 흐림",
       "strokeWidth": "획 너비",
       "framingX": "스태빌라이제이션 프레이밍 X",
-      "framingY": "스태빌라이제이션 프레이밍 Y"
+      "framingY": "스태빌라이제이션 프레이밍 Y",
+      "z": "Z 위치",
+      "scaleX": "비율 X",
+      "scaleY": "비율 Y",
+      "scaleZ": "비율 Z",
+      "anchorZ": "앵커 Z",
+      "rotationX": "회전 X",
+      "rotationY": "회전 Y",
+      "rotationZ": "회전 Z",
+      "cameraZoom": "카메라 줌",
+      "cameraFocusDistance": "초점 거리",
+      "cameraAperture": "조리개",
+      "cameraBlurLevel": "흐림 수준"
     }
   }
 }

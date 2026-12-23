@@ -37,7 +37,7 @@ export type {
   EditorCommandOp,
   EffectParamValue,
   EqBandTypeName,
-  EvaluatedItemAtFrame,
+  EvaluatedItemAtFrame, LayerLayout3d,
   EvaluatedTransformSnapshot,
   ExpressionControlKindName,
   ExpressionDiagnostic,

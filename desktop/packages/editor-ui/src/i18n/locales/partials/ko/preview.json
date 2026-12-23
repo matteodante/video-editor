@@ -72,7 +72,8 @@
       "gradeComparisonSplit": "분할 색 보정 비교",
       "gradeComparisonBefore": "이전",
       "gradeComparisonAfter": "이후",
-      "gradeComparisonWipe": "분할 비교 조정"
+      "gradeComparisonWipe": "분할 비교 조정",
+      "selectLayer": "레이어 선택"
     },
     "zoom": {
       "ariaLabel": "확대/축소: {{label}}",

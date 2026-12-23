@@ -2,7 +2,7 @@ import { useCallback, useState, useRef, useEffect, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { ArrowLeftRight, RotateCcw, LayoutDashboard, Clock } from 'lucide-react'
+import { ArrowLeftRight, Box, RotateCcw, LayoutDashboard, Clock } from 'lucide-react'
 import { formatProjectFps, useProjectStore } from '@/features/editor/deps/projects'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import {
@@ -22,6 +22,7 @@ import { PropertySection, PropertyRow, LinkedDimensions, NumberInput } from '../
 import { MarkerList } from '../marker-panel/marker-list'
 import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
 import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
+import { SceneControls, useOpenScene3d } from '../../scene3d'
 import { CompositionControlsAuthoringSection } from './composition-controls-authoring-section'
 
 const ColorPicker = memo(function ColorPicker({
@@ -106,6 +107,7 @@ export const CanvasPanel = memo(function CanvasPanel() {
   )
   const isLayerComposition = activeComposition?.editorKind === 'composite-2d'
   const markerCount = useMarkersStore((s) => s.markers.length)
+  const { hasScene } = useOpenScene3d()
 
   const timelineDuration = useItemsStore((s) =>
     s.items.length === 0
@@ -116,9 +118,9 @@ export const CanvasPanel = memo(function CanvasPanel() {
   const projectWidth = currentProject?.metadata.width ?? DEFAULT_PROJECT_WIDTH
   const projectHeight = currentProject?.metadata.height ?? DEFAULT_PROJECT_HEIGHT
   const projectBackgroundColor = currentProject?.metadata.backgroundColor ?? '#000000'
-  const width = isLayerComposition ? activeComposition.width : projectWidth
-  const height = isLayerComposition ? activeComposition.height : projectHeight
-  const storedBackgroundColor = isLayerComposition
+  const width = activeComposition ? activeComposition.width : projectWidth
+  const height = activeComposition ? activeComposition.height : projectHeight
+  const storedBackgroundColor = activeComposition
     ? (activeComposition.backgroundColor ?? '#000000')
     : projectBackgroundColor
 
@@ -151,7 +153,7 @@ export const CanvasPanel = memo(function CanvasPanel() {
   const handleWidthChange = useCallback(
     (newWidth: number) => {
       const normalizedWidth = Math.round(newWidth / 2) * 2
-      if (isLayerComposition && activeCompositionId) {
+      if (activeComposition && activeCompositionId) {
         setCompositionCanvasSettings(activeCompositionId, { width: normalizedWidth })
         return
       }
@@ -160,13 +162,13 @@ export const CanvasPanel = memo(function CanvasPanel() {
         { type: 'UPDATE_PROJECT_METADATA', payload: { fields: ['width'] } },
       )
     },
-    [activeCompositionId, applyProjectMetadataChange, isLayerComposition],
+    [activeCompositionId, applyProjectMetadataChange, activeComposition],
   )
 
   const handleHeightChange = useCallback(
     (newHeight: number) => {
       const normalizedHeight = Math.round(newHeight / 2) * 2
-      if (isLayerComposition && activeCompositionId) {
+      if (activeComposition && activeCompositionId) {
         setCompositionCanvasSettings(activeCompositionId, { height: normalizedHeight })
         return
       }
@@ -175,11 +177,11 @@ export const CanvasPanel = memo(function CanvasPanel() {
         { type: 'UPDATE_PROJECT_METADATA', payload: { fields: ['height'] } },
       )
     },
-    [activeCompositionId, applyProjectMetadataChange, isLayerComposition],
+    [activeCompositionId, applyProjectMetadataChange, activeComposition],
   )
 
   const handleSwapDimensions = useCallback(() => {
-    if (isLayerComposition && activeCompositionId) {
+    if (activeComposition && activeCompositionId) {
       setCompositionCanvasSettings(activeCompositionId, { width: height, height: width })
       return
     }
@@ -190,10 +192,10 @@ export const CanvasPanel = memo(function CanvasPanel() {
         payload: { fields: ['width', 'height'], operation: 'swap' },
       },
     )
-  }, [activeCompositionId, applyProjectMetadataChange, height, isLayerComposition, width])
+  }, [activeCompositionId, applyProjectMetadataChange, height, activeComposition, width])
 
   const handleResetDimensions = useCallback(() => {
-    if (isLayerComposition && activeCompositionId) {
+    if (activeComposition && activeCompositionId) {
       setCompositionCanvasSettings(activeCompositionId, {
         width: projectWidth,
         height: projectHeight,
@@ -210,14 +212,14 @@ export const CanvasPanel = memo(function CanvasPanel() {
   }, [
     activeCompositionId,
     applyProjectMetadataChange,
-    isLayerComposition,
+    activeComposition,
     projectHeight,
     projectWidth,
   ])
 
   const handleBackgroundColorChange = useCallback(
     (color: string) => {
-      if (isLayerComposition && activeCompositionId) {
+      if (activeComposition && activeCompositionId) {
         setCompositionCanvasSettings(activeCompositionId, { backgroundColor: color })
         return
       }
@@ -226,7 +228,7 @@ export const CanvasPanel = memo(function CanvasPanel() {
         { type: 'UPDATE_PROJECT_METADATA', payload: { fields: ['backgroundColor'] } },
       )
     },
-    [activeCompositionId, applyProjectMetadataChange, isLayerComposition],
+    [activeCompositionId, applyProjectMetadataChange, activeComposition],
   )
 
   const [durationUnit, setDurationUnit] = useState<'frames' | 'seconds'>('frames')
@@ -247,9 +249,9 @@ export const CanvasPanel = memo(function CanvasPanel() {
   )
 
   const handleResetBackgroundColor = useCallback(() => {
-    const resetColor = isLayerComposition ? projectBackgroundColor : '#000000'
+    const resetColor = activeComposition ? projectBackgroundColor : '#000000'
     if (storedBackgroundColor === resetColor) return
-    if (isLayerComposition && activeCompositionId) {
+    if (activeComposition && activeCompositionId) {
       setCompositionCanvasSettings(activeCompositionId, { backgroundColor: resetColor })
       return
     }
@@ -263,7 +265,7 @@ export const CanvasPanel = memo(function CanvasPanel() {
   }, [
     activeCompositionId,
     applyProjectMetadataChange,
-    isLayerComposition,
+    activeComposition,
     projectBackgroundColor,
     storedBackgroundColor,
   ])
@@ -278,10 +280,10 @@ export const CanvasPanel = memo(function CanvasPanel() {
 
   return (
     <div className="space-y-4">
-      {/* Project canvas in Edit; authored composition canvas in Motion. */}
+      {/* The canvas of the open composition, else the project's. */}
       <PropertySection
         title={
-          isLayerComposition
+          activeComposition
             ? t('editor.canvasPanel.composition', { defaultValue: 'Composition' })
             : t('editor.canvasPanel.canvas')
         }
@@ -319,7 +321,7 @@ export const CanvasPanel = memo(function CanvasPanel() {
             onClick={handleResetDimensions}
           >
             <RotateCcw className="w-3 h-3 mr-1.5" />
-            {isLayerComposition
+            {activeComposition
               ? t('editor.canvasPanel.matchProject', { defaultValue: 'Match Project' })
               : t('common.reset')}
           </Button>
@@ -338,7 +340,7 @@ export const CanvasPanel = memo(function CanvasPanel() {
               className="h-7 w-7 flex-shrink-0"
               onClick={handleResetBackgroundColor}
               title={
-                isLayerComposition
+                activeComposition
                   ? t('editor.canvasPanel.matchProjectBackground', {
                       defaultValue: 'Match project background',
                     })
@@ -352,6 +354,12 @@ export const CanvasPanel = memo(function CanvasPanel() {
       </PropertySection>
 
       <CompositionControlsAuthoringSection defaultOpen={false} />
+
+      {hasScene && (
+        <PropertySection title={t('scene3d.inspector.sceneTitle')} icon={Box} defaultOpen={true}>
+          <SceneControls />
+        </PropertySection>
+      )}
 
       <Separator />
 

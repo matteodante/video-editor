@@ -194,6 +194,7 @@ export type EditorCommand =
   | { readonly op: 'updateCamera'; readonly composition_id?: string | null; readonly camera_id: string; readonly patch: Camera3dPatch }
   | { readonly op: 'addNull3d'; readonly composition_id?: string | null; readonly id: string; readonly track_id: string; readonly from?: number; readonly duration_in_frames: number; readonly position?: readonly [number, number, number] | null; readonly rotation?: readonly [number, number, number] | null; readonly scale?: readonly [number, number, number] | null }
   | { readonly op: 'addLight3d'; readonly composition_id?: string | null; readonly id: string; readonly name?: string | null; readonly track_id?: string | null; readonly from?: number; readonly duration_in_frames: number; readonly kind?: string | null; readonly patch?: Light3dPatch | null }
+  | { readonly op: 'removeCamera'; readonly composition_id?: string | null; readonly camera_id: string }
   | { readonly op: 'updateLight3d'; readonly composition_id?: string | null; readonly light_id: string; readonly patch: Light3dPatch }
   | { readonly op: 'removeLight3d'; readonly composition_id?: string | null; readonly light_id: string }
   | { readonly op: 'setExtrusion'; readonly composition_id?: string | null; readonly item_id: string; readonly extrusion?: ExtrusionSettingsSpec | null }
@@ -314,6 +315,7 @@ export const EDITOR_COMMAND_OPS = [
   'updateCamera',
   'addNull3d',
   'addLight3d',
+  'removeCamera',
   'updateLight3d',
   'removeLight3d',
   'setExtrusion',

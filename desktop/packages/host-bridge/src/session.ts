@@ -1,3 +1,4 @@
+import type { CameraViewOptions } from './index'
 import type {
   AnimatorPropertiesSpec,
   AttachedCaption,
@@ -274,6 +275,22 @@ export interface EvaluatedItemAtFrame {
   readonly properties: Readonly<Record<string, ExpressionReportValue>>
 }
 
+/** One 3D layer of a frame as the renderer places it (Rust `scene3d_layout::LayerLayout3d`). */
+export interface LayerLayout3d {
+  readonly id: string
+  /** Column-major; takes the space of the layer's own `position` to clip space. */
+  readonly viewProj: readonly number[]
+  /** Outline in canvas pixels, cut at the camera plane; empty when the layer is behind it. */
+  readonly outline: readonly (readonly [number, number])[]
+  readonly depth: number
+  readonly position: readonly [number, number, number]
+  readonly anchor: readonly [number, number, number]
+  /** Percent. */
+  readonly scale: readonly [number, number, number]
+  readonly rotation: readonly [number, number, number]
+  readonly orientation: readonly [number, number, number]
+}
+
 export interface SessionBridge {
   applyCommand(
     command: EditorCommand | string,
@@ -313,6 +330,12 @@ export interface SessionBridge {
     properties?: readonly string[],
     compositionId?: string | null,
   ): Promise<EvaluatedItemAtFrame | null>
+  /** Where the 3D layers of `frame` are on the canvas, from the matrices the renderer uses. */
+  scene3dLayout?(
+    frame: number,
+    view: Pick<CameraViewOptions, 'viewPreset' | 'customOrbit'>,
+    compositionId?: string | null,
+  ): Promise<LayerLayout3d[]>
   templatePackage?(compositionId: string, name: string): Promise<string>
   setItemExtensionOverlay?(
     compositionId: string | null | undefined,

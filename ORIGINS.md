@@ -23,6 +23,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-cli/src/scenes.rs` | `v2` | `editor scenes`: options, progress on stderr and the JSON report of `editor-engine`'s `scenes` |
 | `crates/editor-cli/tests/scenes.rs` | `v2` | `editor scenes` end to end on a synthetic clip, its refusals and its option checks |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
+| `crates/editor-core/src/scene3d_layout.rs` | `v2` | where each 3D layer lands in the picture for a camera view: view-projection matrix, outline, depth and the values at the frame |
+| `crates/editor-core/src/scene3d_property.rs` | `v2` | stored value of a 3D transform or camera property, under a keyframe lane |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
@@ -364,6 +366,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/main.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
+| `desktop/packages/editor-ui/src/features/preview/utils/layer3d-picking.ts` | `v2` | picking layers by the outline and depth the engine projects |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.ts` | `v2` | timeline seek coalescing and immediate release |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.test.ts` | `v2` | scrub transport tests for slow, dropped and superseded presentations |
 | `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.tsx` | `v2` | isolated native before and split previews for paused color grading |
@@ -659,6 +662,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/features/editor/utils/effects-catalogue.ts` | `v2` | search over effects, presets and quick actions, and the motion blur a quick action sets |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/scene3d-animatable-properties.ts` | `v2` | which 3D layer and camera properties take keyframes, with their stored values |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.ts` | `v2` | keyframe lanes of text animators and selectors |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/` | `v2` | 3D Light inspector, 3D extrusion bevel inspector, glTF PBR material panel, and Vitest specs |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
