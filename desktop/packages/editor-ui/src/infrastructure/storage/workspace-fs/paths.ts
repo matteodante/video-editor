@@ -121,9 +121,9 @@ const WINDOWS_RESERVED_NAMES = new Set([
 
 const MAX_FILENAME_LENGTH = 200
 
-export function sanitizeWorkspaceFileName(fileName: string): string {
+export function sanitizeWorkspaceFileName(fileName: string, fallback = 'source.bin'): string {
   const trimmed = (fileName ?? '').replace(/^\s+|[\s.]+$/g, '')
-  if (!trimmed) return 'source.bin'
+  if (!trimmed) return fallback
 
   let cleaned = trimmed.replace(INVALID_FILENAME_CHARS, '_')
 
@@ -135,10 +135,12 @@ export function sanitizeWorkspaceFileName(fileName: string): string {
   const stemBudget = Math.max(1, MAX_FILENAME_LENGTH - ext.length)
   const bounded = stem.length > stemBudget ? stem.slice(0, stemBudget) : stem
 
-  const isReserved = WINDOWS_RESERVED_NAMES.has(bounded.toUpperCase())
-  cleaned = `${isReserved ? `${bounded}_` : bounded}${ext}`
+  // Windows reserves the name before the first dot, so "CON.1.mp4" is as forbidden as "CON".
+  const device = bounded.split('.', 1)[0]!
+  const isReserved = WINDOWS_RESERVED_NAMES.has(device.trimEnd().toUpperCase())
+  cleaned = `${isReserved ? `${device}_${bounded.slice(device.length)}` : bounded}${ext}`
 
-  return cleaned || 'source.bin'
+  return cleaned || fallback
 }
 
 export function mediaCacheDir(id: string): string[] {

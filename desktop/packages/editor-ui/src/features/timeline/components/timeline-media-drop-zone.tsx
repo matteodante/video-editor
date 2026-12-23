@@ -173,7 +173,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
   const { frameToPixels } = useTimelineCommittedZoomContext()
 
   const getDropFrame = useCallback(
-    (event: React.DragEvent) => dropFrameAtPointer(event.clientX, zoneRef.current),
+    (event: React.DragEvent) => dropFrameAtPointer(event, zoneRef.current),
     [],
   )
 

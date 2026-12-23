@@ -57,6 +57,8 @@ export function NumberInput({
   // Only typed text is written back: the field shows a rounded value, so leaving it untouched
   // must not store that rounding.
   const typedRef = useRef(false)
+  // What was just written, shown until the stored value catches up with it.
+  const writtenRef = useRef<number | null>(null)
   const scrubStartRef = useRef<{ x: number; startValue: number } | null>(null)
   const scrubValueRef = useRef<number | null>(null)
   const lastLiveChangeRef = useRef<number>(0)
@@ -82,9 +84,19 @@ export function NumberInput({
   )
 
   const resetLocalValue = useCallback(() => {
-    const nextValue = value === 'mixed' ? '' : formatValue(value)
-    setLocalValue(nextValue)
+    const shown = writtenRef.current ?? value
+    setLocalValue(shown === 'mixed' ? '' : formatValue(shown))
   }, [value, formatValue])
+
+  const write = useCallback(
+    (next: number) => {
+      typedRef.current = false
+      writtenRef.current = next
+      setLocalValue(formatValue(next))
+      onChange(next)
+    },
+    [formatValue, onChange],
+  )
 
   const commitLocalValue = useCallback(
     (rawValue: string) => {
@@ -96,20 +108,14 @@ export function NumberInput({
       const parsed = parseInputValue
         ? parseInputValue(rawValue)
         : (evaluateMathExpression(rawValue) ?? Number.NaN)
-      if (!isNaN(parsed)) {
-        const committedValue = clamp(parsed)
-        const formattedValue = formatValue(committedValue)
-        setLocalValue(formattedValue)
-        onChange(committedValue)
-        return
-      }
-
-      resetLocalValue()
+      if (Number.isFinite(parsed)) write(clamp(parsed))
+      else resetLocalValue()
     },
-    [clamp, formatValue, onChange, parseInputValue, resetLocalValue],
+    [clamp, parseInputValue, resetLocalValue, write],
   )
 
   useEffect(() => {
+    writtenRef.current = null
     if (!inputRef.current || document.activeElement !== inputRef.current) {
       const nextValue = value === 'mixed' ? '' : formatValue(value)
       setLocalValue(nextValue)
@@ -135,14 +141,11 @@ export function NumberInput({
       e.currentTarget.blur()
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault()
-      const currentValue = value === 'mixed' ? 0 : value
+      const shown = writtenRef.current ?? value
+      const currentValue = shown === 'mixed' ? 0 : shown
       const multiplier = e.shiftKey ? 10 : 1
       const delta = e.key === 'ArrowUp' ? step * multiplier : -step * multiplier
-      const nextValue = clamp(currentValue + delta)
-      typedRef.current = false
-      const formattedValue = formatValue(nextValue)
-      setLocalValue(formattedValue)
-      onChange(nextValue)
+      write(clamp(currentValue + delta))
     }
   }
 
@@ -152,7 +155,7 @@ export function NumberInput({
 
     const startValue = value === 'mixed' ? 0 : value
     scrubStartRef.current = { x: e.clientX, startValue }
-    scrubValueRef.current = startValue
+    scrubValueRef.current = null
     setIsScrubbing(true)
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
@@ -173,9 +176,8 @@ export function NumberInput({
     }
 
     const handleMouseUp = () => {
-      if (scrubValueRef.current !== null) {
-        onChange(scrubValueRef.current)
-      }
+      // Null after a click that never moved: there is nothing to store.
+      if (scrubValueRef.current !== null) write(scrubValueRef.current)
       setIsScrubbing(false)
       scrubValueRef.current = null
       scrubStartRef.current = null

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Clapperboard } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PropertyRow, PropertySection, SliderInput } from '@/shared/ui/property-controls'
+import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { updateClipsTogether } from '@/studio/presets/batch-update'
 import { isFeatureShown } from '@/studio/feature-switches'
 import type { VideoItem } from '@/types/timeline'
@@ -51,6 +52,7 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
   const load = useLooksStore((state) => state.load)
   const report = useLooksStore((state) => state.report)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const latestChoice = useRef(0)
 
   useEffect(() => {
     void load()
@@ -70,6 +72,7 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
       setLibraryOpen(true)
       return
     }
+    const choice = ++latestChoice.current
     if (value === NONE) {
       updateClipsTogether(
         'SET_LOOK',
@@ -87,9 +90,15 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
       toast.error(t('presets.looks.error.read'))
       return
     }
+    // Reading the table took a moment: a later choice wins, and the clips may have changed.
+    if (choice !== latestChoice.current) return
+    const { itemById } = useItemsStore.getState()
     updateClipsTogether(
       'SET_LOOK',
-      items.map((item) => ({
+      items
+        .map(({ id }) => itemById[id])
+        .filter((item): item is VideoItem => item?.type === 'video')
+        .map((item) => ({
         id: item.id,
         updates: {
           look:

@@ -103,6 +103,7 @@ export {
   setTimeRemap,
   toggleSnap,
   updateItem,
+  updateItems,
   updateItemsTransform,
   updateItemsTransformMap,
   updateMarker,

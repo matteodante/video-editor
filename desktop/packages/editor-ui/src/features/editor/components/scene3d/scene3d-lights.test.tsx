@@ -141,7 +141,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
       metallicOverride: 0.75,
       roughnessOverride: 0.2,
     }
-    const html = renderToStaticMarkup(<GltfMaterialPanel model={model} onChange={() => {}} />)
+    const html = renderToStaticMarkup(<GltfMaterialPanel scope="test" model={model} onChange={() => {}} />)
     expect(html).toContain('data-testid="scene3d-gltf-panel"')
     expect(html).toContain('data-testid="gltf-pbr-preview-swatch"')
     expect(html).toContain('data-testid="gltf-scale-input"')
@@ -166,7 +166,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(clamped.reflection).toBe(4)
 
     const html = renderToStaticMarkup(
-      <LayerMaterialInspector material={createDefaultLayerMaterial3D()} onChange={() => {}} />,
+      <LayerMaterialInspector scope="test" material={createDefaultLayerMaterial3D()} onChange={() => {}} />,
     )
     expect(html).toContain('data-testid="scene3d-layer-material-inspector"')
     expect(html).toContain('data-testid="layer-material-accepts-lights"')

@@ -201,7 +201,10 @@ export function computeScrubValue({
   const safeWidth = trackWidth > 0 ? trackWidth : DEFAULT_TRACK_WIDTH
   const multiplier = getScrubMultiplier({ shiftKey, altKey, ctrlKey, metaKey })
   const deltaValue = (deltaX / safeWidth) * (max - min) * multiplier
-  return Math.max(min, Math.min(max, currentValue + deltaValue))
+  // A stored value can sit outside the track: dragging moves it from there and never jumps to an end.
+  const lower = Math.min(min, currentValue)
+  const upper = Math.max(max, currentValue)
+  return Math.max(lower, Math.min(upper, currentValue + deltaValue))
 }
 
 function decimalsForStep(step: number): number {
@@ -265,7 +268,7 @@ export const SliderInput = memo(function SliderInput({
   const isClickRef = useRef(true)
   const rectRef = useRef<DOMRect | null>(null)
   const inputValueRef = useRef('')
-  const openedInputValueRef = useRef('')
+  const typedRef = useRef(false)
 
   const [fillPercent, setFillPercent] = useState(() => toFillPercent(numericValue, min, max))
   const [isInteracting, setIsInteracting] = useState(false)
@@ -368,16 +371,18 @@ export const SliderInput = memo(function SliderInput({
   )
 
   const openTextInput = useCallback(() => {
-    const raw = formatInputValue
-      ? formatInputValue(numericValue)
-      : numericValue.toFixed(decimalsForStep(step))
+    const raw = isMixed
+      ? ''
+      : formatInputValue
+        ? formatInputValue(numericValue)
+        : numericValue.toFixed(decimalsForStep(step))
     cancelEditRef.current = false
     setShowInput(true)
     showInputRef.current = true
     setInputValue(raw)
     inputValueRef.current = raw
-    openedInputValueRef.current = raw
-  }, [formatInputValue, numericValue, step])
+    typedRef.current = false
+  }, [formatInputValue, isMixed, numericValue, step])
 
   const commitTextInput = useCallback(() => {
     if (isSubmittingRef.current || cancelEditRef.current) {
@@ -391,8 +396,7 @@ export const SliderInput = memo(function SliderInput({
       ? parseInputValue(raw)
       : (evaluateMathExpression(raw) ?? Number.NaN)
     // The text shows a rounded value: writing it back untouched would store the rounding.
-    const typed = raw !== openedInputValueRef.current
-    if (typed && !Number.isNaN(parsed) && Number.isFinite(parsed)) {
+    if (typedRef.current && !Number.isNaN(parsed) && Number.isFinite(parsed)) {
       const clamped = Math.max(inputMin, Math.min(inputMax, parsed))
       const rounded = roundToStep(clamped, step)
       const nextFillPercent = toFillPercent(rounded, min, max)
@@ -562,8 +566,11 @@ export const SliderInput = memo(function SliderInput({
         const direction = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1
         const keyMultiplier = e.shiftKey ? 10 : 1
         const nextRaw = Math.max(
-          min,
-          Math.min(max, displayNumericValue + direction * step * keyMultiplier),
+          Math.min(inputMin, displayNumericValue),
+          Math.min(
+            Math.max(inputMax, displayNumericValue),
+            displayNumericValue + direction * step * keyMultiplier,
+          ),
         )
         const rounded = roundToStep(nextRaw, step)
         const nextPct = toFillPercent(rounded, min, max)
@@ -574,7 +581,7 @@ export const SliderInput = memo(function SliderInput({
         onChange(rounded)
       }
     },
-    [disabled, displayNumericValue, max, min, onChange, openTextInput, step],
+    [disabled, displayNumericValue, inputMax, inputMin, max, min, onChange, openTextInput, step],
   )
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
@@ -589,6 +596,7 @@ export const SliderInput = memo(function SliderInput({
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    typedRef.current = true
     setInputValue(e.target.value)
     inputValueRef.current = e.target.value
   }

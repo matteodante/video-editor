@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import {
   FOG3D_MODES,
   SKY3D_KINDS,
@@ -38,9 +39,9 @@ export function Scene3DEnvironmentPanel({
 }: Scene3DEnvironmentPanelProps) {
   const { t } = useTranslation()
   const [awaitingImagePick, setAwaitingImagePick] = useState(false)
-  const lastSky = useLastSetting(environment.sky, scope, createDefaultSky3D)
-  const lastFog = useLastSetting(environment.fog, scope, createDefaultFog3D)
-  const lastMotionBlur = useLastSetting(environment.motionBlur, scope, createDefaultMotionBlur3D)
+  const lastSky = useLastSetting('sky', environment.sky, scope, createDefaultSky3D)
+  const lastFog = useLastSetting('fog', environment.fog, scope, createDefaultFog3D)
+  const lastMotionBlur = useLastSetting('motionBlur', environment.motionBlur, scope, createDefaultMotionBlur3D)
 
   useEffect(() => {
     if (!environment.sky || environment.sky.kind === 'image') {
@@ -195,17 +196,15 @@ export function Scene3DEnvironmentPanel({
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.scene.skyRotation')}
                   </span>
-                  <input
-                    type="number"
+                  <DraftNumberField
                     step={1}
                     min={-MAX_SKY_ROTATION_DEG}
                     max={MAX_SKY_ROTATION_DEG}
                     disabled={!environment.sky.mediaId}
                     data-testid="scene3d-sky-rotation"
                     value={Number(environment.sky.rotationDeg.toFixed(1))}
-                    onChange={(e) => {
-                      const v = Number(e.target.value)
-                      if (Number.isFinite(v) && environment.sky?.mediaId) {
+                    onCommit={(v) => {
+                      if (environment.sky?.mediaId) {
                         patchSky({ kind: 'image', rotationDeg: clampSkyRotation(v) })
                       }
                     }}
@@ -263,17 +262,13 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.skyIntensity')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={8}
                 step={0.1}
                 data-testid="scene3d-sky-intensity"
                 value={Number(environment.sky.intensity.toFixed(2))}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v)) patchSky({ intensity: Math.max(0, Math.min(8, v)) })
-                }}
+                onCommit={(v) => patchSky({ intensity: Math.max(0, Math.min(8, v)) })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -331,16 +326,12 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.fogStart')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 step={50}
                 data-testid="scene3d-fog-start"
                 value={Math.round(environment.fog.start)}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v)) patchFog({ start: v })
-                }}
+                onCommit={(v) => patchFog({ start: v })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -349,16 +340,12 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.fogEnd')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={1}
                 step={50}
                 data-testid="scene3d-fog-end"
                 value={Math.round(environment.fog.end)}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v)) patchFog({ end: v })
-                }}
+                onCommit={(v) => patchFog({ end: v })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -388,18 +375,13 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.shutterDegrees')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={360}
                 step={15}
                 data-testid="scene3d-mb-shutter-degrees"
                 value={Math.round(environment.motionBlur.shutterDegrees)}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v))
-                    patchMotionBlur({ shutterDegrees: Math.max(0, Math.min(360, v)) })
-                }}
+                onCommit={(v) => patchMotionBlur({ shutterDegrees: Math.max(0, Math.min(360, v)) })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -408,18 +390,13 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.shutterPhase')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={-360}
                 max={360}
                 step={15}
                 data-testid="scene3d-mb-shutter-phase"
                 value={Math.round(environment.motionBlur.shutterPhase)}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v))
-                    patchMotionBlur({ shutterPhase: Math.max(-360, Math.min(360, v)) })
-                }}
+                onCommit={(v) => patchMotionBlur({ shutterPhase: Math.max(-360, Math.min(360, v)) })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -428,18 +405,13 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.exportSamples')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={2}
                 max={64}
                 step={1}
                 data-testid="scene3d-mb-samples"
                 value={environment.motionBlur.samples}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v))
-                    patchMotionBlur({ samples: Math.round(Math.max(2, Math.min(64, v))) })
-                }}
+                onCommit={(v) => patchMotionBlur({ samples: Math.round(Math.max(2, Math.min(64, v))) })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -448,18 +420,13 @@ export function Scene3DEnvironmentPanel({
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.previewSamples')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={1}
                 max={64}
                 step={1}
                 data-testid="scene3d-mb-preview-samples"
                 value={environment.motionBlur.previewSamples}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v))
-                    patchMotionBlur({ previewSamples: Math.round(Math.max(1, Math.min(64, v))) })
-                }}
+                onCommit={(v) => patchMotionBlur({ previewSamples: Math.round(Math.max(1, Math.min(64, v))) })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>

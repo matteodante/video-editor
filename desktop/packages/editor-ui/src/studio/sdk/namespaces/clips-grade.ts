@@ -120,7 +120,15 @@ export async function setLook(id: ClipId, look: ClipLookRequest | null): Promise
       validSource: 'studio.looks.list()',
     })
   }
-  const stored = await clipLookFrom(entry, intensity)
+  const stored = await clipLookFrom(entry, intensity).catch(() => {
+    throw studioError({
+      code: 'INTERNAL',
+      method,
+      argument: 'look',
+      message: `the table file of the look "${entry.name}" could not be read from the workspace`,
+      hint: 'Import the look again in the looks library.',
+    })
+  })
   requireVideoClip(id, method)
   transaction('CLIPS_SET_LOOK', () =>
     updateClipsTogether('SET_LOOK', [{ id, updates: { look: stored } }]),

@@ -437,6 +437,8 @@ export interface ColorBridge {
 export interface NativeRenderQueueJobSpec {
   readonly name: string
   readonly projectId?: string
+  /** Frame rate of the project, kept with the job so its times read right after a restart. */
+  readonly projectFps?: number
   readonly projectJson: string
   readonly mediaFiles: Record<string, string>
   readonly outPath: string
@@ -462,6 +464,7 @@ export interface NativeRenderQueueJob {
   readonly id: string
   readonly name: string
   readonly projectId?: string | null
+  readonly projectFps?: number | null
   readonly outPath: string
   readonly codec: string
   readonly audioCodec: string

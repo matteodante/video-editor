@@ -26,6 +26,8 @@ export {
   createDefaultCamera3D,
   createDefaultTransform3D,
   hydrateTransform3DFromRecord,
+  latestAxes,
+  rememberSentAxes,
   rotationZProperty,
   transform3dAtPlayhead,
   useScene3DViewportStore,

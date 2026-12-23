@@ -5,6 +5,7 @@ import { useMarkersStore } from '../stores/markers-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { useTransitionsStore } from '../stores/transitions-store'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
 import {
   generateGridSnapPoints,
   findNearestSnapTarget,
@@ -37,9 +38,12 @@ function getCurrentSnapThresholdFrames(): number {
 
 /**
  * Where media dropped at the pointer starts: on the nearest clip edge, marker, playhead or the
- * first frame. Null outside a timeline.
+ * first frame. Null outside a timeline. While dragging, the guide at that place lights up.
  */
-export function dropFrameAtPointer(clientX: number, over: HTMLElement | null): number | null {
+export function dropFrameAtPointer(
+  { clientX, type }: { clientX: number; type: string },
+  over: HTMLElement | null,
+): number | null {
   const timeline = over?.closest('.timeline-container')
   if (!timeline) return null
   const left = timeline.getBoundingClientRect().left - timeline.scrollLeft
@@ -56,7 +60,9 @@ export function dropFrameAtPointer(clientX: number, over: HTMLElement | null): n
       getVisibleTrackIds(tracks),
     ),
   ]
-  return findNearestSnapTarget(frame, targets, getCurrentSnapThresholdFrames())?.frame ?? frame
+  const target = findNearestSnapTarget(frame, targets, getCurrentSnapThresholdFrames())
+  if (type === 'dragover') useSelectionStore.getState().setActiveSnapTarget(target)
+  return target?.frame ?? frame
 }
 
 export function useSnapCalculator(

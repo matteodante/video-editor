@@ -28,7 +28,8 @@ import { GroupGizmo } from './group-gizmo'
 import { OverlapMenu } from './overlap-menu'
 import { SelectableItem } from './selectable-item'
 import { Layer3dPickArea, useScene3DViewportStore } from './gizmos3d'
-import { isNullLayer, layersAtPoint, layerWindowRect, orderByDepth } from '../utils/layer3d-picking'
+import { isNullLayer } from '@/shared/timeline/null-layer'
+import { layersAtPoint, layerWindowRect, orderByDepth } from '../utils/layer3d-picking'
 import { MotionPathOverlay } from './motion-path-overlay'
 import { SnapGuides } from './snap-guides'
 import {
@@ -1286,7 +1287,11 @@ export function GizmoOverlay({
                   layout={layout3d}
                   scale={playerSize.width / projectSize.width}
                   selected={selectedItemIdsSet.has(item.id)}
-                  onSelect={(e) => handleItemClick(item.id, e)}
+                  onSelect={(e) => {
+                    // Tilted layers can cross: the nearest one where the pointer is takes the click.
+                    const point = screenToCanvas(e.clientX, e.clientY, coordParams)
+                    handleItemClick((findAllItemsAtPoint(point).at(-1) ?? item).id, e)
+                  }}
                 />
               )
             }

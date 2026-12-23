@@ -80,7 +80,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { runtimeEnv as editorRuntimeEnv, findEditorCli } from './e2e-smoke.mjs'
+import { runtimeEnv as editorRuntimeEnv, findEditorCli, hiddenWindowArgs } from './e2e-smoke.mjs'
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, '..')
 const VIDEO_EDITOR_ROOT = path.resolve(DESKTOP_ROOT, '..')
@@ -830,7 +830,7 @@ async function run() {
 
   const port = await freePort()
   const logPath = path.join(userData, 'logs', 'live.jsonl')
-  const child = spawn(electronExe(), [STANDALONE_MAIN, '--lang=en-US', `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'], {
+  const child = spawn(electronExe(), [...hiddenWindowArgs(), STANDALONE_MAIN, '--lang=en-US', `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'], {
     env: runtimeEnv({ EDITOR_USER_DATA: userData, EDITOR_WORKSPACE: workspace, EDITOR_CACHE_DIR: cacheDir }),
     stdio: ['ignore', 'ignore', 'ignore'],
   })

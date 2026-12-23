@@ -23,6 +23,11 @@ fn layer_value(layer: &Layer, property: &PropertyId) -> Option<f64> {
         PropertyId::AnchorZ => t.anchor[2],
         PropertyId::RotationX => t.rotation[0],
         PropertyId::RotationY => t.rotation[1],
+        // The renderer turns by the flat rotation where the 3D one is zero.
+        PropertyId::RotationZ if t.rotation[2] == 0.0 => layer
+            .transform
+            .and_then(|flat| flat.rotation)
+            .unwrap_or(0.0),
         PropertyId::RotationZ => t.rotation[2],
         _ => return None,
     })

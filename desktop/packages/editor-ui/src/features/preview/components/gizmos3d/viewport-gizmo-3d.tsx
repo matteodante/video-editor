@@ -40,7 +40,8 @@ export interface ViewportGizmo3DProps {
   viewProj: Mat4
   transform: Transform3DState
   customOrbit?: CustomCameraOrbit
-  onTransformChange: (next: Transform3DState) => void
+  /** `initial` is the transform the drag started from. */
+  onTransformChange: (next: Transform3DState, initial: Transform3DState) => void
   onTransformPreview?: (next: Transform3DState) => void
   onOrbitChange?: (next: CustomCameraOrbit) => void
   onDragActiveChange?: (active: boolean) => void
@@ -193,7 +194,7 @@ export function ViewportGizmo3D({
         if (onTransformPreview) {
           onTransformPreview(next)
         } else {
-          onTransformChange(next)
+          onTransformChange(next, init)
         }
       }
     },
@@ -216,7 +217,7 @@ export function ViewportGizmo3D({
     onDragActiveChange?.(false)
     if (drag.kind === 'axis') {
       if (drag.moved && onTransformPreview) {
-        onTransformChange(drag.latestTransform)
+        onTransformChange(drag.latestTransform, drag.initialTransform)
       } else if (!drag.moved) {
         onDragCancelRef.current?.()
       }
@@ -239,7 +240,7 @@ export function ViewportGizmo3D({
         } else if (onTransformPreviewRef.current) {
           onTransformPreviewRef.current(drag.initialTransform)
         } else {
-          onTransformChangeRef.current(drag.initialTransform)
+          onTransformChangeRef.current(drag.initialTransform, drag.initialTransform)
         }
       } else if (drag.kind === 'camera' && drag.initialOrbit) {
         onOrbitChangeRef.current?.(drag.initialOrbit)
@@ -262,7 +263,7 @@ export function ViewportGizmo3D({
         } else if (onTransformPreviewRef.current) {
           onTransformPreviewRef.current(drag.initialTransform)
         } else {
-          onTransformChangeRef.current(drag.initialTransform)
+          onTransformChangeRef.current(drag.initialTransform, drag.initialTransform)
         }
       } else if (drag.kind === 'camera' && drag.initialOrbit) {
         onOrbitChangeRef.current?.(drag.initialOrbit)

@@ -185,8 +185,10 @@ function assembleJob(
   const ext = delivery?.deliveryCodec
     ? resolveDeliveryOutputExtension(delivery.deliveryCodec)
     : clientSettings.container
-  const stem =
-    fileStem === undefined ? `${capture.projectName}${label}` : stripExtension(fileStem, ext)
+  const stem = sanitizeWorkspaceFileName(
+    fileStem === undefined ? `${capture.projectName}${label}` : stripExtension(fileStem, ext),
+    'export',
+  )
   const isSeq = Boolean(delivery?.deliveryCodec && isImageSequenceCodec(delivery.deliveryCodec))
   const rawFileName = sanitizeWorkspaceFileName(isSeq ? stem : `${stem}.${ext}`)
   const fileName = takenNames

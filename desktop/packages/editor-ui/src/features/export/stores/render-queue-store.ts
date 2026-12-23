@@ -136,20 +136,11 @@ function mapNativeClientCodec(codec: string): ClientExportSettings['codec'] {
   return 'hevc'
 }
 
-function projectFpsOf(projectJson: string): number | undefined {
-  try {
-    const parsed = JSON.parse(projectJson) as { metadata?: { fps?: unknown } }
-    return typeof parsed.metadata?.fps === 'number' ? parsed.metadata.fps : undefined
-  } catch {
-    return undefined
-  }
-}
-
 export function nativeJobToRenderJob(
   native: NativeRenderQueueJob,
   previous?: RenderJob,
-  projectFps = 30,
 ): RenderJob {
+  const projectFps = native.projectFps ?? previous?.snapshot.fps ?? 30
   const status = mapNativeStatus(native.status)
   const width = native.width ?? previous?.clientSettings.resolution.width ?? 1920
   const height = native.height ?? previous?.clientSettings.resolution.height ?? 1080
@@ -187,7 +178,7 @@ export function nativeJobToRenderJob(
       codec: mapNativeClientCodec(native.codec),
       quality: 'high',
       resolution: { width, height },
-      fps: previous?.snapshot.fps ?? projectFps,
+      fps: projectFps,
       videoBitrate: 0,
       audioBitrate: 192_000,
     },
@@ -228,12 +219,13 @@ export const useRenderQueueStore = create<RenderQueueState & RenderQueueActions>
     const bridge = getNativeRenderQueueBridge()
     if (!bridge) return null
     const nativeJob = await bridge.enqueue(spec)
-    const mapped = nativeJobToRenderJob(nativeJob, undefined, projectFpsOf(spec.projectJson))
+    const mapped = nativeJobToRenderJob(nativeJob)
     set((state) => {
       const exists = state.jobs.some((j) => j.id === mapped.id)
       return {
         nativeBacked: true,
-        jobs: exists ? patchJob(state.jobs, mapped.id, () => mapped) : [...state.jobs, mapped],
+        // The queue may have reported this job already, and further along than this answer.
+        jobs: exists ? state.jobs : [...state.jobs, mapped],
       }
     })
     return mapped

@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import { Plus, Shuffle, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -202,14 +203,13 @@ export function ParticleEmitterInspector({
                 <span className="text-[10px] text-muted-foreground">
                   {t('particles.emitter.boxSize', { axis })}
                 </span>
-                <input
-                  type="number"
+                <DraftNumberField
                   min={0}
                   step={10}
                   disabled={disabled}
                   data-testid={`particle-box-size-${axis.toLowerCase()}`}
-                  value={config.emitterShape.kind === 'box' ? config.emitterShape.size[idx] : 0}
-                  onChange={(e) => handleBoxAxis(idx as 0 | 1 | 2, Number(e.target.value))}
+                  value={config.emitterShape.kind === 'box' ? config.emitterShape.size[idx]! : 0}
+                  onCommit={(v) => handleBoxAxis(idx as 0 | 1 | 2, v)}
                   className="h-7 rounded border border-border bg-background px-2 text-[11px]"
                 />
               </label>
@@ -245,19 +245,18 @@ export function ParticleEmitterInspector({
               <span className="text-[10px] text-muted-foreground">
                 {t('particles.emitter.layerWidth')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 step={5}
                 disabled={disabled}
                 data-testid="particle-layer-width"
                 value={config.emitterShape.width}
-                onChange={(e) =>
+                onCommit={(v) =>
                   commit({
                     ...config,
                     emitterShape: {
                       kind: 'layer',
-                      width: Number(e.target.value),
+                      width: v,
                       height: config.emitterShape.kind === 'layer' ? config.emitterShape.height : 90,
                     },
                   })
@@ -269,20 +268,19 @@ export function ParticleEmitterInspector({
               <span className="text-[10px] text-muted-foreground">
                 {t('particles.emitter.layerHeight')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 step={5}
                 disabled={disabled}
                 data-testid="particle-layer-height"
                 value={config.emitterShape.height}
-                onChange={(e) =>
+                onCommit={(v) =>
                   commit({
                     ...config,
                     emitterShape: {
                       kind: 'layer',
                       width: config.emitterShape.kind === 'layer' ? config.emitterShape.width : 90,
-                      height: Number(e.target.value),
+                      height: v,
                     },
                   })
                 }
@@ -299,13 +297,12 @@ export function ParticleEmitterInspector({
               <span className="text-[10px] text-muted-foreground">
                 {t('particles.emitter.originAxis', { axis })}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 step={5}
                 disabled={disabled}
                 data-testid={`particle-origin-${axis.toLowerCase()}`}
-                value={config.emitterOrigin[idx]}
-                onChange={(e) => updateOriginAxis(idx as 0 | 1 | 2, Number(e.target.value))}
+                value={config.emitterOrigin[idx]!}
+                onCommit={(v) => updateOriginAxis(idx as 0 | 1 | 2, v)}
                 className="h-7 rounded border border-border bg-background px-2 text-[11px]"
               />
             </label>
@@ -354,28 +351,26 @@ export function ParticleEmitterInspector({
             <span className="text-[10px] text-muted-foreground">
               {t('particles.emitter.maxParticles')}
             </span>
-            <input
-              type="number"
+            <DraftNumberField
               min={0}
               max={MAX_PARTICLES_LIMIT}
               step={500}
               disabled={disabled}
               data-testid="particle-max-count-input"
               value={config.maxParticles}
-              onChange={(e) => commit({ ...config, maxParticles: Number(e.target.value) })}
+              onCommit={(v) => commit({ ...config, maxParticles: v })}
               className="h-7 rounded border border-border bg-background px-2 text-[11px]"
             />
           </label>
           <div className="flex flex-col gap-0.5">
             <span className="text-[10px] text-muted-foreground">{t('particles.emitter.seed')}</span>
             <div className="flex gap-1">
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 disabled={disabled}
                 data-testid="particle-seed-input"
                 value={config.seed}
-                onChange={(e) => commit({ ...config, seed: Number(e.target.value) })}
+                onCommit={(v) => commit({ ...config, seed: v })}
                 className="h-7 w-full rounded border border-border bg-background px-2 text-[11px]"
               />
               <Button
@@ -447,13 +442,12 @@ export function ParticleEmitterInspector({
               <span className="text-[10px] text-muted-foreground">
                 {t('particles.physics.gravityAxis', { axis })}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 step={10}
                 disabled={disabled}
                 data-testid={`particle-gravity-${axis.toLowerCase()}`}
-                value={config.physics.gravity[idx]}
-                onChange={(e) => handleGravityAxis(idx as 0 | 1 | 2, Number(e.target.value))}
+                value={config.physics.gravity[idx]!}
+                onCommit={(v) => handleGravityAxis(idx as 0 | 1 | 2, v)}
                 className="h-7 rounded border border-border bg-background px-2 text-[11px]"
               />
             </label>
@@ -648,14 +642,13 @@ export function ParticleEmitterInspector({
               data-testid={`particle-size-stop-${index}`}
               className="flex items-center gap-1.5"
             >
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={1}
                 step={0.05}
                 disabled={disabled}
                 value={stopT}
-                onChange={(e) =>
+                onCommit={(v) =>
                   commit({
                     ...config,
                     visual: {
@@ -663,7 +656,7 @@ export function ParticleEmitterInspector({
                       sizeOverLife: updateSizeStop(
                         config.visual.sizeOverLife,
                         index,
-                        Number(e.target.value),
+                        v,
                         size,
                       ),
                     },
@@ -671,14 +664,13 @@ export function ParticleEmitterInspector({
                 }
                 className="h-6 w-16 rounded border border-border bg-background px-1.5 text-[11px]"
               />
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={500}
                 step={1}
                 disabled={disabled}
                 value={size}
-                onChange={(e) =>
+                onCommit={(v) =>
                   commit({
                     ...config,
                     visual: {
@@ -687,7 +679,7 @@ export function ParticleEmitterInspector({
                         config.visual.sizeOverLife,
                         index,
                         stopT,
-                        Number(e.target.value),
+                        v,
                       ),
                     },
                   })
@@ -757,14 +749,13 @@ export function ParticleEmitterInspector({
               data-testid={`particle-color-stop-${index}`}
               className="flex items-center gap-1.5"
             >
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={1}
                 step={0.05}
                 disabled={disabled}
                 value={stopT}
-                onChange={(e) =>
+                onCommit={(v) =>
                   commit({
                     ...config,
                     visual: {
@@ -772,7 +763,7 @@ export function ParticleEmitterInspector({
                       colorOverLife: updateColorStop(
                         config.visual.colorOverLife,
                         index,
-                        Number(e.target.value),
+                        v,
                         rgba,
                       ),
                     },
@@ -800,14 +791,13 @@ export function ParticleEmitterInspector({
                 }
                 className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
               />
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={1}
                 step={0.05}
                 disabled={disabled}
                 value={Number(rgba[3].toFixed(2))}
-                onChange={(e) =>
+                onCommit={(v) =>
                   commit({
                     ...config,
                     visual: {
@@ -816,7 +806,7 @@ export function ParticleEmitterInspector({
                         rgba[0],
                         rgba[1],
                         rgba[2],
-                        Number(e.target.value),
+                        v,
                       ]),
                     },
                   })

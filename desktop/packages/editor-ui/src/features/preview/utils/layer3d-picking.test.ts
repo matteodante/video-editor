@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ResolvedTransform } from '@/types/transform'
-import { isNullLayer, isPointInPolygon, layersAtPoint, orderByDepth } from './layer3d-picking'
+import { isNullLayer } from '@/shared/timeline/null-layer'
+import { isPointInPolygon, layersAtPoint, orderByDepth } from './layer3d-picking'
 
 const flat = (x: number, y: number, width: number, height: number): ResolvedTransform => ({
   x,
@@ -20,6 +21,12 @@ const slanted: [number, number][] = [
   [0, 100],
 ]
 
+const facing = (near: number, bin: number) => ({
+  bin,
+  nearness: [0, 0, near] as const,
+  outline: slanted,
+})
+
 describe('3D layer picking', () => {
   it('follows the outline, not its box', () => {
     expect(isPointInPolygon({ x: 100, y: 50 }, slanted)).toBe(true)
@@ -28,19 +35,30 @@ describe('3D layer picking', () => {
   })
 
   it('puts the nearest 3D layer last and leaves flat layers in their place', () => {
-    const items = ['near', 'flat', 'far'].map((id) => ({ id }))
-    expect(orderByDepth(items, { near: { depth: 10 }, far: { depth: 900 } }).map((i) => i.id)).toEqual([
-      'far',
-      'flat',
-      'near',
-    ])
+    const items = ['near', 'behind-all', 'far'].map((id) => ({ id }))
+    const order = (nearBin: number, farBin: number) =>
+      orderByDepth(items, { near: facing(9, nearBin), far: facing(1, farBin) }).map((i) => i.id)
+    expect(order(0, 0)).toEqual(['far', 'behind-all', 'near'])
+    // Something flat was drawn between them: the later one covers the nearer one.
+    expect(order(0, 1)).toEqual(['near', 'behind-all', 'far'])
+  })
+
+  it('asks which layer is nearest where the pointer is', () => {
+    const items = ['floor', 'card'].map((id) => ({ id }))
+    const layouts = {
+      floor: { bin: 0, nearness: [0, 0.1, 0] as const, outline: slanted },
+      card: facing(5, 0),
+    }
+    const top = (y: number) => orderByDepth(items, layouts, { x: 100, y }).at(-1)?.id
+    expect(top(10)).toBe('card')
+    expect(top(90)).toBe('floor')
   })
 
   it('finds flat and 3D layers under a point, and none that is behind the camera', () => {
     const items = ['flat', 'solid', 'behind'].map((id) => ({ id }))
     const layouts = {
-      solid: { depth: 10, outline: slanted },
-      behind: { depth: -5, outline: [] as [number, number][] },
+      solid: facing(10, 0),
+      behind: { ...facing(-5, 0), outline: [] },
     }
     const transforms = new Map([
       ['flat', flat(0, 0, 40, 40)],

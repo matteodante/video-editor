@@ -26,6 +26,7 @@ import {
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { removeKeyframesForProperty } from '@/features/editor/deps/timeline-store'
 import { updateClipsTogether } from '@/studio/presets/batch-update'
+import { editInOneStep } from '@/features/editor/components/masks/edit-in-one-step'
 import {
   ANIMATOR_PROPERTY_KEYS,
   addAnimatorProperty,
@@ -71,22 +72,17 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
     [items],
   )
 
-  const commitTextPath = useCallback(
-    (next: TextPath | undefined) => {
+  // A path edit goes to the texts that follow a path, each keeping its own points.
+  const changeTextPaths = useCallback(
+    (change: (own: TextPath) => TextPath) => {
       updateClipsTogether(
         'UPDATE_TEXT_PATH',
-        items.map((item) => ({
-          id: item.id,
-          updates: {
-            textPath:
-              next && textPath && item.textPath
-                ? applyChangedFields(item.textPath, textPath, next)
-                : next,
-          },
-        })),
+        items.flatMap((item) =>
+          item.textPath ? [{ id: item.id, updates: { textPath: change(item.textPath) } }] : [],
+        ),
       )
     },
-    [items, textPath],
+    [items],
   )
 
   const handleAddAnimator = useCallback(() => {
@@ -98,16 +94,18 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
 
   const handleRemoveAnimator = useCallback(
     (index: number) => {
-      for (const item of items) {
-        const own = item.textAnimators?.[index]
-        if (!own) continue
-        for (const prop of collectAnimatorKeyframeProperties(own)) {
-          removeKeyframesForProperty(item.id, prop as AnimatableProperty)
+      editInOneStep('REMOVE_TEXT_ANIMATOR', { itemIds, index }, () => {
+        for (const item of items) {
+          const own = item.textAnimators?.[index]
+          if (!own) continue
+          for (const prop of collectAnimatorKeyframeProperties(own)) {
+            removeKeyframesForProperty(item.id, prop as AnimatableProperty)
+          }
         }
-      }
-      changeAnimators((own) => own.filter((_, i) => i !== index))
+        changeAnimators((own) => own.filter((_, i) => i !== index))
+      })
     },
-    [changeAnimators, items],
+    [changeAnimators, itemIds, items],
   )
 
   const handleMoveAnimator = useCallback(
@@ -127,16 +125,22 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
   )
 
   const handleTogglePath = useCallback(() => {
-    if (textPath) {
-      for (const id of itemIds) {
-        removeKeyframesForProperty(id, 'textPathFirstMargin')
-        removeKeyframesForProperty(id, 'textPathLastMargin')
+    editInOneStep('TOGGLE_TEXT_PATH', { itemIds, enabled: !textPath }, () => {
+      if (textPath) {
+        for (const id of itemIds) {
+          removeKeyframesForProperty(id, 'textPathFirstMargin')
+          removeKeyframesForProperty(id, 'textPathLastMargin')
+        }
       }
-      commitTextPath(undefined)
-    } else {
-      commitTextPath(createDefaultTextPath())
-    }
-  }, [commitTextPath, itemIds, textPath])
+      updateClipsTogether(
+        'TOGGLE_TEXT_PATH',
+        items.map((item) => ({
+          id: item.id,
+          updates: { textPath: textPath ? undefined : (item.textPath ?? createDefaultTextPath()) },
+        })),
+      )
+    })
+  }, [itemIds, items, textPath])
 
   if (!primary) return null
 
@@ -171,7 +175,10 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 animator={animator}
                 index={idx}
                 total={animators.length}
-                itemIds={itemIds}
+                // A lane is named after the animator's id, so a key goes only to the texts that have it.
+                items={items.filter((item) =>
+                  item.textAnimators?.some((own) => own.id === animator.id),
+                )}
                 onChange={(updated) => handleReplaceAnimator(idx, animator, updated)}
                 onMove={(dir) => handleMoveAnimator(idx, dir)}
                 onRemove={() => handleRemoveAnimator(idx)}
@@ -209,7 +216,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
-                onClick={() => commitTextPath(insertTextPathMidpoint(textPath))}
+                onClick={() => changeTextPaths((own) => insertTextPathMidpoint(own))}
                 className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-foreground hover:bg-secondary/50"
               >
                 <Plus className="h-2.5 w-2.5" />
@@ -217,7 +224,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
               </button>
               <button
                 type="button"
-                onClick={() => commitTextPath(createDefaultTextPath())}
+                onClick={() => changeTextPaths(createDefaultTextPath)}
                 className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
@@ -241,7 +248,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                   <input
                     type="checkbox"
                     checked={textPath[field]}
-                    onChange={(e) => commitTextPath({ ...textPath, [field]: e.target.checked })}
+                    onChange={(e) => changeTextPaths((own) => ({ ...own, [field]: e.target.checked }))}
                     className="h-3 w-3 rounded border-border accent-primary"
                   />
                   <span className="truncate">{t(labelKey)}</span>
@@ -257,7 +264,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 max={800}
                 step={1}
                 unit="px"
-                onChange={(v) => commitTextPath({ ...textPath, firstMargin: v })}
+                onChange={(v) => changeTextPaths((own) => ({ ...own, firstMargin: v }))}
                 className="flex-1 min-w-0"
               />
               <KeyframeToggle
@@ -275,7 +282,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 max={800}
                 step={1}
                 unit="px"
-                onChange={(v) => commitTextPath({ ...textPath, lastMargin: v })}
+                onChange={(v) => changeTextPaths((own) => ({ ...own, lastMargin: v }))}
                 className="flex-1 min-w-0"
               />
               <KeyframeToggle
@@ -295,7 +302,8 @@ interface AnimatorCardProps {
   animator: TextAnimator
   index: number
   total: number
-  itemIds: string[]
+  /** The selected texts that have this animator. */
+  items: TextItem[]
   onChange: (next: TextAnimator) => void
   onMove: (direction: -1 | 1) => void
   onRemove: () => void
@@ -305,12 +313,13 @@ const AnimatorCard = memo(function AnimatorCard({
   animator,
   index,
   total,
-  itemIds,
+  items,
   onChange,
   onMove,
   onRemove,
 }: AnimatorCardProps) {
   const { t } = useTranslation()
+  const itemIds = items.map((item) => item.id)
   const missingProps = ANIMATOR_PROPERTY_KEYS.filter(
     (key) => animator.properties[key] === undefined,
   )
@@ -457,7 +466,13 @@ const AnimatorCard = memo(function AnimatorCard({
             animatorId={animator.id}
             selector={sel}
             index={selIdx}
-            itemIds={itemIds}
+            itemIds={items
+              .filter((item) =>
+                item.textAnimators?.some(
+                  (own) => own.id === animator.id && own.selectors.some((s) => s.id === sel.id),
+                ),
+              )
+              .map((item) => item.id)}
             onChange={(updatedSel) =>
               onChange(updateSelectorInAnimator(animator, sel.id, () => updatedSel))
             }

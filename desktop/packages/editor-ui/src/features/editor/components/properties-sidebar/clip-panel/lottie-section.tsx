@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { LottieItem, TimelineItem } from '@/types/timeline'
-import { updateItem } from '@/features/editor/deps/timeline-store'
+import { updateItem, updateItems } from '@/features/editor/deps/timeline-store'
 import { extractLottieTextLayers, type LottieTextLayer } from '@/infrastructure/lottie/lottie-text'
 import {
   extractLottieColorLayers,
@@ -98,7 +98,7 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
 
   const patchAll = useCallback(
     (updates: Partial<LottieItem>) => {
-      for (const id of ids) updateItem(id, updates)
+      updateItems(ids.map((id) => ({ id, updates })))
     },
     [ids],
   )

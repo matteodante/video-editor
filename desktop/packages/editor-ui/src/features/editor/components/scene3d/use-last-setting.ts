@@ -1,12 +1,20 @@
-import { useRef } from 'react'
+import { useProjectStore } from '@/features/editor/deps/projects'
+
+const lastSettings = new Map<string, unknown>()
 
 /**
  * Remembers the last value a switch turned off, so turning it on again gives back the person's
- * settings and not the defaults. `scope` names what the value belongs to: another layer or
- * composition starts from its own.
+ * settings and not the defaults, also after another clip was selected. `kind` names the switch and
+ * `scope` the layer or composition it belongs to.
  */
-export function useLastSetting<T>(value: T | null, scope: string, createDefault: () => T): () => T {
-  const last = useRef<{ scope: string; value: T } | null>(null)
-  if (value !== null) last.current = { scope, value }
-  return () => (last.current?.scope === scope ? last.current.value : createDefault())
+export function useLastSetting<T>(
+  kind: string,
+  value: T | null,
+  scope: string,
+  createDefault: () => T,
+): () => T {
+  const projectId = useProjectStore((state) => state.currentProject?.id)
+  const key = JSON.stringify([projectId, kind, scope])
+  if (value !== null) lastSettings.set(key, value)
+  return () => (lastSettings.has(key) ? (lastSettings.get(key) as T) : createDefault())
 }

@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import type { CanvasSettings } from '@/types/transform'
 import type { TextItem, TextSpan } from '@/types/timeline'
 import type { ItemPropertiesPreview } from '@/features/editor/deps/preview'
-import { updateItem } from '@/features/editor/deps/timeline-store'
+import { updateItems } from '@/features/editor/deps/timeline-store'
 import {
   applyTextStylePresetToItem,
   buildTextStylePresetTemplate,
@@ -55,9 +55,7 @@ export function useTextSectionHandlers({
 }: TextSectionHandlerParams) {
   const updateTextItems = useCallback(
     (updates: Partial<TextItem>) => {
-      textItems.forEach((item) => {
-        updateItem(item.id, updates)
-      })
+      updateItems(textItems.map(({ id }) => ({ id, updates })))
     },
     [textItems],
   )
@@ -116,34 +114,26 @@ export function useTextSectionHandlers({
         sharedText: sharedValues?.text,
       })
       const label = buildTextItemLabelFromText(plainText)
-      textItems.forEach((item) => {
-        updateItem(item.id, {
-          text: plainText,
-          textSpans: sanitizedSpans,
-          label,
-        })
-      })
+      updateTextItems({ text: plainText, textSpans: sanitizedSpans, label })
     },
-    [activeEditorSpans, firstTextItem, sharedValues?.text, textItems],
+    [activeEditorSpans, firstTextItem, sharedValues?.text, updateTextItems],
   )
 
   const handleTextChange = useCallback(
-    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      const newText = e.target.value
-      textItems.forEach((item) => {
-        updateItem(item.id, {
-          text: newText,
-          textSpans: undefined,
-          label: buildTextItemLabelFromText(newText),
-        })
-      })
+    (text: string) => {
+      updateTextItems({ text, textSpans: undefined, label: buildTextItemLabelFromText(text) })
+      finalizePreviewChange()
     },
-    [textItems],
+    [finalizePreviewChange, updateTextItems],
+  )
+  const handleTextLiveChange = useCallback(
+    (text: string) => setTextPropertiesPreview({ text, textSpans: undefined }),
+    [setTextPropertiesPreview],
   )
 
   const handleApplySpanLayout = useCallback(
     (layout: 'single' | 'two' | 'three') => {
-      textItems.forEach((item) => {
+      const entries = textItems.map((item) => {
         const currentLayout = getTextItemLayoutMode(item)
         const nextDrafts = cloneTextLayoutDrafts(item.textLayoutDrafts) ?? {}
 
@@ -155,7 +145,7 @@ export function useTextSectionHandlers({
 
         if (layout === 'single') {
           const singleDraft = nextDrafts.single ?? buildTextSingleLayoutDraft(item)
-          updateItem(item.id, {
+          const updates: Partial<TextItem> = {
             text: singleDraft.text,
             textSpans: undefined,
             label: buildTextItemLabelFromText(singleDraft.text),
@@ -167,8 +157,8 @@ export function useTextSectionHandlers({
             color: singleDraft.color ?? item.color,
             letterSpacing: singleDraft.letterSpacing,
             textLayoutDrafts: nextDrafts,
-          })
-          return
+          }
+          return { id: item.id, updates }
         }
 
         const draftKey = getLayoutDraftKey(layout)
@@ -177,13 +167,16 @@ export function useTextSectionHandlers({
           item,
           layout === 'two' ? 2 : 3,
         )
-        updateItem(item.id, {
-          text: nextSpans.map((span) => span.text).join('\n'),
+        const text = nextSpans.map((span) => span.text).join('\n')
+        const updates: Partial<TextItem> = {
+          text,
           textSpans: nextSpans,
-          label: buildTextItemLabelFromText(nextSpans.map((span) => span.text).join('\n')),
+          label: buildTextItemLabelFromText(text),
           textLayoutDrafts: nextDrafts,
-        })
+        }
+        return { id: item.id, updates }
       })
+      updateItems(entries)
     },
     [textItems],
   )
@@ -196,8 +189,17 @@ export function useTextSectionHandlers({
         text: value,
       }
       updateTextItemsFromSpans(nextSpans)
+      finalizePreviewChange()
     },
-    [activeEditorSpans, updateTextItemsFromSpans],
+    [activeEditorSpans, finalizePreviewChange, updateTextItemsFromSpans],
+  )
+  const handleSpanTextLiveChange = useCallback(
+    (index: number, value: string) => {
+      const nextSpans = cloneTextSpans(activeEditorSpans)
+      nextSpans[index] = { ...(nextSpans[index] ?? { text: '' }), text: value }
+      setSpanPreview(nextSpans)
+    },
+    [activeEditorSpans, setSpanPreview],
   )
 
   const handleSpanFontSizeChange = useCallback(
@@ -652,23 +654,21 @@ export function useTextSectionHandlers({
 
   const handleApplyTextStylePreset = useCallback(
     (presetId: TextStylePresetId) => {
-      textItems.forEach((item) => {
-        updateItem(item.id, buildTextStylePresetTemplate(presetId, canvas, 1))
-      })
+      updateTextItems(buildTextStylePresetTemplate(presetId, canvas, 1))
       finalizePreviewChange()
     },
-    [canvas, finalizePreviewChange, textItems],
+    [canvas, finalizePreviewChange, updateTextItems],
   )
 
   const handleTextStyleScaleChange = useCallback(
     (value: number) => {
-      textItems.forEach((item) => {
-        if (!item.textStylePresetId) {
-          return
-        }
-
-        updateItem(item.id, applyTextStylePresetToItem(item, item.textStylePresetId, canvas, value))
-      })
+      updateItems(
+        textItems.flatMap((item) =>
+          item.textStylePresetId
+            ? [{ id: item.id, updates: applyTextStylePresetToItem(item, item.textStylePresetId, canvas, value) }]
+            : [],
+        ),
+      )
       finalizePreviewChange()
     },
     [canvas, finalizePreviewChange, textItems],
@@ -681,8 +681,10 @@ export function useTextSectionHandlers({
     finalizePreviewChange,
     updateTextItemsFromSpans,
     handleTextChange,
+    handleTextLiveChange,
     handleApplySpanLayout,
     handleSpanTextChange,
+    handleSpanTextLiveChange,
     handleSpanFontSizeChange,
     handleSpanFontSizeLiveChange,
     handleSpanLetterSpacingChange,

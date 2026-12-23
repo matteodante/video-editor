@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
-import { openComposition } from '@/features/editor/deps/timeline-motion'
+import { openComposition, useCompositionsStore } from '@/features/editor/deps/timeline-motion'
+import { useEditorStore } from '@/shared/state/editor'
 import { cn } from '@/shared/ui/cn'
 import type { TimelineItem } from '@/types/timeline'
 import type { MotionSpanDragCommands, MotionSpanTrimCommands } from './motion-span-interactions'
@@ -17,6 +18,15 @@ interface MotionLayerSpanProps {
   t: TFunction
   spanDrag: MotionSpanDragCommands
   spanTrim: MotionSpanTrimCommands
+}
+
+/** Motion edits only its own kind of composition; any other opens in Edit. */
+function openNested(compositionId: string, label: string) {
+  const { compositionById } = useCompositionsStore.getState()
+  if (compositionById[compositionId]?.editorKind !== 'composite-2d') {
+    useEditorStore.getState().setWorkspace('edit')
+  }
+  openComposition(compositionId, label)
 }
 
 function MotionLayerSpan({
@@ -55,7 +65,7 @@ function MotionLayerSpan({
       onClick={(event) => {
         event.stopPropagation()
       }}
-      onDoubleClick={() => item.compositionId && openComposition(item.compositionId, item.label)}
+      onDoubleClick={() => item.compositionId && openNested(item.compositionId, item.label)}
       className={cn(
         '@container absolute top-1/2 h-5 -translate-y-1/2 touch-none overflow-hidden rounded-sm border px-1 text-left text-[9px] shadow-sm transition-colors',
         isLayerLocked ? 'cursor-not-allowed opacity-55' : 'cursor-grab active:cursor-grabbing',

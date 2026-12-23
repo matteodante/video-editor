@@ -66,8 +66,10 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
   const {
     updateTextItems,
     handleTextChange,
+    handleTextLiveChange,
     handleApplySpanLayout,
     handleSpanTextChange,
+    handleSpanTextLiveChange,
     handleSpanFontSizeChange,
     handleSpanFontSizeLiveChange,
     handleSpanLetterSpacingChange,
@@ -194,9 +196,11 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             />
             {firstTextItem?.textSpans?.length ? (
               <TextSpanEditors
+                key={itemIds.join()}
                 spans={activeEditorSpans}
                 fallbackItem={firstTextItem}
                 onSpanTextChange={handleSpanTextChange}
+                onSpanTextLiveChange={handleSpanTextLiveChange}
                 onSpanFontFamilyChange={handleSpanFontFamilyChange}
                 onSpanFontSizeChange={handleSpanFontSizeChange}
                 onSpanFontSizeLiveChange={handleSpanFontSizeLiveChange}
@@ -210,9 +214,11 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
               />
             ) : (
               <TextPlainEditor
+                key={itemIds.join()}
                 value={sharedValues.text ?? ''}
                 isMixed={sharedValues.text === undefined}
                 onChange={handleTextChange}
+                onLiveChange={handleTextLiveChange}
               />
             )}
           </div>

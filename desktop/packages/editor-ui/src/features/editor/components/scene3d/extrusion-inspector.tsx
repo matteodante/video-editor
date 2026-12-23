@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import {
   EXTRUSION_BEVEL_STYLES,
   EXTRUSION_DIRECTIONS,
@@ -57,17 +58,13 @@ function MaterialEditorSection({
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.metallic')}
         </span>
-        <input
-          type="number"
+        <DraftNumberField
           min={0}
           max={1}
           step={0.05}
           data-testid={`${testIdPrefix}-metallic`}
           value={Number(material.metallic.toFixed(2))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) onChange({ ...material, metallic: v })
-          }}
+          onCommit={(v) => onChange({ ...material, metallic: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -75,17 +72,13 @@ function MaterialEditorSection({
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.roughness')}
         </span>
-        <input
-          type="number"
+        <DraftNumberField
           min={0.04}
           max={1}
           step={0.05}
           data-testid={`${testIdPrefix}-roughness`}
           value={Number(material.roughness.toFixed(2))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) onChange({ ...material, roughness: v })
-          }}
+          onCommit={(v) => onChange({ ...material, roughness: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -95,7 +88,7 @@ function MaterialEditorSection({
 
 export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInspectorProps) {
   const { t } = useTranslation()
-  const lastExtrusion = useLastSetting(extrusion, scope, createDefaultExtrusion)
+  const lastExtrusion = useLastSetting('extrusion', extrusion, scope, createDefaultExtrusion)
   const enabled = extrusion !== null
 
   const patch = (partial: Partial<ExtrusionSettingsState>) => {
@@ -127,16 +120,12 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.extrusion.depth')}
             </span>
-            <input
-              type="number"
+            <DraftNumberField
               min={0}
               step={2}
               data-testid="extrusion-depth-input"
               value={Number(extrusion.depth.toFixed(1))}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v)) patch({ depth: v })
-              }}
+              onCommit={(v) => patch({ depth: v })}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -183,16 +172,12 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.extrusion.bevelDepth')}
                 </span>
-                <input
-                  type="number"
+                <DraftNumberField
                   min={0}
                   step={0.5}
                   data-testid="extrusion-bevel-depth"
                   value={Number(extrusion.bevelDepth.toFixed(1))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v)) patch({ bevelDepth: v })
-                  }}
+                  onCommit={(v) => patch({ bevelDepth: v })}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -202,17 +187,13 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.extrusion.bevelSegments')}
                   </span>
-                  <input
-                    type="number"
+                  <DraftNumberField
                     min={1}
                     max={16}
                     step={1}
                     data-testid="extrusion-bevel-segments"
                     value={extrusion.bevelSegments}
-                    onChange={(e) => {
-                      const v = Number(e.target.value)
-                      if (Number.isFinite(v)) patch({ bevelSegments: v })
-                    }}
+                    onCommit={(v) => patch({ bevelSegments: v })}
                     className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                   />
                 </label>

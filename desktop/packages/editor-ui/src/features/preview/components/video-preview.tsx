@@ -943,7 +943,10 @@ const PreviewBase = memo(function PreviewBase({
       },
       getStreamInfoOnOpen: (info) => setStream(info),
       onBeforeOpen: () => playingControlRef.current?.(false),
-      onRedraw: () => redraw.current?.(),
+      onRedraw: () => {
+        lastEditAtRef.current = performance.now()
+        redraw.current?.()
+      },
       log,
       record,
       emit,

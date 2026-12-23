@@ -1,6 +1,7 @@
 export { PropertySection } from './property-section'
 export { PropertyRow } from './property-row'
 export { PropertyGroupHeader } from './property-group-header'
+export { DraftNumberField } from './draft-number-field'
 export { SliderInput } from './slider-input'
 export { ColorPicker } from './color-picker'
 export { AppEyedropperOverlay } from './app-eyedropper'

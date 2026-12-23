@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { useCompositionsStore } from './compositions-store'
+import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useItemsStore } from './items-store'
+import { buildItemsMediaDependencyIds } from './items-store-indexes'
 
 interface MediaDependencyState {
   mediaIds: string[]
@@ -54,7 +56,13 @@ function mergeSortedUnique(left: string[], right: string[]): string[] {
 function buildCombinedMediaIds(): string[] {
   const itemIds = useItemsStore.getState().mediaDependencyIds
   const compositionIds = useCompositionsStore.getState().mediaDependencyIds
-  return mergeSortedUnique(itemIds, compositionIds)
+  // While a composition or a sequence is open, the film waits in the navigation store.
+  const { mainHolder, stashStack } = useCompositionNavigationStore.getState()
+  const waiting = [...(mainHolder?.items ?? []), ...stashStack.flatMap((stash) => stash.items)]
+  return mergeSortedUnique(
+    mergeSortedUnique(itemIds, compositionIds),
+    buildItemsMediaDependencyIds(waiting),
+  )
 }
 
 function recomputeMediaDependencies() {
@@ -81,6 +89,11 @@ useItemsStore.subscribe((state) => {
     return
   }
   prevItemsMediaDependencyVersion = state.mediaDependencyVersion
+  recomputeMediaDependencies()
+})
+
+useCompositionNavigationStore.subscribe((state, previous) => {
+  if (state.stashStack === previous.stashStack && state.mainHolder === previous.mainHolder) return
   recomputeMediaDependencies()
 })
 

@@ -897,7 +897,7 @@ pub enum RenderBin<'a> {
     },
 }
 
-fn is_3d_raster_barrier(layer: &Layer) -> bool {
+pub(crate) fn is_3d_raster_barrier(layer: &Layer) -> bool {
     any_enabled(&layer.layer_styles) || layer.track_matte.is_some()
 }
 

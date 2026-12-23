@@ -1,5 +1,5 @@
 import type { EditorCommand, EvaluatedItemAtFrame } from '@editor/host-bridge'
-import type { Camera3DState } from '@/features/editor/deps/preview'
+import { latestAxes, rememberSentAxes, type Camera3DState } from '@/features/editor/deps/preview'
 import { getAutoKeyframeOperation, type AutoKeyframeOperation } from '@/features/editor/deps/keyframes'
 import { applyAutoKeyframeOperations, useKeyframesStore } from '@/features/editor/deps/timeline-store'
 import type { AnimatableProperty } from '@/types/keyframe'
@@ -72,6 +72,10 @@ interface CommitCameraInput {
 export function commitCamera(input: CommitCameraInput): void {
   const { operations, patch } = planCameraEdit(input)
   const { stored, compositionId } = input
+  for (const group of ['position', 'rotation'] as const) {
+    const values = patch[group]
+    if (values) rememberSentAxes(stored.id, group, values)
+  }
   const commands: EditorCommand[] =
     Object.keys(patch).length > 0
       ? [
@@ -110,7 +114,7 @@ export function planCameraEdit({
     ['rotation', ROTATION],
   ] as const) {
     let changed = false
-    const values = stored[group].map((value, axis) => {
+    const values = latestAxes(stored.id, group, stored[group]).map((value, axis) => {
       const edited = next[group][axis]!
       if (edited === shown[group][axis] || key(properties[axis]!, edited)) return value
       changed = true

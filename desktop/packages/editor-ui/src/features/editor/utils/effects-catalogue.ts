@@ -215,10 +215,11 @@ export function computeNextMotionBlurForQuickAction(
         ? { shutterDegrees: existing.shutterDegrees }
         : null
     }
+    const flow = existing?.smoothSlowMotion === 'optical-flow' ? existing : remembered.flow
     return {
       shutterDegrees: existing?.shutterDegrees ?? 0,
       smoothSlowMotion: 'optical-flow',
-      ...flowSettingsOf('optical-flow', remembered.flow ?? existing ?? {}),
+      ...flowSettingsOf('optical-flow', flow ?? existing ?? {}),
     }
   }
 

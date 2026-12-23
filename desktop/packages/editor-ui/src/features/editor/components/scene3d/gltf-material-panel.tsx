@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import {
   GLTF_IBL_MAX,
   GLTF_SCALE_MAX,
@@ -8,14 +9,19 @@ import {
   rgbUnitToHex,
   type GltfModelState,
 } from './types'
+import { useLastSetting } from './use-last-setting'
 
 export interface GltfMaterialPanelProps {
+  /** The layer the model belongs to. */
+  scope: string
   model: GltfModelState
   onChange: (next: GltfModelState) => void
 }
 
-export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
+export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelProps) {
   const { t } = useTranslation()
+  const lastMetallic = useLastSetting('gltfMetallic', model.metallicOverride, scope, () => 0.5)
+  const lastRoughness = useLastSetting('gltfRoughness', model.roughnessOverride, scope, () => 0.4)
   const patch = (partial: Partial<GltfModelState>) =>
     onChange(normalizeGltfModel({ ...model, ...partial }))
 
@@ -46,17 +52,13 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
 
       <label className="grid grid-cols-[118px_1fr] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.gltf.scale')}</span>
-        <input
-          type="number"
+        <DraftNumberField
           min={GLTF_SCALE_MIN}
           max={GLTF_SCALE_MAX}
           step={0.1}
           data-testid="gltf-scale-input"
           value={Number(model.scale.toFixed(4))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) patch({ scale: v })
-          }}
+          onCommit={(v) => patch({ scale: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -65,17 +67,13 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.gltf.iblIntensity')}
         </span>
-        <input
-          type="number"
+        <DraftNumberField
           min={0}
           max={GLTF_IBL_MAX}
           step={0.05}
           data-testid="gltf-ibl-intensity"
           value={Number(model.iblIntensity.toFixed(2))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) patch({ iblIntensity: v })
-          }}
+          onCommit={(v) => patch({ iblIntensity: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -104,20 +102,16 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
           type="checkbox"
           data-testid="gltf-metallic-override-toggle"
           checked={model.metallicOverride !== null}
-          onChange={(e) => patch({ metallicOverride: e.target.checked ? 0.5 : null })}
+          onChange={(e) => patch({ metallicOverride: e.target.checked ? lastMetallic() : null })}
         />
-        <input
-          type="number"
+        <DraftNumberField
           min={0}
           max={1}
           step={0.05}
           disabled={model.metallicOverride === null}
           data-testid="gltf-metallic-input"
           value={Number((model.metallicOverride ?? 0).toFixed(2))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) patch({ metallicOverride: v })
-          }}
+          onCommit={(v) => patch({ metallicOverride: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-50"
         />
       </div>
@@ -130,20 +124,16 @@ export function GltfMaterialPanel({ model, onChange }: GltfMaterialPanelProps) {
           type="checkbox"
           data-testid="gltf-roughness-override-toggle"
           checked={model.roughnessOverride !== null}
-          onChange={(e) => patch({ roughnessOverride: e.target.checked ? 0.4 : null })}
+          onChange={(e) => patch({ roughnessOverride: e.target.checked ? lastRoughness() : null })}
         />
-        <input
-          type="number"
+        <DraftNumberField
           min={0.04}
           max={1}
           step={0.05}
           disabled={model.roughnessOverride === null}
           data-testid="gltf-roughness-input"
           value={Number((model.roughnessOverride ?? 0.5).toFixed(2))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) patch({ roughnessOverride: v })
-          }}
+          onCommit={(v) => patch({ roughnessOverride: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-50"
         />
       </div>

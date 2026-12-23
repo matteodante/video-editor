@@ -360,10 +360,10 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
         )}
 
         {canEditLayerMaterial && (
-          <LayerMaterialInspector material={layerMaterial} onChange={handleLayerMaterialChange} />
+          <LayerMaterialInspector scope={primary.id} material={layerMaterial} onChange={handleLayerMaterialChange} />
         )}
 
-        {isGltfCandidate && <GltfMaterialPanel model={gltfModel} onChange={handleGltfChange} />}
+        {isGltfCandidate && <GltfMaterialPanel scope={primary.id} model={gltfModel} onChange={handleGltfChange} />}
 
         <SceneControls collapsible={!layerTransform.is3d} />
       </div>

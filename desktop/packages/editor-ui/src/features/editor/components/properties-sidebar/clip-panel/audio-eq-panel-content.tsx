@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { updateItem } from '@/features/editor/deps/timeline-store'
+import { updateItems } from '@/features/editor/deps/timeline-store'
 import { useGizmoStore } from '@/features/editor/deps/preview'
 import { type TimelineItem } from '@/types/timeline'
 import { demixValue } from '../utils/mixed-value'
@@ -81,7 +81,7 @@ export function AudioEqPanelContent({
 
   const handleClipEqEnabledChange = useCallback(
     (checked: boolean) => {
-      itemIds.forEach((id) => updateItem(id, { audioEqEnabled: checked }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioEqEnabled: checked } })))
     },
     [itemIds],
   )
@@ -310,7 +310,7 @@ export function AudioEqPanelContent({
         onTrackEqChange(patch)
       } else {
         const normalizedPatch = toTimelineEqPatch(patch)
-        itemIds.forEach((id) => updateItem(id, normalizedPatch))
+        updateItems(itemIds.map((id) => ({ id, updates: normalizedPatch })))
         queueMicrotask(() => clearClipEqPreview())
       }
     },
@@ -332,7 +332,7 @@ export function AudioEqPanelContent({
         onTrackEqChange(buildTimelineEqPatchFromResolvedSettings(preset.settings))
       } else {
         const patch = buildTimelineEqPatchFromResolvedSettings(preset.settings)
-        itemIds.forEach((id) => updateItem(id, patch))
+        updateItems(itemIds.map((id) => ({ id, updates: patch })))
         queueMicrotask(() => clearClipEqPreview())
       }
     },

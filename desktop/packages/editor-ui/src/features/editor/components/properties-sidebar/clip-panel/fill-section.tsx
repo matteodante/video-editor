@@ -18,7 +18,7 @@ import type { TransformProperties, CanvasSettings } from '@/types/transform'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import {
   applyAutoKeyframeOperations,
-  updateItem,
+  updateItems,
 } from '@/features/editor/deps/timeline-store'
 import { resolveTransform, getSourceDimensions } from '@/features/editor/deps/composition-runtime'
 import {
@@ -193,10 +193,11 @@ export const FillSection = memo(function FillSection({
 
   const handleBlendModeChange = useCallback(
     (value: string) => {
-      for (const item of items) {
-        if (item.type === 'shape' && item.isMask) continue
-        updateItem(item.id, { blendMode: value as BlendMode })
-      }
+      updateItems(
+        items
+          .filter((item) => !(item.type === 'shape' && item.isMask))
+          .map(({ id }) => ({ id, updates: { blendMode: value as BlendMode } })),
+      )
     },
     [items],
   )

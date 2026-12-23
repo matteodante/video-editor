@@ -102,5 +102,7 @@ export function resolveAnimatedCrop(
     resolvedCrop = setCropPropertyValue(resolvedCrop, property, animatedValue, dimensions)
   }
 
-  return resolvedCrop ? resolveCropSettings(resolvedCrop) : undefined
+  if (!resolvedCrop) return undefined
+  const { refit } = resolvedCrop
+  return { ...resolveCropSettings(resolvedCrop), ...(refit === undefined ? {} : { refit }) }
 }

@@ -23,6 +23,7 @@ import {
   resolveEffectiveItemSpeed,
   setItemsSpeed,
   updateItem,
+  updateItems,
   useCompositionNavigationStore,
   useCompositionsStore,
   useItemsStore,
@@ -365,7 +366,7 @@ export function VideoSection({ items }: VideoSectionProps) {
 
   const handleFadeInChange = useCallback(
     (value: number) => {
-      videoItemIds.forEach((id) => updateItem(id, { fadeIn: value }))
+      updateItems(videoItemIds.map((id) => ({ id, updates: { fadeIn: value } })))
       commitPreviewClear()
     },
     [videoItemIds, commitPreviewClear],
@@ -384,7 +385,7 @@ export function VideoSection({ items }: VideoSectionProps) {
 
   const handleFadeOutChange = useCallback(
     (value: number) => {
-      videoItemIds.forEach((id) => updateItem(id, { fadeOut: value }))
+      updateItems(videoItemIds.map((id) => ({ id, updates: { fadeOut: value } })))
       commitPreviewClear()
     },
     [videoItemIds, commitPreviewClear],
@@ -406,7 +407,7 @@ export function VideoSection({ items }: VideoSectionProps) {
         if (!state) continue
         const { ratio } = cropEdit(state, edge, value)
         // Keep a concrete override even when dragging the last inset back to zero.
-        previews[item.id] = { crop: { ...state.crop, [edge]: ratio } }
+        previews[item.id] = { crop: { ...state.crop, [edge]: ratio, refit: item.crop?.refit } }
       }
       liveCrops.current = previews
       setPropertiesPreviewNew(previews)
@@ -484,7 +485,7 @@ export function VideoSection({ items }: VideoSectionProps) {
         videoItemIds.includes(item.id) && ((item as VideoItem).fadeIn ?? 0) > tolerance,
     )
     if (needsUpdate) {
-      videoItemIds.forEach((id) => updateItem(id, { fadeIn: 0 }))
+      updateItems(videoItemIds.map((id) => ({ id, updates: { fadeIn: 0 } })))
     }
   }, [videoItemIds])
 
@@ -496,7 +497,7 @@ export function VideoSection({ items }: VideoSectionProps) {
         videoItemIds.includes(item.id) && ((item as VideoItem).fadeOut ?? 0) > tolerance,
     )
     if (needsUpdate) {
-      videoItemIds.forEach((id) => updateItem(id, { fadeOut: 0 }))
+      updateItems(videoItemIds.map((id) => ({ id, updates: { fadeOut: 0 } })))
     }
   }, [videoItemIds])
 

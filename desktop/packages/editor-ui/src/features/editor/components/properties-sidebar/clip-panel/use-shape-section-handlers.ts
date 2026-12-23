@@ -3,7 +3,7 @@ import { i18n } from '@/i18n'
 import { toast } from 'sonner'
 import type { ShapeItem, ShapeType } from '@/types/timeline'
 import type { ItemPropertiesPreview } from '@/features/editor/deps/preview'
-import { updateItem } from '@/features/editor/deps/timeline-store'
+import { updateItem, updateItems } from '@/features/editor/deps/timeline-store'
 import { reversePathVertices, rotateClosedPathStart } from '@/shared/graphics/shapes/bezier-path'
 import {
   DEFAULT_SHAPE_GRADIENT_ANGLE,
@@ -43,9 +43,7 @@ export function useShapeSectionHandlers({
 }: ShapeSectionHandlerParams) {
   const updateShapeItems = useCallback(
     (updates: Partial<ShapeItem>) => {
-      shapeItems.forEach((item) => {
-        updateItem(item.id, updates)
-      })
+      updateItems(shapeItems.map(({ id }) => ({ id, updates })))
     },
     [shapeItems],
   )
@@ -213,10 +211,12 @@ export function useShapeSectionHandlers({
   )
 
   const handleSwapGradientColors = useCallback(() => {
-    shapeItems.forEach((item) => {
-      const updates = getSwappedShapeLinearGradientColors(item)
-      if (updates) updateItem(item.id, updates)
-    })
+    updateItems(
+      shapeItems.flatMap((item) => {
+        const updates = getSwappedShapeLinearGradientColors(item)
+        return updates ? [{ id: item.id, updates }] : []
+      }),
+    )
   }, [shapeItems])
 
   const handleStrokeEnabledChange = useCallback(

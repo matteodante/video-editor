@@ -1,17 +1,22 @@
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import {
   createDefaultLayerMaterial3D,
   normalizeLayerMaterial3D,
   type LayerMaterial3DState,
 } from './types'
+import { useLastSetting } from './use-last-setting'
 
 export interface LayerMaterialInspectorProps {
+  /** The layer the material belongs to. */
+  scope: string
   material: LayerMaterial3DState | null
   onChange: (next: LayerMaterial3DState | null) => void
 }
 
-export function LayerMaterialInspector({ material, onChange }: LayerMaterialInspectorProps) {
+export function LayerMaterialInspector({ scope, material, onChange }: LayerMaterialInspectorProps) {
   const { t } = useTranslation()
+  const lastMaterial = useLastSetting('material', material, scope, createDefaultLayerMaterial3D)
   const enabled = material !== null
 
   const patch = (partial: Partial<LayerMaterial3DState>) => {
@@ -31,7 +36,7 @@ export function LayerMaterialInspector({ material, onChange }: LayerMaterialInsp
             type="checkbox"
             data-testid="layer-material-enabled-toggle"
             checked={enabled}
-            onChange={(e) => onChange(e.target.checked ? createDefaultLayerMaterial3D() : null)}
+            onChange={(e) => onChange(e.target.checked ? lastMaterial() : null)}
           />
           <span>{t('scene3dLights.material.enable')}</span>
         </label>
@@ -74,17 +79,13 @@ export function LayerMaterialInspector({ material, onChange }: LayerMaterialInsp
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.material.shadowStrength')}
               </span>
-              <input
-                type="number"
+              <DraftNumberField
                 min={0}
                 max={100}
                 step={5}
                 data-testid="layer-material-shadow-strength"
                 value={Math.round(material.shadowStrength * 100)}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v)) patch({ shadowStrength: v / 100 })
-                }}
+                onCommit={(v) => patch({ shadowStrength: v / 100 })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -94,17 +95,13 @@ export function LayerMaterialInspector({ material, onChange }: LayerMaterialInsp
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.material.metallic')}
             </span>
-            <input
-              type="number"
+            <DraftNumberField
               min={0}
               max={1}
               step={0.05}
               data-testid="layer-material-metallic"
               value={Number(material.metallic.toFixed(2))}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v)) patch({ metallic: v })
-              }}
+              onCommit={(v) => patch({ metallic: v })}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -113,17 +110,13 @@ export function LayerMaterialInspector({ material, onChange }: LayerMaterialInsp
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.material.roughness')}
             </span>
-            <input
-              type="number"
+            <DraftNumberField
               min={0.04}
               max={1}
               step={0.05}
               data-testid="layer-material-roughness"
               value={Number(material.roughness.toFixed(2))}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v)) patch({ roughness: v })
-              }}
+              onCommit={(v) => patch({ roughness: v })}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -132,17 +125,13 @@ export function LayerMaterialInspector({ material, onChange }: LayerMaterialInsp
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.material.reflection')}
             </span>
-            <input
-              type="number"
+            <DraftNumberField
               min={0}
               max={4}
               step={0.1}
               data-testid="layer-material-reflection"
               value={Number(material.reflection.toFixed(2))}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v)) patch({ reflection: v })
-              }}
+              onCommit={(v) => patch({ reflection: v })}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>

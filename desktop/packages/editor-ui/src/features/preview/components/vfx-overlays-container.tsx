@@ -54,11 +54,12 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   // The frame in the picture, which is not the playhead's while the timeline is being skimmed.
   const shownFrame = useResolvedPlaybackFrame()
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
-  const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
+  const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
 
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const lastCommittedDoc = useSessionStore((s) => s.lastCommittedDoc)
-  const items = useItemsStore((s) => s.items)
+  const itemById = useItemsStore((s) => s.itemById)
+  const tracks = useItemsStore((s) => s.tracks)
 
   const viewPreset = useScene3DViewportStore((s) => s.viewPreset)
   const gizmoMode = useScene3DViewportStore((s) => s.gizmoMode)
@@ -67,10 +68,15 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   const layoutsByItemId = useScene3DViewportStore((s) => s.layoutsByItemId)
   const layerTransformsByItemId = useScene3DViewportStore((s) => s.layerTransformsByItemId)
   const isDragging3DRef = useRef(false)
-  const selectedItem = useMemo(
-    () => items.find((item) => item.id === selectedItemId),
-    [items, selectedItemId],
-  )
+  // The handles move one layer: not the first of several, and none on a locked track.
+  const selectedItem = useMemo(() => {
+    const [item, another] = selectedItemIds
+      .flatMap((id) => itemById[id] ?? [])
+      .filter((candidate) => candidate.type !== 'audio')
+    if (!item || another) return undefined
+    return tracks.some((track) => track.id === item.trackId && track.locked) ? undefined : item
+  }, [itemById, selectedItemIds, tracks])
+  const selectedItemId = selectedItem?.id ?? null
 
   const scopeRawItems = useMemo(() => {
     if (!lastCommittedDoc) return []
@@ -221,14 +227,14 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
             onTransformPreview={(next) => {
               useScene3DViewportStore.getState().setLayerTransform(selectedItem.id, next)
             }}
-            onTransformChange={(next) => {
+            onTransformChange={(next, initial) => {
               useScene3DViewportStore.getState().setLayerTransform(selectedItem.id, next)
               commitTransform3d({
                 item: selectedItem,
                 record: selectedRawItem,
-                shown: playheadTransform3D ?? next,
+                shown: initial,
                 next,
-                frame: currentFrame,
+                frame: usePlaybackStore.getState().currentFrame,
                 compositionId: activeCompositionId ?? undefined,
               })
             }}

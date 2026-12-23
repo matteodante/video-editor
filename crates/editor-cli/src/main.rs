@@ -697,6 +697,7 @@ fn run_render_queue(args: &[String]) -> Result<(), String> {
             let spec = RenderQueueJobSpec {
                 name,
                 project_id: None,
+                project_fps: None,
                 project_json: text,
                 media_files: resolved_media,
                 out_path: PathBuf::from(&out),

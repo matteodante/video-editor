@@ -2,6 +2,7 @@ export * from './math3d'
 export { ViewportGizmo3D } from './viewport-gizmo-3d'
 export { CameraViewSwitcher } from './camera-view-switcher'
 export { Scene3DInspector } from './scene3d-inspector'
+export { latestAxes, rememberSentAxes } from './sent-axes'
 export { Layer3dPickArea } from './layer3d-pick-area'
 export {
   commitTransform3d,

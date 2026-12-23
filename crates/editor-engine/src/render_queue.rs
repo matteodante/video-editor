@@ -34,6 +34,9 @@ pub struct RenderQueueJobSpec {
     pub name: String,
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Frame rate of the project, for the times a queue panel shows; the export reads the project's own.
+    #[serde(default)]
+    pub project_fps: Option<f64>,
     pub project_json: String,
     #[serde(default)]
     pub media_files: HashMap<String, PathBuf>,
@@ -874,6 +877,7 @@ mod tests {
         RenderQueueJobSpec {
             name: name.to_string(),
             project_id: Some("proj-1".to_string()),
+            project_fps: Some(24.0),
             project_json: "{}".to_string(),
             media_files: HashMap::new(),
             out_path: out,

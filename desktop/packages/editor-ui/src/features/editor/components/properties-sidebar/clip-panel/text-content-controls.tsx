@@ -1,8 +1,7 @@
-import type { ChangeEventHandler } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Italic, Underline } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { DraftTextarea } from './draft-textarea'
 import {
   Select,
   SelectContent,
@@ -95,6 +94,7 @@ interface TextSpanEditorsProps {
   spans: TextSpan[]
   fallbackItem: TextItem
   onSpanTextChange: (index: number, value: string) => void
+  onSpanTextLiveChange: (index: number, value: string) => void
   onSpanFontFamilyChange: (index: number, value: string) => void
   onSpanFontSizeChange: (index: number, value: number) => void
   onSpanFontSizeLiveChange: (index: number, value: number) => void
@@ -111,6 +111,7 @@ export function TextSpanEditors({
   spans,
   fallbackItem,
   onSpanTextChange,
+  onSpanTextLiveChange,
   onSpanFontFamilyChange,
   onSpanFontSizeChange,
   onSpanFontSizeLiveChange,
@@ -140,9 +141,10 @@ export function TextSpanEditors({
         return (
           <div key={index} className="rounded-md border border-border/70 p-2">
             <PropertyGroupHeader className="pb-2">{config.label}</PropertyGroupHeader>
-            <Textarea
+            <DraftTextarea
               value={span.text}
-              onChange={(e) => onSpanTextChange(index, e.target.value)}
+              onChange={(text) => onSpanTextChange(index, text)}
+              onLiveChange={(text) => onSpanTextLiveChange(index, text)}
               placeholder={config.placeholder}
               className="min-h-[52px] text-xs"
               rows={config.rows}
@@ -242,16 +244,18 @@ export function TextSpanEditors({
 interface TextPlainEditorProps {
   value: string
   isMixed: boolean
-  onChange: ChangeEventHandler<HTMLTextAreaElement>
+  onChange: (text: string) => void
+  onLiveChange: (text: string) => void
 }
 
-export function TextPlainEditor({ value, isMixed, onChange }: TextPlainEditorProps) {
+export function TextPlainEditor({ value, isMixed, onChange, onLiveChange }: TextPlainEditorProps) {
   const { t } = useTranslation()
 
   return (
-    <Textarea
+    <DraftTextarea
       value={value}
       onChange={onChange}
+      onLiveChange={onLiveChange}
       placeholder={isMixed ? t('editor.textSection.mixed') : t('editor.textSection.enterText')}
       className="min-h-[60px] text-xs flex-1 min-w-0"
       rows={3}

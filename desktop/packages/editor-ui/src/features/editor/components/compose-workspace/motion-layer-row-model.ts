@@ -22,6 +22,7 @@ import {
   getTextMotionTimelineBands,
   type TextMotionTimelineBand,
 } from '@/shared/timeline/text-motion-timeline'
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import { getVisibleMotionPathProperties } from './motion-path-property-visibility'
 import type { InlineCurveState } from './motion-timeline-primitives'
 import type { RowReorderDragState } from './motion-row-reorder'
@@ -134,7 +135,7 @@ export interface MotionLayerRowModel {
 }
 
 function getNullObjectNonRenderingLabel(item: TimelineItem, t: TFunction): string | undefined {
-  if (item.type !== 'controller') return undefined
+  if (!isNullLayer(item)) return undefined
   return t('editor.compose.nullObjectNonRendering', {
     defaultValue: 'Null Object (does not render)',
   })

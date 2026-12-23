@@ -351,13 +351,12 @@ export const useCompositionNavigationStore = create<
       return
     }
     if (!useCompositionsStore.getState().getComposition(compositionId)) return
-    // Opened from the Media panel: the open composition does not hold it, so the path starts again at the film.
-    if (
-      initial.breadcrumbs.length > 1 &&
-      !findCompositionEntryItem(useItemsStore.getState().items, compositionId, entryItemId)
-    ) {
-      get().navigateTo(0)
-    }
+    // Opened from the Media panel: when the open timeline does not hold it, the path starts again at the open
+    // sequence, or at the film when the sequence does not hold it either.
+    const isHeldHere = () =>
+      findCompositionEntryItem(useItemsStore.getState().items, compositionId, entryItemId) !== null
+    if (initial.breadcrumbs.length > 1 && !isHeldHere()) get().navigateTo(0)
+    if (get().activeCompositionId !== null && !isHeldHere()) get().resetToRoot()
     if (get().breadcrumbs.length >= MAX_DEPTH) return
 
     beforeNavigationAbort?.()

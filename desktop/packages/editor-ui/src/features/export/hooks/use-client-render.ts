@@ -108,7 +108,7 @@ interface UseClientRenderReturn {
 
 /** The file name offered for an export: the project's, made safe for every file system. */
 function exportBaseName(): string {
-  return sanitizeWorkspaceFileName(useProjectStore.getState().currentProject?.name || 'export')
+  return sanitizeWorkspaceFileName(useProjectStore.getState().currentProject?.name ?? '', 'export')
 }
 
 export function useClientRender(): UseClientRenderReturn {

@@ -468,7 +468,7 @@ export function TransformGizmo({
       let finished = false
 
       const updateFromEvent = (moveEvent: MouseEvent) => {
-        latestCrop = calculateCropFromDrag({
+        const dragged = calculateCropFromDrag({
           edge,
           startCrop,
           startPoint,
@@ -480,6 +480,7 @@ export function TransformGizmo({
           sourceDimension:
             edge === 'left' || edge === 'right' ? sourceDimensions.width : sourceDimensions.height,
         })
+        latestCrop = { ...dragged, refit: currentCrop?.refit }
         setPropertiesPreviewNew({ [item.id]: { crop: latestCrop } })
       }
 

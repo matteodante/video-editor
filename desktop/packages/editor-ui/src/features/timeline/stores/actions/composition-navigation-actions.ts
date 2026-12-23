@@ -214,15 +214,15 @@ export function createCompositeComposition(
 export function convertCompositionToMotion(compositionId: string): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
   if (!composition || composition.editorKind === 'composite-2d') return
-  const motion: SubComposition = { ...composition, editorKind: 'composite-2d' }
   submitTyped(
     'CONVERT_COMPOSITION_TO_MOTION',
     {
-      op: 'upsertComposition',
-      composition_id: getActiveSessionCompositionId(),
-      composition_json: serializeCompositionForSession(motion),
+      op: 'setUiMeta',
+      composition_id: compositionId,
+      composition_json: JSON.stringify({ editorKind: 'composite-2d' }),
     },
     {
+      crossScope: true,
       payload: { compositionId },
       optimisticApply: () => {
         useCompositionsStore.getState().updateComposition(compositionId, { editorKind: 'composite-2d' })

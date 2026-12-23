@@ -14,7 +14,7 @@ export type ToPresenter =
   | { type: 'size'; width: number; height: number }
   | { type: 'capture'; id: number; extended?: boolean }
   /** Reports the next fall-behind of the same play request again. */
-  | { type: 'rearmFallbehind' }
+  | { type: 'rearmFallbehind'; request: number }
   | { type: 'close' }
 
 export type FromPresenter =
@@ -710,8 +710,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       } else if (message.type === 'capture') {
         void capture(message.id, message.extended === true)
       } else if (message.type === 'rearmFallbehind') {
-        fallbehindSentForRequest = -1
-        fallbehindStreak = 0
+        if (message.request === fallbehindSentForRequest) {
+          fallbehindSentForRequest = -1
+          fallbehindStreak = 0
+        }
       } else if (message.type === 'close') {
         closed = true
         scope.cancelAnimationFrame(animation)

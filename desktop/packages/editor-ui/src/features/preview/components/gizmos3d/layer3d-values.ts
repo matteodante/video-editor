@@ -16,6 +16,7 @@ import type { AnimatableProperty } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import type { CameraViewPreset, CustomCameraOrbit, Transform3DState, Vec3 } from './math3d'
 import { hydrateTransform3DFromRecord, useScene3DViewportStore } from './scene3d-viewport-store'
+import { latestAxes, rememberSentAxes } from './sent-axes'
 
 /** Keeps the store on the engine's layout of the frame the paused preview shows. */
 export function useScene3dLayouts(options: {
@@ -69,17 +70,23 @@ export function transform3dAtPlayhead(
     anchor: rounded(layout.anchor),
     scale: rounded(layout.scale),
     rotation: rounded(layout.rotation),
+    orientation: rounded(layout.orientation),
   }
 }
 
 type Group = 'position' | 'anchor' | 'scale' | 'rotation' | 'orientation'
 
-/** The lane of each axis; X and Y of the 3D anchor and the orientation have none here. */
+/**
+ * The lane of each axis; the orientation has none here. X and Y of the anchor have one only where
+ * the flat anchor is animated: the renderer then reads that and not the 3D value.
+ */
 function lanesOf(itemId: string): Record<Group, readonly (AnimatableProperty | null)[]> {
   const lanes = useKeyframesStore.getState().keyframesByItemId[itemId]?.properties
+  const animated = (property: AnimatableProperty) =>
+    lanes?.some((lane) => lane.property === property && lane.keyframes.length > 0) ? property : null
   return {
     position: ['x', 'y', 'z'],
-    anchor: [null, null, 'anchorZ'],
+    anchor: [animated('anchorX'), animated('anchorY'), 'anchorZ'],
     scale: ['scaleX', 'scaleY', 'scaleZ'],
     rotation: ['rotationX', 'rotationY', rotationZProperty(lanes)],
     orientation: [null, null, null],
@@ -137,30 +144,37 @@ export function commitTransform3d({
   const patch: Record<string, unknown> = {}
   const clearedFlat: Record<string, number> = {}
 
-  const movedXy =
-    next.position[0] !== shown.position[0] || next.position[1] !== shown.position[1]
-  const vector =
-    movedXy && itemKeyframes?.vectorProperties?.some((lane) => lane.property === 'position')
-      ? getVectorAutoKeyframeOperation(
-          item,
-          itemKeyframes,
-          'position',
-          { x: next.position[0], y: next.position[1] },
-          frame,
-        )
-      : null
-  if (vector) operations.push(vector)
+  // The flat anchor counts from the corner of the layer, the 3D one from its middle.
+  const corner = [(flat?.width ?? 0) / 2, (flat?.height ?? 0) / 2]
+  const vectors = new Set<Group>()
+  for (const group of ['position', 'anchor'] as const) {
+    const [x, y] = next[group]
+    if (x === shown[group][0] && y === shown[group][1]) continue
+    if (!itemKeyframes?.vectorProperties?.some((lane) => lane.property === group)) continue
+    const value = group === 'anchor' ? { x: x + corner[0]!, y: y + corner[1]! } : { x, y }
+    const vector = getVectorAutoKeyframeOperation(item, itemKeyframes, group, value, frame)
+    if (!vector) continue
+    operations.push(vector)
+    vectors.add(group)
+  }
 
   for (const group of Object.keys(lanes) as Group[]) {
     let wroteStored = false
-    const values = stored[group].map((value, axis) => {
+    const values = latestAxes(item.id, group, stored[group]).map((value, axis) => {
       const flatValue = flatValues[group]?.[axis]
       const kept = value === 0 && flatValue ? flatValue : value
       const edited = next[group][axis]!
-      if (edited === shown[group][axis] || (vector && group === 'position' && axis < 2)) return kept
+      if (edited === shown[group][axis] || (vectors.has(group) && axis < 2)) return kept
       const property = lanes[group][axis]
       const operation =
-        property && getAutoKeyframeOperation(item, itemKeyframes, property, edited, frame)
+        property &&
+        getAutoKeyframeOperation(
+          item,
+          itemKeyframes,
+          property,
+          group === 'anchor' && axis < 2 ? edited + corner[axis]! : edited,
+          frame,
+        )
       if (operation) {
         operations.push(operation)
         return kept
@@ -171,7 +185,10 @@ export function commitTransform3d({
       }
       return edited
     })
-    if (wroteStored) patch[group] = values
+    if (wroteStored) {
+      patch[group] = values
+      rememberSentAxes(item.id, group, values)
+    }
   }
   if (next.collapseTransformations !== stored.collapseTransformations) {
     patch.collapseTransformations = next.collapseTransformations

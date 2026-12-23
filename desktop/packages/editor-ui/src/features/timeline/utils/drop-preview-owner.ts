@@ -1,3 +1,5 @@
+import { useSelectionStore } from '@/shared/state/selection'
+
 let activeTimelineDropPreviewOwner: string | null = null
 const timelineDropPreviewOwnerClearers = new Map<string, () => void>()
 
@@ -31,11 +33,15 @@ export function isTimelineDropPreviewOwner(ownerId: string): boolean {
 export function releaseTimelineDropPreviewOwner(ownerId: string): void {
   if (activeTimelineDropPreviewOwner === ownerId) {
     activeTimelineDropPreviewOwner = null
+    useSelectionStore.getState().setActiveSnapTarget(null)
   }
 }
 
 export function clearAllTimelineDropPreviewOwners(): void {
-  activeTimelineDropPreviewOwner = null
+  if (activeTimelineDropPreviewOwner !== null) {
+    activeTimelineDropPreviewOwner = null
+    useSelectionStore.getState().setActiveSnapTarget(null)
+  }
   for (const clear of timelineDropPreviewOwnerClearers.values()) {
     clear()
   }

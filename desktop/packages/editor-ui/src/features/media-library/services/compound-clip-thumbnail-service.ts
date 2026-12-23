@@ -2,6 +2,7 @@ import { createLogger } from '@/shared/logging/logger'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { dataUrlToBlob } from '@/shared/utils/data-url'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useProjectStore } from '../deps/projects'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import {
@@ -27,8 +28,10 @@ class CompoundClipThumbnailService {
   private pending = new Map<string, { signature: string; promise: Promise<string | null> }>()
   private queue: Promise<unknown> = Promise.resolve()
   private lastChangeAt = -Infinity
+  private projectId: string | undefined
 
   async getThumbnailBlobUrl(compositionId: string): Promise<string | null> {
+    this.startOverInAnotherProject()
     const { compositionById, compositions } = useCompositionsStore.getState()
     const composition = compositionById[compositionId]
     if (!composition) {
@@ -54,20 +57,27 @@ class CompoundClipThumbnailService {
 
     const showsPicture = cached !== undefined
     if (showsPicture) this.lastChangeAt = performance.now()
-    const turn = this.queue.then(async () => {
+    const isSuperseded = () => this.pending.get(compositionId)?.signature !== signature
+    const currentUrl = () => this.thumbnailUrlCache.get(compositionId)?.url ?? null
+    const draw = async () => {
+      // Waits outside the queue, so a card without a picture never waits behind one that has it.
       while (
         showsPicture &&
+        !isSuperseded() &&
         (performance.now() - this.lastChangeAt < QUIET_MS || usePlaybackStore.getState().isPlaying)
       ) {
         await wait(RENDER_PAUSE_MS)
       }
-      if (this.pending.get(compositionId)?.signature !== signature) {
-        return this.thumbnailUrlCache.get(compositionId)?.url ?? null
-      }
-      return this.generateThumbnailBlobUrl(composition, compositions, signature, renderProjectFrame)
-    })
-    this.queue = turn.then(() => wait(RENDER_PAUSE_MS))
-    const promise = turn.finally(() => {
+      return this.inTurn(async () =>
+        isSuperseded()
+          ? null
+          : this.generateThumbnailBlobUrl(composition, compositions, signature, renderProjectFrame),
+      )
+    }
+    const promise = Promise.resolve()
+      .then(draw)
+      .then((url) => url ?? currentUrl())
+      .finally(() => {
       const currentPending = this.pending.get(compositionId)
       if (currentPending?.promise === promise) {
         this.pending.delete(compositionId)
@@ -76,6 +86,27 @@ class CompoundClipThumbnailService {
 
     this.pending.set(compositionId, { signature, promise })
     return promise
+  }
+
+  /** Runs one render after the other; a turn that drew nothing lets the next one start at once. */
+  private inTurn(render: () => Promise<string | null>): Promise<string | null> {
+    const turn = this.queue.then(render)
+    this.queue = turn.then(
+      (url) => (url === null ? undefined : wait(RENDER_PAUSE_MS)),
+      () => undefined,
+    )
+    return turn
+  }
+
+  /** Projects share composition ids, so the pictures of one are never shown or drawn in another. */
+  private startOverInAnotherProject(): void {
+    const projectId = useProjectStore.getState().currentProject?.id
+    if (projectId === this.projectId) return
+    this.projectId = projectId
+    for (const { url } of this.thumbnailUrlCache.values()) URL.revokeObjectURL(url)
+    this.thumbnailUrlCache.clear()
+    this.pending.clear()
+    this.lastChangeAt = -Infinity
   }
 
   private async generateThumbnailBlobUrl(

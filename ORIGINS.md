@@ -242,6 +242,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only tool table served as an MCP stdio server (`index.mjs`) and as a command line (`cli.mjs`); `library.mjs` reads and writes the app's project library |
 | `desktop/apps/standalone/scripts/bin/` | `v2` | `video-editor` command installed inside the packaged app (macOS/Linux shell and Windows `.cmd`) |
+| `desktop/scripts/e2e-agent-project.mjs` | `v2` | CDP live check that a person can take over an agent-made project: camera keys, 3D layers, nested compositions and titles edited with mouse and keyboard, each one undo step, then save and reopen |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/hidden-window.cjs` | `v2` | Electron preload that keeps every window of a live suite hidden and off the focus (`EDITOR_E2E_VISIBLE=1` shows them) |
 | `desktop/scripts/e2e-track-sync.mjs` | `v2` | mouse-driven track history, save coherence and frame parity on ruler and playhead release |
@@ -352,6 +353,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.ts` | `v2` | `layerStyle:` and `timeRemap` lanes, base values, and playhead display values |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.test.ts` | `v2` | Vitest specs for layer style and time remap lanes, ranges, labels, dopesheet groups, and cross-layer effect lanes |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/draft-textarea.tsx` | `v2` | text field that shows typing at once and stores it as one undo step |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.tsx` | `v2` | Time Remap switch and nested-time field with keyframe toggle for a composition clip |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.test.tsx` | `v2` | Vitest render specs for the Time Remap section |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-utils.ts` | `v2` | nested time at the playhead, clamping, and time remap commits |
@@ -370,6 +373,15 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
 | `desktop/packages/editor-ui/src/features/preview/utils/layer3d-picking.ts` | `v2` | picking layers by the outline and depth the engine projects |
 | `desktop/packages/editor-ui/src/features/preview/utils/layer3d-picking.test.ts` | `v2` | picking by outline and depth, and nulls |
+| `desktop/packages/editor-ui/src/features/timeline/stores/composition-navigation-path.test.ts` | `v2` | path of the open composition and media of the waiting film |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/split-selection.test.ts` | `v2` | which clips a cut at the playhead takes |
+| `desktop/packages/editor-ui/src/infrastructure/storage/workspace-fs/paths.test.ts` | `v2` | file names Windows accepts |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.test.ts` | `v2` | stored values under text lanes |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | camera edits as patches and keyframes |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |
+| `desktop/packages/editor-ui/src/features/preview/components/overlap-menu.tsx` | `v2` | menu of the layers under the pointer |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/sent-axes.ts` | `v2` | 3D vectors sent to the engine and not yet confirmed |
+| `desktop/packages/editor-ui/src/shared/timeline/null-layer.ts` | `v2` | a null layer by both of its type names |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.ts` | `v2` | timeline seek coalescing and immediate release |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.test.ts` | `v2` | scrub transport tests for slow, dropped and superseded presentations |
 | `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.tsx` | `v2` | isolated native before and split previews for paused color grading |

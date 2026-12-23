@@ -108,6 +108,7 @@ fn render_queue_reserves_unique_paths_and_refuses_source_overwrite() {
     let make_spec = |out: PathBuf, media: HashMap<String, PathBuf>| RenderQueueJobSpec {
         name: "Job".into(),
         project_id: Some("p".into()),
+        project_fps: None,
         project_json: "{}".into(),
         media_files: media,
         out_path: out,

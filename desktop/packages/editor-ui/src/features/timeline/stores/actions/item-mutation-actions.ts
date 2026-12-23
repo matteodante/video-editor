@@ -402,27 +402,36 @@ export function commitTimelineItems({
 }
 
 export function updateItem(id: string, updates: Partial<TimelineItem>): void {
-  const existing = useItemsStore.getState().itemById[id]
-  if (!existing) return
-  const patchEntry = buildNormalizedItemPatch(existing, updates)
-  const positionChanged =
-    'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
+  updateItems([{ id, updates }])
+}
+
+/** Changes several clips as one command, so one undo brings all of them back. */
+export function updateItems(
+  entries: ReadonlyArray<{ id: string; updates: Partial<TimelineItem> }>,
+): void {
+  const { itemById } = useItemsStore.getState()
+  const changes = entries.filter(({ id }) => itemById[id])
+  if (changes.length === 0) return
+  const patches = changes.map(({ id, updates }) => buildNormalizedItemPatch(itemById[id]!, updates))
+  const moved = changes
+    .filter(({ updates }) => 'from' in updates || 'durationInFrames' in updates || 'trackId' in updates)
+    .map(({ id }) => id)
 
   submitTyped(
     'UPDATE_ITEM',
     {
       op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      patches_json: serializeItemPatchesForSession([patchEntry]),
-      repair_transitions: positionChanged,
+      patches_json: serializeItemPatchesForSession(patches),
+      repair_transitions: moved.length > 0,
     },
     {
-      payload: { id, updates },
+      payload: changes.length === 1 ? changes[0]! : { entries: changes },
       optimisticApply: () => {
-        useItemsStore.getState()._updateItem(id, updates)
+        for (const { id, updates } of changes) useItemsStore.getState()._updateItem(id, updates)
 
-        if (positionChanged) {
-          applyTransitionRepairs([id])
+        if (moved.length > 0) {
+          applyTransitionRepairs(moved)
         }
 
         useTimelineSettingsStore.getState().markDirty()

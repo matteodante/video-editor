@@ -297,7 +297,7 @@ export function useClipboardShortcuts() {
       }
       if (itemsClipboard && itemsClipboard.items.length > 0) {
         event.preventDefault()
-        const storeItems = useItemsStore.getState().items
+        const { items: storeItems, tracks } = useItemsStore.getState()
         const usedTrackIds = new Set<string>()
         const linkedGroupMap = new Map<string, string>()
 
@@ -404,7 +404,6 @@ export function useClipboardShortcuts() {
       selectedTransitionId,
       transitionClipboard,
       updateTransition,
-      tracks,
       pasteTimelineItems,
       selectItems,
       activeTrackId,

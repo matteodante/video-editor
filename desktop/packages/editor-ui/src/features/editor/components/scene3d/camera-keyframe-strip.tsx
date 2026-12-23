@@ -136,7 +136,7 @@ export function CameraKeyframeStrip({
             }
             className="h-6 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
           >
-            {!EASINGS.some(([value]) => value === easing) && <option value="">{easing || '…'}</option>}
+            {!EASINGS.some(([value]) => value === easing) && <option value="" disabled>{easing || '…'}</option>}
             {EASINGS.map(([value, label]) => (
               <option key={value} value={value}>
                 {t(`timeline.keyframeEditor.easing.${label}`)}

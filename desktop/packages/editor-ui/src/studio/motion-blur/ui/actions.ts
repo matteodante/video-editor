@@ -1,4 +1,5 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import { useProjectStore } from '@/features/projects/stores/project-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { getActiveSessionCompositionId } from '@/features/timeline/stores/session-store'
 import { submitTyped } from '@/features/timeline/stores/actions/shared'
@@ -14,8 +15,14 @@ export interface RememberedMotionBlur {
 
 const remembered = new Map<string, RememberedMotionBlur>()
 
+/** Copies of a project, and the timelines inside one, share clip ids. */
+function memoryKey(id: string): string {
+  const projectId = useProjectStore.getState().currentProject?.id
+  return JSON.stringify([projectId, getActiveSessionCompositionId(), id])
+}
+
 export function rememberedMotionBlur(id: string | undefined): RememberedMotionBlur {
-  return (id === undefined ? undefined : remembered.get(id)) ?? {}
+  return (id === undefined ? undefined : remembered.get(memoryKey(id))) ?? {}
 }
 
 function remember(id: string, removing: boolean): void {
@@ -23,8 +30,9 @@ function remember(id: string, removing: boolean): void {
   const current = item?.type === 'video' ? item.motionBlur : undefined
   if (!current) return
   const { shutterDegrees, smoothSlowMotion, flowDetail, flowEdges } = current
-  remembered.set(id, {
-    ...remembered.get(id),
+  const key = memoryKey(id)
+  remembered.set(key, {
+    ...remembered.get(key),
     ...(removing ? { settings: current } : {}),
     ...(shutterDegrees > 0 ? { shutterDegrees } : {}),
     ...(smoothSlowMotion === 'optical-flow' ? { flow: { flowDetail, flowEdges } } : {}),

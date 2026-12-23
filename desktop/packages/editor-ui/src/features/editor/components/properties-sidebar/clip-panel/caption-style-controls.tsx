@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/shared/ui/cn'
-import { updateItem } from '@/features/editor/deps/timeline-store'
+import { updateItems } from '@/features/editor/deps/timeline-store'
 import type { SubtitleSegmentItem, TextItem } from '@/types/timeline'
 
 import { ColorPicker, PropertyRow, SliderInput } from '../components'
@@ -37,7 +37,7 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
         onApplyPatch(patch)
         return
       }
-      for (const item of items) updateItem(item.id, patch)
+      updateItems(items.map(({ id }) => ({ id, updates: patch })))
     },
     [items, onApplyPatch],
   )

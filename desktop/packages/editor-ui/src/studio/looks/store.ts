@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createLogger } from '@/shared/logging/logger'
 import type { CubeEntryOrder } from '@/studio/color/cube'
+import { refreshClipLooks } from './clip-look'
 import { lookDisplayName, parseLookText, type LookImportFailure } from './import-cube'
 import {
   hashLookText,
@@ -163,6 +164,7 @@ export const useLooksStore = create<LooksState>((set, get) => ({
     const next = withEntry(get().looks, id, (candidate) => ({ ...candidate, entryOrder: order }))
     if (next === null) return false
     if (!(await commit(set, next))) return false
+    await refreshClipLooks({ ...entry, entryOrder: order })
     return true
   },
 

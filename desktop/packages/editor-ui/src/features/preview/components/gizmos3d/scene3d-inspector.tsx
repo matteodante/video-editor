@@ -269,7 +269,7 @@ export function Scene3DInspector({
                 testId="scene3d-cam-focal"
                 keyframeToggle={renderKeyframeToggle?.('cameraZoom', camera.focalLengthMm)}
                 value={camera.focalLengthMm}
-                min={8} max={400}
+                min={1}
                 step={1}
                 onChange={(focalLengthMm) => onCameraChange({ ...camera, focalLengthMm })}
               />
@@ -311,7 +311,7 @@ export function Scene3DInspector({
                 testId="scene3d-dof-blur"
                 keyframeToggle={renderKeyframeToggle?.('cameraBlurLevel', camera.dof.blurLevel)}
                 value={camera.dof.blurLevel}
-                min={0} max={5}
+                min={0}
                 step={0.1}
                 onChange={(blurLevel) => onCameraChange({ ...camera, dof: { ...camera.dof, blurLevel } })}
               />
@@ -319,7 +319,7 @@ export function Scene3DInspector({
                 label={t('scene3d.dof.fStop')}
                 testId="scene3d-dof-fstop"
                 value={camera.dof.fStop}
-                min={0.5} max={32}
+                min={0.1}
                 step={0.1}
                 onChange={(fStop) => onCameraChange({ ...camera, dof: { ...camera.dof, fStop } })}
               />

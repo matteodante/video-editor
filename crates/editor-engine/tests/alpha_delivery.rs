@@ -558,6 +558,7 @@ mod suite {
             .enqueue(RenderQueueJobSpec {
                 name: "Alpha ProRes 4444".to_string(),
                 project_id: Some("proj-alpha".to_string()),
+                project_fps: None,
                 project_json: proj_json.clone(),
                 media_files: HashMap::new(),
                 out_path: out_prores.clone(),
@@ -579,6 +580,7 @@ mod suite {
             .enqueue(RenderQueueJobSpec {
                 name: "OpenEXR 16f Plate".to_string(),
                 project_id: Some("proj-alpha".to_string()),
+                project_fps: None,
                 project_json: proj_json,
                 media_files: HashMap::new(),
                 out_path: out_exr.clone(),

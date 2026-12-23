@@ -280,9 +280,12 @@ export interface LayerLayout3d {
   readonly id: string
   /** Column-major; takes the space of the layer's own `position` to clip space. */
   readonly viewProj: readonly number[]
-  /** Outline in canvas pixels, cut at the camera plane; empty when the layer is behind it. */
+  /** Outline in canvas pixels, cut at the near plane; empty when the layer is behind it. */
   readonly outline: readonly (readonly [number, number])[]
-  readonly depth: number
+  /** Layers with the same number cover each other by depth; between others the later one covers. */
+  readonly bin: number
+  /** `[a, b, c]`: `a * x + b * y + c` grows as the layer comes closer at that canvas point. */
+  readonly nearness: readonly [number, number, number]
   readonly position: readonly [number, number, number]
   readonly anchor: readonly [number, number, number]
   /** Percent. */

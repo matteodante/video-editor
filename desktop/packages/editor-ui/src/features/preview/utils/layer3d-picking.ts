@@ -5,11 +5,6 @@ import { transformToScreenBounds } from './coordinate-transform'
 
 type Outline = LayerLayout3d['outline']
 
-/** A null, under the name the document gives it or the one the timeline does. */
-export function isNullLayer(item: { type: string }): boolean {
-  return item.type === 'null' || item.type === 'controller'
-}
-
 export function isPointInPolygon(point: Point, outline: Outline): boolean {
   let inside = false
   for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
@@ -40,22 +35,40 @@ function outlineRect(
   return { left, top, right, bottom, width: right - left, height: bottom - top }
 }
 
+type Layout3d = Pick<LayerLayout3d, 'bin' | 'nearness' | 'outline'>
+type Layouts3d = Readonly<Record<string, Layout3d>>
+
+function nearnessAt({ nearness: [a, b, c], outline }: Layout3d, point: Point | undefined): number {
+  const count = outline.length || 1
+  const x = point?.x ?? outline.reduce((sum, corner) => sum + corner[0], 0) / count
+  const y = point?.y ?? outline.reduce((sum, corner) => sum + corner[1], 0) / count
+  return a * x + b * y + c
+}
+
 /**
- * Items come bottom track first, so the last one drawn takes the click. Between 3D layers the
- * camera decides instead: they keep their places in the list, filled from the farthest.
+ * Items come bottom track first, so the last one drawn takes the click. Between 3D layers of one
+ * bin the camera decides instead: they keep their places in the list, filled from the farthest at
+ * `point`, or at their middle without one.
  */
 export function orderByDepth<T extends { id: string }>(
   items: readonly T[],
-  layouts: Readonly<Record<string, Pick<LayerLayout3d, 'depth'>>>,
+  layouts: Layouts3d,
+  point?: Point,
 ): T[] {
-  const byDepth = items
-    .filter((item) => layouts[item.id])
-    .toSorted((a, b) => layouts[b.id]!.depth - layouts[a.id]!.depth)
-  let next = 0
-  return items.map((item) => (layouts[item.id] ? byDepth[next++]! : item))
+  const bins = new Map<number, { item: T; near: number }[]>()
+  for (const item of items) {
+    const layout = layouts[item.id]
+    if (!layout) continue
+    const bin = bins.get(layout.bin) ?? []
+    bin.push({ item, near: nearnessAt(layout, point) })
+    bins.set(layout.bin, bin)
+  }
+  for (const bin of bins.values()) bin.sort((a, b) => b.near - a.near)
+  return items.map((item) => {
+    const layout = layouts[item.id]
+    return layout ? bins.get(layout.bin)!.pop()!.item : item
+  })
 }
-
-type Layouts3d = Readonly<Record<string, Pick<LayerLayout3d, 'depth' | 'outline'>>>
 
 /** Every layer under a point of the canvas, the one drawn last at the end. */
 export function layersAtPoint<T extends { id: string }>(
@@ -65,7 +78,7 @@ export function layersAtPoint<T extends { id: string }>(
   transforms: ReadonlyMap<string, ResolvedTransform>,
   layouts: Layouts3d,
 ): T[] {
-  return orderByDepth(items, layouts).filter((item) => {
+  return orderByDepth(items, layouts, point).filter((item) => {
     const outline = layouts[item.id]?.outline
     if (outline) return isPointInPolygon(point, outline)
     const flat = transforms.get(item.id)

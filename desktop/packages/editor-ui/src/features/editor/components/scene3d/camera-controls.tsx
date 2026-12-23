@@ -97,21 +97,26 @@ function CameraFields({
     () => cameraAtPlayhead(stored, evaluated, canvasWidth),
     [canvasWidth, evaluated, stored],
   )
-  // The edit shows at once and gives way to the engine's answer.
-  const [pending, setPending] = useState<Camera3DState | null>(null)
-  useEffect(() => setPending(null), [atPlayhead])
-  const shown = pending ?? atPlayhead
+  // The edit shows at once and gives way to the engine's answer. While the keyframed values of a
+  // new revision are on their way the stored ones are not what the picture shows.
+  const [pending, setPending] = useState<{ frame: number; camera: Camera3DState } | null>(null)
+  const answered = evaluated !== null || isPlaying
+  useEffect(() => {
+    if (answered) setPending(null)
+  }, [answered, atPlayhead])
+  const shown = pending?.frame === frame ? pending.camera : atPlayhead
 
   const handleChange = useCallback(
     (next: Camera3DState) => {
-      setPending(next)
-      commitCamera({
-        stored,
-        shown,
-        next,
-        frame: usePlaybackStore.getState().currentFrame,
-        canvasWidth,
-        compositionId,
+      const at = usePlaybackStore.getState().currentFrame
+      const edit = { frame: at, camera: next }
+      const { revision, flush } = useSessionStore.getState()
+      setPending(edit)
+      commitCamera({ stored, shown, next, frame: at, canvasWidth, compositionId })
+      // A refused edit leaves the revision where it was, and no answer comes to replace it.
+      void flush().then(() => {
+        if (useSessionStore.getState().revision !== revision) return
+        setPending((current) => (current === edit ? null : current))
       })
     },
     [canvasWidth, compositionId, shown, stored],

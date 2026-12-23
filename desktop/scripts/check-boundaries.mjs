@@ -110,7 +110,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1389],
   ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
   ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
-  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1351],
+  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1353],
   ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 845],
   ['packages/editor-ui/src/features/settings/components/hotkey-editor.tsx', 1599],
   ['packages/editor-ui/src/features/timeline/components/filler-removal-dialog.tsx', 986],
@@ -148,7 +148,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/electron-main/src/app-shell.ts', 878],
   ['packages/electron-main/src/preload.ts', 1198],
   ['packages/electron-main/src/workspace-ipc.ts', 888],
-  ['packages/host-bridge/src/index.ts', 1570],
+  ['packages/host-bridge/src/index.ts', 1573],
 ])
 
 const LARGE_EXTENSION_FILE_CAPS = new Map()

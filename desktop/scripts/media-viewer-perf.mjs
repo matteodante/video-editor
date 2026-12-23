@@ -33,6 +33,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { hiddenWindowArgs } from './e2e-smoke.mjs'
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, '..')
 const VIDEO_EDITOR_ROOT = path.resolve(DESKTOP_ROOT, '..')
@@ -365,7 +366,7 @@ async function launchApp({ runDir, label, isolatePrefixes, scrub, seed, helpers 
   }
   const port = await freePort()
   const launchedAt = Date.now()
-  const child = spawn(electronExe(), [STANDALONE_MAIN, `--remote-debugging-port=${port}`], {
+  const child = spawn(electronExe(), [...hiddenWindowArgs(), STANDALONE_MAIN, `--remote-debugging-port=${port}`], {
     env,
     stdio: ['ignore', 'ignore', 'pipe'],
   })

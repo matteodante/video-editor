@@ -18,6 +18,7 @@ fn reason(e: impl std::fmt::Display) -> Error {
 pub struct RenderQueueJobSpecJs {
     pub name: String,
     pub project_id: Option<String>,
+    pub project_fps: Option<f64>,
     pub project_json: String,
     pub media_files: HashMap<String, String>,
     pub out_path: String,
@@ -41,6 +42,7 @@ pub struct RenderQueueJobJs {
     pub id: String,
     pub name: String,
     pub project_id: Option<String>,
+    pub project_fps: Option<f64>,
     pub out_path: String,
     pub codec: String,
     pub audio_codec: String,
@@ -77,6 +79,7 @@ fn job_to_js(job: RenderQueueJob) -> RenderQueueJobJs {
         id: job.id,
         name: job.spec.name,
         project_id: job.spec.project_id,
+        project_fps: job.spec.project_fps,
         out_path: job.spec.out_path.to_string_lossy().into_owned(),
         codec: job.spec.codec,
         audio_codec: job.spec.audio_codec,
@@ -157,6 +160,7 @@ impl EngineRenderQueue {
         let spec = RenderQueueJobSpec {
             name: req.name,
             project_id: req.project_id,
+            project_fps: req.project_fps,
             project_json: req.project_json,
             media_files: req
                 .media_files

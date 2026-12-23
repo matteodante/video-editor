@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
 import {
   applyAutoKeyframeOperations,
-  updateItem,
+  updateItems,
   useItemsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
@@ -129,7 +129,7 @@ export function AudioSection({ items }: AudioSectionProps) {
         applyAutoKeyframeOperations(autoOps)
       }
       if (fallbackItemIds.length > 0) {
-        fallbackItemIds.forEach((id) => updateItem(id, { volume: value }))
+        updateItems(fallbackItemIds.map((id) => ({ id, updates: { volume: value } })))
       }
       queueMicrotask(() => clearPreview())
     },
@@ -149,7 +149,7 @@ export function AudioSection({ items }: AudioSectionProps) {
 
   const handleFadeInChange = useCallback(
     (value: number) => {
-      itemIds.forEach((id) => updateItem(id, { audioFadeIn: value }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioFadeIn: value } })))
       queueMicrotask(() => clearPreview())
     },
     [clearPreview, itemIds],
@@ -168,7 +168,7 @@ export function AudioSection({ items }: AudioSectionProps) {
 
   const handleFadeOutChange = useCallback(
     (value: number) => {
-      itemIds.forEach((id) => updateItem(id, { audioFadeOut: value }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioFadeOut: value } })))
       queueMicrotask(() => clearPreview())
     },
     [clearPreview, itemIds],
@@ -205,7 +205,7 @@ export function AudioSection({ items }: AudioSectionProps) {
         >
       })
       setPropertiesPreviewNew(previews)
-      itemIds.forEach((id) => updateItem(id, { [field]: value } as Partial<TimelineItem>))
+      updateItems(itemIds.map((id) => ({ id, updates: { [field]: value } as Partial<TimelineItem> })))
 
       const schedule =
         typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
@@ -245,7 +245,7 @@ export function AudioSection({ items }: AudioSectionProps) {
       (item) => itemIds.includes(item.id) && Math.abs(item.volume ?? 0) > tolerance,
     )
     if (needsUpdate) {
-      itemIds.forEach((id) => updateItem(id, { volume: 0 }))
+      updateItems(itemIds.map((id) => ({ id, updates: { volume: 0 } })))
     }
   }, [itemIds])
 
@@ -256,7 +256,7 @@ export function AudioSection({ items }: AudioSectionProps) {
       (item) => itemIds.includes(item.id) && (item.audioFadeIn ?? 0) > tolerance,
     )
     if (needsUpdate) {
-      itemIds.forEach((id) => updateItem(id, { audioFadeIn: 0 }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioFadeIn: 0 } })))
     }
   }, [itemIds])
 
@@ -267,7 +267,7 @@ export function AudioSection({ items }: AudioSectionProps) {
       (item) => itemIds.includes(item.id) && (item.audioFadeOut ?? 0) > tolerance,
     )
     if (needsUpdate) {
-      itemIds.forEach((id) => updateItem(id, { audioFadeOut: 0 }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioFadeOut: 0 } })))
     }
   }, [itemIds])
 
@@ -277,7 +277,7 @@ export function AudioSection({ items }: AudioSectionProps) {
       (item) => itemIds.includes(item.id) && (item.audioPitchSemitones ?? 0) !== 0,
     )
     if (needsUpdate) {
-      itemIds.forEach((id) => updateItem(id, { audioPitchSemitones: 0 }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioPitchSemitones: 0 } })))
     }
   }, [itemIds])
 
@@ -287,7 +287,7 @@ export function AudioSection({ items }: AudioSectionProps) {
       (item) => itemIds.includes(item.id) && (item.audioPitchCents ?? 0) !== 0,
     )
     if (needsUpdate) {
-      itemIds.forEach((id) => updateItem(id, { audioPitchCents: 0 }))
+      updateItems(itemIds.map((id) => ({ id, updates: { audioPitchCents: 0 } })))
     }
   }, [itemIds])
 

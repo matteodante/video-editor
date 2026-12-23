@@ -11,6 +11,7 @@ import trLocale from '@/i18n/locales/partials/tr/text-animator.json'
 import zhLocale from '@/i18n/locales/partials/zh/text-animator.json'
 import {
   addAnimatorProperty,
+  applyChangedFields,
   buildTextPathSvgD,
   collectAnimatorKeyframeProperties,
   createDefaultRangeSelector,
@@ -146,5 +147,32 @@ describe('text-animator-model', () => {
         )
       }
     }
+  })
+})
+
+describe('applyChangedFields', () => {
+  const animator = (...starts: number[]) => ({
+    ...createDefaultTextAnimator([], 'Animator'),
+    id: `animator-${starts.join('-')}`,
+    selectors: starts.map((start) => ({ ...createDefaultRangeSelector(), id: `s${start}`, start })),
+  })
+  const starts = (value: { selectors: readonly unknown[] }) =>
+    value.selectors.map((selector) => (selector as { start: number }).start)
+
+  it('changes one field of another clip and keeps the rest of it', () => {
+    const [mine, theirs] = [animator(0), animator(40)]
+    const edited = { ...mine, properties: { ...mine.properties, blur: 8 } }
+    const result = applyChangedFields(theirs, mine, edited)
+    expect(result.id).toBe(theirs.id)
+    expect(result.properties.blur).toBe(8)
+    expect(starts(result)).toEqual([40])
+  })
+
+  it('adds and removes a selector without taking the ones only the other clip has', () => {
+    const [mine, theirs] = [animator(0, 10), animator(40, 50, 60)]
+    const added = { ...mine, selectors: [...mine.selectors, { ...createDefaultRangeSelector(), id: 's99', start: 99 }] }
+    expect(starts(applyChangedFields(theirs, mine, added))).toEqual([40, 50, 60, 99])
+    const removed = { ...mine, selectors: mine.selectors.slice(1) }
+    expect(starts(applyChangedFields(theirs, mine, removed))).toEqual([50, 60])
   })
 })

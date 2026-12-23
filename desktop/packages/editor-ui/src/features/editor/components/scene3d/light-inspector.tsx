@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import {
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
@@ -36,14 +37,11 @@ function Vec3InputRow({
       {axes.map((axis, idx) => (
         <label key={axis} className="flex items-center gap-1">
           <span className="text-[10px] font-semibold text-muted-foreground">{axis}</span>
-          <input
-            type="number"
+          <DraftNumberField
             step="1"
             data-testid={`${testIdPrefix}-${axis.toLowerCase()}`}
             value={Number(value[idx]!.toFixed(2))}
-            onChange={(e) => {
-              const num = Number(e.target.value)
-              if (!Number.isFinite(num)) return
+            onCommit={(num) => {
               const next: [number, number, number] = [value[0], value[1], value[2]]
               next[idx] = num
               onChange(next)
@@ -123,16 +121,12 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
 
       <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.intensity')}</span>
-        <input
-          type="number"
+        <DraftNumberField
           min={0}
           step={0.1}
           data-testid="light-intensity-input"
           value={Number(light.intensity.toFixed(2))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) patch({ intensity: v })
-          }}
+          onCommit={(v) => patch({ intensity: v })}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -156,33 +150,25 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
           />
           <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneAngle')}</span>
-            <input
-              type="number"
+            <DraftNumberField
               min={1}
               max={178}
               step={1}
               data-testid="light-cone-angle"
               value={Number(light.coneAngleDeg.toFixed(1))}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v)) patch({ coneAngleDeg: v })
-              }}
+              onCommit={(v) => patch({ coneAngleDeg: v })}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
           <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneFeather')}</span>
-            <input
-              type="number"
+            <DraftNumberField
               min={0}
               max={1}
               step={0.05}
               data-testid="light-cone-feather"
               value={Number(light.coneFeather.toFixed(2))}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v)) patch({ coneFeather: v })
-              }}
+              onCommit={(v) => patch({ coneFeather: v })}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -236,17 +222,13 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowDarkness')}
                 </span>
-                <input
-                  type="number"
+                <DraftNumberField
                   min={0}
                   max={1}
                   step={0.05}
                   data-testid="light-shadow-darkness"
                   value={Number(light.shadowDarkness.toFixed(2))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v)) patch({ shadowDarkness: v })
-                  }}
+                  onCommit={(v) => patch({ shadowDarkness: v })}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -254,17 +236,13 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowDiffusion')}
                 </span>
-                <input
-                  type="number"
+                <DraftNumberField
                   min={0}
                   max={16}
                   step={0.25}
                   data-testid="light-shadow-diffusion"
                   value={Number(light.shadowDiffusion.toFixed(2))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v)) patch({ shadowDiffusion: v })
-                  }}
+                  onCommit={(v) => patch({ shadowDiffusion: v })}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -272,17 +250,13 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowBias')}
                 </span>
-                <input
-                  type="number"
+                <DraftNumberField
                   min={0}
                   max={0.1}
                   step={0.0005}
                   data-testid="light-shadow-bias"
                   value={Number(light.shadowBias.toFixed(4))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v)) patch({ shadowBias: v })
-                  }}
+                  onCommit={(v) => patch({ shadowBias: v })}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -310,17 +284,13 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowLightSize')}
                 </span>
-                <input
-                  type="number"
+                <DraftNumberField
                   min={0}
                   max={1000}
                   step={2}
                   data-testid="light-shadow-light-size"
                   value={Number(light.shadowLightSize.toFixed(1))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v)) patch({ shadowLightSize: v })
-                  }}
+                  onCommit={(v) => patch({ shadowLightSize: v })}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>

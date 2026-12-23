@@ -286,7 +286,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
   const importHandlesForPlacement = useMediaLibraryStore((s) => s.importHandlesForPlacement)
 
   const getDropFrame = useCallback(
-    (event: React.DragEvent) => dropFrameAtPointer(event.clientX, trackRef.current),
+    (event: React.DragEvent) => dropFrameAtPointer(event, trackRef.current),
     [],
   )
 

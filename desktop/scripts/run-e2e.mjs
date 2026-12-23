@@ -22,6 +22,7 @@ const SUITES = [
   { name: 'masks', script: 'live-masks.mjs' },
   { name: 'layer-styles', script: 'live-layer-styles.mjs' },
   { name: 'templates', script: 'live-templates.mjs' },
+  { name: 'agent-project', script: 'e2e-agent-project.mjs' },
   { name: 'hdr', script: 'live-hdr.mjs' },
   { name: 'analysis', script: 'live-analysis.mjs' },
 ]

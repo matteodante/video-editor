@@ -33,7 +33,7 @@ pub(super) fn remove(
     let camera = tl.cameras.remove(index);
     let keyframes = tl.keyframes.remove(camera_id);
     super::timeline::recompute_timeline_derived(tl);
-    delta.changes.push(ChangeKind::Items);
+    delta.changes.extend(changes(keyframes.is_some()));
     delta.affected_item_ids.push(camera_id.to_owned());
     delta
         .affected_frame_ranges
@@ -47,6 +47,14 @@ pub(super) fn remove(
             old_last_end,
         })),
     )))
+}
+
+fn changes(with_keyframes: bool) -> Vec<ChangeKind> {
+    let mut changes = vec![ChangeKind::Items];
+    if with_keyframes {
+        changes.push(ChangeKind::Keyframes);
+    }
+    changes
 }
 
 pub(super) fn reinsert(
@@ -69,7 +77,7 @@ pub(super) fn reinsert(
         ..SessionDelta::with_changes(
             delta_command,
             removed.composition_id.clone(),
-            vec![ChangeKind::Items],
+            changes(removed.keyframes.is_some()),
             vec![id],
         )
     })
@@ -77,7 +85,7 @@ pub(super) fn reinsert(
 
 #[cfg(test)]
 mod tests {
-    use crate::commands::Command;
+    use crate::commands::{ChangeKind, Command};
     use crate::project::{Project, SCHEMA_VERSION};
     use crate::session::Session;
 
@@ -120,8 +128,10 @@ mod tests {
     #[test]
     fn removes_the_camera_with_its_keyframes_and_undo_restores_both_in_place() {
         let mut s = session();
-        s.apply(remove("wide"), None).expect("removeCamera");
-        s.apply(remove("eye"), None).expect("removeCamera");
+        let wide = s.apply(remove("wide"), None).expect("removeCamera");
+        let eye = s.apply(remove("eye"), None).expect("removeCamera");
+        assert_eq!(wide.changes, [ChangeKind::Items]);
+        assert_eq!(eye.changes, [ChangeKind::Items, ChangeKind::Keyframes]);
         assert!(s.project().timeline.cameras().is_empty());
         assert!(s.project().timeline.keyframes("eye").is_none());
 
@@ -142,6 +152,14 @@ mod tests {
                 .map(|k| k.lanes[0].keyframes.len()),
             Some(2)
         );
+
+        s.redo(None).expect("redo wide");
+        s.redo(None).expect("redo eye");
+        assert!(s.project().timeline.cameras().is_empty());
+        let saved = s.project().to_json().expect("save");
+        let reopened = Project::parse(&saved).expect("reopen");
+        assert!(reopened.timeline.cameras().is_empty());
+        assert!(reopened.timeline.keyframes("eye").is_none());
     }
 
     #[test]

@@ -301,8 +301,9 @@ export function VideoViewport({
               errFrames: m.errFrames,
             }) === false
           ) {
+            const { request } = m
             setTimeout(() => {
-              if (!stopped) send({ type: 'rearmFallbehind' })
+              if (!stopped) send({ type: 'rearmFallbehind', request })
             }, FALLBEHIND_GRACE_MS)
           }
           break

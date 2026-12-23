@@ -361,21 +361,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Applies to `target` only what differs between `before` and `after`, field by field. Lists of the
- * same length are matched by position, and an `id` always stays the target's own.
+ * Applies to `target` only what differs between `before` and `after`, field by field. Lists are
+ * matched by position, an entry added to or removed from the end or the middle is added to or
+ * removed from the target in the same place, and what the target has more of stays. An `id` always
+ * stays the target's own, and an entry of another `type` is left as it is.
  */
 export function applyChangedFields<T>(target: T, before: T, after: T): T {
   if (target === before) return after
   return mergeChange(target, before, after) as T
 }
 
+function idOf(value: unknown): unknown {
+  return isRecord(value) ? value.id : undefined
+}
+
+function mergeList(target: unknown[], before: unknown[], after: unknown[]): unknown[] {
+  if (before.length === after.length) {
+    return target.map((entry, i) => (i < before.length ? mergeChange(entry, before[i], after[i]) : entry))
+  }
+  const beforeIds = new Set(before.map(idOf))
+  const afterIds = new Set(after.map(idOf))
+  if (beforeIds.has(undefined) || afterIds.has(undefined)) return target
+  const kept = target.filter((_, i) => i >= before.length || afterIds.has(idOf(before[i])))
+  return [...kept, ...after.filter((entry) => !beforeIds.has(idOf(entry)))]
+}
+
 function mergeChange(target: unknown, before: unknown, after: unknown): unknown {
   if (JSON.stringify(before) === JSON.stringify(after)) return target
   if (Array.isArray(target) && Array.isArray(before) && Array.isArray(after)) {
-    if (target.length !== before.length || before.length !== after.length) return after
-    return target.map((entry, i) => mergeChange(entry, before[i], after[i]))
+    return mergeList(target, before, after)
   }
   if (isRecord(target) && isRecord(before) && isRecord(after)) {
+    if (target.type !== before.type) return target
     const next: Record<string, unknown> = { ...target }
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       if (key === 'id') continue

@@ -135,6 +135,7 @@ export async function prepareNativeQueueSpecs(
     specs.push({
       name: job.name,
       projectId: job.projectId,
+      projectFps: snapshot.fps,
       projectJson: payload.projectJson,
       mediaFiles: payload.mediaFiles,
       outPath,

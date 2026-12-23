@@ -1566,6 +1566,29 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     }
   })
 
+  it('updateItems changes several clips as one revision and one undo step', async () => {
+    const { updateItems } = await import('./actions/item-actions')
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'c1', trackId: 'v1', from: 0, durationInFrames: 50, mediaId: 'm1', volume: -3 }),
+      makeTimelineVideoItem({ id: 'c2', trackId: 'v1', from: 50, durationInFrames: 50, mediaId: 'm1' }),
+    ])
+    installTestSessionBridge()
+    const session = useSessionStore.getState()
+    const before = await window.editorHost!.session!.revision()
+    updateItems([
+      { id: 'c1', updates: { volume: -6 } },
+      { id: 'c2', updates: { volume: -6 } },
+      { id: 'gone', updates: { volume: -6 } },
+    ])
+    await session.flush()
+    const volumes = () => useItemsStore.getState().items.map((item) => item.volume)
+    expect(volumes()).toEqual([-6, -6])
+    expect(await window.editorHost!.session!.revision()).toBe(before + 1)
+  })
+
   it('updateItem clears motionBlur and speedCurve when setting isReversed and updates speedCurve on duration change', async () => {
     const { updateItem } = await import('./actions/item-actions')
     useItemsStore.getState().setTracks([
