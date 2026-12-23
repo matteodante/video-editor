@@ -266,6 +266,23 @@ export function Scene3DInspector({
                 step={1}
                 onChange={(focalLengthMm) => onCameraChange({ ...camera, focalLengthMm })}
               />
+          <CameraNumberRow
+            label={t('scene3d.camera.nearPlane')}
+            testId="scene3d-cam-near"
+            value={camera.nearPlane}
+            min={0.1}
+            max={camera.farPlane - 1}
+            step={1}
+            onChange={(nearPlane) => onCameraChange({ ...camera, nearPlane })}
+          />
+          <CameraNumberRow
+            label={t('scene3d.camera.farPlane')}
+            testId="scene3d-cam-far"
+            value={camera.farPlane}
+            min={camera.nearPlane + 1}
+            step={100}
+            onChange={(farPlane) => onCameraChange({ ...camera, farPlane })}
+          />
 
           <label className="flex items-center gap-1.5 pt-1">
             <input

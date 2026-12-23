@@ -30,6 +30,8 @@
       "shadowResolution": "Resolução da sombra",
       "shadowLightSize": "Tamanho da luz PCSS",
       "shadowFitCamera": "Ajustar à câmera",
+      "parent": "Camada pai",
+      "noParent": "Nenhuma",
       "name": "Nome da luz"
     },
     "extrusion": {

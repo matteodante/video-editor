@@ -617,6 +617,7 @@
     },
     "audioSection": {
       "audio": "Áudio",
+      "ownSound": "Som do clipe",
       "gain": "Ganho",
       "resetGain": "Redefinir para 0 dB",
       "fadeIn": "Esmaecer entrada",

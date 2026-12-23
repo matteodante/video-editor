@@ -39,13 +39,18 @@
       "cameraName": "Kamera Adı",
       "removeCamera": "Kamerayı Kaldır",
       "keyframeTime": "Anahtar Kare Zamanı",
-      "keyframeEasing": "Anahtar Kare Yumuşatma"
+      "keyframeEasing": "Anahtar Kare Yumuşatma",
+      "keyframeCurve": "Eğriyi düzenle",
+      "keyframeLane": "Anahtar kareler",
+      "allKeyframeLanes": "Tüm kamera değerleri"
     },
     "camera": {
       "oneNode": "Tek Düğümlü Kamera",
       "twoNode": "Çift Düğümlü Kamera",
       "pointOfInterest": "İlgi Noktası",
-      "focalLength": "Odak Uzaklığı (mm)"
+      "focalLength": "Odak Uzaklığı (mm)",
+      "nearPlane": "Yakın düzlem",
+      "farPlane": "Uzak düzlem"
     },
     "dof": {
       "enable": "Alan Derinliği",

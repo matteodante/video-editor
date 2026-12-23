@@ -39,13 +39,18 @@
       "cameraName": "Nome videocamera",
       "removeCamera": "Rimuovi videocamera",
       "keyframeTime": "Tempo del keyframe",
-      "keyframeEasing": "Interpolazione del keyframe"
+      "keyframeEasing": "Interpolazione del keyframe",
+      "keyframeCurve": "Modifica curva",
+      "keyframeLane": "Keyframe di",
+      "allKeyframeLanes": "Tutti i valori della camera"
     },
     "camera": {
       "oneNode": "Videocamera a 1 nodo",
       "twoNode": "Videocamera a 2 nodi",
       "pointOfInterest": "Punto di interesse",
-      "focalLength": "Lunghezza focale (mm)"
+      "focalLength": "Lunghezza focale (mm)",
+      "nearPlane": "Piano vicino",
+      "farPlane": "Piano lontano"
     },
     "dof": {
       "enable": "Profondità di campo",

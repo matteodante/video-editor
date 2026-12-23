@@ -617,6 +617,7 @@
     },
     "audioSection": {
       "audio": "オーディオ",
+      "ownSound": "クリップの音声",
       "gain": "ゲイン",
       "resetGain": "0 dBにリセット",
       "fadeIn": "フェードイン",

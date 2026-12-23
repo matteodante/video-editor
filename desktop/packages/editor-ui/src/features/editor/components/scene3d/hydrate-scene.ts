@@ -97,6 +97,7 @@ export function hydrateLight3D(raw: unknown): Light3DState | null {
     position: asVec3(raw.position, base.position),
     target: asVec3(raw.target, base.target),
     direction: asVec3(raw.direction, base.direction),
+    parentId: typeof raw.parentId === 'string' ? raw.parentId : '',
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
   })
 }

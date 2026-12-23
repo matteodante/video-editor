@@ -617,6 +617,7 @@
     },
     "audioSection": {
       "audio": "Audio",
+      "ownSound": "Clip-Ton",
       "gain": "Verstärkung",
       "resetGain": "Auf 0 dB zurücksetzen",
       "fadeIn": "Einblenden",

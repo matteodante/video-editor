@@ -56,3 +56,7 @@ export { createMotionAnimationLayer } from '@/features/keyframes/utils/motion-la
 export { buildBakeMotionPlan } from '@/features/keyframes/utils/bake-motion'
 export { setPropertyRangeCanvas } from '@/features/keyframes/property-value-ranges'
 export { ExpressionControlsInspector } from '@/features/keyframes/components/expression-controls/expression-controls-inspector'
+export {
+  SegmentEasingPopover,
+  type SegmentEasingUpdate,
+} from '@/features/keyframes/components/dopesheet-editor/segment-easing-popover'

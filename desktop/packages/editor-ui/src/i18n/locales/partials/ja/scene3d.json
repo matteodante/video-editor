@@ -39,13 +39,18 @@
       "cameraName": "カメラ名",
       "removeCamera": "カメラを削除",
       "keyframeTime": "キーフレームの時間",
-      "keyframeEasing": "キーフレームのイージング"
+      "keyframeEasing": "キーフレームのイージング",
+      "keyframeCurve": "カーブを編集",
+      "keyframeLane": "キーフレームの対象",
+      "allKeyframeLanes": "カメラのすべての値"
     },
     "camera": {
       "oneNode": "1ノードカメラ",
       "twoNode": "2ノードカメラ",
       "pointOfInterest": "目標点",
-      "focalLength": "焦点距離 (mm)"
+      "focalLength": "焦点距離 (mm)",
+      "nearPlane": "ニアクリップ面",
+      "farPlane": "ファークリップ面"
     },
     "dof": {
       "enable": "被写界深度",

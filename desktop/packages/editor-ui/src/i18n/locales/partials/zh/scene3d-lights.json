@@ -30,6 +30,8 @@
       "shadowResolution": "阴影分辨率",
       "shadowLightSize": "PCSS 光源尺寸",
       "shadowFitCamera": "适配相机范围",
+      "parent": "父图层",
+      "noParent": "无",
       "name": "灯光名称"
     },
     "extrusion": {

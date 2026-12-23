@@ -30,6 +30,8 @@
       "shadowResolution": "Schattenauflösung",
       "shadowLightSize": "PCSS-Lichtgröße",
       "shadowFitCamera": "An Kamerabereich anpassen",
+      "parent": "Übergeordnete Ebene",
+      "noParent": "Keine",
       "name": "Name des Lichts"
     },
     "extrusion": {

@@ -617,6 +617,7 @@
     },
     "audioSection": {
       "audio": "오디오",
+      "ownSound": "클립 소리",
       "gain": "게인",
       "resetGain": "0 dB로 재설정",
       "fadeIn": "페이드 인",

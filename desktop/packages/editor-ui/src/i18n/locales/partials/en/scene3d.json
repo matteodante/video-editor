@@ -39,13 +39,18 @@
       "cameraName": "Camera Name",
       "removeCamera": "Remove Camera",
       "keyframeTime": "Keyframe Time",
-      "keyframeEasing": "Keyframe Easing"
+      "keyframeEasing": "Keyframe Easing",
+      "keyframeCurve": "Edit curve",
+      "keyframeLane": "Keyframes of",
+      "allKeyframeLanes": "All camera values"
     },
     "camera": {
       "oneNode": "One-Node Camera",
       "twoNode": "Two-Node Camera",
       "pointOfInterest": "Point of Interest",
-      "focalLength": "Focal Length (mm)"
+      "focalLength": "Focal Length (mm)",
+      "nearPlane": "Near plane",
+      "farPlane": "Far plane"
     },
     "dof": {
       "enable": "Depth of Field",

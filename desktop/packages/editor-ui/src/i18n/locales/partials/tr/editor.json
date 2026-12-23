@@ -617,6 +617,7 @@
     },
     "audioSection": {
       "audio": "Ses",
+      "ownSound": "Klip sesi",
       "gain": "Kazanç",
       "resetGain": "0 dB'ye sıfırla",
       "fadeIn": "Açılma",

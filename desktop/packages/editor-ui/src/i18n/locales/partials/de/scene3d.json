@@ -39,13 +39,18 @@
       "cameraName": "Kameraname",
       "removeCamera": "Kamera entfernen",
       "keyframeTime": "Keyframe-Zeit",
-      "keyframeEasing": "Keyframe-Easing"
+      "keyframeEasing": "Keyframe-Easing",
+      "keyframeCurve": "Kurve bearbeiten",
+      "keyframeLane": "Keyframes von",
+      "allKeyframeLanes": "Alle Kamerawerte"
     },
     "camera": {
       "oneNode": "Ein-Knoten-Kamera",
       "twoNode": "Zwei-Knoten-Kamera",
       "pointOfInterest": "Zielpunkt",
-      "focalLength": "Brennweite (mm)"
+      "focalLength": "Brennweite (mm)",
+      "nearPlane": "Nahe Ebene",
+      "farPlane": "Ferne Ebene"
     },
     "dof": {
       "enable": "Schärfentiefe",

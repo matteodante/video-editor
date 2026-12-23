@@ -124,6 +124,15 @@ export const SceneControls = memo(function SceneControls({
     [scene.settings],
   )
 
+  const items = useItemsStore((s) => s.items)
+  const lightParents = useMemo(
+    () =>
+      items
+        .filter((item) => isRecord((item as { transform3d?: unknown }).transform3d))
+        .map(({ id, label }) => ({ id, label: label || id })),
+    [items],
+  )
+
   const [pendingEnvironment, setPendingEnvironment] = useState<PendingEnvironment | null>(null)
   const [pendingLights, setPendingLights] = useState<{
     revision: number
@@ -294,6 +303,7 @@ export const SceneControls = memo(function SceneControls({
         <LightInspector
           key={light.id}
           light={light}
+          parents={lightParents}
           onChange={handleLightChange}
           onRemove={handleRemoveLight}
         />

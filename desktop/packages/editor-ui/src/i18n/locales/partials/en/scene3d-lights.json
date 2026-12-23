@@ -30,6 +30,8 @@
       "shadowResolution": "Shadow Resolution",
       "shadowLightSize": "PCSS Light Size",
       "shadowFitCamera": "Fit Camera Region",
+      "parent": "Parent layer",
+      "noParent": "None",
       "name": "Light Name"
     },
     "extrusion": {

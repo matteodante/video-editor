@@ -39,13 +39,18 @@
       "cameraName": "카메라 이름",
       "removeCamera": "카메라 제거",
       "keyframeTime": "키프레임 시간",
-      "keyframeEasing": "키프레임 이징"
+      "keyframeEasing": "키프레임 이징",
+      "keyframeCurve": "곡선 편집",
+      "keyframeLane": "키프레임 대상",
+      "allKeyframeLanes": "카메라의 모든 값"
     },
     "camera": {
       "oneNode": "1노드 카메라",
       "twoNode": "2노드 카메라",
       "pointOfInterest": "목표 지점",
-      "focalLength": "초점 거리 (mm)"
+      "focalLength": "초점 거리 (mm)",
+      "nearPlane": "근평면",
+      "farPlane": "원평면"
     },
     "dof": {
       "enable": "피사계 심도",

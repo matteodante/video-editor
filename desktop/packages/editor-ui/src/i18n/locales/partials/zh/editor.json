@@ -617,6 +617,7 @@
     },
     "audioSection": {
       "audio": "音频",
+      "ownSound": "片段声音",
       "gain": "增益",
       "resetGain": "重置为 0 dB",
       "fadeIn": "淡入",

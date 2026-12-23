@@ -39,13 +39,18 @@
       "cameraName": "摄像机名称",
       "removeCamera": "移除摄像机",
       "keyframeTime": "关键帧时间",
-      "keyframeEasing": "关键帧缓动"
+      "keyframeEasing": "关键帧缓动",
+      "keyframeCurve": "编辑曲线",
+      "keyframeLane": "关键帧属于",
+      "allKeyframeLanes": "所有摄像机数值"
     },
     "camera": {
       "oneNode": "单节点摄像机",
       "twoNode": "双节点摄像机",
       "pointOfInterest": "目标点",
-      "focalLength": "焦距 (mm)"
+      "focalLength": "焦距 (mm)",
+      "nearPlane": "近平面",
+      "farPlane": "远平面"
     },
     "dof": {
       "enable": "景深",

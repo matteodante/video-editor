@@ -293,9 +293,34 @@ export function AudioSection({ items }: AudioSectionProps) {
 
   if (audioItems.length === 0) return null
 
+  const videoItems = audioItems.filter((item) => item.type === 'video')
+  const isSilent = videoItems.length === audioItems.length && videoItems.every((item) => item.embeddedAudioMuted)
+  const ownSound = videoItems.length > 0 && (
+    <PropertyRow label={t('editor.audioSection.ownSound')}>
+      <input
+        type="checkbox"
+        aria-label={t('editor.audioSection.ownSound')}
+        data-testid="clip-own-sound"
+        checked={!videoItems.every((item) => item.embeddedAudioMuted)}
+        onChange={(event) => {
+          const embeddedAudioMuted = event.target.checked ? undefined : true
+          updateItems(videoItems.map(({ id }) => ({ id, updates: { embeddedAudioMuted } })))
+        }}
+      />
+    </PropertyRow>
+  )
+  if (isSilent) {
+    return (
+      <PropertySection title={t('editor.audioSection.audio')} icon={Volume2} defaultOpen={true}>
+        {ownSound}
+      </PropertySection>
+    )
+  }
+
   return (
     <>
       <PropertySection title={t('editor.audioSection.audio')} icon={Volume2} defaultOpen={true}>
+        {ownSound}
         <PropertyRow label={t('editor.audioSection.gain')}>
           <div className="flex items-center gap-1 w-full">
             <SliderInput

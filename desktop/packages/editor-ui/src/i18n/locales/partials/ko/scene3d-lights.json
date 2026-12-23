@@ -30,6 +30,8 @@
       "shadowResolution": "그림자 해상도",
       "shadowLightSize": "PCSS 광원 크기",
       "shadowFitCamera": "카메라 영역에 맞춤",
+      "parent": "상위 레이어",
+      "noParent": "없음",
       "name": "조명 이름"
     },
     "extrusion": {

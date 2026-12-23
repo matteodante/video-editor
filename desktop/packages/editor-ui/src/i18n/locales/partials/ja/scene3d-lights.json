@@ -30,6 +30,8 @@
       "shadowResolution": "シャドウ解像度",
       "shadowLightSize": "PCSSライトサイズ",
       "shadowFitCamera": "カメラ範囲に合わせる",
+      "parent": "親レイヤー",
+      "noParent": "なし",
       "name": "ライト名"
     },
     "extrusion": {

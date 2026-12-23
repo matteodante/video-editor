@@ -39,13 +39,18 @@
       "cameraName": "Nome da câmera",
       "removeCamera": "Remover câmera",
       "keyframeTime": "Tempo do quadro-chave",
-      "keyframeEasing": "Suavização do quadro-chave"
+      "keyframeEasing": "Suavização do quadro-chave",
+      "keyframeCurve": "Editar curva",
+      "keyframeLane": "Quadros-chave de",
+      "allKeyframeLanes": "Todos os valores da câmera"
     },
     "camera": {
       "oneNode": "Câmera de um nó",
       "twoNode": "Câmera de dois nós",
       "pointOfInterest": "Ponto de interesse",
-      "focalLength": "Distância focal (mm)"
+      "focalLength": "Distância focal (mm)",
+      "nearPlane": "Plano próximo",
+      "farPlane": "Plano distante"
     },
     "dof": {
       "enable": "Profundidade de campo",

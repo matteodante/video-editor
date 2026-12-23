@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ChevronLeft, Plus, RotateCcw, Save, SlidersHorizontal, X } from 'lucide-react'
@@ -57,10 +57,12 @@ export type SegmentEasingChange = (
 ) => void
 
 interface SegmentEasingPopoverProps {
-  left: number
-  width: number
-  fromFrame: number
-  toFrame: number
+  /** Opens the panel in place of the band drawn between two keyframes. */
+  trigger?: ReactElement
+  left?: number
+  width?: number
+  fromFrame?: number
+  toFrame?: number
   refs: KeyframeRef[]
   easing: EasingType
   easingConfig?: EasingConfig
@@ -72,8 +74,9 @@ interface SegmentEasingPopoverProps {
 }
 
 export function SegmentEasingPopover({
-  left,
-  width,
+  trigger,
+  left = 0,
+  width = 0,
   fromFrame,
   toFrame,
   refs,
@@ -247,9 +250,8 @@ export function SegmentEasingPopover({
         }
       }}
     >
-      <PopoverTrigger asChild>
-        <button
-          ref={triggerRef}
+      <PopoverTrigger asChild ref={triggerRef}>
+        {trigger ?? <button
           type="button"
           data-testid={`segment-easing-${refs[0]?.property}-${refs[0]?.keyframeId}`}
           data-dopesheet-from-frame={fromFrame}
@@ -272,7 +274,7 @@ export function SegmentEasingPopover({
           aria-label={t('timeline.keyframeEditor.editCurve', { defaultValue: 'Easing' })}
         >
           <span className="sr-only">{held ? 'hold' : easing}</span>
-        </button>
+        </button>}
       </PopoverTrigger>
       <PopoverContent
         ref={contentRef}

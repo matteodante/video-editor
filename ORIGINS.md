@@ -243,6 +243,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/mcp-server/` | `v2` | headless English-only tool table served as an MCP stdio server (`index.mjs`) and as a command line (`cli.mjs`); `library.mjs` reads and writes the app's project library |
 | `desktop/apps/standalone/scripts/bin/` | `v2` | `video-editor` command installed inside the packaged app (macOS/Linux shell and Windows `.cmd`) |
 | `desktop/scripts/e2e-agent-project.mjs` | `v2` | CDP live check that a person can take over an agent-made project: camera keys, 3D layers, nested compositions and titles edited with mouse and keyboard, each one undo step, then save and reopen |
+| `desktop/scripts/e2e-person.mjs` | `v2` | Mouse, keyboard and document readers shared by the live scripts that act as a person |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/hidden-window.cjs` | `v2` | Electron preload that keeps every window of a live suite hidden and off the focus (`EDITOR_E2E_VISIBLE=1` shows them) |
 | `desktop/scripts/e2e-track-sync.mjs` | `v2` | mouse-driven track history, save coherence and frame parity on ruler and playhead release |

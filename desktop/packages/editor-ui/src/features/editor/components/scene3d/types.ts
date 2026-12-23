@@ -162,6 +162,8 @@ export interface Light3DState {
   position: Vec3
   target: Vec3
   direction: Vec3
+  /** The 3D layer that carries the light, `''` for none. */
+  parentId: string
   enabled: boolean
 }
 
@@ -252,6 +254,7 @@ export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Li
     position: [0, -400, -600],
     target: [0, 0, 0],
     direction: [0, 0.6, 0.8],
+    parentId: '',
     enabled: true,
   }
 }

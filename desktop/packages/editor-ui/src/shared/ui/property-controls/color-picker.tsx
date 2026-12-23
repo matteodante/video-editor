@@ -76,9 +76,13 @@ function HexInput({
   const commit = useCallback(() => {
     if (!editedRef.current) return
     editedRef.current = false
-    if (isCompleteHex(draft, !!allowAlpha)) onCommit(`#${draft}`)
-    else setDraft(normalizeHexDraft(color, maxDigits))
-  }, [draft, color, onCommit, allowAlpha, maxDigits])
+    if (isCompleteHex(draft, !!allowAlpha)) {
+      onCommit(`#${draft}`)
+      return
+    }
+    onCancel()
+    setDraft(normalizeHexDraft(color, maxDigits))
+  }, [draft, color, onCancel, onCommit, allowAlpha, maxDigits])
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLInputElement>) => {
@@ -308,7 +312,10 @@ export const ColorPicker = memo(function ColorPicker({
           variant="ghost"
           size="icon"
           className="h-7 w-7 flex-shrink-0"
-          onClick={onReset}
+          onClick={() => {
+            touchedRef.current = false
+            onReset()
+          }}
           title="Reset"
         >
           <RotateCcw className="w-3.5 h-3.5" />

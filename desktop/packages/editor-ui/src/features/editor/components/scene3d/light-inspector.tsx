@@ -15,6 +15,8 @@ import {
 
 export interface LightInspectorProps {
   light: Light3DState
+  /** The 3D layers that can carry the light. */
+  parents?: readonly { id: string; label: string }[]
   onChange: (next: Light3DState) => void
   onRemove?: (lightId: string) => void
 }
@@ -54,7 +56,7 @@ function Vec3InputRow({
   )
 }
 
-export function LightInspector({ light, onChange, onRemove }: LightInspectorProps) {
+export function LightInspector({ light, parents = [], onChange, onRemove }: LightInspectorProps) {
   const { t } = useTranslation()
   const patch = (partial: Partial<Light3DState>) => onChange(normalizeLight3D({ ...light, ...partial }))
   const supportsShadows = light.kind === 'spot' || light.kind === 'directional'
@@ -136,6 +138,28 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
+
+      {light.kind !== 'ambient' && (parents.length > 0 || light.parentId) ? (
+        <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.parent')}</span>
+          <select
+            data-testid="light-parent-select"
+            value={light.parentId}
+            onChange={(e) => patch({ parentId: e.target.value })}
+            className="h-6 min-w-0 rounded border border-border bg-background px-1.5 text-[11px]"
+          >
+            <option value="">{t('scene3dLights.light.noParent')}</option>
+            {light.parentId && !parents.some((parent) => parent.id === light.parentId) ? (
+              <option value={light.parentId}>{light.parentId}</option>
+            ) : null}
+            {parents.map((parent) => (
+              <option key={parent.id} value={parent.id}>
+                {parent.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
 
       {light.kind !== 'ambient' ? (
         <Vec3InputRow

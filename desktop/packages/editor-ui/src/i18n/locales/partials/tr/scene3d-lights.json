@@ -30,6 +30,8 @@
       "shadowResolution": "Gölge Çözünürlüğü",
       "shadowLightSize": "PCSS Işık Boyutu",
       "shadowFitCamera": "Kamera Bölgesine Uydur",
+      "parent": "Üst katman",
+      "noParent": "Yok",
       "name": "Işık adı"
     },
     "extrusion": {
