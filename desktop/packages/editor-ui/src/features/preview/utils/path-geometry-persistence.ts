@@ -97,7 +97,6 @@ export function buildPathGeometryPersistence(params: {
             property,
             frame: relativeFrame,
             value,
-            easing: 'linear',
           }
     },
   )

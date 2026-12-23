@@ -389,6 +389,7 @@ pub(super) fn exec(
                     next.fog = None;
                 } else {
                     let mut fog = next.fog.unwrap_or_default();
+                    let previous_end = fog.end;
                     if let Some(m) = &fp.mode {
                         fog.mode =
                             Fog3dMode::from_str_id(m).ok_or_else(|| SessionError::Invalid {
@@ -422,6 +423,9 @@ pub(super) fn exec(
                             crate::scene3d_bounds::FOG_DENSITY_MAX,
                             "fog.density",
                         )?);
+                    } else if fog.end != previous_end {
+                        // A stored density hides the end distance: the one set last wins.
+                        fog.density = None;
                     }
                     next.fog = Some(fog);
                 }
@@ -686,6 +690,35 @@ mod tests {
         assert!(!s.project().timeline.scene_3d().linear_shading);
         s.redo(None).expect("redo");
         assert!(s.project().timeline.scene_3d().linear_shading);
+    }
+
+    #[test]
+    fn a_new_fog_end_replaces_the_stored_density() {
+        let mut s = base_session();
+        let mut patch = |fog: Fog3dPatch| {
+            s.apply(
+                Command::SetScene3dSettings {
+                    composition_id: None,
+                    patch: Box::new(Scene3dSettingsPatch {
+                        fog: Some(fog),
+                        ..Default::default()
+                    }),
+                },
+                None,
+            )
+            .expect("apply");
+            s.project().timeline.scene_3d().fog.expect("fog")
+        };
+        let set = |end: Option<f64>, density: Option<f64>| Fog3dPatch {
+            end,
+            density,
+            ..Default::default()
+        };
+
+        assert_eq!(patch(set(Some(900.0), Some(0.01))).density, Some(0.01));
+        assert_eq!(patch(set(Some(900.0), None)).density, Some(0.01));
+        assert_eq!(patch(set(Some(400.0), None)).density, None);
+        assert_eq!(patch(set(Some(500.0), Some(0.02))).density, Some(0.02));
     }
 
     #[test]

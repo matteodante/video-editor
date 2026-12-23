@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 // Live check, in the standalone app over CDP, that a person can take over a project an agent made through the CLI.
 // It opens a copy of the shipped example film (docs/examples/library) and works on it with mouse and keyboard only:
+// - a title clicked before any edit shows its inspector;
 // - camera: a value typed between two keyframes writes one key, moves the picture, and undo brings back every pixel;
-//   a key is retimed; the camera is renamed, removed and brought back with its lanes;
+//   a key is retimed; the camera is renamed, removed and brought back with its lanes; a number that is limited
+//   shows the stored one, and undo right after typing takes back what was typed;
 // - 3D layers: picked in the picture by their outline, still selected after a second click, dragged by their handle;
 // - nested compositions: opened by double click down to the typed text, whose selector lane takes a value;
 // - the Motion tab opens the composition of the selected clip;
 // - clips: two quick 3D edits both stay, a cut takes the selected clip, a paste lands on the playhead, one field
-//   changes two clips as one undo step;
-// - titles: a text typed in the inspector is one undo step, Ctrl/Cmd+S in the field saves it, nothing else changes;
-// - save, back to the projects, reopen: the document and the picture are the ones the person left.
+//   changes two clips as one undo step, and the size of two titles leaves each its text;
+// - titles: a text typed in the inspector is one undo step, also when undo comes at once or another clip is picked
+//   while typing, Ctrl/Cmd+S in the field saves it, nothing else changes;
+// - save, back to the projects, reopen: the document and the picture are the ones the person left;
+// - discard: the changes given up are gone at the next opening, without a recovery question.
 // Every edit must be one revision and one undo step.
 // Needs `npm --prefix desktop/apps/standalone run build`.
-// Usage: node desktop/scripts/e2e-agent-project.mjs [--out-dir <dir>] [--only=camera,3d-layers,nesting,clips,title]
+// Usage: node desktop/scripts/e2e-agent-project.mjs [--out-dir <dir>] [--only=camera,3d-layers,nesting,clips,title,discard]
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -56,6 +60,15 @@ function parseArgs(argv) {
 function assert(condition, message, detail) {
   if (condition) return
   throw new Error(detail === undefined ? message : `${message}: ${JSON.stringify(detail)}`)
+}
+
+/** The paths where two documents differ, with both values. */
+function differences(a, b, at = '') {
+  if (JSON.stringify(a) === JSON.stringify(b)) return []
+  // Reading a number back can change its last digit.
+  if (typeof a === 'number' && Math.abs(a - b) <= 1e-12 * Math.abs(a)) return []
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return [[at, a, b]]
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((key) => differences(a[key], b[key], `${at}/${key}`))
 }
 
 /** Copies the shipped library into a workspace, with the media paths the app expects there. */
@@ -185,6 +198,30 @@ function person(cdp, outDir) {
       const steps = (await revision()) - before
       assert(steps === 1, `${label} must be one revision`, steps)
     },
+    /** Undo pressed while the text is still being typed: it is stored as one step and taken back. */
+    async undoAtOnce(label, typing) {
+      const before = await revision()
+      await typing()
+      assert((await revision()) === before, `${label} must not be stored while it is typed`)
+      await me.undo()
+      await waitFor(`undo of ${label}`, async () => (await revision()) >= before + 2)
+      await sleep(1200)
+      assert((await revision()) === before + 2, `${label} and its undo must be two revisions`, (await revision()) - before)
+    },
+    /** Marks the first control of a labelled row of the open inspector tab, and returns its selector. */
+    async field(label) {
+      const name = label.toLowerCase().replaceAll(' ', '-')
+      await waitFor(`the ${label} field`, () =>
+        cdp.evalValue(`(() => {
+          const text = [...document.querySelectorAll('[role=tabpanel][data-state=active] *')].find((e) => !e.children.length && e.textContent.trim() === ${JSON.stringify(label)})
+          let row = text
+          while (row && !row.querySelector('input, [role=slider]')) row = row.parentElement
+          row?.querySelector('input, [role=slider]').setAttribute('data-e2e', ${JSON.stringify(name)})
+          return Boolean(row)
+        })()`),
+      )
+      return `[data-e2e=${name}]`
+    },
     outline: (itemId) =>
       cdp.evalValue(`(() => {
         const e = document.querySelector('[data-testid=layer3d-outline][data-item-id="${itemId}"]')
@@ -245,6 +282,23 @@ async function checkCamera(me) {
   const back = (await me.timeline()).keyframes.find((k) => k.itemId === 'eye')
   const restored = await me.difference(before, await me.picture('camera-restored'))
   assert(back?.lanes.length === lanes && restored < SAME, 'undo restores the camera and its keys', { lanes, restored })
+
+  const samples = testId('scene3d-mb-samples')
+  const sceneSamples = async () => (await me.timeline()).scene3d.motionBlur.samples
+  const stored = await sceneSamples()
+  const showsNumber = (selector, number) =>
+    waitFor(`${selector} to show ${number}`, async () => Number((await me.locate(selector)).value) === number)
+  await me.oneEdit('a number above the limit', () => me.type(samples, 500))
+  assert((await sceneSamples()) === 64, 'the number is limited', await sceneSamples())
+  await showsNumber(samples, 64)
+  await me.oneEdit('undo of the number', me.undo)
+  await showsNumber(samples, stored)
+  await me.type(testId('scene3d-mb-preview-samples'), 0)
+  await showsNumber(testId('scene3d-mb-preview-samples'), 1)
+  await me.undoAtOnce('a number', () => me.write(samples, '32'))
+  assert((await sceneSamples()) === stored, 'undo takes back the number just typed', await sceneSamples())
+  await showsNumber(samples, stored)
+  await me.escape()
   return { keys, moved, undone, restored }
 }
 
@@ -355,19 +409,22 @@ async function checkClips(cdp, me) {
   const x = async () => [(await item('film-3')).transform.x, (await item('film-5')).transform.x]
   const old = await x()
   await me.click(testId('clip-tab-transform'))
-  await waitFor('the position field', () =>
-    cdp.evalValue(`(() => {
-      const label = [...document.querySelectorAll('[role=tabpanel][data-state=active] *')].find((e) => !e.children.length && e.textContent.trim() === 'Position')
-      let row = label
-      while (row && !row.querySelector('input')) row = row.parentElement
-      row?.querySelector('input').setAttribute('data-e2e', 'position-x')
-      return Boolean(row)
-    })()`),
-  )
-  await me.oneEdit('the position of two clips', () => me.type('[data-e2e=position-x]', 50))
+  const position2d = await me.field('Position')
+  await me.oneEdit('the position of two clips', () => me.type(position2d, 50))
   assert((await x()).join() === '50,50', 'both clips take the position', await x())
   await me.oneEdit('undo of the position', me.undo)
   assert((await x()).join() === old.join(), 'one undo restores both clips', { old, now: await x() })
+
+  const sizes = async () => [(await item('film-3')).fontSize, (await item('film-5')).fontSize]
+  const oldSizes = await sizes()
+  await me.click(testId('clip-tab-content'))
+  const size = await me.field('Size')
+  await me.oneEdit('the size of two titles', () => me.type(size, 90))
+  assert((await sizes()).join() === '90,90', 'both titles take the size', await sizes())
+  const texts = async () => [(await item('film-3')).text, (await item('film-5')).text]
+  assert((await texts()).join() === 'SMOOTH.,0.15x slow motion', 'each title keeps its text', await texts())
+  await me.oneEdit('undo of the size', me.undo)
+  assert((await sizes()).join() === oldSizes.join(), 'one undo restores both sizes', { oldSizes, now: await sizes() })
 }
 
 async function checkTitle(cdp, me, projectFile) {
@@ -380,7 +437,20 @@ async function checkTitle(cdp, me, projectFile) {
   await me.oneEdit('typing a title', () => me.write(field, 'LOOK, MY HANDS.'))
   assert(JSON.stringify(title(await me.timeline())).includes('LOOK, MY HANDS.'), 'the title is stored')
   await me.oneEdit('undo of the title', me.undo)
-  assert(JSON.stringify(title(await me.timeline())) === JSON.stringify(before), 'one undo restores the title')
+  const isBack = async () => JSON.stringify(title(await me.timeline())) === JSON.stringify(before)
+  assert(await isBack(), 'one undo restores the title')
+  await me.undoAtOnce('a title', () => me.write(field, 'LOOK'))
+  assert(await isBack(), 'undo right after typing takes back only what was typed')
+  await me.oneEdit('a title left by picking another clip', async () => {
+    await me.write(field, 'LOOK')
+    await clickTimelineItem(cdp, 'film-4')
+  })
+  const next = (await me.timeline()).items.find((i) => i.id === 'film-4')
+  assert(title(await me.timeline()).text === 'LOOK' && next.text !== 'LOOK', 'the typed text stays on its own clip', next.text)
+  await me.oneEdit('undo of that title', me.undo)
+  assert(await isBack(), 'one undo restores the title that was left')
+  await clickTimelineItem(cdp, 'film-0')
+  await me.click(testId('clip-tab-content'))
   await me.write(field, 'LOOK, MY HANDS.')
   await saveAndWaitRevision(cdp, projectFile, (await me.revision()) + 1, CMD)
   const after = title(await me.timeline())
@@ -416,6 +486,14 @@ async function main() {
         }
         try {
           await open(testId('scene3d-cam-pos-x'))
+          // The file leaves out what has a default, and nothing was edited yet: the inspector must still open.
+          await clickTimelineItem(cdp, 'film-0')
+          await me.click(testId('clip-tab-content'))
+          await me.locate('[role=tabpanel][data-state=active] textarea')
+          // An empty place of the track, beside the clip, selects nothing.
+          const clip = await me.locate('[data-timeline-item][data-item-id=film-0]')
+          await cdp.click(clip.x + clip.w / 2 + 40, clip.y, 1)
+          await me.locate(testId('scene3d-cam-pos-x'))
           for (const [part, check] of [
             ['camera', () => checkCamera(me)],
             ['3d-layers', () => checkPicking(cdp, me)],
@@ -431,16 +509,31 @@ async function main() {
           await me.escape()
           await me.seek(150)
           const left = await me.picture('left')
-          const doc = JSON.stringify((await me.timeline()).items)
+          const doc = await me.timeline()
+          const changed = async () => differences(doc, await me.timeline()).slice(0, 8)
+          await saveAndWaitRevision(cdp, projectFile, await me.revision(), CMD)
           await clickBackToProjects(cdp)
           await open('[data-timeline-item][data-item-id=film-0]')
           await me.seek(150)
-          assert(JSON.stringify((await me.timeline()).items) === doc, 'the reopened document is the one that was left')
+          assert((await changed()).length === 0, 'the reopened document is the one that was left', await changed())
           report.reopened = await me.difference(left, await me.picture('reopened'))
           assert(report.reopened < SAME, 'the reopened picture is the one that was left', report.reopened)
           console.log('save and reopen: ok')
+
+          if (wants('discard')) {
+            await clickTimelineItem(cdp, 'film-0')
+            await me.click(testId('clip-tab-content'))
+            await me.oneEdit('a title to give up', () => me.write('[role=tabpanel][data-state=active] textarea', 'GIVE UP'))
+            await clickBackToProjects(cdp)
+            await me.click(testId('unsaved-discard'))
+            await open('[data-timeline-item][data-item-id=film-0]')
+            const asked = await cdp.evalValue(`Boolean(document.querySelector('[data-testid=crash-recovery-dialog]'))`)
+            assert(!asked, 'changes given up are not offered again')
+            assert((await changed()).length === 0, 'the document is the saved one', await changed())
+            console.log('discard: ok')
+          }
         } catch (error) {
-          await cdp.capturePng(path.basename('failure.png')).catch(() => {})
+          await cdp.capturePng('failure.png').catch(() => {})
           throw error
         }
       },

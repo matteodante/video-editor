@@ -13,8 +13,9 @@ import type { TextSharedValues } from './text-section-shared-values'
 import {
   buildSpanLayout,
   cloneTextSpans,
+  editTextLine,
+  fillPresetWithOwnText,
   getLayoutDraftKey,
-  getSpanEditPlainText,
   normalizeTextShadow,
   normalizeTextStroke,
 } from './text-section-utils'
@@ -71,60 +72,43 @@ export function useTextSectionHandlers({
     [itemIds, setPropertiesPreviewNew],
   )
 
-  const setSpanPreview = useCallback(
-    (
-      nextSpans: TextSpan[] | undefined,
-      options?: {
-        collapseToSingle?: boolean
-      },
-    ) => {
-      const sanitizedSpans = nextSpans ? cloneTextSpans(nextSpans) : undefined
-      const plainText = getSpanEditPlainText({
-        sanitizedSpans,
-        collapseToSingle: options?.collapseToSingle ?? false,
-        activeEditorSpans,
-        firstTextItem,
-        sharedText: sharedValues?.text,
-      })
-      setTextPropertiesPreview({
-        text: plainText,
-        textSpans: sanitizedSpans,
-      })
-    },
-    [activeEditorSpans, firstTextItem, setTextPropertiesPreview, sharedValues?.text],
-  )
-
   const finalizePreviewChange = useCallback(() => {
     queueMicrotask(() => clearPreview())
   }, [clearPreview])
 
-  const updateTextItemsFromSpans = useCallback(
-    (
-      nextSpans: TextSpan[] | undefined,
-      options?: {
-        collapseToSingle?: boolean
-      },
-    ) => {
-      const sanitizedSpans = nextSpans ? cloneTextSpans(nextSpans) : undefined
-      const plainText = getSpanEditPlainText({
-        sanitizedSpans,
-        collapseToSingle: options?.collapseToSingle ?? false,
-        activeEditorSpans,
-        firstTextItem,
-        sharedText: sharedValues?.text,
-      })
-      const label = buildTextItemLabelFromText(plainText)
-      updateTextItems({ text: plainText, textSpans: sanitizedSpans, label })
+  // Every selected title keeps its own lines: an edit changes one field of the line at `index` in each.
+  const previewLine = useCallback(
+    (index: number, patch: Partial<TextSpan>) => {
+      const previews: Record<string, ItemPropertiesPreview> = {}
+      for (const item of textItems) {
+        const changed = editTextLine(item, index, patch)
+        if (changed) previews[item.id] = changed
+      }
+      setPropertiesPreviewNew(previews)
     },
-    [activeEditorSpans, firstTextItem, sharedValues?.text, updateTextItems],
+    [setPropertiesPreviewNew, textItems],
+  )
+
+  const storeLine = useCallback(
+    (index: number, patch: Partial<TextSpan>) => {
+      const entries = textItems.flatMap((item) => {
+        const updates = editTextLine(item, index, patch)
+        return updates ? [{ id: item.id, updates }] : []
+      })
+      if (entries.length > 0) updateItems(entries)
+      finalizePreviewChange()
+    },
+    [finalizePreviewChange, textItems],
   )
 
   const handleTextChange = useCallback(
     (text: string) => {
-      updateTextItems({ text, textSpans: undefined, label: buildTextItemLabelFromText(text) })
+      if (text !== sharedValues?.text) {
+        updateTextItems({ text, textSpans: undefined, label: buildTextItemLabelFromText(text) })
+      }
       finalizePreviewChange()
     },
-    [finalizePreviewChange, updateTextItems],
+    [finalizePreviewChange, sharedValues?.text, updateTextItems],
   )
   const handleTextLiveChange = useCallback(
     (text: string) => setTextPropertiesPreview({ text, textSpans: undefined }),
@@ -181,151 +165,20 @@ export function useTextSectionHandlers({
     [textItems],
   )
 
-  const handleSpanTextChange = useCallback(
-    (index: number, value: string) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        text: value,
-      }
-      updateTextItemsFromSpans(nextSpans)
-      finalizePreviewChange()
-    },
-    [activeEditorSpans, finalizePreviewChange, updateTextItemsFromSpans],
-  )
-  const handleSpanTextLiveChange = useCallback(
-    (index: number, value: string) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = { ...(nextSpans[index] ?? { text: '' }), text: value }
-      setSpanPreview(nextSpans)
-    },
-    [activeEditorSpans, setSpanPreview],
-  )
-
-  const handleSpanFontSizeChange = useCallback(
-    (index: number, value: number) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        fontSize: value,
-      }
-      updateTextItemsFromSpans(nextSpans)
-      finalizePreviewChange()
-    },
-    [activeEditorSpans, finalizePreviewChange, updateTextItemsFromSpans],
-  )
-
-  const handleSpanFontSizeLiveChange = useCallback(
-    (index: number, value: number) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        fontSize: value,
-      }
-      setSpanPreview(nextSpans)
-    },
-    [activeEditorSpans, setSpanPreview],
-  )
-
-  const handleSpanLetterSpacingChange = useCallback(
-    (index: number, value: number) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        letterSpacing: value,
-      }
-      updateTextItemsFromSpans(nextSpans)
-      finalizePreviewChange()
-    },
-    [activeEditorSpans, finalizePreviewChange, updateTextItemsFromSpans],
-  )
-
-  const handleSpanLetterSpacingLiveChange = useCallback(
-    (index: number, value: number) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        letterSpacing: value,
-      }
-      setSpanPreview(nextSpans)
-    },
-    [activeEditorSpans, setSpanPreview],
-  )
-
-  const handleSpanFontFamilyChange = useCallback(
-    (index: number, value: string) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        fontFamily: value,
-      }
-      updateTextItemsFromSpans(nextSpans)
-      finalizePreviewChange()
-    },
-    [activeEditorSpans, finalizePreviewChange, updateTextItemsFromSpans],
-  )
-
-  const handleSpanColorChange = useCallback(
-    (index: number, value: string) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        color: value,
-      }
-      updateTextItemsFromSpans(nextSpans)
-      finalizePreviewChange()
-    },
-    [activeEditorSpans, finalizePreviewChange, updateTextItemsFromSpans],
-  )
-
-  const handleSpanColorLiveChange = useCallback(
-    (index: number, value: string) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        color: value,
-      }
-      setSpanPreview(nextSpans)
-    },
-    [activeEditorSpans, setSpanPreview],
-  )
-
-  const handleSpanWeightChange = useCallback(
-    (index: number, value: string) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      nextSpans[index] = {
-        ...(nextSpans[index] ?? { text: '' }),
-        fontWeight: value as TextSpan['fontWeight'],
-      }
-      updateTextItemsFromSpans(nextSpans)
-    },
-    [activeEditorSpans, updateTextItemsFromSpans],
-  )
-
-  const handleSpanItalicToggle = useCallback(
+  const handleLineItalicToggle = useCallback(
     (index: number) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      const current = nextSpans[index]
-      nextSpans[index] = {
-        ...(current ?? { text: '' }),
-        fontStyle: current?.fontStyle === 'italic' ? 'normal' : 'italic',
-      }
-      updateTextItemsFromSpans(nextSpans)
+      const italic = activeEditorSpans[index]?.fontStyle === 'italic'
+      storeLine(index, { fontStyle: italic ? 'normal' : 'italic' })
     },
-    [activeEditorSpans, updateTextItemsFromSpans],
+    [activeEditorSpans, storeLine],
   )
 
-  const handleSpanUnderlineToggle = useCallback(
+  const handleLineUnderlineToggle = useCallback(
     (index: number) => {
-      const nextSpans = cloneTextSpans(activeEditorSpans)
-      const current = nextSpans[index]
-      nextSpans[index] = {
-        ...(current ?? { text: '' }),
-        underline: !(current?.underline ?? firstTextItem?.underline ?? false),
-      }
-      updateTextItemsFromSpans(nextSpans)
+      const underline = activeEditorSpans[index]?.underline ?? firstTextItem?.underline ?? false
+      storeLine(index, { underline: !underline })
     },
-    [activeEditorSpans, firstTextItem?.underline, updateTextItemsFromSpans],
+    [activeEditorSpans, firstTextItem?.underline, storeLine],
   )
 
   const handleFontSizeLiveChange = useCallback(
@@ -654,10 +507,15 @@ export function useTextSectionHandlers({
 
   const handleApplyTextStylePreset = useCallback(
     (presetId: TextStylePresetId) => {
-      updateTextItems(buildTextStylePresetTemplate(presetId, canvas, 1))
+      updateItems(
+        textItems.map((item) => ({
+          id: item.id,
+          updates: fillPresetWithOwnText(item, buildTextStylePresetTemplate(presetId, canvas, 1)),
+        })),
+      )
       finalizePreviewChange()
     },
-    [canvas, finalizePreviewChange, updateTextItems],
+    [canvas, finalizePreviewChange, textItems],
   )
 
   const handleTextStyleScaleChange = useCallback(
@@ -677,24 +535,14 @@ export function useTextSectionHandlers({
   return {
     updateTextItems,
     setTextPropertiesPreview,
-    setSpanPreview,
     finalizePreviewChange,
-    updateTextItemsFromSpans,
     handleTextChange,
     handleTextLiveChange,
     handleApplySpanLayout,
-    handleSpanTextChange,
-    handleSpanTextLiveChange,
-    handleSpanFontSizeChange,
-    handleSpanFontSizeLiveChange,
-    handleSpanLetterSpacingChange,
-    handleSpanLetterSpacingLiveChange,
-    handleSpanFontFamilyChange,
-    handleSpanColorChange,
-    handleSpanColorLiveChange,
-    handleSpanWeightChange,
-    handleSpanItalicToggle,
-    handleSpanUnderlineToggle,
+    previewLine,
+    storeLine,
+    handleLineItalicToggle,
+    handleLineUnderlineToggle,
     handleFontSizeLiveChange,
     handleFontSizeChange,
     handleFontFamilyChange,

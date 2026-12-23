@@ -375,6 +375,14 @@ function idOf(value: unknown): unknown {
   return isRecord(value) ? value.id : undefined
 }
 
+/** An added entry keeps its `id` unless the target already has one of its own with that name. */
+function withFreeId(entry: unknown, taken: ReadonlySet<unknown>): unknown {
+  const id = idOf(entry)
+  if (typeof id !== 'string' || !isRecord(entry) || !taken.has(id)) return entry
+  const names = [...taken].filter((name): name is string => typeof name === 'string')
+  return { ...entry, id: nextId(id.replace(/-[0-9]+$/, ''), names) }
+}
+
 function mergeList(target: unknown[], before: unknown[], after: unknown[]): unknown[] {
   if (before.length === after.length) {
     return target.map((entry, i) => (i < before.length ? mergeChange(entry, before[i], after[i]) : entry))
@@ -383,7 +391,9 @@ function mergeList(target: unknown[], before: unknown[], after: unknown[]): unkn
   const afterIds = new Set(after.map(idOf))
   if (beforeIds.has(undefined) || afterIds.has(undefined)) return target
   const kept = target.filter((_, i) => i >= before.length || afterIds.has(idOf(before[i])))
-  return [...kept, ...after.filter((entry) => !beforeIds.has(idOf(entry)))]
+  const taken = new Set(kept.map(idOf))
+  const added = after.filter((entry) => !beforeIds.has(idOf(entry)))
+  return [...kept, ...added.map((entry) => withFreeId(entry, taken))]
 }
 
 function mergeChange(target: unknown, before: unknown, after: unknown): unknown {

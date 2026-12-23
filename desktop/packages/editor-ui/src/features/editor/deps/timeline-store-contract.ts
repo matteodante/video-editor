@@ -92,6 +92,7 @@ export {
   addItemOnNewTrack,
   addTransition,
   applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   clearAllMarkers,
   markDirty,
   removeKeyframesForItem,

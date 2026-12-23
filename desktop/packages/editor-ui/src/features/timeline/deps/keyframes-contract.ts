@@ -25,6 +25,7 @@ export {
   resolveAnimatedShapeItem,
 } from '@/features/keyframes/utils/animated-shape-item'
 export { buildEasingConfig } from '@/features/keyframes/utils/easing-presets'
+export { insertKeyframe } from '@/features/keyframes/utils/insert-keyframe'
 export {
   getTransitionBlockedRanges,
   isFrameInTransitionRegion,

@@ -87,7 +87,12 @@ export function Scene3DEnvironmentPanel({
     const base = environment.fog ?? createDefaultFog3D()
     const nextStart = Math.max(0, partial.start ?? base.start)
     const nextEnd = Math.max(nextStart + 1, partial.end ?? base.end)
-    onChange({ ...environment, fog: { ...base, ...partial, start: nextStart, end: nextEnd } })
+    // A stored density hides End, so a new End drops it.
+    const density = partial.end === undefined ? base.density : undefined
+    onChange({
+      ...environment,
+      fog: { ...base, ...partial, start: nextStart, end: nextEnd, density },
+    })
   }
 
   const patchMotionBlur = (partial: Partial<MotionBlur3DState>) => {

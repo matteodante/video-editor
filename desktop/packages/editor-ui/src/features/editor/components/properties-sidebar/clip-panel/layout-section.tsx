@@ -9,7 +9,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import {
-  applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   updateItemsTransformMap,
   useItemsStore,
   useKeyframesStore,
@@ -190,7 +190,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
   const displayedValue = liveValue ?? canonicalValue
 
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex flex-1 items-center gap-0.5">
       <NumberInput
         value={displayedValue}
         onChange={onChange}
@@ -389,7 +389,6 @@ export const LayoutSection = memo(function LayoutSection({
         itemIds,
         updates: { x: value },
         getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'x', value),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())
@@ -419,7 +418,6 @@ export const LayoutSection = memo(function LayoutSection({
         itemIds,
         updates: { y: value },
         getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'y', value),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())
@@ -471,12 +469,12 @@ export const LayoutSection = memo(function LayoutSection({
           fallbackUpdates.set(itemId, updates)
         }
       }
-      if (autoOps.length > 0) {
-        applyAutoKeyframeOperations(autoOps)
-      }
-      if (fallbackUpdates.size > 0) {
-        updateItemsTransformMap(fallbackUpdates, { operation: 'resize' })
-      }
+      applyKeyedAndStored(
+        autoOps,
+        fallbackUpdates.size > 0
+          ? () => updateItemsTransformMap(fallbackUpdates, { operation: 'resize' })
+          : null,
+      )
       queueMicrotask(() => clearPreview())
     },
     [
@@ -528,12 +526,12 @@ export const LayoutSection = memo(function LayoutSection({
           fallbackUpdates.set(itemId, updates)
         }
       }
-      if (autoOps.length > 0) {
-        applyAutoKeyframeOperations(autoOps)
-      }
-      if (fallbackUpdates.size > 0) {
-        updateItemsTransformMap(fallbackUpdates, { operation: 'resize' })
-      }
+      applyKeyedAndStored(
+        autoOps,
+        fallbackUpdates.size > 0
+          ? () => updateItemsTransformMap(fallbackUpdates, { operation: 'resize' })
+          : null,
+      )
       queueMicrotask(() => clearPreview())
     },
     [
@@ -563,7 +561,6 @@ export const LayoutSection = memo(function LayoutSection({
         itemIds,
         updates: { rotation: value },
         getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'rotation', value),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())
@@ -595,7 +592,6 @@ export const LayoutSection = memo(function LayoutSection({
         itemIds: mediaTransformItemIds,
         updates: { anchorX: value },
         getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'anchorX', value),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())
@@ -627,7 +623,6 @@ export const LayoutSection = memo(function LayoutSection({
         itemIds: mediaTransformItemIds,
         updates: { anchorY: value },
         getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'anchorY', value),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())
@@ -755,7 +750,7 @@ export const LayoutSection = memo(function LayoutSection({
       {/* Position */}
       <PropertyRow label={t('editor.layoutSection.position')}>
         <div className="flex items-start gap-1 w-full">
-          <div className="grid grid-cols-2 gap-1 flex-1">
+          <div className="flex flex-1 min-w-0 flex-wrap gap-1">
             <PositionAxisControl
               axis="x"
               itemIds={itemIds}
@@ -879,7 +874,7 @@ export const LayoutSection = memo(function LayoutSection({
       {mediaTransformItems.length > 0 && (
         <PropertyRow label={t('editor.layoutSection.anchor')}>
           <div className="flex flex-wrap items-center gap-1 w-full">
-            <div className="flex items-center gap-0.5 flex-1 min-w-0">
+            <div className="flex items-center gap-0.5 flex-1">
               <NumberInput
                 value={mediaAnchorX}
                 onChange={handleAnchorXChange}
@@ -895,7 +890,7 @@ export const LayoutSection = memo(function LayoutSection({
                 currentValue={demixValue(mediaAnchorX, 0)}
               />
             </div>
-            <div className="flex items-center gap-0.5 flex-1 min-w-0">
+            <div className="flex items-center gap-0.5 flex-1">
               <NumberInput
                 value={mediaAnchorY}
                 onChange={handleAnchorYChange}

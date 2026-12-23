@@ -49,7 +49,7 @@
       "unlockGroup": "解锁图层组",
       "lockGroup": "锁定图层组",
       "lockedByLayerGroup": "已被图层组锁定",
-      "soloGroup": "单独显示图层组",
+      "soloGroup": "仅听此图层组的声音",
       "groupLayerCount": "{{count}} 个图层",
       "reorderLayer": "拖动以重新排列图层",
       "reorderGroup": "拖动以重新排列图层组",
@@ -64,7 +64,7 @@
       "lockLayer": "锁定图层",
       "lockAllLayersHint": "按住 Shift 单击可锁定或解锁所有图层",
       "disableSolo": "取消独显",
-      "soloLayer": "独显图层",
+      "soloLayer": "仅听此图层的声音",
       "inFrame": "入点帧",
       "outFrame": "出点帧",
       "inColumn": "入点",
@@ -326,6 +326,7 @@
       "hintSelectOne": "将转场拖到有效的剪切点上，或将片段并排放置并选择一个以点击应用。",
       "hintSelectSingle": "将转场拖到有效的剪切点上，或选择单个视频或图片片段以点击应用。",
       "hintSelectClip": "将转场拖到有效的剪切点上，或选择一个视频或图片片段以在其相邻片段之间添加转场。",
+      "shortened": "剪切点处片段的余量素材不足，因此转场仅为 {{count}} 帧。修剪片段可获得更长的转场。",
       "category": {
         "basic": "基础",
         "dissolve": "溶解",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "保留我的编辑并保存",
       "dismiss": "关闭外部更改提示",
       "reloaded": "已从磁盘重新加载最新更改",
+      "undoRestarted": "撤销历史将从此处重新开始。",
+      "copySuffix": {
+        "mine": "我的编辑",
+        "disk": "磁盘版本"
+      },
+      "otherVersionKept": "另一个版本已保留为项目“{{name}}”",
       "reloadFailed": "从磁盘重新加载项目失败",
       "saveConflict": "项目已在磁盘上更新。保存前请从磁盘重新加载或确认覆盖。"
     }

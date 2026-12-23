@@ -276,11 +276,11 @@ export function TransitionPanel() {
     [transitionDefinition],
   )
 
-  const definitionMinDuration = transitionDefinition?.minDuration ?? 1
   const definitionMaxDuration = transitionDefinition?.maxDuration ?? Number.POSITIVE_INFINITY
   const definitionDefaultDuration = transitionDefinition?.defaultDuration ?? fps
 
-  const minDuration = Math.max(1, definitionMinDuration)
+  // Little spare footage gives a transition below the usual minimum: show its real length.
+  const minDuration = Math.max(1, Math.min(transitionDefinition?.minDuration ?? 1, selectedTransition?.durationInFrames ?? Infinity))
   const maxDuration = useMemo(() => {
     if (!transitionConfig || !selectedTransition || !leftClip || !rightClip) {
       const fallback =

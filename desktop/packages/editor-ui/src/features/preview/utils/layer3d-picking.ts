@@ -56,6 +56,7 @@ export function orderByDepth<T extends { id: string }>(
   point?: Point,
 ): T[] {
   const bins = new Map<number, { item: T; near: number }[]>()
+  const taken = new Map<number, number>()
   for (const item of items) {
     const layout = layouts[item.id]
     if (!layout) continue
@@ -63,10 +64,14 @@ export function orderByDepth<T extends { id: string }>(
     bin.push({ item, near: nearnessAt(layout, point) })
     bins.set(layout.bin, bin)
   }
-  for (const bin of bins.values()) bin.sort((a, b) => b.near - a.near)
+  // At the same distance the later track stays in front, as in the picture.
+  for (const bin of bins.values()) bin.sort((a, b) => a.near - b.near)
   return items.map((item) => {
     const layout = layouts[item.id]
-    return layout ? bins.get(layout.bin)!.pop()!.item : item
+    if (!layout) return item
+    const next = taken.get(layout.bin) ?? 0
+    taken.set(layout.bin, next + 1)
+    return bins.get(layout.bin)![next]!.item
   })
 }
 

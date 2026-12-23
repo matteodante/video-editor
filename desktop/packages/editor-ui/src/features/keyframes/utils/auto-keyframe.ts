@@ -150,7 +150,6 @@ export function getVectorAutoKeyframeOperation(
     property,
     frame: relativeFrame,
     value,
-    easing: 'linear',
   }
 }
 
@@ -184,7 +183,6 @@ export function getAutoKeyframeOperation(
     property,
     frame: relativeFrame,
     value,
-    easing: 'linear',
   }
 }
 

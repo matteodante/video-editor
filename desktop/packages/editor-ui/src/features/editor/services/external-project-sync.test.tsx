@@ -95,6 +95,7 @@ import {
   createExternalProjectSyncController,
   decideExternalDiskSync,
   isEditorBusyForExternalSync,
+  copyConflictVersion,
   keepLocalEditsAndSave,
   readExternalProjectFromDisk,
   reloadExternalProjectNow,
@@ -206,7 +207,10 @@ function installMockHost(initialPersistedRevision = 1, initialEngineRevision = i
   let engineRevision = initialEngineRevision
   let persistedRevision = initialPersistedRevision
 
+  // The engine holds the project it opened, whatever is written to the disk later.
+  let openedJson: string | null = null
   const openWithJournalSpy = vi.fn(async (projectJson: string) => {
+    openedJson = projectJson
     const parsed = JSON.parse(projectJson) as { revision?: number }
     engineRevision = parsed.revision ?? 1
     persistedRevision = engineRevision
@@ -215,7 +219,7 @@ function installMockHost(initialPersistedRevision = 1, initialEngineRevision = i
   const checkJournalSpy = vi.fn(async () => mockJournalStatus)
   const recoverJournalSpy = vi.fn(async () => engineRevision)
   const discardJournalSpy = vi.fn(async () => true)
-  const projectJsonSpy = vi.fn(async () => diskProjectJson)
+  const projectJsonSpy = vi.fn(async () => openedJson ?? diskProjectJson)
   const saveProjectSpy = vi.fn(
     async (_dest: string, _uiMeta?: string, expectedBaseRevision?: number) => {
       const disk = JSON.parse(diskProjectJson) as Project
@@ -364,7 +368,8 @@ describe('external project sync', () => {
 
   it('reloads timeline stores, preserves view state, reopens session without stale journal replay, and re-seeks viewport on clean external bump', async () => {
     const harness = installMockHost(1)
-    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    const notice = vi.spyOn(toast, 'info')
+    useSessionStore.setState({ sessionOpen: true, revision: 1, canUndo: true })
     setLastPersistedProjectRevision(PROJECT_ID, 1)
     usePlaybackStore.getState().play()
     usePlaybackStore.getState().setCurrentFrame(80)
@@ -404,6 +409,9 @@ describe('external project sync', () => {
     expect(useSelectionStore.getState().selectedItemIds).toEqual(['clip-a'])
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
     expect(harness.seekSpy).toHaveBeenCalledWith(39)
+    // The person did not ask for this reload, and it costs them their undo history.
+    await vi.waitFor(() => expect(notice).toHaveBeenCalledTimes(1))
+    expect(notice.mock.calls[0]![1]).toHaveProperty('description')
 
     controller.dispose()
     expect(harness.unwatchSpy).toHaveBeenCalledTimes(1)
@@ -2574,6 +2582,35 @@ describe('external project sync', () => {
     expect([...dirFiles].filter((n) => n.includes('.conflict-r'))).toEqual([
       'session.journal.conflict-r14.ndjson',
     ])
+  })
+
+  it('stores either side of a conflict as a project of its own', async () => {
+    const harness = installMockHost(1, 1)
+    const current = makeProject(4, [makeClip('clip-a', 0, 120)])
+    useProjectStore.setState({ currentProject: current, projects: [current] })
+    diskProjectJson = JSON.stringify(makeProject(4, [makeClip('from-agent', 0, 60)]))
+    vi.spyOn(window.editorHost!.session!, 'projectJson').mockResolvedValue(
+      JSON.stringify(makeProject(1, [makeClip('by-hand', 0, 30)])),
+    )
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    createProjectMock.mockClear()
+
+    const mine = await copyConflictVersion(PROJECT_ID, 'mine', 'my edits')
+    const disk = await copyConflictVersion(PROJECT_ID, 'disk', 'from disk')
+
+    expect(mine?.name).toBe(`${current.name} (my edits)`)
+    expect(mine?.timeline?.items.map((item) => item.id)).toEqual(['by-hand'])
+    expect(disk?.name).toBe(`${current.name} (from disk)`)
+    expect(disk?.timeline?.items.map((item) => item.id)).toEqual(['from-agent'])
+    expect(createProjectMock).toHaveBeenCalledTimes(2)
+    expect(useProjectStore.getState().projects.map((project) => project.id)).toEqual([
+      disk!.id,
+      mine!.id,
+      PROJECT_ID,
+    ])
+
+    harness.readTextSpy.mockImplementation(async () => '{invalid-json')
+    expect(await copyConflictVersion(PROJECT_ID, 'disk', 'from disk')).toBeNull()
   })
 
   it('suppresses reloadFailed toast when reloadExternalProjectNow is superseded by project switch while still toasting real failures', async () => {

@@ -7,6 +7,7 @@ import { toggleSnap } from '../../stores/actions'
 import { useZoomStore, getZoomTo100Handler } from '../../stores/zoom-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
+import { storePendingDrafts } from '@/shared/ui/property-controls'
 import type { TimelineShortcutCallbacks } from '../use-timeline-shortcuts'
 import { useResolvedHotkeys, useSettingsStore } from '@/features/timeline/deps/settings'
 
@@ -19,6 +20,8 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.UNDO,
     (event) => {
       event.preventDefault()
+      // Undo works on stored steps, so what is being typed must be one first.
+      storePendingDrafts()
       void useSessionStore.getState().undo().catch(notifyRefusedChange)
       if (callbacks.onUndo) {
         callbacks.onUndo()
@@ -35,6 +38,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.REDO,
     (event) => {
       event.preventDefault()
+      storePendingDrafts()
       void useSessionStore.getState().redo().catch(notifyRefusedChange)
       if (callbacks.onRedo) {
         callbacks.onRedo()

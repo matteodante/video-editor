@@ -16,7 +16,7 @@ import { FONT_WEIGHT_OPTIONS } from './text-section-constants'
 import {
   getSpanEditorConfigs,
   getSpanEditorEmphasis,
-  getSpanEditorTypography,
+  getSharedTextLine,
 } from './text-section-utils'
 import { TEXT_STYLE_PRESETS, type TextStylePresetId } from './text-style-presets'
 
@@ -91,40 +91,26 @@ export function TextLayoutControls({
 }
 
 interface TextSpanEditorsProps {
+  /** The selected titles. The lines shown are those of the first one. */
+  items: readonly TextItem[]
   spans: TextSpan[]
-  fallbackItem: TextItem
-  onSpanTextChange: (index: number, value: string) => void
-  onSpanTextLiveChange: (index: number, value: string) => void
-  onSpanFontFamilyChange: (index: number, value: string) => void
-  onSpanFontSizeChange: (index: number, value: number) => void
-  onSpanFontSizeLiveChange: (index: number, value: number) => void
-  onSpanWeightChange: (index: number, value: string) => void
-  onSpanLetterSpacingChange: (index: number, value: number) => void
-  onSpanLetterSpacingLiveChange: (index: number, value: number) => void
-  onSpanColorChange: (index: number, value: string) => void
-  onSpanColorLiveChange: (index: number, value: string) => void
-  onSpanItalicToggle: (index: number) => void
-  onSpanUnderlineToggle: (index: number) => void
+  onChange: (index: number, patch: Partial<TextSpan>) => void
+  onLiveChange: (index: number, patch: Partial<TextSpan>) => void
+  onItalicToggle: (index: number) => void
+  onUnderlineToggle: (index: number) => void
 }
 
 export function TextSpanEditors({
+  items,
   spans,
-  fallbackItem,
-  onSpanTextChange,
-  onSpanTextLiveChange,
-  onSpanFontFamilyChange,
-  onSpanFontSizeChange,
-  onSpanFontSizeLiveChange,
-  onSpanWeightChange,
-  onSpanLetterSpacingChange,
-  onSpanLetterSpacingLiveChange,
-  onSpanColorChange,
-  onSpanColorLiveChange,
-  onSpanItalicToggle,
-  onSpanUnderlineToggle,
+  onChange,
+  onLiveChange,
+  onItalicToggle,
+  onUnderlineToggle,
 }: TextSpanEditorsProps) {
   const { t } = useTranslation()
   const spanEditorConfigs = getSpanEditorConfigs(spans.length, t)
+  const mixed = t('editor.textSection.mixed')
 
   return (
     <div className="space-y-2">
@@ -135,34 +121,37 @@ export function TextSpanEditors({
           rows: 2,
           allowItalic: true,
         }
-        const typography = getSpanEditorTypography(span, fallbackItem)
-        const emphasis = getSpanEditorEmphasis(span, fallbackItem)
+        const line = getSharedTextLine(items, index)
+        const emphasis = getSpanEditorEmphasis(span, items[0]!)
 
         return (
           <div key={index} className="rounded-md border border-border/70 p-2">
             <PropertyGroupHeader className="pb-2">{config.label}</PropertyGroupHeader>
             <DraftTextarea
-              value={span.text}
-              onChange={(text) => onSpanTextChange(index, text)}
-              onLiveChange={(text) => onSpanTextLiveChange(index, text)}
-              placeholder={config.placeholder}
+              value={line.text ?? ''}
+              onChange={(text) => {
+                // Left empty where the titles differ: each keeps its text.
+                onChange(index, text === (line.text ?? '') ? {} : { text })
+              }}
+              onLiveChange={(text) => onLiveChange(index, { text })}
+              placeholder={line.text === undefined ? mixed : config.placeholder}
               className="min-h-[52px] text-xs"
               rows={config.rows}
             />
             <div className="mt-2">
               <FontPicker
-                value={typography.fontFamily}
-                placeholder={t('editor.textSection.selectFont')}
+                value={line.fontFamily}
+                placeholder={line.fontFamily === undefined ? mixed : t('editor.textSection.selectFont')}
                 previewText={span.text || config.label}
-                onValueChange={(value) => onSpanFontFamilyChange(index, value)}
+                onValueChange={(value) => onChange(index, { fontFamily: value })}
               />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <NumberInput
                 label={t('editor.textSection.size')}
-                value={typography.fontSize}
-                onChange={(value) => onSpanFontSizeChange(index, value)}
-                onLiveChange={(value) => onSpanFontSizeLiveChange(index, value)}
+                value={line.fontSize ?? 'mixed'}
+                onChange={(value) => onChange(index, { fontSize: value })}
+                onLiveChange={(value) => onLiveChange(index, { fontSize: value })}
                 min={8}
                 max={500}
                 step={1}
@@ -170,11 +159,11 @@ export function TextSpanEditors({
                 className="min-w-0"
               />
               <Select
-                value={typography.fontWeight}
-                onValueChange={(value) => onSpanWeightChange(index, value)}
+                value={line.fontWeight ?? ''}
+                onValueChange={(value) => onChange(index, { fontWeight: value as TextSpan['fontWeight'] })}
               >
                 <SelectTrigger className="h-7 text-xs min-w-0">
-                  <SelectValue />
+                  <SelectValue placeholder={mixed} />
                 </SelectTrigger>
                 <SelectContent>
                   {FONT_WEIGHT_OPTIONS.map((weight) => (
@@ -188,9 +177,9 @@ export function TextSpanEditors({
             <div className="mt-2">
               <NumberInput
                 label={t('editor.textSection.spacing')}
-                value={typography.letterSpacing}
-                onChange={(value) => onSpanLetterSpacingChange(index, value)}
-                onLiveChange={(value) => onSpanLetterSpacingLiveChange(index, value)}
+                value={line.letterSpacing ?? 'mixed'}
+                onChange={(value) => onChange(index, { letterSpacing: value })}
+                onLiveChange={(value) => onLiveChange(index, { letterSpacing: value })}
                 min={-20}
                 max={100}
                 step={1}
@@ -202,8 +191,8 @@ export function TextSpanEditors({
               <div className="flex-1 min-w-0">
                 <ColorPicker
                   color={emphasis.color}
-                  onChange={(value) => onSpanColorChange(index, value)}
-                  onLiveChange={(value) => onSpanColorLiveChange(index, value)}
+                  onChange={(value) => onChange(index, { color: value })}
+                  onLiveChange={(value) => onLiveChange(index, { color: value })}
                   allowAlpha
                 />
               </div>
@@ -212,7 +201,7 @@ export function TextSpanEditors({
                   variant={emphasis.isItalic ? 'secondary' : 'ghost'}
                   size="icon"
                   className="h-7 w-7"
-                  onClick={() => onSpanItalicToggle(index)}
+                  onClick={() => onItalicToggle(index)}
                   title={t('editor.textSection.italicSpan', {
                     label: config.label,
                   })}
@@ -222,11 +211,11 @@ export function TextSpanEditors({
               ) : null}
               <Button
                 variant={
-                  (span.underline ?? fallbackItem.underline ?? false) ? 'secondary' : 'ghost'
+                  emphasis.isUnderline ? 'secondary' : 'ghost'
                 }
                 size="icon"
                 className="h-7 w-7"
-                onClick={() => onSpanUnderlineToggle(index)}
+                onClick={() => onUnderlineToggle(index)}
                 title={t('editor.textSection.underlineSpan', {
                   label: config.label,
                 })}

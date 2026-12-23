@@ -175,4 +175,17 @@ describe('applyChangedFields', () => {
     const removed = { ...mine, selectors: mine.selectors.slice(1) }
     expect(starts(applyChangedFields(theirs, mine, removed))).toEqual([50, 60])
   })
+
+  it('renames an added selector when the other clip already has one of that name', () => {
+    const list = (...ids: string[]) => ({
+      ...animator(),
+      selectors: ids.map((id) => ({ ...createDefaultRangeSelector(), id })),
+    })
+    const result = applyChangedFields(
+      list('range-1', 'range-2'),
+      list('range-1'),
+      list('range-1', 'range-2'),
+    )
+    expect(result.selectors.map((selector) => selector.id)).toEqual(['range-1', 'range-2', 'range-3'])
+  })
 })

@@ -4,6 +4,7 @@
     "hint": "Empilez des animateurs par caractère, mot ou ligne avec des sélecteurs de plage et Wiggly.",
     "addAnimator": "Ajouter un animateur",
     "defaultName": "Animateur {{index}}",
+    "name": "Nom de l’animateur",
     "empty": "Aucun animateur de texte. Ajoutez-en un pour animer caractères, mots ou lignes.",
     "enable": "Activer l'animateur",
     "disable": "Désactiver l'animateur",

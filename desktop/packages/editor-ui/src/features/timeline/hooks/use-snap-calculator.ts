@@ -48,7 +48,11 @@ export function dropFrameAtPointer(
   if (!timeline) return null
   const left = timeline.getBoundingClientRect().left - timeline.scrollLeft
   const frame = pixelsToFrameNow(clientX - left)
-  if (!useTimelineSettingsStore.getState().snapEnabled) return frame
+  const dragging = type === 'dragover'
+  if (!useTimelineSettingsStore.getState().snapEnabled) {
+    if (dragging) useSelectionStore.getState().setActiveSnapTarget(null)
+    return frame
+  }
   const { items, tracks } = useItemsStore.getState()
   const targets: SnapTarget[] = [
     { frame: 0, type: 'grid' },
@@ -61,7 +65,7 @@ export function dropFrameAtPointer(
     ),
   ]
   const target = findNearestSnapTarget(frame, targets, getCurrentSnapThresholdFrames())
-  if (type === 'dragover') useSelectionStore.getState().setActiveSnapTarget(target)
+  if (dragging) useSelectionStore.getState().setActiveSnapTarget(target)
   return target?.frame ?? frame
 }
 

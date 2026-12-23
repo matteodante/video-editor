@@ -10,7 +10,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PropertyRow, PropertySection, SliderInput } from '@/shared/ui/property-controls'
+import { useProjectStore } from '@/features/projects/stores/project-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { getActiveSessionCompositionId } from '@/features/timeline/stores/session-store'
 import { updateClipsTogether } from '@/studio/presets/batch-update'
 import { isFeatureShown } from '@/studio/feature-switches'
 import type { VideoItem } from '@/types/timeline'
@@ -44,6 +46,11 @@ function ignoreLiveChange() {}
 function lookIdOf(item: VideoItem): string | undefined {
   const id = item.look?.id
   return typeof id === 'string' && id.length > 0 ? id : undefined
+}
+
+function openScope(): string {
+  const projectId = useProjectStore.getState().currentProject?.id
+  return JSON.stringify([projectId, getActiveSessionCompositionId()])
 }
 
 function LooksControls({ items }: { items: readonly VideoItem[] }) {
@@ -82,16 +89,19 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
     }
     const entry = looks.find((candidate) => candidate.id === value)
     if (!entry) return
+    const scope = openScope()
+    const isStale = () => choice !== latestChoice.current || scope !== openScope()
     let look: ClipLook
     try {
       look = await clipLookFrom(entry, DEFAULT_LOOK_INTENSITY)
     } catch {
+      if (isStale()) return
       report({ code: 'read' })
       toast.error(t('presets.looks.error.read'))
       return
     }
-    // Reading the table took a moment: a later choice wins, and the clips may have changed.
-    if (choice !== latestChoice.current) return
+    // Reading the table took a moment: a later choice wins, and clip ids repeat across compositions.
+    if (isStale()) return
     const { itemById } = useItemsStore.getState()
     updateClipsTogether(
       'SET_LOOK',

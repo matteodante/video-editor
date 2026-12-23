@@ -1,5 +1,6 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
+import { storePendingDrafts, usePendingDraft } from './pending-drafts'
 
 type MixedValue = number | 'mixed'
 
@@ -384,12 +385,16 @@ export const SliderInput = memo(function SliderInput({
     typedRef.current = false
   }, [formatInputValue, isMixed, numericValue, step])
 
+  const commitTextInputRef = useRef<() => void>(undefined)
+  const typed = usePendingDraft(() => commitTextInputRef.current?.())
+
   const commitTextInput = useCallback(() => {
     if (isSubmittingRef.current || cancelEditRef.current) {
       cancelEditRef.current = false
       return
     }
     isSubmittingRef.current = true
+    typed.release()
 
     const raw = inputValueRef.current
     const parsed = parseInputValue
@@ -416,13 +421,16 @@ export const SliderInput = memo(function SliderInput({
         inputRef.current?.blur()
       }
     })
-  }, [min, max, inputMin, inputMax, step, onChange, parseInputValue])
+  }, [min, max, inputMin, inputMax, step, onChange, parseInputValue, typed])
+  commitTextInputRef.current = commitTextInput
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (showInputRef.current || disabled || e.button !== 0) return
 
       e.preventDefault()
+      // The press leaves the focus where it is, so a text being typed is not stored by a blur.
+      storePendingDrafts()
       ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
       pointerDownPos.current = { x: e.clientX, y: e.clientY }
       lastClientXRef.current = e.clientX
@@ -590,6 +598,7 @@ export const SliderInput = memo(function SliderInput({
       commitTextInput()
     } else if (e.key === 'Escape') {
       cancelEditRef.current = true
+      typed.release()
       setShowInput(false)
       showInputRef.current = false
     }
@@ -597,6 +606,7 @@ export const SliderInput = memo(function SliderInput({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     typedRef.current = true
+    typed.hold()
     setInputValue(e.target.value)
     inputValueRef.current = e.target.value
   }

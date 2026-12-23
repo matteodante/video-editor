@@ -4,7 +4,7 @@ import type { ItemEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
 import { usePlaybackStore } from '@/shared/state/playback'
 import {
-  applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   setItemEffects,
   useItemsStore,
   useKeyframesStore,
@@ -190,11 +190,8 @@ const SpatialEffectPointOverlay = memo(function SpatialEffectPointOverlay({
         usePlaybackStore.getState().currentFrame,
         updates,
       )
-      if (plan.autoKeyframeOperations.length > 0) {
-        applyAutoKeyframeOperations(plan.autoKeyframeOperations)
-      }
       const baseParamKeys = Object.keys(plan.baseParamUpdates)
-      if (baseParamKeys.length > 0) {
+      const storeBase = () => {
         const rawPoint = readPoint(effect, xParam, yParam) ?? nextPoint
         const basePoint = {
           x: plan.baseParamUpdates[xParam] ?? rawPoint.x,
@@ -214,6 +211,7 @@ const SpatialEffectPointOverlay = memo(function SpatialEffectPointOverlay({
           },
         ])
       }
+      applyKeyedAndStored(plan.autoKeyframeOperations, baseParamKeys.length > 0 ? storeBase : null)
       clearPreviewForItems([item.id])
     },
     [

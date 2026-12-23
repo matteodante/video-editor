@@ -49,7 +49,7 @@
       "unlockGroup": "Unlock layer group",
       "lockGroup": "Lock layer group",
       "lockedByLayerGroup": "Locked by Layer Group",
-      "soloGroup": "Solo layer group",
+      "soloGroup": "Solo the group's sound",
       "groupLayerCount": "{{count}} layers",
       "reorderLayer": "Drag to reorder layer",
       "reorderGroup": "Drag to reorder layer group",
@@ -64,7 +64,7 @@
       "lockLayer": "Lock layer",
       "lockAllLayersHint": "Shift-click to lock or unlock every layer",
       "disableSolo": "Disable solo",
-      "soloLayer": "Solo layer",
+      "soloLayer": "Solo the layer's sound",
       "inFrame": "In frame",
       "outFrame": "Out frame",
       "inColumn": "In",
@@ -326,6 +326,7 @@
       "hintSelectOne": "Drag a transition onto a valid cut, or place clips next to each other and select one clip to click-apply.",
       "hintSelectSingle": "Drag a transition onto a valid cut, or select a single video or image clip to click-apply.",
       "hintSelectClip": "Drag a transition onto a valid cut, or select a video or image clip to add a transition to its neighbor.",
+      "shortened": "The clips have little spare footage at the cut, so the transition lasts {{count}} fr. Trim them to make room for a longer one.",
       "category": {
         "basic": "Basic",
         "dissolve": "Dissolve",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "Keep my edits & save",
       "dismiss": "Dismiss external change notice",
       "reloaded": "Reloaded latest changes from disk",
+      "undoRestarted": "Your undo history starts again from here.",
+      "copySuffix": {
+        "mine": "my edits",
+        "disk": "version on disk"
+      },
+      "otherVersionKept": "The other version is kept as the project \"{{name}}\"",
       "reloadFailed": "Failed to reload project from disk",
       "saveConflict": "Project was updated on disk. Reload from disk or confirm overwriting before saving."
     }

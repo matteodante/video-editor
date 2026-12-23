@@ -6,10 +6,12 @@ import { cameraAtPlayhead, commitCamera, planCameraEdit } from './camera-edit'
 
 const real = useSessionStore.getState()
 const stored = { ...createDefaultCamera3D('eye'), durationInFrames: 90 }
-const at = { stored, frame: 30, canvasWidth: 1800 }
+const at = { stored, frame: 30, canvasWidth: 1800, compositionId: null }
+let confirm = () => {}
 
 beforeEach(() => useKeyframesStore.getState().setKeyframes([]))
 afterEach(() => {
+  confirm()
   useSessionStore.setState({ flush: real.flush, submitTypedCommand: real.submitTypedCommand })
 })
 
@@ -24,15 +26,19 @@ describe('camera edits', () => {
 
   it('keeps the first of two quick edits', () => {
     useSessionStore.setState({
-      flush: () => new Promise(() => {}),
+      flush: () => new Promise<void>((resolve) => (confirm = resolve)),
       submitTypedCommand: (() => undefined) as never,
     })
     const moved = { ...stored, position: [50, 0, -1400] as const }
-    commitCamera({ ...at, shown: stored, next: moved, compositionId: null })
+    commitCamera({ ...at, shown: stored, next: moved })
     const again = { ...moved, position: [50, 70, -1400] as const }
     expect(planCameraEdit({ ...at, shown: moved, next: again }).patch).toEqual({
       position: [50, 70, -1400],
     })
+    // Another composition may have a camera with the same name.
+    expect(
+      planCameraEdit({ ...at, compositionId: 'inner', shown: moved, next: again }).patch,
+    ).toEqual({ position: [0, 70, -1400] })
   })
 
   it('gives a keyframed value a keyframe at the playhead and leaves the stored camera alone', () => {

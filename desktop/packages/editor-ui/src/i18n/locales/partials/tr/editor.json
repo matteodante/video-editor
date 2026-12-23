@@ -49,7 +49,7 @@
       "unlockGroup": "Katman grubunun kilidini aç",
       "lockGroup": "Katman grubunu kilitle",
       "lockedByLayerGroup": "Katman grubu tarafından kilitlendi",
-      "soloGroup": "Katman grubunu solo yap",
+      "soloGroup": "Yalnızca bu grubun sesini dinle",
       "groupLayerCount": "{{count}} katman",
       "reorderLayer": "Katmanı yeniden sıralamak için sürükleyin",
       "reorderGroup": "Katman grubunu yeniden sıralamak için sürükleyin",
@@ -64,7 +64,7 @@
       "lockLayer": "Katmanı kilitle",
       "lockAllLayersHint": "Tüm katmanları kilitlemek veya kilidini açmak için Shift + tıklayın",
       "disableSolo": "Soloyu kapat",
-      "soloLayer": "Katmanı solo yap",
+      "soloLayer": "Yalnızca bu katmanın sesini dinle",
       "inFrame": "Giriş karesi",
       "outFrame": "Çıkış karesi",
       "inColumn": "Giriş",
@@ -326,6 +326,7 @@
       "hintSelectOne": "Geçişi geçerli bir kesime sürükleyin veya klipleri yan yana koyup tıklayarak uygulamak için bir klip seçin.",
       "hintSelectSingle": "Geçişi geçerli bir kesime sürükleyin veya tıklayarak uygulamak için tek bir video ya da görsel klip seçin.",
       "hintSelectClip": "Geçişi geçerli bir kesime sürükleyin veya komşusuna geçiş eklemek için bir video ya da görsel klip seçin.",
+      "shortened": "Kliplerin kesim noktasında az yedek görüntüsü var, bu yüzden geçiş {{count}} kare sürüyor. Daha uzunu için klipleri kırpın.",
       "category": {
         "basic": "Temel",
         "dissolve": "Çözülme",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "Düzenlemelerimi koru ve kaydet",
       "dismiss": "Dış değişiklik bildirimini kapat",
       "reloaded": "En son değişiklikler diskten yeniden yüklendi",
+      "undoRestarted": "Geri alma geçmişiniz buradan yeniden başlar.",
+      "copySuffix": {
+        "mine": "düzenlemelerim",
+        "disk": "diskteki sürüm"
+      },
+      "otherVersionKept": "Diğer sürüm \"{{name}}\" projesi olarak saklandı",
       "reloadFailed": "Proje diskten yeniden yüklenemedi",
       "saveConflict": "Proje diskte güncellendi. Kaydetmeden önce diskten yeniden yükleyin veya üzerine yazmayı onaylayın."
     }

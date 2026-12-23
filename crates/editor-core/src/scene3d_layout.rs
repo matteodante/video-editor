@@ -2,17 +2,18 @@
 //! It reads the matrices the renderer draws with, so the interface never projects on its own.
 
 use crate::compose::Scene;
-use crate::project::{Content, Draw, Layer};
+use crate::project::{Content, Draw, Layer, Project};
 use crate::scene3d::{
-    is_3d_raster_barrier, resolve_camera_state, resolve_layer_transform_3d, world_matrix_3d,
+    RenderBin, resolve_camera_state, resolve_layer_transform_3d, split_render_bins, world_matrix_3d,
 };
 use editor_types::scene3d::{CameraViewPreset, CustomCameraOrbit};
 use glam::{DMat3, DVec3, Mat4, Vec4};
 use serde::Serialize;
 
 /// Points closer to the eye plane than this many pixels are cut away before the division, so an
-/// outline that passes the camera keeps coordinates a screen can draw.
-const NEAR_W: f32 = 1.0;
+/// outline that passes the camera keeps coordinates a screen can draw. Without perspective every
+/// point has 1, which must stay clear of the cut.
+const NEAR_W: f32 = 0.5;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +28,8 @@ pub struct LayerLayout3d {
     /// `a * x + b * y + c` at a point of the canvas grows as the layer's plane comes closer there,
     /// so a tilted floor is behind a card in one place and in front of it in another.
     pub nearness: [f64; 3],
+    /// Width and height before the scale: the flat anchor counts from this box's corner.
+    pub size: [f64; 2],
     pub position: [f32; 3],
     pub anchor: [f32; 3],
     /// Percent.
@@ -37,6 +40,7 @@ pub struct LayerLayout3d {
 
 /// The 3D layers drawn at `frame`, as seen by the active camera or by an inspection view.
 pub fn layer_layouts_3d(
+    project: &Project,
     scene: &Scene<'_>,
     frame: i64,
     view_preset: CameraViewPreset,
@@ -51,24 +55,44 @@ pub fn layer_layouts_3d(
         scene.logical.0.max(1.0) as f32,
         scene.logical.1.max(1.0) as f32,
     );
+    let bins = split_render_bins(project, scene, frame, false);
     let mut bin = 0;
     let mut layouts = Vec::new();
     for draw in scene.timeline.draws_at(frame) {
-        // The same cuts as `split_render_bins`: flat draws and masked or styled 3D layers.
-        match draw {
-            Draw::Layer(layer) if is_3d(layer) => {
-                let alone = is_3d_raster_barrier(layer);
-                bin += u32::from(alone);
-                layouts.push(LayerLayout3d {
-                    bin,
-                    ..layout(scene, layer, frame, view_proj, depth_view, canvas)
-                });
-                bin += u32::from(alone);
-            }
-            _ => bin += 1,
+        let Draw::Layer(layer) = draw else { continue };
+        if !is_3d(layer) {
+            continue;
         }
+        // Bins follow the order of the draws. What draws nothing, such as a null, stays where
+        // the layer before it was.
+        if let Some(step) = bins[bin..]
+            .iter()
+            .position(|b| draws_layer(b, scene, layer))
+        {
+            bin += step;
+        }
+        layouts.push(LayerLayout3d {
+            bin: bin as u32,
+            ..layout(scene, layer, frame, view_proj, depth_view, canvas)
+        });
     }
     layouts
+}
+
+/// Whether a bin draws the layer, or something inside it for a composition with collapsed
+/// transformations.
+fn draws_layer(bin: &RenderBin<'_>, scene: &Scene<'_>, layer: &Layer) -> bool {
+    let inner = match &layer.content {
+        Content::Composition { id, .. } if layer.collapse_transformations => Some(id.as_str()),
+        _ => None,
+    };
+    match bin {
+        RenderBin::Bin3D { items, .. } => items.iter().any(|item| match inner {
+            Some(_) => item.comp_id.as_deref() == inner,
+            None => item.comp_id.as_deref() == scene.comp && item.layer.id == layer.id,
+        }),
+        RenderBin::Pass2D { comp_id, .. } => inner.is_some() && comp_id.as_deref() == inner,
+    }
 }
 
 fn is_3d(layer: &Layer) -> bool {
@@ -113,6 +137,7 @@ fn layout(
                 canvas,
             )
         },
+        size: [local.width, local.height],
         position: local.position.to_array(),
         anchor: local.anchor.to_array(),
         scale: [
@@ -182,13 +207,17 @@ mod tests {
     use crate::project::{Project, SCHEMA_VERSION};
 
     fn project(items: &str, cameras: &str, keyframes: &str) -> Project {
+        project_with(items, cameras, keyframes, r#""transitions": []"#)
+    }
+
+    fn project_with(items: &str, cameras: &str, keyframes: &str, more: &str) -> Project {
         let json = format!(
             r#"{{
                 "schemaVersion": "{SCHEMA_VERSION}",
                 "metadata": {{"width": 1000, "height": 500, "fps": 30}},
                 "timeline": {{
                     "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
-                    "items": [{items}], "cameras": [{cameras}], "transitions": [], "keyframes": [{keyframes}]
+                    "items": [{items}], "cameras": [{cameras}], {more}, "keyframes": [{keyframes}]
                 }}
             }}"#
         );
@@ -205,6 +234,7 @@ mod tests {
 
     fn layouts(project: &Project, frame: i64) -> Vec<LayerLayout3d> {
         layer_layouts_3d(
+            project,
             &Scene::root(project),
             frame,
             CameraViewPreset::ActiveCamera,
@@ -289,6 +319,36 @@ mod tests {
         assert_ne!(bins[0], bins[1]);
     }
 
+    /// Bins of `a` and `b` with a composition between them that holds one card.
+    fn bins_around_collapsed(outer_3d: bool, inner_3d: bool) -> (u32, u32) {
+        let items = format!(
+            r#"{},{{"id": "pre", "type": "composition", "trackId": "t0", "compositionId": "sub", "from": 0,
+                "durationInFrames": 90, "compositionWidth": 1000, "compositionHeight": 500,
+                "collapseTransformations": true, "transform3d": {{"is3d": {outer_3d}}}}},{}"#,
+            card("a", "[0, 0, 0]", ""),
+            card("b", "[0, 0, 0]", "")
+        );
+        let inner = card("inner", "[0, 0, 0]", "")
+            .replace(r#""is3d": true"#, &format!(r#""is3d": {inner_3d}"#));
+        let compositions = format!(
+            r#""transitions": [], "compositions": [{{"id": "sub", "name": "sub", "fps": 30, "width": 1000,
+                "height": 500, "durationInFrames": 90, "items": [{inner}], "transitions": [], "keyframes": [],
+                "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}]}}]"#
+        );
+        let all = layouts(&project_with(&items, EYE, "", &compositions), 0);
+        let of = |id: &str| all.iter().find(|l| l.id == id).expect("layer").bin;
+        (of("a"), of("b"))
+    }
+
+    #[test]
+    fn a_collapsed_composition_joins_or_parts_its_neighbours_as_the_renderer_does() {
+        // A flat holder of 3D layers is drawn with them; flat content cuts the depth in two.
+        let (a, b) = bins_around_collapsed(false, true);
+        assert_eq!(a, b);
+        let (a, b) = bins_around_collapsed(true, false);
+        assert_ne!(a, b);
+    }
+
     #[test]
     fn a_view_without_perspective_orders_by_distance_and_cuts_what_is_behind_it() {
         let items = format!(
@@ -296,12 +356,8 @@ mod tests {
             card("far", "[0, 0, 300]", ""),
             card("near", "[0, 0, 0]", "")
         );
-        let all = layer_layouts_3d(
-            &Scene::root(&project(&items, EYE, "")),
-            0,
-            CameraViewPreset::Front,
-            None,
-        );
+        let p = project(&items, EYE, "");
+        let all = layer_layouts_3d(&p, &Scene::root(&p), 0, CameraViewPreset::Front, None);
         let of = |id: &str| all.iter().find(|l| l.id == id).expect("layer");
         let gap = near_at(of("near"), 500.0, 250.0) - near_at(of("far"), 500.0, 250.0);
         assert!((gap - 300.0).abs() < 0.1, "{gap}");

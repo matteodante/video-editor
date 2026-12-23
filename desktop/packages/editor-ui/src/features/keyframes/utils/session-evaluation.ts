@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import type { EvaluatedItemAtFrame, EvaluatedTransformSnapshot } from '@editor/host-bridge'
 import type { AnimatableProperty, ItemKeyframes, Keyframe } from '@/types/keyframe'
 import type { ResolvedTransform } from '@/types/transform'
+import { applyEasing, applyEasingConfig } from '@/shared/utils/easing'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { getActiveCompositionId } from '@/features/keyframes/deps/active-composition'
 
@@ -208,9 +209,9 @@ export function getCachedSessionEvaluatedScalar(
 
 /**
  * Resolves a scalar property at `frame`: prefers the authoritative Rust Session evaluated cache
- * (which applies easing curves, links, expressions, and parenting), falling back to stored
- * keyframe endpoints (or linear endpoint blend when offline / before the first bridge response)
- * without duplicating Rust easing math in TypeScript.
+ * (which also applies links, expressions, and parenting), falling back to the eased value of the
+ * stored keyframes at frames the engine has not answered for: a key added there must not leave
+ * the curve.
  */
 export function resolveKeyframedScalarValue(
   keyframes: readonly Keyframe[],
@@ -244,7 +245,10 @@ export function resolveKeyframedScalarValue(
       const span = next.frame - prev.frame
       if (span <= 0 || prev.easing === 'hold') return prev.value
       const ratio = (frame - prev.frame) / span
-      return prev.value + (next.value - prev.value) * ratio
+      const eased = prev.easingConfig
+        ? applyEasingConfig(ratio, prev.easingConfig)
+        : applyEasing(ratio, prev.easing)
+      return prev.value + (next.value - prev.value) * eased
     }
   }
   return baseValue

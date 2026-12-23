@@ -480,6 +480,7 @@ impl EngineSession {
                     };
                     let layers = scene.map_or_else(Vec::new, |scene| {
                         editor_core::scene3d_layout::layer_layouts_3d(
+                            project,
                             &scene,
                             frame,
                             view.view_preset,

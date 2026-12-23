@@ -4,6 +4,7 @@
     "hint": "Apila animadores por carácter, palabra o línea con selectores de rango y Wiggly.",
     "addAnimator": "Añadir animador",
     "defaultName": "Animador {{index}}",
+    "name": "Nombre del animador",
     "empty": "Aún no hay animadores de texto. Añade uno para animar caracteres, palabras o líneas.",
     "enable": "Activar animador",
     "disable": "Desactivar animador",

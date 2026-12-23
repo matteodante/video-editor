@@ -871,7 +871,7 @@ fn render_3d_bin(
     mut scratch: Option<&mut Scene3dSampleScratch>,
 ) -> Result<Rc<Picture>, String> {
     let scene_3d = root_scene.timeline.scene_3d();
-    let (shading, prepared_sky) = prepare_shading_and_sky(
+    let (mut shading, prepared_sky) = prepare_shading_and_sky(
         drawer,
         renderer,
         encoder,
@@ -880,6 +880,10 @@ fn render_3d_bin(
         subframe_encode,
         scratch.as_deref_mut().map(|s| &mut s.working_sky),
     )?;
+    if camera.view_preset.is_orthographic() {
+        // Top, Front and the like look from far away, where the film's fog would hide the scene.
+        shading.fog_mode = Scene3dShadingOptions::default().fog_mode;
+    }
     let sky_input = prepared_sky.as_ref().map(|s| s.as_input(drawer));
     let lights = prepare_lights_for_color(drawer.color, lights)?;
     let lights: &[ResolvedLight3D] = &lights;

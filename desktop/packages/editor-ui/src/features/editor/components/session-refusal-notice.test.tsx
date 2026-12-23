@@ -22,7 +22,10 @@ vi.mock('@/features/editor/deps/timeline-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/editor/deps/timeline-store')>()
   return {
     ...actual,
-    useSessionStore: (selector: (value: typeof state.session) => unknown) => selector(state.session),
+    useSessionStore: Object.assign(
+      (selector: (value: typeof state.session) => unknown) => selector(state.session),
+      { subscribe: () => () => {} },
+    ),
     useItemsStore: (selector: (value: typeof state.items) => unknown) => selector(state.items),
   }
 })
@@ -30,7 +33,10 @@ vi.mock('@/features/preview/deps/timeline-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/preview/deps/timeline-store')>()
   return {
     ...actual,
-    useSessionStore: (selector: (value: typeof state.session) => unknown) => selector(state.session),
+    useSessionStore: Object.assign(
+      (selector: (value: typeof state.session) => unknown) => selector(state.session),
+      { subscribe: () => () => {} },
+    ),
     useItemsStore: (selector: (value: typeof state.items) => unknown) => selector(state.items),
   }
 })

@@ -68,18 +68,10 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
     handleTextChange,
     handleTextLiveChange,
     handleApplySpanLayout,
-    handleSpanTextChange,
-    handleSpanTextLiveChange,
-    handleSpanFontSizeChange,
-    handleSpanFontSizeLiveChange,
-    handleSpanLetterSpacingChange,
-    handleSpanLetterSpacingLiveChange,
-    handleSpanFontFamilyChange,
-    handleSpanColorChange,
-    handleSpanColorLiveChange,
-    handleSpanWeightChange,
-    handleSpanItalicToggle,
-    handleSpanUnderlineToggle,
+    previewLine,
+    storeLine,
+    handleLineItalicToggle,
+    handleLineUnderlineToggle,
     handleFontSizeLiveChange,
     handleFontSizeChange,
     handleFontFamilyChange,
@@ -197,20 +189,12 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             {firstTextItem?.textSpans?.length ? (
               <TextSpanEditors
                 key={itemIds.join()}
+                items={textItems}
                 spans={activeEditorSpans}
-                fallbackItem={firstTextItem}
-                onSpanTextChange={handleSpanTextChange}
-                onSpanTextLiveChange={handleSpanTextLiveChange}
-                onSpanFontFamilyChange={handleSpanFontFamilyChange}
-                onSpanFontSizeChange={handleSpanFontSizeChange}
-                onSpanFontSizeLiveChange={handleSpanFontSizeLiveChange}
-                onSpanWeightChange={handleSpanWeightChange}
-                onSpanLetterSpacingChange={handleSpanLetterSpacingChange}
-                onSpanLetterSpacingLiveChange={handleSpanLetterSpacingLiveChange}
-                onSpanColorChange={handleSpanColorChange}
-                onSpanColorLiveChange={handleSpanColorLiveChange}
-                onSpanItalicToggle={handleSpanItalicToggle}
-                onSpanUnderlineToggle={handleSpanUnderlineToggle}
+                onChange={storeLine}
+                onLiveChange={previewLine}
+                onItalicToggle={handleLineItalicToggle}
+                onUnderlineToggle={handleLineUnderlineToggle}
               />
             ) : (
               <TextPlainEditor

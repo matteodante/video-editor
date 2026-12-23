@@ -26,6 +26,7 @@ import {
   getVectorAnimatablePropertyComponents,
 } from '@/types/keyframe'
 import {
+  insertKeyframe,
   resolveKeyframedScalarValue,
   interpolateVectorPropertyValue,
 } from '@/features/timeline/deps/keyframes'
@@ -246,6 +247,40 @@ function scaleFrameKeyframes<T extends { id: string; frame: number }>(
   return Array.from(frameMap.values()).sort((left, right) => left.frame - right.frame)
 }
 
+/** Adds one key to its lane, creating the lane when needed. A key already at the frame is reused. */
+function addScalarKeyframe(
+  keyframes: ItemKeyframes[],
+  { itemId, property, frame, value, easing, easingConfig, source }: KeyframeAddPayload,
+): { keyframes: ItemKeyframes[]; id: string } {
+  const added: Keyframe = {
+    id: crypto.randomUUID(),
+    frame,
+    value,
+    easing: easing ?? 'linear',
+    easingConfig,
+    ...(source === undefined ? {} : { source }),
+  }
+  const item = keyframes.find((candidate) => candidate.itemId === itemId)
+  const lane = item?.properties.find((candidate) => candidate.property === property)
+  const nextLane: PropertyKeyframes = lane
+    ? { ...lane, keyframes: insertKeyframe(lane.keyframes, added, easing !== undefined) }
+    : { property, keyframes: [added] }
+  const nextItem: ItemKeyframes = {
+    ...item,
+    itemId,
+    animationVersion: ANIMATION_CORE_VERSION,
+    properties: lane
+      ? item!.properties.map((candidate) => (candidate === lane ? nextLane : candidate))
+      : [...(item?.properties ?? []), nextLane],
+  }
+  return {
+    keyframes: item
+      ? keyframes.map((candidate) => (candidate === item ? nextItem : candidate))
+      : [...keyframes, nextItem],
+    id: lane?.keyframes.find((key) => key.frame === frame)?.id ?? added.id,
+  }
+}
+
 export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((set, get) => ({
   keyframes: [],
   keyframesByItemId: {},
@@ -253,200 +288,21 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
   setKeyframes: (keyframes) =>
     set({ keyframes, keyframesByItemId: buildKeyframesByItemId(keyframes) }),
 
-  _addKeyframe: (itemId, property, frame, value, easing = 'linear', easingConfig) => {
-    const keyframeId = crypto.randomUUID()
-    const newKeyframe: Keyframe = { id: keyframeId, frame, value, easing, easingConfig }
-    let resultingId: string = keyframeId
-
-    set((state) => {
-      const existingItemKeyframes = state.keyframes.find((k) => k.itemId === itemId)
-
-      if (existingItemKeyframes) {
-        const existingPropKeyframes = existingItemKeyframes.properties.find(
-          (p) => p.property === property,
-        )
-
-        if (existingPropKeyframes) {
-          const existingAtFrame = existingPropKeyframes.keyframes.find((k) => k.frame === frame)
-          if (existingAtFrame) {
-            resultingId = existingAtFrame.id
-            return {
-              keyframes: state.keyframes.map((ik) =>
-                ik.itemId === itemId
-                  ? {
-                      ...ik,
-                      animationVersion: ANIMATION_CORE_VERSION,
-                      properties: ik.properties.map((pk) =>
-                        pk.property === property
-                          ? {
-                              ...pk,
-                              keyframes: pk.keyframes.map((k) =>
-                                k.frame === frame ? { ...k, value, easing, easingConfig } : k,
-                              ),
-                            }
-                          : pk,
-                      ),
-                    }
-                  : ik,
-              ),
-            }
-          }
-
-          return {
-            keyframes: state.keyframes.map((ik) =>
-              ik.itemId === itemId
-                ? {
-                    ...ik,
-                    animationVersion: ANIMATION_CORE_VERSION,
-                    properties: ik.properties.map((pk) =>
-                      pk.property === property
-                        ? {
-                            ...pk,
-                            keyframes: [...pk.keyframes, newKeyframe].sort(
-                              (a, b) => a.frame - b.frame,
-                            ),
-                          }
-                        : pk,
-                    ),
-                  }
-                : ik,
-            ),
-          }
-        }
-
-        return {
-          keyframes: state.keyframes.map((ik) =>
-            ik.itemId === itemId
-              ? {
-                  ...ik,
-                  animationVersion: ANIMATION_CORE_VERSION,
-                  properties: [...ik.properties, { property, keyframes: [newKeyframe] }],
-                }
-              : ik,
-          ),
-        }
-      }
-
-      return {
-        keyframes: [
-          ...state.keyframes,
-          {
-            itemId,
-            animationVersion: ANIMATION_CORE_VERSION,
-            properties: [{ property, keyframes: [newKeyframe] }],
-          },
-        ],
-      }
-    })
-
-    return resultingId
-  },
+  _addKeyframe: (itemId, property, frame, value, easing, easingConfig) =>
+    get()._addKeyframes([{ itemId, property, frame, value, easing, easingConfig }])[0]!,
 
   _addKeyframes: (payloads) => {
     if (payloads.length === 0) return []
 
-    const newIds: string[] = []
-
-    set((state) => {
-      let newKeyframes = [...state.keyframes]
-
-      for (const payload of payloads) {
-        const { itemId, property, frame, value, easing = 'linear', easingConfig, source } = payload
-        const keyframeId = crypto.randomUUID()
-        const newKeyframe: Keyframe = { id: keyframeId, frame, value, easing, easingConfig, source }
-        const existingItemIndex = newKeyframes.findIndex((k) => k.itemId === itemId)
-
-        if (existingItemIndex !== -1) {
-          const existingItem = newKeyframes[existingItemIndex]!
-          const existingPropIndex = existingItem.properties.findIndex(
-            (p) => p.property === property,
-          )
-
-          if (existingPropIndex !== -1) {
-            const existingProp = existingItem.properties[existingPropIndex]!
-            const existingAtFrameIndex = existingProp.keyframes.findIndex((k) => k.frame === frame)
-
-            if (existingAtFrameIndex !== -1) {
-              const updatedKeyframes = [...existingProp.keyframes]
-              updatedKeyframes[existingAtFrameIndex] = {
-                ...updatedKeyframes[existingAtFrameIndex]!,
-                value,
-                easing,
-                easingConfig,
-              }
-              newIds.push(updatedKeyframes[existingAtFrameIndex]!.id)
-
-              const updatedProperties = [...existingItem.properties]
-              updatedProperties[existingPropIndex] = {
-                ...existingProp,
-                keyframes: updatedKeyframes,
-              }
-
-              newKeyframes = newKeyframes.map((ik, idx) =>
-                idx === existingItemIndex
-                  ? {
-                      ...existingItem,
-                      animationVersion: ANIMATION_CORE_VERSION,
-                      properties: updatedProperties,
-                    }
-                  : ik,
-              )
-            } else {
-              const updatedKeyframes = [...existingProp.keyframes, newKeyframe].sort(
-                (a, b) => a.frame - b.frame,
-              )
-              newIds.push(keyframeId)
-
-              const updatedProperties = [...existingItem.properties]
-              updatedProperties[existingPropIndex] = {
-                ...existingProp,
-                keyframes: updatedKeyframes,
-              }
-
-              newKeyframes = newKeyframes.map((ik, idx) =>
-                idx === existingItemIndex
-                  ? {
-                      ...existingItem,
-                      animationVersion: ANIMATION_CORE_VERSION,
-                      properties: updatedProperties,
-                    }
-                  : ik,
-              )
-            }
-          } else {
-            const updatedProperties = [
-              ...existingItem.properties,
-              { property, keyframes: [newKeyframe] },
-            ]
-            newIds.push(keyframeId)
-
-            newKeyframes = newKeyframes.map((ik, idx) =>
-              idx === existingItemIndex
-                ? {
-                    ...existingItem,
-                    animationVersion: ANIMATION_CORE_VERSION,
-                    properties: updatedProperties,
-                  }
-                : ik,
-            )
-          }
-        } else {
-          newIds.push(keyframeId)
-          newKeyframes = [
-            ...newKeyframes,
-            {
-              itemId,
-              animationVersion: ANIMATION_CORE_VERSION,
-              properties: [{ property, keyframes: [newKeyframe] }],
-            },
-          ]
-        }
-      }
-
-      return { keyframes: newKeyframes }
-    })
-
-    return newIds
+    const ids: string[] = []
+    set((state) => ({
+      keyframes: payloads.reduce((keyframes, payload) => {
+        const added = addScalarKeyframe(keyframes, payload)
+        ids.push(added.id)
+        return added.keyframes
+      }, state.keyframes),
+    }))
+    return ids
   },
 
   _updateKeyframe: (itemId, property, keyframeId, updates) =>
@@ -774,15 +630,11 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
               candidate.property === property
                 ? {
                     ...candidate,
-                    keyframes: existingAtFrame
-                      ? candidate.keyframes.map((keyframe) =>
-                          keyframe.frame === input.frame
-                            ? { ...newKeyframe, id: keyframe.id }
-                            : keyframe,
-                        )
-                      : [...candidate.keyframes, newKeyframe].sort(
-                          (left, right) => left.frame - right.frame,
-                        ),
+                    keyframes: insertKeyframe(
+                      candidate.keyframes,
+                      newKeyframe,
+                      input.easing !== undefined,
+                    ),
                   }
                 : candidate,
             ),

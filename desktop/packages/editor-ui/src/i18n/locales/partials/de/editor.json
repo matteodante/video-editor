@@ -49,7 +49,7 @@
       "unlockGroup": "Ebenengruppe entsperren",
       "lockGroup": "Ebenengruppe sperren",
       "lockedByLayerGroup": "Durch Ebenengruppe gesperrt",
-      "soloGroup": "Ebenengruppe solo",
+      "soloGroup": "Nur den Ton dieser Gruppe hören",
       "groupLayerCount": "{{count}} Ebenen",
       "reorderLayer": "Ziehen, um die Ebene neu anzuordnen",
       "reorderGroup": "Ziehen, um die Ebenengruppe neu anzuordnen",
@@ -64,7 +64,7 @@
       "lockLayer": "Ebene sperren",
       "lockAllLayersHint": "Umschalt + Klick sperrt oder entsperrt alle Ebenen",
       "disableSolo": "Solo deaktivieren",
-      "soloLayer": "Ebene solo",
+      "soloLayer": "Nur den Ton dieser Ebene hören",
       "inFrame": "Startframe",
       "outFrame": "Endframe",
       "inColumn": "Start",
@@ -326,6 +326,7 @@
       "hintSelectOne": "Ziehe einen Übergang auf einen gültigen Schnitt oder platziere Clips nebeneinander und wähle einen aus, um per Klick anzuwenden.",
       "hintSelectSingle": "Ziehe einen Übergang auf einen gültigen Schnitt oder wähle einen einzelnen Video- oder Bildclip aus, um per Klick anzuwenden.",
       "hintSelectClip": "Ziehe einen Übergang auf einen gültigen Schnitt oder wähle einen Video- oder Bildclip aus, um einen Übergang zu seinem Nachbarn hinzuzufügen.",
+      "shortened": "Die Clips haben am Schnitt wenig Reservematerial, daher dauert der Übergang {{count}} Fr. Kürze sie für einen längeren.",
       "category": {
         "basic": "Standard",
         "dissolve": "Überblendung",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "Meine Änderungen behalten & speichern",
       "dismiss": "Hinweis zu externen Änderungen schließen",
       "reloaded": "Neueste Änderungen vom Datenträger neu geladen",
+      "undoRestarted": "Dein Rückgängig-Verlauf beginnt hier neu.",
+      "copySuffix": {
+        "mine": "meine Änderungen",
+        "disk": "Version vom Datenträger"
+      },
+      "otherVersionKept": "Die andere Version bleibt als Projekt \"{{name}}\" erhalten",
       "reloadFailed": "Projekt konnte nicht vom Datenträger neu geladen werden",
       "saveConflict": "Das Projekt wurde auf dem Datenträger aktualisiert. Vor dem Speichern neu laden oder Überschreiben bestätigen."
     }

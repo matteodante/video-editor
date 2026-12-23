@@ -144,8 +144,12 @@ export function commitTransform3d({
   const patch: Record<string, unknown> = {}
   const clearedFlat: Record<string, number> = {}
 
-  // The flat anchor counts from the corner of the layer, the 3D one from its middle.
-  const corner = [(flat?.width ?? 0) / 2, (flat?.height ?? 0) / 2]
+  // The flat anchor counts from the corner of the layer, the 3D one from its middle. A clip may
+  // have no stored size, or an animated one, so the engine's answer comes first.
+  const size = useScene3DViewportStore.getState().layoutsByItemId[item.id]?.size
+  const corner = [(size?.[0] ?? flat?.width ?? 0) / 2, (size?.[1] ?? flat?.height ?? 0) / 2]
+  const owner = { kind: 'layer', id: item.id, compositionId } as const
+  const sent: Array<[Group, readonly number[]]> = []
   const vectors = new Set<Group>()
   for (const group of ['position', 'anchor'] as const) {
     const [x, y] = next[group]
@@ -160,9 +164,11 @@ export function commitTransform3d({
 
   for (const group of Object.keys(lanes) as Group[]) {
     let wroteStored = false
-    const values = latestAxes(item.id, group, stored[group]).map((value, axis) => {
+    const latest = latestAxes(owner, group, stored[group])
+    const values = latest.map((value, axis) => {
       const flatValue = flatValues[group]?.[axis]
-      const kept = value === 0 && flatValue ? flatValue : value
+      // A vector just sent has the flat value in it already, or cleared it.
+      const kept = value === 0 && flatValue && latest === stored[group] ? flatValue : value
       const edited = next[group][axis]!
       if (edited === shown[group][axis] || (vectors.has(group) && axis < 2)) return kept
       const property = lanes[group][axis]
@@ -187,7 +193,7 @@ export function commitTransform3d({
     })
     if (wroteStored) {
       patch[group] = values
-      rememberSentAxes(item.id, group, values)
+      sent.push([group, values])
     }
   }
   if (next.collapseTransformations !== stored.collapseTransformations) {
@@ -209,4 +215,5 @@ export function commitTransform3d({
     commands.push({ op: 'setTransform3d', ...scope, item_id: item.id, patch })
   }
   applyAutoKeyframeOperations(operations, commands)
+  for (const [group, values] of sent) rememberSentAxes(owner, group, values)
 }

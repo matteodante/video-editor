@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
+import { useProjectStore } from '@/features/media-library/deps/projects'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { compoundClipThumbnailService } from './compound-clip-thumbnail-service'
 
@@ -72,6 +73,46 @@ describe('compoundClipThumbnailService', () => {
     const cached = await compoundClipThumbnailService.getThumbnailBlobUrl('comp-thumb-1')
     expect(cached).toBe('blob:compound-thumb-1')
     expect(renderProjectFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a picture that was being drawn when a copy of the project was opened', async () => {
+    const composition = {
+      id: 'comp-thumb-1',
+      name: 'Compound Clip 1',
+      editorKind: 'composite-2d' as const,
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      durationInFrames: 100,
+      tracks: [],
+      items: [],
+      transitions: [],
+      keyframes: [],
+    }
+    const drawn: Array<(dataUrl: string) => void> = []
+    const renderProjectFrame = vi.fn(() => new Promise<string>((resolve) => drawn.push(resolve)))
+    ;(globalThis as { window?: unknown }).window = {
+      editorHost: { media: { renderProjectFrame } },
+    }
+    const open = (id: string) => useProjectStore.setState({ currentProject: { id } as never })
+    try {
+      open('original')
+      useCompositionsStore.getState().setCompositions([composition])
+      const first = compoundClipThumbnailService.getThumbnailBlobUrl('comp-thumb-1')
+      await vi.waitFor(() => expect(drawn).toHaveLength(1))
+
+      open('copy')
+      const second = compoundClipThumbnailService.getThumbnailBlobUrl('comp-thumb-1')
+      drawn[0]!(TINY_PNG_DATA_URL)
+      expect(await first).toBeNull()
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+
+      await vi.waitFor(() => expect(drawn).toHaveLength(2))
+      drawn[1]!(TINY_PNG_DATA_URL)
+      expect(await second).toBe('blob:compound-thumb-1')
+    } finally {
+      useProjectStore.setState({ currentProject: null })
+    }
   })
 
   it('returns null cleanly without throwing when native renderProjectFrame is absent', async () => {

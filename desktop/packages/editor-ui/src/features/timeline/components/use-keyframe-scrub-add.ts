@@ -133,7 +133,6 @@ export function useKeyframeScrubAdd({
       timelineActions.upsertVectorKeyframe(selectedItemForEditor.id, proxy.property, {
         frame,
         value,
-        easing: 'linear',
       })
       return true
     },

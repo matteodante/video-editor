@@ -49,7 +49,7 @@
       "unlockGroup": "Sblocca il gruppo di livelli",
       "lockGroup": "Blocca il gruppo di livelli",
       "lockedByLayerGroup": "Bloccato dal gruppo di livelli",
-      "soloGroup": "Solo il gruppo di livelli",
+      "soloGroup": "Ascolta solo questo gruppo",
       "groupLayerCount": "{{count}} livelli",
       "reorderLayer": "Trascina per riordinare il livello",
       "reorderGroup": "Trascina per riordinare il gruppo di livelli",
@@ -64,7 +64,7 @@
       "lockLayer": "Blocca livello",
       "lockAllLayersHint": "Maiusc+clic per bloccare o sbloccare tutti i livelli",
       "disableSolo": "Disattiva solo",
-      "soloLayer": "Solo livello",
+      "soloLayer": "Ascolta solo questo livello",
       "inFrame": "Fotogramma di ingresso",
       "outFrame": "Fotogramma di uscita",
       "inColumn": "In",
@@ -326,6 +326,7 @@
       "hintSelectOne": "Trascina una transizione su un taglio valido, oppure affianca delle clip e seleziona una clip per applicarla con un clic.",
       "hintSelectSingle": "Trascina una transizione su un taglio valido, oppure seleziona una singola clip video o immagine per applicarla con un clic.",
       "hintSelectClip": "Trascina una transizione su un taglio valido, oppure seleziona una clip video o immagine per aggiungere una transizione alla clip vicina.",
+      "shortened": "Le clip hanno poco materiale di riserva sul taglio, quindi la transizione dura {{count}} fr. Accorciale per farne una più lunga.",
       "category": {
         "basic": "Base",
         "dissolve": "Dissolvenza",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "Mantieni le mie modifiche e salva",
       "dismiss": "Chiudi avviso di modifica esterna",
       "reloaded": "Ultime modifiche ricaricate da disco",
+      "undoRestarted": "La cronologia degli annullamenti riparte da qui.",
+      "copySuffix": {
+        "mine": "le mie modifiche",
+        "disk": "versione su disco"
+      },
+      "otherVersionKept": "L’altra versione resta nel progetto \"{{name}}\"",
       "reloadFailed": "Impossibile ricaricare il progetto da disco",
       "saveConflict": "Il progetto è stato aggiornato su disco. Ricarica da disco o conferma la sovrascrittura prima di salvare."
     }

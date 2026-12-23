@@ -57,7 +57,11 @@ class CompoundClipThumbnailService {
 
     const showsPicture = cached !== undefined
     if (showsPicture) this.lastChangeAt = performance.now()
-    const isSuperseded = () => this.pending.get(compositionId)?.signature !== signature
+    const projectId = this.projectId
+    // The same promise, not only the same signature: a copy of a project has equal compositions.
+    const isSuperseded = () =>
+      this.pending.get(compositionId)?.promise !== promise ||
+      useProjectStore.getState().currentProject?.id !== projectId
     const currentUrl = () => this.thumbnailUrlCache.get(compositionId)?.url ?? null
     const draw = async () => {
       // Waits outside the queue, so a card without a picture never waits behind one that has it.
@@ -71,10 +75,10 @@ class CompoundClipThumbnailService {
       return this.inTurn(async () =>
         isSuperseded()
           ? null
-          : this.generateThumbnailBlobUrl(composition, compositions, signature, renderProjectFrame),
+          : this.generateThumbnailBlobUrl(composition, compositions, signature, renderProjectFrame, isSuperseded),
       )
     }
-    const promise = Promise.resolve()
+    const promise: Promise<string | null> = Promise.resolve()
       .then(draw)
       .then((url) => url ?? currentUrl())
       .finally(() => {
@@ -116,6 +120,7 @@ class CompoundClipThumbnailService {
     renderProjectFrame: NonNullable<
       NonNullable<NonNullable<typeof window.editorHost>['media']>['renderProjectFrame']
     >,
+    isSuperseded: () => boolean,
   ): Promise<string | null> {
     const compositionId = composition.id
 
@@ -141,14 +146,8 @@ class CompoundClipThumbnailService {
       })
       const targetFrame = getSubCompositionThumbnailFrame(composition.durationInFrames)
       const dataUrl = await renderProjectFrame(projectJson, targetFrame, mediaFiles)
-      const thumbnailBlob = dataUrlToBlob(dataUrl)
-
-      const nextUrl = URL.createObjectURL(thumbnailBlob)
-      const currentPending = this.pending.get(compositionId)
-      if (currentPending?.signature !== signature) {
-        URL.revokeObjectURL(nextUrl)
-        return this.thumbnailUrlCache.get(compositionId)?.url ?? null
-      }
+      if (isSuperseded()) return this.thumbnailUrlCache.get(compositionId)?.url ?? null
+      const nextUrl = URL.createObjectURL(dataUrlToBlob(dataUrl))
 
       const previous = this.thumbnailUrlCache.get(compositionId)
       if (previous && previous.url !== nextUrl) {

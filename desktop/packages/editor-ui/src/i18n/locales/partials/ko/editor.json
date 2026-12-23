@@ -49,7 +49,7 @@
       "unlockGroup": "레이어 그룹 잠금 해제",
       "lockGroup": "레이어 그룹 잠금",
       "lockedByLayerGroup": "레이어 그룹에 의해 잠김",
-      "soloGroup": "레이어 그룹 솔로",
+      "soloGroup": "이 그룹의 소리만 듣기",
       "groupLayerCount": "레이어 {{count}}개",
       "reorderLayer": "드래그하여 레이어 순서 변경",
       "reorderGroup": "드래그하여 레이어 그룹 순서 변경",
@@ -64,7 +64,7 @@
       "lockLayer": "레이어 잠금",
       "lockAllLayersHint": "Shift + 클릭하면 모든 레이어를 잠그거나 잠금 해제합니다",
       "disableSolo": "솔로 해제",
-      "soloLayer": "레이어 솔로",
+      "soloLayer": "이 레이어의 소리만 듣기",
       "inFrame": "시작 프레임",
       "outFrame": "종료 프레임",
       "inColumn": "시작",
@@ -326,6 +326,7 @@
       "hintSelectOne": "트랜지션을 유효한 컷 위로 드래그하거나, 클립을 나란히 배치하고 하나를 선택하면 클릭으로 적용할 수 있습니다.",
       "hintSelectSingle": "트랜지션을 유효한 컷 위로 드래그하거나, 비디오 또는 이미지 클립 하나를 선택하면 클릭으로 적용할 수 있습니다.",
       "hintSelectClip": "트랜지션을 유효한 컷 위로 드래그하거나, 비디오 또는 이미지 클립을 선택하여 인접 클립과의 사이에 트랜지션을 추가하세요.",
+      "shortened": "컷 지점의 여유 소스가 부족하여 트랜지션 길이가 {{count}}프레임입니다. 더 길게 하려면 클립을 트리밍하세요.",
       "category": {
         "basic": "기본",
         "dissolve": "디졸브",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "내 편집 유지 후 저장",
       "dismiss": "외부 변경 알림 닫기",
       "reloaded": "디스크에서 최신 변경 사항을 다시 불러왔습니다",
+      "undoRestarted": "실행 취소 기록이 여기서 다시 시작됩니다.",
+      "copySuffix": {
+        "mine": "내 편집",
+        "disk": "디스크 버전"
+      },
+      "otherVersionKept": "다른 버전은 \"{{name}}\" 프로젝트로 보관됩니다",
       "reloadFailed": "디스크에서 프로젝트를 다시 불러오지 못했습니다",
       "saveConflict": "디스크에서 프로젝트가 업데이트되었습니다. 저장하기 전에 다시 불러오거나 덮어쓰기를 확인하세요."
     }

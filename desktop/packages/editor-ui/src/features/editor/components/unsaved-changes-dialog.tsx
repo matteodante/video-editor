@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Save, Trash2 } from 'lucide-react'
 import { createLogger } from '@/shared/logging/logger'
+import { useSessionStore } from '@/features/editor/deps/timeline-store'
 
 const logger = createLogger('UnsavedChangesDialog')
 
@@ -48,6 +49,7 @@ export function UnsavedChangesDialog({
   }
 
   const handleDiscard = () => {
+    useSessionStore.getState().discardJournalOnReset()
     onOpenChange(false)
     navigate({ to: '/projects' })
   }
@@ -72,6 +74,7 @@ export function UnsavedChangesDialog({
         <AlertDialogFooter className="gap-2 sm:gap-0">
           <AlertDialogCancel disabled={isSaving}>{t('common.cancel')}</AlertDialogCancel>
           <Button
+            data-testid="unsaved-discard"
             variant="destructive"
             onClick={handleDiscard}
             disabled={isSaving}

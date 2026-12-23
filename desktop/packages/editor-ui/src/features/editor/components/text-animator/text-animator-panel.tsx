@@ -55,6 +55,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
   const primary = items[0]
   const itemIds = useMemo(() => items.map((item) => item.id), [items])
   const animators = primary?.textAnimators ?? []
+  const pathItemIds = items.filter((item) => item.textPath).map((item) => item.id)
   const textPath = primary?.textPath
 
   // Every selected text keeps its own animators: a change made on the first one's card is applied
@@ -268,7 +269,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 className="flex-1 min-w-0"
               />
               <KeyframeToggle
-                itemIds={itemIds}
+                itemIds={pathItemIds}
                 property="textPathFirstMargin"
                 currentValue={textPath.firstMargin}
               />
@@ -286,7 +287,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 className="flex-1 min-w-0"
               />
               <KeyframeToggle
-                itemIds={itemIds}
+                itemIds={pathItemIds}
                 property="textPathLastMargin"
                 currentValue={textPath.lastMargin}
               />
@@ -364,9 +365,16 @@ const AnimatorCard = memo(function AnimatorCard({
           {animator.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
         </button>
         <input
+          key={animator.name}
           type="text"
-          value={animator.name}
-          onChange={(e) => onChange({ ...animator, name: e.target.value })}
+          aria-label={t('textAnimator.name')}
+          defaultValue={animator.name}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          onBlur={(e) => {
+            if (e.target.value !== animator.name) onChange({ ...animator, name: e.target.value })
+          }}
           className="flex-1 min-w-0 rounded bg-transparent px-1 py-0.5 text-[11px] font-medium text-foreground focus:bg-background/60 focus:outline-none"
         />
         <button

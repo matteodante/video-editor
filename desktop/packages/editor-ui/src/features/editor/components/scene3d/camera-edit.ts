@@ -72,10 +72,6 @@ interface CommitCameraInput {
 export function commitCamera(input: CommitCameraInput): void {
   const { operations, patch } = planCameraEdit(input)
   const { stored, compositionId } = input
-  for (const group of ['position', 'rotation'] as const) {
-    const values = patch[group]
-    if (values) rememberSentAxes(stored.id, group, values)
-  }
   const commands: EditorCommand[] =
     Object.keys(patch).length > 0
       ? [
@@ -88,6 +84,10 @@ export function commitCamera(input: CommitCameraInput): void {
         ]
       : []
   applyAutoKeyframeOperations(operations, commands)
+  for (const group of ['position', 'rotation'] as const) {
+    const values = patch[group]
+    if (values) rememberSentAxes({ kind: 'camera', id: stored.id, compositionId }, group, values)
+  }
 }
 
 export function planCameraEdit({
@@ -96,13 +96,15 @@ export function planCameraEdit({
   next,
   frame,
   canvasWidth,
-}: Omit<CommitCameraInput, 'compositionId'>): {
+  compositionId,
+}: CommitCameraInput): {
   operations: AutoKeyframeOperation[]
   patch: Extract<EditorCommand, { op: 'updateCamera' }>['patch']
 } {
   const itemKeyframes = useKeyframesStore.getState().keyframesByItemId[stored.id]
   const operations: AutoKeyframeOperation[] = []
   const patch: Record<string, unknown> = {}
+  const owner = { kind: 'camera', id: stored.id, compositionId } as const
   const key = (property: AnimatableProperty, value: number): boolean => {
     const operation = getAutoKeyframeOperation(stored, itemKeyframes, property, value, frame)
     if (operation) operations.push(operation)
@@ -114,7 +116,7 @@ export function planCameraEdit({
     ['rotation', ROTATION],
   ] as const) {
     let changed = false
-    const values = latestAxes(stored.id, group, stored[group]).map((value, axis) => {
+    const values = latestAxes(owner, group, stored[group]).map((value, axis) => {
       const edited = next[group][axis]!
       if (edited === shown[group][axis] || key(properties[axis]!, edited)) return value
       changed = true

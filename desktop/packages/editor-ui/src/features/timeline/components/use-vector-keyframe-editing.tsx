@@ -321,7 +321,6 @@ export function useVectorKeyframeEditing({
       timelineActions.upsertVectorKeyframe(selectedItemForEditor.id, property, {
         frame: relativeFrame,
         value: nextValue,
-        easing: 'linear',
       })
     },
     [

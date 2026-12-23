@@ -122,7 +122,6 @@ function getGroupTextKeyframeOperation(
     property,
     frame: relativeFrame,
     value,
-    easing: 'linear',
   }
 }
 

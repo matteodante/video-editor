@@ -1589,6 +1589,30 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(await window.editorHost!.session!.revision()).toBe(before + 1)
   })
 
+  it('one value for an animated and a plain clip is one revision and one undo step', async () => {
+    const { applyKeyedAndStored, updateItems } = await import('./actions')
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'c1', trackId: 'v1', from: 0, durationInFrames: 50, mediaId: 'm1' }),
+      makeTimelineVideoItem({ id: 'c2', trackId: 'v1', from: 50, durationInFrames: 50, mediaId: 'm1' }),
+    ])
+    installTestSessionBridge()
+    const before = await window.editorHost!.session!.revision()
+    const undoDepth = useSessionStore.getState().undoDepth
+    applyKeyedAndStored(
+      [{ type: 'add', itemId: 'c1', property: 'volume', frame: 10, value: -6 }],
+      () => updateItems([{ id: 'c2', updates: { volume: -6 } }]),
+    )
+    await useSessionStore.getState().flush()
+    const lanes = useKeyframesStore.getState().keyframesByItemId['c1']?.properties
+    expect(lanes?.map((lane) => lane.property)).toEqual(['volume'])
+    expect(useItemsStore.getState().itemById['c2']?.volume).toBe(-6)
+    expect(await window.editorHost!.session!.revision()).toBe(before + 1)
+    expect(useSessionStore.getState().undoDepth).toBe(undoDepth + 1)
+  })
+
   it('updateItem clears motionBlur and speedCurve when setting isReversed and updates speedCurve on duration change', async () => {
     const { updateItem } = await import('./actions/item-actions')
     useItemsStore.getState().setTracks([

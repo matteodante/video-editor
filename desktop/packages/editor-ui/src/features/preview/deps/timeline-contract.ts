@@ -7,6 +7,7 @@ export {
   addItemOnNewTrack,
   addItemWithLinkedAudio,
   applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   buildDroppedMediaTimelineItem,
   buildSubCompositionInput,
   buildSubCompositionPreviewSignature,

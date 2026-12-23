@@ -12,6 +12,7 @@ import {
   registerSessionContextSync,
 } from './composition-navigation-store'
 import { useEditorStore } from '@/shared/state/editor'
+import { storePendingDrafts } from '@/shared/ui/property-controls/pending-drafts'
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
 import {
@@ -747,7 +748,10 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
   }
 })
 
-registerBeforeNavigationAbort(() => useSessionStore.getState().abortInteractiveTransactions('context-switch'))
+registerBeforeNavigationAbort(() => {
+  storePendingDrafts()
+  useSessionStore.getState().abortInteractiveTransactions('context-switch')
+})
 registerSessionContextSync((compositionId) => useSessionStore.getState().setActiveContext(compositionId))
 
 let lastObservedWorkspace = useEditorStore.getState().workspace

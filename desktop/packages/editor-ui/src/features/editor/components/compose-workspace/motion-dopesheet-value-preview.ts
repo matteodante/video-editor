@@ -160,7 +160,6 @@ export function previewMotionDopesheetPropertyValue({
     keyframesStore._upsertVectorKeyframe(itemId, vectorProp, {
       frame: relativeFrame,
       value: applyVectorAxisValue(vectorProp, resolved, axis, value),
-      easing: 'linear',
     })
     return
   }

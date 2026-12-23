@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Textarea } from '@/components/ui/textarea'
+import { usePendingDraft } from '@/shared/ui/property-controls'
 
 const COMMIT_AFTER_MS = 1000
 
@@ -21,43 +22,33 @@ interface DraftTextareaProps {
  */
 export function DraftTextarea({ value, onChange, onLiveChange, ...props }: DraftTextareaProps) {
   const [draft, setDraft] = useState<string | null>(null)
-  const pending = useRef<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const store = useRef(onChange)
-  store.current = onChange
-
-  const commit = useCallback(() => {
+  const text = useRef('')
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const typed = usePendingDraft(() => {
     clearTimeout(timer.current)
-    const text = pending.current
-    if (text === null) return
-    pending.current = null
-    store.current(text)
-  }, [])
-
-  useEffect(() => commit, [commit])
+    onChange(text.current)
+  })
 
   // The stored text caught up, or someone else changed it: the draft has nothing left to say.
   useEffect(() => {
-    if (pending.current === null) setDraft(null)
-  }, [value])
+    if (!typed.isHeld()) setDraft(null)
+  }, [value, typed])
 
   return (
     <Textarea
       {...props}
       value={draft ?? value}
       onChange={(event) => {
-        const text = event.target.value
-        pending.current = text
-        setDraft(text)
-        onLiveChange(text)
+        text.current = event.target.value
+        typed.hold()
+        setDraft(event.target.value)
+        onLiveChange(event.target.value)
         clearTimeout(timer.current)
-        timer.current = setTimeout(commit, COMMIT_AFTER_MS)
+        timer.current = setTimeout(typed.store, COMMIT_AFTER_MS)
       }}
-      onBlur={commit}
+      onBlur={typed.store}
       onKeyDown={(event) => {
         if (event.key === 'Escape') event.currentTarget.blur()
-        // The editor's undo works on stored steps, so the letters being typed must be one first.
-        if (event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey)) commit()
       }}
     />
   )

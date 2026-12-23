@@ -1,6 +1,10 @@
 import type { TFunction } from 'i18next'
 import type { TextItem, TextSpan } from '@/types/timeline'
-import { getTextItemPrimaryText } from '@/shared/utils/text-item-spans'
+import {
+  buildTextItemLabelFromText,
+  getTextItemPrimaryText,
+  getTextItemSpans,
+} from '@/shared/utils/text-item-spans'
 import type { TextLayoutMode } from '@/shared/utils/text-layout-drafts'
 
 export function normalizeTextShadow(
@@ -35,30 +39,68 @@ export function getLayoutDraftKey(
   return layout === 'two' ? 'twoSpans' : 'threeSpans'
 }
 
-export interface SpanEditTextParams {
-  sanitizedSpans: TextSpan[] | undefined
-  collapseToSingle: boolean
-  activeEditorSpans: TextSpan[]
-  firstTextItem: TextItem | undefined
-  sharedText: string | undefined
+/**
+ * What one edit of the line at `index` changes in a title: its text and its other styles stay its
+ * own. Null when the title has no such line or already looks like that.
+ */
+export function editTextLine(
+  item: TextItem,
+  index: number,
+  patch: Partial<TextSpan>,
+): Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label' | 'fontSize'> | null {
+  const lines = getTextItemSpans(item)
+  const line = lines[index]
+  if (!line) return null
+  // The size of a title with one line is the size of the title, which can be animated.
+  const { fontSize, ...rest } = patch
+  const titleSize = lines.length === 1 ? fontSize : undefined
+  const shown = titleSize === undefined ? line : { ...line, fontSize: line.fontSize ?? item.fontSize }
+  const isSame = Object.entries(patch).every(([key, value]) => shown[key as keyof TextSpan] === value)
+  if (isSame) return null
+  lines[index] =
+    titleSize === undefined ? { ...line, ...patch } : { ...line, ...rest, fontSize: undefined }
+  const text = lines.map((entry) => entry.text).join('\n')
+  return {
+    text,
+    textSpans: lines,
+    ...(patch.text === undefined ? {} : { label: buildTextItemLabelFromText(text) }),
+    ...(titleSize === undefined ? {} : { fontSize: titleSize }),
+  }
 }
 
-export function getSpanEditPlainText({
-  sanitizedSpans,
-  collapseToSingle,
-  activeEditorSpans,
-  firstTextItem,
-  sharedText,
-}: SpanEditTextParams): string {
-  if (sanitizedSpans) {
-    return sanitizedSpans.map((span) => span.text).join('\n')
+/** A style preset with the words of the title in place of its sample text, line by line. */
+export function fillPresetWithOwnText(item: TextItem, preset: Partial<TextItem>): Partial<TextItem> {
+  const own = getTextItemSpans(item).map((line) => line.text)
+  const lines = preset.textSpans
+  if (!lines?.length) {
+    const text = own.join('\n')
+    return { ...preset, text, label: buildTextItemLabelFromText(text) }
   }
+  // One line of text is the headline, which a preset of three lines has in the middle.
+  const first = own.length === 1 && lines.length >= 3 ? 1 : 0
+  const textSpans = lines.map((line, i) => ({ ...line, text: own[i - first] ?? line.text }))
+  textSpans.push(...own.slice(lines.length).map((text) => ({ ...lines.at(-1), text })))
+  const text = textSpans.map((line) => line.text).join('\n')
+  return { ...preset, text, textSpans, label: buildTextItemLabelFromText(text) }
+}
 
-  if (!collapseToSingle) {
-    return sharedText ?? firstTextItem?.text ?? ''
+/** One line of the selected titles as the inspector shows it; undefined where they differ. */
+export function getSharedTextLine(items: readonly TextItem[], index: number) {
+  const lines = items.flatMap((item) => {
+    const line = getTextItemSpans(item)[index]
+    return line ? [{ text: line.text, ...getSpanEditorTypography(line, item) }] : []
+  })
+  const shared = <T,>(read: (line: (typeof lines)[number]) => T): T | undefined => {
+    const values = new Set(lines.map(read))
+    return values.size === 1 ? [...values][0] : undefined
   }
-
-  return activeEditorSpans[0]?.text ?? (firstTextItem ? getTextItemPrimaryText(firstTextItem) : '')
+  return {
+    text: shared((line) => line.text),
+    fontFamily: shared((line) => line.fontFamily),
+    fontSize: shared((line) => line.fontSize),
+    fontWeight: shared((line) => line.fontWeight),
+    letterSpacing: shared((line) => line.letterSpacing),
+  }
 }
 
 interface SpanEditorTypography {
@@ -68,7 +110,7 @@ interface SpanEditorTypography {
   letterSpacing: number
 }
 
-export function getSpanEditorTypography(
+function getSpanEditorTypography(
   span: TextSpan,
   fallbackItem: TextItem,
 ): SpanEditorTypography {

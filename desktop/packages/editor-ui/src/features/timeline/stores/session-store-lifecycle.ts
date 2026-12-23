@@ -67,6 +67,7 @@ interface SessionLifecycleBundle {
     | 'discardDivergentJournal'
     | 'dismissDivergentJournal'
     | 'resetSession'
+    | 'discardJournalOnReset'
   >
 }
 
@@ -167,6 +168,8 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
   ): Promise<number> => {
     try {
       const rev = await bridge.openWithJournal(JSON.stringify(doc), journalPath, media)
+      // An agent's file leaves out what has a default: once the queue is empty, show the engine's reading.
+      runtime.projectionStale = true
       runtime.refusedOpen = null
       runtime.lastAcceptedDoc = doc
       runtime.lastAcceptedRevision = rev
@@ -377,6 +380,9 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         })
         return null
       }
+      // The session left before may still be closing, or removing a journal the person gave up.
+      await runtime.dispatchChain
+      if (openGen !== runtime.sessionGeneration) return null
       const skipJournalRecovery = options?.skipJournalRecovery === true
       const status = skipJournalRecovery ? null : await bridge.checkJournal(journalPath)
       if (openGen !== runtime.sessionGeneration) return null
@@ -735,14 +741,21 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
       )
     },
 
+    discardJournalOnReset: () => {
+      runtime.discardJournalOnReset = true
+    },
+
     resetSession: () => {
       resetRuntimeMediaOverlay()
       runtime.sessionGeneration += 1
       const bridge = getSessionBridge()
       if (bridge?.closeSession && get().sessionOpen) {
-        void enqueueBridgeTask(async () => {
-          await bridge.closeSession!()
-        })
+        void enqueueBridgeTask(() => bridge.closeSession!())
+      }
+      const abandonedJournal = runtime.discardJournalOnReset ? get().activeJournalPath : null
+      runtime.discardJournalOnReset = false
+      if (bridge && abandonedJournal) {
+        void enqueueBridgeTask(() => bridge.discardJournal(abandonedJournal))
       }
       runtime.activeTransactions.clear()
       resetRuntimeTransactionBuffers(runtime)

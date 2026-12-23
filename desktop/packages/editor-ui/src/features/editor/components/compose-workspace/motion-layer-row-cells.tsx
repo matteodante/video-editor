@@ -267,6 +267,12 @@ function MotionLayerLockToggle({
   )
 }
 
+export const AUDIBLE_LAYER_TYPES: ReadonlySet<TimelineItem['type']> = new Set([
+  'video',
+  'audio',
+  'composition',
+])
+
 interface MotionLayerSoloToggleProps {
   item: TimelineItem
   track: TimelineTrack | undefined
@@ -275,7 +281,8 @@ interface MotionLayerSoloToggleProps {
 }
 
 function MotionLayerSoloToggle({ item, track, t, updateLayerTrack }: MotionLayerSoloToggleProps) {
-  if (item.type === 'controller') {
+  // Solo isolates sound only, so silent layers do not offer it.
+  if (!AUDIBLE_LAYER_TYPES.has(item.type)) {
     return <span className="h-5 w-5 shrink-0" aria-hidden="true" />
   }
   return (

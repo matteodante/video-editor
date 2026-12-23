@@ -4,6 +4,7 @@
     "hint": "Staple Animatoren pro Zeichen, Wort oder Zeile mit Bereichs- und Wiggly-Selektoren.",
     "addAnimator": "Animator hinzufügen",
     "defaultName": "Animator {{index}}",
+    "name": "Name des Animators",
     "empty": "Noch keine Textanimatoren. Füge einen hinzu, um Zeichen, Wörter oder Zeilen zu animieren.",
     "enable": "Animator aktivieren",
     "disable": "Animator deaktivieren",

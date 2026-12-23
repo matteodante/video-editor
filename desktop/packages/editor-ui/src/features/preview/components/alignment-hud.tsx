@@ -18,7 +18,7 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSettingsStore } from '@/features/preview/deps/settings'
 import {
-  applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   updateItemsTransformMap,
   useItemsStore,
   useKeyframesStore,
@@ -213,12 +213,12 @@ const AlignmentToolbarCore = memo(function AlignmentToolbarCore({
         }
       }
 
-      if (autoOps.length > 0) {
-        applyAutoKeyframeOperations(autoOps)
-      }
-      if (baseUpdates.size > 0) {
-        updateItemsTransformMap(baseUpdates, { operation: 'move' })
-      }
+      applyKeyedAndStored(
+        autoOps,
+        baseUpdates.size > 0
+          ? () => updateItemsTransformMap(baseUpdates, { operation: 'move' })
+          : null,
+      )
     },
     [
       selectedVisualItems,

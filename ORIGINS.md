@@ -353,7 +353,12 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.ts` | `v2` | `layerStyle:` and `timeRemap` lanes, base values, and playhead display values |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.test.ts` | `v2` | Vitest specs for layer style and time remap lanes, ranges, labels, dopesheet groups, and cross-layer effect lanes |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/pending-drafts.ts` | `v2` | typed text not stored yet, stored before undo, navigation, another selection or the end of the page |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/pending-drafts.test.ts` | `v2` | Vitest specs for storing and forgetting typed text |
+| `desktop/packages/editor-ui/src/features/editor/hooks/use-store-pending-drafts.ts` | `v2` | stores typed text when the selection changes or the page ends |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/keyed-and-stored.ts` | `v2` | keys for the animated part of an edit and stored values for the rest, as one undo step |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/text-section-utils.test.ts` | `v2` | Vitest specs for editing one line of several titles and for presets that keep the words |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/draft-textarea.tsx` | `v2` | text field that shows typing at once and stores it as one undo step |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.tsx` | `v2` | Time Remap switch and nested-time field with keyframe toggle for a composition clip |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.test.tsx` | `v2` | Vitest render specs for the Time Remap section |
@@ -376,6 +381,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/composition-navigation-path.test.ts` | `v2` | path of the open composition and media of the waiting film |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/split-selection.test.ts` | `v2` | which clips a cut at the playhead takes |
 | `desktop/packages/editor-ui/src/infrastructure/storage/workspace-fs/paths.test.ts` | `v2` | file names Windows accepts |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.ts` | `v2` | adding a key without changing the curve it lands on |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.test.ts` | `v2` | Vitest specs for cut easing curves |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.test.ts` | `v2` | stored values under text lanes |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | camera edits as patches and keyframes |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |

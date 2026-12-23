@@ -438,11 +438,15 @@ fn multi_camera_views_active_vs_top_show_distinct_depth_layout() {
                     }}
                 ],
                 "transitions": [],
-                "keyframes": []
+                "keyframes": [],
+                "scene3d": {{"fog": {{"mode": "linear", "color": [1, 1, 1], "start": 540, "end": 560}}}}
             }}
         }}"##
     );
     let project = Project::parse(&json).expect("parse multi-camera scene");
+    // Beyond both planes for the film's camera, in front of them for the far Top view, which
+    // must stay readable.
+    assert!(project.timeline.scene_3d().fog.is_some());
     let mut media = HashMap::new();
     media.insert(
         "red".into(),

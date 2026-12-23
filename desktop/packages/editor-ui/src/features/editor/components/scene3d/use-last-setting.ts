@@ -1,4 +1,5 @@
 import { useProjectStore } from '@/features/editor/deps/projects'
+import { getActiveSessionCompositionId } from '@/features/editor/deps/timeline-store'
 
 const lastSettings = new Map<string, unknown>()
 
@@ -14,7 +15,7 @@ export function useLastSetting<T>(
   createDefault: () => T,
 ): () => T {
   const projectId = useProjectStore((state) => state.currentProject?.id)
-  const key = JSON.stringify([projectId, kind, scope])
+  const key = JSON.stringify([projectId, getActiveSessionCompositionId(), kind, scope])
   if (value !== null) lastSettings.set(key, value)
   return () => (lastSettings.has(key) ? (lastSettings.get(key) as T) : createDefault())
 }

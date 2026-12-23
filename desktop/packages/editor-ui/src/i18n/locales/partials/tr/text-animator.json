@@ -4,6 +4,7 @@
     "hint": "Aralık ve Wiggly seçicileriyle karakter, kelime veya satır bazlı animatörler yığınlayın.",
     "addAnimator": "Animatör Ekle",
     "defaultName": "Animatör {{index}}",
+    "name": "Animatör adı",
     "empty": "Henüz metin animatörü yok. Karakterleri, kelimeleri veya satırları canlandırmak için bir tane ekleyin.",
     "enable": "Animatörü etkinleştir",
     "disable": "Animatörü devre dışı bırak",

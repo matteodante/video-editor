@@ -1546,7 +1546,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
           >
             <MotionGroupNameCell
               track={row.track}
-              layerCount={row.items.length}
+              layers={row.items}
               groupItemIds={groupItemIds}
               renameTarget={renameTarget}
               renameDraft={renameDraft}

@@ -1200,7 +1200,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
               property,
               frame: relativeFrame,
               value,
-              easing: 'linear',
             })
             continue
           }

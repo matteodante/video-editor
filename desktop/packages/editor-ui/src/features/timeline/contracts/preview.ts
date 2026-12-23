@@ -39,6 +39,7 @@ export {
   addItem,
   addItemOnNewTrack,
   applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   commitMaskEdit,
   setItemEffects,
   setTracks,

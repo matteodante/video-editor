@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
+import { toast } from 'sonner'
 import { create } from 'zustand'
 import { isRevisionConflictError, type WorkspaceBridge } from '@editor/host-bridge'
 import type { Project } from '@/types/project'
+import { i18n } from '@/i18n'
 import { createLogger } from '@/shared/logging/logger'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
@@ -323,6 +325,7 @@ export function createExternalProjectSyncController(
     if (beforeReloadState.projectId === projectId || beforeReloadState.projectId === null) {
       beforeReloadState.setSyncState({ status: 'reloading', projectId })
     }
+    const hadUndo = sessionState.canUndo
     try {
       const reloaded = await reloadProject(projectId, diskProject, { allowDiscardDirty: false })
       if (!disposed) {
@@ -342,6 +345,11 @@ export function createExternalProjectSyncController(
           if (cur.projectId === projectId) {
             cur.setSyncState({ status: 'idle', projectId })
           }
+          // One notice, renewed: an agent may save many times in a row.
+          toast.info(i18n.t('editor.externalSync.reloaded'), {
+            id: 'external-project-reloaded',
+            ...(hadUndo ? { description: i18n.t('editor.externalSync.undoRestarted') } : {}),
+          })
         }
       }
     } catch (error) {
@@ -536,6 +544,45 @@ export async function keepLocalEditsAndSave(
   }
 }
 
+/**
+ * Stores the version that is about to be given up in a conflict as a project of its own.
+ * `null` when that version cannot be read, so there is nothing to keep.
+ */
+export async function copyConflictVersion(
+  projectId: string,
+  version: 'mine' | 'disk',
+  suffixLabel: string,
+): Promise<Project | null> {
+  if (useProjectStore.getState().currentProject?.id !== projectId) return null
+  const host = typeof window !== 'undefined' ? window.editorHost : undefined
+  let projectJson: string | null = null
+  if (version === 'mine') {
+    await useSessionStore.getState().flush()
+    const { sessionOpen, lastCommittedDoc } = useSessionStore.getState()
+    if (useProjectStore.getState().currentProject?.id !== projectId) return null
+    if (sessionOpen && host?.session) projectJson = await host.session.projectJson()
+    else if (lastCommittedDoc) projectJson = JSON.stringify(lastCommittedDoc)
+  } else if (host?.workspace) {
+    const { workspace } = host
+    const project = await readExternalProjectFromDisk(projectId, (path) => workspace.readText(path))
+    projectJson = project ? JSON.stringify(project) : null
+  }
+  if (projectJson === null) return null
+  return storeRecoveredCopy(projectId, projectJson, suffixLabel)
+}
+
+async function storeRecoveredCopy(
+  projectId: string,
+  projectJson: string,
+  suffixLabel: string,
+): Promise<Project> {
+  const copy = await createRecoveredProjectCopy(projectId, projectJson, suffixLabel)
+  useProjectStore.setState((state) => ({
+    projects: [copy, ...state.projects.filter((p) => p.id !== copy.id)],
+  }))
+  return copy
+}
+
 export async function saveDivergentJournalAsCopy(
   projectId: string,
   suffixLabel = 'Recovered',
@@ -546,10 +593,7 @@ export async function saveDivergentJournalAsCopy(
   }
   const extracted = await session.extractDivergentJournalSnapshot(projectId)
   if (!extracted) return null
-  const copy = await createRecoveredProjectCopy(projectId, extracted.projectJson, suffixLabel)
-  useProjectStore.setState((state) => ({
-    projects: [copy, ...state.projects.filter((p) => p.id !== copy.id)],
-  }))
+  const copy = await storeRecoveredCopy(projectId, extracted.projectJson, suffixLabel)
   await useSessionStore.getState().discardDivergentJournal({
     projectId,
     backupPath: extracted.backupPath,

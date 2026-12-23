@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Blend, Info } from 'lucide-react'
+import { toast } from 'sonner'
 import { TransitionPreview } from './transition-preview/transition-preview'
 import {
   addTransition,
@@ -17,6 +18,7 @@ import type {
   FlipDirection,
   PresentationConfig,
 } from '@/types/transition'
+import { TRANSITION_CONFIGS } from '@/types/transition'
 import { cn } from '@/shared/ui/cn'
 import { transitionRegistry } from '@/shared/timeline/transitions'
 import { TRANSITION_DRAG_MIME, useTransitionDragStore } from '@/shared/state/transition-drag'
@@ -225,7 +227,7 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
       if (hasExisting && existingTransitionId) {
         updateTransition(existingTransitionId, { presentation, direction })
       } else {
-        addTransition(
+        const added = addTransition(
           leftClipId,
           rightClipId,
           'crossfade',
@@ -233,9 +235,14 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
           presentation,
           direction,
         )
+        if (added && info.suggestedDurationInFrames < TRANSITION_CONFIGS.crossfade.defaultDuration) {
+          toast.warning(
+            t('editor.transitions.shortened', { count: info.suggestedDurationInFrames }),
+          )
+        }
       }
     },
-    [],
+    [t],
   )
 
   const hasValidClickTarget = !!adjacentInfo && (adjacentInfo.hasExisting || adjacentInfo.canApply)

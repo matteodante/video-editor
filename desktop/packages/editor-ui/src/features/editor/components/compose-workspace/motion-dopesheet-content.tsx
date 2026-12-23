@@ -1162,7 +1162,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       upsertVectorKeyframe(item.id, property, {
         frame: relativeFrame,
         value: applyMotionVectorAxisValue(property, currentValue, axis, value),
-        easing: 'linear',
       })
       return true
     },
@@ -1689,7 +1688,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
               upsertVectorKeyframe(item.id, vectorProxy.property, {
                 frame: propertyRelativeFrame,
                 value,
-                easing: 'linear',
               })
               return
             }

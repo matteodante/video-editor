@@ -7,7 +7,7 @@ import { i18n } from '@/i18n'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
-import { updateItem, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
+import { updateItem, updateItems, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import {
   buildCueText,
@@ -125,6 +125,29 @@ interface VirtualTranscriptSubtitleEditorProps {
   canvasHeight: number
 }
 
+type TranscriptClip = VirtualTranscriptSubtitleEditorProps['clips'][number]
+
+/** Changes the captions of every clip as one undo step. */
+function updateTranscriptCaptions(
+  clips: readonly TranscriptClip[],
+  change: (
+    captions: TranscriptClip['transcriptCaptions'],
+  ) => Partial<TranscriptClip['transcriptCaptions']>,
+): void {
+  updateItems(
+    clips.map(({ id, transcriptCaptions }) => ({
+      id,
+      updates: {
+        transcriptCaptions: {
+          ...transcriptCaptions,
+          ...change(transcriptCaptions),
+          updatedAt: Date.now(),
+        },
+      } as Partial<TimelineItem>,
+    })),
+  )
+}
+
 const VirtualTranscriptSubtitleEditor = memo(function VirtualTranscriptSubtitleEditor({
   clips,
   canvasWidth,
@@ -161,33 +184,16 @@ const VirtualTranscriptSubtitleEditor = memo(function VirtualTranscriptSubtitleE
 
   const applyStylePatch = useCallback(
     (patch: Partial<SubtitleSegmentItem | TextItem>) => {
-      for (const clip of clips) {
-        updateItem(clip.id, {
-          transcriptCaptions: {
-            ...clip.transcriptCaptions,
-            style: {
-              ...(clip.transcriptCaptions.style ?? {}),
-              ...patch,
-            },
-            updatedAt: Date.now(),
-          },
-        } as Partial<TimelineItem>)
-      }
+      updateTranscriptCaptions(clips, (captions) => ({
+        style: { ...(captions.style ?? {}), ...patch },
+      }))
     },
     [clips],
   )
 
   const setCaptionsVisible = useCallback(
     (enabled: boolean) => {
-      for (const clip of clips) {
-        updateItem(clip.id, {
-          transcriptCaptions: {
-            ...clip.transcriptCaptions,
-            enabled,
-            updatedAt: Date.now(),
-          },
-        } as Partial<TimelineItem>)
-      }
+      updateTranscriptCaptions(clips, () => ({ enabled }))
     },
     [clips],
   )

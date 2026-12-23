@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EditorCommand } from '@editor/host-bridge'
+import type { EditorCommand, LayerLayout3d } from '@editor/host-bridge'
 import { useItemsStore, useKeyframesStore, useSessionStore } from '@/features/preview/deps/timeline-store'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import { commitTransform3d } from './layer3d-values'
-import { createDefaultTransform3D } from './scene3d-viewport-store'
+import { createDefaultTransform3D, useScene3DViewportStore } from './scene3d-viewport-store'
 
 const real = useSessionStore.getState()
 const shown = createDefaultTransform3D(true)
@@ -65,6 +65,33 @@ describe('commitTransform3d', () => {
     })
   })
 
+  it('forgets what an undo took back', () => {
+    useSessionStore.setState({ redoDepth: 0 })
+    edit({}, { position: [10, 0, 0] })
+    useSessionStore.setState({ redoDepth: 1 })
+    sent.length = 0
+    edit({}, { position: [0, 20, 0] })
+    expect(patches()).toEqual([{ position: [0, 20, 0] }])
+    useSessionStore.setState({ redoDepth: 0 })
+  })
+
+  it('does not bring back a flat value that was just set to zero', () => {
+    const moved = { ...card, transform: { ...card.transform, x: 100 } } as TimelineItem
+    const at = (next: readonly [number, number, number], from: readonly [number, number, number]) =>
+      commitTransform3d({
+        item: moved,
+        record,
+        shown: { ...shown, position: from },
+        next: { ...shown, position: next },
+        frame: 10,
+        compositionId: undefined,
+      })
+    at([0, 0, 0], [100, 0, 0])
+    sent.length = 0
+    at([0, 20, 0], [0, 0, 0])
+    expect(patches()).toContainEqual({ position: [0, 20, 0] })
+  })
+
   it('writes the anchor where the renderer reads it when the flat one is animated', () => {
     const keyframe = { id: 'k', frame: 0, value: 100, easing: 'linear' as const }
     useKeyframesStore
@@ -79,5 +106,28 @@ describe('commitTransform3d', () => {
       [0, 100],
       [10, 115],
     ])
+  })
+
+  it('takes the size from the engine for a clip that stores none', () => {
+    const keyframe = { id: 'k', frame: 0, value: 960, easing: 'linear' as const }
+    useKeyframesStore
+      .getState()
+      .setKeyframes([
+        { itemId: 'card', properties: [{ property: 'anchorX', keyframes: [keyframe] }] } as ItemKeyframes,
+      ])
+    useScene3DViewportStore.setState({
+      layoutsByItemId: { card: { id: 'card', size: [1920, 1080] } as unknown as LayerLayout3d },
+    })
+    commitTransform3d({
+      item: { ...card, transform: undefined } as TimelineItem,
+      record,
+      shown,
+      next: { ...shown, anchor: [15, 0, 0] },
+      frame: 10,
+      compositionId: undefined,
+    })
+    useScene3DViewportStore.setState({ layoutsByItemId: {} })
+    const lane = useKeyframesStore.getState().keyframesByItemId.card!.properties[0]!
+    expect(lane.keyframes[1]!.value).toBe(975)
   })
 })

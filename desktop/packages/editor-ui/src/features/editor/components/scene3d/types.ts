@@ -119,6 +119,8 @@ export interface Fog3DState {
   color: Vec3
   start: number
   end: number
+  /** Set by agents; while present the engine uses it instead of `end` for the exponential mode. */
+  density?: number
 }
 
 export interface MotionBlur3DState {
@@ -529,6 +531,7 @@ export function hydrateScene3DEnvironment(raw: unknown): Scene3DEnvironmentState
       color: vec3(f.color, d.color),
       start,
       end,
+      ...(typeof f.density === 'number' && f.density > 0 ? { density: f.density } : {}),
     }
   }
   let motionBlur: MotionBlur3DState | null = null

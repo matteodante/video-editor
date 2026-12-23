@@ -99,23 +99,29 @@ function CameraFields({
   )
   // The edit shows at once and gives way to the engine's answer. While the keyframed values of a
   // new revision are on their way the stored ones are not what the picture shows.
-  const [pending, setPending] = useState<{ frame: number; camera: Camera3DState } | null>(null)
+  const revision = useSessionStore((s) => s.revision)
+  const [pending, setPending] = useState<{
+    frame: number
+    revision: number
+    camera: Camera3DState
+  } | null>(null)
   const answered = evaluated !== null || isPlaying
   useEffect(() => {
-    if (answered) setPending(null)
-  }, [answered, atPlayhead])
+    // An answer about the document before the edit says nothing about it.
+    if (answered) setPending((edit) => (edit?.revision === revision ? edit : null))
+  }, [answered, atPlayhead, revision])
   const shown = pending?.frame === frame ? pending.camera : atPlayhead
 
   const handleChange = useCallback(
     (next: Camera3DState) => {
       const at = usePlaybackStore.getState().currentFrame
-      const edit = { frame: at, camera: next }
-      const { revision, flush } = useSessionStore.getState()
+      const { revision: before, flush } = useSessionStore.getState()
+      const edit = { frame: at, revision: before, camera: next }
       setPending(edit)
       commitCamera({ stored, shown, next, frame: at, canvasWidth, compositionId })
       // A refused edit leaves the revision where it was, and no answer comes to replace it.
       void flush().then(() => {
-        if (useSessionStore.getState().revision !== revision) return
+        if (useSessionStore.getState().revision !== before) return
         setPending((current) => (current === edit ? null : current))
       })
     },

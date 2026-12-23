@@ -49,7 +49,7 @@
       "unlockGroup": "Desbloquear grupo de camadas",
       "lockGroup": "Bloquear grupo de camadas",
       "lockedByLayerGroup": "Bloqueada pelo grupo de camadas",
-      "soloGroup": "Grupo de camadas em solo",
+      "soloGroup": "Ouvir só este grupo",
       "groupLayerCount": "{{count}} camadas",
       "reorderLayer": "Arraste para reordenar a camada",
       "reorderGroup": "Arraste para reordenar o grupo de camadas",
@@ -64,7 +64,7 @@
       "lockLayer": "Bloquear camada",
       "lockAllLayersHint": "Shift + clique para bloquear ou desbloquear todas as camadas",
       "disableSolo": "Desativar solo",
-      "soloLayer": "Camada em solo",
+      "soloLayer": "Ouvir só esta camada",
       "inFrame": "Quadro de entrada",
       "outFrame": "Quadro de saída",
       "inColumn": "Entrada",
@@ -326,6 +326,7 @@
       "hintSelectOne": "Arraste uma transição para um corte válido ou coloque clipes lado a lado e selecione um para aplicar com clique.",
       "hintSelectSingle": "Arraste uma transição para um corte válido ou selecione um único clipe de vídeo ou imagem para aplicar com clique.",
       "hintSelectClip": "Arraste uma transição para um corte válido ou selecione um clipe de vídeo ou imagem para adicionar uma transição ao seu vizinho.",
+      "shortened": "Os clipes têm pouco material de sobra no corte, por isso a transição dura {{count}} qd. Apare-os para fazer uma mais longa.",
       "category": {
         "basic": "Básica",
         "dissolve": "Dissolução",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "Manter minhas edições e salvar",
       "dismiss": "Dispensar aviso de alteração externa",
       "reloaded": "Últimas alterações recarregadas do disco",
+      "undoRestarted": "Seu histórico de desfazer recomeça aqui.",
+      "copySuffix": {
+        "mine": "minhas edições",
+        "disk": "versão do disco"
+      },
+      "otherVersionKept": "A outra versão foi mantida no projeto \"{{name}}\"",
       "reloadFailed": "Falha ao recarregar o projeto do disco",
       "saveConflict": "O projeto foi atualizado no disco. Recarregue do disco ou confirme a sobrescrita antes de salvar."
     }

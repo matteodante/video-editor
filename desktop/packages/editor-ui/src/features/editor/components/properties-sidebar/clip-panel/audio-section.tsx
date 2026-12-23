@@ -4,7 +4,7 @@ import { Music, RotateCcw, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
 import {
-  applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   updateItems,
   useItemsStore,
 } from '@/features/editor/deps/timeline-store'
@@ -125,12 +125,12 @@ export function AudioSection({ items }: AudioSectionProps) {
           fallbackItemIds.push(itemId)
         }
       }
-      if (autoOps.length > 0) {
-        applyAutoKeyframeOperations(autoOps)
-      }
-      if (fallbackItemIds.length > 0) {
-        updateItems(fallbackItemIds.map((id) => ({ id, updates: { volume: value } })))
-      }
+      applyKeyedAndStored(
+        autoOps,
+        fallbackItemIds.length > 0
+          ? () => updateItems(fallbackItemIds.map((id) => ({ id, updates: { volume: value } })))
+          : null,
+      )
       queueMicrotask(() => clearPreview())
     },
     [autoKeyframeVolume, clearPreview, itemIds],

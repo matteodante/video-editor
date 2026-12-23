@@ -4,6 +4,7 @@
     "hint": "Stack per-character, per-word, or per-line animators with Range and Wiggly selectors.",
     "addAnimator": "Add Animator",
     "defaultName": "Animator {{index}}",
+    "name": "Animator name",
     "empty": "No text animators yet. Add one to animate characters, words, or lines.",
     "enable": "Enable animator",
     "disable": "Disable animator",

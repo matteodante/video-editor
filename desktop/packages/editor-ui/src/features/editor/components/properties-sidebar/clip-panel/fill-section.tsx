@@ -17,7 +17,6 @@ import { BLEND_MODE_GROUPS, BLEND_MODE_LABELS } from '@/types/blend-modes'
 import type { TransformProperties, CanvasSettings } from '@/types/transform'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import {
-  applyAutoKeyframeOperations,
   updateItems,
 } from '@/features/editor/deps/timeline-store'
 import { resolveTransform, getSourceDimensions } from '@/features/editor/deps/composition-runtime'
@@ -142,7 +141,6 @@ export const FillSection = memo(function FillSection({
         itemIds,
         updates: { opacity: opacityValue },
         getOperation: (itemId) => autoKeyframeOpacity(itemId, opacityValue),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())
@@ -167,7 +165,6 @@ export const FillSection = memo(function FillSection({
         itemIds: roundableIds,
         updates: { cornerRadius: value },
         getOperation: (itemId) => autoKeyframeCornerRadius(itemId, value),
-        applyAutoKeyframeOperations,
         onTransformChange,
       })
       queueMicrotask(() => clearPreview())

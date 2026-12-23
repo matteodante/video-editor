@@ -43,6 +43,11 @@ describe('3D layer picking', () => {
     expect(order(0, 1)).toEqual(['near', 'behind-all', 'far'])
   })
 
+  it('keeps the later track in front at the same distance', () => {
+    const items = ['bottom', 'top'].map((id) => ({ id }))
+    expect(orderByDepth(items, { bottom: facing(1, 0), top: facing(1, 0) })).toEqual(items)
+  })
+
   it('asks which layer is nearest where the pointer is', () => {
     const items = ['floor', 'card'].map((id) => ({ id }))
     const layouts = {

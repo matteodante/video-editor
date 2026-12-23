@@ -363,6 +363,75 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(openSpy).toHaveBeenCalledTimes(1)
   })
 
+  it('drops the journal of a project left with "Discard", and only then', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const calls: string[] = []
+    vi.spyOn(bridge, 'closeSession').mockImplementation(async () => void calls.push('close'))
+    vi.spyOn(bridge, 'discardJournal').mockImplementation(async (path) => {
+      calls.push(`discard ${path}`)
+      return true
+    })
+    const journal = '/tmp/ws/projects/p1/session.journal.ndjson'
+    const open = () =>
+      useSessionStore.getState().openSessionForProject('proj-hardening', baseDoc() as never, journal)
+
+    await open()
+    useSessionStore.getState().resetSession()
+    await useSessionStore.getState().flush()
+    expect(calls).toEqual(['close'])
+
+    await open()
+    useSessionStore.getState().discardJournalOnReset()
+    useSessionStore.getState().resetSession()
+    await useSessionStore.getState().flush()
+    expect(calls).toEqual(['close', 'close', `discard ${journal}`])
+
+    await open()
+    useSessionStore.getState().resetSession()
+    await useSessionStore.getState().flush()
+    expect(calls).toEqual(['close', 'close', `discard ${journal}`, 'close'])
+
+    // Opened again at once, the journal is looked at only after it was dropped.
+    await open()
+    calls.length = 0
+    const checkJournal = bridge.checkJournal.bind(bridge)
+    vi.spyOn(bridge, 'checkJournal').mockImplementation(async (path) => {
+      calls.push('check')
+      return checkJournal(path)
+    })
+    vi.spyOn(bridge, 'closeSession').mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      calls.push('close')
+    })
+    useSessionStore.getState().discardJournalOnReset()
+    useSessionStore.getState().resetSession()
+    await open()
+    expect(calls).toEqual(['close', `discard ${journal}`, 'check'])
+  })
+
+  it('shows what the engine read when a project opens, with the defaults its file leaves out', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const doc = baseDoc() as unknown as CanonicalProjectDoc
+    const read = structuredClone(doc)
+    read.timeline.masterBusDb = -3
+    vi.spyOn(bridge, 'projectJson').mockResolvedValue(JSON.stringify(read))
+    if (bridge.snapshot) {
+      vi.spyOn(bridge, 'snapshot').mockResolvedValue({
+        revision: 1,
+        projectJson: JSON.stringify(read),
+        undoDepth: 0,
+        redoDepth: 0,
+      })
+    }
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', doc, '/tmp/ws/projects/p1/session.journal.ndjson')
+    expect(usePlaybackStore.getState().masterBusDb).toBe(-3)
+    expect(useSessionStore.getState().undoDepth).toBe(0)
+  })
+
   it('opens the session at the revision of the stored project, which its first save is checked against', async () => {
     installTestSessionBridge()
     const openSpy = vi.spyOn(window.editorHost!.session!, 'openWithJournal')

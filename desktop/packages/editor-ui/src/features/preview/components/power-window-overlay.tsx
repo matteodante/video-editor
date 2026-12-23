@@ -6,7 +6,7 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useGizmoStore } from '../stores/gizmo-store'
 import { usePowerWindowEditorStore } from '../stores/power-window-editor-store'
 import {
-  applyAutoKeyframeOperations,
+  applyKeyedAndStored,
   setItemEffects,
   useItemsStore,
   useKeyframesStore,
@@ -174,10 +174,7 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
         usePlaybackStore.getState().currentFrame,
         changedUpdates,
       )
-      if (plan.autoKeyframeOperations.length > 0) {
-        applyAutoKeyframeOperations(plan.autoKeyframeOperations)
-      }
-      if (Object.keys(plan.baseParamUpdates).length > 0) {
+      const storeBase = () => {
         const rawParams = readPowerWindowParams(effect) ?? startParams
         const baseParams: PowerWindowParams = { ...rawParams, ...plan.baseParamUpdates }
         setItemEffects([
@@ -192,6 +189,7 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
           },
         ])
       }
+      applyKeyedAndStored(plan.autoKeyframeOperations, Object.keys(plan.baseParamUpdates).length > 0 ? storeBase : null)
       clearPreviewForItems([item.id])
     },
     [

@@ -286,6 +286,8 @@ export interface LayerLayout3d {
   readonly bin: number
   /** `[a, b, c]`: `a * x + b * y + c` grows as the layer comes closer at that canvas point. */
   readonly nearness: readonly [number, number, number]
+  /** Width and height before the scale. */
+  readonly size: readonly [number, number]
   readonly position: readonly [number, number, number]
   readonly anchor: readonly [number, number, number]
   /** Percent. */

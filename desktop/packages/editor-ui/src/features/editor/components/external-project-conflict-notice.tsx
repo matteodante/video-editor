@@ -6,6 +6,7 @@ import { isRevisionConflictError } from '@editor/host-bridge'
 import { Button } from '@/components/ui/button'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import {
+  copyConflictVersion,
   keepLocalEditsAndSave,
   reloadExternalProjectNow,
   saveDivergentJournalAsCopy,
@@ -189,10 +190,23 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
     return null
   }
 
+  /** Either choice gives up one version, so that one is stored first. */
+  const keepOtherVersion = async (version: 'mine' | 'disk'): Promise<boolean> => {
+    try {
+      const copy = await copyConflictVersion(projectId, version, t(`editor.externalSync.copySuffix.${version}`))
+      if (copy) toast.info(t('editor.externalSync.otherVersionKept', { name: copy.name }))
+      return true
+    } catch {
+      toast.error(t('editor.recovery.divergentSaveFailed'))
+      return false
+    }
+  }
+
   const handleReload = async () => {
     if (busyAction !== null) return
     setBusyAction('reload')
     try {
+      if (!(await keepOtherVersion('mine'))) return
       await runExternalProjectReload(projectId, t)
     } finally {
       setBusyAction(null)
@@ -204,6 +218,7 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
     const confirmedDiskRevision = conflictRevision
     setBusyAction('keep')
     try {
+      if (!(await keepOtherVersion('disk'))) return
       const saved = await keepLocalEditsAndSave(projectId, {
         expectedDiskRevision: confirmedDiskRevision,
       })

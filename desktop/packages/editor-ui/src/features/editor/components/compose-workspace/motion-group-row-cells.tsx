@@ -11,8 +11,8 @@ import {
   Ungroup,
 } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
-import type { TimelineTrack } from '@/types/timeline'
-import { LayerRenameInput } from './motion-layer-row-cells'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { AUDIBLE_LAYER_TYPES, LayerRenameInput } from './motion-layer-row-cells'
 import type { MotionRowReorderCommands } from './motion-row-reorder'
 import type { MotionSpanDragCommands } from './motion-span-interactions'
 import {
@@ -137,7 +137,7 @@ function MotionGroupSoloToggle({ track, t, updateLayerTrack }: MotionGroupSoloTo
 
 export interface MotionGroupNameCellProps {
   track: TimelineTrack
-  layerCount: number
+  layers: readonly TimelineItem[]
   groupItemIds: string[]
   renameTarget: RenameTarget | null
   renameDraft: string
@@ -155,7 +155,7 @@ export interface MotionGroupNameCellProps {
 
 export function MotionGroupNameCell({
   track,
-  layerCount,
+  layers,
   groupItemIds,
   renameTarget,
   renameDraft,
@@ -196,7 +196,9 @@ export function MotionGroupNameCell({
         updateLayerTrack={updateLayerTrack}
         setAllTracksLocked={setAllTracksLocked}
       />
-      <MotionGroupSoloToggle track={track} t={t} updateLayerTrack={updateLayerTrack} />
+      {layers.some((layer) => AUDIBLE_LAYER_TYPES.has(layer.type)) ? (
+        <MotionGroupSoloToggle track={track} t={t} updateLayerTrack={updateLayerTrack} />
+      ) : null}
       {renameTarget?.kind === 'group' && renameTarget.id === track.id ? (
         <LayerRenameInput
           value={renameDraft}
@@ -216,7 +218,7 @@ export function MotionGroupNameCell({
         >
           {track.name}
           <span className="ml-1.5 text-[9px] font-normal text-muted-foreground">
-            {t('editor.compose.groupLayerCount', { count: layerCount })}
+            {t('editor.compose.groupLayerCount', { count: layers.length })}
           </span>
         </button>
       )}

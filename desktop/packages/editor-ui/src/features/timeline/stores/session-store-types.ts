@@ -232,6 +232,8 @@ export interface SessionStoreActions {
   discardDivergentJournal: (target?: { projectId: string; backupPath: string }) => Promise<void>
   dismissDivergentJournal: () => void
   resetSession: () => void
+  /** The person gave up their edits: the next reset also drops the journal that would offer them back. */
+  discardJournalOnReset: () => void
   setActiveContext: (compositionId: string | null) => void
   removeContext: (compositionId: string) => void
   clearHistory: () => void
@@ -282,6 +284,7 @@ export interface SessionRuntime {
   projectionStale: boolean
   refusedOpen: { journalPath: string; media?: Record<string, string> } | null
   editsWithoutSession: number
+  discardJournalOnReset: boolean
   refusalEpoch: number
   rollbackPending: boolean
   recoveryEpoch: number
@@ -317,6 +320,7 @@ export function createSessionRuntime(): SessionRuntime {
     projectionStale: false,
     refusedOpen: null,
     editsWithoutSession: 0,
+    discardJournalOnReset: false,
     refusalEpoch: 0,
     rollbackPending: false,
     recoveryEpoch: 0,

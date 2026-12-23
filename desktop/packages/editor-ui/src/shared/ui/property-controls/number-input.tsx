@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
+import { WRITTEN_VALUE_MS } from './draft-number-field'
+import { usePendingDraft } from './pending-drafts'
 import { evaluateMathExpression } from './slider-input'
 
 type MixedValue = number | 'mixed'
@@ -56,9 +58,19 @@ export function NumberInput({
   const [isScrubbing, setIsScrubbing] = useState(false)
   // Only typed text is written back: the field shows a rounded value, so leaving it untouched
   // must not store that rounding.
-  const typedRef = useRef(false)
+  const typedTextRef = useRef('')
+  const typed = usePendingDraft(() => {
+    const text = typedTextRef.current
+    const parsed = parseInputValue
+      ? parseInputValue(text)
+      : (evaluateMathExpression(text) ?? Number.NaN)
+    if (Number.isFinite(parsed)) write(clamp(parsed))
+    else resetLocalValue()
+  })
   // What was just written, shown until the stored value catches up with it.
   const writtenRef = useRef<number | null>(null)
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(settling.current), [])
   const scrubStartRef = useRef<{ x: number; startValue: number } | null>(null)
   const scrubValueRef = useRef<number | null>(null)
   const lastLiveChangeRef = useRef<number>(0)
@@ -90,29 +102,27 @@ export function NumberInput({
 
   const write = useCallback(
     (next: number) => {
-      typedRef.current = false
+      typed.release()
       writtenRef.current = next
       setLocalValue(formatValue(next))
       onChange(next)
+      clearTimeout(settling.current)
+      settling.current = setTimeout(() => {
+        // Refused, or limited to what it was: the stored value will not change any more.
+        if (writtenRef.current !== next) return
+        writtenRef.current = null
+        if (!typed.isHeld() && scrubStartRef.current === null) showStoredRef.current()
+      }, WRITTEN_VALUE_MS)
     },
-    [formatValue, onChange],
+    [formatValue, onChange, typed],
   )
+  const showStoredRef = useRef(resetLocalValue)
+  showStoredRef.current = resetLocalValue
 
-  const commitLocalValue = useCallback(
-    (rawValue: string) => {
-      if (!typedRef.current) {
-        resetLocalValue()
-        return
-      }
-      typedRef.current = false
-      const parsed = parseInputValue
-        ? parseInputValue(rawValue)
-        : (evaluateMathExpression(rawValue) ?? Number.NaN)
-      if (Number.isFinite(parsed)) write(clamp(parsed))
-      else resetLocalValue()
-    },
-    [clamp, parseInputValue, resetLocalValue, write],
-  )
+  const commitLocalValue = () => {
+    if (typed.isHeld()) typed.store()
+    else resetLocalValue()
+  }
 
   useEffect(() => {
     writtenRef.current = null
@@ -123,20 +133,17 @@ export function NumberInput({
   }, [value, formatValue])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    typedRef.current = true
+    typedTextRef.current = e.target.value
+    typed.hold()
     setLocalValue(e.target.value)
-  }
-
-  const handleInputBlur = (e: React.FocusEvent<HTMLInputElement>) => {
-    commitLocalValue(e.currentTarget.value)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
-      commitLocalValue(e.currentTarget.value)
+      commitLocalValue()
       e.currentTarget.blur()
     } else if (e.key === 'Escape') {
-      typedRef.current = false
+      typed.release()
       resetLocalValue()
       e.currentTarget.blur()
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -153,7 +160,8 @@ export function NumberInput({
     if (!scrubEnabled || disabled) return
     if (e.target === inputRef.current) return
 
-    const startValue = value === 'mixed' ? 0 : value
+    const shown = writtenRef.current ?? value
+    const startValue = shown === 'mixed' ? 0 : shown
     scrubStartRef.current = { x: e.clientX, startValue }
     scrubValueRef.current = null
     setIsScrubbing(true)
@@ -228,7 +236,7 @@ export function NumberInput({
         data-testid={dataTestId}
         value={localValue}
         onChange={handleInputChange}
-        onBlur={handleInputBlur}
+        onBlur={commitLocalValue}
         onKeyDown={handleKeyDown}
         disabled={disabled}
         placeholder={isMixed ? 'Mixed' : placeholder}

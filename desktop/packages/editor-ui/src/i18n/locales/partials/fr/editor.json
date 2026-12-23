@@ -49,7 +49,7 @@
       "unlockGroup": "Déverrouiller le groupe de calques",
       "lockGroup": "Verrouiller le groupe de calques",
       "lockedByLayerGroup": "Verrouillé par le groupe de calques",
-      "soloGroup": "Groupe de calques en solo",
+      "soloGroup": "Écouter ce groupe seul",
       "groupLayerCount": "{{count}} calques",
       "reorderLayer": "Faire glisser pour réordonner le calque",
       "reorderGroup": "Faire glisser pour réordonner le groupe de calques",
@@ -64,7 +64,7 @@
       "lockLayer": "Verrouiller le calque",
       "lockAllLayersHint": "Maj + clic pour verrouiller ou déverrouiller tous les calques",
       "disableSolo": "Désactiver le solo",
-      "soloLayer": "Calque en solo",
+      "soloLayer": "Écouter ce calque seul",
       "inFrame": "Image d’entrée",
       "outFrame": "Image de sortie",
       "inColumn": "Entrée",
@@ -326,6 +326,7 @@
       "hintSelectOne": "Faites glisser une transition sur une coupe valide, ou placez des clips côte à côte et sélectionnez-en un pour appliquer au clic.",
       "hintSelectSingle": "Faites glisser une transition sur une coupe valide, ou sélectionnez un seul clip vidéo ou image pour appliquer au clic.",
       "hintSelectClip": "Faites glisser une transition sur une coupe valide, ou sélectionnez un clip vidéo ou image pour ajouter une transition à son voisin.",
+      "shortened": "Les clips ont peu de matière en réserve à la coupe : la transition dure {{count}} im. Raccourcissez-les pour l’allonger.",
       "category": {
         "basic": "Basique",
         "dissolve": "Fondu enchaîné",
@@ -1106,6 +1107,12 @@
       "keepLocalAndSave": "Conserver mes modifications et enregistrer",
       "dismiss": "Fermer l’avis de modification externe",
       "reloaded": "Dernières modifications rechargées depuis le disque",
+      "undoRestarted": "Votre historique d’annulation repart d’ici.",
+      "copySuffix": {
+        "mine": "mes modifications",
+        "disk": "version du disque"
+      },
+      "otherVersionKept": "L’autre version est conservée dans le projet \"{{name}}\"",
       "reloadFailed": "Impossible de recharger le projet depuis le disque",
       "saveConflict": "Le projet a été mis à jour sur le disque. Rechargez-le ou confirmez l’écrasement avant d’enregistrer."
     }
