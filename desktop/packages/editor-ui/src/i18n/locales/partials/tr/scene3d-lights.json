@@ -29,7 +29,8 @@
       "shadowBias": "Gölge Sapması",
       "shadowResolution": "Gölge Çözünürlüğü",
       "shadowLightSize": "PCSS Işık Boyutu",
-      "shadowFitCamera": "Kamera Bölgesine Uydur"
+      "shadowFitCamera": "Kamera Bölgesine Uydur",
+      "name": "Işık adı"
     },
     "extrusion": {
       "title": "3B Ekstrüzyon",

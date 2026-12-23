@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Textarea } from '@/components/ui/textarea'
 import { usePendingDraft } from '@/shared/ui/property-controls'
-import { WRITTEN_VALUE_MS } from '@/shared/ui/property-controls/draft-number-field'
+import { WRITTEN_VALUE_MS } from '@/shared/ui/property-controls/use-typed-text'
 
 const COMMIT_AFTER_MS = 1000
 

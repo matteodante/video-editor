@@ -354,7 +354,10 @@
       "trimAnimation": "Rogner l’animation",
       "trimAnimationHint": "Conserver la valeur à la fin du clip et supprimer {{count}} images clés rognées.",
       "trimAnimationToast": "{{count}} images clés rognées supprimées.",
-      "springMass": "Masse"
+      "springMass": "Masse",
+      "positionTooLong": "Cette animation de position est trop longue à convertir : il faudrait {{count}} images clés par piste.",
+      "chooseCompatibleProperty": "Choisissez une propriété compatible",
+      "separateInMotion": "Séparez les axes de cette animation de position dans l'espace de travail Motion."
     },
     "markerName": "Marqueur {{index}}",
     "noTracksToRemove": "Aucune piste à supprimer",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "Ajuster le volume du clip"
     },
     "emptyTitle": "Faites glisser des médias ici pour commencer le montage",
-    "emptyDescription": "Déposez des clips sur les pistes, puis appuyez sur Espace pour prévisualiser."
+    "emptyDescription": "Déposez des clips sur les pistes, puis appuyez sur Espace pour prévisualiser.",
+    "rollingNeedsNeighbor": "Un montage rolling nécessite un autre clip sur ce bord."
   }
 }

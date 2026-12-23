@@ -534,7 +534,7 @@ export interface MotionLayerParentCellProps {
 }
 
 function getParentCandidateLabel(candidate: TimelineItem, t: TFunction): string {
-  if (candidate.type !== 'controller') return candidate.label || candidate.type
+  if (!isNullLayer(candidate)) return candidate.label || candidate.type
   return t('editor.transformHierarchy.controllerOption', {
     defaultValue: 'Null: {{name}}',
     name: candidate.label,

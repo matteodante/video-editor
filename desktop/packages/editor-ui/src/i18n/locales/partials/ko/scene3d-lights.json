@@ -29,7 +29,8 @@
       "shadowBias": "그림자 바이어스",
       "shadowResolution": "그림자 해상도",
       "shadowLightSize": "PCSS 광원 크기",
-      "shadowFitCamera": "카메라 영역에 맞춤"
+      "shadowFitCamera": "카메라 영역에 맞춤",
+      "name": "조명 이름"
     },
     "extrusion": {
       "title": "3D 돌출",

@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowDown,
@@ -15,7 +15,7 @@ import type { AnimatableProperty } from '@/types/keyframe'
 import type { TextItem } from '@/types/timeline'
 import type { TextAnimator, TextAnimatorPropertyKey, TextPath } from '@/types/text-animator'
 import { cn } from '@/shared/ui/cn'
-import { PropertyGroupHeader, SliderInput, usePendingDraft } from '@/shared/ui/property-controls'
+import { NameField, PropertyGroupHeader, SliderInput } from '@/shared/ui/property-controls'
 import {
   Select,
   SelectContent,
@@ -300,39 +300,6 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
   )
 })
 
-interface AnimatorNameFieldProps {
-  name: string
-  onRename: (name: string) => void
-}
-
-function AnimatorNameField({ name, onRename }: AnimatorNameFieldProps) {
-  const { t } = useTranslation()
-  const [text, setText] = useState(name)
-  const typed = usePendingDraft(() => {
-    if (text !== name) onRename(text)
-  })
-  return (
-    <input
-      type="text"
-      aria-label={t('textAnimator.name')}
-      value={text}
-      onChange={(e) => {
-        setText(e.target.value)
-        typed.hold()
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          typed.release()
-          setText(name)
-        }
-        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
-      }}
-      onBlur={typed.store}
-      className="flex-1 min-w-0 rounded bg-transparent px-1 py-0.5 text-[11px] font-medium text-foreground focus:bg-background/60 focus:outline-none"
-    />
-  )
-}
-
 interface AnimatorCardProps {
   animator: TextAnimator
   index: number
@@ -398,10 +365,11 @@ const AnimatorCard = memo(function AnimatorCard({
         >
           {animator.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
         </button>
-        <AnimatorNameField
-          key={animator.name}
+        <NameField
+          aria-label={t('textAnimator.name')}
           name={animator.name}
           onRename={(name) => onChange({ ...animator, name })}
+          className="flex-1 min-w-0 rounded bg-transparent px-1 py-0.5 text-[11px] font-medium text-foreground focus:bg-background/60 focus:outline-none"
         />
         <button
           type="button"

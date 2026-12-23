@@ -261,7 +261,7 @@ export function useShapeSectionHandlers({
       if (!closed && singlePathShape?.isMask) return
       if (!singlePathShape) return
       if (pathTopologyLocked) {
-        toast.error('Path topology cannot change while Path Geometry has keyframes.')
+        toast.error(i18n.t('editor.shapeSection.pathLocked'))
         return
       }
       updateItem(singlePathShape.id, getPathClosureUpdates(singlePathShape, closed))
@@ -272,7 +272,7 @@ export function useShapeSectionHandlers({
   const handleReversePath = useCallback(() => {
     if (!singlePathShape?.pathVertices) return
     if (pathTopologyLocked) {
-      toast.error('Path vertex order cannot change while Path Geometry has keyframes.')
+      toast.error(i18n.t('editor.shapeSection.pathLocked'))
       return
     }
     updateItem(singlePathShape.id, {
@@ -283,7 +283,7 @@ export function useShapeSectionHandlers({
   const handleSetFirstVertex = useCallback(() => {
     if (!singlePathShape?.pathVertices || selectedVertexIndex === null) return
     if (pathTopologyLocked) {
-      toast.error('The first vertex cannot change while Path Geometry has keyframes.')
+      toast.error(i18n.t('editor.shapeSection.pathLocked'))
       return
     }
     updateItem(singlePathShape.id, {

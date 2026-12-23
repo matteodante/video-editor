@@ -595,7 +595,9 @@
       "feather": "羽化",
       "resetFeather": "重置为 10px",
       "resetToDefault": "重置为默认值",
-      "invert": "反转"
+      "invert": "反转",
+      "pathLocked": "更改此路径的点之前，请先移除路径关键帧。",
+      "pathKeyBlocked": "无法在此帧添加路径关键帧。"
     },
     "subtitleSection": {
       "title": "字幕",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "水平翻滚",
       "zoom": "缩放",
       "adaptiveZoom": "自适应缩放",
+      "reset": "重置稳定参数",
       "lens": "镜头配置文件",
       "noMotionData": "此片段没有运动数据：只有记录陀螺仪数据的无人机（如 DJI Avata 2）才能防抖。",
       "noLensProfile": "此片段没有镜头配置文件，因此暂时无法防抖。",

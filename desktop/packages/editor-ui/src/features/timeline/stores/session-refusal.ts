@@ -29,6 +29,11 @@ export function refuseSessionEdit(kind: SessionEditKind, refusal: string | null)
   return true
 }
 
+/** Tells the user a rolling edit has no clip on the other side of the cut. */
+export function notifyNoRollingNeighbor(): void {
+  toast.warning(i18n.t('timeline.rollingNeedsNeighbor'))
+}
+
 /** Tells the user the open session refused a change, which the timeline no longer shows. */
 export function notifyRefusedChange(error: unknown): void {
   toast.warning(i18n.t('sessionRefusal.changeRefused', { reason: sessionRefusalReason(error) }))

@@ -29,7 +29,8 @@
       "shadowBias": "Shadow Bias",
       "shadowResolution": "Shadow Resolution",
       "shadowLightSize": "PCSS Light Size",
-      "shadowFitCamera": "Fit Camera Region"
+      "shadowFitCamera": "Fit Camera Region",
+      "name": "Light Name"
     },
     "extrusion": {
       "title": "3D Extrusion",

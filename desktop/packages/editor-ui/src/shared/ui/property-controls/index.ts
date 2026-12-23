@@ -1,6 +1,7 @@
 export { PropertySection } from './property-section'
 export { PropertyRow } from './property-row'
 export { PropertyGroupHeader } from './property-group-header'
+export { NameField } from './name-field'
 export { DraftNumberField } from './draft-number-field'
 export { changeEditedTarget, storePendingDrafts, usePendingDraft } from './pending-drafts'
 export { SliderInput } from './slider-input'

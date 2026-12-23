@@ -1,7 +1,12 @@
 import type { LayerLayout3d } from '@editor/host-bridge'
 import type { CoordinateParams, Point } from '../types/gizmo'
 import type { ResolvedTransform } from '@/types/transform'
-import { transformToScreenBounds } from './coordinate-transform'
+import {
+  getDisplayAnchor,
+  getTransformAnchor,
+  rotatePoint,
+  transformToScreenBounds,
+} from './coordinate-transform'
 
 type Outline = LayerLayout3d['outline']
 
@@ -81,13 +86,11 @@ function isPointInFlatLayer(
   canvas: { width: number; height: number },
   flat: ResolvedTransform,
 ): boolean {
-  const left = canvas.width / 2 + flat.x - flat.width / 2
-  const top = canvas.height / 2 + flat.y - flat.height / 2
-  const angle = (-flat.rotation * Math.PI) / 180
-  const [dx, dy] = [point.x - left - flat.anchorX, point.y - top - flat.anchorY]
-  const x = flat.anchorX + dx * Math.cos(angle) - dy * Math.sin(angle)
-  const y = flat.anchorY + dx * Math.sin(angle) + dy * Math.cos(angle)
-  return x >= 0 && x <= flat.width && y >= 0 && y <= flat.height
+  const anchor = getTransformAnchor(flat, canvas.width, canvas.height)
+  const { x, y } = rotatePoint(point, anchor, -flat.rotation)
+  const displayed = getDisplayAnchor(flat)
+  const [left, top] = [anchor.x - displayed.x, anchor.y - displayed.y]
+  return x >= left && x <= left + flat.width && y >= top && y <= top + flat.height
 }
 
 /** Every layer under a point of the canvas, the one drawn last at the end. */

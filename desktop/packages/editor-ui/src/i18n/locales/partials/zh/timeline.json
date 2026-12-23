@@ -354,7 +354,10 @@
       "trimAnimation": "修剪动画",
       "trimAnimationHint": "保留片段末尾的值，并移除 {{count}} 个已修剪的关键帧。",
       "trimAnimationToast": "已移除 {{count}} 个已修剪的关键帧。",
-      "springMass": "质量"
+      "springMass": "质量",
+      "positionTooLong": "此位置动画过长，无法转换：每条轨道需要 {{count}} 个关键帧。",
+      "chooseCompatibleProperty": "请选择兼容的属性",
+      "separateInMotion": "请在 Motion 工作区中分离此位置动画的轴。"
     },
     "markerName": "标记 {{index}}",
     "noTracksToRemove": "没有可移除的轨道",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "调整剪辑音量"
     },
     "emptyTitle": "将媒体拖到这里开始编辑",
-    "emptyDescription": "把片段拖到轨道上，然后按空格键预览。"
+    "emptyDescription": "把片段拖到轨道上，然后按空格键预览。",
+    "rollingNeedsNeighbor": "滚动编辑需要此边缘有相邻片段。"
   }
 }

@@ -73,8 +73,34 @@ export async function rateStretchItems(
   }
 }
 
+/** The clip whose speed this one plays: the video inside, for a clip that holds just one video. */
+function speedClipOf(item: TimelineItem): TimelineItem {
+  if (item.type !== 'composition') return item
+  const delegate = resolveSingleVideoMotionDelegate(
+    item,
+    useCompositionsStore.getState().compositionById,
+    useKeyframesStore.getState().keyframesByItemId,
+    {
+      activeCompositionId: getActiveSessionCompositionId() ?? null,
+      timelineFps: useTimelineSettingsStore.getState().fps,
+      items: useItemsStore.getState().items,
+    },
+  )
+  return delegate?.videoItem ?? item
+}
+
 function hasSpeedCurve(id: string): boolean {
-  return useItemsStore.getState().itemById[id]?.speedCurve != null
+  const item = useItemsStore.getState().itemById[id]
+  return item !== undefined && speedClipOf(item).speedCurve != null
+}
+
+/** Runs a change to a constant speed and says when it replaced a speed curve. */
+async function replacingSpeedCurves(ids: Iterable<string>, change: () => Promise<void>) {
+  const curved = [...ids].filter(hasSpeedCurve)
+  await change()
+  if (curved.some((id) => !hasSpeedCurve(id))) {
+    toast.info(i18n.t('timeline.speedCurveReplaced'))
+  }
 }
 
 export async function setItemsSpeed(
@@ -108,19 +134,17 @@ export async function setItemsSpeed(
   }
 
   if (targets.length === 0) return
-  const curved = [...processedIds].filter((id) => hasSpeedCurve(id))
-  await rateStretchItems(
-    targets,
-    'always',
-    {
-      type: 'RATE_STRETCH_ITEM',
-      payload: { ids: [...itemIds], newSpeed: clampedSpeed },
-    },
-    options,
+  await replacingSpeedCurves(processedIds, () =>
+    rateStretchItems(
+      targets,
+      'always',
+      {
+        type: 'RATE_STRETCH_ITEM',
+        payload: { ids: [...itemIds], newSpeed: clampedSpeed },
+      },
+      options,
+    ),
   )
-  if (curved.some((id) => !hasSpeedCurve(id))) {
-    toast.info(i18n.t('timeline.speedCurveReplaced'))
-  }
 }
 
 export async function rateStretchItem(
@@ -175,24 +199,9 @@ function buildResetSpeedTarget(
     return null
   }
 
-  const delegate =
-    item.type === 'composition'
-      ? resolveSingleVideoMotionDelegate(
-          item,
-          useCompositionsStore.getState().compositionById,
-          useKeyframesStore.getState().keyframesByItemId,
-          {
-            activeCompositionId: getActiveSessionCompositionId() ?? null,
-            timelineFps: fps,
-            items,
-          },
-        )
-      : null
-  const currentSpeed = delegate ? delegate.videoItem.speed || 1 : item.speed || 1
-  const hasCurve = delegate
-    ? delegate.videoItem.speedCurve !== undefined
-    : item.speedCurve !== undefined
-  if (Math.abs(currentSpeed - 1) <= TOLERANCE && !hasCurve) return null
+  const speedClip = speedClipOf(item)
+  const hasCurve = speedClip.speedCurve !== undefined
+  if (Math.abs((speedClip.speed || 1) - 1) <= TOLERANCE && !hasCurve) return null
 
   const synchronizedItems = getSynchronizedLinkedItemsForEdit(
     items,
@@ -224,13 +233,15 @@ export async function resetSpeedWithRipple(
     if (target) targets.push(target)
   }
   if (targets.length === 0) return
-  await rateStretchItems(
-    targets,
-    'growthOnly',
-    {
-      type: 'RESET_SPEED_WITH_RIPPLE',
-      payload: { itemIds },
-    },
-    options,
+  await replacingSpeedCurves(processedIds, () =>
+    rateStretchItems(
+      targets,
+      'growthOnly',
+      {
+        type: 'RESET_SPEED_WITH_RIPPLE',
+        payload: { itemIds },
+      },
+      options,
+    ),
   )
 }

@@ -595,7 +595,9 @@
       "feather": "Contour progressif",
       "resetFeather": "Réinitialiser à 10px",
       "resetToDefault": "Rétablir la valeur par défaut",
-      "invert": "Inverser"
+      "invert": "Inverser",
+      "pathLocked": "Supprimez les images clés du tracé avant de modifier ses points.",
+      "pathKeyBlocked": "Impossible d'ajouter des images clés de tracé à cette image."
     },
     "subtitleSection": {
       "title": "Sous-titre",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "Roulis de l'horizon",
       "zoom": "Zoom",
       "adaptiveZoom": "Zoom adaptatif",
+      "reset": "Réinitialiser les valeurs de stabilisation",
       "lens": "Profil d'objectif",
       "noMotionData": "Ce clip n'a pas de données de mouvement : seuls les drones qui enregistrent des données gyro (comme le DJI Avata 2) peuvent être stabilisés.",
       "noLensProfile": "Ce clip n'a pas de profil d'objectif : il ne peut pas encore être stabilisé.",

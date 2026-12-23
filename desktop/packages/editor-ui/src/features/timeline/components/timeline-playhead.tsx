@@ -26,6 +26,7 @@ import {
   notifyTimelineScrubVisualFrame,
   type TimelineScrubVisualFrameDetail,
 } from '@/shared/timeline/live-scroll-sync'
+import { useFollowPlayhead } from '../hooks/use-follow-playhead'
 import { getEdgeScrollDelta, getPlayheadEdgeScrollVelocity } from '../utils/playhead-edge-scroll'
 
 interface TimelinePlayheadProps {
@@ -96,6 +97,7 @@ export function TimelinePlayhead({
   coordinateSurfaceRef,
 }: TimelinePlayheadProps) {
   perfMarkRender('TimelinePlayhead')
+  useFollowPlayhead()
   const setScrubFrame = usePlaybackStore((s) => s.setScrubFrame)
 
   const [isDragging, setIsDragging] = useState(false)

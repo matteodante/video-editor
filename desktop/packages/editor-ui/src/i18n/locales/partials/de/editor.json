@@ -595,7 +595,9 @@
       "feather": "Weiche Kante",
       "resetFeather": "Auf 10px zurücksetzen",
       "resetToDefault": "Auf Standard zurücksetzen",
-      "invert": "Umkehren"
+      "invert": "Umkehren",
+      "pathLocked": "Entferne die Pfad-Keyframes, bevor du die Punkte dieses Pfads änderst.",
+      "pathKeyBlocked": "An diesem Frame können keine Pfad-Keyframes hinzugefügt werden."
     },
     "subtitleSection": {
       "title": "Untertitel",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "Horizont-Rollwinkel",
       "zoom": "Zoom",
       "adaptiveZoom": "Adaptiver Zoom",
+      "reset": "Stabilisierungswerte zurücksetzen",
       "lens": "Objektivprofil",
       "noMotionData": "Dieser Clip enthält keine Bewegungsdaten: Nur Drohnen, die Gyro-Daten aufzeichnen (wie die DJI Avata 2), können stabilisiert werden.",
       "noLensProfile": "Dieser Clip hat kein Objektivprofil und kann daher noch nicht stabilisiert werden.",

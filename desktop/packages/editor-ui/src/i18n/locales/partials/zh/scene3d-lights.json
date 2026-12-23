@@ -29,7 +29,8 @@
       "shadowBias": "阴影偏移",
       "shadowResolution": "阴影分辨率",
       "shadowLightSize": "PCSS 光源尺寸",
-      "shadowFitCamera": "适配相机范围"
+      "shadowFitCamera": "适配相机范围",
+      "name": "灯光名称"
     },
     "extrusion": {
       "title": "3D 挤出",

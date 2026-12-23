@@ -358,6 +358,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/hooks/shortcuts/timeline-clipboard.ts` | `freecut` | cut, copy, paste and duplicate of clips, for the shortcuts and the clip menu |
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-edit-menu-items.tsx` | `v2` | the clip menu's cut, copy, paste, duplicate and split |
 | `desktop/packages/editor-ui/src/features/editor/components/auto-save-controller.tsx` | `v2` | auto save and typed text of the open project, in every workspace |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/use-typed-text.ts` | `v2` | the text typed in a number or name field until it is stored |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/name-field.tsx` | `v2` | the name of a camera, light or animator, stored as one undo step |
+| `desktop/packages/editor-ui/src/features/timeline/hooks/use-follow-playhead.ts` | `v2` | scrolls the timeline to a playhead that left the view |
+| `desktop/packages/editor-ui/src/features/timeline/hooks/use-follow-playhead.test.ts` | `v2` | Vitest specs for following the playhead |
 | `desktop/packages/editor-ui/src/features/editor/hooks/use-store-pending-drafts.ts` | `v2` | stores typed text when the selection changes or the page ends |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/keyed-and-stored.ts` | `v2` | keys for the animated part of an edit and stored values for the rest, as one undo step |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |

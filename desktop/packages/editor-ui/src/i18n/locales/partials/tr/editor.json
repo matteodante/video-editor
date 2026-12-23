@@ -595,7 +595,9 @@
       "feather": "Yumuşatma",
       "resetFeather": "10px'e sıfırla",
       "resetToDefault": "Varsayılana sıfırla",
-      "invert": "Ters çevir"
+      "invert": "Ters çevir",
+      "pathLocked": "Bu yolun noktalarını değiştirmeden önce yol anahtar karelerini kaldırın.",
+      "pathKeyBlocked": "Bu karede yol anahtar karesi eklenemez."
     },
     "subtitleSection": {
       "title": "Altyazı",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "Ufuk yatışı",
       "zoom": "Yakınlaştırma",
       "adaptiveZoom": "Uyarlanabilir yakınlaştırma",
+      "reset": "Sabitleme değerlerini sıfırla",
       "lens": "Lens profili",
       "noMotionData": "Bu klipte hareket verisi yok: yalnızca jiroskop verisi kaydeden dronlar (DJI Avata 2 gibi) sabitlenebilir.",
       "noLensProfile": "Bu klipte lens profili yok, bu yüzden henüz sabitlenemez.",

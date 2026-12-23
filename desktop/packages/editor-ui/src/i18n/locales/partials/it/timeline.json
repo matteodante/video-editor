@@ -354,7 +354,10 @@
       "trimAnimation": "Taglia animazione",
       "trimAnimationHint": "Mantieni il valore alla fine della clip e rimuovi {{count}} fotogrammi chiave tagliati.",
       "trimAnimationToast": "Rimossi {{count}} fotogrammi chiave tagliati.",
-      "springMass": "Massa"
+      "springMass": "Massa",
+      "positionTooLong": "Questa animazione di posizione è troppo lunga da convertire: servirebbero {{count}} keyframe per ogni asse.",
+      "chooseCompatibleProperty": "Scegli una proprietà compatibile",
+      "separateInMotion": "Separa gli assi di questa animazione di posizione nell'area di lavoro Motion."
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "Nessuna traccia da rimuovere",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "Regola il volume della clip"
     },
     "emptyTitle": "Trascina qui i media per iniziare a montare",
-    "emptyDescription": "Rilascia le clip sulle tracce, poi premi Spazio per vedere l'anteprima."
+    "emptyDescription": "Rilascia le clip sulle tracce, poi premi Spazio per vedere l'anteprima.",
+    "rollingNeedsNeighbor": "La modifica rolling richiede un'altra clip su questo bordo."
   }
 }

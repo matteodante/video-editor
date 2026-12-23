@@ -1,3 +1,4 @@
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import type { AnimatableProperty, ItemKeyframes } from '@/types/keyframe'
 import { getEditorExtensions } from '@/extensions'
 import type { TimelineItem } from '@/types/timeline'
@@ -68,6 +69,9 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
     ...getAnimatableEffectPropertiesForItem(item),
   ]
 
+  if (isNullLayer(item)) {
+    return [...CONTROLLER_ANIMATABLE_PROPERTIES, ...getScene3dAnimatablePropertiesForItem(item)]
+  }
   switch (item.type) {
     case 'audio':
       return [...AUDIO_ANIMATABLE_PROPERTIES, ...getAnimatableEffectPropertiesForItem(item)]
@@ -117,8 +121,6 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
           : []),
         ...styleAndEffectProperties,
       ]
-    case 'controller':
-      return [...CONTROLLER_ANIMATABLE_PROPERTIES, ...getScene3dAnimatablePropertiesForItem(item)]
     default:
       return [
         ...(item.type === 'subtitle'

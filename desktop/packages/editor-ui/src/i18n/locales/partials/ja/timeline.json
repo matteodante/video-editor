@@ -354,7 +354,10 @@
       "trimAnimation": "アニメーションをトリム",
       "trimAnimationHint": "クリップ終端の値を保持し、範囲外の {{count}} 個のキーフレームを削除します。",
       "trimAnimationToast": "範囲外のキーフレームを {{count}} 個削除しました。",
-      "springMass": "質量"
+      "springMass": "質量",
+      "positionTooLong": "この位置アニメーションは長すぎて変換できません。1 レーンあたり {{count}} 個のキーフレームが必要です。",
+      "chooseCompatibleProperty": "互換性のあるプロパティを選択してください",
+      "separateInMotion": "この位置アニメーションの軸は Motion ワークスペースで分離してください。"
     },
     "markerName": "マーカー {{index}}",
     "noTracksToRemove": "削除するトラックがありません",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "クリップ音量を調整"
     },
     "emptyTitle": "編集を始めるにはメディアをここにドラッグ",
-    "emptyDescription": "クリップをトラックにドロップし、Space キーでプレビューします。"
+    "emptyDescription": "クリップをトラックにドロップし、Space キーでプレビューします。",
+    "rollingNeedsNeighbor": "ローリング編集には、この端に隣接するクリップが必要です。"
   }
 }

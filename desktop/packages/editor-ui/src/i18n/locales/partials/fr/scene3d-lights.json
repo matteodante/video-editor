@@ -29,7 +29,8 @@
       "shadowBias": "Biais d'ombre",
       "shadowResolution": "Résolution d'ombre",
       "shadowLightSize": "Taille de lumière PCSS",
-      "shadowFitCamera": "Adapter à la caméra"
+      "shadowFitCamera": "Adapter à la caméra",
+      "name": "Nom de la lumière"
     },
     "extrusion": {
       "title": "Extrusion 3D",

@@ -354,7 +354,10 @@
       "trimAnimation": "Animasyonu kırp",
       "trimAnimationHint": "Klip sonundaki değeri korur ve {{count}} kırpılmış anahtar kareyi kaldırır.",
       "trimAnimationToast": "{{count}} kırpılmış anahtar kare kaldırıldı.",
-      "springMass": "Kütle"
+      "springMass": "Kütle",
+      "positionTooLong": "Bu konum animasyonu dönüştürülemeyecek kadar uzun: şerit başına {{count}} anahtar kare gerekir.",
+      "chooseCompatibleProperty": "Uyumlu bir özellik seçin",
+      "separateInMotion": "Bu konum animasyonunun eksenlerini Motion çalışma alanında ayırın."
     },
     "markerName": "İşaretçi {{index}}",
     "noTracksToRemove": "Kaldırılacak parça yok",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "Klip ses düzeyini ayarla"
     },
     "emptyTitle": "Düzenlemeye başlamak için medyayı buraya sürükleyin",
-    "emptyDescription": "Klipleri parçalara bırakın, ardından önizlemek için Boşluk tuşuna basın."
+    "emptyDescription": "Klipleri parçalara bırakın, ardından önizlemek için Boşluk tuşuna basın.",
+    "rollingNeedsNeighbor": "Rolling düzenleme bu kenarda başka bir klip gerektirir."
   }
 }

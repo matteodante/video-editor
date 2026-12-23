@@ -11,7 +11,9 @@ import {
   useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
+import { getCachedSessionEvaluatedScalar } from '@/features/editor/deps/keyframes'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { CameraControls } from './camera-controls'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
 import { LightInspector } from './light-inspector'
@@ -19,7 +21,7 @@ import { dispatchOptimistic } from './optimistic'
 import { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
 import {
   collectProjectSkyImages,
-  createDefaultLight3D,
+  createLightForCamera,
   hydrateScene3DEnvironment,
   type Light3DState,
   type Scene3DEnvironmentState,
@@ -176,10 +178,18 @@ export const SceneControls = memo(function SceneControls({
   )
 
   const handleAddLight = useCallback(() => {
-    const light = createDefaultLight3D(
+    const camera = cameras.find((entry) => entry.enabled)
+    const frame = usePlaybackStore.getState().currentFrame
+    const at = (axis: 'x' | 'y' | 'z', stored: number) =>
+      (camera && getCachedSessionEvaluatedScalar(camera.id, axis, frame)) ?? stored
+    const light = createLightForCamera(
       uniqueSceneId('light', new Set(lights.map((entry) => entry.id))),
-      'point',
+      camera && {
+        position: [at('x', camera.position[0]), at('y', camera.position[1]), at('z', camera.position[2])],
+        pointOfInterest: camera.pointOfInterest,
+      },
     )
+    if (lights.length > 0) light.name += ` ${lights.length + 1}`
     sendLights(
       [...lights, light],
       {
@@ -196,13 +206,14 @@ export const SceneControls = memo(function SceneControls({
           position: light.position,
           target: light.target,
           direction: light.direction,
+          falloffDistance: light.falloffDistance,
           castsShadows: light.castsShadows,
           shadowFitCamera: light.shadowFitCamera,
         },
       },
       'ADD_LIGHT_3D',
     )
-  }, [duration, lights, scope, sendLights])
+  }, [cameras, duration, lights, scope, sendLights])
 
   const handleLightChange = useCallback(
     (updated: Light3DState) => {

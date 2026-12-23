@@ -7,6 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import { i18n } from '@/i18n'
 import { toast } from 'sonner'
 import { useMotionPickWhipDrag } from '@/shared/hooks/use-pick-whip-drag'
 import type { DirectLinkableProperty, PropertyExpression } from '@/types/keyframe'
@@ -200,7 +201,7 @@ export function usePropertyExpressionEditor({
       event.stopPropagation()
       const candidate = getExpressionReferenceCandidate(row, expressionReferencePick)
       if (!candidate) {
-        toast.info('Choose a compatible property', {
+        toast.info(i18n.t('timeline.keyframeEditor.chooseCompatibleProperty'), {
           id: 'expression-reference-compatible-help',
         })
         return

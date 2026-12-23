@@ -55,6 +55,7 @@ function HexInput({
   const [draft, setDraft] = useState(() => normalizeHexDraft(color, maxDigits))
   const isFocusedRef = useRef(false)
   const skipBlurCommitRef = useRef(false)
+  const editedRef = useRef(false)
 
   useEffect(() => {
     if (!isFocusedRef.current) setDraft(normalizeHexDraft(color, maxDigits))
@@ -63,6 +64,7 @@ function HexInput({
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       const next = e.target.value.replace(NON_HEX_CHARS, '').slice(0, maxDigits)
+      editedRef.current = true
       setDraft(next)
       if (isCompleteHex(next, !!allowAlpha)) onLiveChange(`#${next}`)
     },
@@ -70,6 +72,8 @@ function HexInput({
   )
 
   const commit = useCallback(() => {
+    if (!editedRef.current) return
+    editedRef.current = false
     if (isCompleteHex(draft, !!allowAlpha)) onCommit(`#${draft}`)
     else setDraft(normalizeHexDraft(color, maxDigits))
   }, [draft, color, onCommit, allowAlpha, maxDigits])
@@ -82,6 +86,7 @@ function HexInput({
         skipBlurCommitRef.current = true
         e.currentTarget.blur()
       } else if (e.key === 'Escape') {
+        editedRef.current = false
         setDraft(normalizeHexDraft(color, maxDigits))
         skipBlurCommitRef.current = true
         e.currentTarget.blur()
@@ -126,6 +131,8 @@ interface ColorPickerProps {
   presets?: string[]
   label?: string
   allowAlpha?: boolean
+  /** The selected things have different colours: none is shown until one is chosen for all. */
+  mixed?: boolean
 }
 
 export const ColorPicker = memo(function ColorPicker({
@@ -138,11 +145,14 @@ export const ColorPicker = memo(function ColorPicker({
   presets,
   label,
   allowAlpha,
+  mixed = false,
 }: ColorPickerProps) {
   const [localColor, setLocalColor] = useState(color)
   const [isOpen, setIsOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const touchedRef = useRef(false)
+  const showsMixed = mixed && localColor === color
   const PickerSurface = allowAlpha ? HexAlphaColorPicker : HexColorPicker
 
   useEffect(() => {
@@ -151,6 +161,7 @@ export const ColorPicker = memo(function ColorPicker({
 
   const handleColorChange = useCallback(
     (newColor: string) => {
+      touchedRef.current = true
       setLocalColor(newColor)
       onLiveChange?.(newColor)
     },
@@ -158,11 +169,14 @@ export const ColorPicker = memo(function ColorPicker({
   )
 
   const handleCommit = useCallback(() => {
+    if (!touchedRef.current) return
+    touchedRef.current = false
     onChange(localColor)
   }, [localColor, onChange])
 
   const commitColor = useCallback(
     (newColor: string) => {
+      touchedRef.current = false
       setLocalColor(newColor)
       onChange(newColor)
     },
@@ -176,6 +190,7 @@ export const ColorPicker = memo(function ColorPicker({
 
   const handlePresetClick = useCallback(
     (preset: string) => {
+      touchedRef.current = false
       setLocalColor(preset)
       onChange(preset)
     },
@@ -220,7 +235,11 @@ export const ColorPicker = memo(function ColorPicker({
       >
         <div
           className="w-6 h-6 rounded border border-border"
-          style={{ backgroundColor: localColor }}
+          style={{
+            background: showsMixed
+              ? 'linear-gradient(135deg, #808080 50%, #d0d0d0 50%)'
+              : localColor,
+          }}
         />
       </button>
       <Button
@@ -239,7 +258,7 @@ export const ColorPicker = memo(function ColorPicker({
       >
         <span className="text-muted-foreground select-none">#</span>
         <HexInput
-          color={localColor}
+          color={showsMixed ? '' : localColor}
           onLiveChange={handleColorChange}
           onCommit={commitColor}
           allowAlpha={allowAlpha}
@@ -283,7 +302,7 @@ export const ColorPicker = memo(function ColorPicker({
           <label className="mt-2 flex items-center gap-0.5 bg-input border border-border rounded px-2 py-1 text-xs font-mono uppercase focus-within:ring-1 focus-within:ring-ring">
             <span className="text-muted-foreground select-none">#</span>
             <HexInput
-              color={localColor}
+              color={showsMixed ? '' : localColor}
               onLiveChange={handleColorChange}
               onCommit={commitColor}
               allowAlpha={allowAlpha}

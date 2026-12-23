@@ -29,7 +29,8 @@
       "shadowBias": "シャドウバイアス",
       "shadowResolution": "シャドウ解像度",
       "shadowLightSize": "PCSSライトサイズ",
-      "shadowFitCamera": "カメラ範囲に合わせる"
+      "shadowFitCamera": "カメラ範囲に合わせる",
+      "name": "ライト名"
     },
     "extrusion": {
       "title": "3D押し出し",

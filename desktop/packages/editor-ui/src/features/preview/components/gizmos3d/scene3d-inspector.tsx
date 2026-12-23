@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Input } from '@/components/ui/input'
 import type { AnimatableProperty } from '@/types/keyframe'
+import { NameField } from '@/shared/ui/property-controls/name-field'
 import { NumberInput } from '@/shared/ui/property-controls/number-input'
 import type { Camera3DState, CameraNodeMode, Transform3DState, Vec3 } from './math3d'
 
@@ -212,19 +212,12 @@ export function Scene3DInspector({
       {camera && onCameraChange ? (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5">
-            <Input
-              key={camera.name}
+            <NameField
               aria-label={t('scene3d.inspector.cameraName')}
               data-testid="scene3d-camera-name"
-              defaultValue={camera.name}
-              className="h-6 min-w-0 flex-1 px-1.5 text-[11px]"
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur()
-              }}
-              onBlur={(event) => {
-                const name = event.target.value.trim()
-                if (name && name !== camera.name) onCameraChange({ ...camera, name })
-              }}
+              name={camera.name}
+              onRename={(name) => onCameraChange({ ...camera, name })}
+              className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
             />
             <select
               data-testid="scene3d-camera-mode"

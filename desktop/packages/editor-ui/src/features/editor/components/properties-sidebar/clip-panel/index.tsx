@@ -1,3 +1,4 @@
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import {
   useMemo,
   useCallback,
@@ -362,7 +363,7 @@ function computeItemTypeInfo(items: TimelineItem[]) {
       types.has('composition') ||
       types.has('subtitle') ||
       types.has('lottie') ||
-      types.has('controller'),
+      items.some(isNullLayer),
     hasVideoItems: types.has('video'),
     hasCompositionItems: types.has('composition'),
     hasLottieItems: types.has('lottie'),
@@ -383,7 +384,7 @@ function computeItemTypeInfo(items: TimelineItem[]) {
       items.length > 0 && items.every((item) => item.type === 'text' || item.type === 'shape'),
     isOnlyText: items.length > 0 && items.every((item) => item.type === 'text'),
     isOnlyShape: items.length > 0 && items.every((item) => item.type === 'shape'),
-    isOnlyController: items.length > 0 && items.every((item) => item.type === 'controller'),
+    isOnlyController: items.length > 0 && items.every(isNullLayer),
   }
 }
 
@@ -795,12 +796,12 @@ const ClipPanelCore = memo(function ClipPanelCore({
   const visualItems = useMemo(
     () =>
       selectedItems.filter(
-        (item: TimelineItem) => item.type !== 'audio' && item.type !== 'controller',
+        (item: TimelineItem) => item.type !== 'audio' && !isNullLayer(item),
       ),
     [selectedItems],
   )
   const paintableLayoutItems = useMemo(
-    () => layoutFillItems.filter((item) => item.type !== 'controller'),
+    () => layoutFillItems.filter((item) => !isNullLayer(item)),
     [layoutFillItems],
   )
 

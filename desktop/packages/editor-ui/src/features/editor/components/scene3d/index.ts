@@ -22,6 +22,7 @@ export {
   createDefaultGltfModel,
   createDefaultLayerMaterial3D,
   createDefaultLight3D,
+  createLightForCamera,
   createDefaultMotionBlur3D,
   createDefaultSky3D,
   hexToRgbUnit,

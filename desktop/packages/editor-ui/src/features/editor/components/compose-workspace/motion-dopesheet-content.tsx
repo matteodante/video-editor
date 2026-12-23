@@ -101,6 +101,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
+import { i18n } from '@/i18n'
 import { toast } from 'sonner'
 
 const POSITION_VECTOR_ROW = MOTION_VECTOR_ROW_DEFINITIONS.find(
@@ -825,9 +826,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       if (!vectorBaseTransform) return
       const frameCount = Math.max(1, item.durationInFrames)
       if (bake && frameCount > MAX_DIMENSION_BAKE_FRAMES) {
-        toast.error('Position animation is too long to bake safely', {
-          description: `This conversion would create ${frameCount.toLocaleString()} keyframes per lane.`,
-        })
+        toast.error(i18n.t('timeline.keyframeEditor.positionTooLong', { count: frameCount }))
         return
       }
 

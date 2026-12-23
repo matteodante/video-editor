@@ -1,6 +1,6 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
-import { WRITTEN_VALUE_MS } from './draft-number-field'
+import { WRITTEN_VALUE_MS } from './use-typed-text'
 import { storePendingDrafts, useEditedTargetChange, usePendingDraft } from './pending-drafts'
 
 type MixedValue = number | 'mixed'
@@ -325,7 +325,7 @@ export const SliderInput = memo(function SliderInput({
       return
     }
     // Refused, limited, or undone before it was shown: the stored value will not change any more.
-    const settling = setTimeout(showStoredValueRef.current, WRITTEN_VALUE_MS)
+    const settling = setTimeout(() => showStoredValueRef.current(), WRITTEN_VALUE_MS)
     return () => clearTimeout(settling)
   }, [numericValue, localValue, isInteracting, showInput])
 

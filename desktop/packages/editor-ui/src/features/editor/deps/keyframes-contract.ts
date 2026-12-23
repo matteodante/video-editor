@@ -5,6 +5,7 @@ export {
   resolveAnimatedCrop,
 } from '@/features/keyframes/utils/animated-crop-resolver'
 export {
+  getCachedSessionEvaluatedScalar,
   getPropertyKeyframes,
   resolveKeyframedScalarValue,
   useSessionEvaluatedItem,

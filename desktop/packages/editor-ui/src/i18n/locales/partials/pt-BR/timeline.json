@@ -354,7 +354,10 @@
       "trimAnimation": "Aparar animação",
       "trimAnimationHint": "Mantém o valor no fim do clipe e remove {{count}} keyframes aparados.",
       "trimAnimationToast": "{{count}} keyframes aparados foram removidos.",
-      "springMass": "Massa"
+      "springMass": "Massa",
+      "positionTooLong": "Esta animação de posição é longa demais para converter: seriam necessários {{count}} quadros-chave por faixa.",
+      "chooseCompatibleProperty": "Escolha uma propriedade compatível",
+      "separateInMotion": "Separe os eixos desta animação de posição no espaço de trabalho Motion."
     },
     "markerName": "Marcador {{index}}",
     "noTracksToRemove": "Nenhuma faixa para remover",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "Ajustar volume do clipe"
     },
     "emptyTitle": "Arraste mídia aqui para começar a editar",
-    "emptyDescription": "Solte clipes nas faixas e pressione Espaço para visualizar."
+    "emptyDescription": "Solte clipes nas faixas e pressione Espaço para visualizar.",
+    "rollingNeedsNeighbor": "A edição rolling precisa de outro clipe nesta borda."
   }
 }

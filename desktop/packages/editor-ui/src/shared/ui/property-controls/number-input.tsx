@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
-import { WRITTEN_VALUE_MS } from './draft-number-field'
+import { WRITTEN_VALUE_MS } from './use-typed-text'
 import { useEditedTargetChange, usePendingDraft } from './pending-drafts'
 import { evaluateMathExpression } from './slider-input'
 

@@ -1,8 +1,5 @@
-import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
-import { useEditedTargetChange, usePendingDraft } from './pending-drafts'
-
-/** How long a stored number stays in its field while the value behind it has not followed. */
-export const WRITTEN_VALUE_MS = 1000
+import type { InputHTMLAttributes } from 'react'
+import { useTypedText } from './use-typed-text'
 
 interface DraftNumberFieldProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -17,55 +14,30 @@ interface DraftNumberFieldProps extends Omit<
  * step. An emptied field goes back to its value, and Escape drops what was typed. The arrows of
  * the field store at once. A number that was refused, rounded or limited gives way to the real one.
  */
-export function DraftNumberField({ value, onCommit, ...props }: DraftNumberFieldProps) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const text = useRef('')
-  const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
-
-  const store = () => {
-    const next = text.current.trim() === '' ? Number.NaN : Number(text.current)
-    if (!Number.isFinite(next) || next === value) {
-      setDraft(null)
-      return
-    }
+export function DraftNumberField({ value: stored, onCommit, ...props }: DraftNumberFieldProps) {
+  const value = Number(stored.toFixed(3))
+  const typed = useTypedText(value, (text) => {
+    const next = text.trim() === '' ? Number.NaN : Number(text)
+    if (!Number.isFinite(next) || next === value) return false
     onCommit(next)
-    clearTimeout(settling.current)
-    settling.current = setTimeout(() => {
-      if (!typed.isHeld()) setDraft(null)
-    }, WRITTEN_VALUE_MS)
-  }
-  const typed = usePendingDraft(store)
-  useEditedTargetChange(() => setDraft(null))
-
-  useEffect(() => {
-    if (!typed.isHeld()) setDraft(null)
-  }, [value, typed])
-  useEffect(() => () => clearTimeout(settling.current), [])
+    return true
+  })
 
   return (
     <input
       {...props}
       type="number"
-      value={draft ?? value}
+      value={typed.draft ?? value}
       onChange={(event) => {
-        text.current = event.target.value
-        setDraft(event.target.value)
         // Typing carries an input type; a step from the arrows does not.
-        if ((event.nativeEvent as InputEvent).inputType) {
-          typed.hold()
-        } else {
-          typed.release()
-          store()
-        }
+        if ((event.nativeEvent as InputEvent).inputType) typed.type(event.target.value)
+        else typed.write(event.target.value)
       }}
-      onBlur={() => {
-        if (typed.isHeld()) typed.store()
-        else setDraft(null)
-      }}
+      onBlur={typed.leave}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key !== 'Escape') return
-        typed.release()
+        typed.drop()
         event.currentTarget.blur()
       }}
     />

@@ -595,7 +595,9 @@
       "feather": "Difuminado",
       "resetFeather": "Restablecer a 10px",
       "resetToDefault": "Restablecer valor predeterminado",
-      "invert": "Invertir"
+      "invert": "Invertir",
+      "pathLocked": "Quita los fotogramas clave del trazado antes de cambiar sus puntos.",
+      "pathKeyBlocked": "No se pueden añadir fotogramas clave del trazado en este fotograma."
     },
     "subtitleSection": {
       "title": "Subtítulo",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "Alabeo del horizonte",
       "zoom": "Zoom",
       "adaptiveZoom": "Zoom adaptativo",
+      "reset": "Restablecer los valores de estabilización",
       "lens": "Perfil de lente",
       "noMotionData": "Este clip no tiene datos de movimiento: solo se pueden estabilizar los drones que graban datos de giroscopio (como el DJI Avata 2).",
       "noLensProfile": "Este clip no tiene perfil de lente, así que todavía no se puede estabilizar.",

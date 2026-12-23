@@ -354,7 +354,10 @@
       "trimAnimation": "Animation trimmen",
       "trimAnimationHint": "Wert am Clipende beibehalten und {{count}} getrimmte Keyframes entfernen.",
       "trimAnimationToast": "{{count}} getrimmte Keyframes entfernt.",
-      "springMass": "Masse"
+      "springMass": "Masse",
+      "positionTooLong": "Diese Positionsanimation ist zu lang zum Umwandeln: Pro Spur wären {{count}} Keyframes nötig.",
+      "chooseCompatibleProperty": "Wähle eine kompatible Eigenschaft",
+      "separateInMotion": "Trenne die Achsen dieser Positionsanimation im Motion-Arbeitsbereich."
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "Keine Spuren zum Entfernen",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "Clip-Lautstärke anpassen"
     },
     "emptyTitle": "Ziehe Medien hierher, um mit dem Schnitt zu beginnen",
-    "emptyDescription": "Lege Clips auf Spuren ab und drücke dann die Leertaste für die Vorschau."
+    "emptyDescription": "Lege Clips auf Spuren ab und drücke dann die Leertaste für die Vorschau.",
+    "rollingNeedsNeighbor": "Ein Rolling-Schnitt braucht einen weiteren Clip an dieser Kante."
   }
 }

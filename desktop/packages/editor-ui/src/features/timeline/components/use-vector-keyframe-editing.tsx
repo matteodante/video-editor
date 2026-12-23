@@ -6,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import { i18n } from '@/i18n'
 import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
 import {
@@ -404,7 +405,7 @@ export function useVectorKeyframeEditing({
           vectorBaseTransform,
         )
         if (!scalarProperties) {
-          toast.error('Separate this advanced Position animation in the Motion workspace')
+          toast.error(i18n.t('timeline.keyframeEditor.separateInMotion'))
           return
         }
         clearKeyframeSelection()

@@ -4,7 +4,6 @@ import type { TimelineItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { commitPreviewFrameToCurrentFrame } from '@/shared/state/playback'
 import { useEditorStore } from '@/shared/state/editor'
-import { toast } from 'sonner'
 import type { SnapTarget } from '../types/drag'
 import { useItemsStore } from '../stores/items-store'
 import { useSelectionStore } from '@/shared/state/selection'
@@ -27,7 +26,7 @@ import {
 } from '../stores/actions/item-actions'
 import { beginEditPreviewDrag, clearEditPreviewsAfter } from '../stores/edit-preview-drag'
 import { useSessionStore } from '../stores/session-store'
-import { refuseSessionEdit } from '../stores/session-refusal'
+import { notifyNoRollingNeighbor, refuseSessionEdit } from '../stores/session-refusal'
 import {
   buildInsertedGapPreviewUpdatesForSyncLockedTracks,
   buildRemovedIntervalPreviewUpdatesForSyncLockedTracks,
@@ -1351,7 +1350,7 @@ export function useTimelineTrim(
         ? findRollingNeighborId(currentItem, handle, allItems, transitions)
         : null
       if (wantsRolling && !neighborId) {
-        toast.warning('Rolling edit needs a neighbor on this edge')
+        notifyNoRollingNeighbor()
         return
       }
       const trimmedItemIds = resolveTrimItemIds(currentItem, handle, allItems)

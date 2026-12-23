@@ -595,7 +595,9 @@
       "feather": "Difusão",
       "resetFeather": "Redefinir para 10px",
       "resetToDefault": "Redefinir para o padrão",
-      "invert": "Inverter"
+      "invert": "Inverter",
+      "pathLocked": "Remova os quadros-chave do caminho antes de alterar os pontos dele.",
+      "pathKeyBlocked": "Não é possível adicionar quadros-chave do caminho neste quadro."
     },
     "subtitleSection": {
       "title": "Legenda",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "Rotação do horizonte",
       "zoom": "Zoom",
       "adaptiveZoom": "Zoom adaptativo",
+      "reset": "Redefinir os valores de estabilização",
       "lens": "Perfil da lente",
       "noMotionData": "Este clipe não tem dados de movimento: só drones que gravam dados de giroscópio (como o DJI Avata 2) podem ser estabilizados.",
       "noLensProfile": "Este clipe não tem perfil de lente, então ainda não pode ser estabilizado.",

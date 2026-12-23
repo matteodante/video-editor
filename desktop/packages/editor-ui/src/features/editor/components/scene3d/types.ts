@@ -256,6 +256,24 @@ export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Li
   }
 }
 
+/** A point light above the camera that reaches past what it looks at, so adding it changes the picture. */
+export function createLightForCamera(
+  id: string,
+  camera: { position: Vec3; pointOfInterest: Vec3 } | undefined,
+): Light3DState {
+  const light = createDefaultLight3D(id, 'point')
+  if (!camera) return light
+  const [x, y, z] = camera.position
+  const target = camera.pointOfInterest
+  const distance = Math.hypot(x - target[0], y - target[1], z - target[2])
+  return {
+    ...light,
+    position: [x, y - distance * 0.3, z],
+    target,
+    falloffDistance: Math.max(light.falloffDistance, distance * 2),
+  }
+}
+
 export function normalizeLight3D(light: Light3DState): Light3DState {
   const radius = clamp(Number.isFinite(light.radius) ? light.radius : 300, 1, 1e7)
   return {

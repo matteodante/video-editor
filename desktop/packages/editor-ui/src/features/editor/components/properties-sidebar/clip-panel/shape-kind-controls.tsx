@@ -68,6 +68,7 @@ export function ShapeKindControls({
             onLiveChange={onCornerRadiusLiveChange}
             min={0}
             max={100}
+            inputMax={4000}
             step={1}
             unit="px"
             onReset={onCornerRadiusReset}

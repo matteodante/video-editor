@@ -189,6 +189,7 @@ export function TextSpanEditors({
               <div className="flex-1 min-w-0">
                 <ColorPicker
                   color={line.color ?? '#ffffff'}
+                  mixed={line.color === undefined}
                   onChange={(value) => onChange(index, { color: value })}
                   onLiveChange={(value) => onLiveChange(index, { color: value })}
                   allowAlpha

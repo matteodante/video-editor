@@ -1,7 +1,8 @@
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import type { TimelineItem } from '@/types/timeline'
 
 function canApplyDroppedEffectsToItem(item: Pick<TimelineItem, 'type'>): boolean {
-  return item.type !== 'audio' && item.type !== 'controller'
+  return item.type !== 'audio' && !isNullLayer(item)
 }
 
 export function resolveEffectDropTargetIds(params: {

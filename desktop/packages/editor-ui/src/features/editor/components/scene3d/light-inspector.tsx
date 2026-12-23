@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { DraftNumberField } from '@/shared/ui/property-controls'
+import { DraftNumberField, NameField } from '@/shared/ui/property-controls'
 import {
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
@@ -66,14 +66,20 @@ export function LightInspector({ light, onChange, onRemove }: LightInspectorProp
       className="flex flex-col gap-2.5 rounded border border-border/60 p-2.5 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <input
             type="checkbox"
             data-testid="light-enabled-toggle"
             checked={light.enabled}
             onChange={(e) => patch({ enabled: e.target.checked })}
           />
-          <h3 className="font-semibold text-foreground">{t('scene3dLights.light.title')}</h3>
+          <NameField
+            aria-label={t('scene3dLights.light.name')}
+            data-testid="light-name"
+            name={light.name}
+            onRename={(name) => patch({ name })}
+            className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
+          />
         </div>
         {onRemove ? (
           <button

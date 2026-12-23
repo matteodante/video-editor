@@ -595,7 +595,9 @@
       "feather": "ぼかし",
       "resetFeather": "10pxにリセット",
       "resetToDefault": "初期値に戻す",
-      "invert": "反転"
+      "invert": "反転",
+      "pathLocked": "パスのポイントを変更する前に、パスのキーフレームを削除してください。",
+      "pathKeyBlocked": "このフレームにはパスのキーフレームを追加できません。"
     },
     "subtitleSection": {
       "title": "字幕",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "水平のロール",
       "zoom": "ズーム",
       "adaptiveZoom": "アダプティブズーム",
+      "reset": "手ぶれ補正の値をリセット",
       "lens": "レンズプロファイル",
       "noMotionData": "このクリップにはモーションデータがありません。ジャイロデータを記録するドローン（DJI Avata 2 など）だけが補正できます。",
       "noLensProfile": "このクリップにはレンズプロファイルがないため、まだ補正できません。",

@@ -85,6 +85,9 @@ describe('3D layer picking', () => {
     // Around its left end, the bar hangs down from there.
     bar.anchorX = 0
     expect([at(50, 180), at(100, 140)]).toEqual([1, 0])
+    // Mirrored, it goes the other way from the same end.
+    Object.assign(bar, { rotation: 0, flipHorizontal: true })
+    expect([at(20, 100), at(100, 100)]).toEqual([1, 0])
   })
 
   it('knows a null by both of its names', () => {

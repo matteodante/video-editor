@@ -354,7 +354,10 @@
       "trimAnimation": "Trim animation",
       "trimAnimationHint": "Keep the value at the clip end and remove {{count}} trimmed keyframes.",
       "trimAnimationToast": "Removed {{count}} trimmed keyframes.",
-      "springMass": "Mass"
+      "springMass": "Mass",
+      "positionTooLong": "This position animation is too long to convert: it would need {{count}} keyframes per lane.",
+      "chooseCompatibleProperty": "Choose a compatible property",
+      "separateInMotion": "Separate the axes of this position animation in the Motion workspace."
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "No Tracks To Remove",
@@ -442,6 +445,7 @@
       "adjustClipVolume": "Adjust clip volume"
     },
     "emptyTitle": "Drag media here to start editing",
-    "emptyDescription": "Drop clips on tracks, then press Space to preview."
+    "emptyDescription": "Drop clips on tracks, then press Space to preview.",
+    "rollingNeedsNeighbor": "A rolling edit needs another clip on this edge."
   }
 }

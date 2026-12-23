@@ -595,7 +595,9 @@
       "feather": "페더",
       "resetFeather": "10px로 재설정",
       "resetToDefault": "기본값으로 재설정",
-      "invert": "반전"
+      "invert": "반전",
+      "pathLocked": "이 패스의 점을 변경하기 전에 패스 키프레임을 제거하세요.",
+      "pathKeyBlocked": "이 프레임에는 패스 키프레임을 추가할 수 없습니다."
     },
     "subtitleSection": {
       "title": "자막",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "수평 롤",
       "zoom": "줌",
       "adaptiveZoom": "적응형 줌",
+      "reset": "안정화 값 재설정",
       "lens": "렌즈 프로필",
       "noMotionData": "이 클립에는 모션 데이터가 없습니다. 자이로 데이터를 기록하는 드론(DJI Avata 2 등)만 보정할 수 있습니다.",
       "noLensProfile": "이 클립에는 렌즈 프로필이 없어 아직 보정할 수 없습니다.",

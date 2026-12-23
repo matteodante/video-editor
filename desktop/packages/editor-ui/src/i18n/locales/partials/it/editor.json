@@ -595,7 +595,9 @@
       "feather": "Sfumatura",
       "resetFeather": "Ripristina a 10 px",
       "resetToDefault": "Ripristina il predefinito",
-      "invert": "Inverti"
+      "invert": "Inverti",
+      "pathLocked": "Rimuovi i keyframe del tracciato prima di cambiarne i punti.",
+      "pathKeyBlocked": "In questo fotogramma non si possono aggiungere keyframe del tracciato."
     },
     "subtitleSection": {
       "title": "Sottotitolo",
@@ -1059,6 +1061,7 @@
       "horizonRoll": "Rollio dell'orizzonte",
       "zoom": "Zoom",
       "adaptiveZoom": "Zoom adattivo",
+      "reset": "Ripristina i valori della stabilizzazione",
       "lens": "Profilo dell'obiettivo",
       "noMotionData": "Questa clip non ha dati di movimento: si possono stabilizzare solo i droni che registrano dati del giroscopio (come il DJI Avata 2).",
       "noLensProfile": "Questa clip non ha un profilo dell'obiettivo, quindi non può ancora essere stabilizzata.",

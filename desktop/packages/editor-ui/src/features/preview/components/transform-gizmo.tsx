@@ -1,3 +1,4 @@
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { TimelineItem } from '@/types/timeline'
 import type { CropSettings } from '@/types/transform'
@@ -616,7 +617,7 @@ export function TransformGizmo({
       onMouseDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      {item.type === 'controller' && (
+      {isNullLayer(item) && (
         <div className="pointer-events-none absolute inset-0" data-testid="null-controller-gizmo">
           <div className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-primary/70" />
           <div className="absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-primary/70" />

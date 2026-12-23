@@ -1,3 +1,4 @@
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import type {
   AdjustmentItem,
   AudioItem,
@@ -240,7 +241,7 @@ function buildStableDomTracks({
           item.type === 'video' ||
           item.type === 'audio' ||
           item.type === 'adjustment' ||
-          item.type === 'controller'
+          isNullLayer(item)
         ) {
           return false
         }

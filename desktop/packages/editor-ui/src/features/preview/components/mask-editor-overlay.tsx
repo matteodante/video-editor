@@ -1,4 +1,5 @@
 import { useCallback, useEffect, memo, useRef, useState } from 'react'
+import { i18n } from '@/i18n'
 import { toast } from 'sonner'
 import { useMaskEditorStore } from '../stores/mask-editor-store'
 import { useGizmoStore } from '../stores/gizmo-store'
@@ -284,9 +285,9 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
         currentFrame,
       })
       if (result.blocked === 'topology') {
-        toast.error('Path topology cannot change while Path Geometry has keyframes.')
+        toast.error(i18n.t('editor.shapeSection.pathLocked'))
       } else if (result.blocked === 'frame') {
-        toast.error('Path Geometry keyframes cannot be added at this frame.')
+        toast.error(i18n.t('editor.shapeSection.pathKeyBlocked'))
       }
       return result
     },

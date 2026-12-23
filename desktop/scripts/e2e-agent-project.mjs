@@ -4,11 +4,11 @@
 // - a title clicked before any edit shows its inspector;
 // - camera: a value typed between two keyframes writes one key, moves the picture, and undo brings back every pixel;
 //   a key is retimed; the camera is renamed, removed and brought back with its lanes; a number that is limited
-//   shows the stored one, and undo right after typing takes back what was typed;
+//   shows the stored one, and undo right after typing takes back what was typed; a new light is seen and takes a name;
 // - 3D layers: picked in the picture by their outline, still selected after a second click, dragged by their handle;
 // - nested compositions: opened by double click down to the typed text, whose selector lane takes a value;
 // - the Motion tab opens the composition of the selected clip;
-// - clips: two quick 3D edits both stay, a cut takes the selected clip, a paste lands on the playhead, one field
+// - clips: the zoomed timeline scrolls to the playhead; two quick 3D edits both stay, a cut takes the selected clip, a paste lands on the playhead, one field
 //   changes two clips as one undo step, and the size of two titles leaves each its text; the clip menu duplicates,
 //   copies, pastes and cuts the clip under the pointer and no other;
 // - titles: a text typed in the inspector is one undo step, also when undo comes at once or another clip is picked
@@ -307,6 +307,20 @@ async function checkCamera(me) {
   const restored = await me.difference(before, await me.picture('camera-restored'))
   assert(back?.lanes.length === lanes && restored < SAME, 'undo restores the camera and its keys', { lanes, restored })
 
+  const lights = async () => (await me.timeline()).lights ?? []
+  const had = (await lights()).length
+  await me.oneEdit('a new light', () => me.click(testId('scene3d-add-light-btn')))
+  const lit = await me.difference(before, await me.picture('light-added'))
+  // Only the edges of the panels take light in this film.
+  assert((await lights()).length === had + 1 && lit > SAME / 5, 'a new light is seen in the picture', lit)
+  await me.oneEdit('light name', () => me.type(testId('light-name'), 'Lamp'))
+  assert((await lights()).some((light) => light.name === 'Lamp'), 'the light is renamed', await lights())
+  await me.oneEdit('undo of the light name', me.undo)
+  await me.undoAtOnce('a light name', () => me.write(testId('light-name'), 'Torch'))
+  assert(!(await lights()).some((light) => light.name === 'Torch'), 'undo takes back the name just typed')
+  await me.escape()
+  await me.oneEdit('undo of the light', me.undo)
+
   const samples = testId('scene3d-mb-samples')
   const sceneSamples = async () => (await me.timeline()).scene3d.motionBlur.samples
   const stored = await sceneSamples()
@@ -323,7 +337,7 @@ async function checkCamera(me) {
   assert((await sceneSamples()) === stored, 'undo takes back the number just typed', await sceneSamples())
   await showsNumber(samples, stored)
   await me.escape()
-  return { keys, moved, undone, restored }
+  return { keys, moved, undone, restored, lit }
 }
 
 async function checkPicking(cdp, me) {
@@ -391,10 +405,32 @@ async function checkNesting(cdp, me) {
   return { label }
 }
 
+/** Zoomed in, the timeline scrolls to a playhead that jumps out of view. */
+async function checkFollow(cdp, me) {
+  const inView = () =>
+    cdp.evalValue(`(() => {
+      const view = document.querySelector('[data-timeline-scroll-container]').getBoundingClientRect()
+      const at = document.querySelector('[data-playhead-handle]')?.getBoundingClientRect()
+      return Boolean(at) && at.x >= view.x && at.x <= view.right
+    })()`)
+  for (let i = 0; i < 6; i++) await me.click('[aria-label="Zoom In"]')
+  for (const frame of [1000, 40, 1000]) {
+    await me.seek(frame)
+    await waitFor(`the playhead at ${frame} in view`, inView)
+  }
+  const width = await cdp.evalValue(`(() => {
+    const e = document.querySelector('[data-timeline-scroll-container]')
+    return e.scrollWidth / e.clientWidth
+  })()`)
+  assert(width > 1.5, 'the timeline is zoomed in', width)
+  await me.click('[aria-label="Zoom To Fit"]')
+}
+
 async function checkClips(cdp, me) {
   const items = async () => (await me.timeline()).items
   const item = async (id) => (await items()).find((i) => i.id === id)
 
+  await checkFollow(cdp, me)
   await me.seek(300)
   await clickTimelineItem(cdp, 'film-10')
   await me.click(testId('clip-tab-vfx3d'))

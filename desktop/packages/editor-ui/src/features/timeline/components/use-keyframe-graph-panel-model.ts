@@ -278,9 +278,12 @@ export function useKeyframeGraphPanelModel({
   }, [canvas, selectedItemForEditor])
 
   // The values below read the engine's answer, which comes after the edit: it must redraw them.
+  const evaluatedFrame = selectedItemForEditor
+    ? selectedItemForEditor.from + relativeFrame
+    : currentFrame
   const evaluated = useSessionEvaluatedItem(
     selectedItemForEditor?.id,
-    currentFrame,
+    evaluatedFrame,
     allAvailableProperties,
   )
 
@@ -291,7 +294,7 @@ export function useKeyframeGraphPanelModel({
       selectedItemKeyframes ?? undefined,
       relativeFrame,
       {
-        globalFrame: currentFrame,
+        globalFrame: evaluatedFrame,
         canvas,
         getItem: (itemId) => allItemsById[itemId],
         getKeyframes: (itemId) => allKeyframesByItemId[itemId],
@@ -303,7 +306,7 @@ export function useKeyframeGraphPanelModel({
     allItemsById,
     allKeyframesByItemId,
     canvas,
-    currentFrame,
+    evaluatedFrame,
     relativeFrame,
     selectedItemForEditor,
     selectedItemKeyframes,
@@ -323,7 +326,7 @@ export function useKeyframeGraphPanelModel({
       keyframesWithoutExpressions,
       relativeFrame,
       {
-        globalFrame: currentFrame,
+        globalFrame: evaluatedFrame,
         canvas,
         getItem: (itemId) => allItemsById[itemId],
         getKeyframes: (itemId) => allKeyframesByItemId[itemId],
@@ -335,7 +338,7 @@ export function useKeyframeGraphPanelModel({
     allItemsById,
     allKeyframesByItemId,
     canvas,
-    currentFrame,
+    evaluatedFrame,
     relativeFrame,
     selectedItemForEditor,
     selectedItemKeyframes,
