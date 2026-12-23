@@ -128,6 +128,8 @@ interface ColorPickerProps {
   color: string
   onChange: (color: string) => void
   onLiveChange?: (color: string) => void
+  /** Takes the live colour back. Without it, the colour from before the edit is sent as a live one. */
+  onLiveCancel?: () => void
   onReset?: () => void
   defaultColor?: string
   disabled?: boolean
@@ -142,6 +144,7 @@ export const ColorPicker = memo(function ColorPicker({
   color,
   onChange,
   onLiveChange,
+  onLiveCancel,
   onReset,
   defaultColor,
   disabled,
@@ -155,6 +158,7 @@ export const ColorPicker = memo(function ColorPicker({
   const [picking, setPicking] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const touchedRef = useRef(false)
+  const colorBeforeRef = useRef(color)
   const [chosen, setChosen] = useState(false)
   const showsMixed = mixed && !chosen
   const PickerSurface = allowAlpha ? HexAlphaColorPicker : HexColorPicker
@@ -166,12 +170,13 @@ export const ColorPicker = memo(function ColorPicker({
 
   const handleColorChange = useCallback(
     (newColor: string) => {
+      if (!touchedRef.current) colorBeforeRef.current = color
       touchedRef.current = true
       setChosen(true)
       setLocalColor(newColor)
       onLiveChange?.(newColor)
     },
-    [onLiveChange],
+    [color, onLiveChange],
   )
 
   const handleCommit = useCallback(() => {
@@ -199,11 +204,14 @@ export const ColorPicker = memo(function ColorPicker({
   )
 
   const cancelHex = useCallback(() => {
+    // Nothing was shown live before the code typed was complete.
+    if (!touchedRef.current) return
     touchedRef.current = false
     setChosen(false)
-    setLocalColor(color)
-    onLiveChange?.(color)
-  }, [color, onLiveChange])
+    setLocalColor(colorBeforeRef.current)
+    if (onLiveCancel) onLiveCancel()
+    else onLiveChange?.(colorBeforeRef.current)
+  }, [onLiveCancel, onLiveChange])
 
   const handleClose = useCallback(() => {
     handleCommit()
@@ -333,7 +341,7 @@ export const ColorPicker = memo(function ColorPicker({
               color={showsMixed ? '' : localColor}
               onLiveChange={handleColorChange}
               onCommit={commitHex}
-          onCancel={cancelHex}
+              onCancel={cancelHex}
               allowAlpha={allowAlpha}
               className="min-w-0 flex-1 bg-transparent uppercase text-foreground outline-none"
             />

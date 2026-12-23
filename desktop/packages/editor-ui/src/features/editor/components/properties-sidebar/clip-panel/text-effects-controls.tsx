@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { ColorPicker, NumberInput, PropertyRow } from '../components'
@@ -59,6 +60,7 @@ export function TextEffectsControls({
   onStrokeColorLiveChange,
 }: TextEffectsControlsProps) {
   const { t } = useTranslation()
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
 
   return (
     <>
@@ -83,6 +85,7 @@ export function TextEffectsControls({
         color={shadowColor || '#000000'}
         onChange={onShadowColorChange}
         onLiveChange={onShadowColorLiveChange}
+        onLiveCancel={clearPreview}
         onReset={() => onShadowColorChange('#000000')}
         defaultColor="#000000"
         allowAlpha
@@ -174,6 +177,7 @@ export function TextEffectsControls({
           color={strokeColor || '#111827'}
           onChange={onStrokeColorChange}
           onLiveChange={onStrokeColorLiveChange}
+          onLiveCancel={clearPreview}
           onReset={() => onStrokeColorChange('#111827')}
           defaultColor="#111827"
           allowAlpha

@@ -315,6 +315,7 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
       color={single?.colorOverrides?.[group.keys[0]!] ?? group.original}
       defaultColor={group.original}
       onLiveChange={(c) => previewColorGroup(group.keys, group.original, c)}
+      onLiveCancel={() => single && setLottiePreview(single.id, null)}
       onChange={(c) => commitColorGroup(group.keys, group.original, c)}
       onReset={() => commitColorGroup(group.keys, group.original, group.original)}
     />

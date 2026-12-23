@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -57,6 +58,7 @@ export function ShapeFillControls({
   onSwapGradientColors,
 }: ShapeFillControlsProps) {
   const { t } = useTranslation()
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
 
   return (
     <>
@@ -95,6 +97,7 @@ export function ShapeFillControls({
                 color={gradientStartColor ?? fillColor ?? '#3b82f6'}
                 onChange={onGradientStartColorChange}
                 onLiveChange={onGradientStartColorLiveChange}
+                onLiveCancel={clearPreview}
                 onReset={() => onGradientStartColorChange('#3b82f6')}
                 defaultColor="#3b82f6"
               />
@@ -103,6 +106,7 @@ export function ShapeFillControls({
                 color={gradientEndColor ?? DEFAULT_SHAPE_GRADIENT_END_COLOR}
                 onChange={onGradientEndColorChange}
                 onLiveChange={onGradientEndColorLiveChange}
+                onLiveCancel={clearPreview}
                 onReset={() => onGradientEndColorChange(DEFAULT_SHAPE_GRADIENT_END_COLOR)}
                 defaultColor={DEFAULT_SHAPE_GRADIENT_END_COLOR}
               />
@@ -137,6 +141,7 @@ export function ShapeFillControls({
               color={fillColor ?? '#3b82f6'}
               onChange={onFillColorChange}
               onLiveChange={onFillColorLiveChange}
+              onLiveCancel={clearPreview}
               onReset={() => onFillColorChange('#3b82f6')}
               defaultColor="#3b82f6"
             />

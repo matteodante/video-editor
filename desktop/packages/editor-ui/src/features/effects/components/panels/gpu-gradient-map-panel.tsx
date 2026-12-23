@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { GRADIENT_MAP_PRESETS } from '@/infrastructure/gpu-effects/effects/color'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { useGizmoStore } from '@/features/effects/deps/preview-contract'
 import { ColorPicker, PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import {
   getEffectDefinitionName,
@@ -53,6 +54,7 @@ export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
   canMoveDown,
 }: GpuKeyframePanelProps) {
   const { t } = useTranslation()
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
   const [collapsed, setCollapsed] = useState(false)
 
   const presetParam = definition.params.preset
@@ -174,6 +176,7 @@ export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
                       color={hex}
                       onChange={(v) => setStop(index, v, false)}
                       onLiveChange={(v) => setStop(index, v, true)}
+                      onLiveCancel={clearPreview}
                       disabled={!enabled}
                     />
                     <Button

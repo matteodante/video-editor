@@ -177,6 +177,7 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
   const startSpatialEditing = useSpatialEffectEditorStore((s) => s.startEditing)
   const stopSpatialEditing = useSpatialEffectEditorStore((s) => s.stopEditing)
   const stopPowerWindowEditing = usePowerWindowEditorStore((s) => s.stopEditing)
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
   const previewEffect = useGizmoStore(
     useCallback(
       (state) =>
@@ -406,6 +407,7 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
                     color={currentValue as string}
                     onChange={(v) => onParamChange(effect.id, key, v)}
                     onLiveChange={(v) => onParamLiveChange(effect.id, key, v)}
+                    onLiveCancel={clearPreview}
                     allowAlpha={allowAlpha}
                     disabled={!paramEnabled}
                   />

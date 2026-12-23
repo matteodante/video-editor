@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -40,6 +41,7 @@ export function ShapeStrokeControls({
   onStrokeColorLiveChange,
 }: ShapeStrokeControlsProps) {
   const { t } = useTranslation()
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
 
   return (
     <>
@@ -98,6 +100,7 @@ export function ShapeStrokeControls({
           color={strokeColor || DEFAULT_STROKE_COLOR}
           onChange={onStrokeColorChange}
           onLiveChange={onStrokeColorLiveChange}
+          onLiveCancel={clearPreview}
           onReset={() => onStrokeColorChange('')}
           defaultColor=""
         />

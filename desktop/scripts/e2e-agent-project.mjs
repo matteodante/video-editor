@@ -12,7 +12,7 @@
 //   changes two clips as one undo step, and the size of two titles leaves each its text; the clip menu duplicates,
 //   copies, pastes and cuts the clip under the pointer and no other;
 // - titles: a text typed in the inspector is one undo step, also when undo comes at once or another clip is picked
-//   while typing, Ctrl/Cmd+S in the field saves it, nothing else changes;
+//   while typing, Ctrl/Cmd+S in the field saves it, nothing else changes; Escape gives up a color;
 // - save, back to the projects, reopen: the document and the picture are the ones the person left;
 // - discard: the changes given up are gone at the next opening, without a recovery question;
 // - close: a number still being typed when the window closes is offered back at the next opening.
@@ -313,12 +313,15 @@ async function checkCamera(me) {
   const lit = await me.difference(before, await me.picture('light-added'))
   // Only the edges of the panels take light in this film.
   assert((await lights()).length === had + 1 && lit > SAME / 5, 'a new light is seen in the picture', lit)
+  const lightName = async () => (await me.locate(testId('light-name'))).value
+  const ownName = await lightName()
+  assert(ownName, 'a new light has a name')
   await me.oneEdit('light name', () => me.type(testId('light-name'), 'Lamp'))
   assert((await lights()).some((light) => light.name === 'Lamp'), 'the light is renamed', await lights())
   await me.oneEdit('undo of the light name', me.undo)
   await me.undoAtOnce('a light name', () => me.write(testId('light-name'), 'Torch'))
   assert(!(await lights()).some((light) => light.name === 'Torch'), 'undo takes back the name just typed')
-  await waitFor('the field to show the stored name', async () => (await me.locate(testId('light-name'))).value !== 'Torch')
+  await waitFor('the field to show the stored name', async () => (await lightName()) === ownName)
   await me.escape()
   await me.oneEdit('undo of the light', me.undo)
 
@@ -530,6 +533,18 @@ async function checkTitle(cdp, me, projectFile) {
   const title = (doc) => doc.items.find((i) => i.id === 'film-0')
   const before = title(await me.timeline())
   const field = '[role=tabpanel][data-state=active] textarea'
+
+  const stored = await me.revision()
+  const plain = await me.picture('title-color')
+  await me.write('[role=tabpanel][data-state=active] input[autocapitalize=characters]', '00FF00')
+  await sleep(400)
+  const green = await me.difference(plain, await me.picture('title-green'))
+  await me.escape()
+  await sleep(400)
+  const given = await me.difference(plain, await me.picture('title-color-back'))
+  assert(green > SAME && given < SAME, 'a color is seen while it is typed, and Escape takes it back', { green, given })
+  assert((await me.revision()) === stored, 'a color given up is not an edit')
+
   await me.oneEdit('typing a title', () => me.write(field, 'LOOK, MY HANDS.'))
   assert(JSON.stringify(title(await me.timeline())).includes('LOOK, MY HANDS.'), 'the title is stored')
   await me.oneEdit('undo of the title', me.undo)

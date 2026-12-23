@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { Button } from '@/components/ui/button'
 import { ColorPicker, NumberInput, PropertyRow } from '../components'
 import type { SharedTextValue } from './text-section-shared-values'
@@ -33,6 +34,7 @@ export function TextColorControls({
   onLetterSpacingLiveChange,
 }: TextColorControlsProps) {
   const { t } = useTranslation()
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
 
   return (
     <>
@@ -42,6 +44,7 @@ export function TextColorControls({
           color={color ?? '#ffffff'}
           onChange={onColorChange}
           onLiveChange={onColorLiveChange}
+          onLiveCancel={clearPreview}
           onReset={() => onColorChange('#ffffff')}
           defaultColor="#ffffff"
           allowAlpha
@@ -55,6 +58,7 @@ export function TextColorControls({
               color={backgroundColor}
               onChange={onBackgroundColorChange}
               onLiveChange={onBackgroundColorLiveChange}
+              onLiveCancel={clearPreview}
               allowAlpha
             />
           </div>

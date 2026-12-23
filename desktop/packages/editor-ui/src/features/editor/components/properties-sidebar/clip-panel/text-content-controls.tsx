@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { Italic, Underline } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DraftTextarea } from './draft-textarea'
@@ -108,6 +109,7 @@ export function TextSpanEditors({
   onUnderlineToggle,
 }: TextSpanEditorsProps) {
   const { t } = useTranslation()
+  const clearPreview = useGizmoStore((s) => s.clearPreview)
   const spanEditorConfigs = getSpanEditorConfigs(spans.length, t)
   const mixed = t('editor.textSection.mixed')
 
@@ -192,6 +194,7 @@ export function TextSpanEditors({
                   mixed={line.color === undefined}
                   onChange={(value) => onChange(index, { color: value })}
                   onLiveChange={(value) => onLiveChange(index, { color: value })}
+                  onLiveCancel={clearPreview}
                   allowAlpha
                 />
               </div>
