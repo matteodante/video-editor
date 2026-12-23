@@ -107,7 +107,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', 2046],
   ['packages/editor-ui/src/features/media-library/services/media-transcription-service.ts', 1168],
   ['packages/editor-ui/src/features/media-library/utils/caption-items.ts', 1001],
-  ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1385],
+  ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1389],
   ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
   ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
   ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1351],

@@ -28,7 +28,7 @@ import { GroupGizmo } from './group-gizmo'
 import { OverlapMenu } from './overlap-menu'
 import { SelectableItem } from './selectable-item'
 import { Layer3dPickArea, useScene3DViewportStore } from './gizmos3d'
-import { layersAtPoint, layerWindowRect, orderByDepth } from '../utils/layer3d-picking'
+import { isNullLayer, layersAtPoint, layerWindowRect, orderByDepth } from '../utils/layer3d-picking'
 import { MotionPathOverlay } from './motion-path-overlay'
 import { SnapGuides } from './snap-guides'
 import {
@@ -427,12 +427,19 @@ export function GizmoOverlay({
 
   // 3D layers are picked by the outline the engine projects; their flat box is not where they are.
   const layouts3d = useScene3DViewportStore((s) => s.layoutsByItemId)
-  const unselectedItems = useMemo(() => {
-    return orderByDepth(
-      visibleItems.filter((item) => !selectedItemIdsSet.has(item.id)),
-      layouts3d,
-    )
-  }, [layouts3d, visibleItems, selectedItemIdsSet])
+  // A 3D null draws nothing and its box can fill the view, so it is picked in the timeline.
+  const pickableItems = useMemo(
+    () => visibleItems.filter((item) => !(layouts3d[item.id] && isNullLayer(item))),
+    [layouts3d, visibleItems],
+  )
+  const clickableItems = useMemo(
+    () =>
+      orderByDepth(
+        pickableItems.filter((item) => layouts3d[item.id] || !selectedItemIdsSet.has(item.id)),
+        layouts3d,
+      ),
+    [layouts3d, pickableItems, selectedItemIdsSet],
+  )
 
   const coordParams: CoordinateParams | null = useMemo(() => {
     if (!containerRect) return null
@@ -747,12 +754,12 @@ export function GizmoOverlay({
   const marqueeItems = useMemo(() => {
     if (!coordParams || !containerRect) return []
     const scale = playerSize.width / projectSize.width
-    return visibleItems.map(({ id }) => {
+    return pickableItems.map(({ id }) => {
       const rect = layerWindowRect(id, coordParams, containerRect, visualTransformsMap, layouts3d, scale)
       return { id, getBoundingRect: () => rect }
     })
   }, [
-    visibleItems,
+    pickableItems,
     coordParams,
     containerRect,
     layouts3d,
@@ -796,9 +803,9 @@ export function GizmoOverlay({
     }
 
     const bounds: BoundingBox[] = []
-    for (const item of unselectedItems) {
+    for (const item of clickableItems) {
       const resolved = visualTransformsMap.get(item.id)
-      if (!resolved) continue
+      if (!resolved || layouts3d[item.id]) continue
       const strokeExpansion =
         item.type === 'shape' && typeof item.strokeWidth === 'number' ? item.strokeWidth : 0
       bounds.push(
@@ -819,7 +826,8 @@ export function GizmoOverlay({
     }
     setOtherItemBounds(bounds)
   }, [
-    unselectedItems,
+    clickableItems,
+    layouts3d,
     visualTransformsMap,
     projectSize.width,
     projectSize.height,
@@ -1068,8 +1076,8 @@ export function GizmoOverlay({
 
   const findAllItemsAtPoint = useCallback(
     (canvasPoint: Point): TimelineItem[] =>
-      layersAtPoint(visibleItems, canvasPoint, projectSize, visualTransformsMap, layouts3d),
-    [layouts3d, visibleItems, projectSize, visualTransformsMap],
+      layersAtPoint(pickableItems, canvasPoint, projectSize, visualTransformsMap, layouts3d),
+    [layouts3d, pickableItems, projectSize, visualTransformsMap],
   )
 
   const handleContextMenu = useCallback(
@@ -1266,18 +1274,18 @@ export function GizmoOverlay({
             )
           })}
 
-        {/* Clickable areas for UNSELECTED visible items */}
-        {/* Selected items are handled by their respective gizmos (TransformGizmo or GroupGizmo) */}
+        {/* Clickable areas of the visible items. A selected flat item is covered by its own gizmo. */}
         {!isExclusiveCanvasEditorActive &&
-          unselectedItems.map((item) => {
+          clickableItems.map((item) => {
             const layout3d = layouts3d[item.id]
             if (layout3d) {
+              if (isPlaying) return null
               return (
                 <Layer3dPickArea
                   key={item.id}
                   layout={layout3d}
                   scale={playerSize.width / projectSize.width}
-                  selected={false}
+                  selected={selectedItemIdsSet.has(item.id)}
                   onSelect={(e) => handleItemClick(item.id, e)}
                 />
               )
@@ -1310,21 +1318,6 @@ export function GizmoOverlay({
                 onTranslateBlocked={() => showPositionLinkFeedback(item.id)}
               />
             )
-          })}
-
-        {!isExclusiveCanvasEditorActive &&
-          !isPlaying &&
-          selectedItems.map((item) => {
-            const layout3d = layouts3d[item.id]
-            return layout3d ? (
-              <Layer3dPickArea
-                key={`selected-${item.id}`}
-                layout={layout3d}
-                scale={playerSize.width / projectSize.width}
-                selected
-                onSelect={() => {}}
-              />
-            ) : null
           })}
 
         {/* Transform gizmo(s) for selected items - hidden while another canvas editor is active.

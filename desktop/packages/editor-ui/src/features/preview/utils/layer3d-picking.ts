@@ -5,6 +5,11 @@ import { transformToScreenBounds } from './coordinate-transform'
 
 type Outline = LayerLayout3d['outline']
 
+/** A null, under the name the document gives it or the one the timeline does. */
+export function isNullLayer(item: { type: string }): boolean {
+  return item.type === 'null' || item.type === 'controller'
+}
+
 export function isPointInPolygon(point: Point, outline: Outline): boolean {
   let inside = false
   for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {

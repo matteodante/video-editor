@@ -21,7 +21,7 @@ export function Layer3dPickArea({ layout, scale, selected, onSelect }: Layer3dPi
         points={layout.outline.map(([x, y]) => `${x * scale},${y * scale}`).join(' ')}
         className={
           selected
-            ? 'pointer-events-none fill-none stroke-primary'
+            ? 'pointer-events-auto fill-transparent stroke-primary'
             : 'pointer-events-auto cursor-pointer fill-transparent stroke-transparent hover:stroke-primary/70'
         }
         strokeWidth={selected ? 2 : 1.5}

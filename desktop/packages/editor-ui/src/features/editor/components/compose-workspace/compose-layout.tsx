@@ -19,6 +19,7 @@ import { PreviewArea } from '../preview-area'
 import { CompositingTimeline } from './compositing-timeline'
 import { NewCompositionDialog } from './new-composition-dialog'
 import { useComposeUiStore } from './compose-ui-store'
+import { motionCompositionToOpen } from './motion-entry'
 
 interface MotionWorkspaceProject {
   width: number
@@ -254,14 +255,20 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
     if (isTimelineLoading) return
     if (useEditorStore.getState().workspace !== 'motion') return
     if (activeComposition?.editorKind === 'composite-2d' && mainHolder) return
-    const target =
-      motionCompositions.find((composition) => composition.id === lastOpenedCompositionId) ??
-      motionCompositions[0]
-    if (target) {
-      useCompositionNavigationStore.getState().switchToSequence(target.id)
-    }
+    const target = motionCompositionToOpen({
+      motionIds: motionCompositions.map((composition) => composition.id),
+      activeCompositionId,
+      items: useItemsStore.getState().items,
+      selectedItemIds: useSelectionStore.getState().selectedItemIds,
+      lastOpenedCompositionId,
+    })
+    if (!target) return
+    const { currentFrame, setCurrentFrame } = usePlaybackStore.getState()
+    useCompositionNavigationStore.getState().switchToSequence(target)
+    if (target === activeCompositionId) setCurrentFrame(currentFrame)
   }, [
     activeComposition,
+    activeCompositionId,
     isTimelineLoading,
     lastOpenedCompositionId,
     mainHolder,

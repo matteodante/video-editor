@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { openComposition } from '@/features/editor/deps/timeline-motion'
 import { cn } from '@/shared/ui/cn'
 import type { TimelineItem } from '@/types/timeline'
 import type { MotionSpanDragCommands, MotionSpanTrimCommands } from './motion-span-interactions'
@@ -54,6 +55,7 @@ function MotionLayerSpan({
       onClick={(event) => {
         event.stopPropagation()
       }}
+      onDoubleClick={() => item.compositionId && openComposition(item.compositionId, item.label)}
       className={cn(
         '@container absolute top-1/2 h-5 -translate-y-1/2 touch-none overflow-hidden rounded-sm border px-1 text-left text-[9px] shadow-sm transition-colors',
         isLayerLocked ? 'cursor-not-allowed opacity-55' : 'cursor-grab active:cursor-grabbing',

@@ -296,6 +296,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-move-delete-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-duplicate-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/motion-clipboard.test.ts` | `v2` | Motion layer clipboard, shared tracks and animation history regressions |
+| `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-entry.ts` | `v2` | which composition the Motion workspace opens |
+| `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-entry.test.ts` | `v2` | Motion entry from the edited, selected, last and first composition |
 | `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-keyframe-selection.test.ts` | `v2` | Motion keyframe retiming and collision tests |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-lifecycle-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-precomp-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
@@ -367,6 +369,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
 | `desktop/packages/editor-ui/src/features/preview/utils/layer3d-picking.ts` | `v2` | picking layers by the outline and depth the engine projects |
+| `desktop/packages/editor-ui/src/features/preview/utils/layer3d-picking.test.ts` | `v2` | picking by outline and depth, and nulls |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.ts` | `v2` | timeline seek coalescing and immediate release |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.test.ts` | `v2` | scrub transport tests for slow, dropped and superseded presentations |
 | `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.tsx` | `v2` | isolated native before and split previews for paused color grading |

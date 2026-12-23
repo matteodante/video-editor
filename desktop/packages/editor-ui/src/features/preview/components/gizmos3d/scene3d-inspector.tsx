@@ -51,9 +51,12 @@ function Vec3Row({
         {axes.map((axis, idx) => {
           const property = properties?.[idx]
           return (
-            <div key={axis} className="flex min-w-0 items-center">
+            <div key={axis} className="flex min-w-0 flex-col">
+              <div className="flex h-5 items-center justify-between pl-1 text-[10px] text-muted-foreground">
+                {axis}
+                {property && renderKeyframeToggle?.(property, value[idx]!)}
+              </div>
               <NumberInput
-                label={axis}
                 aria-label={`${label} ${axis}`}
                 data-testid={`${testIdPrefix}-${axis.toLowerCase()}`}
                 value={value[idx]!}
@@ -64,9 +67,8 @@ function Vec3Row({
                   next[idx] = num
                   onChange(next)
                 }}
-                className="min-w-0! h-6 flex-1"
+                className="min-w-0! h-6 w-full"
               />
-              {property && renderKeyframeToggle?.(property, value[idx]!)}
             </div>
           )
         })}

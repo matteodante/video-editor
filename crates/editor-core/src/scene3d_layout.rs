@@ -8,8 +8,9 @@ use editor_types::scene3d::{CameraViewPreset, CustomCameraOrbit};
 use glam::{Mat4, Vec3, Vec4};
 use serde::Serialize;
 
-/// Points closer to the eye plane than this are cut away before the division.
-const NEAR_W: f32 = 1e-3;
+/// Points closer to the eye plane than this many pixels are cut away before the division, so an
+/// outline that passes the camera keeps coordinates a screen can draw.
+const NEAR_W: f32 = 1.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef } from 'react'
 import { createLogger } from '@/shared/logging/logger'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useResolvedPlaybackFrame } from '@/shared/state/playback/use-resolved-playback-frame'
 import {
   useCompositionNavigationStore,
   useItemsStore,
@@ -50,6 +51,8 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   const cameraTrackerActive = useCameraTrackerStore((s) => s.isActive)
   const { active: isExclusiveCanvasEditorActive } = useExclusiveCanvasEditor()
   const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  // The frame in the picture, which is not the playhead's while the timeline is being skimmed.
+  const shownFrame = useResolvedPlaybackFrame()
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
 
@@ -110,7 +113,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   useScene3dLayouts({
     enabled: show3dOverlays,
     paused: !isPlaying,
-    frame: currentFrame,
+    frame: shownFrame,
     compositionId: activeCompositionId,
     viewPreset,
     customOrbit,
