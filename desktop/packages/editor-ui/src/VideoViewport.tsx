@@ -39,7 +39,8 @@ export interface VideoViewportProps {
   captureExtendedRef?: { current: (() => Promise<ExtendedCapture | null>) | null }
   playingControlRef?: { current: ((playing: boolean) => void) | null }
   onResized?: () => void
-  onRealtimeFallbehind?: (info: { request: number; frame: number; audioFrame: number; errFrames: number }) => void
+  /** Returns `false` to hear about it again when playback still lags after `FALLBEHIND_GRACE_MS`. */
+  onRealtimeFallbehind?: (info: { request: number; frame: number; audioFrame: number; errFrames: number }) => boolean | void
   playbackRate?: number
   totalFrames?: number
   /**
@@ -51,6 +52,9 @@ export interface VideoViewportProps {
   /** Subscribe to the clean second-monitor transmit stream (video-only, no duplicate audio clock). */
   streamKey?: 'second-monitor'
 }
+
+/** Playback stalls for a moment after an edit; within this time that is not a slow computer. */
+export const FALLBEHIND_GRACE_MS = 2000
 
 const PRESENTER = `(${presenterMain.toString()})(self)`
 
@@ -289,12 +293,18 @@ export function VideoViewport({
             { request: m.request, frame: m.frame, audioFrame: m.audioFrame, errFrames: m.errFrames },
             'warn',
           )
-          callbacks.current.onRealtimeFallbehind?.({
-            request: m.request,
-            frame: m.frame,
-            audioFrame: m.audioFrame,
-            errFrames: m.errFrames,
-          })
+          if (
+            callbacks.current.onRealtimeFallbehind?.({
+              request: m.request,
+              frame: m.frame,
+              audioFrame: m.audioFrame,
+              errFrames: m.errFrames,
+            }) === false
+          ) {
+            setTimeout(() => {
+              if (!stopped) send({ type: 'rearmFallbehind' })
+            }, FALLBEHIND_GRACE_MS)
+          }
           break
         case 'skipped':
           callbacks.current.onSkipped?.(m.n)

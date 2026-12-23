@@ -46,7 +46,11 @@ import { LanguageSwitcher } from '@/shared/ui/language-switcher'
 import { formatProjectFps } from '@/features/editor/deps/projects'
 import { useResolvedHotkeys } from '@/features/editor/deps/settings'
 import { useDebugStore } from '@/features/editor/stores/debug-store'
-import { useItemsStore, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
+import {
+  useItemsStore,
+  useMediaDependencyStore,
+  useTimelineSettingsStore,
+} from '@/features/editor/deps/timeline-store'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { CaptionsDialog, captionsBridge, type CaptionsDialogMode } from '@/features/captions'
 import { SecondMonitorControl } from '@/features/workspaces'
@@ -125,7 +129,7 @@ export const Toolbar = memo(function Toolbar({
   const saveAnimationTimeoutRef = useRef<number | undefined>(undefined)
   const itemCount = useItemsStore((state) => state.items.length)
   const maxItemEndFrame = useItemsStore((state) => state.maxItemEndFrame)
-  const mediaDependencyIds = useItemsStore((state) => state.mediaDependencyIds)
+  const mediaDependencyIds = useMediaDependencyStore((state) => state.mediaIds)
   const brokenMediaIds = useMediaLibraryStore((state) => state.brokenMediaIds)
   const projectSummary = useMemo(
     () => {

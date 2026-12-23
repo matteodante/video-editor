@@ -344,10 +344,21 @@ export const useCompositionNavigationStore = create<
     usePlaybackStore.getState().pause()
 
     const initial = get()
-    if (initial.breadcrumbs.length >= MAX_DEPTH) return
     if (initial.activeCompositionId === compositionId) return
-    if (initial.breadcrumbs.some((b) => b.compositionId === compositionId)) return
+    const openLevel = initial.breadcrumbs.findIndex((b) => b.compositionId === compositionId)
+    if (openLevel >= 0) {
+      get().navigateTo(openLevel)
+      return
+    }
     if (!useCompositionsStore.getState().getComposition(compositionId)) return
+    // Opened from the Media panel: the open composition does not hold it, so the path starts again at the film.
+    if (
+      initial.breadcrumbs.length > 1 &&
+      !findCompositionEntryItem(useItemsStore.getState().items, compositionId, entryItemId)
+    ) {
+      get().navigateTo(0)
+    }
+    if (get().breadcrumbs.length >= MAX_DEPTH) return
 
     beforeNavigationAbort?.()
 

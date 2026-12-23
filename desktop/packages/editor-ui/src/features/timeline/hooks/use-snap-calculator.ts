@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import type { SnapTarget } from '../types/drag'
 import { useItemsStore } from '../stores/items-store'
+import { useMarkersStore } from '../stores/markers-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { useTransitionsStore } from '../stores/transitions-store'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -21,6 +22,36 @@ function normalizeExcludeIds(excludeItemIds: SnapExclusion): string[] {
   return Array.isArray(excludeItemIds) ? excludeItemIds : [excludeItemIds]
 }
 
+function getMarkerSnapTargets(): SnapTarget[] {
+  return useMarkersStore.getState().markers.map(({ frame }) => ({ frame, type: 'marker' }))
+}
+
+function getCurrentSnapThresholdFrames(): number {
+  return calculateAdaptiveSnapThreshold(
+    getZoomLevelNow(),
+    BASE_SNAP_THRESHOLD_PIXELS,
+    getPixelsPerSecondNow(),
+    useTimelineSettingsStore.getState().fps,
+  )
+}
+
+/** Where media dropped at `frame` starts: on the nearest clip edge, marker, playhead or the first frame. */
+export function snapDropFrame(frame: number): number {
+  if (!useTimelineSettingsStore.getState().snapEnabled) return frame
+  const { items, tracks } = useItemsStore.getState()
+  const targets: SnapTarget[] = [
+    { frame: 0, type: 'grid' },
+    { frame: usePlaybackStore.getState().currentFrame, type: 'playhead' },
+    ...getMarkerSnapTargets(),
+    ...getFilteredItemSnapEdges(
+      items,
+      useTransitionsStore.getState().transitions,
+      getVisibleTrackIds(tracks),
+    ),
+  ]
+  return findNearestSnapTarget(frame, targets, getCurrentSnapThresholdFrames())?.frame ?? frame
+}
+
 export function useSnapCalculator(
   timelineDuration: number,
   excludeItemIds: SnapExclusion,
@@ -30,15 +61,7 @@ export function useSnapCalculator(
 ) {
   const includeTransitionMidpoints = options.includeTransitionMidpoints ?? true
 
-  const getSnapThresholdFrames = useCallback(() => {
-    const fps = useTimelineSettingsStore.getState().fps
-    return calculateAdaptiveSnapThreshold(
-      getZoomLevelNow(),
-      BASE_SNAP_THRESHOLD_PIXELS,
-      getPixelsPerSecondNow(),
-      fps,
-    )
-  }, [])
+  const getSnapThresholdFrames = useCallback(() => getCurrentSnapThresholdFrames(), [])
 
   const isSnapEnabled = useCallback(() => {
     return useTimelineSettingsStore.getState().snapEnabled
@@ -62,6 +85,7 @@ export function useSnapCalculator(
         },
       )
 
+      targets.push(...getMarkerSnapTargets())
       return targets
     },
     [excludeItemIds, includeTransitionMidpoints],

@@ -45,7 +45,7 @@ export function ExportSettingsFooter({
         {t('common.cancel')}
       </Button>
       {queueAvailable && (
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" className="gap-1.5" disabled={actionsDisabled}>
             <ListPlus className="h-4 w-4" />

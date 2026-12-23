@@ -7,6 +7,7 @@ import {
   type ExportableSequence,
 } from '@/features/export/deps/timeline-compositions'
 import { useProjectStore } from '@/features/export/deps/projects'
+import { sanitizeWorkspaceFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import {
   buildNativeProjectPayload,
   mapRequestedClientSettings,
@@ -187,7 +188,7 @@ function assembleJob(
   const stem =
     fileStem === undefined ? `${capture.projectName}${label}` : stripExtension(fileStem, ext)
   const isSeq = Boolean(delivery?.deliveryCodec && isImageSequenceCodec(delivery.deliveryCodec))
-  const rawFileName = isSeq ? stem : `${stem}.${ext}`
+  const rawFileName = sanitizeWorkspaceFileName(isSeq ? stem : `${stem}.${ext}`)
   const fileName = takenNames
     ? reserveUniqueQueueFileName(rawFileName, takenNames, isSeq)
     : rawFileName

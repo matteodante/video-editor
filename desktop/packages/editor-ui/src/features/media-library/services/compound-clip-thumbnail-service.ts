@@ -1,6 +1,7 @@
 import { createLogger } from '@/shared/logging/logger'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { dataUrlToBlob } from '@/shared/utils/data-url'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import {
@@ -14,10 +15,18 @@ import { getThumbnailDimensions } from './media-asset-helpers'
 
 const logger = createLogger('CompoundClipThumbnailService')
 const THUMBNAIL_MAX_SIZE = 320
+/** Each render holds the engine, so one runs at a time with room for the person's own commands between them. */
+const RENDER_PAUSE_MS = 250
+/** A card that already shows a picture is drawn again only once the edits and the playback stop. */
+const QUIET_MS = 1500
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 class CompoundClipThumbnailService {
   private thumbnailUrlCache = new Map<string, { signature: string; url: string }>()
   private pending = new Map<string, { signature: string; promise: Promise<string | null> }>()
+  private queue: Promise<unknown> = Promise.resolve()
+  private lastChangeAt = -Infinity
 
   async getThumbnailBlobUrl(compositionId: string): Promise<string | null> {
     const { compositionById, compositions } = useCompositionsStore.getState()
@@ -43,12 +52,22 @@ class CompoundClipThumbnailService {
       return pending.promise
     }
 
-    const promise = this.generateThumbnailBlobUrl(
-      composition,
-      compositions,
-      signature,
-      renderProjectFrame,
-    ).finally(() => {
+    const showsPicture = cached !== undefined
+    if (showsPicture) this.lastChangeAt = performance.now()
+    const turn = this.queue.then(async () => {
+      while (
+        showsPicture &&
+        (performance.now() - this.lastChangeAt < QUIET_MS || usePlaybackStore.getState().isPlaying)
+      ) {
+        await wait(RENDER_PAUSE_MS)
+      }
+      if (this.pending.get(compositionId)?.signature !== signature) {
+        return this.thumbnailUrlCache.get(compositionId)?.url ?? null
+      }
+      return this.generateThumbnailBlobUrl(composition, compositions, signature, renderProjectFrame)
+    })
+    this.queue = turn.then(() => wait(RENDER_PAUSE_MS))
+    const promise = turn.finally(() => {
       const currentPending = this.pending.get(compositionId)
       if (currentPending?.promise === promise) {
         this.pending.delete(compositionId)

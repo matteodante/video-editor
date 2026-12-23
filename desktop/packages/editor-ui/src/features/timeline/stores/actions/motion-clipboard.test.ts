@@ -402,7 +402,9 @@ describe('Motion and timeline clipboard', () => {
     press(HOTKEYS.PASTE)
     await useSessionStore.getState().flush()
     const pasted = useItemsStore.getState().items.filter((item) => item.id !== 'obstacle')
-    expect(pasted.map((item) => item.from)).toEqual([210, 210])
+    // The playhead is where it lands: the occupied track is passed over for a new one.
+    expect(pasted.map((item) => item.from)).toEqual([150, 150])
+    expect(pasted.map((item) => item.trackId)).not.toContain('track-v1')
     expect(pasted[0]?.linkedGroupId).toBe(pasted[1]?.linkedGroupId)
     const video = pasted.find((item) => item.type === 'video')!
     expect(useKeyframesStore.getState().keyframesByItemId[video.id]?.properties[0]?.keyframes)
@@ -418,7 +420,8 @@ describe('Motion and timeline clipboard', () => {
     await useSessionStore.getState().flush()
     const pasted = useItemsStore.getState().items.filter((item) =>
       useSelectionStore.getState().selectedItemIds.includes(item.id))
-    expect(pasted.map((item) => item.from)).toEqual([120, 120])
+    expect(pasted.map((item) => item.from)).toEqual([0, 0])
+    expect(new Set(pasted.map((item) => item.trackId)).size).toBe(2)
     expect(pasted[0]?.transformParent?.parentItemId).toBe(pasted[1]?.id)
   })
 

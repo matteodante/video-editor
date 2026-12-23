@@ -10,7 +10,7 @@ import {
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { isFeatureShown } from '@/studio/feature-switches'
 import type { TimelineItem, VideoItem } from '@/types/timeline'
-import { setMotionBlur } from './actions'
+import { rememberedMotionBlur, setMotionBlur } from './actions'
 import { OpticalFlowRows } from './OpticalFlowRows'
 import {
   amountOfShutter,
@@ -85,7 +85,7 @@ export function MotionBlurRows({ items }: MotionBlurRowsProps) {
         <Switch
           checked={enabled}
           onCheckedChange={(checked) =>
-            setMotionBlur(ids, checked ? settingsWith({}) : null)
+            setMotionBlur(ids, checked ? (rememberedMotionBlur(ids[0]).settings ?? settingsWith({})) : null)
           }
           aria-label={t('editor.videoSection.motionBlur', { defaultValue: 'Motion blur' })}
           data-testid="motion-blur-enabled"
@@ -128,7 +128,10 @@ export function MotionBlurRows({ items }: MotionBlurRowsProps) {
               value={smooth ?? SMOOTH_OFF}
               onValueChange={(value) => {
                 if (value === SMOOTH_OFF || isSmoothSlowMotion(value)) {
-                  setMotionBlur(ids, settingsWith({ smoothSlowMotion: value }))
+                  setMotionBlur(
+                    ids,
+                    settingsWith({ ...rememberedMotionBlur(ids[0]).flow, smoothSlowMotion: value }),
+                  )
                 }
               }}
             >

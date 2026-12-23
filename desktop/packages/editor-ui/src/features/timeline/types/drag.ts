@@ -16,7 +16,7 @@ export interface DragState {
 
 export interface SnapTarget {
   frame: number
-  type: 'grid' | 'item-start' | 'item-end' | 'playhead'
+  type: 'grid' | 'item-start' | 'item-end' | 'marker' | 'playhead'
   itemId?: string
 }
 

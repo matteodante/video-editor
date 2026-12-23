@@ -37,7 +37,8 @@ import {
   type TimelineSnapshotLike,
 } from './shared'
 import { getTrackKindForSelectedItems } from './composition-lifecycle-actions'
-import { openComposition } from './composition-navigation-actions'
+import { convertCompositionToMotion, openComposition } from './composition-navigation-actions'
+import { useSequencesStore } from '../sequences-store'
 
 function hasCompositionVisualItems(items: TimelineItem[]): boolean {
   return items.some((item) => item.type !== 'audio')
@@ -619,7 +620,8 @@ export function openItemsInMotion(itemIds?: string[]): TimelineItem | null {
   const firstCompId = resolved[0]?.compositionId
   if (firstCompId && resolved.every((item) => item.compositionId === firstCompId)) {
     const comp = useCompositionsStore.getState().getComposition(firstCompId)
-    if (comp?.editorKind === 'composite-2d') {
+    if (comp && !useSequencesStore.getState().isTopLevelSequence(firstCompId)) {
+      convertCompositionToMotion(firstCompId)
       const visualEntry = resolved.find((item) => item.type === 'composition') ?? resolved[0]!
       openComposition(firstCompId, visualEntry.label, visualEntry.id)
       return visualEntry

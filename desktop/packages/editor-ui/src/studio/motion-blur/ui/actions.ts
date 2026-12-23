@@ -5,12 +5,39 @@ import { submitTyped } from '@/features/timeline/stores/actions/shared'
 import { canHoldMotionBlur } from '../settings'
 import type { MotionBlurSettings } from '../types'
 
+/** What a clip had before a switch dropped it, so switching it on again brings it back. */
+export interface RememberedMotionBlur {
+  settings?: MotionBlurSettings
+  shutterDegrees?: number
+  flow?: Pick<MotionBlurSettings, 'flowDetail' | 'flowEdges'>
+}
+
+const remembered = new Map<string, RememberedMotionBlur>()
+
+export function rememberedMotionBlur(id: string | undefined): RememberedMotionBlur {
+  return (id === undefined ? undefined : remembered.get(id)) ?? {}
+}
+
+function remember(id: string, removing: boolean): void {
+  const item = useItemsStore.getState().itemById[id]
+  const current = item?.type === 'video' ? item.motionBlur : undefined
+  if (!current) return
+  const { shutterDegrees, smoothSlowMotion, flowDetail, flowEdges } = current
+  remembered.set(id, {
+    ...remembered.get(id),
+    ...(removing ? { settings: current } : {}),
+    ...(shutterDegrees > 0 ? { shutterDegrees } : {}),
+    ...(smoothSlowMotion === 'optical-flow' ? { flow: { flowDetail, flowEdges } } : {}),
+  })
+}
+
 export function setMotionBlur(ids: readonly string[], settings: MotionBlurSettings | null): void {
   const targets = ids.filter((id) => {
     const item = useItemsStore.getState().itemById[id]
     return item !== undefined && canHoldMotionBlur(item)
   })
   if (targets.length === 0) return
+  for (const id of targets) remember(id, settings === null)
   const compId = getActiveSessionCompositionId()
   const commands: EditorCommand[] = targets.map((id) => ({
     op: 'setMotionBlur',

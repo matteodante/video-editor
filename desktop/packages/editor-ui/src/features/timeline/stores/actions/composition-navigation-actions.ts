@@ -210,6 +210,28 @@ export function createCompositeComposition(
   return id
 }
 
+/** Makes a compound clip a Motion composition, in one undo step, so its layers can be edited there. */
+export function convertCompositionToMotion(compositionId: string): void {
+  const composition = useCompositionsStore.getState().getComposition(compositionId)
+  if (!composition || composition.editorKind === 'composite-2d') return
+  const motion: SubComposition = { ...composition, editorKind: 'composite-2d' }
+  submitTyped(
+    'CONVERT_COMPOSITION_TO_MOTION',
+    {
+      op: 'upsertComposition',
+      composition_id: getActiveSessionCompositionId(),
+      composition_json: serializeCompositionForSession(motion),
+    },
+    {
+      payload: { compositionId },
+      optimisticApply: () => {
+        useCompositionsStore.getState().updateComposition(compositionId, { editorKind: 'composite-2d' })
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
+  )
+}
+
 export function openComposition(compositionId: string, label?: string, entryItemId?: string): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
   if (composition?.editorKind === 'composite-2d') {

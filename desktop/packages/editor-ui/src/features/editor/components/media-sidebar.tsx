@@ -73,7 +73,11 @@ import {
 import { createLogger } from '@/shared/logging/logger'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { resolveGeneratedLayerCanvasSize } from '../utils/generated-layer-canvas-size'
-import { setMotionBlur } from '@/studio/motion-blur/ui/actions'
+import {
+  rememberedMotionBlur,
+  setMotionBlur,
+  type RememberedMotionBlur,
+} from '@/studio/motion-blur/ui/actions'
 import {
   canHoldMotionBlur,
   DEFAULT_SHUTTER_DEGREES,
@@ -511,6 +515,7 @@ export function computeNextMotionBlurForQuickAction(
   existing: MotionBlurSettings | undefined,
   mode: 'optical-flow' | 'rsmb',
   isCurrentlyActive: boolean,
+  remembered: RememberedMotionBlur = {},
 ): MotionBlurSettings | null {
   if (mode === 'optical-flow') {
     if (isCurrentlyActive) {
@@ -521,7 +526,7 @@ export function computeNextMotionBlurForQuickAction(
     return {
       shutterDegrees: existing?.shutterDegrees ?? 0,
       smoothSlowMotion: 'optical-flow',
-      ...flowSettingsOf('optical-flow', existing ?? {}),
+      ...flowSettingsOf('optical-flow', remembered.flow ?? existing ?? {}),
     }
   }
 
@@ -538,7 +543,9 @@ export function computeNextMotionBlurForQuickAction(
 
   return {
     shutterDegrees:
-      existing && existing.shutterDegrees > 0 ? existing.shutterDegrees : DEFAULT_SHUTTER_DEGREES,
+      existing && existing.shutterDegrees > 0
+        ? existing.shutterDegrees
+        : (remembered.shutterDegrees ?? DEFAULT_SHUTTER_DEGREES),
     ...(existing?.smoothSlowMotion
       ? {
           smoothSlowMotion: existing.smoothSlowMotion,
@@ -796,7 +803,12 @@ export const MediaSidebar = memo(function MediaSidebar() {
       const ids = selectedVideoTargets.map((item) => item.id)
       const existing = selectedVideoTargets.find((item) => item.motionBlur !== undefined)?.motionBlur
       const isCurrentlyActive = mode === 'optical-flow' ? isTwixtorActive : isRsmbActive
-      const next = computeNextMotionBlurForQuickAction(existing, mode, isCurrentlyActive)
+      const next = computeNextMotionBlurForQuickAction(
+        existing,
+        mode,
+        isCurrentlyActive,
+        rememberedMotionBlur(ids[0]),
+      )
 
       setMotionBlur(ids, next)
       if (!isCurrentlyActive) {

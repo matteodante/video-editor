@@ -1,6 +1,6 @@
 type SelectionSnapTarget = {
   frame: number
-  type: 'grid' | 'item-start' | 'item-end' | 'playhead'
+  type: 'grid' | 'item-start' | 'item-end' | 'marker' | 'playhead'
   itemId?: string
 } | null
 

@@ -11,6 +11,7 @@ import { addItem, addItems, setTracks } from '../stores/actions'
 import type { TimelineState } from '../types'
 import { useCompositionsStore } from '../stores/compositions-store'
 import { pixelsToFrameNow } from '../utils/zoom-conversions'
+import { snapDropFrame } from '../hooks/use-snap-calculator'
 import {
   registerNewTrackZoneGhostOverlay,
   useNewTrackZonePreviewStore,
@@ -185,7 +186,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
     const scrollLeft = timelineContainer.scrollLeft || 0
     const containerRect = timelineContainer.getBoundingClientRect()
     const offsetX = event.clientX - containerRect.left + scrollLeft
-    return pixelsToFrameNow(offsetX)
+    return snapDropFrame(pixelsToFrameNow(offsetX))
   }, [])
 
   const ensureVideoZoneTrack = useCallback(

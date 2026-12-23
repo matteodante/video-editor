@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { VideoViewport, type ExtendedCapture, type Presented } from '@/VideoViewport'
+import { FALLBEHIND_GRACE_MS, VideoViewport, type ExtendedCapture, type Presented } from '@/VideoViewport'
 import { useEditorExtensions } from '@/extensions'
 import type { EditorCommand, HostBridge, SessionDelta, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
@@ -885,6 +885,7 @@ const PreviewBase = memo(function PreviewBase({
 
   const opened = useRef<OpenedPreviewState | null>(null)
   const openInFlightRef = useRef<Promise<void> | null>(null)
+  const lastEditAtRef = useRef(-Infinity)
   const redraw = useRef<(() => void) | null>(null)
   const resolvedCompositionId = activeComposition ? (activeCompositionId ?? null) : null
   const box: PreviewBox = useMemo(
@@ -1018,6 +1019,7 @@ const PreviewBase = memo(function PreviewBase({
       }
     })
     const unsubSessionDelta = host.session?.onDelta((delta) => {
+      lastEditAtRef.current = performance.now()
       useSessionStore.getState().onSessionDelta(delta)
       if (delta.playbackNeedsReopen) {
         opened.current = null
@@ -1271,6 +1273,7 @@ const PreviewBase = memo(function PreviewBase({
                   if (!pb.isPlaying || pb.playbackRate !== 1) return
                   const cacheState = usePreviewCacheStore.getState()
                   if (cacheState.active) return
+                  if (performance.now() - lastEditAtRef.current < FALLBEHIND_GRACE_MS) return false
                   const maxFrame = Math.max(0, totalFramesRef.current - 1)
                   const rawOrigin =
                     info.frame - playOriginFrameRef.current <= 180
@@ -1319,7 +1322,7 @@ const PreviewBase = memo(function PreviewBase({
                 e.stopPropagation()
                 openMissingMediaDialog()
               }}
-              className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded bg-destructive/90 px-2.5 py-1 text-xs font-medium text-destructive-foreground shadow hover:bg-destructive"
+              className="absolute top-2 left-2 z-[45] flex items-center gap-1.5 rounded bg-destructive/90 px-2.5 py-1 text-xs font-medium text-destructive-foreground shadow hover:bg-destructive"
             >
               <Link2Off className="h-3.5 w-3.5" />
               <span>{brokenMediaCount} Media Offline — Relink</span>

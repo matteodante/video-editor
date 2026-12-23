@@ -88,6 +88,7 @@ import {
 } from '../utils/drop-preview-owner'
 import { isDragPointInsideElement } from '../utils/effect-drop'
 import { frameToPixelsNow, pixelsToFrameNow } from '@/features/timeline/utils/zoom-conversions'
+import { snapDropFrame } from '@/features/timeline/hooks/use-snap-calculator'
 import type { LazyContextMenuEventInit } from '../utils/lazy-context-menu'
 import { captureContextMenuEventInit, replayContextMenuEvent } from '../utils/lazy-context-menu'
 import {
@@ -297,7 +298,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
     const scrollLeft = timelineContainer.scrollLeft || 0
     const containerRect = timelineContainer.getBoundingClientRect()
     const offsetX = event.clientX - containerRect.left + scrollLeft
-    return pixelsToFrameNow(offsetX)
+    return snapDropFrame(pixelsToFrameNow(offsetX))
   }, [])
 
   const getCurrentCanvasSize = useCallback(() => {

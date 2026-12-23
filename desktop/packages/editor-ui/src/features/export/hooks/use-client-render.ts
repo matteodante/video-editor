@@ -44,6 +44,7 @@ import {
 import { useProjectStore } from '@/features/export/deps/projects'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { resolveMediaUrls } from '@/features/export/deps/media-library'
+import { sanitizeWorkspaceFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { getEditorExtensions } from '@/extensions'
 
@@ -103,6 +104,11 @@ interface UseClientRenderReturn {
     bitrate?: number
   }) => Promise<ClientCodec[]>
   estimateFileSize: (settings: ExportSettings, durationSeconds: number) => string
+}
+
+/** The file name offered for an export: the project's, made safe for every file system. */
+function exportBaseName(): string {
+  return sanitizeWorkspaceFileName(useProjectStore.getState().currentProject?.name || 'export')
 }
 
 export function useClientRender(): UseClientRenderReturn {
@@ -166,7 +172,7 @@ export function useClientRender(): UseClientRenderReturn {
       ): Promise<ExportDestination | 'unsupported' | 'declined'> => {
         const choice = await chooseExportDestination({
           container,
-          baseName: `export-${Date.now()}`,
+          baseName: exportBaseName(),
           ...(native ? { native } : {}),
         })
         return choice.status === 'chosen' ? choice.destination : choice.status
@@ -513,7 +519,7 @@ export function useClientRender(): UseClientRenderReturn {
     else if (mime.includes('audio/wav') || mime.includes('wave')) extension = 'wav'
     else if (mime.includes('audio/aac') || mime.includes('adts')) extension = 'aac'
 
-    const baseName = `export-${Date.now()}`
+    const baseName = exportBaseName()
     a.download = `${baseName}.${extension}`
     document.body.appendChild(a)
     a.click()

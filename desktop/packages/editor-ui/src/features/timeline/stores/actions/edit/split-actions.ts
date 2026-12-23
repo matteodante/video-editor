@@ -157,14 +157,18 @@ export async function splitItem(
   return enqueueSplit(runSplit)
 }
 
+/** Cuts the selected clips under `splitFrame`, or every track when none of them is there. */
 export async function splitAllItemsAtFrame(splitFrame: number): Promise<number> {
   const frame = Math.round(splitFrame)
+  const selected = new Set(useSelectionStore.getState().selectedItemIds)
   return enqueueSplit(async () => {
     const { items, tracks } = useItemsStore.getState()
     const locked = new Set(getEditLockedTrackIds(tracks))
-    const overlappingItemIds = items
-      .filter((item) => !locked.has(item.trackId) && spansCut(item, frame))
-      .map((item) => item.id)
+    const crossing = items.filter((item) => !locked.has(item.trackId) && spansCut(item, frame))
+    const crossingSelection = crossing.filter((item) => selected.has(item.id))
+    const overlappingItemIds = (crossingSelection.length > 0 ? crossingSelection : crossing).map(
+      (item) => item.id,
+    )
     const linkedSelection = isLinkedSelectionEnabled()
     const anchorIds = linkedSelection
       ? getUniqueLinkedItemAnchorIds(items, overlappingItemIds)

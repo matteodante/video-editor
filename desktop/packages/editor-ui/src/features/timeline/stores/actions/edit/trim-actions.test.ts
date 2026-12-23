@@ -406,6 +406,7 @@ describe('trim actions dispatch session commands', () => {
     useEditorStore.setState({ linkedSelectionEnabled: false })
     try {
       const sent = installBridge(() => ({ revision: 2, items: [], affected: [] }))
+      useSelectionStore.getState().clearSelection()
       await splitAllItemsAtFrame(45)
       expect(sent).toHaveLength(1)
       const command = sent[0]
@@ -414,6 +415,15 @@ describe('trim actions dispatch session commands', () => {
     } finally {
       useEditorStore.setState({ linkedSelectionEnabled })
     }
+  })
+
+  it('cuts only the selected clip and its linked sound when one is under the playhead', async () => {
+    const sent = installBridge(() => ({ revision: 2, items: [], affected: [] }))
+    useSelectionStore.getState().selectItems(['c1'])
+    await splitAllItemsAtFrame(45)
+    const command = sent[0]
+    if (command?.op !== 'splitItems') throw new Error('Expected splitItems')
+    expect(command.cuts.map((cut) => cut.itemId).sort()).toEqual(['c1', 'c1a'])
   })
 
   it('dispatches splitItem, splitAllItemsAtFrame, and splitItemAtFrames as authoritative Rust splitItems commands with display seeds', async () => {
@@ -461,6 +471,7 @@ describe('trim actions dispatch session commands', () => {
       makeTimelineAudioItem({ id: 'c1a', trackId: 'a1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
       { id: 't1', type: 'text', trackId: 'v2', from: 0, durationInFrames: 100, label: 'Lower third', text: 't1' } as TextItem,
     ])
+    useSelectionStore.getState().clearSelection()
     const allCount = await splitAllItemsAtFrame(45)
     expect(allCount).toBe(2)
     expect(sent[1]?.op).toBe('splitItems')

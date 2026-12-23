@@ -327,8 +327,24 @@ export function useClipboardShortcuts() {
         const positioned = orderedPasteItems.map((itemData) => {
           let targetTrackId = targets.get(itemData.trackId)
           if (!targetTrackId) {
+            // A paste lands at the playhead: a track that is occupied there is passed over, and a new one is made
+            // when none is free.
+            const spans = orderedPasteItems
+              .filter((item) => item.trackId === itemData.trackId)
+              .map((item) => {
+                const from = currentFrame + item.from - minCopiedFrom
+                return { from, to: from + item.durationInFrames }
+              })
+            const isFree = (trackId: string) =>
+              !storeItems.some(
+                (item) =>
+                  item.trackId === trackId &&
+                  spans.some(
+                    (span) => item.from < span.to && span.from < item.from + item.durationInFrames,
+                  ),
+              )
             let target = findCompatibleTrackForItemType({
-              tracks: available.filter((track) => !usedTrackIds.has(track.id)),
+              tracks: available.filter((track) => !usedTrackIds.has(track.id) && isFree(track.id)),
               items: storeItems,
               itemType: itemData.type,
               preferredTrackId: preserveSourceTracks
@@ -361,16 +377,8 @@ export function useClipboardShortcuts() {
               : undefined,
           }
         })
-        // Move the entire group together, preserving audio sync and layer offsets.
-        const shift = findNearestAvailableGroupShift(
-          positioned.map(({ id, from, trackId, durationInFrames }) =>
-            ({ id, proposedFrom: from, trackId, durationInFrames })),
-          storeItems,
-          { preferForwardOnly: true },
-        )
-        if (shift === null) return
         pasteTimelineItems(
-          positioned.map((item) => ({ ...item, from: item.from + shift })),
+          positioned,
           itemsClipboard,
           nextTracks.length !== tracks.length ? nextTracks : undefined,
           (newItems) => {
