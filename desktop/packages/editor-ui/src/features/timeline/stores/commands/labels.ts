@@ -1,110 +1,56 @@
+import { i18n } from '@/i18n'
 import type { TimelineCommand } from './types'
 
-function toTitleCaseWords(input: string): string {
-  return input
-    .toLowerCase()
-    .split('_')
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
+const TRANSFORM_LABELS: Record<string, string> = {
+  move: 'move',
+  resize: 'resize',
+  rotate: 'rotate',
+  opacity: 'opacity',
+  corner_radius: 'cornerRadius',
 }
 
-function readCount(payload: Record<string, unknown> | undefined): number | null {
-  if (!payload) return null
+/** The first pattern that fits names the edit; the order matters where one name holds two of the words. */
+const LABEL_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/SILENCE|FILLER|TRANSCRIPT|PAUSES/, 'transcriptCut'],
+  [/KEYFRAME|EASE_CURVE|PRESET|MOTION_MODIFIERS|EXPRESSION|PROPERTY_LINK/, 'animation'],
+  [/MULTICAM/, 'multicam'],
+  [/MARKER/, 'markers'],
+  [/IN_POINT|OUT_POINT/, 'inOut'],
+  [/CAMERA/, 'camera'],
+  [/SCENE3D|LIGHT_3D|MATERIAL|EXTRUSION|AUTO_ORIENT/, 'scene3d'],
+  [/POINT_TRACK|PLANAR_TRACK|MASK_TRACK/, 'tracking'],
+  [/SPEED|RATE_STRETCH|TIME_REMAP|SMOOTH_EDIT|REVERSE|FREEZE/, 'speed'],
+  [/TRANSITION/, 'transition'],
+  [/TEXT/, 'text'],
+  [/LOOK|GRADE|COLOR_PROFILE/, 'color'],
+  [
+    /AUDIO|MIXER|BUS|_EQ|_DB|VOLUME|MUTE|SOLO|COMPRESSOR|LIMITER|NOISE_GATE|DE_ESSER|VOICE|LOUDNESS|DSP|PULSE/,
+    'audio',
+  ],
+  [/EFFECT|LAYER_STYLE|MOTION_BLUR|PARTICLE/, 'effects'],
+  [/MASK|MATTE|SHAPE|VECTOR/, 'mask'],
+  [/PROJECT_META|CANVAS/, 'projectSettings'],
+  [/PRE_COMP|COMPOUND|COMPOSI|SEQUENCE/, 'composition'],
+  [/SPLIT/, 'split'],
+  [/JOIN/, 'join'],
+  [/TRIM|ROLLING|RIPPLE_EDIT|SLIP|SLIDE/, 'trim'],
+  [/^(UN)?LINK/, 'link'],
+  [/CLOSE_GAP/, 'closeGap'],
+  [/^(REMOVE|DELETE|RIPPLE_DELETE|CLEAR)/, 'delete'],
+  [/DUPLICATE/, 'duplicate'],
+  [/^(ADD|INSERT|IMPORT)/, 'add'],
+  [/MOVE|TRANSFORM|BENTO/, 'move'],
+  [/TRACK/, 'track'],
+]
 
-  if (typeof payload.count === 'number' && Number.isFinite(payload.count)) {
-    return Math.max(1, Math.round(payload.count))
-  }
-
-  if (Array.isArray(payload.ids)) {
-    return Math.max(1, payload.ids.length)
-  }
-
-  if (typeof payload.id === 'string' && payload.id.length > 0) {
-    return 1
-  }
-
-  return null
-}
-
-function formatTransformLabel(command: TimelineCommand): string {
-  const payload = command.payload
-  const operation = typeof payload?.operation === 'string' ? payload.operation : 'transform'
-  const count = readCount(payload)
-  const noun = count === null || count === 1 ? 'item' : `${count} items`
-
-  switch (operation) {
-    case 'move':
-      return `Move ${noun}`
-    case 'resize':
-      return `Resize ${noun}`
-    case 'rotate':
-      return `Rotate ${noun}`
-    case 'opacity':
-      return `Adjust opacity (${noun})`
-    case 'corner_radius':
-      return `Adjust corner radius (${noun})`
-    default:
-      return `Transform ${noun}`
-  }
-}
-
+/** What an edit is called in "Undo: …", in the person's language. */
 export function formatTimelineCommandLabel(command: TimelineCommand): string {
-  if (command.type === 'UPDATE_TRANSFORM' || command.type === 'UPDATE_TRANSFORMS') {
-    return formatTransformLabel(command)
-  }
-
-  if (command.type === 'UPDATE_PROJECT_METADATA') {
-    const fields = Array.isArray(command.payload?.fields)
-      ? command.payload.fields.filter((field): field is string => typeof field === 'string')
-      : []
-
-    if (fields.includes('fps') && (fields.includes('width') || fields.includes('height'))) {
-      return 'Resize canvas and change frame rate'
-    }
-
-    if (fields.includes('width') || fields.includes('height')) {
-      return 'Resize canvas'
-    }
-
-    if (fields.includes('fps')) {
-      return 'Change frame rate'
-    }
-
-    if (fields.includes('backgroundColor')) {
-      return 'Change canvas background'
-    }
-
-    return 'Update project settings'
-  }
-
-  if (command.type === 'APPLY_AUTO_KEYFRAME_OPERATIONS') {
-    const count = readCount(command.payload)
-    if (count !== null) {
-      return `Auto-keyframe ${count} ${count === 1 ? 'property' : 'properties'}`
-    }
-    return 'Auto-keyframe properties'
-  }
-
-  if (command.type === 'APPLY_BENTO_LAYOUT') {
-    const count = readCount(command.payload)
-    if (count !== null) {
-      return `Apply bento layout (${count} ${count === 1 ? 'item' : 'items'})`
-    }
-    return 'Apply bento layout'
-  }
-
-  if (command.type === 'SET_IN_POINT') return 'Set In point'
-  if (command.type === 'SET_OUT_POINT') return 'Set Out point'
-  if (command.type === 'CLEAR_IN_OUT_POINTS') return 'Clear In/Out points'
-  if (command.type === 'CLEAR_MARKERS') return 'Clear markers'
-  if (command.type === 'CLEAR_TIMELINE') return 'Clear timeline'
-  if (command.type === 'REMOVE_FILLER_WORDS') return 'Remove filler words'
-
-  const count = readCount(command.payload)
-  const base = toTitleCaseWords(command.type)
-  if (count !== null && count > 1) {
-    return `${base} (${count})`
-  }
-  return base
+  const operation = command.payload?.operation
+  const key =
+    (typeof operation === 'string' && /^UPDATE_TRANSFORMS?$/.test(command.type)
+      ? TRANSFORM_LABELS[operation]
+      : undefined) ??
+    LABEL_PATTERNS.find(([pattern]) => pattern.test(command.type))?.[1] ??
+    'edit'
+  return i18n.t(`timeline.undoLabels.${key}`)
 }

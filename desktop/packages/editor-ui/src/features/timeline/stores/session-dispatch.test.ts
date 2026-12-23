@@ -221,7 +221,7 @@ describe('dispatchCommand', () => {
     expect(useSessionStore.getState().canRedo).toBe(false)
     await expect(trim).rejects.toThrow('clamps to 0')
 
-    expect(useSessionStore.getState()).toMatchObject({ redoEntries, redoDepth: 1, canRedo: true, redoLabel: 'Add Marker' })
+    expect(useSessionStore.getState()).toMatchObject({ redoEntries, redoDepth: 1, canRedo: true, redoLabel: 'Markers' })
     await useSessionStore.getState().redo()
     expect(useMarkersStore.getState().markers).toHaveLength(1)
   })

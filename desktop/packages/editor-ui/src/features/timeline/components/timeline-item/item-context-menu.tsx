@@ -32,6 +32,7 @@ import {
   useMediaLibraryStore,
 } from '@/features/timeline/deps/media-library'
 import { i18n } from '@/i18n'
+import { ClipEditMenuItems } from './clip-edit-menu-items'
 import { MapChannelsMenuItem } from '@/features/timeline/deps/audio-mixer-ui'
 
 type ItemContextMenuSectionProps = {
@@ -90,7 +91,6 @@ type MediaActionsProps = ItemContextMenuSectionProps & {
   /** The engine would refuse the reverse (it does not draw reversed video): shown disabled, with why. */
   reverseRefused?: boolean
   isVideoItem?: boolean
-  playheadInBounds?: boolean
   canRemoveSilence?: boolean
   canMarkBeats?: boolean
   canSplitAtSceneCuts?: boolean
@@ -139,6 +139,8 @@ type LayoutActionsConfig = {
 export interface ItemContextMenuProps {
   children: ReactNode
   trackLocked: boolean
+  /** Asked when the menu opens: the playhead moves without drawing the clip again. */
+  isPlayheadInside: () => boolean
   joinActions: JoinActionsConfig
   destructiveActions: DestructiveActionsConfig
   linkActions?: LinkActionsConfig
@@ -154,6 +156,7 @@ export interface ItemContextMenuProps {
 export const ItemContextMenu = memo(function ItemContextMenu({
   children,
   trackLocked,
+  isPlayheadInside,
   joinActions,
   destructiveActions,
   linkActions,
@@ -184,6 +187,7 @@ export const ItemContextMenu = memo(function ItemContextMenu({
   return (
     <ItemContextMenuFull
       trackLocked={trackLocked}
+      isPlayheadInside={isPlayheadInside}
       joinActions={joinActions}
       destructiveActions={destructiveActions}
       linkActions={linkActions}
@@ -229,6 +233,7 @@ const ItemContextMenuTriggerOnly = memo(function ItemContextMenuTriggerOnly({
 const ItemContextMenuFull = memo(function ItemContextMenuFull({
   children,
   trackLocked,
+  isPlayheadInside,
   joinActions,
   destructiveActions,
   linkActions,
@@ -271,6 +276,7 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
         </span>
       </ContextMenuTrigger>
       <ContextMenuContent>
+        <ClipEditMenuItems isPlayheadInside={isPlayheadInside} />
         <JoinActions t={t} hotkeys={hotkeys} {...joinActions} />
         {linkActions && <LinkActions t={t} hotkeys={hotkeys} {...linkActions} />}
         <KeyframeActions
@@ -286,7 +292,7 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
           selectedCount={selectedCount}
           onBentoLayout={layoutActions?.onBentoLayout}
         />
-        {mediaActions && <MediaActions t={t} hotkeys={hotkeys} {...mediaActions} />}
+        {mediaActions && <MediaActions t={t} hotkeys={hotkeys} isPlayheadInside={isPlayheadInside} {...mediaActions} />}
         {channelMapItemId && <MapChannelsMenuItem itemId={channelMapItemId} />}
         {captionActions && <CaptionActions t={t} hotkeys={hotkeys} {...captionActions} />}
         <GradeActions t={t} />
@@ -466,7 +472,7 @@ function MediaActions({
   isReversed,
   reverseRefused,
   isVideoItem,
-  playheadInBounds,
+  isPlayheadInside,
   canRemoveSilence,
   canMarkBeats,
   canSplitAtSceneCuts,
@@ -481,7 +487,7 @@ function MediaActions({
   onSplitAtSceneCuts,
   onRemoveFillers,
   onGenerateAudioFromText,
-}: MediaActionsProps) {
+}: MediaActionsProps & Pick<ItemContextMenuProps, 'isPlayheadInside'>) {
   return (
     <>
       {proxyMediaId && <ClipProxyActions t={t} mediaId={proxyMediaId} />}
@@ -503,7 +509,7 @@ function MediaActions({
         </>
       )}
 
-      {isVideoItem && playheadInBounds && onFreezeFrame && (
+      {isVideoItem && isPlayheadInside() && onFreezeFrame && (
         <>
           <ContextMenuItem onClick={onFreezeFrame}>
             {t('timeline.contextMenu.insertFreezeFrame')}

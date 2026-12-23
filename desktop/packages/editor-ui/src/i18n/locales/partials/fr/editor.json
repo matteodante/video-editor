@@ -734,6 +734,7 @@
       "rampInOut": "Accélération et décélération progressives",
       "flat": "Constante",
       "peakSpeed": "Vitesse maximale",
+      "shortened": "Le clip est maintenant plus court de {{seconds}} s : à cette vitesse, sa vidéo se termine plus tôt.",
       "rampLength": "Longueur de la rampe",
       "close": "Fermer",
       "atPlayhead": "Vitesse à la tête de lecture",
@@ -786,7 +787,8 @@
       "balance": "Vous avez {{credits}} crédits.",
       "notEnough": "Il vous faut {{credits}} crédits ; vous en avez {{available}}.",
       "freeBeta": "La bêta ne vend rien : les crédits se demandent gratuitement, et le suivi comme un nettoyage les utilisent.",
-      "clean": "Nettoyer",
+      "cleanFor": "Nettoyer · {{credits}} crédits",
+      "checkPrice": "Vérifier à nouveau le prix",
       "cleaned": "Les images {{start}}–{{end}} sont nettoyées.",
       "cleaning": "Nettoyage de l’ombre… {{percent}} %",
       "downloading": "Téléchargement des secondes nettoyées…",
@@ -806,6 +808,7 @@
       "piecesGone_one": "{{count}} morceau nettoyé n'est plus disponible sur le service. Ses secondes lisent l'original jusqu'à ce que vous les nettoyiez à nouveau.",
       "piecesGone_other": "{{count}} morceaux nettoyés ne sont plus disponibles sur le service. Leurs secondes lisent l'original jusqu'à ce que vous les nettoyiez à nouveau.",
       "account": {
+        "needed": "Suivre et nettoyer une ombre demande un compte. Le premier clic ouvre la page de connexion.",
         "signedIn": "Connecté",
         "signOut": "Se déconnecter"
       },

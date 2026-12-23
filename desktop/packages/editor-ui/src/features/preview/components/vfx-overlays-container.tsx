@@ -19,6 +19,7 @@ import {
   commitTransform3d,
   hydrateTransform3DFromRecord,
   transform3dAtPlayhead,
+  useIsLayoutOutdated,
   useScene3DViewportStore,
   useScene3dLayouts,
 } from './gizmos3d'
@@ -92,15 +93,16 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   }, [scopeRawItems, selectedItemId])
 
   const selectedLayout = selectedItemId ? layoutsByItemId[selectedItemId] : undefined
+  const isLayoutOutdated = useIsLayoutOutdated(selectedItemId)
   const playheadTransform3D = useMemo(
     () => (selectedRawItem ? transform3dAtPlayhead(selectedRawItem, selectedLayout) : undefined),
     [selectedLayout, selectedRawItem],
   )
 
   useEffect(() => {
-    if (!selectedItemId || !playheadTransform3D || isDragging3DRef.current) return
+    if (!selectedItemId || !playheadTransform3D || isDragging3DRef.current || isLayoutOutdated) return
     useScene3DViewportStore.getState().setLayerTransform(selectedItemId, playheadTransform3D)
-  }, [playheadTransform3D, selectedItemId])
+  }, [isLayoutOutdated, playheadTransform3D, selectedItemId])
 
   const selectedTransform3D = selectedItemId
     ? (layerTransformsByItemId[selectedItemId] ?? playheadTransform3D)

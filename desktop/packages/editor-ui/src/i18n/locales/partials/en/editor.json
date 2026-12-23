@@ -734,6 +734,7 @@
       "rampInOut": "Ramp in and out",
       "flat": "Flat",
       "peakSpeed": "Peak speed",
+      "shortened": "The clip is now {{seconds}} s shorter: at this speed its video ends sooner.",
       "rampLength": "Ramp length",
       "close": "Close",
       "atPlayhead": "Speed at playhead",
@@ -786,7 +787,8 @@
       "balance": "You have {{credits}} credits.",
       "notEnough": "You need {{credits}} credits; you have {{available}}.",
       "freeBeta": "The beta sells nothing: credits are free to ask for, and following the shadow and a clean use them.",
-      "clean": "Clean",
+      "cleanFor": "Clean · {{credits}} credits",
+      "checkPrice": "Check the price again",
       "cleaned": "Frames {{start}}–{{end}} are cleaned.",
       "cleaning": "Cleaning the shadow… {{percent}}%",
       "downloading": "Downloading the cleaned seconds…",
@@ -806,6 +808,7 @@
       "piecesGone_one": "{{count}} cleaned piece is no longer available on the service. Its seconds play the original until you clean them again.",
       "piecesGone_other": "{{count}} cleaned pieces are no longer available on the service. Their seconds play the original until you clean them again.",
       "account": {
+        "needed": "Following and cleaning a shadow need an account. The first press opens the sign-in page.",
         "signedIn": "Signed in",
         "signOut": "Sign out"
       },

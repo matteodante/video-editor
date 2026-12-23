@@ -1,13 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
 
 const pending = new Set<() => void>()
+const fields = new Set<() => void>()
 
 /**
- * Stores what is still being typed in any field. Call it before something changes what the fields
- * edit: another selection, another composition, undo, the end of the page.
+ * Stores what is still being typed in any field. Call it before something changes the document or
+ * takes the fields away: another composition, undo, the end of the page.
  */
 export function storePendingDrafts(): void {
   for (const store of [...pending]) store()
+}
+
+/** Stores the drafts, then has every field show its own value: the fields edit something else now. */
+export function changeEditedTarget(): void {
+  storePendingDrafts()
+  for (const showValue of [...fields]) showValue()
+}
+
+/** Runs `showValue` when a field that stays on screen starts to edit something else. */
+export function useEditedTargetChange(showValue: () => void): void {
+  const latest = useRef(showValue)
+  latest.current = showValue
+  useEffect(() => {
+    const run = () => latest.current()
+    fields.add(run)
+    return () => void fields.delete(run)
+  }, [])
 }
 
 export interface PendingDraft {

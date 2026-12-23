@@ -56,6 +56,8 @@ interface AudioDuckingSettings {
 
 type BaseTimelineItem = {
   id: string
+  /** Shown in the preview and left out of the export. */
+  isGuide?: boolean
   trackId: string
   from: number
   durationInFrames: number

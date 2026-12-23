@@ -108,13 +108,15 @@ export interface Scene3DViewportStoreState {
   customOrbit: CustomCameraOrbit
   /** The 3D layers at the playhead, as the engine places them. */
   layoutsByItemId: Readonly<Record<string, LayerLayout3d>>
+  /** The session revision those layouts were made from. */
+  layoutsRevision: number
   layerTransformsByItemId: Record<string, Transform3DState>
   setViewPreset: (preset: CameraViewPreset) => void
   setGizmoMode: (mode: GizmoMode3D) => void
   setCameraNavMode: (mode: CameraNavMode) => void
   setCustomOrbit: (orbit: CustomCameraOrbit) => void
   resetOrbit: () => void
-  setLayouts: (layouts: readonly LayerLayout3d[]) => void
+  setLayouts: (layouts: readonly LayerLayout3d[], revision: number) => void
   setLayerTransform: (itemId: string, transform: Transform3DState) => void
 }
 
@@ -124,6 +126,7 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
   cameraNavMode: 'orbit',
   customOrbit: DEFAULT_CUSTOM_ORBIT,
   layoutsByItemId: {},
+  layoutsRevision: 0,
   layerTransformsByItemId: {},
 
   setViewPreset: (viewPreset) => set({ viewPreset }),
@@ -131,8 +134,11 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
   setCameraNavMode: (cameraNavMode) => set({ cameraNavMode }),
   setCustomOrbit: (customOrbit) => set({ customOrbit }),
   resetOrbit: () => set({ customOrbit: DEFAULT_CUSTOM_ORBIT }),
-  setLayouts: (layouts) =>
-    set({ layoutsByItemId: Object.fromEntries(layouts.map((layout) => [layout.id, layout])) }),
+  setLayouts: (layouts, layoutsRevision) =>
+    set({
+      layoutsByItemId: Object.fromEntries(layouts.map((layout) => [layout.id, layout])),
+      layoutsRevision,
+    }),
   setLayerTransform: (itemId, transform) =>
     set((state) => ({
       layerTransformsByItemId: {

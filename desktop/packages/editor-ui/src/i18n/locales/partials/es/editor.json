@@ -734,6 +734,7 @@
       "rampInOut": "Entrada y salida graduales",
       "flat": "Plana",
       "peakSpeed": "Velocidad máxima",
+      "shortened": "El clip es ahora {{seconds}} s más corto: a esta velocidad su vídeo termina antes.",
       "rampLength": "Duración de la rampa",
       "close": "Cerrar",
       "atPlayhead": "Velocidad en el cabezal",
@@ -786,7 +787,8 @@
       "balance": "Tienes {{credits}} créditos.",
       "notEnough": "Necesitas {{credits}} créditos; tienes {{available}}.",
       "freeBeta": "La beta no vende nada: los créditos se piden gratis, y el seguimiento y una limpieza los usan.",
-      "clean": "Limpiar",
+      "cleanFor": "Limpiar · {{credits}} créditos",
+      "checkPrice": "Comprobar el precio de nuevo",
       "cleaned": "Los fotogramas {{start}}–{{end}} están limpios.",
       "cleaning": "Limpiando la sombra… {{percent}} %",
       "downloading": "Descargando los segundos limpios…",
@@ -806,6 +808,7 @@
       "piecesGone_one": "{{count}} fragmento limpiado ya no está disponible en el servicio. Sus segundos reproducen el original hasta que lo limpies de nuevo.",
       "piecesGone_other": "{{count}} fragmentos limpiados ya no están disponibles en el servicio. Sus segundos reproducen el original hasta que los limpies de nuevo.",
       "account": {
+        "needed": "Para seguir y limpiar una sombra hace falta una cuenta. La primera pulsación abre la página de inicio de sesión.",
         "signedIn": "Sesión iniciada",
         "signOut": "Cerrar sesión"
       },

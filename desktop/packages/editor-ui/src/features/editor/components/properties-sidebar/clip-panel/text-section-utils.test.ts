@@ -50,6 +50,9 @@ describe('editing one line of several titles', () => {
   it('shows a value only where the titles agree', () => {
     const line = getSharedTextLine([title('ONE'), title('TWO', { fontSize: 60 })], 0)
     expect(line).toMatchObject({ text: undefined, fontSize: undefined, fontWeight: 'normal' })
+    const black = title('B', { textSpans: [{ text: 'B', color: '#000000' }] })
+    const styled = getSharedTextLine([title('A', { underline: true }), black], 0)
+    expect(styled).toMatchObject({ color: undefined, isUnderline: undefined, isItalic: false })
   })
 })
 

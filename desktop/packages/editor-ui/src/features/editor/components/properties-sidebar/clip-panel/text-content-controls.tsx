@@ -15,7 +15,6 @@ import { FontPicker } from './font-picker'
 import { FONT_WEIGHT_OPTIONS } from './text-section-constants'
 import {
   getSpanEditorConfigs,
-  getSpanEditorEmphasis,
   getSharedTextLine,
 } from './text-section-utils'
 import { TEXT_STYLE_PRESETS, type TextStylePresetId } from './text-style-presets'
@@ -122,7 +121,6 @@ export function TextSpanEditors({
           allowItalic: true,
         }
         const line = getSharedTextLine(items, index)
-        const emphasis = getSpanEditorEmphasis(span, items[0]!)
 
         return (
           <div key={index} className="rounded-md border border-border/70 p-2">
@@ -190,7 +188,7 @@ export function TextSpanEditors({
             <div className="mt-2 flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <ColorPicker
-                  color={emphasis.color}
+                  color={line.color ?? '#ffffff'}
                   onChange={(value) => onChange(index, { color: value })}
                   onLiveChange={(value) => onLiveChange(index, { color: value })}
                   allowAlpha
@@ -198,7 +196,7 @@ export function TextSpanEditors({
               </div>
               {config.allowItalic ? (
                 <Button
-                  variant={emphasis.isItalic ? 'secondary' : 'ghost'}
+                  variant={line.isItalic ? 'secondary' : 'ghost'}
                   size="icon"
                   className="h-7 w-7"
                   onClick={() => onItalicToggle(index)}
@@ -211,7 +209,7 @@ export function TextSpanEditors({
               ) : null}
               <Button
                 variant={
-                  emphasis.isUnderline ? 'secondary' : 'ghost'
+                  line.isUnderline ? 'secondary' : 'ghost'
                 }
                 size="icon"
                 className="h-7 w-7"

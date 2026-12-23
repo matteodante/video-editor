@@ -376,11 +376,13 @@ function idOf(value: unknown): unknown {
 }
 
 /** An added entry keeps its `id` unless the target already has one of its own with that name. */
-function withFreeId(entry: unknown, taken: ReadonlySet<unknown>): unknown {
+function withFreeId(entry: unknown, taken: Set<unknown>): unknown {
   const id = idOf(entry)
-  if (typeof id !== 'string' || !isRecord(entry) || !taken.has(id)) return entry
+  if (typeof id !== 'string' || !isRecord(entry)) return entry
   const names = [...taken].filter((name): name is string => typeof name === 'string')
-  return { ...entry, id: nextId(id.replace(/-[0-9]+$/, ''), names) }
+  const freeId = taken.has(id) ? nextId(id.replace(/-[0-9]+$/, ''), names) : id
+  taken.add(freeId)
+  return { ...entry, id: freeId }
 }
 
 function mergeList(target: unknown[], before: unknown[], after: unknown[]): unknown[] {

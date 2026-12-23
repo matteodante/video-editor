@@ -206,6 +206,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     selectedEditorEasing,
     relativeFrame,
     transitionBlockedRanges,
+    evaluated,
     vectorBaseTransform,
     vectorResolvedTransform,
     positionDimensionsSeparated,
@@ -521,6 +522,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   } = useKeyframePropertyValues({
     selectedItemForEditor,
     selectedItemKeyframes,
+    evaluated,
     selectedEditorKeyframes,
     keyframesByProperty,
     availableProperties,

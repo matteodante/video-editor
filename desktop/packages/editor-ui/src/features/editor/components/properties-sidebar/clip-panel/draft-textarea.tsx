@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Textarea } from '@/components/ui/textarea'
 import { usePendingDraft } from '@/shared/ui/property-controls'
+import { WRITTEN_VALUE_MS } from '@/shared/ui/property-controls/draft-number-field'
 
 const COMMIT_AFTER_MS = 1000
 
@@ -18,7 +19,8 @@ interface DraftTextareaProps {
 /**
  * A text field whose typing shows at once and is stored in one step, so undo takes back what was
  * typed and not one letter. Give it a `key` per edited clip: a draft belongs to the clip it was
- * typed for, and unmounting stores it there.
+ * typed for, and unmounting stores it there. Escape only leaves the field: the text is stored
+ * whenever typing pauses, so undo is what takes it back.
  */
 export function DraftTextarea({ value, onChange, onLiveChange, ...props }: DraftTextareaProps) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -27,7 +29,10 @@ export function DraftTextarea({ value, onChange, onLiveChange, ...props }: Draft
   const typed = usePendingDraft(() => {
     clearTimeout(timer.current)
     onChange(text.current)
+    // A text that was refused gives way to the stored one.
+    timer.current = setTimeout(() => setDraft(null), WRITTEN_VALUE_MS)
   })
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   // The stored text caught up, or someone else changed it: the draft has nothing left to say.
   useEffect(() => {

@@ -14,6 +14,7 @@ import {
   buildSpanLayout,
   cloneTextSpans,
   editTextLine,
+  getSharedTextLine,
   fillPresetWithOwnText,
   getLayoutDraftKey,
   normalizeTextShadow,
@@ -33,8 +34,6 @@ export interface TextSectionHandlerParams {
   sharedValues: TextSharedValues | null
   baseShadow: NonNullable<TextItem['textShadow']>
   baseStroke: NonNullable<TextItem['stroke']>
-  activeEditorSpans: TextSpan[]
-  firstTextItem: TextItem | undefined
   supportedFontWeightOptions: readonly { readonly value: TextItem['fontWeight'] }[]
   canvas: CanvasSettings
   setPropertiesPreviewNew: (previews: Record<string, ItemPropertiesPreview>) => void
@@ -47,8 +46,6 @@ export function useTextSectionHandlers({
   sharedValues,
   baseShadow,
   baseStroke,
-  activeEditorSpans,
-  firstTextItem,
   supportedFontWeightOptions,
   canvas,
   setPropertiesPreviewNew,
@@ -103,7 +100,8 @@ export function useTextSectionHandlers({
 
   const handleTextChange = useCallback(
     (text: string) => {
-      if (text !== sharedValues?.text) {
+      // Left empty where the titles differ: each keeps its text.
+      if (text !== (sharedValues?.text ?? '')) {
         updateTextItems({ text, textSpans: undefined, label: buildTextItemLabelFromText(text) })
       }
       finalizePreviewChange()
@@ -167,18 +165,17 @@ export function useTextSectionHandlers({
 
   const handleLineItalicToggle = useCallback(
     (index: number) => {
-      const italic = activeEditorSpans[index]?.fontStyle === 'italic'
-      storeLine(index, { fontStyle: italic ? 'normal' : 'italic' })
+      const { isItalic } = getSharedTextLine(textItems, index)
+      storeLine(index, { fontStyle: isItalic ? 'normal' : 'italic' })
     },
-    [activeEditorSpans, storeLine],
+    [storeLine, textItems],
   )
 
   const handleLineUnderlineToggle = useCallback(
     (index: number) => {
-      const underline = activeEditorSpans[index]?.underline ?? firstTextItem?.underline ?? false
-      storeLine(index, { underline: !underline })
+      storeLine(index, { underline: !getSharedTextLine(textItems, index).isUnderline })
     },
-    [activeEditorSpans, firstTextItem?.underline, storeLine],
+    [storeLine, textItems],
   )
 
   const handleFontSizeLiveChange = useCallback(

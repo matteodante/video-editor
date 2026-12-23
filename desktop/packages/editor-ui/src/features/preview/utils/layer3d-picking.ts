@@ -75,6 +75,21 @@ export function orderByDepth<T extends { id: string }>(
   })
 }
 
+/** Turns the point back around the layer's anchor and looks for it in the unturned box. */
+function isPointInFlatLayer(
+  point: Point,
+  canvas: { width: number; height: number },
+  flat: ResolvedTransform,
+): boolean {
+  const left = canvas.width / 2 + flat.x - flat.width / 2
+  const top = canvas.height / 2 + flat.y - flat.height / 2
+  const angle = (-flat.rotation * Math.PI) / 180
+  const [dx, dy] = [point.x - left - flat.anchorX, point.y - top - flat.anchorY]
+  const x = flat.anchorX + dx * Math.cos(angle) - dy * Math.sin(angle)
+  const y = flat.anchorY + dx * Math.sin(angle) + dy * Math.cos(angle)
+  return x >= 0 && x <= flat.width && y >= 0 && y <= flat.height
+}
+
 /** Every layer under a point of the canvas, the one drawn last at the end. */
 export function layersAtPoint<T extends { id: string }>(
   items: readonly T[],
@@ -87,11 +102,7 @@ export function layersAtPoint<T extends { id: string }>(
     const outline = layouts[item.id]?.outline
     if (outline) return isPointInPolygon(point, outline)
     const flat = transforms.get(item.id)
-    return (
-      flat !== undefined &&
-      Math.abs(point.x - canvas.width / 2 - flat.x) <= flat.width / 2 &&
-      Math.abs(point.y - canvas.height / 2 - flat.y) <= flat.height / 2
-    )
+    return flat !== undefined && isPointInFlatLayer(point, canvas, flat)
   })
 }
 

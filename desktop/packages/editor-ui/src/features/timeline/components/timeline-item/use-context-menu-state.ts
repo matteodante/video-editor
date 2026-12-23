@@ -3,7 +3,7 @@ import type { TimelineItem as TimelineItemType } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useItemsStore } from '../../stores/items-store'
-import { expandSelectionWithLinkedItems, getLinkedItemIds } from '../../utils/linked-items'
+import { getLinkedItemIds } from '../../utils/linked-items'
 
 export interface ContextMenuState {
   closerEdge: 'left' | 'right' | null
@@ -26,21 +26,8 @@ export function useContextMenuState(item: TimelineItemType): ContextMenuState {
       const targetIds = linkedSelectionEnabled ? getLinkedItemIds(items, item.id) : [item.id]
       const isCurrentSelection = targetIds.every((id) => selectedItemIds.includes(id))
 
-      if (!isCurrentSelection) {
-        if (
-          selectedItemIds.length === 1 &&
-          targetIds.length === 1 &&
-          !selectedItemIds.includes(item.id)
-        ) {
-          selectItems(
-            linkedSelectionEnabled
-              ? expandSelectionWithLinkedItems(items, [...selectedItemIds, item.id])
-              : Array.from(new Set([...selectedItemIds, item.id])),
-          )
-        } else {
-          selectItems(targetIds)
-        }
-      }
+      // The menu acts on the selection: it must hold this clip and nothing the person did not point at.
+      if (!isCurrentSelection) selectItems(targetIds)
     },
     [item.id],
   )

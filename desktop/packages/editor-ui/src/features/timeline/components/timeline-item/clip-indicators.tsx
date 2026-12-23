@@ -11,6 +11,7 @@ interface ClipIndicatorsProps {
   keyframesExpanded: boolean
   hasMotion: boolean
   currentSpeed: number
+  isGuide: boolean
   isReversed: boolean
   reverseConformStatus?: ReverseConformStatus
   isStretching: boolean
@@ -91,6 +92,7 @@ interface ClipLabelIndicatorsProps {
   isShapeMask: boolean
   showSpeedBadge: boolean
   currentSpeed: number
+  isGuide: boolean
   isReversed: boolean
   reverseConformStatus?: ReverseConformStatus
   onKeyframesToggle?: () => void
@@ -102,6 +104,7 @@ function hasClipLabelIndicators({
   hasMotion,
   isShapeMask,
   showSpeedBadge,
+  isGuide,
   isReversed,
   reverseConformStatus,
 }: ClipLabelIndicatorsProps): boolean {
@@ -110,6 +113,7 @@ function hasClipLabelIndicators({
     hasMotion ||
     isShapeMask ||
     showSpeedBadge ||
+    isGuide ||
     isReversed ||
     reverseConformStatus === 'pending' ||
     reverseConformStatus === 'error'
@@ -123,6 +127,7 @@ const ClipLabelIndicators = memo(function ClipLabelIndicators({
   isShapeMask,
   showSpeedBadge,
   currentSpeed,
+  isGuide,
   isReversed,
   reverseConformStatus,
   onKeyframesToggle,
@@ -170,6 +175,15 @@ const ClipLabelIndicators = memo(function ClipLabelIndicators({
           {currentSpeed.toFixed(2)}x
         </span>
       )}
+      {isGuide && (
+        <span
+          className="px-1 py-0.5 text-[10px] font-bold bg-violet-600/80 text-white rounded"
+          title={t('timeline.clipIndicators.guideTitle')}
+          data-testid="clip-guide-badge"
+        >
+          {t('timeline.clipIndicators.guide')}
+        </span>
+      )}
       {isReversed && <ReverseIndicator status={reverseConformStatus} />}
       {reverseConformStatus === 'pending' && (
         <span
@@ -196,6 +210,7 @@ export const ClipIndicators = memo(function ClipIndicators({
   keyframesExpanded,
   hasMotion,
   currentSpeed,
+  isGuide,
   isReversed,
   reverseConformStatus,
   isStretching,
@@ -216,6 +231,7 @@ export const ClipIndicators = memo(function ClipIndicators({
     isShapeMask: isShape && isMask,
     showSpeedBadge,
     currentSpeed,
+    isGuide,
     isReversed,
     reverseConformStatus,
     onKeyframesToggle,

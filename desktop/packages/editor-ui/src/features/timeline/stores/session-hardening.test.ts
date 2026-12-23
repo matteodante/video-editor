@@ -29,6 +29,7 @@ import {
   buildCanonicalProjectSnapshot,
   captureUiDisplayMeta,
   projectSessionJsonToStores,
+  type CanonicalProjectDoc,
 } from './session-projection'
 import { addMarker, setInPoint } from './actions/marker-actions'
 import { useMarkersStore } from './markers-store'

@@ -2,6 +2,8 @@ import type {
   RateStretchRippleModeCommand,
   RateStretchTargetCommand,
 } from '@editor/host-bridge'
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import type { TimelineItem } from '@/types/timeline'
 import type { RateStretchOptions } from '@/studio/speed'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -71,6 +73,10 @@ export async function rateStretchItems(
   }
 }
 
+function hasSpeedCurve(id: string): boolean {
+  return useItemsStore.getState().itemById[id]?.speedCurve != null
+}
+
 export async function setItemsSpeed(
   itemIds: readonly string[],
   newSpeed: number,
@@ -102,6 +108,7 @@ export async function setItemsSpeed(
   }
 
   if (targets.length === 0) return
+  const curved = [...processedIds].filter((id) => hasSpeedCurve(id))
   await rateStretchItems(
     targets,
     'always',
@@ -111,6 +118,9 @@ export async function setItemsSpeed(
     },
     options,
   )
+  if (curved.some((id) => !hasSpeedCurve(id))) {
+    toast.info(i18n.t('timeline.speedCurveReplaced'))
+  }
 }
 
 export async function rateStretchItem(

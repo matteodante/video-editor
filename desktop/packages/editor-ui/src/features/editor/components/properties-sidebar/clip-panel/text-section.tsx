@@ -115,8 +115,6 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
     sharedValues,
     baseShadow,
     baseStroke,
-    activeEditorSpans,
-    firstTextItem,
     supportedFontWeightOptions,
     canvas,
     setPropertiesPreviewNew,

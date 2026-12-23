@@ -734,6 +734,7 @@
       "rampInOut": "Ein- und Ausblenden der Geschwindigkeit",
       "flat": "Konstant",
       "peakSpeed": "Spitzengeschwindigkeit",
+      "shortened": "Der Clip ist jetzt {{seconds}} s kürzer: Bei dieser Geschwindigkeit endet sein Video früher.",
       "rampLength": "Rampenlänge",
       "close": "Schließen",
       "atPlayhead": "Geschwindigkeit an der Abspielposition",
@@ -786,7 +787,8 @@
       "balance": "Du hast {{credits}} Credits.",
       "notEnough": "Du brauchst {{credits}} Credits; du hast {{available}}.",
       "freeBeta": "In der Beta wird nichts verkauft: Credits gibt es kostenlos auf Anfrage, die Verfolgung und eine Bereinigung verbrauchen sie.",
-      "clean": "Bereinigen",
+      "cleanFor": "Bereinigen · {{credits}} Credits",
+      "checkPrice": "Preis erneut prüfen",
       "cleaned": "Die Frames {{start}}–{{end}} sind bereinigt.",
       "cleaning": "Der Schatten wird entfernt … {{percent}} %",
       "downloading": "Die bereinigten Sekunden werden heruntergeladen …",
@@ -806,6 +808,7 @@
       "piecesGone_one": "{{count}} bereinigtes Teilstück ist beim Dienst nicht mehr verfügbar. Seine Sekunden zeigen das Original, bis du sie erneut bereinigst.",
       "piecesGone_other": "{{count}} bereinigte Teilstücke sind beim Dienst nicht mehr verfügbar. Ihre Sekunden zeigen das Original, bis du sie erneut bereinigst.",
       "account": {
+        "needed": "Zum Verfolgen und Bereinigen eines Schattens ist ein Konto nötig. Beim ersten Klick öffnet sich die Anmeldeseite.",
         "signedIn": "Angemeldet",
         "signOut": "Abmelden"
       },

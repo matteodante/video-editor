@@ -18,6 +18,7 @@ import {
   commitTransform3d,
   rotationZProperty,
   transform3dAtPlayhead,
+  useIsLayoutOutdated,
   useScene3DViewportStore,
   type Transform3DState,
 } from '@/features/editor/deps/preview'
@@ -139,6 +140,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   }, [activeCompositionId, lastCommittedDoc, primary, revision])
 
   const layout = useScene3DViewportStore((s) => s.layoutsByItemId[itemId])
+  const isLayoutOutdated = useIsLayoutOutdated(itemId)
   const hydratedLayerTransform = useMemo(
     () => transform3dAtPlayhead(latestItemRecord, layout),
     [latestItemRecord, layout],
@@ -177,9 +179,9 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   } | null>(null)
 
   useEffect(() => {
-    if (!primary) return
+    if (!primary || isLayoutOutdated) return
     setLayerTransform(primary.id, hydratedLayerTransform)
-  }, [hydratedLayerTransform, primary, setLayerTransform])
+  }, [hydratedLayerTransform, isLayoutOutdated, primary, setLayerTransform])
 
   useEffect(() => {
     setOptimisticExtrusion(null)

@@ -70,29 +70,25 @@ export const MotionPreviewArea = memo(function MotionPreviewArea({
   const selectedItemIds = useSelectionStore((state) => state.selectedItemIds)
   const currentFrame = usePlaybackStore((state) => state.currentFrame)
   const isTimelineLoading = useTimelineSettingsStore((state) => state.isTimelineLoading)
-  const rootItems = useMemo(
-    () => mainHolder?.items ?? timelineItems,
-    [mainHolder, timelineItems],
-  )
   const candidateClips = useMemo(() => {
-    if (rootItems.length === 0) return []
+    if (timelineItems.length === 0) return []
     const selectedSet = new Set(selectedItemIds)
-    const selected = rootItems.filter((item) => selectedSet.has(item.id))
+    const selected = timelineItems.filter((item) => selectedSet.has(item.id))
     if (selected.length > 0) return selected
     const atPlayhead =
-      rootItems.find(
+      timelineItems.find(
         (item) =>
           item.type !== 'audio' &&
           item.from <= currentFrame &&
           currentFrame < item.from + item.durationInFrames,
       ) ??
-      rootItems.find(
+      timelineItems.find(
         (item) => item.from <= currentFrame && currentFrame < item.from + item.durationInFrames,
       )
     if (atPlayhead) return [atPlayhead]
-    const fallback = rootItems.find((item) => item.type !== 'audio') ?? rootItems[0]
+    const fallback = timelineItems.find((item) => item.type !== 'audio') ?? timelineItems[0]
     return fallback ? [fallback] : []
-  }, [currentFrame, rootItems, selectedItemIds])
+  }, [currentFrame, timelineItems, selectedItemIds])
   const candidateClipIds = useMemo(
     () => candidateClips.map((item) => item.id),
     [candidateClips],

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { create } from 'zustand'
-import { isRevisionConflictError, type WorkspaceBridge } from '@editor/host-bridge'
+import { isRevisionConflictError, RevisionConflictError, type WorkspaceBridge } from '@editor/host-bridge'
 import type { Project } from '@/types/project'
 import { i18n } from '@/i18n'
 import { createLogger } from '@/shared/logging/logger'
@@ -546,12 +546,14 @@ export async function keepLocalEditsAndSave(
 
 /**
  * Stores the version that is about to be given up in a conflict as a project of its own.
- * `null` when that version cannot be read, so there is nothing to keep.
+ * `null` when that version cannot be read. The disk is copied only at `expectedDiskRevision`, the
+ * one the person was asked about.
  */
 export async function copyConflictVersion(
   projectId: string,
   version: 'mine' | 'disk',
   suffixLabel: string,
+  expectedDiskRevision?: number,
 ): Promise<Project | null> {
   if (useProjectStore.getState().currentProject?.id !== projectId) return null
   const host = typeof window !== 'undefined' ? window.editorHost : undefined
@@ -565,6 +567,15 @@ export async function copyConflictVersion(
   } else if (host?.workspace) {
     const { workspace } = host
     const project = await readExternalProjectFromDisk(projectId, (path) => workspace.readText(path))
+    const found = project?.revision ?? 1
+    if (project && expectedDiskRevision !== undefined && found !== expectedDiskRevision) {
+      const localBase = getLastPersistedProjectRevision(projectId) ?? expectedDiskRevision
+      useExternalProjectSyncStore.getState().reportSaveRevisionConflict(projectId, found, localBase)
+      throw new RevisionConflictError(
+        `revision conflict: expected ${expectedDiskRevision}, found ${found}`,
+        { expected: expectedDiskRevision, actual: found },
+      )
+    }
     projectJson = project ? JSON.stringify(project) : null
   }
   if (projectJson === null) return null

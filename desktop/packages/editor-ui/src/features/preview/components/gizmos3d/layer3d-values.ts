@@ -36,19 +36,33 @@ export function useScene3dLayouts(options: {
     const { setLayouts, layoutsByItemId } = useScene3DViewportStore.getState()
     const query = getHostBridge()?.session?.scene3dLayout
     if (!enabled || !query) {
-      if (Object.keys(layoutsByItemId).length > 0) setLayouts([])
+      if (Object.keys(layoutsByItemId).length > 0) setLayouts([], revision)
       return
     }
     if (!paused) return
     let current = true
     query(frame, { viewPreset, customOrbit: orbit }, compositionId).then(
-      (layouts) => current && setLayouts(layouts),
-      () => current && setLayouts([]),
+      (layouts) => current && setLayouts(layouts, revision),
+      () => current && setLayouts([], revision),
     )
     return () => {
       current = false
     }
   }, [compositionId, enabled, frame, orbit, paused, revision, viewPreset])
+
+  // Without a preview nobody keeps the layouts up to date.
+  useEffect(() => () => useScene3DViewportStore.getState().setLayouts([], 0), [])
+}
+
+/**
+ * True from an edit of the layer until the engine has placed it again: its layout still has the
+ * values from before the edit, and showing them would make the edit jump back for a moment.
+ */
+export function useIsLayoutOutdated(itemId: string | null): boolean {
+  const revision = useSessionStore((s) => s.revision)
+  return useScene3DViewportStore(
+    (s) => itemId !== null && s.layoutsByItemId[itemId] !== undefined && s.layoutsRevision !== revision,
+  )
 }
 
 /** The engine answers in single precision: 0.1 comes back as 0.10000000149. */

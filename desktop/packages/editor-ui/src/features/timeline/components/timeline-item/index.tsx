@@ -712,6 +712,7 @@ export const TimelineItem = memo(function TimelineItem({
                 keyframesExpanded={keyframesExpanded}
                 hasMotion={hasMotion}
                 currentSpeed={currentSpeed}
+                isGuide={item.isGuide === true}
                 isReversed={item.isReversed === true}
                 reverseConformStatus={item.reverseConformStatus}
                 isStretching={isStretching}

@@ -30,7 +30,7 @@ import { toast } from 'sonner'
 import { isRevisionConflictError } from '@editor/host-bridge'
 import { WorkspaceNotOwnedError } from '@/studio/agent/workspace-owner'
 import { useEditorHotkeys } from '@/features/editor/hooks/use-editor-hotkeys'
-import { useAutoSave } from '../hooks/use-auto-save'
+import { AutoSaveController } from './auto-save-controller'
 import {
   useTimelineShortcuts,
   useTransitionBreakageNotifications,
@@ -483,21 +483,6 @@ export function createSerializedProjectSaver(
     }
   }
 }
-
-const AutoSaveController = memo(function AutoSaveController({
-  projectId,
-  onSave,
-}: {
-  projectId: string
-  onSave: () => Promise<void>
-}) {
-  const isDirty = useTimelineSettingsStore((s) => s.isDirty)
-  const hasExternalConflict = useExternalProjectSyncStore(
-    (s) => s.status === 'conflict' && s.projectId === projectId,
-  )
-  useAutoSave({ isDirty, onSave, enabled: !hasExternalConflict })
-  return null
-})
 
 const TimelineShortcutsController = memo(function TimelineShortcutsController() {
   useTimelineShortcuts()

@@ -1,6 +1,7 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
-import { storePendingDrafts, usePendingDraft } from './pending-drafts'
+import { WRITTEN_VALUE_MS } from './draft-number-field'
+import { storePendingDrafts, useEditedTargetChange, usePendingDraft } from './pending-drafts'
 
 type MixedValue = number | 'mixed'
 
@@ -288,6 +289,21 @@ export const SliderInput = memo(function SliderInput({
 
   const displayNumericValue = localValue ?? numericValue
 
+  const showStoredValue = () => {
+    const nextFillPercent = toFillPercent(numericValue, min, max)
+    fillPercentRef.current = nextFillPercent
+    setFillPercent(nextFillPercent)
+    setLocalValue(null)
+  }
+  const showStoredValueRef = useRef(showStoredValue)
+  showStoredValueRef.current = showStoredValue
+  useEditedTargetChange(() => {
+    if (isInteracting) return
+    showStoredValue()
+    setShowInput(false)
+    showInputRef.current = false
+  })
+
   useEffect(() => {
     if (!isInteracting) {
       const nextFillPercent = toFillPercent(numericValue, min, max)
@@ -306,7 +322,11 @@ export const SliderInput = memo(function SliderInput({
 
     if (numericValue === localValue || numericValue !== previousNumericValue) {
       setLocalValue(null)
+      return
     }
+    // Refused, limited, or undone before it was shown: the stored value will not change any more.
+    const settling = setTimeout(showStoredValueRef.current, WRITTEN_VALUE_MS)
+    return () => clearTimeout(settling)
   }, [numericValue, localValue, isInteracting, showInput])
 
   const formatDisplay = useCallback(

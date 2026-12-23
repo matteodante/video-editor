@@ -389,7 +389,6 @@ pub(super) fn exec(
                     next.fog = None;
                 } else {
                     let mut fog = next.fog.unwrap_or_default();
-                    let previous_end = fog.end;
                     if let Some(m) = &fp.mode {
                         fog.mode =
                             Fog3dMode::from_str_id(m).ok_or_else(|| SessionError::Invalid {
@@ -423,7 +422,7 @@ pub(super) fn exec(
                             crate::scene3d_bounds::FOG_DENSITY_MAX,
                             "fog.density",
                         )?);
-                    } else if fog.end != previous_end {
+                    } else if fp.end.is_some() {
                         // A stored density hides the end distance: the one set last wins.
                         fog.density = None;
                     }
@@ -716,8 +715,14 @@ mod tests {
         };
 
         assert_eq!(patch(set(Some(900.0), Some(0.01))).density, Some(0.01));
-        assert_eq!(patch(set(Some(900.0), None)).density, Some(0.01));
-        assert_eq!(patch(set(Some(400.0), None)).density, None);
+        assert_eq!(patch(set(Some(900.0), None)).density, None);
+        assert_eq!(patch(set(Some(900.0), Some(0.01))).density, Some(0.01));
+        // Moving the start past the end pushes the end, which nobody set.
+        let pushed = patch(Fog3dPatch {
+            start: Some(950.0),
+            ..Default::default()
+        });
+        assert_eq!((pushed.end, pushed.density), (951.0, Some(0.01)));
         assert_eq!(patch(set(Some(500.0), Some(0.02))).density, Some(0.02));
     }
 

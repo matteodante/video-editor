@@ -1043,22 +1043,8 @@ const PreviewBase = memo(function PreviewBase({
         host.audio?.setMonitor(s.volume, s.muted)
       }
       if (s.masterBusDb !== prevMasterBusDb || s.busAudioEq !== prevBusAudioEq) {
-        const masterChanged = s.masterBusDb !== prevMasterBusDb
         prevMasterBusDb = s.masterBusDb
         prevBusAudioEq = s.busAudioEq
-        if (
-          masterChanged &&
-          host.session &&
-          !useTimelineSettingsStore.getState().isTimelineLoading
-        ) {
-          const sess = useSessionStore.getState()
-          if (sess.sessionOpen && sess.lastCommittedDoc?.timeline.masterBusDb !== s.masterBusDb) {
-            void sess.dispatchCommand(
-              { op: 'setProjectMetadata', master_bus_db: s.masterBusDb },
-              { type: 'SET_MASTER_BUS_DB', payload: { db: s.masterBusDb } },
-            )
-          }
-        }
         session.schedule()
       }
     })

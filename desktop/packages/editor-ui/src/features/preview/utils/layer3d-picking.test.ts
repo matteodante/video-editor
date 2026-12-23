@@ -76,6 +76,17 @@ describe('3D layer picking', () => {
     expect(at(10, 10)).toEqual([])
   })
 
+  it('turns the box of a flat layer with it', () => {
+    const bar = { ...flat(0, 0, 100, 10), rotation: 90 }
+    const at = (x: number, y: number) =>
+      layersAtPoint([{ id: 'bar' }], { x, y }, { width: 200, height: 200 }, new Map([['bar', bar]]), {})
+        .length
+    expect([at(100, 140), at(140, 100)]).toEqual([1, 0])
+    // Around its left end, the bar hangs down from there.
+    bar.anchorX = 0
+    expect([at(50, 180), at(100, 140)]).toEqual([1, 0])
+  })
+
   it('knows a null by both of its names', () => {
     expect([{ type: 'null' }, { type: 'controller' }, { type: 'text' }].map(isNullLayer)).toEqual([
       true,

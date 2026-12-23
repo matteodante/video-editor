@@ -196,7 +196,7 @@ export function MotionGroupNameCell({
         updateLayerTrack={updateLayerTrack}
         setAllTracksLocked={setAllTracksLocked}
       />
-      {layers.some((layer) => AUDIBLE_LAYER_TYPES.has(layer.type)) ? (
+      {track.solo || layers.some((layer) => AUDIBLE_LAYER_TYPES.has(layer.type)) ? (
         <MotionGroupSoloToggle track={track} t={t} updateLayerTrack={updateLayerTrack} />
       ) : null}
       {renameTarget?.kind === 'group' && renameTarget.id === track.id ? (

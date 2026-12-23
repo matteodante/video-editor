@@ -30,6 +30,7 @@ export {
   rememberSentAxes,
   rotationZProperty,
   transform3dAtPlayhead,
+  useIsLayoutOutdated,
   useScene3DViewportStore,
   type Camera3DState,
   type Transform3DState,

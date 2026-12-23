@@ -8,6 +8,7 @@ export {
   commitTransform3d,
   rotationZProperty,
   transform3dAtPlayhead,
+  useIsLayoutOutdated,
   useScene3dLayouts,
 } from './layer3d-values'
 export {

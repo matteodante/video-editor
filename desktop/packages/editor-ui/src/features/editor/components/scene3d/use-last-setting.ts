@@ -1,7 +1,12 @@
 import { useProjectStore } from '@/features/editor/deps/projects'
-import { getActiveSessionCompositionId } from '@/features/editor/deps/timeline-store'
+import { getActiveSessionCompositionId, useSessionStore } from '@/features/editor/deps/timeline-store'
 
 const lastSettings = new Map<string, unknown>()
+
+// A project opened again starts from what it has stored.
+useSessionStore.subscribe((state, before) => {
+  if (before.sessionOpen && !state.sessionOpen) lastSettings.clear()
+})
 
 /**
  * Remembers the last value a switch turned off, so turning it on again gives back the person's

@@ -1361,7 +1361,8 @@ export const TimelineContent = memo(function TimelineContent({
         return
       }
 
-      if (useEditorStore.getState().transcriptionDialogDepth > 0) {
+      // React also sends here the moves over a clip's menu, which is drawn outside the timeline.
+      if (useEditorStore.getState().transcriptionDialogDepth > 0 || !e.currentTarget.contains(e.target as Node)) {
         cancelPendingHoverPreview()
         if (usePlaybackStore.getState().previewFrame !== null) {
           setPreviewFrameRef.current(null)

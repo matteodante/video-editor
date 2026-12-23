@@ -191,15 +191,25 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
   }
 
   /** Either choice gives up one version, so that one is stored first. */
-  const keepOtherVersion = async (version: 'mine' | 'disk'): Promise<boolean> => {
+  const keepOtherVersion = async (version: 'mine' | 'disk', diskRevision?: number): Promise<boolean> => {
+    const suffix = t(`editor.externalSync.copySuffix.${version}`)
     try {
-      const copy = await copyConflictVersion(projectId, version, t(`editor.externalSync.copySuffix.${version}`))
-      if (copy) toast.info(t('editor.externalSync.otherVersionKept', { name: copy.name }))
-      return true
-    } catch {
+      const copy = await copyConflictVersion(projectId, version, suffix, diskRevision)
+      if (copy) {
+        toast.info(t('editor.externalSync.otherVersionKept', { name: copy.name }))
+        return true
+      }
+      // Without an open session there are no edits to lose, but a file that cannot be read is not stored.
+      if (version === 'mine') return true
       toast.error(t('editor.recovery.divergentSaveFailed'))
-      return false
+    } catch (error) {
+      toast.error(
+        isRevisionConflictError(error)
+          ? t('editor.externalSync.saveConflict')
+          : t('editor.recovery.divergentSaveFailed'),
+      )
     }
+    return false
   }
 
   const handleReload = async () => {
@@ -218,7 +228,7 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
     const confirmedDiskRevision = conflictRevision
     setBusyAction('keep')
     try {
-      if (!(await keepOtherVersion('disk'))) return
+      if (!(await keepOtherVersion('disk', confirmedDiskRevision))) return
       const saved = await keepLocalEditsAndSave(projectId, {
         expectedDiskRevision: confirmedDiskRevision,
       })

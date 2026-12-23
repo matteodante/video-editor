@@ -26,7 +26,7 @@ import {
   resolveTimelineItemClickSelection,
   shouldSuppressTimelineItemClickAfterDrag,
 } from './components/timeline-item/post-drag-click-guard'
-import { duplicateSelectedTimelineItems } from './hooks/shortcuts/use-clipboard-shortcuts'
+import { duplicateSelectedTimelineItems } from './hooks/shortcuts/timeline-clipboard'
 import { applyEasyEaseToKeyframes } from './stores/actions/keyframe-actions'
 import { useItemsStore } from './stores/items-store'
 import { useKeyframesStore } from './stores/keyframes-store'

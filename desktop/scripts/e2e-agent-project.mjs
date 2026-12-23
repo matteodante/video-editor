@@ -9,14 +9,16 @@
 // - nested compositions: opened by double click down to the typed text, whose selector lane takes a value;
 // - the Motion tab opens the composition of the selected clip;
 // - clips: two quick 3D edits both stay, a cut takes the selected clip, a paste lands on the playhead, one field
-//   changes two clips as one undo step, and the size of two titles leaves each its text;
+//   changes two clips as one undo step, and the size of two titles leaves each its text; the clip menu duplicates,
+//   copies, pastes and cuts the clip under the pointer and no other;
 // - titles: a text typed in the inspector is one undo step, also when undo comes at once or another clip is picked
 //   while typing, Ctrl/Cmd+S in the field saves it, nothing else changes;
 // - save, back to the projects, reopen: the document and the picture are the ones the person left;
-// - discard: the changes given up are gone at the next opening, without a recovery question.
+// - discard: the changes given up are gone at the next opening, without a recovery question;
+// - close: a number still being typed when the window closes is offered back at the next opening.
 // Every edit must be one revision and one undo step.
 // Needs `npm --prefix desktop/apps/standalone run build`.
-// Usage: node desktop/scripts/e2e-agent-project.mjs [--out-dir <dir>] [--only=camera,3d-layers,nesting,clips,title,discard]
+// Usage: node desktop/scripts/e2e-agent-project.mjs [--out-dir <dir>] [--only=camera,3d-layers,nesting,clips,title,discard,close]
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -157,6 +159,28 @@ function person(cdp, outDir) {
       await mouse('mouseReleased', x + dx, y + dy, 0)
     },
     escape: () => key('Escape', 27),
+    /** Right-clicks a clip and takes an entry of its menu, named as on screen without its shortcut. */
+    async menu(itemId, name) {
+      const at = await locate(`[data-timeline-item][data-item-id="${itemId}"]`)
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+        await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 })
+      }
+      await waitFor(`${name} in the clip menu`, () =>
+        cdp.evalValue(`(() => {
+          const entry = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.firstChild?.textContent === ${JSON.stringify(name)})
+          entry?.setAttribute('data-e2e-menu', 'pick')
+          return Boolean(entry)
+        })()`),
+      )
+      await me.click('[data-e2e-menu=pick]')
+      await waitFor('the clip menu to close', () => cdp.evalValue(`!document.querySelector('[role=menuitem]')`))
+    },
+    /** The number a field or a slider shows. */
+    shown: (selector) =>
+      cdp.evalValue(`(() => {
+        const e = document.querySelector(${JSON.stringify(selector)})
+        return parseFloat(e.value ?? e.getAttribute('aria-valuetext'))
+      })()`),
     undo: () => key('z', 90, CMD),
     shortcut: key,
     /** Clicks made inside select more clips. */
@@ -404,6 +428,41 @@ async function checkClips(cdp, me) {
   assert(pasted.length === 1 && pasted[0].from === 1000, 'the copy starts at the playhead', pasted.map((i) => i.from))
   await me.oneEdit('undo of the paste', me.undo)
 
+  // The menu acts on the clip under the pointer, not on the one selected before.
+  await clickTimelineItem(cdp, 'film-5')
+  await me.menu('film-3', 'Duplicate')
+  await waitFor('the duplicate', async () => (await items()).length === count + 1)
+  const twin = (await items()).filter((i) => !JSON.parse(before).some((old) => old.id === i.id))
+  const source = await item('film-3')
+  assert(twin.length === 1 && twin[0].text === source.text, 'only the clip under the pointer is duplicated', twin.map((i) => i.text))
+  await me.oneEdit('undo of the duplicate', me.undo)
+  await me.menu('film-3', 'Copy')
+  await me.seek(1000)
+  await me.oneEdit('the paste from the menu', () => me.menu('film-3', 'Paste'))
+  assert((await items()).some((i) => i.from === 1000 && i.text === source.text), 'the menu pastes at the playhead')
+  await me.oneEdit('undo of that paste', me.undo)
+  await me.oneEdit('the cut from the menu', () => me.menu('film-3', 'Cut'))
+  assert((await item('film-3')) === undefined && (await item('film-5')), 'the menu cuts only its clip')
+  await me.oneEdit('undo of that cut', me.undo)
+  assert(JSON.stringify(await items()) === before, 'the menu edits are all taken back')
+
+  // Two clips with the same rotation: what is typed for one must not show on the other, nor reach it.
+  const rotation = async (id) => (await item(id)).transform.rotation
+  await clickTimelineItem(cdp, 'film-3')
+  await me.click(testId('clip-tab-transform'))
+  await me.oneEdit('a rotation left by picking another clip', async () => {
+    await me.write(await me.field('Rotation'), '25')
+    await clickTimelineItem(cdp, 'film-5')
+  })
+  assert((await rotation('film-3')) === 25 && (await rotation('film-5')) === 0, 'the rotation stays on its clip')
+  assert((await me.shown(await me.field('Rotation'))) === 0, 'the other clip shows its own rotation')
+  await me.oneEdit('undo of the rotation', me.undo)
+  await clickTimelineItem(cdp, 'film-3')
+  const alone = await me.field('Position')
+  await me.undoAtOnce('a position', () => me.write(alone, '250'))
+  assert((await me.shown(alone)) === Math.round((await item('film-3')).transform.x), 'the field shows the position undo brought back')
+  await me.escape()
+
   await clickTimelineItem(cdp, 'film-5')
   await me.withShift(() => clickTimelineItem(cdp, 'film-3'))
   const x = async () => [(await item('film-3')).transform.x, (await item('film-5')).transform.x]
@@ -469,11 +528,9 @@ async function main() {
   const projectFile = seedLibrary(dirs.workspace)
   const report = {}
   try {
+    const session = { userDataDir: dirs.user, workspaceDir: dirs.workspace, cacheDir: dirs.cache, outDir }
     await withElectronSession({
-      userDataDir: dirs.user,
-      workspaceDir: dirs.workspace,
-      cacheDir: dirs.cache,
-      outDir,
+      ...session,
       run: async (cdp, liveLog) => {
         await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
         const me = person(cdp, outDir)
@@ -532,12 +589,32 @@ async function main() {
             assert((await changed()).length === 0, 'the document is the saved one', await changed())
             console.log('discard: ok')
           }
+          if (wants('close')) {
+            await clickTimelineItem(cdp, 'film-0')
+            await me.click(testId('clip-tab-transform'))
+            // The session closes the window while the cursor is still in the field.
+            await me.write(await me.field('Position'), '321')
+          }
         } catch (error) {
           await cdp.capturePng('failure.png').catch(() => {})
           throw error
         }
       },
     })
+    if (wants('close')) {
+      await withElectronSession({
+        ...session,
+        run: async (cdp) => {
+          await openProjectFromDashboard(cdp, PROJECT_ID)
+          const me = person(cdp, outDir)
+          await me.click(testId('crash-recovery-recover'))
+          await waitFor('the recovered position', async () =>
+            (await me.timeline()).items.find((i) => i.id === 'film-0').transform.x === 321,
+          )
+          console.log('close: ok')
+        },
+      })
+    }
     report.passed = true
   } finally {
     fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2))

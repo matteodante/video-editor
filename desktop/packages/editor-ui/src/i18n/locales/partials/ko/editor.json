@@ -734,6 +734,7 @@
       "rampInOut": "서서히 빨라졌다 느려짐",
       "flat": "일정",
       "peakSpeed": "최고 속도",
+      "shortened": "클립이 {{seconds}}초 짧아졌습니다. 이 속도에서는 영상이 더 일찍 끝납니다.",
       "rampLength": "램프 길이",
       "close": "닫기",
       "atPlayhead": "재생 헤드의 속도",
@@ -786,7 +787,8 @@
       "balance": "보유 크레딧: {{credits}}.",
       "notEnough": "{{credits}} 크레딧이 필요하지만 {{available}}만 있습니다.",
       "freeBeta": "베타에서는 아무것도 판매하지 않습니다. 크레딧은 무료로 요청할 수 있으며, 추적과 정리에 사용됩니다.",
-      "clean": "정리",
+      "cleanFor": "정리 · {{credits}} 크레딧",
+      "checkPrice": "가격 다시 확인",
       "cleaned": "{{start}}–{{end}} 프레임이 정리되었습니다.",
       "cleaning": "그림자를 정리하는 중… {{percent}}%",
       "downloading": "정리된 구간을 내려받는 중…",
@@ -806,6 +808,7 @@
       "piecesGone_one": "정리된 조각 {{count}}개를 서비스에서 더 이상 사용할 수 없습니다. 다시 정리하기 전까지 해당 구간은 원본이 재생됩니다.",
       "piecesGone_other": "정리된 조각 {{count}}개를 서비스에서 더 이상 사용할 수 없습니다. 다시 정리하기 전까지 해당 구간은 원본이 재생됩니다.",
       "account": {
+        "needed": "그림자를 추적하고 정리하려면 계정이 필요합니다. 처음 누르면 로그인 페이지가 열립니다.",
         "signedIn": "로그인됨",
         "signOut": "로그아웃"
       },

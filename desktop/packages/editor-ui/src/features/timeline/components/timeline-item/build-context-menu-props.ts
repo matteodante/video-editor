@@ -91,6 +91,10 @@ export function buildTimelineItemContextMenuProps({
 }: TimelineItemContextMenuParams): TimelineItemContextMenuProps {
   return {
     trackLocked,
+    isPlayheadInside: () => {
+      const frame = usePlaybackStore.getState().currentFrame
+      return frame > item.from && frame < item.from + item.durationInFrames
+    },
     joinActions: {
       canJoinSelected: getCanJoinSelected(),
       hasJoinableLeft,
@@ -124,10 +128,6 @@ export function buildTimelineItemContextMenuProps({
       })(),
       onReverse: handleReverseSelected,
       isVideoItem: item.type === 'video',
-      playheadInBounds: (() => {
-        const frame = usePlaybackStore.getState().currentFrame
-        return frame > item.from && frame < item.from + item.durationInFrames
-      })(),
       onFreezeFrame: handleFreezeFrame,
       isTextItem: item.type === 'text' && hasSpeakableText,
       onGenerateAudioFromText: handleGenerateAudioFromText,

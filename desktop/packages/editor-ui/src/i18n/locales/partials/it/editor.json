@@ -734,6 +734,7 @@
       "rampInOut": "Rampa in entrata e in uscita",
       "flat": "Piatta",
       "peakSpeed": "Velocità di picco",
+      "shortened": "La clip ora è più corta di {{seconds}} s: a questa velocità il video finisce prima.",
       "rampLength": "Lunghezza della rampa",
       "close": "Chiudi",
       "atPlayhead": "Velocità sulla testina",
@@ -761,7 +762,7 @@
       "lowFpsFlow": "Troppo pochi fotogrammi: {{fps}} al secondo nel punto più lento, il progetto riproduce {{projectFps}}. Il flusso ottico crea i fotogrammi intermedi a partire dal movimento."
     },
     "shadowSection": {
-      "title": "Ombra 云端服务",
+      "title": "Ombra nel cloud",
       "intro": "Clicca l'ombra del drone nell'immagine. Seguirla consuma crediti: circa uno per ogni secondo di clip a 30 fps.",
       "markShadow": "Segna l'ombra",
       "markAgain": "Segna di nuovo",
@@ -786,7 +787,8 @@
       "balance": "Hai {{credits}} crediti.",
       "notEnough": "Servono {{credits}} crediti; ne hai {{available}}.",
       "freeBeta": "La beta non vende nulla: i crediti si possono chiedere gratis, e seguire l'ombra e una pulizia li consumano.",
-      "clean": "Pulisci",
+      "cleanFor": "Pulisci · {{credits}} crediti",
+      "checkPrice": "Ricontrolla il prezzo",
       "cleaned": "I fotogrammi {{start}}–{{end}} sono puliti.",
       "cleaning": "Pulizia dell'ombra… {{percent}}%",
       "downloading": "Download dei secondi puliti…",
@@ -806,18 +808,19 @@
       "piecesGone_one": "{{count}} pezzo pulito non è più disponibile sul servizio. I suoi secondi riproducono l'originale finché non li pulisci di nuovo.",
       "piecesGone_other": "{{count}} pezzi puliti non sono più disponibili sul servizio. I loro secondi riproducono l'originale finché non li pulisci di nuovo.",
       "account": {
+        "needed": "Per seguire e pulire un'ombra serve un account. Alla prima pressione si apre la pagina di accesso.",
         "signedIn": "Accesso effettuato",
         "signOut": "Esci"
       },
       "pendingRunning": "Una pulizia a pagamento dei fotogrammi {{start}}–{{end}} è in arrivo; il suo risultato verrà aggiunto alla clip.",
       "pendingWaiting": "Una pulizia a pagamento dei fotogrammi {{start}}–{{end}} non è ancora stata importata.",
-      "pendingUnreachable": "Impossibile raggiungere 云端服务. La pulizia a pagamento dei fotogrammi {{start}}–{{end}} viene conservata e sarà ripresa.",
+      "pendingUnreachable": "Impossibile raggiungere il servizio cloud. La pulizia a pagamento dei fotogrammi {{start}}–{{end}} viene conservata e sarà ripresa.",
       "pendingRepriced": "Il servizio ha riservato un prezzo diverso ({{reserved}} crediti, non i {{credits}} mostrati), quindi il lavoro non è stato avviato. L'annullamento non è ancora andato a buon fine; verrà ritentato.",
       "pendingRetry": "Riprova",
       "pendingMissing": "Il servizio cloud non conosce il lavoro della pulizia a pagamento dei fotogrammi {{start}}–{{end}}: potrebbe appartenere a un altro account cloud.",
       "pendingForget": "Dimentica",
       "forgetTitle": "Dimenticare questa pulizia a pagamento?",
-      "forgetBody": "L'editor smetterà di aspettarla e il suo risultato a pagamento potrebbe andare perso per questo progetto. Se il lavoro è stato creato, il suo file pulito resta nel tuo profilo cloud per 30 giorni: your cloud profile, sotto Video, dove puoi scaricarlo.",
+      "forgetBody": "L'editor smetterà di aspettarla e il suo risultato a pagamento potrebbe andare perso per questo progetto. Se il lavoro è stato creato, il suo file pulito resta nel tuo profilo cloud per 30 giorni: lo trovi nel profilo cloud, sotto Video, dove puoi scaricarlo.",
       "forgetConfirm": "Dimenticala",
       "projectNotSaved": "Non è stato possibile salvare il progetto dopo la pressione. Salvalo ora, così questa pulizia a pagamento non va persa se l'editor si chiude."
     },

@@ -734,6 +734,7 @@
       "rampInOut": "渐入渐出",
       "flat": "恒定",
       "peakSpeed": "峰值速度",
+      "shortened": "片段缩短了 {{seconds}} 秒：在此速度下视频会更早结束。",
       "rampLength": "渐变长度",
       "close": "关闭",
       "atPlayhead": "播放头处的速度",
@@ -786,7 +787,8 @@
       "balance": "你有 {{credits}} 点数。",
       "notEnough": "需要 {{credits}} 点数，你只有 {{available}}。",
       "freeBeta": "测试版不出售任何东西：积分可免费申请，跟踪阴影和清除阴影会消耗积分。",
-      "clean": "清理",
+      "cleanFor": "清理 · {{credits}} 积分",
+      "checkPrice": "重新查看价格",
       "cleaned": "第 {{start}}–{{end}} 帧已清理。",
       "cleaning": "正在清理阴影… {{percent}}%",
       "downloading": "正在下载清理后的片段…",
@@ -806,6 +808,7 @@
       "piecesGone_one": "{{count}} 个已清理的片段在服务上已不可用。在您重新清理之前，这些秒数将播放原始画面。",
       "piecesGone_other": "{{count}} 个已清理的片段在服务上已不可用。在您重新清理之前，这些秒数将播放原始画面。",
       "account": {
+        "needed": "跟踪和清理阴影需要账号。首次点按会打开登录页面。",
         "signedIn": "已登录",
         "signOut": "退出登录"
       },

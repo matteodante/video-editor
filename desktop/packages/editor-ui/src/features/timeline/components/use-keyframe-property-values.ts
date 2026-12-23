@@ -33,10 +33,13 @@ import type {
 } from '@/types/keyframe'
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
 import type { TimelineItem } from '@/types/timeline'
+import type { useSessionEvaluatedItem } from '@/features/timeline/deps/keyframes'
 
 interface UseKeyframePropertyValuesParams {
   selectedItemForEditor: TimelineItem | null
   selectedItemKeyframes: ItemKeyframes | null
+  /** The engine's latest answer for the values below. */
+  evaluated: ReturnType<typeof useSessionEvaluatedItem>
   selectedEditorKeyframes: Array<{ ref: KeyframeRef; keyframe: Keyframe }>
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
   availableProperties: AnimatableProperty[]
@@ -107,6 +110,7 @@ function buildClipPropertyResetPlan(
 export function useKeyframePropertyValues({
   selectedItemForEditor,
   selectedItemKeyframes,
+  evaluated,
   selectedEditorKeyframes,
   keyframesByProperty,
   availableProperties,
@@ -146,7 +150,9 @@ export function useKeyframePropertyValues({
       }
     }
     return values
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    evaluated,
     availableProperties,
     canvas,
     keyframesByProperty,

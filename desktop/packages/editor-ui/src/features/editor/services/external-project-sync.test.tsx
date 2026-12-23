@@ -2609,6 +2609,11 @@ describe('external project sync', () => {
       PROJECT_ID,
     ])
 
+    // An agent saved again after the question was asked: that version was not the one agreed to.
+    await expect(copyConflictVersion(PROJECT_ID, 'disk', 'from disk', 3)).rejects.toThrow('found 4')
+    expect(createProjectMock).toHaveBeenCalledTimes(2)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({ status: 'conflict', diskRevision: 4 })
+
     harness.readTextSpy.mockImplementation(async () => '{invalid-json')
     expect(await copyConflictVersion(PROJECT_ID, 'disk', 'from disk')).toBeNull()
   })

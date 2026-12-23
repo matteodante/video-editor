@@ -16,6 +16,7 @@ import {
   Unlock,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import { cn } from '@/shared/ui/cn'
 import { usePlaybackStore } from '@/shared/state/playback'
 import type { BlendMode } from '@/types/blend-modes'
@@ -188,7 +189,7 @@ function MotionLayerVisibilityToggle({
   t,
   updateLayerTrack,
 }: MotionLayerVisibilityToggleProps) {
-  if (item.type === 'controller') {
+  if (isNullLayer(item)) {
     return (
       <span
         className="h-[18px] w-[18px] shrink-0"
@@ -281,8 +282,8 @@ interface MotionLayerSoloToggleProps {
 }
 
 function MotionLayerSoloToggle({ item, track, t, updateLayerTrack }: MotionLayerSoloToggleProps) {
-  // Solo isolates sound only, so silent layers do not offer it.
-  if (!AUDIBLE_LAYER_TYPES.has(item.type)) {
+  // Solo isolates sound only, so silent layers offer it only to be taken off.
+  if (!AUDIBLE_LAYER_TYPES.has(item.type) && !track?.solo) {
     return <span className="h-5 w-5 shrink-0" aria-hidden="true" />
   }
   return (

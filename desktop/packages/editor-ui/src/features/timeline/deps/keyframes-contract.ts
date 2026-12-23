@@ -2,6 +2,7 @@ export type { AutoKeyframeOperation } from '@/features/keyframes/utils/auto-keyf
 export {
   invalidateSessionEvaluations,
   resolveKeyframedScalarValue,
+  useSessionEvaluatedItem,
 } from '@/features/keyframes/utils/session-evaluation'
 export {
   interpolateVectorPropertyValue,

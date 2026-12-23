@@ -9,11 +9,11 @@ interface Layer3dPickAreaProps {
   onSelect: (event: MouseEvent) => void
 }
 
-/** The outline of a 3D layer as the camera sees it: click it to select the layer. */
+/** The outline of a 3D layer as the camera sees it, level with the boxes of the flat layers: click it to select. */
 export function Layer3dPickArea({ layout, scale, selected, onSelect }: Layer3dPickAreaProps) {
   if (layout.outline.length < 3) return null
   return (
-    <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+    <svg className="pointer-events-none absolute inset-0 z-[5] h-full w-full overflow-visible">
       <polygon
         data-testid="layer3d-outline"
         data-item-id={layout.id}

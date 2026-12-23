@@ -6,6 +6,7 @@ import {
   getTransitionBlockedRanges,
   countTrimmedKeyframes,
   resolveAnimatedTransform,
+  useSessionEvaluatedItem,
 } from '@/features/timeline/deps/keyframes'
 import {
   getKeyframeEditorProperties,
@@ -276,6 +277,13 @@ export function useKeyframeGraphPanelModel({
     )
   }, [canvas, selectedItemForEditor])
 
+  // The values below read the engine's answer, which comes after the edit: it must redraw them.
+  const evaluated = useSessionEvaluatedItem(
+    selectedItemForEditor?.id,
+    currentFrame,
+    allAvailableProperties,
+  )
+
   const vectorResolvedTransform = useMemo(() => {
     if (!selectedItemForEditor || !vectorBaseTransform) return null
     return resolveAnimatedTransform(
@@ -289,7 +297,9 @@ export function useKeyframeGraphPanelModel({
         getKeyframes: (itemId) => allKeyframesByItemId[itemId],
       },
     )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    evaluated,
     allItemsById,
     allKeyframesByItemId,
     canvas,
@@ -319,7 +329,9 @@ export function useKeyframeGraphPanelModel({
         getKeyframes: (itemId) => allKeyframesByItemId[itemId],
       },
     )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    evaluated,
     allItemsById,
     allKeyframesByItemId,
     canvas,
@@ -394,6 +406,7 @@ export function useKeyframeGraphPanelModel({
     selectedEditorEasing,
     relativeFrame,
     transitionBlockedRanges,
+    evaluated,
     vectorBaseTransform,
     vectorResolvedTransform,
     positionDimensionsSeparated,

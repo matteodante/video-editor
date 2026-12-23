@@ -1,6 +1,7 @@
 import type { SplitCutCommand } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import { useItemsStore } from '../../items-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useTransitionsStore } from '../../transitions-store'
@@ -88,7 +89,7 @@ export async function splitItem(
     for (const item of itemsToSplit) {
       const relativeFrame = frame - item.from
       if (isInTransitionOverlap(item.id, relativeFrame, item.durationInFrames)) {
-        toast.warning('Cannot split inside a transition zone')
+        toast.warning(i18n.t('timeline.clipboard.splitInTransition'))
         emitUiSound('error')
         return null
       }
@@ -203,7 +204,7 @@ export async function splitAllItemsAtFrame(splitFrame: number): Promise<number> 
 
       if (!canSplitGroup) {
         if (blockedByTransition) {
-          toast.warning('Cannot split inside a transition zone')
+          toast.warning(i18n.t('timeline.clipboard.splitInTransition'))
           emitUiSound('error')
         }
         continue

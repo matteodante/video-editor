@@ -355,6 +355,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.test.ts` | `v2` | Vitest specs for layer style and time remap lanes, ranges, labels, dopesheet groups, and cross-layer effect lanes |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/pending-drafts.ts` | `v2` | typed text not stored yet, stored before undo, navigation, another selection or the end of the page |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/pending-drafts.test.ts` | `v2` | Vitest specs for storing and forgetting typed text |
+| `desktop/packages/editor-ui/src/features/timeline/hooks/shortcuts/timeline-clipboard.ts` | `freecut` | cut, copy, paste and duplicate of clips, for the shortcuts and the clip menu |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-edit-menu-items.tsx` | `v2` | the clip menu's cut, copy, paste, duplicate and split |
+| `desktop/packages/editor-ui/src/features/editor/components/auto-save-controller.tsx` | `v2` | auto save and typed text of the open project, in every workspace |
 | `desktop/packages/editor-ui/src/features/editor/hooks/use-store-pending-drafts.ts` | `v2` | stores typed text when the selection changes or the page ends |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/keyed-and-stored.ts` | `v2` | keys for the animated part of an edit and stored values for the rest, as one undo step |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |

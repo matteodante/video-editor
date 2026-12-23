@@ -187,5 +187,11 @@ describe('applyChangedFields', () => {
       list('range-1', 'range-2'),
     )
     expect(result.selectors.map((selector) => selector.id)).toEqual(['range-1', 'range-2', 'range-3'])
+    const twoAtOnce = applyChangedFields(
+      list('range-1', 'range-2', 'range-3'),
+      list('range-1'),
+      list('range-1', 'range-2', 'range-3'),
+    )
+    expect(new Set(twoAtOnce.selectors.map((selector) => selector.id)).size).toBe(5)
   })
 })

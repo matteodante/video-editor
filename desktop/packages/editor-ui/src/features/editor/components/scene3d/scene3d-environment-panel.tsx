@@ -23,6 +23,11 @@ import {
 } from './types'
 import { useLastSetting } from './use-last-setting'
 
+/** Where the fog is full. The exponential fog of an agent can have a density in place of the end. */
+function shownFogEnd({ mode, start, end, density }: Fog3DState): number {
+  return mode === 'exponential' && density ? start + 3 / density : end
+}
+
 export interface Scene3DEnvironmentPanelProps {
   /** The composition the settings belong to. */
   scope: string
@@ -349,7 +354,7 @@ export function Scene3DEnvironmentPanel({
                 min={1}
                 step={50}
                 data-testid="scene3d-fog-end"
-                value={Math.round(environment.fog.end)}
+                value={Math.round(shownFogEnd(environment.fog))}
                 onCommit={(v) => patchFog({ end: v })}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />

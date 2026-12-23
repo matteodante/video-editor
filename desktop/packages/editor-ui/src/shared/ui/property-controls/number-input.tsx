@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
 import { WRITTEN_VALUE_MS } from './draft-number-field'
-import { usePendingDraft } from './pending-drafts'
+import { useEditedTargetChange, usePendingDraft } from './pending-drafts'
 import { evaluateMathExpression } from './slider-input'
 
 type MixedValue = number | 'mixed'
@@ -124,13 +124,12 @@ export function NumberInput({
     else resetLocalValue()
   }
 
-  useEffect(() => {
+  const showStoredValue = () => {
     writtenRef.current = null
-    if (!inputRef.current || document.activeElement !== inputRef.current) {
-      const nextValue = value === 'mixed' ? '' : formatValue(value)
-      setLocalValue(nextValue)
-    }
-  }, [value, formatValue])
+    if (!typed.isHeld() && scrubStartRef.current === null) resetLocalValue()
+  }
+  useEffect(showStoredValue, [resetLocalValue, typed])
+  useEditedTargetChange(showStoredValue)
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     typedTextRef.current = e.target.value

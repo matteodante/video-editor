@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
-import { usePendingDraft } from './pending-drafts'
+import { useEditedTargetChange, usePendingDraft } from './pending-drafts'
 
 /** How long a stored number stays in its field while the value behind it has not followed. */
 export const WRITTEN_VALUE_MS = 1000
@@ -35,6 +35,7 @@ export function DraftNumberField({ value, onCommit, ...props }: DraftNumberField
     }, WRITTEN_VALUE_MS)
   }
   const typed = usePendingDraft(store)
+  useEditedTargetChange(() => setDraft(null))
 
   useEffect(() => {
     if (!typed.isHeld()) setDraft(null)

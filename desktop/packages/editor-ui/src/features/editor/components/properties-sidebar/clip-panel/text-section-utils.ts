@@ -88,7 +88,9 @@ export function fillPresetWithOwnText(item: TextItem, preset: Partial<TextItem>)
 export function getSharedTextLine(items: readonly TextItem[], index: number) {
   const lines = items.flatMap((item) => {
     const line = getTextItemSpans(item)[index]
-    return line ? [{ text: line.text, ...getSpanEditorTypography(line, item) }] : []
+    return line
+      ? [{ text: line.text, ...getSpanEditorTypography(line, item), ...getSpanEditorEmphasis(line, item) }]
+      : []
   })
   const shared = <T,>(read: (line: (typeof lines)[number]) => T): T | undefined => {
     const values = new Set(lines.map(read))
@@ -100,6 +102,9 @@ export function getSharedTextLine(items: readonly TextItem[], index: number) {
     fontSize: shared((line) => line.fontSize),
     fontWeight: shared((line) => line.fontWeight),
     letterSpacing: shared((line) => line.letterSpacing),
+    color: shared((line) => line.color),
+    isItalic: shared((line) => line.isItalic),
+    isUnderline: shared((line) => line.isUnderline),
   }
 }
 
@@ -128,7 +133,7 @@ interface SpanEditorEmphasis {
   isUnderline: boolean
 }
 
-export function getSpanEditorEmphasis(span: TextSpan, fallbackItem: TextItem): SpanEditorEmphasis {
+function getSpanEditorEmphasis(span: TextSpan, fallbackItem: TextItem): SpanEditorEmphasis {
   return {
     color: span.color ?? fallbackItem.color ?? '#ffffff',
     isItalic: (span.fontStyle ?? fallbackItem.fontStyle ?? 'normal') === 'italic',

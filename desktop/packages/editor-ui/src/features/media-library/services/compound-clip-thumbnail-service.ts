@@ -80,7 +80,7 @@ class CompoundClipThumbnailService {
     }
     const promise: Promise<string | null> = Promise.resolve()
       .then(draw)
-      .then((url) => url ?? currentUrl())
+      .then((url) => (isSuperseded() ? null : (url ?? currentUrl())))
       .finally(() => {
       const currentPending = this.pending.get(compositionId)
       if (currentPending?.promise === promise) {
@@ -146,7 +146,7 @@ class CompoundClipThumbnailService {
       })
       const targetFrame = getSubCompositionThumbnailFrame(composition.durationInFrames)
       const dataUrl = await renderProjectFrame(projectJson, targetFrame, mediaFiles)
-      if (isSuperseded()) return this.thumbnailUrlCache.get(compositionId)?.url ?? null
+      if (isSuperseded()) return null
       const nextUrl = URL.createObjectURL(dataUrlToBlob(dataUrl))
 
       const previous = this.thumbnailUrlCache.get(compositionId)

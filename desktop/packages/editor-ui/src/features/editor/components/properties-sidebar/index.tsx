@@ -22,7 +22,6 @@ import {
 } from '@/features/editor/deps/timeline-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
-import { useStorePendingDrafts } from '@/features/editor/hooks/use-store-pending-drafts'
 import type { TimelineItem } from '@/types/timeline'
 import { CanvasPanel } from './canvas-panel'
 import { useSettingsStore } from '@/features/editor/deps/settings'
@@ -180,7 +179,6 @@ function getClipHeader(items: HeaderItem[]) {
 
 export const PropertiesSidebar = memo(function PropertiesSidebar() {
   const { t } = useTranslation()
-  useStorePendingDrafts()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const editorLayout = getEditorLayout(editorDensity)
   const rightSidebarOpen = useEditorStore((s) => s.rightSidebarOpen)

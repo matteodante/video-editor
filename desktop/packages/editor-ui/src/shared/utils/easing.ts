@@ -79,18 +79,17 @@ function springEasing(t: number, params: SpringParameters): number {
     return t
   }
 
-  const safeTension = Math.max(1e-6, tension)
-  const safeMass = Math.max(1e-6, mass)
+  const safeTension = Math.max(1e-4, tension)
+  const safeMass = Math.max(1e-4, mass)
   const safeFriction = Math.max(0, friction)
 
   const omega0 = Math.sqrt(safeTension / safeMass)
   const zeta = safeFriction / (2 * Math.sqrt(safeTension * safeMass))
 
   let value: number
-  if (zeta <= 1e-6) {
-    const settleTime = 4 / omega0
-    const scaledT = t * settleTime
-    value = 1 - Math.cos(omega0 * scaledT)
+  if (zeta < 1e-6) {
+    // Without friction the engine lets it swing one and a quarter times.
+    value = 1 - Math.cos(2.5 * Math.PI * t)
   } else if (zeta < 1 - 1e-6) {
     const settleTime = 4 / (zeta * omega0)
     const scaledT = t * settleTime

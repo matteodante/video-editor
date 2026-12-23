@@ -7,6 +7,7 @@ import {
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
 import { useTimelineSettingsStore } from './timeline-settings-store'
+import { storePendingDrafts } from '@/shared/ui/property-controls/pending-drafts'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 import { captureUiDisplayMeta } from './session-projection'
 import { invalidateSessionEvaluations } from '../deps/keyframes'
@@ -171,6 +172,8 @@ export function createSessionHistoryActions(
     dropHistoryEntry,
     actions: {
     undo: async () => {
+      // Undo works on stored steps, so what is being typed must be one first.
+      storePendingDrafts()
       const state = get()
       if (state.undoEntries.length === 0 || state.transactionDepth > 0) return
 
@@ -356,6 +359,7 @@ export function createSessionHistoryActions(
     },
 
     redo: async () => {
+      storePendingDrafts()
       const state = get()
       if (state.redoEntries.length === 0 || state.transactionDepth > 0) return
 

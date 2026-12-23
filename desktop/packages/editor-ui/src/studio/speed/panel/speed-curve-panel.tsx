@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Gauge, X } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
 import { Button } from '@/components/ui/button'
@@ -380,6 +381,7 @@ function SpeedCurvePanelBody({
     true,
     pixelsPerSecond,
   )
+  const { t } = useTranslation()
   const [peak, setPeak] = useState(DEFAULT_PEAK)
   const [rampFrames, setRampFrames] = useState(DEFAULT_RAMP_FRAMES)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -464,8 +466,13 @@ function SpeedCurvePanelBody({
     commitCurve(withKeyEase(curveOnItem(current), index, ease))
   }
 
-  const applyPreset = (preset: SpeedPresetName) => {
-    commitCurve(speedPresetCurve(preset, duration, peak, rampFrames))
+  const applyPreset = async (preset: SpeedPresetName) => {
+    await setSpeedCurve(item.id, speedPresetCurve(preset, duration, peak, rampFrames))
+    // A faster clip runs out of source: say so, or the gap after it looks like a mistake.
+    const shorterBy = duration - (useItemsStore.getState().itemById[item.id]?.durationInFrames ?? duration)
+    if (shorterBy > 0) {
+      toast.info(t('editor.speedCurve.shortened', { seconds: Number((shorterBy / fps).toFixed(2)) }))
+    }
   }
 
   const flat = () => {
@@ -502,7 +509,7 @@ function SpeedCurvePanelBody({
           <Button
             key={preset}
             className="h-6 shrink-0 px-2 text-[11px]"
-            onClick={() => applyPreset(preset)}
+            onClick={() => void applyPreset(preset)}
             size="sm"
             variant="secondary"
           >
