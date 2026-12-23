@@ -13,10 +13,6 @@
       "customView2": "Custom View 2",
       "customView3": "Custom View 3"
     },
-    "layout": {
-      "single": "1 View",
-      "twoUpActiveTop": "2-Up Active + Top"
-    },
     "gizmos": {
       "overlayLabel": "3D Transform Gizmo",
       "translate": "Move",

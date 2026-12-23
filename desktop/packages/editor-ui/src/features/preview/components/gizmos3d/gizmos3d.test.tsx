@@ -193,22 +193,19 @@ describe('gizmos3d React components', () => {
     expect(hydrated.scale).toEqual([100, 100, 100])
   })
 
-  it('renders CameraViewSwitcher with multi-view layout and orbit/pan/dolly controls', () => {
+  it('renders CameraViewSwitcher with view presets and orbit/pan/dolly controls', () => {
     const html = renderToStaticMarkup(
       <CameraViewSwitcher
         viewPreset="activeCamera"
-        layoutMode="twoUpActiveTop"
         gizmoMode="translate"
         cameraNavMode="orbit"
         onViewPresetChange={() => {}}
-        onLayoutModeChange={() => {}}
         onGizmoModeChange={() => {}}
         onCameraNavModeChange={() => {}}
         onResetOrbit={() => {}}
       />,
     )
     expect(html).toContain('data-testid="camera-view-switcher"')
-    expect(html).toContain('data-testid="scene3d-layout-two-up"')
     expect(html).toContain('aria-pressed="true"')
     expect(html).toContain('scene3d.views.activeCamera')
     expect(html).toContain('scene3d.views.top')
@@ -248,8 +245,6 @@ describe('scene3d i18n coverage across all 10 locales', () => {
     'scene3d.views.customView1',
     'scene3d.views.customView2',
     'scene3d.views.customView3',
-    'scene3d.layout.single',
-    'scene3d.layout.twoUpActiveTop',
     'scene3d.gizmos.overlayLabel',
     'scene3d.gizmos.translate',
     'scene3d.gizmos.rotate',

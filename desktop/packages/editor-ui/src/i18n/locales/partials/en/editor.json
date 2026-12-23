@@ -425,7 +425,7 @@
       "tabVideo": "Video",
       "tabAudio": "Audio",
       "tabEffects": "Effects",
-      "adjustmentLayerHint": "Effects on adjustment layers apply to all items on tracks above.",
+      "adjustmentLayerHint": "Effects on adjustment layers apply to all items on tracks below.",
       "tabText": "Text",
       "tabAnimation": "Animation",
       "tabShape": "Shape",

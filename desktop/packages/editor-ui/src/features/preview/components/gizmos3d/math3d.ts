@@ -29,7 +29,6 @@ export type CameraViewPreset =
   | 'customView2'
   | 'customView3'
 
-export type ViewportLayoutMode = 'single' | 'twoUpActiveTop'
 
 export type GizmoMode3D = 'translate' | 'rotate' | 'scale'
 

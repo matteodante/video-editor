@@ -129,6 +129,7 @@ export function normalizeCropSettings(crop?: CropSettings): CropSettings | undef
     top: clamp01(crop.top ?? 0),
     bottom: clamp01(crop.bottom ?? 0),
     softness: clampSigned01(crop.softness ?? 0),
+    ...(crop.refit === undefined ? {} : { refit: crop.refit }),
   }
   // A keyframe can supply the only visible edge. Keep its base softness across edits.
   if (
@@ -136,7 +137,8 @@ export function normalizeCropSettings(crop?: CropSettings): CropSettings | undef
     normalized.right === 0 &&
     normalized.top === 0 &&
     normalized.bottom === 0 &&
-    normalized.softness === 0
+    normalized.softness === 0 &&
+    normalized.refit === undefined
   ) {
     return undefined
   }

@@ -2,7 +2,6 @@ import { create } from 'zustand'
 import { createLogger } from '@/shared/logging/logger'
 import type { CubeEntryOrder } from '@/studio/color/cube'
 import { lookDisplayName, parseLookText, type LookImportFailure } from './import-cube'
-import { cacheLookTable, forgetLookTable, forgetLookTablesExcept } from './tables'
 import {
   hashLookText,
   readLookText,
@@ -79,7 +78,6 @@ export const useLooksStore = create<LooksState>((set, get) => ({
       set({ status: 'loading' })
       try {
         const looks = await readLooksIndex()
-        forgetLookTablesExcept(new Set(looks.map((entry) => entry.id)))
         set({ status: 'ready', looks, error: null })
       } catch (error) {
         log.warn('reading looks/index.json failed', error)
@@ -126,7 +124,6 @@ export const useLooksStore = create<LooksState>((set, get) => ({
       await removeLookFiles(entry.id).catch(() => undefined)
       return null
     }
-    cacheLookTable(entry.id, result.look.parsed)
     return entry
   },
 
@@ -143,7 +140,6 @@ export const useLooksStore = create<LooksState>((set, get) => ({
     const next = current.filter((entry) => entry.id !== id)
     if (next.length === current.length) return false
     if (!(await commit(set, next))) return false
-    forgetLookTable(id)
     await removeLookFiles(id).catch((error) => log.warn('removing a look file failed', error))
     return true
   },
@@ -167,7 +163,6 @@ export const useLooksStore = create<LooksState>((set, get) => ({
     const next = withEntry(get().looks, id, (candidate) => ({ ...candidate, entryOrder: order }))
     if (next === null) return false
     if (!(await commit(set, next))) return false
-    cacheLookTable(id, result.look.parsed)
     return true
   },
 

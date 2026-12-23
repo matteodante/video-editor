@@ -57,7 +57,6 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   )
 
   const viewPreset = useScene3DViewportStore((s) => s.viewPreset)
-  const layoutMode = useScene3DViewportStore((s) => s.layoutMode)
   const gizmoMode = useScene3DViewportStore((s) => s.gizmoMode)
   const cameraNavMode = useScene3DViewportStore((s) => s.cameraNavMode)
   const customOrbit = useScene3DViewportStore((s) => s.customOrbit)
@@ -196,7 +195,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
     <>
       {show3dOverlays && (
         <div
-          className="pointer-events-auto absolute top-2 left-1/2 z-[55] -translate-x-1/2"
+          className="pointer-events-auto absolute top-2 left-1/2 z-[45] -translate-x-1/2"
           data-testid="preview-camera-view-switcher-host"
           data-gizmo="3d"
           onMouseDown={(e) => e.stopPropagation()}
@@ -204,11 +203,9 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
         >
           <CameraViewSwitcher
             viewPreset={viewPreset}
-            layoutMode={layoutMode}
             gizmoMode={gizmoMode}
             cameraNavMode={cameraNavMode}
             onViewPresetChange={(preset) => useScene3DViewportStore.getState().setViewPreset(preset)}
-            onLayoutModeChange={(layout) => useScene3DViewportStore.getState().setLayoutMode(layout)}
             onGizmoModeChange={(mode) => useScene3DViewportStore.getState().setGizmoMode(mode)}
             onCameraNavModeChange={(mode) =>
               useScene3DViewportStore.getState().setCameraNavMode(mode)
@@ -219,7 +216,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
       )}
 
       {show3dOverlays && !suppressGizmo3D && selectedItemId && baseSelectedTransform3D?.is3d && (
-        <div className="pointer-events-none absolute inset-0 z-50">
+        <div className="pointer-events-none absolute inset-0 z-[42]">
           <ViewportGizmo3D
             key={selectedItemId}
             viewportSize={[playerSize.width, playerSize.height]}

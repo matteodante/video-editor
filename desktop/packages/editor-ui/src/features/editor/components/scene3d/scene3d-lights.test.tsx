@@ -121,7 +121,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
 
   it('renders ExtrusionInspector with bevel styles and Front/Bevel/Side PBR materials', () => {
     const ext = { ...createDefaultExtrusion(), bevelStyle: 'convex' as const }
-    const html = renderToStaticMarkup(<ExtrusionInspector extrusion={ext} onChange={() => {}} />)
+    const html = renderToStaticMarkup(<ExtrusionInspector scope="test" extrusion={ext} onChange={() => {}} />)
     expect(html).toContain('data-testid="scene3d-extrusion-inspector"')
     expect(html).toContain('data-testid="extrusion-depth-input"')
     expect(html).toContain('data-testid="extrusion-direction"')
@@ -223,7 +223,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(env.motionBlur?.previewSamples).toBe(6)
 
     const html = renderToStaticMarkup(
-      <Scene3DEnvironmentPanel environment={env} onChange={() => {}} />,
+      <Scene3DEnvironmentPanel scope="test" environment={env} onChange={() => {}} />,
     )
     expect(html).toContain('data-testid="scene3d-environment-panel"')
     expect(html).toContain('data-testid="scene3d-linear-shading-toggle"')
@@ -255,7 +255,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(lightHtml).not.toMatch(/max="20"[^>]*data-testid="light-intensity-input"/)
 
     const extHtml = renderToStaticMarkup(
-      <ExtrusionInspector extrusion={createDefaultExtrusion()} onChange={() => {}} />,
+      <ExtrusionInspector scope="test" extrusion={createDefaultExtrusion()} onChange={() => {}} />,
     )
     expect(extHtml).not.toMatch(/max="1000"[^>]*data-testid="extrusion-depth-input"/)
     expect(extHtml).not.toMatch(/max="200"[^>]*data-testid="extrusion-bevel-depth"/)
@@ -295,7 +295,7 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
       sky: { ...createDefaultSky3D(), kind: 'image', mediaId: 'img-sky', rotationDeg: 45 },
     })
     const html = renderToStaticMarkup(
-      <Scene3DEnvironmentPanel environment={env} onChange={() => {}} availableImages={images} />,
+      <Scene3DEnvironmentPanel scope="test" environment={env} onChange={() => {}} availableImages={images} />,
     )
     expect(html).toContain('data-testid="scene3d-sky-image"')
     expect(html).toContain('data-testid="scene3d-sky-image-clear"')

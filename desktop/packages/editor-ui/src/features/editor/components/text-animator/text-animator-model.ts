@@ -355,3 +355,34 @@ export function updateSelectorInAnimator(
     selectors: animator.selectors.map((sel) => (sel.id === selectorId ? updater(sel) : sel)),
   }
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Applies to `target` only what differs between `before` and `after`, field by field. Lists of the
+ * same length are matched by position, and an `id` always stays the target's own.
+ */
+export function applyChangedFields<T>(target: T, before: T, after: T): T {
+  if (target === before) return after
+  return mergeChange(target, before, after) as T
+}
+
+function mergeChange(target: unknown, before: unknown, after: unknown): unknown {
+  if (JSON.stringify(before) === JSON.stringify(after)) return target
+  if (Array.isArray(target) && Array.isArray(before) && Array.isArray(after)) {
+    if (target.length !== before.length || before.length !== after.length) return after
+    return target.map((entry, i) => mergeChange(entry, before[i], after[i]))
+  }
+  if (isRecord(target) && isRecord(before) && isRecord(after)) {
+    const next: Record<string, unknown> = { ...target }
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (key === 'id') continue
+      if (!(key in after)) delete next[key]
+      else next[key] = mergeChange(target[key], before[key], after[key])
+    }
+    return next
+  }
+  return after
+}

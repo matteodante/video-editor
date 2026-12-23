@@ -13,10 +13,6 @@
       "customView2": "Vista personalizzata 2",
       "customView3": "Vista personalizzata 3"
     },
-    "layout": {
-      "single": "1 vista",
-      "twoUpActiveTop": "2 viste Attiva + Alto"
-    },
     "gizmos": {
       "overlayLabel": "Gizmo trasformazione 3D",
       "translate": "Sposta",

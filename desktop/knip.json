@@ -17,7 +17,7 @@
   "workspaces": {
     ".": {
       "entry": [
-        "scripts/*.{mjs,ts}"
+        "scripts/*.{mjs,cjs,ts}"
       ]
     },
     "apps/standalone": {

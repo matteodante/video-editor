@@ -13,10 +13,6 @@
       "customView2": "カスタムビュー 2",
       "customView3": "カスタムビュー 3"
     },
-    "layout": {
-      "single": "1ビュー",
-      "twoUpActiveTop": "2画面 アクティブ + 上"
-    },
     "gizmos": {
       "overlayLabel": "3Dトランスフォームギズモ",
       "translate": "移動",

@@ -1,13 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import {
-  Columns2,
   Hand,
   Maximize2,
   Move,
   Orbit,
   Rotate3d,
   RotateCcw,
-  Square,
   ZoomIn,
   type LucideIcon,
 } from 'lucide-react'
@@ -17,16 +15,13 @@ import {
   type CameraNavMode,
   type CameraViewPreset,
   type GizmoMode3D,
-  type ViewportLayoutMode,
 } from './math3d'
 
 export interface CameraViewSwitcherProps {
   viewPreset: CameraViewPreset
-  layoutMode: ViewportLayoutMode
   gizmoMode: GizmoMode3D
   cameraNavMode: CameraNavMode
   onViewPresetChange: (preset: CameraViewPreset) => void
-  onLayoutModeChange: (layout: ViewportLayoutMode) => void
   onGizmoModeChange: (mode: GizmoMode3D) => void
   onCameraNavModeChange: (mode: CameraNavMode) => void
   onResetOrbit?: () => void
@@ -59,11 +54,9 @@ const NAV_MODES: readonly { id: CameraNavMode; labelKey: string; Icon: LucideIco
 
 export function CameraViewSwitcher({
   viewPreset,
-  layoutMode,
   gizmoMode,
   cameraNavMode,
   onViewPresetChange,
-  onLayoutModeChange,
   onGizmoModeChange,
   onCameraNavModeChange,
   onResetOrbit,
@@ -133,37 +126,6 @@ export function CameraViewSwitcher({
             <RotateCcw className="h-3.5 w-3.5" />
           </Button>
         ) : null}
-      </div>
-
-      <span className="h-3.5 w-px shrink-0 bg-border/60" aria-hidden="true" />
-
-      <div className="flex shrink-0 items-center gap-0.5">
-        <Button
-          variant={layoutMode === 'single' ? 'secondary' : 'ghost'}
-          size="icon"
-          data-testid="scene3d-layout-single"
-          aria-pressed={layoutMode === 'single'}
-          aria-label={t('scene3d.layout.single')}
-          title={t('scene3d.layout.single')}
-          data-tooltip={t('scene3d.layout.single')}
-          onClick={() => onLayoutModeChange('single')}
-          className="h-6 w-6 shrink-0"
-        >
-          <Square className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          variant={layoutMode === 'twoUpActiveTop' ? 'secondary' : 'ghost'}
-          size="icon"
-          data-testid="scene3d-layout-two-up"
-          aria-pressed={layoutMode === 'twoUpActiveTop'}
-          aria-label={t('scene3d.layout.twoUpActiveTop')}
-          title={t('scene3d.layout.twoUpActiveTop')}
-          data-tooltip={t('scene3d.layout.twoUpActiveTop')}
-          onClick={() => onLayoutModeChange('twoUpActiveTop')}
-          className="h-6 w-6 shrink-0"
-        >
-          <Columns2 className="h-3.5 w-3.5" />
-        </Button>
       </div>
 
       <span className="h-3.5 w-px shrink-0 bg-border/60" aria-hidden="true" />

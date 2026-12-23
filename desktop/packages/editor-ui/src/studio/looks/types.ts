@@ -5,6 +5,9 @@ export const DEFAULT_LOOK_INTENSITY = 1
 export interface ClipLook {
   readonly id: string
   readonly intensity: number
+  /** The text of the `.cube` file. The engine draws the look from it: the id alone changes nothing. */
+  readonly cube?: string
+  readonly blueFastest?: boolean
 }
 
 export interface LookEntry {

@@ -12,7 +12,7 @@ import {
   type TextStylePresetId,
 } from '@/shared/typography/text-style-presets'
 
-const DEFAULT_GENERATED_LAYER_DURATION_SECONDS = 60
+const DEFAULT_GENERATED_LAYER_DURATION_SECONDS = 5
 
 export interface TimelineTemplateDragData {
   type: 'timeline-template'

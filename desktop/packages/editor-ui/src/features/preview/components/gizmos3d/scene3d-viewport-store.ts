@@ -6,7 +6,6 @@ import type {
   CustomCameraOrbit,
   GizmoMode3D,
   Transform3DState,
-  ViewportLayoutMode,
 } from './math3d'
 
 export const DEFAULT_CUSTOM_ORBIT: CustomCameraOrbit = {
@@ -100,14 +99,12 @@ export function createDefaultCamera3D(id = 'camera-1', name = 'Camera 1'): Camer
 
 export interface Scene3DViewportStoreState {
   viewPreset: CameraViewPreset
-  layoutMode: ViewportLayoutMode
   gizmoMode: GizmoMode3D
   cameraNavMode: CameraNavMode
   customOrbit: CustomCameraOrbit
   activeCamera: Camera3DState | null
   layerTransformsByItemId: Record<string, Transform3DState>
   setViewPreset: (preset: CameraViewPreset) => void
-  setLayoutMode: (layout: ViewportLayoutMode) => void
   setGizmoMode: (mode: GizmoMode3D) => void
   setCameraNavMode: (mode: CameraNavMode) => void
   setCustomOrbit: (orbit: CustomCameraOrbit) => void
@@ -118,7 +115,6 @@ export interface Scene3DViewportStoreState {
 
 export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) => ({
   viewPreset: 'activeCamera',
-  layoutMode: 'single',
   gizmoMode: 'translate',
   cameraNavMode: 'orbit',
   customOrbit: DEFAULT_CUSTOM_ORBIT,
@@ -126,7 +122,6 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
   layerTransformsByItemId: {},
 
   setViewPreset: (viewPreset) => set({ viewPreset }),
-  setLayoutMode: (layoutMode) => set({ layoutMode }),
   setGizmoMode: (gizmoMode) => set({ gizmoMode }),
   setCameraNavMode: (cameraNavMode) => set({ cameraNavMode }),
   setCustomOrbit: (customOrbit) => set({ customOrbit }),

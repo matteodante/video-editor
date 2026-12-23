@@ -241,6 +241,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/mcp-server/` | `v2` | headless English-only tool table served as an MCP stdio server (`index.mjs`) and as a command line (`cli.mjs`); `library.mjs` reads and writes the app's project library |
 | `desktop/apps/standalone/scripts/bin/` | `v2` | `video-editor` command installed inside the packaged app (macOS/Linux shell and Windows `.cmd`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
+| `desktop/scripts/hidden-window.cjs` | `v2` | Electron preload that keeps every window of a live suite hidden and off the focus (`EDITOR_E2E_VISIBLE=1` shows them) |
 | `desktop/scripts/e2e-track-sync.mjs` | `v2` | mouse-driven track history, save coherence and frame parity on ruler and playhead release |
 | `desktop/scripts/e2e-clip-geometry.mjs` | `v2` | animated crop and resize during drag, after release, undo, reload and export |
 | `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
@@ -268,6 +269,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/state/ui-theme-store.test.ts` | `v2` | unit tests for UI theme normalization, preset WCAG contrast, dark surface clamping, and CSS variable updates |
 | `desktop/packages/editor-ui/src/features/editor/components/appearance-panel.tsx` | `v2` | Settings → Appearance UI for selecting dark presets and custom surface/accent colors |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/use-last-setting.ts` | `v2` | keeps the last value of a 3D setting while its switch is off |
 | `desktop/packages/editor-ui/src/viewport/stream.ts` | `v2` | frame stream adapter that lets `<VideoViewport/>` draw the program or a keyed media viewer |
 | `desktop/packages/editor-ui/src/viewport/stream.test.ts` | `v2` | keyed stream selection for frames, stream info and audio |
 | `desktop/packages/editor-ui/src/features/preview/components/source-clock.tsx` | `v2` | lightweight React + `requestAnimationFrame` clock/player context replacing legacy player runtime |

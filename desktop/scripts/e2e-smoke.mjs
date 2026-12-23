@@ -86,6 +86,11 @@ export function assertBuiltArtifacts() {
   }
 }
 
+/** The suites drive a hidden window; `EDITOR_E2E_VISIBLE=1` shows it. */
+export function hiddenWindowArgs() {
+  return process.env.EDITOR_E2E_VISIBLE === '1' ? [] : ['-r', path.join(SCRIPT_DIR, 'hidden-window.cjs')]
+}
+
 export function runtimeEnv(baseEnv) {
   const env = { ...baseEnv }
   delete env.ELECTRON_RUN_AS_NODE
@@ -545,7 +550,7 @@ export async function withElectronSession({ userDataDir, workspaceDir, cacheDir,
 
   const child = spawn(
     electronExe,
-    [STANDALONE_MAIN, '--lang=en-US', `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'],
+    [...hiddenWindowArgs(), STANDALONE_MAIN, '--lang=en-US', `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'],
     {
       env: runtimeEnv({
         ...process.env,

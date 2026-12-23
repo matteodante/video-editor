@@ -13,10 +13,6 @@
       "customView2": "Benutzerdef. Ansicht 2",
       "customView3": "Benutzerdef. Ansicht 3"
     },
-    "layout": {
-      "single": "1 Ansicht",
-      "twoUpActiveTop": "2 Ansichten Aktiv + Oben"
-    },
     "gizmos": {
       "overlayLabel": "3D-Transformations-Gizmo",
       "translate": "Verschieben",

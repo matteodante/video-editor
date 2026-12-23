@@ -13,10 +13,6 @@
       "customView2": "Visualização personalizada 2",
       "customView3": "Visualização personalizada 3"
     },
-    "layout": {
-      "single": "1 visualização",
-      "twoUpActiveTop": "2 telas Ativa + Superior"
-    },
     "gizmos": {
       "overlayLabel": "Gizmo de transformação 3D",
       "translate": "Mover",

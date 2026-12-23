@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { LucideIcon } from 'lucide-react'
 import {
+  Box,
   Captions,
   Crosshair,
   Image as ImageIcon,
@@ -88,6 +89,13 @@ const LAYER_TYPE_ICONS: Record<TimelineItem['type'], LucideIcon> = {
   controller: Crosshair,
   composition: Layers,
   subtitle: Captions,
+}
+
+// A project can hold layers the interface has no type for, such as the Null and glTF layers an
+// agent adds.
+function layerTypeIcon(type: string): LucideIcon {
+  if (type === 'null') return Crosshair
+  return LAYER_TYPE_ICONS[type as TimelineItem['type']] ?? Box
 }
 
 export interface MotionLayerRowModelInput {
@@ -203,7 +211,7 @@ export function buildMotionLayerRowModel(input: MotionLayerRowModelInput): Motio
     selected: input.selectedItemIdSet.has(item.id),
     isParentLayerGroupLocked,
     isLayerLocked: track?.locked === true || isParentLayerGroupLocked,
-    LayerTypeIcon: LAYER_TYPE_ICONS[item.type],
+    LayerTypeIcon: layerTypeIcon(item.type),
     isPathShape: item.type === 'shape' && item.shapeType === 'path',
     showAllPathVertices,
     properties,

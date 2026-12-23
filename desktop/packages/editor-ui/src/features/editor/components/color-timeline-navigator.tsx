@@ -361,9 +361,9 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
             data-testid="color-timeline-mode-timeline"
             aria-pressed={mode === 'timeline'}
             onClick={() => setMode('timeline')}
-            title={t('timeline.title')}
-            data-tooltip={t('timeline.title')}
-            aria-label={t('timeline.title')}
+            title={t('timeline.header.title')}
+            data-tooltip={t('timeline.header.title')}
+            aria-label={t('timeline.header.title')}
             className={cn(
               'flex h-[22px] w-[22px] items-center justify-center rounded-sm transition-colors',
               mode === 'timeline'
@@ -378,9 +378,9 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
             data-testid="color-timeline-mode-filmstrip"
             aria-pressed={mode === 'filmstrip'}
             onClick={() => setMode('filmstrip')}
-            title={t('media.preparationType.filmstrip')}
-            data-tooltip={t('media.preparationType.filmstrip')}
-            aria-label={t('media.preparationType.filmstrip')}
+            title={t('media.library.preparationType.filmstrip')}
+            data-tooltip={t('media.library.preparationType.filmstrip')}
+            aria-label={t('media.library.preparationType.filmstrip')}
             className={cn(
               'flex h-[22px] w-[22px] items-center justify-center rounded-sm transition-colors',
               mode === 'filmstrip'

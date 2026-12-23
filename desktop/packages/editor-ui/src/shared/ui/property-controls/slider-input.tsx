@@ -32,6 +32,9 @@ interface SliderInputProps {
   'data-testid'?: string
   min: number
   max: number
+  /** Limits for a typed value, when they are wider than the slider's own. */
+  inputMin?: number
+  inputMax?: number
   step?: number
   unit?: string
   formatValue?: (value: number) => string
@@ -238,6 +241,8 @@ export const SliderInput = memo(function SliderInput({
   'data-testid': dataTestId,
   min,
   max,
+  inputMin = min,
+  inputMax = max,
   step = 1,
   unit,
   formatValue: formatValueProp,
@@ -260,6 +265,7 @@ export const SliderInput = memo(function SliderInput({
   const isClickRef = useRef(true)
   const rectRef = useRef<DOMRect | null>(null)
   const inputValueRef = useRef('')
+  const openedInputValueRef = useRef('')
 
   const [fillPercent, setFillPercent] = useState(() => toFillPercent(numericValue, min, max))
   const [isInteracting, setIsInteracting] = useState(false)
@@ -370,6 +376,7 @@ export const SliderInput = memo(function SliderInput({
     showInputRef.current = true
     setInputValue(raw)
     inputValueRef.current = raw
+    openedInputValueRef.current = raw
   }, [formatInputValue, numericValue, step])
 
   const commitTextInput = useCallback(() => {
@@ -383,8 +390,10 @@ export const SliderInput = memo(function SliderInput({
     const parsed = parseInputValue
       ? parseInputValue(raw)
       : (evaluateMathExpression(raw) ?? Number.NaN)
-    if (!Number.isNaN(parsed) && Number.isFinite(parsed)) {
-      const clamped = Math.max(min, Math.min(max, parsed))
+    // The text shows a rounded value: writing it back untouched would store the rounding.
+    const typed = raw !== openedInputValueRef.current
+    if (typed && !Number.isNaN(parsed) && Number.isFinite(parsed)) {
+      const clamped = Math.max(inputMin, Math.min(inputMax, parsed))
       const rounded = roundToStep(clamped, step)
       const nextFillPercent = toFillPercent(rounded, min, max)
       fillPercentRef.current = nextFillPercent
@@ -403,7 +412,7 @@ export const SliderInput = memo(function SliderInput({
         inputRef.current?.blur()
       }
     })
-  }, [min, max, step, onChange, parseInputValue])
+  }, [min, max, inputMin, inputMax, step, onChange, parseInputValue])
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Clapperboard } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   Select,
   SelectContent,
@@ -12,9 +13,10 @@ import { PropertyRow, PropertySection, SliderInput } from '@/shared/ui/property-
 import { updateClipsTogether } from '@/studio/presets/batch-update'
 import { isFeatureShown } from '@/studio/feature-switches'
 import type { VideoItem } from '@/types/timeline'
+import { clipLookFrom } from './clip-look'
 import { useLooksStore } from './store'
 import { LooksLibraryDialog } from './LooksLibraryDialog'
-import { DEFAULT_LOOK_INTENSITY, lookIntensityPercent } from './types'
+import { DEFAULT_LOOK_INTENSITY, lookIntensityPercent, type ClipLook } from './types'
 
 const NONE = 'none'
 
@@ -36,6 +38,8 @@ function LooksGroup({ items }: { items: readonly VideoItem[] }) {
 
 const MIXED = 'mixed'
 
+function ignoreLiveChange() {}
+
 function lookIdOf(item: VideoItem): string | undefined {
   const id = item.look?.id
   return typeof id === 'string' && id.length > 0 ? id : undefined
@@ -45,6 +49,7 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
   const { t } = useTranslation()
   const looks = useLooksStore((state) => state.looks)
   const load = useLooksStore((state) => state.load)
+  const report = useLooksStore((state) => state.report)
   const [libraryOpen, setLibraryOpen] = useState(false)
 
   useEffect(() => {
@@ -60,7 +65,7 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
     (id): id is string => id !== undefined && !looks.some((entry) => entry.id === id),
   )
 
-  const choose = (value: string) => {
+  const choose = async (value: string) => {
     if (value === MANAGE) {
       setLibraryOpen(true)
       return
@@ -72,18 +77,25 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
       )
       return
     }
+    const entry = looks.find((candidate) => candidate.id === value)
+    if (!entry) return
+    let look: ClipLook
+    try {
+      look = await clipLookFrom(entry, DEFAULT_LOOK_INTENSITY)
+    } catch {
+      report({ code: 'read' })
+      toast.error(t('presets.looks.error.read'))
+      return
+    }
     updateClipsTogether(
       'SET_LOOK',
       items.map((item) => ({
         id: item.id,
         updates: {
-          look: {
-            id: value,
-            intensity:
-              lookIdOf(item) === undefined
-                ? DEFAULT_LOOK_INTENSITY
-                : lookIntensityPercent(item.look) / 100,
-          },
+          look:
+            lookIdOf(item) === undefined
+              ? look
+              : { ...look, intensity: lookIntensityPercent(item.look) / 100 },
         },
       })),
     )
@@ -95,7 +107,7 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
       withLook.map((item) => ({
         id: item.id,
         updates: {
-          look: { id: lookIdOf(item) as string, intensity: percent / 100 },
+          look: { ...item.look, id: lookIdOf(item) as string, intensity: percent / 100 },
         },
       })),
     )
@@ -104,7 +116,7 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
   return (
     <div className="space-y-2 text-xs" data-testid="looks-section">
       <PropertyRow label={t('presets.looks.title')}>
-        <Select value={mixed ? MIXED : (selectedId ?? NONE)} onValueChange={choose}>
+        <Select value={mixed ? MIXED : (selectedId ?? NONE)} onValueChange={(value) => void choose(value)}>
           <SelectTrigger
             className="h-7 text-xs flex-1 min-w-0"
             aria-label={t('presets.looks.title')}
@@ -141,6 +153,8 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
         <SliderInput
           value={lookIntensityPercent(selected)}
           onChange={setIntensity}
+          // One undo step for a whole drag.
+          onLiveChange={ignoreLiveChange}
           min={0}
           max={100}
           step={1}

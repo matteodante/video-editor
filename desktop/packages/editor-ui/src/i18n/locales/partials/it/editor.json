@@ -425,7 +425,7 @@
       "tabVideo": "Video",
       "tabAudio": "Audio",
       "tabEffects": "Effetti",
-      "adjustmentLayerHint": "Gli effetti sui livelli di regolazione si applicano a tutti gli elementi sulle tracce superiori.",
+      "adjustmentLayerHint": "Gli effetti sui livelli di regolazione si applicano a tutti gli elementi sulle tracce sottostanti.",
       "tabText": "Testo",
       "tabAnimation": "Animazione",
       "tabShape": "Forma",

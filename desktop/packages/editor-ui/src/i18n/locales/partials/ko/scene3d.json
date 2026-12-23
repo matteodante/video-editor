@@ -13,10 +13,6 @@
       "customView2": "사용자 지정 뷰 2",
       "customView3": "사용자 지정 뷰 3"
     },
-    "layout": {
-      "single": "1뷰",
-      "twoUpActiveTop": "2분할 활성 + 위"
-    },
     "gizmos": {
       "overlayLabel": "3D 변형 기즈모",
       "translate": "이동",

@@ -35,7 +35,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
-import { removeKeyframesForProperty, updateItem } from '@/features/editor/deps/timeline-store'
+import { removeKeyframesForProperty } from '@/features/editor/deps/timeline-store'
+import { updateClipsTogether } from '@/studio/presets/batch-update'
 import {
   ANIMATOR_PROPERTY_KEYS,
   RANGE_SHAPES,
@@ -43,6 +44,7 @@ import {
   SELECTOR_BASES,
   SELECTOR_MODES,
   addAnimatorProperty,
+  applyChangedFields,
   collectAnimatorKeyframeProperties,
   createDefaultRangeSelector,
   createDefaultTextAnimator,
@@ -69,55 +71,74 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
   const animators = primary?.textAnimators ?? []
   const textPath = primary?.textPath
 
-  const commitAnimators = useCallback(
-    (next: TextAnimator[]) => {
-      const value = next.length > 0 ? next : undefined
-      for (const item of items) {
-        updateItem(item.id, { textAnimators: value })
-      }
+  // Every selected text keeps its own animators: a change made on the first one's card is applied
+  // to the animator in the same place of each of the others.
+  const changeAnimators = useCallback(
+    (change: (own: TextAnimator[]) => TextAnimator[]) => {
+      updateClipsTogether(
+        'UPDATE_TEXT_ANIMATORS',
+        items.map((item) => {
+          const next = change(item.textAnimators ?? [])
+          return { id: item.id, updates: { textAnimators: next.length > 0 ? next : undefined } }
+        }),
+      )
     },
     [items],
   )
 
   const commitTextPath = useCallback(
     (next: TextPath | undefined) => {
-      for (const item of items) {
-        updateItem(item.id, { textPath: next })
-      }
+      updateClipsTogether(
+        'UPDATE_TEXT_PATH',
+        items.map((item) => ({
+          id: item.id,
+          updates: {
+            textPath:
+              next && textPath && item.textPath
+                ? applyChangedFields(item.textPath, textPath, next)
+                : next,
+          },
+        })),
+      )
     },
-    [items],
+    [items, textPath],
   )
 
   const handleAddAnimator = useCallback(() => {
-    const name = t('textAnimator.defaultName', { index: animators.length + 1 })
-    commitAnimators([...animators, createDefaultTextAnimator(animators, name)])
-  }, [animators, commitAnimators, t])
+    changeAnimators((own) => [
+      ...own,
+      createDefaultTextAnimator(own, t('textAnimator.defaultName', { index: own.length + 1 })),
+    ])
+  }, [changeAnimators, t])
 
   const handleRemoveAnimator = useCallback(
-    (animator: TextAnimator) => {
-      const keys = collectAnimatorKeyframeProperties(animator)
-      for (const id of itemIds) {
-        for (const prop of keys) {
-          removeKeyframesForProperty(id, prop as AnimatableProperty)
+    (index: number) => {
+      for (const item of items) {
+        const own = item.textAnimators?.[index]
+        if (!own) continue
+        for (const prop of collectAnimatorKeyframeProperties(own)) {
+          removeKeyframesForProperty(item.id, prop as AnimatableProperty)
         }
       }
-      commitAnimators(animators.filter((a) => a.id !== animator.id))
+      changeAnimators((own) => own.filter((_, i) => i !== index))
     },
-    [animators, commitAnimators, itemIds],
+    [changeAnimators, items],
   )
 
   const handleMoveAnimator = useCallback(
     (index: number, dir: -1 | 1) => {
-      commitAnimators(moveAnimatorInList(animators, index, dir))
+      changeAnimators((own) => moveAnimatorInList(own, index, dir))
     },
-    [animators, commitAnimators],
+    [changeAnimators],
   )
 
   const handleReplaceAnimator = useCallback(
-    (updated: TextAnimator) => {
-      commitAnimators(animators.map((a) => (a.id === updated.id ? updated : a)))
+    (index: number, before: TextAnimator, updated: TextAnimator) => {
+      changeAnimators((own) =>
+        own.map((a, i) => (i === index ? applyChangedFields(a, before, updated) : a)),
+      )
     },
-    [animators, commitAnimators],
+    [changeAnimators],
   )
 
   const handleTogglePath = useCallback(() => {
@@ -166,9 +187,9 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 index={idx}
                 total={animators.length}
                 itemIds={itemIds}
-                onChange={handleReplaceAnimator}
+                onChange={(updated) => handleReplaceAnimator(idx, animator, updated)}
                 onMove={(dir) => handleMoveAnimator(idx, dir)}
-                onRemove={() => handleRemoveAnimator(animator)}
+                onRemove={() => handleRemoveAnimator(idx)}
               />
             ))}
           </div>

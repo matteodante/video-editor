@@ -9,6 +9,8 @@ interface NumberInputProps {
   onChange: (value: number) => void
   onLiveChange?: (value: number) => void
   label?: string
+  'aria-label'?: string
+  'data-testid'?: string
   unit?: string
   min?: number
   max?: number
@@ -29,6 +31,8 @@ export function NumberInput({
   onChange,
   onLiveChange,
   label,
+  'aria-label': ariaLabel,
+  'data-testid': dataTestId,
   unit,
   min,
   max,
@@ -50,6 +54,9 @@ export function NumberInput({
     return value.toFixed(2)
   })
   const [isScrubbing, setIsScrubbing] = useState(false)
+  // Only typed text is written back: the field shows a rounded value, so leaving it untouched
+  // must not store that rounding.
+  const typedRef = useRef(false)
   const scrubStartRef = useRef<{ x: number; startValue: number } | null>(null)
   const scrubValueRef = useRef<number | null>(null)
   const lastLiveChangeRef = useRef<number>(0)
@@ -81,6 +88,11 @@ export function NumberInput({
 
   const commitLocalValue = useCallback(
     (rawValue: string) => {
+      if (!typedRef.current) {
+        resetLocalValue()
+        return
+      }
+      typedRef.current = false
       const parsed = parseInputValue
         ? parseInputValue(rawValue)
         : (evaluateMathExpression(rawValue) ?? Number.NaN)
@@ -105,6 +117,7 @@ export function NumberInput({
   }, [value, formatValue])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    typedRef.current = true
     setLocalValue(e.target.value)
   }
 
@@ -117,6 +130,7 @@ export function NumberInput({
       commitLocalValue(e.currentTarget.value)
       e.currentTarget.blur()
     } else if (e.key === 'Escape') {
+      typedRef.current = false
       resetLocalValue()
       e.currentTarget.blur()
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -125,6 +139,7 @@ export function NumberInput({
       const multiplier = e.shiftKey ? 10 : 1
       const delta = e.key === 'ArrowUp' ? step * multiplier : -step * multiplier
       const nextValue = clamp(currentValue + delta)
+      typedRef.current = false
       const formattedValue = formatValue(nextValue)
       setLocalValue(formattedValue)
       onChange(nextValue)
@@ -175,22 +190,6 @@ export function NumberInput({
     window.addEventListener('mouseup', handleMouseUp)
   }
 
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
-      if (disabled) return
-      if (document.activeElement === inputRef.current) return
-      e.preventDefault()
-      const currentValue = value === 'mixed' ? 0 : value
-      const multiplier = e.shiftKey ? 0.1 : 1
-      const direction = e.deltaY < 0 ? 1 : -1
-      const newValue = clamp(currentValue + direction * step * multiplier)
-      const formattedValue = formatValue(newValue)
-      setLocalValue(formattedValue)
-      onChange(newValue)
-    },
-    [disabled, value, step, clamp, formatValue, onChange],
-  )
-
   const isMixed = value === 'mixed'
 
   const digitCount = Math.max(3, localValue.length)
@@ -208,7 +207,6 @@ export function NumberInput({
       )}
       style={{ minWidth }}
       onMouseDown={handleMouseDown}
-      onWheel={handleWheel}
     >
       {/* Label prefix */}
       {label && (
@@ -224,6 +222,8 @@ export function NumberInput({
         autoComplete="off"
         data-bwignore="true"
         inputMode="decimal"
+        aria-label={ariaLabel ?? label}
+        data-testid={dataTestId}
         value={localValue}
         onChange={handleInputChange}
         onBlur={handleInputBlur}

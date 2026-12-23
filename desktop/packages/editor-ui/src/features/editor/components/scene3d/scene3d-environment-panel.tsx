@@ -20,20 +20,27 @@ import {
   type Sky3DKind,
   type Sky3DState,
 } from './types'
+import { useLastSetting } from './use-last-setting'
 
 export interface Scene3DEnvironmentPanelProps {
+  /** The composition the settings belong to. */
+  scope: string
   environment: Scene3DEnvironmentState
   onChange: (next: Scene3DEnvironmentState) => void
   availableImages?: readonly Sky3DImageOption[]
 }
 
 export function Scene3DEnvironmentPanel({
+  scope,
   environment,
   onChange,
   availableImages = [],
 }: Scene3DEnvironmentPanelProps) {
   const { t } = useTranslation()
   const [awaitingImagePick, setAwaitingImagePick] = useState(false)
+  const lastSky = useLastSetting(environment.sky, scope, createDefaultSky3D)
+  const lastFog = useLastSetting(environment.fog, scope, createDefaultFog3D)
+  const lastMotionBlur = useLastSetting(environment.motionBlur, scope, createDefaultMotionBlur3D)
 
   useEffect(() => {
     if (!environment.sky || environment.sky.kind === 'image') {
@@ -111,7 +118,7 @@ export function Scene3DEnvironmentPanel({
             data-testid="scene3d-sky-toggle"
             checked={environment.sky !== null}
             onChange={(e) =>
-              onChange({ ...environment, sky: e.target.checked ? createDefaultSky3D() : null })
+              onChange({ ...environment, sky: e.target.checked ? lastSky() : null })
             }
           />
         </label>
@@ -282,7 +289,7 @@ export function Scene3DEnvironmentPanel({
             data-testid="scene3d-fog-toggle"
             checked={environment.fog !== null}
             onChange={(e) =>
-              onChange({ ...environment, fog: e.target.checked ? createDefaultFog3D() : null })
+              onChange({ ...environment, fog: e.target.checked ? lastFog() : null })
             }
           />
         </label>
@@ -369,7 +376,7 @@ export function Scene3DEnvironmentPanel({
             onChange={(e) =>
               onChange({
                 ...environment,
-                motionBlur: e.target.checked ? createDefaultMotionBlur3D() : null,
+                motionBlur: e.target.checked ? lastMotionBlur() : null,
               })
             }
           />

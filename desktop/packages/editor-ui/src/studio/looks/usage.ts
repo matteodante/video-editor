@@ -17,15 +17,6 @@ function projectItems(): TimelineItem[] {
   return [...root, ...compositions.flatMap((composition) => composition.items)]
 }
 
-export function collectUsedLookIds(): Set<string> {
-  const ids = new Set<string>()
-  for (const item of projectItems()) {
-    const id = lookIdOf(item)
-    if (id !== null) ids.add(id)
-  }
-  return ids
-}
-
 export function countClipsUsingLook(id: string): number {
   let count = 0
   for (const item of projectItems()) {

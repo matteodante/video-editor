@@ -11,8 +11,11 @@ import {
   type ExtrusionMaterialState,
   type ExtrusionSettingsState,
 } from './types'
+import { useLastSetting } from './use-last-setting'
 
 export interface ExtrusionInspectorProps {
+  /** The layer the settings belong to. */
+  scope: string
   extrusion: ExtrusionSettingsState | null
   onChange: (next: ExtrusionSettingsState | null) => void
 }
@@ -90,8 +93,9 @@ function MaterialEditorSection({
   )
 }
 
-export function ExtrusionInspector({ extrusion, onChange }: ExtrusionInspectorProps) {
+export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInspectorProps) {
   const { t } = useTranslation()
+  const lastExtrusion = useLastSetting(extrusion, scope, createDefaultExtrusion)
   const enabled = extrusion !== null
 
   const patch = (partial: Partial<ExtrusionSettingsState>) => {
@@ -111,7 +115,7 @@ export function ExtrusionInspector({ extrusion, onChange }: ExtrusionInspectorPr
             type="checkbox"
             data-testid="extrusion-enabled-toggle"
             checked={enabled}
-            onChange={(e) => onChange(e.target.checked ? createDefaultExtrusion() : null)}
+            onChange={(e) => onChange(e.target.checked ? lastExtrusion() : null)}
           />
           <span>{t('scene3dLights.extrusion.enable')}</span>
         </label>

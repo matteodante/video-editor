@@ -6,6 +6,7 @@
 import type { TimelineItem, VideoItem } from '@/types/timeline'
 import type { ColorProfileId } from '@/studio/color/types'
 import { updateClipsTogether } from '@/studio/presets/batch-update'
+import { clipLookFrom } from '@/studio/looks/clip-look'
 import { useLooksStore } from '@/studio/looks/store'
 import { DEFAULT_LOOK_INTENSITY } from '@/studio/looks/types'
 import { getEditorExtensions } from '@/extensions'
@@ -108,18 +109,21 @@ export async function setLook(id: ClipId, look: ClipLookRequest | null): Promise
       hint: 'Open a workspace folder in the app; the library lives in it.',
     })
   }
-  if (!library.looks.some((entry) => entry.id === lookId)) {
+  const entry = library.looks.find((candidate) => candidate.id === lookId)
+  if (!entry) {
     throw invalidArgumentError({
       method,
       argument: 'look.id',
       expectation: 'the id of a look of the library',
       value: lookId,
-      valid: library.looks.map((entry) => entry.id),
+      valid: library.looks.map((candidate) => candidate.id),
       validSource: 'studio.looks.list()',
     })
   }
+  const stored = await clipLookFrom(entry, intensity)
+  requireVideoClip(id, method)
   transaction('CLIPS_SET_LOOK', () =>
-    updateClipsTogether('SET_LOOK', [{ id, updates: { look: { id: lookId, intensity } } }]),
+    updateClipsTogether('SET_LOOK', [{ id, updates: { look: stored } }]),
   )
 }
 

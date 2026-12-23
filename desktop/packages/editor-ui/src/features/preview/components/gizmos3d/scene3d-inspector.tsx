@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { NumberInput } from '@/shared/ui/property-controls/number-input'
 import type { Camera3DState, CameraNodeMode, Transform3DState, Vec3 } from './math3d'
 
 export interface Scene3DInspectorProps {
@@ -6,6 +7,11 @@ export interface Scene3DInspectorProps {
   camera?: Camera3DState
   onLayerTransformChange?: (next: Transform3DState) => void
   onCameraChange?: (next: Camera3DState) => void
+}
+
+/** Two decimals at most, and none that say nothing: 12.5, not 12.50 or 12.499999. */
+function formatNumber(value: number): string {
+  return String(Number(value.toFixed(2)))
 }
 
 function Vec3Row({
@@ -21,27 +27,63 @@ function Vec3Row({
 }) {
   const axes = ['X', 'Y', 'Z'] as const
   return (
-    <div className="grid grid-cols-[90px_1fr_1fr_1fr] items-center gap-1.5">
+    <div className="flex flex-col gap-1">
       <span className="text-[11px] text-muted-foreground">{label}</span>
-      {axes.map((axis, idx) => (
-        <label key={axis} className="flex items-center gap-1">
-          <span className="text-[10px] font-semibold text-muted-foreground">{axis}</span>
-          <input
-            type="number"
-            step="1"
+      <div className="grid grid-cols-3 gap-1">
+        {axes.map((axis, idx) => (
+          <NumberInput
+            key={axis}
+            label={axis}
+            aria-label={`${label} ${axis}`}
             data-testid={`${testIdPrefix}-${axis.toLowerCase()}`}
-            value={Number(value[idx]!.toFixed(2))}
-            onChange={(e) => {
-              const num = Number(e.target.value)
-              if (!Number.isFinite(num)) return
+            value={value[idx]!}
+            formatInputValue={formatNumber}
+            unitWidth={0}
+            onChange={(num) => {
               const next: [number, number, number] = [value[0], value[1], value[2]]
               next[idx] = num
               onChange(next)
             }}
-            className="h-6 w-full rounded border border-border bg-background px-1 text-[11px] tabular-nums"
+            className="min-w-0! h-6"
           />
-        </label>
-      ))}
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function CameraNumberRow({
+  label,
+  testId,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  label: string
+  testId: string
+  value: number
+  min: number
+  max?: number
+  step?: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <div className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <NumberInput
+        aria-label={label}
+        data-testid={testId}
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        formatInputValue={formatNumber}
+        unitWidth={0}
+        onChange={onChange}
+        className="min-w-0! h-6"
+      />
     </div>
   )
 }
@@ -159,24 +201,14 @@ export function Scene3DInspector({
             />
           ) : null}
 
-          <label className="grid grid-cols-[120px_1fr] items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground">{t('scene3d.camera.focalLength')}</span>
-            <input
-              type="number"
-              min={8}
-              max={400}
-              step={1}
-              data-testid="scene3d-cam-focal"
-              value={camera.focalLengthMm}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v) && v > 0) {
-                  onCameraChange({ ...camera, focalLengthMm: v })
-                }
-              }}
-              className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
-            />
-          </label>
+          <CameraNumberRow
+                label={t('scene3d.camera.focalLength')}
+                testId="scene3d-cam-focal"
+                value={camera.focalLengthMm}
+                min={8} max={400}
+                step={1}
+                onChange={(focalLengthMm) => onCameraChange({ ...camera, focalLengthMm })}
+              />
 
           <label className="flex items-center gap-1.5 pt-1">
             <input
@@ -192,76 +224,38 @@ export function Scene3DInspector({
 
           {camera.dof.enabled ? (
             <div className="flex flex-col gap-1.5 pl-2">
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground">{t('scene3d.dof.focusDistance')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  step={10}
-                  data-testid="scene3d-dof-focus"
-                  value={camera.dof.focusDistance}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v) && v > 0) {
-                      onCameraChange({ ...camera, dof: { ...camera.dof, focusDistance: v } })
-                    }
-                  }}
-                  className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
-                />
-              </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground">{t('scene3d.dof.aperture')}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={1}
-                  data-testid="scene3d-dof-aperture"
-                  value={camera.dof.aperture}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v) && v >= 0) {
-                      onCameraChange({ ...camera, dof: { ...camera.dof, aperture: v } })
-                    }
-                  }}
-                  className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
-                />
-              </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground">{t('scene3d.dof.blurLevel')}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  step={0.1}
-                  data-testid="scene3d-dof-blur"
-                  value={camera.dof.blurLevel}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v) && v >= 0) {
-                      onCameraChange({ ...camera, dof: { ...camera.dof, blurLevel: v } })
-                    }
-                  }}
-                  className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
-                />
-              </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground">{t('scene3d.dof.fStop')}</span>
-                <input
-                  type="number"
-                  min={0.5}
-                  max={32}
-                  step={0.1}
-                  data-testid="scene3d-dof-fstop"
-                  value={camera.dof.fStop}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isFinite(v) && v > 0) {
-                      onCameraChange({ ...camera, dof: { ...camera.dof, fStop: v } })
-                    }
-                  }}
-                  className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
-                />
-              </label>
+              <CameraNumberRow
+                label={t('scene3d.dof.focusDistance')}
+                testId="scene3d-dof-focus"
+                value={camera.dof.focusDistance}
+                min={1}
+                step={10}
+                onChange={(focusDistance) => onCameraChange({ ...camera, dof: { ...camera.dof, focusDistance } })}
+              />
+              <CameraNumberRow
+                label={t('scene3d.dof.aperture')}
+                testId="scene3d-dof-aperture"
+                value={camera.dof.aperture}
+                min={0}
+                step={1}
+                onChange={(aperture) => onCameraChange({ ...camera, dof: { ...camera.dof, aperture } })}
+              />
+              <CameraNumberRow
+                label={t('scene3d.dof.blurLevel')}
+                testId="scene3d-dof-blur"
+                value={camera.dof.blurLevel}
+                min={0} max={5}
+                step={0.1}
+                onChange={(blurLevel) => onCameraChange({ ...camera, dof: { ...camera.dof, blurLevel } })}
+              />
+              <CameraNumberRow
+                label={t('scene3d.dof.fStop')}
+                testId="scene3d-dof-fstop"
+                value={camera.dof.fStop}
+                min={0.5} max={32}
+                step={0.1}
+                onChange={(fStop) => onCameraChange({ ...camera, dof: { ...camera.dof, fStop } })}
+              />
             </div>
           ) : null}
         </section>

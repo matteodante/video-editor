@@ -759,6 +759,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           environment.fog !== null ||
           environment.motionBlur !== null) && (
           <Scene3DEnvironmentPanel
+            scope={activeCompositionId ?? 'root'}
             environment={environment}
             onChange={handleEnvironmentChange}
             availableImages={availableSkyImages}
@@ -766,7 +767,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
         )}
 
         {isTextOrShape && layerTransform.is3d && (
-          <ExtrusionInspector extrusion={extrusion} onChange={handleExtrusionChange} />
+          <ExtrusionInspector scope={primary.id} extrusion={extrusion} onChange={handleExtrusionChange} />
         )}
 
         {canEditLayerMaterial && (

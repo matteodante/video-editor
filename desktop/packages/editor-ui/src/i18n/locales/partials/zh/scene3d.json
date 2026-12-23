@@ -13,10 +13,6 @@
       "customView2": "自定义视图 2",
       "customView3": "自定义视图 3"
     },
-    "layout": {
-      "single": "单视图",
-      "twoUpActiveTop": "双视图 活动 + 顶部"
-    },
     "gizmos": {
       "overlayLabel": "3D 变换控件",
       "translate": "移动",
