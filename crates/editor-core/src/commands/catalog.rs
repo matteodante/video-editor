@@ -462,15 +462,15 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "insertEdit",
         domain: "timeline",
-        description: "Three/four-point insert: split and push later items on targets and sync-locked tracks",
-        params: "{ source: { mediaId, kind, sourceIn?, sourceOut?, sourceFps?, sourceDuration?, sourceSize?, hasAudio? }, recordIn?, recordOut?, fit?: \"trim\"|\"fitToFill\", videoTrackId?, videoItemId?, audioTrackId?, audioItemId?, newTracks?, syncLockedTrackIds?, lockedTrackIds?, splitIds?, linkedGroupId?, splitGroupIds?, compositionId? }",
+        description: "Three/four-point insert: split and push later items on targets and sync-locked tracks (CLI resolves source.path against project media and probes missing sourceFps/sourceSize/sourceDuration/hasAudio)",
+        params: "{ source: { mediaId | path, kind, sourceIn?, sourceOut?, sourceFps?, sourceDuration?, sourceSize?, hasAudio? }, recordIn?, recordOut?, fit?: \"trim\"|\"fitToFill\", videoTrackId?, videoItemId?, audioTrackId?, audioItemId?, newTracks?, syncLockedTrackIds?, lockedTrackIds?, splitIds?, linkedGroupId?, splitGroupIds?, compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {
         name: "overwriteEdit",
         domain: "timeline",
-        description: "Three/four-point overwrite: replace the record range on the target tracks",
-        params: "{ source: { mediaId, kind, sourceIn?, sourceOut?, sourceFps?, sourceDuration?, sourceSize?, hasAudio? }, recordIn?, recordOut?, fit?: \"trim\"|\"fitToFill\", videoTrackId?, videoItemId?, audioTrackId?, audioItemId?, newTracks?, lockedTrackIds?, splitIds?, linkedGroupId?, splitGroupIds?, compositionId? }",
+        description: "Three/four-point overwrite: replace the record range on the target tracks (CLI resolves source.path against project media and probes missing sourceFps/sourceSize/sourceDuration/hasAudio)",
+        params: "{ source: { mediaId | path, kind, sourceIn?, sourceOut?, sourceFps?, sourceDuration?, sourceSize?, hasAudio? }, recordIn?, recordOut?, fit?: \"trim\"|\"fitToFill\", videoTrackId?, videoItemId?, audioTrackId?, audioItemId?, newTracks?, lockedTrackIds?, splitIds?, linkedGroupId?, splitGroupIds?, compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {

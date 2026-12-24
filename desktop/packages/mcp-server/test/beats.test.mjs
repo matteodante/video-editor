@@ -147,3 +147,42 @@ test('without the model, or without its runtime, the tool says so', async () => 
     await assert.rejects(beats({ mediaPath: song }), /beat model is not installed/)
   })
 })
+
+test('a clip inside a composition hints compositionId when omitted and marks the composition when passed', async () => {
+  await withSong(WALTZ, async ({ project, beats }) => {
+    const doc = JSON.parse(await fs.readFile(project, 'utf8'))
+    doc.timeline.compositions = [
+      {
+        id: 'comp-music',
+        name: 'Music Comp',
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        durationInFrames: 200,
+        tracks: [{ id: 'ca0', kind: 'audio', visible: true, muted: false, solo: false, order: 0, items: [] }],
+        items: [{ ...doc.timeline.items[0], id: 'nested-music', trackId: 'ca0' }],
+        markers: [],
+      },
+    ]
+    await fs.writeFile(project, JSON.stringify(doc))
+
+    await assert.rejects(
+      beats({ projectPath: project, clipId: 'nested-music' }),
+      (err) =>
+        err?.message?.includes('it is in composition `comp-music`: pass `compositionId`') &&
+        err?.details?.compositionId === 'comp-music',
+    )
+    await assert.rejects(
+      beats({ projectPath: project, clipId: 'music', compositionId: 'comp-music' }),
+      (err) =>
+        err?.message?.includes('it is in the main timeline: omit `compositionId`') &&
+        err?.details?.compositionId === null,
+    )
+
+    const found = await beats({ projectPath: project, clipId: 'nested-music', compositionId: 'comp-music', writeMarkers: true })
+    assert.equal(found.markersWritten, 6)
+    const after = JSON.parse(await fs.readFile(project, 'utf8'))
+    assert.equal((after.timeline.markers ?? []).length, 0)
+    assert.equal(after.timeline.compositions[0].markers.length, 6)
+  })
+})

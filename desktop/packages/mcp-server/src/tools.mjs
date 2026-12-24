@@ -1364,14 +1364,47 @@ function readPngDimensions(buf) {
   }
 }
 
-function findClipInProject(doc, clipId) {
-  const top = doc?.timeline?.items?.find((item) => item.id === clipId)
-  if (top) return top
-  for (const comp of doc?.timeline?.compositions ?? []) {
-    const nested = comp?.items?.find((item) => item.id === clipId)
-    if (nested) return nested
+function findClipInScope(doc, clipId, compositionId) {
+  const comps = Array.isArray(doc?.timeline?.compositions) ? doc.timeline.compositions : []
+  const topItems = Array.isArray(doc?.timeline?.items) ? doc.timeline.items : []
+  if (compositionId) {
+    const target = comps.find((c) => c?.id === compositionId)
+    if (!target) throw new Error(`Composition not found in project: ${compositionId}`)
+    const hit = target.items?.find((item) => item.id === clipId)
+    if (hit) return { clip: hit, comp: target }
+    if (topItems.some((item) => item.id === clipId)) {
+      const err = new Error(
+        `Clip not found in composition \`${compositionId}\`: ${clipId} (it is in the main timeline: omit \`compositionId\`)`,
+      )
+      err.code = 'NOTFOUND'
+      err.details = { error: 'notFound', compositionId: null }
+      throw err
+    }
+    for (const other of comps) {
+      if (other?.id !== compositionId && other?.items?.some((item) => item.id === clipId)) {
+        const err = new Error(
+          `Clip not found in composition \`${compositionId}\`: ${clipId} (it is in composition \`${other.id}\`: pass \`compositionId\`)`,
+        )
+        err.code = 'NOTFOUND'
+        err.details = { error: 'notFound', compositionId: other.id }
+        throw err
+      }
+    }
+    throw new Error(`Clip not found in composition \`${compositionId}\`: ${clipId}`)
   }
-  return null
+  const top = topItems.find((item) => item.id === clipId)
+  if (top) return { clip: top, comp: null }
+  for (const comp of comps) {
+    if (comp?.items?.some((item) => item.id === clipId)) {
+      const err = new Error(
+        `Clip not found in project: ${clipId} (it is in composition \`${comp.id}\`: pass \`compositionId\`)`,
+      )
+      err.code = 'NOTFOUND'
+      err.details = { error: 'notFound', compositionId: comp.id }
+      throw err
+    }
+  }
+  throw new Error(`Clip not found in project: ${clipId}`)
 }
 
 /** The frame rates the app and the engine know exactly (`studio/time/rate.ts`), and the decimals that name the NTSC ones. */
@@ -1509,6 +1542,7 @@ export const MCP_TOOLS = [
       properties: {
         mediaPath: { type: 'string', description: 'Audio or video file path (optional when clipId is given)' },
         clipId: { type: 'string', description: 'Clip id in projectPath whose media should be analyzed' },
+        compositionId: { type: 'string', description: 'Optional composition id when clipId or writeMarkers targets a nested composition instead of the main timeline' },
         projectPath: { type: 'string', description: 'Path to project.json (required if clipId is used or writeMarkers is true; optional if EDITOR_PROJECT is set)' },
         fps: { type: 'number', description: 'Timeline fps for frame mapping (defaults to project.metadata.fps or 30)' },
         bpm: { type: 'number', description: 'Known tempo, 40 to 220, refined by up to 1.5%. For a song heard at half or double speed' },
@@ -1917,20 +1951,27 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
     case 'beats': {
       const writeMarkers = Boolean(args.writeMarkers)
       const clipId = typeof args.clipId === 'string' && args.clipId.trim().length > 0 ? args.clipId.trim() : null
+      const compositionId =
+        typeof args.compositionId === 'string' && args.compositionId.trim().length > 0 ? args.compositionId.trim() : null
       const hasProjectArg = typeof args.projectPath === 'string' && args.projectPath.trim().length > 0
-      const needProject = writeMarkers || clipId !== null || hasProjectArg
+      const needProject = writeMarkers || clipId !== null || compositionId !== null || hasProjectArg
 
       let projectPath = null
       let projectDoc = null
       let clip = null
+      let targetComp = null
 
       if (needProject) {
         projectPath = await resolveProjectPath(args.projectPath)
         projectDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
         if (clipId !== null) {
-          clip = findClipInProject(projectDoc, clipId)
-          if (!clip) {
-            throw new Error(`Clip not found in project: ${clipId}`)
+          const found = findClipInScope(projectDoc, clipId, compositionId)
+          clip = found.clip
+          targetComp = found.comp
+        } else if (compositionId !== null) {
+          targetComp = (projectDoc?.timeline?.compositions ?? []).find((c) => c?.id === compositionId) ?? null
+          if (!targetComp) {
+            throw new Error(`Composition not found in project: ${compositionId}`)
           }
         }
       } else if (process.env.EDITOR_PROJECT && existsSync(path.resolve(process.env.EDITOR_PROJECT))) {
@@ -1957,11 +1998,12 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         throw new Error('`beats` requires `mediaPath` or a `clipId` whose media path exists in `projectPath`.')
       }
 
+      const scopeFps = targetComp?.fps ?? projectDoc?.metadata?.fps
       const fps =
         typeof args.fps === 'number' && Number.isFinite(args.fps) && args.fps > 0
           ? args.fps
-          : typeof projectDoc?.metadata?.fps === 'number' && Number.isFinite(projectDoc.metadata.fps) && projectDoc.metadata.fps > 0
-            ? projectDoc.metadata.fps
+          : typeof scopeFps === 'number' && Number.isFinite(scopeFps) && scopeFps > 0
+            ? scopeFps
             : DEFAULT_FPS
 
       const markAt = args.markAt ?? 'beats'
@@ -1989,7 +2031,8 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
             `Unsupported project schemaVersion ${JSON.stringify(projectDoc?.schemaVersion)}; schema "2.1" is required.`,
           )
         }
-        const existingMarkers = Array.isArray(projectDoc?.timeline?.markers) ? [...projectDoc.timeline.markers] : []
+        const markerContainer = targetComp ?? projectDoc?.timeline
+        const existingMarkers = Array.isArray(markerContainer?.markers) ? [...markerContainer.markers] : []
         const takenFrames = new Set(existingMarkers.map((m) => m.frame))
         const labelPrefix = typeof args.labelPrefix === 'string' ? args.labelPrefix.trim() : ''
         const color = typeof args.color === 'string' ? args.color.trim() : ''
@@ -2009,7 +2052,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         if (markersWritten > 0) {
           const applied = await applyRustCommands(
             projectPath,
-            { op: 'setMarkers', markers: existingMarkers },
+            { op: 'setMarkers', ...(compositionId && { compositionId }), markers: existingMarkers },
             {
               baseRevision: args.baseRevision,
               label: 'beats',

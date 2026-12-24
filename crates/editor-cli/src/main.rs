@@ -7,6 +7,7 @@ mod apply_summary;
 mod captions;
 mod interchange;
 mod media;
+mod resolve;
 mod scenes;
 
 use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError};
@@ -1280,6 +1281,17 @@ fn structured_session_error(err: SessionError) -> CliError {
     }
 }
 
+fn structured_session_error_with_hint(
+    err: SessionError,
+    id_refs: &[resolve::ScopedIdRef],
+    project: &Project,
+) -> CliError {
+    match resolve::format_session_error_json(err, id_refs, project) {
+        Ok(json) => CliError::Structured(json),
+        Err(msg) => CliError::Message(msg),
+    }
+}
+
 fn structured_parse_error(reason: String) -> CliError {
     structured_session_error(SessionError::Parse { reason })
 }
@@ -1549,6 +1561,9 @@ fn apply_commands_to_file_detailed(
     };
 
     let mut deltas = Vec::with_capacity(items.len());
+    let project_dir = project_file.parent().unwrap_or_else(|| Path::new("."));
+    let mut probe_cache = resolve::MediaProbeCache::default();
+    let mut cli_warnings = Vec::new();
 
     for (idx, item_val) in items.into_iter().enumerate() {
         let step_base = if idx == 0 {
@@ -1556,9 +1571,21 @@ fn apply_commands_to_file_detailed(
         } else {
             Some(session.revision())
         };
+        let mut working_media = session.project().media.clone();
+        let resolved_val = resolve::resolve_command_json(
+            item_val,
+            session.project(),
+            project_dir,
+            &mut working_media,
+            &mut probe_cache,
+            &mut cli_warnings,
+            None,
+        )
+        .map_err(structured_session_error)?;
         let cmd: Command =
-            serde_json::from_value(editor_core::commands::normalize_command_json(item_val))
+            serde_json::from_value(editor_core::commands::normalize_command_json(resolved_val))
                 .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
+        let id_refs = resolve::command_id_refs(&cmd);
         validate_cli_command_ocio_pre(&cmd)?;
         let may_change_cm = cli_command_may_change_color_management(&cmd);
         let prev_cm = may_change_cm
@@ -1566,7 +1593,7 @@ fn apply_commands_to_file_detailed(
             .flatten();
         let delta = session
             .apply(cmd, step_base)
-            .map_err(structured_session_error)?;
+            .map_err(|err| structured_session_error_with_hint(err, &id_refs, session.project()))?;
         if may_change_cm
             && let Some(settings) = &session.project().color_management
             && prev_cm.as_ref() != Some(settings)
@@ -1594,7 +1621,12 @@ fn apply_commands_to_file_detailed(
         .last()
         .cloned()
         .ok_or_else(|| CliError::from("no commands executed"))?;
-    let project_warnings = session.project().warnings.clone();
+    let mut project_warnings = session.project().warnings.clone();
+    for w in cli_warnings {
+        if !project_warnings.contains(&w) {
+            project_warnings.push(w);
+        }
+    }
     let mut all_warnings = Vec::new();
     for w in project_warnings
         .iter()

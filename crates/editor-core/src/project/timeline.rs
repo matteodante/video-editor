@@ -435,6 +435,21 @@ impl Timeline {
         &self.markers
     }
 
+    /// Returns whether any scoped entity (track, layer, mask, controller, adjustment, audio clip,
+    /// transition, 3D camera, 3D light, or marker) in this timeline has the given `id`.
+    pub fn contains_id(&self, id: &str) -> bool {
+        self.tracks.iter().any(|t| t.id == id)
+            || self.layers.iter().any(|l| l.id == id)
+            || self.masks.iter().any(|m| m.id == id)
+            || self.controllers.iter().any(|c| c.id == id)
+            || self.adjustments.iter().any(|a| a.id == id)
+            || self.audio.iter().any(|a| a.id == id)
+            || self.transitions.iter().any(|t| t.id == id)
+            || self.cameras.iter().any(|c| c.id == id)
+            || self.lights.iter().any(|l| l.id == id)
+            || self.markers.iter().any(|m| m.id == id)
+    }
+
     fn track_visible(&self, track_id: &str) -> bool {
         self.tracks
             .iter()
