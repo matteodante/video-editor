@@ -567,6 +567,23 @@ describe('Pass 2 P0/P1 inspector wiring & UX regressions', () => {
       roughnessOverride: 0.2,
       baseColorTint: [1, 0.9, 0.8, 1],
     })
+    const gltfBase = {
+      mediaId: 'm-glb',
+      scale: 2.5,
+      iblIntensity: 1.4,
+      castsShadows: true,
+      receivesShadows: false,
+      metallicOverride: 0.8,
+      roughnessOverride: 0.2,
+      baseColorTint: [1, 0.9, 0.8, 1] as const,
+    }
+    expect(buildGltfFlatFieldPatch(gltfBase, gltfBase)).toEqual({})
+    expect(
+      buildGltfFlatFieldPatch({ ...gltfBase, scale: 3.0, baseColorTint: [1, 0.5, 0.8, 1] }, gltfBase),
+    ).toEqual({
+      scale: 3.0,
+      baseColorTint: [1, 0.5, 0.8, 1],
+    })
     expect(
       isGltfTimelineItem(
         { id: 'g1', type: 'video', trackId: 't1', from: 0, durationInFrames: 30, label: 'Drone', src: '' },
