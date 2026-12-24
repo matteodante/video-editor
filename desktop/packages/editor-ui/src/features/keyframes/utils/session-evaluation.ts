@@ -1,7 +1,11 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
-import type { EvaluatedItemAtFrame, EvaluatedTransformSnapshot } from '@editor/host-bridge'
+import type {
+  EditorCommand,
+  EvaluatedItemAtFrame,
+  EvaluatedTransformSnapshot,
+} from '@editor/host-bridge'
 import type { AnimatableProperty, ItemKeyframes, Keyframe } from '@/types/keyframe'
 import type { ResolvedTransform } from '@/types/transform'
 import { applyEasing, applyEasingConfig } from '@/shared/utils/easing'
@@ -254,15 +258,35 @@ export function resolveKeyframedScalarValue(
   return baseValue
 }
 
+function createLatestEvalRunner(): (job: () => Promise<void>) => void {
+  let busy = false
+  let waiting: (() => Promise<void>) | null = null
+  const run = (job: () => Promise<void>): void => {
+    if (busy) {
+      waiting = job
+      return
+    }
+    busy = true
+    void job().finally(() => {
+      busy = false
+      const next = waiting
+      waiting = null
+      if (next) run(next)
+    })
+  }
+  return run
+}
+
 /**
  * Queries the Rust Session for the authoritative evaluated transforms and properties of `itemId`
- * at composition `frame`. Updates automatically when the playhead, active composition, or session
- * revision changes; returns `null` when no Rust Session bridge is attached.
+ * at composition `frame`. Updates automatically when the playhead, active composition, session
+ * revision, or live `preview` command changes; returns `null` when no Rust Session bridge is attached.
  */
 export function useSessionEvaluatedItem(
   itemId: string | null | undefined,
   frame: number,
   properties?: readonly string[],
+  preview?: EditorCommand | null,
 ): EvaluatedItemAtFrame | null {
   const session = getHostBridge()?.session
   const canEvaluate = Boolean(session?.evaluateItemAtFrame)
@@ -271,6 +295,15 @@ export function useSessionEvaluatedItem(
   const key = itemId ? cacheKey(compositionId, itemId, frame) : null
   const cached = useSessionEvaluationStore((s) => (key ? s.byKey[key] ?? null : null))
   const propListKey = properties ? properties.join('\u0000') : ''
+
+  const [previewState, setPreviewState] = useState<{
+    readonly key: string
+    readonly value: EvaluatedItemAtFrame
+  } | null>(null)
+  const runRef = useRef<ReturnType<typeof createLatestEvalRunner> | null>(null)
+  runRef.current ??= createLatestEvalRunner()
+  const activePreviewRef = useRef<EditorCommand | null>(null)
+  activePreviewRef.current = preview ?? null
 
   useEffect(() => {
     ensureSessionRevisionSubscription()
@@ -282,8 +315,32 @@ export function useSessionEvaluatedItem(
     requestItemEvaluation(session, compositionId, itemId, frame, props, propListKey, generation)
   }, [canEvaluate, compositionId, frame, generation, itemId, propListKey, session])
 
+  useEffect(() => {
+    if (!canEvaluate || !itemId || !key || !preview || !session?.evaluateItemAtFrame) return
+    const evaluate = session.evaluateItemAtFrame
+    const props = propListKey ? propListKey.split('\u0000') : undefined
+    runRef.current!(async () => {
+      const evaluated = await evaluate(itemId, frame, props, compositionId, preview).catch(
+        () => null,
+      )
+      if (!evaluated) return
+      if (activePreviewRef.current !== preview) return
+      setPreviewState({ key, value: evaluated })
+    })
+  }, [canEvaluate, compositionId, frame, itemId, key, preview, propListKey, session])
+
+  useEffect(() => {
+    if (!preview && previewState && (cached !== null || previewState.key !== key)) {
+      setPreviewState(null)
+    }
+  }, [cached, key, preview, previewState])
+
   if (!canEvaluate || !itemId) return null
-  return cached
+  if (preview) {
+    return previewState?.key === key ? previewState.value : cached
+  }
+  if (cached !== null) return cached
+  return previewState?.key === key ? previewState.value : null
 }
 
 /**

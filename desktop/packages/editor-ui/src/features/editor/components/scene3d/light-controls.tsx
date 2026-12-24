@@ -8,6 +8,7 @@ import {
   LIGHT_EVALUATED_PROPERTIES,
   useSessionEvaluatedItem,
 } from '@/features/editor/deps/keyframes'
+import { useScene3DViewportStore } from '@/features/editor/deps/preview'
 import {
   removeKeyframe,
   useKeyframesStore,
@@ -206,11 +207,18 @@ export function LightFields({ stored, parents, compositionId, onRemove }: LightF
   const frame = usePlaybackStore((s) => s.currentFrame)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const keyframes = useKeyframesStore((s) => s.keyframesByItemId[stored.id])
+  const revision = useSessionStore((s) => s.revision)
+  const livePreviewCommand = useScene3DViewportStore((s) =>
+    s.liveEdit?.revision === revision && s.liveEdit.compositionId === compositionId
+      ? s.liveEdit.command
+      : null,
+  )
   const shownFrame = frameInLight(stored, frame)
   const evaluated = useSessionEvaluatedItem(
     isPlaying ? null : stored.id,
     shownFrame,
     LIGHT_EVALUATED_PROPERTIES,
+    livePreviewCommand,
   )
   const atPlayhead = useMemo(
     () => lightAtPlayhead({ light: stored, frame: shownFrame, evaluated, keyframes }),
@@ -222,7 +230,6 @@ export function LightFields({ stored, parents, compositionId, onRemove }: LightF
     light: Light3DState
     storedAt: number | null
   } | null>(null)
-  const revision = useSessionStore((s) => s.revision)
   const isStored = pending !== null && pending.storedAt !== null
   const isAnswered =
     isStored && (evaluated !== null || isPlaying || revision !== pending.storedAt)
