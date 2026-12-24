@@ -35,6 +35,8 @@ const clearPreviewPatch = vi.fn()
 let sent: EditorCommand[] = []
 /** What the engine does with a command that was sent. */
 let engine: () => void = () => {}
+/** The step of a refused command leaves the history. */
+const refuse = () => useSessionStore.setState((s) => ({ undoEntries: s.undoEntries.slice(0, -1) }))
 
 const fakeWindow = (document: object) =>
   vi.stubGlobal(
@@ -51,7 +53,12 @@ beforeEach(() => {
   useSessionStore.setState({
     revision: 1,
     flush: async () => engine(),
-    submitTypedCommand: ((command: EditorCommand) => void sent.push(command)) as never,
+    undoEntries: [],
+    submitTypedCommand: ((command: EditorCommand) => {
+      sent.push(command)
+      const step = { command: { type: 'STEER_CAMERA' }, timestamp: sent.length }
+      useSessionStore.setState((s) => ({ undoEntries: [...s.undoEntries, step] }))
+    }) as never,
   })
   useScene3DViewportStore.setState({
     orbits: {},
@@ -67,6 +74,7 @@ afterEach(() => {
   useAutoKeyframeStore.getState().reset()
   useSessionStore.setState({
     flush: real.flush,
+    undoEntries: real.undoEntries,
     submitTypedCommand: real.submitTypedCommand,
     activeContextKey: real.activeContextKey,
     sessionOpen: real.sessionOpen,
@@ -298,7 +306,19 @@ describe('gesture', () => {
   })
 
   it('takes the picture back when the engine refuses', async () => {
-    engine = () => {}
+    engine = refuse
+    startGesture(press, orbit())
+    pointer('pointermove', 150, 100)
+    pointer('pointerup', 150, 100)
+    await vi.waitFor(() => expect(clearPreviewPatch).toHaveBeenCalledTimes(1))
+    expect(live()).toBeNull()
+  })
+
+  it('takes the picture back when the engine refuses it after storing something else', async () => {
+    engine = () => {
+      refuse()
+      useSessionStore.setState((s) => ({ revision: s.revision + 1 }))
+    }
     startGesture(press, orbit())
     pointer('pointermove', 150, 100)
     pointer('pointerup', 150, 100)

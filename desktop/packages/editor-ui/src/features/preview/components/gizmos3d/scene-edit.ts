@@ -48,13 +48,22 @@ export function dropEdit(): void {
 /** Stores an edit. The picture keeps showing it until the engine has it, or refuses it. */
 export function storeEdit(edit: SceneEdit): void {
   const { liveEdit } = useScene3DViewportStore.getState()
+  const before = useSessionStore.getState().undoEntries.at(-1)
   edit.store()
+  const step = useSessionStore.getState().undoEntries.at(-1)
   if (!liveEdit) return
   const settled = () => {
     if (useScene3DViewportStore.getState().liveEdit !== liveEdit) return
-    // The commit that moved the session on has ended the preview already.
-    if (useSessionStore.getState().revision === liveEdit.revision) dropEdit()
-    else useScene3DViewportStore.getState().setLiveEdit(null)
+    const { undoEntries, redoEntries, revision } = useSessionStore.getState()
+    // A refused step has left the history. Another change can move the session on meanwhile.
+    const isStored =
+      step !== undefined &&
+      step !== before &&
+      revision !== liveEdit.revision &&
+      (undoEntries.includes(step) || redoEntries.includes(step))
+    // The commit has ended the preview already.
+    if (isStored) useScene3DViewportStore.getState().setLiveEdit(null)
+    else dropEdit()
   }
   void useSessionStore.getState().flush().then(settled, settled)
 }

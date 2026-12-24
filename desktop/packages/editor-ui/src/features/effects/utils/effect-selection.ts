@@ -4,6 +4,7 @@ import { getAutoKeyframeOperation } from '../deps/keyframes-contract'
 import {
   addEffects,
   applyAutoKeyframeOperations,
+  hasLane,
   updateEffect,
   useItemsStore,
   useKeyframesStore,
@@ -16,7 +17,8 @@ export function editEffectSelection(type: string, run: () => void) {
 }
 
 /** A single control gesture can animate a parameter, edit a base value and create a grade on
- * different clips. Send all three as a single transaction using each clip's own effect ID. */
+ * different clips. Send all three as a single transaction using each clip's own effect ID.
+ * A keyed value that can take no key here is left alone: its keys would hide the new one. */
 export function commitEffectParams(
   items: TimelineItem[],
   resolve: (item: TimelineItem) => ItemEffect | null | undefined,
@@ -43,10 +45,8 @@ export function commitEffectParams(
       const numeric = getGpuEffectKeyframeValue(entry, key, value)
       if (!property || numeric === null) continue
       const op = getAutoKeyframeOperation(item, keyframesByItemId[id], property, numeric, currentFrame)
-      if (op) {
-        animations.push(op)
-        delete base[key]
-      }
+      if (op) animations.push(op)
+      if (op || hasLane(keyframesByItemId[id], property)) delete base[key]
     }
     if (Object.keys(base).length) {
       const effect = { ...entry.effect, params: { ...entry.effect.params, ...base } }

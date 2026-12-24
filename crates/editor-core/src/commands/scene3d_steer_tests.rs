@@ -377,6 +377,37 @@ fn a_look_and_an_orbit_go_the_same_way_from_every_rig() {
 }
 
 #[test]
+fn a_two_node_camera_that_looks_straight_up_or_down_moves_the_way_of_the_picture() {
+    let turned_up = r#""mode": "twoNode", "position": [0, 0, -1000], "pointOfInterest": [0, 0, 0], "orientation": [-90, 0, 0]"#;
+    let above = r#""mode": "twoNode", "position": [0, -1000, 0], "pointOfInterest": [0, 0, 0], "rotation": [0, 0, 90]"#;
+    let ahead = |project: &Project| {
+        let view = state(project, 20).view;
+        Vec3::new(view[2], view[6], view[10])
+    };
+    // Away from the pole: down from straight up, up from straight down.
+    for (name, camera, pitch) in [("up", turned_up, -20.0), ("above", above, 20.0)] {
+        let session = session(camera, "");
+        let view = Mat4::from_cols_array(&state(session.project(), 20).view);
+        let looked = after(&session, &steer(20, look(0.0, pitch, None)));
+        let turned = view.transform_vector3(ahead(&looked));
+        let expected = (pitch as f32).to_radians().sin();
+        assert!((turned.y - expected).abs() < 0.001, "{name}: {turned}");
+        assert!(turned.x.abs() < 0.001, "{name}: {turned}");
+    }
+    let aim = CameraMove::Aim {
+        item_id: "card".to_owned(),
+    };
+    let level = after(&session(turned_up, ""), &steer(20, aim.clone()));
+    assert!(roll(&level).abs() < 0.01, "{}", roll(&level));
+    let leaning = after(&session(above, ""), &steer(20, aim));
+    assert!(
+        (roll(&leaning).abs() - 90.0).abs() < 0.01,
+        "{}",
+        roll(&leaning)
+    );
+}
+
+#[test]
 fn a_focus_is_as_deep_as_the_layer() {
     let session = session(FRONT, "");
     let focus = CameraMove::Focus {

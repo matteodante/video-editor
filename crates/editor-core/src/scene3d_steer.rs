@@ -217,14 +217,23 @@ impl CameraRig {
         ViewAxes::looking(toward.normalize_or(DVec3::Z), self.scene_up())
     }
 
-    /// The same view with a level horizon.
+    /// The same view with a level horizon. Straight up or down there is none: the picture is level.
     fn level(&self) -> ViewAxes {
         let view = self.view();
-        let is_steep = view.forward.cross(self.scene_up()).length_squared() < 1e-10;
-        if is_steep && self.mode == CameraNodeMode::OneNode {
+        if view.forward.cross(self.scene_up()).length_squared() < 1e-10 {
             return view;
         }
         ViewAxes::looking(view.forward, self.scene_up())
+    }
+
+    /// How far the picture leans. Straight above or below its point of interest a two-node camera
+    /// leans by its own turn alone.
+    fn lean(&self) -> f64 {
+        let view = self.view();
+        let base = self.base();
+        let is_at_point = self.mode == CameraNodeMode::TwoNode
+            && base.forward.distance_squared(view.forward) < 1e-10;
+        view.roll_against(&if is_at_point { base } else { self.level() })
     }
 
     /// What the camera turns around when nobody says: the point of interest, or the point in focus.
@@ -353,8 +362,7 @@ impl CameraRig {
 
     /// Looks at `target` from `eye` with the horizon leaning as it did.
     fn facing(&self, eye: DVec3, target: DVec3, forward: DVec3) -> CameraValues {
-        let roll = self.view().roll_against(&self.level());
-        let axes = ViewAxes::looking(forward, self.scene_up()).rolled(roll);
+        let axes = ViewAxes::looking(forward, self.scene_up()).rolled(self.lean());
         self.placed(eye, target, &axes)
     }
 
@@ -369,8 +377,7 @@ impl CameraRig {
     /// Looks at `centre` and goes as far from it as `points` need to fill the picture.
     pub(crate) fn frame(&self, centre: DVec3, points: &[DVec3]) -> CameraValues {
         let forward = self.toward(centre);
-        let roll = self.view().roll_against(&self.level());
-        let axes = ViewAxes::looking(forward, self.scene_up()).rolled(roll);
+        let axes = ViewAxes::looking(forward, self.scene_up()).rolled(self.lean());
         let distance =
             distance_to_hold(points.iter().copied(), centre, &axes, self.half, true).max(1.0);
         self.facing(centre - forward * distance, centre, forward)

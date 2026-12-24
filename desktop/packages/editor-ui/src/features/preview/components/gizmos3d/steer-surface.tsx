@@ -210,9 +210,10 @@ export function SteerSurface({
     }
   }, [])
 
-  // Another camera, view, frame or tool is another gesture.
+  // Another camera, view, frame or tool is another gesture, and so is another project.
   const frame = usePlaybackStore((s) => s.currentFrame)
-  useEffect(() => finishWheel, [cameraId, finishWheel, frame, tool, viewId])
+  const sessionOpen = useSessionStore((s) => s.sessionOpen)
+  useEffect(() => finishWheel, [cameraId, finishWheel, frame, sessionOpen, tool, viewId])
 
   return (
     <div

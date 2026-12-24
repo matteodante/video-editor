@@ -185,10 +185,7 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 animator={animator}
                 index={idx}
                 total={animators.length}
-                // A lane is named after the animator's id, so a key goes only to the texts that have it.
-                items={items.filter((item) =>
-                  item.textAnimators?.some((own) => own.id === animator.id),
-                )}
+                items={items.filter((item) => item.textAnimators?.[idx])}
                 onChange={(updated, animatedIds) =>
                   handleReplaceAnimator(idx, animator, updated, animatedIds)
                 }
@@ -306,7 +303,7 @@ interface AnimatorCardProps {
   animator: TextAnimator
   index: number
   total: number
-  /** The selected texts that have this animator. */
+  /** The selected texts that have an animator in this place. */
   items: TextItem[]
   onChange: (next: TextAnimator, animatedIds?: readonly string[]) => void
   onMove: (direction: -1 | 1) => void
@@ -471,11 +468,7 @@ const AnimatorCard = memo(function AnimatorCard({
             selector={sel}
             index={selIdx}
             itemIds={items
-              .filter((item) =>
-                item.textAnimators?.some(
-                  (own) => own.id === animator.id && own.selectors.some((s) => s.id === sel.id),
-                ),
-              )
+              .filter((item) => item.textAnimators?.[index]?.selectors[selIdx]?.type === sel.type)
               .map((item) => item.id)}
             onChange={(updatedSel, animatedIds) =>
               onChange(updateSelectorInAnimator(animator, sel.id, () => updatedSel), animatedIds)

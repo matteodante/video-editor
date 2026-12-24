@@ -1,9 +1,4 @@
-import {
-  applyAutoKeyframeOperations,
-  updateLayerStyle,
-} from '@/features/effects/deps/timeline-contract'
-import { getAutoKeyframeOperation } from '@/features/effects/deps/keyframes-contract'
-import type { ItemKeyframes } from '@/types/keyframe'
+import { storeTypedValue, updateLayerStyle } from '@/features/effects/deps/timeline-contract'
 import {
   LAYER_STYLE_KINDS,
   applyLayerStyleUpdate,
@@ -20,26 +15,16 @@ export function getAbsentLayerStyleKinds(styles: readonly LayerStyle[]): LayerSt
   return LAYER_STYLE_KINDS.filter((kind) => !styles.some((style) => style.kind === kind))
 }
 
-/**
- * Commit a numeric style edit. A param whose lane has keys (or auto-key on) takes a keyframe at
- * the playhead, as effect params do; otherwise the stored value changes.
- */
+/** Commits a numeric style edit: a key under the playhead, or the stored value. */
 export function commitLayerStyleNumber(
   item: TimelineItem,
   style: LayerStyle,
   param: LayerStyleNumberParam,
   value: number,
-  itemKeyframes: ItemKeyframes | null | undefined,
-  currentFrame: number,
 ): void {
   const stored = getLayerStyleNumber(applyLayerStyleUpdate(style, { [param]: value }), param)
-  const operation = getAutoKeyframeOperation(
-    item,
-    itemKeyframes ?? undefined,
-    buildLayerStyleAnimatableProperty(style.kind, style.id, param),
-    stored,
-    currentFrame,
+  const property = buildLayerStyleAnimatableProperty(style.kind, style.id, param)
+  storeTypedValue([item.id], property, stored, () =>
+    updateLayerStyle(item.id, style.id, { [param]: stored }),
   )
-  if (operation) applyAutoKeyframeOperations([operation])
-  else updateLayerStyle(item.id, style.id, { [param]: stored })
 }

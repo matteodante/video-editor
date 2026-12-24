@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { propertyOnItem } from '@/shared/utils/property-on-item'
 import type { ItemKeyframes } from '@/types/keyframe'
+import type { TextAnimator } from '@/types/text-animator'
+import type { TextItem } from '@/types/timeline'
 import {
   installTestSessionBridge,
   makeTimelineTrack,
   makeTimelineVideoItem,
   resetTimelineItemsTestState,
 } from '../../test-helpers'
+import { commitEffectParams } from '@/features/effects/utils/effect-selection'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useSessionStore } from '../session-store'
@@ -112,6 +116,54 @@ describe('values typed for animated clips', () => {
       getSelectionValueBlock(items, [undefined, lanes], ['effect:gpu-blur:blur-still:radius'], frame)
     expect(block(20)).toBe('outside')
     expect(block(130)).toBeNull()
+  })
+
+  it('keys a text animator by the id it has on each selected clip', () => {
+    const title = (id: string) =>
+      ({
+        ...itemOf(id),
+        type: 'text',
+        textAnimators: [
+          {
+            id: `in-${id}`,
+            properties: { opacity: 0 },
+            selectors: [{ id: `range-${id}`, type: 'range' }],
+          } as unknown as TextAnimator,
+        ],
+      }) as unknown as TextItem
+    const [still, moving] = [title('still'), title('moving')]
+    expect(propertyOnItem(moving, still, 'textSelector:in-still:range-still:start')).toBe(
+      'textSelector:in-moving:range-moving:start',
+    )
+    expect(propertyOnItem(itemOf('moving'), still, 'textAnimator:in-still:opacity')).toBeNull()
+
+    useItemsStore.getState().setItems([still, moving])
+    const property = 'textAnimator:in-moving:opacity' as const
+    const key = { id: 'a0', frame: 0, value: 0, easing: 'linear' as const }
+    useKeyframesStore.getState().setKeyframes([{ itemId: 'moving', properties: [{ property, keyframes: [key] }] }])
+    const storeRest = vi.fn()
+    const store = () => storeTypedValue(['still', 'moving'], 'textAnimator:in-still:opacity', 40, storeRest)
+    const values = () => lanesOf('moving')?.properties[0]?.keyframes.map(({ frame, value }) => [frame, value])
+
+    usePlaybackStore.setState({ currentFrame: 20 })
+    store()
+    expect(values()).toEqual([[0, 0]])
+    usePlaybackStore.setState({ currentFrame: 130 })
+    store()
+    expect(values()).toEqual([[0, 0], [30, 40]])
+    expect(storeRest.mock.calls).toEqual([[['still']], [['still']]])
+  })
+
+  it('leaves the stored value of a keyed effect alone where it can take no key', () => {
+    const effect = { type: 'gpu-effect' as const, gpuEffectType: 'gpu-color-wheels', params: { temperature: 4, tint: 1 } }
+    const item = { ...itemOf('moving'), effects: [{ id: 'grade', enabled: true, effect }] }
+    useItemsStore.getState().setItems([item])
+    const property = 'effect:gpu-color-wheels:grade:temperature' as const
+    const key = { id: 'r0', frame: 0, value: 4, easing: 'linear' as const }
+    useKeyframesStore.getState().setKeyframes([{ itemId: 'moving', properties: [{ property, keyframes: [key] }] }])
+    commitEffectParams([item], (own) => own.effects?.[0], { temperature: 9, tint: 2 }, 20)
+    expect(itemOf('moving').effects?.[0]?.effect).toMatchObject({ params: { temperature: 4, tint: 2 } })
+    expect(lanesOf('moving')?.properties[0]?.keyframes).toHaveLength(1)
   })
 
   it('puts X in a position key together with the Y on screen', async () => {

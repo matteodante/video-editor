@@ -113,7 +113,8 @@ export function useTextSectionHandlers({
         })
         if (entries.length > 0) updateItems(entries)
       }
-      if (patch.fontSize === undefined) store(itemIds)
+      // Only the first line can be as large as the title, which is what keys animate.
+      if (patch.fontSize === undefined || index !== 0) store(itemIds)
       else {
         storeTypedValue(
           itemIds,

@@ -1,3 +1,4 @@
+import { usePlaybackStore } from '@/shared/state/playback'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorCommand } from '@editor/host-bridge'
 import type { CompositionItem, TimelineItem } from '@/types/timeline'
@@ -399,8 +400,12 @@ describe('layer style and time remap keyframe lanes', () => {
     ])
     const item = useItemsStore.getState().itemById.v1!
 
-    commitLayerStyleNumber(item, style, 'distance', 700, useKeyframesStore.getState().keyframesByItemId.v1, 30)
-    commitLayerStyleNumber(item, style, 'size', 40, useKeyframesStore.getState().keyframesByItemId.v1, 30)
+    usePlaybackStore.setState({ currentFrame: 30 })
+    commitLayerStyleNumber(item, style, 'distance', 700)
+    commitLayerStyleNumber(item, style, 'size', 40)
+    // Off the clip no key can be set, and its keys would hide a stored value.
+    usePlaybackStore.setState({ currentFrame: 5 })
+    commitLayerStyleNumber(item, style, 'distance', 90)
 
     const distanceLane = useKeyframesStore
       .getState()
@@ -419,7 +424,8 @@ describe('layer style and time remap keyframe lanes', () => {
     ])
     const item = useItemsStore.getState().itemById.v1!
 
-    commitLayerStyleNumber(item, style, 'choke', 250, useKeyframesStore.getState().keyframesByItemId.v1, 5)
+    usePlaybackStore.setState({ currentFrame: 5 })
+    commitLayerStyleNumber(item, style, 'choke', 250)
 
     const chokeLane = useKeyframesStore
       .getState()

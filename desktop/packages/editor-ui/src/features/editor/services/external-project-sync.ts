@@ -21,6 +21,7 @@ import {
   useCornerPinStore,
   useGizmoStore,
   useMaskEditorStore,
+  useScene3DViewportStore,
 } from '@/features/editor/deps/preview'
 import { createRecoveredProjectCopy, useProjectStore } from '@/features/editor/deps/projects'
 
@@ -196,6 +197,7 @@ export function isEditorBusyForExternalSync(projectId: string): boolean {
   if (useSelectionStore.getState().dragState?.isDragging) return true
   const gizmo = useGizmoStore.getState()
   if (gizmo.activeGizmo !== null || gizmo.preview !== null) return true
+  if (useScene3DViewportStore.getState().liveEdit !== null) return true
   const mask = useMaskEditorStore.getState()
   if (
     mask.previewVertices !== null ||
@@ -404,6 +406,7 @@ export function createExternalProjectSyncController(
   unsubscribers.push(useSelectionStore.subscribe(flushIfDeferred))
   unsubscribers.push(useTimelineSettingsStore.subscribe(flushIfDeferred))
   unsubscribers.push(useGizmoStore.subscribe(flushIfDeferred))
+  unsubscribers.push(useScene3DViewportStore.subscribe(flushIfDeferred))
   unsubscribers.push(useMaskEditorStore.subscribe(flushIfDeferred))
   unsubscribers.push(useCornerPinStore.subscribe(flushIfDeferred))
   unsubscribers.push(useExternalProjectSyncStore.subscribe(flushIfDeferred))

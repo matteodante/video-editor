@@ -876,6 +876,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/services/external-project-sync.test.tsx` | `v2` | Vitest specs for live external reload, self-write suppression, drag deferral, stale journal, and conflict notice |
 | `desktop/test/project-watcher.test.ts` | `v2` | Node tests for atomic rename detection, debouncing, and renderer lifecycle watcher cleanup |
 | `desktop/packages/editor-ui/src/features/timeline/services/waveform-storage.ts` | `freecut` | multi-resolution waveform binary format ported from FreeCut (`waveform-opfs-storage.ts`), migrated to `workspace-fs` in v2 |
+| `desktop/packages/editor-ui/src/features/effects/components/panels/gpu-wheel-control.tsx` | `v2` | one colour wheel, split from `gpu-wheels-panel.tsx` |
+| `desktop/packages/editor-ui/src/shared/utils/property-on-item.ts` | `v2` | the same effect, text animator or selector property on another selected clip |
 | `desktop/packages/editor-ui/src/shared/utils/text-field.ts` | `v2` | whether a key pressed on an element edits text |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.ts` | `v2` | pure `data:` URL to `Blob` decoder avoiding raw `fetch` |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.test.ts` | `v2` | Vitest specs for `dataUrlToBlob` |

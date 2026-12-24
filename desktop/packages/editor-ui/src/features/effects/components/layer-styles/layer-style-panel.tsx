@@ -75,8 +75,8 @@ export const LayerStylePanel = memo(function LayerStylePanel({
 
   const handleNumberChange = useCallback(
     (param: LayerStyleNumberParam, value: number) =>
-      commitLayerStyleNumber(item, style, param, value, itemKeyframes, currentFrame),
-    [currentFrame, item, itemKeyframes, style],
+      commitLayerStyleNumber(item, style, param, value),
+    [item, style],
   )
 
   return (
