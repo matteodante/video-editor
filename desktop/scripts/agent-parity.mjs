@@ -55,26 +55,10 @@ const AGENT_ONLY = {
   'MaskTrackSample.homography': 'covered by applyMaskTrack (the tracked curve goes back as the engine made it)',
   'PlanarTrackSample.homography': 'covered by applyPlanarTrack (the tracked curve goes back as the engine made it)',
   'PlanarTrackSample.inlierRatio': 'covered by applyPlanarTrack (the tracked curve goes back as the engine made it)',
-  'PlanarTrackConfig.pyramidLevels': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.gridCols': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.gridRows': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.maxIcIterations': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.ransacIterations': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.ransacThresholdPx': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.minConfidence': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.pyramidLevels': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.maxIterations': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.minConfidence': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.forwardBackwardThreshold': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.updateTemplate': 'no control yet: the tracker panel sends no config',
-  'PointTrackBindTarget.paramX': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
-  'PointTrackBindTarget.paramY': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
-  'PointTrackBindTarget.normalizeWidth': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
-  'PointTrackBindTarget.normalizeHeight': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
 }
 
 // Only ever goes down.
-const NO_CONTROL_CAP = 19
+const NO_CONTROL_CAP = 3
 
 const walk = (node, visit) => {
   visit(node)

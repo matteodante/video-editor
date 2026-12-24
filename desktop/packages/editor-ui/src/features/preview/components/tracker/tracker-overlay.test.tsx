@@ -1,23 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
+  DEFAULT_PLANAR_TRACK_SETTINGS,
+  DEFAULT_POINT_TRACK_SETTINGS,
   TRACKER_OVERLAY_PADDING,
   buildApplyMaskTrackCommand,
   buildApplyPlanarTrackCommand,
   buildApplyPointTrackCommand,
+  canvasPointToSourcePoint,
   canvasToProject,
   clampPointBox,
   createDefaultPlanarQuad,
   createDefaultPointBox,
   hitTestPlanarQuad,
   hitTestPointBox,
+  mapPlanarCurveToCanvas,
+  mapPointCurveToCanvas,
   perspectiveGridLines,
   projectToCanvas,
   projectUnitSquarePoint,
+  resolveTrackerClipPlacement,
   solveUnitSquareHomography,
+  sourcePointToCanvasPoint,
   TrackerControls,
   useTrackerStore,
 } from './index'
+import type { TimelineItem } from '@/types/timeline'
 
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
@@ -166,6 +174,147 @@ describe('tracker-store & command builders', () => {
     })
     expect(maskCmd.op).toBe('applyMaskTrack')
     expect(maskCmd.curve.width).toBe(1280)
+
+    const effectCmd = buildApplyPointTrackCommand({
+      itemId: 'clip-1',
+      target: 'effect-point',
+      effectTarget: {
+        gpuEffectType: 'gpu-twirl',
+        effectId: 'fx-1',
+        paramX: 'centerX',
+        paramY: 'centerY',
+        normalizeWidth: 1920,
+        normalizeHeight: 1080,
+      },
+      referenceFrame: 0,
+      referencePosition: [960, 540],
+      samples: [{ frame: 0, position: [960, 540], confidence: 0.9, occluded: false }],
+    })
+    expect(effectCmd.target).toEqual({
+      kind: 'effectPoint',
+      gpuEffectType: 'gpu-twirl',
+      effectId: 'fx-1',
+      paramX: 'centerX',
+      paramY: 'centerY',
+      normalizeWidth: 1920,
+      normalizeHeight: 1080,
+    })
+  })
+
+  it('clamps tracker settings to engine limits, syncs box radii, and resets to defaults', () => {
+    const store = useTrackerStore.getState()
+    store.startSession('clip-1', { width: 1280, height: 720 }, 'point')
+    expect(useTrackerStore.getState().pointSettings).toEqual(DEFAULT_POINT_TRACK_SETTINGS)
+
+    useTrackerStore.getState().updatePointSettings({
+      patternRadius: 99,
+      searchRadius: 999,
+      pyramidLevels: 12,
+      maxIterations: 2,
+      updateTemplate: true,
+    })
+    const ps = useTrackerStore.getState().pointSettings
+    expect(ps.patternRadius).toBe(16)
+    expect(ps.searchRadius).toBe(128)
+    expect(ps.pyramidLevels).toBe(6)
+    expect(ps.maxIterations).toBe(4)
+    expect(ps.updateTemplate).toBe(true)
+    expect(useTrackerStore.getState().pointA.patternRadius).toBe(16)
+    expect(useTrackerStore.getState().pointA.searchRadius).toBe(128)
+
+    useTrackerStore.getState().setPointA(
+      { center: [400, 300], patternRadius: 9, searchRadius: 44 },
+      { width: 1280, height: 720 },
+    )
+    expect(useTrackerStore.getState().pointSettings.patternRadius).toBe(9)
+    expect(useTrackerStore.getState().pointSettings.searchRadius).toBe(44)
+
+    useTrackerStore.getState().updatePlanarSettings({
+      gridCols: 20,
+      gridRows: 1,
+      ransacIterations: 2000,
+    })
+    const pl = useTrackerStore.getState().planarSettings
+    expect(pl.gridCols).toBe(10)
+    expect(pl.gridRows).toBe(3)
+    expect(pl.ransacIterations).toBe(512)
+
+    useTrackerStore.getState().resetSettings()
+    expect(useTrackerStore.getState().pointSettings).toEqual(DEFAULT_POINT_TRACK_SETTINGS)
+    expect(useTrackerStore.getState().planarSettings).toEqual(DEFAULT_PLANAR_TRACK_SETTINGS)
+    expect(useTrackerStore.getState().pointA.patternRadius).toBe(
+      DEFAULT_POINT_TRACK_SETTINGS.patternRadius,
+    )
+  })
+})
+
+describe('tracker-coords (canvas <-> native source mapping)', () => {
+  it('maps offset, scaled, and rotated clips accurately between canvas and source pixels', () => {
+    const item = {
+      id: 'clip-pip',
+      type: 'video',
+      trackId: 't0',
+      from: 0,
+      durationInFrames: 60,
+      label: 'PiP',
+      src: 'a.mp4',
+      transform: {
+        x: 200,
+        y: -100,
+        width: 640,
+        height: 360,
+        rotation: 90,
+      },
+    } as unknown as TimelineItem
+    const canvas = { width: 1920, height: 1080 }
+    const source = { width: 3840, height: 2160 }
+    const placement = resolveTrackerClipPlacement(item, canvas, source)
+
+    // Center of clip on canvas is (960 + 200, 540 - 100) = (1160, 440) -> source center (1920, 1080)
+    const srcCenter = canvasPointToSourcePoint([1160, 440], placement, source)
+    expect(srcCenter[0]).toBeCloseTo(1920, 4)
+    expect(srcCenter[1]).toBeCloseTo(1080, 4)
+
+    // Arbitrary canvas point round-trips cleanly through native source space and back
+    const sampleCanvas: [number, number] = [1250, 510]
+    const toSrc = canvasPointToSourcePoint(sampleCanvas, placement, source)
+    const backCanvas = sourcePointToCanvasPoint(toSrc, placement, source)
+    expect(backCanvas[0]).toBeCloseTo(sampleCanvas[0], 5)
+    expect(backCanvas[1]).toBeCloseTo(sampleCanvas[1], 5)
+
+    // Curve helpers map returned source-space tracks back into canvas coordinates
+    const mappedPoint = mapPointCurveToCanvas(
+      {
+        referenceFrame: 0,
+        referencePosition: [1920, 1080],
+        samples: [{ frame: 5, position: toSrc, confidence: 0.9, occluded: false }],
+      },
+      placement,
+      source,
+    )
+    expect('referencePosition' in mappedPoint).toBe(true)
+    if ('referencePosition' in mappedPoint) {
+      expect(mappedPoint.referencePosition[0]).toBeCloseTo(1160, 4)
+      expect(mappedPoint.referencePosition[1]).toBeCloseTo(440, 4)
+      expect(mappedPoint.samples[0]!.position[0]).toBeCloseTo(sampleCanvas[0], 4)
+      expect(mappedPoint.samples[0]!.position[1]).toBeCloseTo(sampleCanvas[1], 4)
+    }
+
+    const mappedPlanar = mapPlanarCurveToCanvas(
+      {
+        referenceFrame: 0,
+        referenceQuad: [
+          [0, 0],
+          [3840, 0],
+          [3840, 2160],
+          [0, 2160],
+        ],
+        samples: [],
+      },
+      placement,
+      source,
+    )
+    expect(mappedPlanar.referenceQuad).toHaveLength(4)
   })
 })
 
@@ -199,6 +348,65 @@ describe('TrackerControls & 10-locale completeness', () => {
     expect(html).toContain('data-testid="tracker-toggle-grid"')
     expect(html).toContain('data-testid="tracker-apply"')
     expect(html).toContain('data-testid="tracker-confidence"')
+    expect(html).toContain('data-testid="tracker-settings-toggle"')
+    expect(html).not.toContain('data-testid="tracker-settings-panel"')
+  })
+
+  it('renders mode-specific tracker settings when expanded and effect-point selector states', () => {
+    // Planar mode settings
+    const planarHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        defaultSettingsOpen
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(planarHtml).toContain('data-testid="tracker-settings-panel"')
+    expect(planarHtml).toContain('data-testid="tracker-setting-grid-cols"')
+    expect(planarHtml).toContain('data-testid="tracker-setting-ransac-iterations"')
+    expect(planarHtml).toContain('data-testid="tracker-settings-reset"')
+
+    // Point mode settings + effect-point empty hint
+    useTrackerStore.getState().setMode('point')
+    useTrackerStore.getState().setBindTarget('effect-point')
+    const emptyEffectHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        defaultSettingsOpen
+        spatialEffects={[]}
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(emptyEffectHtml).toContain('data-testid="tracker-setting-pattern-radius"')
+    expect(emptyEffectHtml).toContain('data-testid="tracker-setting-update-template"')
+    expect(emptyEffectHtml).toContain('data-testid="tracker-effect-target"')
+    expect(emptyEffectHtml).toContain('data-testid="tracker-effect-target-hint"')
+
+    // Effect-point populated dropdown (no empty hint)
+    const withEffectHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        spatialEffects={[
+          {
+            id: 'fx-twirl',
+            gpuEffectType: 'gpu-twirl',
+            label: 'Twirl',
+            paramX: 'centerX',
+            paramY: 'centerY',
+          },
+        ]}
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(withEffectHtml).toContain('data-testid="tracker-effect-target"')
+    expect(withEffectHtml).toContain('Twirl')
+    expect(withEffectHtml).not.toContain('data-testid="tracker-effect-target-hint"')
   })
 
   it('ships complete, identical tracker.json translations across all 10 locales', () => {

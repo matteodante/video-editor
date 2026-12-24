@@ -432,6 +432,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-edit.ts` | `v2` | partial light patch diffing, evaluated playhead light values, and keyframe-aware `updateLight3d` commands |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-controls.tsx` | `v2` | evaluated 3D light inspector fields, keyframe diamonds, and keyframe navigation buttons |
 | `desktop/packages/editor-ui/src/features/media-library/utils/gltf-import.test.ts` | `v2` | unit tests for `.glb`/`.gltf` import validation, picker support, and `addGltfModel` timeline placement |
+| `desktop/packages/editor-ui/src/features/preview/components/tracker/tracker-coords.ts` | `v2` | coordinate mapping between canvas pixels and native video source pixels for 2D/planar/mask tracking |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |
 | `desktop/packages/editor-ui/src/features/preview/components/overlap-menu.tsx` | `v2` | menu of the layers under the pointer |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-commands.ts` | `v2` | commands that steer a camera and move a light from the picture |

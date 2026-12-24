@@ -14,7 +14,31 @@
       "transform": "Transformation",
       "stabilize": "Stabiliser",
       "cornerPin": "Quatre coins",
-      "maskPath": "Tracé de masque"
+      "maskPath": "Tracé de masque",
+      "effectPoint": "Point d'effet"
+    },
+    "effectTarget": {
+      "label": "Effet",
+      "noneOption": "Aucun effet compatible",
+      "emptyHint": "Ajoutez d'abord un effet avec un point central (Tourbillon, Renflement…)"
+    },
+    "settings": {
+      "title": "Réglages",
+      "pointHeading": "Réglages du suivi de point",
+      "planarHeading": "Réglages planaire et masque",
+      "resetDefaults": "Valeurs par défaut",
+      "patternRadius": "Rayon du motif",
+      "searchRadius": "Rayon de recherche",
+      "pyramidLevels": "Niveaux de pyramide",
+      "maxIterations": "Itérations max.",
+      "minConfidence": "Confiance min.",
+      "forwardBackwardThreshold": "Seuil aller-retour",
+      "updateTemplate": "Mettre à jour le modèle en cours",
+      "gridCols": "Colonnes de grille",
+      "gridRows": "Lignes de grille",
+      "maxIcIterations": "Passes d'affinage",
+      "ransacIterations": "Itérations RANSAC",
+      "ransacThresholdPx": "Seuil RANSAC"
     },
     "actions": {
       "trackBackward": "Suivre en arrière",

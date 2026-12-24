@@ -31,7 +31,7 @@ pub enum PointTrackMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct PointTrackConfig {
     pub pattern_radius: u32,
     pub search_radius: u32,
@@ -208,7 +208,7 @@ impl TwoPointTrackCurve {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct PlanarTrackConfig {
     pub pyramid_levels: u32,
     pub grid_cols: u32,
@@ -589,5 +589,165 @@ mod tests {
         assert!((restored[0].position[1] - base[0].position[1]).abs() < 1e-8);
         assert!((restored[0].in_handle[0] - base[0].in_handle[0]).abs() < 1e-8);
         assert!((restored[0].out_handle[0] - base[0].out_handle[0]).abs() < 1e-8);
+    }
+
+    #[test]
+    fn partial_tracker_configs_deserialize_with_defaults() {
+        let pt: PointTrackConfig =
+            serde_json::from_str(r#"{"patternRadius": 8, "updateTemplate": true}"#)
+                .expect("partial PointTrackConfig");
+        let pt_def = PointTrackConfig::default();
+        assert_eq!(pt.pattern_radius, 8);
+        assert_eq!(pt.search_radius, pt_def.search_radius);
+        assert_eq!(pt.pyramid_levels, pt_def.pyramid_levels);
+        assert_eq!(pt.max_iterations, pt_def.max_iterations);
+        assert_eq!(pt.min_confidence, pt_def.min_confidence);
+        assert_eq!(
+            pt.forward_backward_threshold,
+            pt_def.forward_backward_threshold
+        );
+        assert!(pt.update_template);
+
+        let pl: PlanarTrackConfig =
+            serde_json::from_str(r#"{"gridCols": 8, "ransacIterations": 256}"#)
+                .expect("partial PlanarTrackConfig");
+        let pl_def = PlanarTrackConfig::default();
+        assert_eq!(pl.grid_cols, 8);
+        assert_eq!(pl.grid_rows, pl_def.grid_rows);
+        assert_eq!(pl.pyramid_levels, pl_def.pyramid_levels);
+        assert_eq!(pl.max_ic_iterations, pl_def.max_ic_iterations);
+        assert_eq!(pl.ransac_iterations, 256);
+        assert_eq!(pl.ransac_threshold_px, pl_def.ransac_threshold_px);
+        assert_eq!(pl.min_confidence, pl_def.min_confidence);
+    }
+
+    #[test]
+    fn apply_point_track_effect_point_validates_target_effect_and_normalizes() {
+        use crate::commands::track::{PointTrackBindTarget, PointTrackSource};
+        use crate::commands::{Command, SessionError};
+        use crate::project::{Project, SCHEMA_VERSION};
+        use crate::session::Session;
+        use editor_types::property::PropertyId;
+
+        let json = format!(
+            r#"{{
+                "schemaVersion": "{SCHEMA_VERSION}",
+                "metadata": {{"width": 1280, "height": 720, "fps": 30}},
+                "timeline": {{
+                    "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                    "items": [{{
+                        "id": "clip-1",
+                        "type": "shape",
+                        "trackId": "t0",
+                        "from": 10,
+                        "durationInFrames": 60,
+                        "shapeType": "rectangle",
+                        "effects": [{{
+                            "id": "fx-twirl",
+                            "enabled": true,
+                            "effect": {{
+                                "type": "gpu-effect",
+                                "gpuEffectType": "gpu-twirl",
+                                "params": {{"centerX": 0.5, "centerY": 0.5, "angle": 90}}
+                            }}
+                        }}]
+                    }}],
+                    "transitions": [],
+                    "keyframes": []
+                }}
+            }}"#
+        );
+        let mut session = Session::new(Project::parse(&json).expect("parse"), 0);
+        let curve = PointTrackSource::Single(PointTrackCurve {
+            reference_frame: 10,
+            reference_position: [320.0, 180.0],
+            samples: vec![
+                TrackPointSample {
+                    frame: 10,
+                    position: [320.0, 180.0],
+                    confidence: 0.95,
+                    occluded: false,
+                },
+                TrackPointSample {
+                    frame: 20,
+                    position: [640.0, 360.0],
+                    confidence: 0.92,
+                    occluded: false,
+                },
+            ],
+        });
+
+        // Missing effect ID is refused cleanly.
+        let missing = session.apply(
+            Command::ApplyPointTrack {
+                composition_id: None,
+                item_id: "clip-1".into(),
+                target: PointTrackBindTarget::EffectPoint {
+                    gpu_effect_type: "gpu-twirl".into(),
+                    effect_id: "fx-missing".into(),
+                    param_x: "centerX".into(),
+                    param_y: "centerY".into(),
+                    normalize_width: Some(1280.0),
+                    normalize_height: Some(720.0),
+                },
+                track: curve.clone(),
+                timeline_frames: true,
+            },
+            None,
+        );
+        assert!(matches!(missing, Err(SessionError::NotFound { .. })));
+
+        // Valid effect ID writes normalized 0..1 keyframes and undoes cleanly.
+        session
+            .apply(
+                Command::ApplyPointTrack {
+                    composition_id: None,
+                    item_id: "clip-1".into(),
+                    target: PointTrackBindTarget::EffectPoint {
+                        gpu_effect_type: "gpu-twirl".into(),
+                        effect_id: "fx-twirl".into(),
+                        param_x: "centerX".into(),
+                        param_y: "centerY".into(),
+                        normalize_width: Some(1280.0),
+                        normalize_height: Some(720.0),
+                    },
+                    track: curve,
+                    timeline_frames: true,
+                },
+                None,
+            )
+            .expect("apply valid effect point track");
+
+        let kf = session.project().timeline.keyframes("clip-1").expect("kf");
+        let prop_x = PropertyId::Effect {
+            gpu_effect_type: "gpu-twirl".into(),
+            effect_id: "fx-twirl".into(),
+            param_key: "centerX".into(),
+        };
+        let prop_y = PropertyId::Effect {
+            gpu_effect_type: "gpu-twirl".into(),
+            effect_id: "fx-twirl".into(),
+            param_key: "centerY".into(),
+        };
+        assert_eq!(kf.lane(&prop_x).len(), 2);
+        assert_eq!(kf.lane(&prop_x)[0].value.as_scalar(), Some(0.25));
+        assert_eq!(kf.lane(&prop_x)[1].value.as_scalar(), Some(0.5));
+        assert_eq!(kf.lane(&prop_y)[0].value.as_scalar(), Some(0.25));
+        assert_eq!(kf.lane(&prop_y)[1].value.as_scalar(), Some(0.5));
+
+        let saved = session.to_json().expect("save");
+        let reloaded = Project::parse(&saved).expect("reparse");
+        assert_eq!(
+            reloaded
+                .timeline
+                .keyframes("clip-1")
+                .unwrap()
+                .lane(&prop_x)
+                .len(),
+            2
+        );
+
+        session.undo(None).expect("undo");
+        assert!(session.project().timeline.keyframes("clip-1").is_none());
     }
 }

@@ -14,7 +14,31 @@
       "transform": "トランスフォーム",
       "stabilize": "スタビライズ",
       "cornerPin": "コーナーピン",
-      "maskPath": "マスクパス"
+      "maskPath": "マスクパス",
+      "effectPoint": "エフェクト中心点"
+    },
+    "effectTarget": {
+      "label": "エフェクト",
+      "noneOption": "対応エフェクトなし",
+      "emptyHint": "先に中心点を持つエフェクトを追加してください（渦巻き、膨張など）"
+    },
+    "settings": {
+      "title": "設定",
+      "pointHeading": "ポイントトラッキング設定",
+      "planarHeading": "平面・マスク設定",
+      "resetDefaults": "既定値に戻す",
+      "patternRadius": "パターン半径",
+      "searchRadius": "探索半径",
+      "pyramidLevels": "ピラミッド階層",
+      "maxIterations": "最大反復数",
+      "minConfidence": "最小信頼度",
+      "forwardBackwardThreshold": "往復誤差上限",
+      "updateTemplate": "トラッキング中にテンプレートを更新",
+      "gridCols": "グリッド列数",
+      "gridRows": "グリッド行数",
+      "maxIcIterations": "精密化ステップ",
+      "ransacIterations": "RANSAC 反復数",
+      "ransacThresholdPx": "RANSAC しきい値"
     },
     "actions": {
       "trackBackward": "逆方向トラック",

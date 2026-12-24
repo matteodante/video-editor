@@ -14,7 +14,31 @@
       "transform": "Transformation",
       "stabilize": "Stabilisieren",
       "cornerPin": "Eckpunkt-Pin",
-      "maskPath": "Maskenpfad"
+      "maskPath": "Maskenpfad",
+      "effectPoint": "Effektpunkt"
+    },
+    "effectTarget": {
+      "label": "Effekt",
+      "noneOption": "Kein passender Effekt",
+      "emptyHint": "Füge zuerst einen Effekt mit Mittelpunkt hinzu (Strudel, Wölbung…)"
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "pointHeading": "Punkt-Tracking-Einstellungen",
+      "planarHeading": "Planar- & Masken-Einstellungen",
+      "resetDefaults": "Standardwerte",
+      "patternRadius": "Muster-Radius",
+      "searchRadius": "Such-Radius",
+      "pyramidLevels": "Pyramidenstufen",
+      "maxIterations": "Max. Iterationen",
+      "minConfidence": "Min. Konfidenz",
+      "forwardBackwardThreshold": "FB-Fehlergrenze",
+      "updateTemplate": "Vorlage beim Tracken aktualisieren",
+      "gridCols": "Rasterspalten",
+      "gridRows": "Rasterzeilen",
+      "maxIcIterations": "Verfeinerungsschritte",
+      "ransacIterations": "RANSAC-Iterationen",
+      "ransacThresholdPx": "RANSAC-Schwelle"
     },
     "actions": {
       "trackBackward": "Rückwärts tracken",

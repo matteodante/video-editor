@@ -4,13 +4,19 @@ import {
   createDefaultPlanarQuad,
   createDefaultPointBox,
 } from './tracker-geometry'
-import type {
-  PlanarCornerKey,
-  PlanarQuad,
-  PointTrackBox,
-  TrackerBindTarget,
-  TrackerMode,
-  TrackerSampleSummary,
+import {
+  DEFAULT_PLANAR_TRACK_SETTINGS,
+  DEFAULT_POINT_TRACK_SETTINGS,
+  normalizePlanarTrackSettings,
+  normalizePointTrackSettings,
+  type PlanarCornerKey,
+  type PlanarQuad,
+  type PlanarTrackSettings,
+  type PointTrackBox,
+  type PointTrackSettings,
+  type TrackerBindTarget,
+  type TrackerMode,
+  type TrackerSampleSummary,
 } from './tracker-types'
 
 interface TrackerState {
@@ -19,6 +25,9 @@ interface TrackerState {
   targetItemId: string | null
   mode: TrackerMode
   bindTarget: TrackerBindTarget
+  selectedEffectId: string | null
+  pointSettings: PointTrackSettings
+  planarSettings: PlanarTrackSettings
   pointA: PointTrackBox
   pointB: PointTrackBox
   planarQuad: PlanarQuad
@@ -38,6 +47,10 @@ interface TrackerActions {
   stopSession: () => void
   setMode: (mode: TrackerMode) => void
   setBindTarget: (target: TrackerBindTarget) => void
+  setSelectedEffectId: (effectId: string | null) => void
+  updatePointSettings: (patch: Partial<PointTrackSettings>) => void
+  updatePlanarSettings: (patch: Partial<PlanarTrackSettings>) => void
+  resetSettings: () => void
   setTargetItemId: (itemId: string | null) => void
   setPointA: (box: PointTrackBox, projectSize: { width: number; height: number }) => void
   setPointB: (box: PointTrackBox, projectSize: { width: number; height: number }) => void
@@ -70,6 +83,9 @@ export const useTrackerStore = create<TrackerState & TrackerActions>((set) => ({
   targetItemId: null,
   mode: 'point',
   bindTarget: 'transform',
+  selectedEffectId: null,
+  pointSettings: DEFAULT_POINT_TRACK_SETTINGS,
+  planarSettings: DEFAULT_PLANAR_TRACK_SETTINGS,
   pointA: createDefaultPointBox(INITIAL_SIZE, -60, 0),
   pointB: createDefaultPointBox(INITIAL_SIZE, 60, 0),
   planarQuad: createDefaultPlanarQuad(INITIAL_SIZE),
@@ -86,8 +102,19 @@ export const useTrackerStore = create<TrackerState & TrackerActions>((set) => ({
       targetItemId: sourceItemId,
       mode,
       bindTarget: defaultBindTargetForMode(mode),
-      pointA: createDefaultPointBox(projectSize, -Math.round(projectSize.width * 0.06), 0),
-      pointB: createDefaultPointBox(projectSize, Math.round(projectSize.width * 0.06), 0),
+      selectedEffectId: null,
+      pointSettings: DEFAULT_POINT_TRACK_SETTINGS,
+      planarSettings: DEFAULT_PLANAR_TRACK_SETTINGS,
+      pointA: {
+        ...createDefaultPointBox(projectSize, -Math.round(projectSize.width * 0.06), 0),
+        patternRadius: DEFAULT_POINT_TRACK_SETTINGS.patternRadius,
+        searchRadius: DEFAULT_POINT_TRACK_SETTINGS.searchRadius,
+      },
+      pointB: {
+        ...createDefaultPointBox(projectSize, Math.round(projectSize.width * 0.06), 0),
+        patternRadius: DEFAULT_POINT_TRACK_SETTINGS.patternRadius,
+        searchRadius: DEFAULT_POINT_TRACK_SETTINGS.searchRadius,
+      },
       planarQuad: createDefaultPlanarQuad(projectSize),
       isTracking: false,
       progressFrame: null,
@@ -110,11 +137,118 @@ export const useTrackerStore = create<TrackerState & TrackerActions>((set) => ({
 
   setBindTarget: (bindTarget) => set({ bindTarget }),
 
+  setSelectedEffectId: (selectedEffectId) => set({ selectedEffectId }),
+
+  updatePointSettings: (patch) =>
+    set((state) => {
+      const pointSettings = normalizePointTrackSettings({ ...state.pointSettings, ...patch })
+      return {
+        pointSettings,
+        pointA: {
+          ...state.pointA,
+          patternRadius: pointSettings.patternRadius,
+          searchRadius: pointSettings.searchRadius,
+        },
+        pointB: {
+          ...state.pointB,
+          patternRadius: pointSettings.patternRadius,
+          searchRadius: pointSettings.searchRadius,
+        },
+      }
+    }),
+
+  updatePlanarSettings: (patch) =>
+    set((state) => ({
+      planarSettings: normalizePlanarTrackSettings({ ...state.planarSettings, ...patch }),
+    })),
+
+  resetSettings: () =>
+    set((state) => ({
+      pointSettings: DEFAULT_POINT_TRACK_SETTINGS,
+      planarSettings: DEFAULT_PLANAR_TRACK_SETTINGS,
+      pointA: {
+        ...state.pointA,
+        patternRadius: DEFAULT_POINT_TRACK_SETTINGS.patternRadius,
+        searchRadius: DEFAULT_POINT_TRACK_SETTINGS.searchRadius,
+      },
+      pointB: {
+        ...state.pointB,
+        patternRadius: DEFAULT_POINT_TRACK_SETTINGS.patternRadius,
+        searchRadius: DEFAULT_POINT_TRACK_SETTINGS.searchRadius,
+      },
+    })),
+
   setTargetItemId: (targetItemId) => set({ targetItemId }),
 
-  setPointA: (box, projectSize) => set({ pointA: clampPointBox(box, projectSize) }),
+  setPointA: (box, projectSize) =>
+    set((state) => {
+      const clamped = clampPointBox(box, projectSize)
+      const radiiChanged =
+        box.patternRadius !== state.pointA.patternRadius ||
+        box.searchRadius !== state.pointA.searchRadius
+      if (!radiiChanged) {
+        return {
+          pointA: {
+            ...clamped,
+            patternRadius: state.pointSettings.patternRadius,
+            searchRadius: state.pointSettings.searchRadius,
+          },
+        }
+      }
+      const pointSettings = normalizePointTrackSettings({
+        ...state.pointSettings,
+        patternRadius: clamped.patternRadius,
+        searchRadius: clamped.searchRadius,
+      })
+      return {
+        pointSettings,
+        pointA: {
+          ...clamped,
+          patternRadius: pointSettings.patternRadius,
+          searchRadius: pointSettings.searchRadius,
+        },
+        pointB: {
+          ...state.pointB,
+          patternRadius: pointSettings.patternRadius,
+          searchRadius: pointSettings.searchRadius,
+        },
+      }
+    }),
 
-  setPointB: (box, projectSize) => set({ pointB: clampPointBox(box, projectSize) }),
+  setPointB: (box, projectSize) =>
+    set((state) => {
+      const clamped = clampPointBox(box, projectSize)
+      const radiiChanged =
+        box.patternRadius !== state.pointB.patternRadius ||
+        box.searchRadius !== state.pointB.searchRadius
+      if (!radiiChanged) {
+        return {
+          pointB: {
+            ...clamped,
+            patternRadius: state.pointSettings.patternRadius,
+            searchRadius: state.pointSettings.searchRadius,
+          },
+        }
+      }
+      const pointSettings = normalizePointTrackSettings({
+        ...state.pointSettings,
+        patternRadius: clamped.patternRadius,
+        searchRadius: clamped.searchRadius,
+      })
+      return {
+        pointSettings,
+        pointA: {
+          ...state.pointA,
+          patternRadius: pointSettings.patternRadius,
+          searchRadius: pointSettings.searchRadius,
+        },
+        pointB: {
+          ...clamped,
+          patternRadius: pointSettings.patternRadius,
+          searchRadius: pointSettings.searchRadius,
+        },
+      }
+    }),
 
   setPlanarCorner: (corner, pos) =>
     set((state) => ({
@@ -143,9 +277,17 @@ export const useTrackerStore = create<TrackerState & TrackerActions>((set) => ({
   clearSamples: () => set({ trackedSamples: [], lastConfidence: null }),
 
   resetRegions: (projectSize) =>
-    set({
-      pointA: createDefaultPointBox(projectSize, -Math.round(projectSize.width * 0.06), 0),
-      pointB: createDefaultPointBox(projectSize, Math.round(projectSize.width * 0.06), 0),
+    set((state) => ({
+      pointA: {
+        ...createDefaultPointBox(projectSize, -Math.round(projectSize.width * 0.06), 0),
+        patternRadius: state.pointSettings.patternRadius,
+        searchRadius: state.pointSettings.searchRadius,
+      },
+      pointB: {
+        ...createDefaultPointBox(projectSize, Math.round(projectSize.width * 0.06), 0),
+        patternRadius: state.pointSettings.patternRadius,
+        searchRadius: state.pointSettings.searchRadius,
+      },
       planarQuad: createDefaultPlanarQuad(projectSize),
-    }),
+    })),
 }))

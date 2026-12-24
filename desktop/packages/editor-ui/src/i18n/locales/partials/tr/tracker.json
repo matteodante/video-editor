@@ -14,7 +14,31 @@
       "transform": "Dönüşüm",
       "stabilize": "Dengele",
       "cornerPin": "Köşe Sabitleme",
-      "maskPath": "Maske Yolu"
+      "maskPath": "Maske Yolu",
+      "effectPoint": "Efekt noktası"
+    },
+    "effectTarget": {
+      "label": "Efekt",
+      "noneOption": "Uyumlu efekt yok",
+      "emptyHint": "Önce merkez noktası olan bir efekt ekleyin (Girdap, Kabartma…)"
+    },
+    "settings": {
+      "title": "Ayarlar",
+      "pointHeading": "Nokta izleme ayarları",
+      "planarHeading": "Düzlemsel ve maske ayarları",
+      "resetDefaults": "Varsayılanlara sıfırla",
+      "patternRadius": "Desen yarıçapı",
+      "searchRadius": "Arama yarıçapı",
+      "pyramidLevels": "Piramit düzeyi",
+      "maxIterations": "Maks. yineleme",
+      "minConfidence": "Min. güven",
+      "forwardBackwardThreshold": "İleri-geri hata sınırı",
+      "updateTemplate": "İzlerken şablonu güncelle",
+      "gridCols": "Izgara sütunları",
+      "gridRows": "Izgara satırları",
+      "maxIcIterations": "İyileştirme adımları",
+      "ransacIterations": "RANSAC yineleme",
+      "ransacThresholdPx": "RANSAC eşiği"
     },
     "actions": {
       "trackBackward": "Geri İzle",

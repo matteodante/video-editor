@@ -14,7 +14,31 @@
       "transform": "变换",
       "stabilize": "稳定",
       "cornerPin": "边角定位",
-      "maskPath": "蒙版路径"
+      "maskPath": "蒙版路径",
+      "effectPoint": "效果中心点"
+    },
+    "effectTarget": {
+      "label": "效果",
+      "noneOption": "无兼容效果",
+      "emptyHint": "请先添加带中心点的效果（旋转扭曲、凸出等）"
+    },
+    "settings": {
+      "title": "设置",
+      "pointHeading": "点跟踪设置",
+      "planarHeading": "平面与蒙版设置",
+      "resetDefaults": "恢复默认",
+      "patternRadius": "模板半径",
+      "searchRadius": "搜索半径",
+      "pyramidLevels": "金字塔层级",
+      "maxIterations": "最大迭代次数",
+      "minConfidence": "最小置信度",
+      "forwardBackwardThreshold": "往返误差上限",
+      "updateTemplate": "跟踪时更新模板",
+      "gridCols": "网格列数",
+      "gridRows": "网格行数",
+      "maxIcIterations": "精修步数",
+      "ransacIterations": "RANSAC 迭代",
+      "ransacThresholdPx": "RANSAC 阈值"
     },
     "actions": {
       "trackBackward": "向后跟踪",

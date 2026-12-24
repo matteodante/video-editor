@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Crosshair, Pin, Video } from 'lucide-react'
 import { toast } from 'sonner'
@@ -14,6 +14,8 @@ import type { CanvasSettings } from '@/types/transform'
 import { Button } from '@/components/ui/button'
 import { PropertySection } from '../components'
 import { getHostBridge } from '@/studio/desktop/bridge'
+import { getGpuEffect } from '@/infrastructure/gpu-effects'
+import { getSpatialPointEffectConfig } from '@/infrastructure/gpu-effects/spatial-point-editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import {
@@ -28,12 +30,18 @@ import {
   CameraTrackerPanel,
   TrackerControls,
   WarpInspector,
+  canvasPointToSourcePoint,
+  mapMaskCurveToCanvas,
+  mapPlanarCurveToCanvas,
+  mapPointCurveToCanvas,
+  resolveTrackerClipPlacement,
   useCameraTrackerStore,
   usePuppetWarpStore,
   useTrackerStore,
   type CameraTrackerContextAction,
   type TrackerBindTarget,
   type TrackerDirection,
+  type TrackerEffectOption,
 } from '@/features/editor/deps/preview'
 
 interface VfxTrackingWarpSectionProps {
@@ -182,7 +190,34 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
   const lastPlanarCurveRef = useRef<PlanarTrackCurve | null>(null)
   const lastMaskCurveRef = useRef<MaskTrackCurve | null>(null)
 
-  const projectSize = { width: canvas.width, height: canvas.height }
+  const projectSize = useMemo(
+    () => ({ width: canvas.width, height: canvas.height }),
+    [canvas.height, canvas.width],
+  )
+
+  const spatialEffects = useMemo<readonly TrackerEffectOption[]>(() => {
+    if (!primary?.effects?.length) return []
+    const counts = new Map<string, number>()
+    const options: TrackerEffectOption[] = []
+    for (const entry of primary.effects) {
+      if (entry.effect.type !== 'gpu-effect') continue
+      const cfg = getSpatialPointEffectConfig(entry.effect.gpuEffectType)
+      if (!cfg) continue
+      const baseName = t(`effects.names.${entry.effect.gpuEffectType}`, {
+        defaultValue: getGpuEffect(entry.effect.gpuEffectType)?.name ?? entry.effect.gpuEffectType,
+      })
+      const count = (counts.get(entry.effect.gpuEffectType) ?? 0) + 1
+      counts.set(entry.effect.gpuEffectType, count)
+      options.push({
+        id: entry.id,
+        gpuEffectType: entry.effect.gpuEffectType,
+        label: count > 1 ? `${baseName} #${count}` : baseName,
+        paramX: cfg.xParam,
+        paramY: cfg.yParam,
+      })
+    }
+    return options
+  }, [primary, t])
 
   // Keep WarpInspector hydrated on clip change and Undo/Redo.
   useEffect(() => {
@@ -224,19 +259,45 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
         Math.max(startFrame, timelineFrameToSourceFrame(clampedTlRef, primary, canvas.fps)),
       )
 
+      const mediaMeta =
+        'mediaId' in primary && typeof primary.mediaId === 'string'
+          ? mediaById[primary.mediaId]
+          : undefined
+      const sourceSize = {
+        width: mediaMeta?.width && mediaMeta.width > 0 ? mediaMeta.width : canvas.width,
+        height: mediaMeta?.height && mediaMeta.height > 0 ? mediaMeta.height : canvas.height,
+      }
+      const placement = resolveTrackerClipPlacement(primary, projectSize, sourceSize)
+      const toSource = (pt: readonly [number, number]) =>
+        canvasPointToSourcePoint(pt, placement, sourceSize)
+
       store.setTrackingStatus(true, clampedTlRef)
       try {
         if (store.mode === 'point' || store.mode === 'two-point') {
+          const ps = store.pointSettings
           const rawCurve = await tracker.trackPoint({
             mediaPath,
             startFrame,
             endFrame,
             referenceFrame: refFrame,
-            position: store.pointA.center,
-            secondaryPosition: store.mode === 'two-point' ? store.pointB.center : null,
+            position: toSource(store.pointA.center),
+            secondaryPosition: store.mode === 'two-point' ? toSource(store.pointB.center) : null,
             direction,
+            config: {
+              patternRadius: ps.patternRadius,
+              searchRadius: ps.searchRadius,
+              pyramidLevels: ps.pyramidLevels,
+              maxIterations: ps.maxIterations,
+              minConfidence: ps.minConfidence,
+              forwardBackwardThreshold: ps.forwardBackwardThreshold,
+              updateTemplate: ps.updateTemplate,
+            },
           })
-          const curve = mapPointCurveToTimeline(rawCurve, primary, canvas.fps)
+          const curve = mapPointCurveToCanvas(
+            mapPointCurveToTimeline(rawCurve, primary, canvas.fps),
+            placement,
+            sourceSize,
+          )
           lastPointCurveRef.current = curve
           const samples = isTwoPointCurve(curve)
             ? curve.samples.map((s) => ({
@@ -251,27 +312,41 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
               }))
           store.setTrackedSamples(samples)
         } else if (store.mode === 'planar') {
+          const pl = store.planarSettings
           const rawCurve = await tracker.trackPlanar({
             mediaPath,
             startFrame,
             endFrame,
             referenceFrame: refFrame,
             quad: [
-              store.planarQuad.topLeft,
-              store.planarQuad.topRight,
-              store.planarQuad.bottomRight,
-              store.planarQuad.bottomLeft,
+              toSource(store.planarQuad.topLeft),
+              toSource(store.planarQuad.topRight),
+              toSource(store.planarQuad.bottomRight),
+              toSource(store.planarQuad.bottomLeft),
             ],
             direction,
+            config: {
+              pyramidLevels: pl.pyramidLevels,
+              gridCols: pl.gridCols,
+              gridRows: pl.gridRows,
+              maxIcIterations: pl.maxIcIterations,
+              ransacIterations: pl.ransacIterations,
+              ransacThresholdPx: pl.ransacThresholdPx,
+              minConfidence: pl.minConfidence,
+            },
           })
-          const curve: PlanarTrackCurve = {
-            ...rawCurve,
-            referenceFrame: sourceFrameToTimelineFrame(rawCurve.referenceFrame, primary, canvas.fps),
-            samples: rawCurve.samples.map((s) => ({
-              ...s,
-              frame: sourceFrameToTimelineFrame(s.frame, primary, canvas.fps),
-            })),
-          }
+          const curve = mapPlanarCurveToCanvas(
+            {
+              ...rawCurve,
+              referenceFrame: sourceFrameToTimelineFrame(rawCurve.referenceFrame, primary, canvas.fps),
+              samples: rawCurve.samples.map((s) => ({
+                ...s,
+                frame: sourceFrameToTimelineFrame(s.frame, primary, canvas.fps),
+              })),
+            },
+            placement,
+            sourceSize,
+          )
           lastPlanarCurveRef.current = curve
           store.setTrackedSamples(
             curve.samples.map((s) => ({
@@ -281,9 +356,10 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
             })),
           )
         } else {
+          const pl = store.planarSettings
           const q = store.planarQuad
           const vertices = [q.topLeft, q.topRight, q.bottomRight, q.bottomLeft].map((pos) => ({
-            position: pos,
+            position: toSource(pos),
             inHandle: [0, 0] as readonly [number, number],
             outHandle: [0, 0] as readonly [number, number],
           }))
@@ -294,15 +370,28 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
             referenceFrame: refFrame,
             vertices,
             direction,
+            config: {
+              pyramidLevels: pl.pyramidLevels,
+              gridCols: pl.gridCols,
+              gridRows: pl.gridRows,
+              maxIcIterations: pl.maxIcIterations,
+              ransacIterations: pl.ransacIterations,
+              ransacThresholdPx: pl.ransacThresholdPx,
+              minConfidence: pl.minConfidence,
+            },
           })
-          const curve: MaskTrackCurve = {
-            ...rawCurve,
-            referenceFrame: sourceFrameToTimelineFrame(rawCurve.referenceFrame, primary, canvas.fps),
-            samples: rawCurve.samples.map((s) => ({
-              ...s,
-              frame: sourceFrameToTimelineFrame(s.frame, primary, canvas.fps),
-            })),
-          }
+          const curve = mapMaskCurveToCanvas(
+            {
+              ...rawCurve,
+              referenceFrame: sourceFrameToTimelineFrame(rawCurve.referenceFrame, primary, canvas.fps),
+              samples: rawCurve.samples.map((s) => ({
+                ...s,
+                frame: sourceFrameToTimelineFrame(s.frame, primary, canvas.fps),
+              })),
+            },
+            placement,
+            sourceSize,
+          )
           lastMaskCurveRef.current = curve
           store.setTrackedSamples(
             curve.samples.map((s) => ({
@@ -318,7 +407,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
         store.setTrackingStatus(false, null)
       }
     },
-    [canvas.fps, primary, resolveMediaPath, t],
+    [canvas.fps, canvas.height, canvas.width, mediaById, primary, projectSize, resolveMediaPath, t],
   )
 
   const handleStep2D = useCallback((deltaFrames: -1 | 1) => {
@@ -334,6 +423,39 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       const compositionId = useCompositionNavigationStore.getState().activeCompositionId ?? undefined
       if ((store.mode === 'point' || store.mode === 'two-point') && lastPointCurveRef.current) {
         const curve = lastPointCurveRef.current
+        let target:
+          | { kind: 'stabilize'; stabilizePosition: boolean }
+          | { kind: 'transform'; applyPosition: boolean }
+          | {
+              kind: 'effectPoint'
+              gpuEffectType: string
+              effectId: string
+              paramX: string
+              paramY: string
+              normalizeWidth: number
+              normalizeHeight: number
+            }
+        if (bindTarget === 'effect-point') {
+          const selectedEffect =
+            spatialEffects.find((fx) => fx.id === store.selectedEffectId) ?? spatialEffects[0]
+          if (!selectedEffect) {
+            toast.error(t('tracker.effectTarget.emptyHint'))
+            return
+          }
+          target = {
+            kind: 'effectPoint',
+            gpuEffectType: selectedEffect.gpuEffectType,
+            effectId: selectedEffect.id,
+            paramX: selectedEffect.paramX,
+            paramY: selectedEffect.paramY,
+            normalizeWidth: canvas.width,
+            normalizeHeight: canvas.height,
+          }
+        } else if (bindTarget === 'stabilize') {
+          target = { kind: 'stabilize', stabilizePosition: true }
+        } else {
+          target = { kind: 'transform', applyPosition: true }
+        }
         const cmd: EditorCommand = {
           op: 'applyPointTrack',
           ...(compositionId ? { composition_id: compositionId } : {}),
@@ -341,10 +463,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
           track: isTwoPointCurve(curve)
             ? { source: 'twoPoint', ...curve }
             : { source: 'single', ...curve },
-          target:
-            bindTarget === 'stabilize'
-              ? { kind: 'stabilize', stabilizePosition: true }
-              : { kind: 'transform', applyPosition: true },
+          target,
         }
         void useSessionStore
           .getState()
@@ -371,7 +490,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
           .dispatchCommand(cmd, { type: 'APPLY_MASK_TRACK', payload: { itemId: targetId } })
       }
     },
-    [primary],
+    [canvas.height, canvas.width, primary, spatialEffects, t],
   )
 
   const handleTrackCamera = useCallback(async () => {
@@ -590,6 +709,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
         {trackerActive && (
           <TrackerControls
             projectSize={projectSize}
+            spatialEffects={spatialEffects}
             onTrack={(dir) => {
               void handleTrack2D(dir)
             }}

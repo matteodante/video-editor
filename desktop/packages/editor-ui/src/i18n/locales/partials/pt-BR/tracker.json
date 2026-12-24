@@ -14,7 +14,31 @@
       "transform": "Transformação",
       "stabilize": "Estabilizar",
       "cornerPin": "Fixação de cantos",
-      "maskPath": "Caminho da máscara"
+      "maskPath": "Caminho da máscara",
+      "effectPoint": "Ponto de efeito"
+    },
+    "effectTarget": {
+      "label": "Efeito",
+      "noneOption": "Nenhum efeito compatível",
+      "emptyHint": "Adicione primeiro um efeito com ponto central (Redemoinho, Saliência…)"
+    },
+    "settings": {
+      "title": "Configurações",
+      "pointHeading": "Configurações de rastreamento de ponto",
+      "planarHeading": "Configurações planares e de máscara",
+      "resetDefaults": "Restaurar padrões",
+      "patternRadius": "Raio do padrão",
+      "searchRadius": "Raio de busca",
+      "pyramidLevels": "Níveis de pirâmide",
+      "maxIterations": "Iterações máx.",
+      "minConfidence": "Confiança mín.",
+      "forwardBackwardThreshold": "Limite de erro I/V",
+      "updateTemplate": "Atualizar modelo ao rastrear",
+      "gridCols": "Colunas da grade",
+      "gridRows": "Linhas da grade",
+      "maxIcIterations": "Passos de refino",
+      "ransacIterations": "Iterações RANSAC",
+      "ransacThresholdPx": "Limite RANSAC"
     },
     "actions": {
       "trackBackward": "Rastrear para trás",

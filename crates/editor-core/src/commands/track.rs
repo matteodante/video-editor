@@ -410,23 +410,31 @@ pub(super) fn exec(
                     normalize_width,
                     normalize_height,
                 } => {
-                    if gpu_effect_type.is_empty()
-                        || effect_id.is_empty()
-                        || param_x.is_empty()
-                        || param_y.is_empty()
+                    if [gpu_effect_type, effect_id, param_x, param_y]
+                        .iter()
+                        .any(|s| s.is_empty())
                     {
                         return Err(SessionError::Invalid {
                             reason: "effect point target requires non-empty effect type, id, and param keys".into(),
                         });
                     }
-                    let sx = normalize_width
-                        .filter(|w| w.is_finite() && *w > 1e-6)
-                        .map_or(1.0, |w| 1.0 / w);
-                    let sy = normalize_height
-                        .filter(|h| h.is_finite() && *h > 1e-6)
-                        .map_or(1.0, |h| 1.0 / h);
-                    let mut x_kfs = Vec::new();
-                    let mut y_kfs = Vec::new();
+                    if !tl.layer(item_id).is_some_and(|l| {
+                        l.effects
+                            .iter()
+                            .any(|e| e.id == *effect_id && e.kind == *gpu_effect_type)
+                    }) {
+                        return Err(SessionError::NotFound {
+                            what: format!(
+                                "effect `{effect_id}` (`{gpu_effect_type}`) on item `{item_id}`"
+                            ),
+                        });
+                    }
+                    let inv = |v: Option<f64>| {
+                        v.filter(|x| x.is_finite() && *x > 1e-6)
+                            .map_or(1.0, |x| 1.0 / x)
+                    };
+                    let (sx, sy) = (inv(*normalize_width), inv(*normalize_height));
+                    let (mut x_kfs, mut y_kfs) = (Vec::new(), Vec::new());
                     let points: Vec<(i64, [f64; 2])> = match track {
                         PointTrackSource::Single(c) => {
                             c.samples.iter().map(|s| (s.frame, s.position)).collect()
@@ -472,22 +480,13 @@ pub(super) fn exec(
                             None,
                         ));
                     }
-                    staged_lanes.push((
-                        PropertyId::Effect {
-                            gpu_effect_type: gpu_effect_type.clone(),
-                            effect_id: effect_id.clone(),
-                            param_key: param_x.clone(),
-                        },
-                        x_kfs,
-                    ));
-                    staged_lanes.push((
-                        PropertyId::Effect {
-                            gpu_effect_type: gpu_effect_type.clone(),
-                            effect_id: effect_id.clone(),
-                            param_key: param_y.clone(),
-                        },
-                        y_kfs,
-                    ));
+                    let effect_prop = |param_key: &String| PropertyId::Effect {
+                        gpu_effect_type: gpu_effect_type.clone(),
+                        effect_id: effect_id.clone(),
+                        param_key: param_key.clone(),
+                    };
+                    staged_lanes.push((effect_prop(param_x), x_kfs));
+                    staged_lanes.push((effect_prop(param_y), y_kfs));
                 }
             }
 

@@ -14,7 +14,31 @@
       "transform": "변형",
       "stabilize": "안정화",
       "cornerPin": "코너 핀",
-      "maskPath": "마스크 패스"
+      "maskPath": "마스크 패스",
+      "effectPoint": "효과 중심점"
+    },
+    "effectTarget": {
+      "label": "효과",
+      "noneOption": "호환 효과 없음",
+      "emptyHint": "먼저 중심점이 있는 효과를 추가하세요 (소용돌이, 볼록 등)"
+    },
+    "settings": {
+      "title": "설정",
+      "pointHeading": "포인트 트래킹 설정",
+      "planarHeading": "평면 및 마스크 설정",
+      "resetDefaults": "기본값으로 재설정",
+      "patternRadius": "패턴 반경",
+      "searchRadius": "탐색 반경",
+      "pyramidLevels": "피라미드 단계",
+      "maxIterations": "최대 반복 횟수",
+      "minConfidence": "최소 신뢰도",
+      "forwardBackwardThreshold": "왕복 오차 한계",
+      "updateTemplate": "트래킹 중 템플릿 업데이트",
+      "gridCols": "격자 열",
+      "gridRows": "격자 행",
+      "maxIcIterations": "정밀 보정 단계",
+      "ransacIterations": "RANSAC 반복",
+      "ransacThresholdPx": "RANSAC 임계값"
     },
     "actions": {
       "trackBackward": "역방향 트래킹",
