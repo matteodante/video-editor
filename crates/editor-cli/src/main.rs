@@ -718,6 +718,7 @@ fn run_render_queue(args: &[String]) -> Result<(), String> {
                 from_frame: parse_i64("--from")?,
                 to_frame: parse_i64("--to")?,
                 overwrite: true,
+                no_edit_list: args.iter().any(|a| a == "--no-edit-list"),
             };
             let q = RenderQueue::open_with_executor(
                 &store_path,

@@ -574,6 +574,7 @@ mod suite {
                 from_frame: Some(0),
                 to_frame: Some(3),
                 overwrite: true,
+                no_edit_list: false,
             })
             .unwrap();
         let j2 = queue
@@ -596,6 +597,7 @@ mod suite {
                 from_frame: Some(0),
                 to_frame: Some(2),
                 overwrite: true,
+                no_edit_list: false,
             })
             .unwrap();
 

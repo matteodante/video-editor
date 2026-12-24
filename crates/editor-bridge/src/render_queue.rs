@@ -34,6 +34,7 @@ pub struct RenderQueueJobSpecJs {
     pub from_frame: Option<i64>,
     pub to_frame: Option<i64>,
     pub overwrite: Option<bool>,
+    pub no_edit_list: Option<bool>,
 }
 
 #[napi(object)]
@@ -183,6 +184,7 @@ impl EngineRenderQueue {
             from_frame: req.from_frame,
             to_frame: req.to_frame,
             overwrite: req.overwrite.unwrap_or(true),
+            no_edit_list: req.no_edit_list.unwrap_or(false),
         };
         self.with_queue(|q| q.enqueue(spec).map(job_to_js))
     }

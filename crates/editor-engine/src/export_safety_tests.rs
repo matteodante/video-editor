@@ -124,6 +124,7 @@ fn render_queue_reserves_unique_paths_and_refuses_source_overwrite() {
         from_frame: Some(0),
         to_frame: Some(2),
         overwrite: true,
+        no_edit_list: false,
     };
 
     let j1 = queue

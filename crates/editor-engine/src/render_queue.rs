@@ -63,6 +63,8 @@ pub struct RenderQueueJobSpec {
     pub to_frame: Option<i64>,
     #[serde(default = "default_overwrite")]
     pub overwrite: bool,
+    #[serde(default)]
+    pub no_edit_list: bool,
 }
 
 fn default_alpha_str() -> String {
@@ -250,7 +252,7 @@ impl RenderJobExecutor for DefaultExportExecutor {
             audio_bit_rate: spec.audio_bit_rate,
             size,
             hdr,
-            no_edit_list: false,
+            no_edit_list: spec.no_edit_list,
         };
         // Dedicated GPU instance dropped on exit so background queue never leaks GPU handles.
         let gpu = Gpu::new(false)?;
@@ -894,6 +896,7 @@ mod tests {
             from_frame: Some(0),
             to_frame: Some(10),
             overwrite: true,
+            no_edit_list: false,
         }
     }
 

@@ -823,11 +823,8 @@ impl VideoEncoder {
             (*enc.stream).avg_frame_rate = (*c).framerate;
 
             if let Some(ref audio) = settings.audio {
-                enc.audio = Some(unsafe_open_audio_stream(
-                    enc.output,
-                    audio,
-                    settings.no_edit_list,
-                )?);
+                let no_elst = io::applies_no_edit_list(settings.codec, path, settings.no_edit_list);
+                enc.audio = Some(unsafe_open_audio_stream(enc.output, audio, no_elst)?);
             }
 
             let r = ff::avio_open(

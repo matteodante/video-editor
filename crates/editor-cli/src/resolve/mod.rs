@@ -206,6 +206,7 @@ fn resolve_edit_source(
             && mp.fps > 0.0
             && let Some(num) = serde_json::Number::from_f64(mp.fps)
         {
+            source.remove("source_fps");
             source.insert("sourceFps".into(), Value::Number(num));
         }
 
@@ -227,12 +228,14 @@ fn resolve_edit_source(
         {
             let frames = (mp.duration * effective_fps).round().max(1.0);
             if let Some(num) = serde_json::Number::from_f64(frames) {
+                source.remove("source_duration");
                 source.insert("sourceDuration".into(), Value::Number(num));
             }
         }
     }
 
     if (kind == "video" || kind == "image") && !has_size && mp.width > 0 && mp.height > 0 {
+        source.remove("source_size");
         source.insert(
             "sourceSize".into(),
             Value::Array(vec![Value::from(mp.width), Value::from(mp.height)]),
@@ -240,6 +243,7 @@ fn resolve_edit_source(
     }
 
     if kind == "video" && !has_audio_flag {
+        source.remove("has_audio");
         source.insert("hasAudio".into(), Value::Bool(mp.audio_codec.is_some()));
     }
 

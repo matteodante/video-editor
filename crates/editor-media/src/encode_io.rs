@@ -46,18 +46,37 @@ pub(super) fn uses_faststart(codec: EncodeCodec, path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase());
     match codec {
-        EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => true,
-        EncodeCodec::Av1 => ext.as_deref() != Some("webm"),
+        EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => {
+            !matches!(ext.as_deref(), Some("mkv" | "webm"))
+        }
+        EncodeCodec::Av1 => !matches!(ext.as_deref(), Some("mkv" | "webm")),
         _ => false,
     }
 }
 
+/// Shared gate for edit-list-free MP4/MOV muxing and AAC priming compensation.
+/// Returns true only when `no_edit_list` is requested on an MP4/MOV-compatible faststart container
+/// (never on `.mkv` or `.webm`), so priming trim and `use_editlist=0` always stay in lockstep.
+pub(super) fn applies_no_edit_list(codec: EncodeCodec, path: &Path, no_edit_list: bool) -> bool {
+    if !no_edit_list || !uses_faststart(codec, path) {
+        return false;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    !matches!(ext.as_deref(), Some("mkv" | "webm"))
+}
+
 /// Computes the lowest ITU-T H.264 Annex A level (in FFmpeg `level_idc` units, e.g. `42` = 4.2)
-/// that accommodates `width x height` at `frame_rate` and `bit_rate` (High Profile MaxBR).
+/// that accommodates `width x height` (including Annex A.3.2 per-dimension limits), `frame_rate`,
+/// and `bit_rate` (High Profile MaxBR).
 pub fn h264_level(width: u32, height: u32, frame_rate: Rational, bit_rate: i64) -> i32 {
     let mb_w = u64::from(width.max(16).div_ceil(16));
     let mb_h = u64::from(height.max(16).div_ceil(16));
     let frame_mbs = mb_w.saturating_mul(mb_h);
+    let max_dim = mb_w.max(mb_h);
+    let max_dim_sq = max_dim.saturating_mul(max_dim);
     let fps = if frame_rate.den > 0 && frame_rate.num > 0 {
         frame_rate.num as f64 / frame_rate.den as f64
     } else {
@@ -81,7 +100,11 @@ pub fn h264_level(width: u32, height: u32, frame_rate: Rational, bit_rate: i64) 
         (62, 139_264, 16_711_680, 1_000_000_000),
     ];
     for &(lvl, max_fs, max_mbps, max_br) in TABLE {
-        if frame_mbs <= max_fs && mb_per_sec <= max_mbps && br <= max_br {
+        if frame_mbs <= max_fs
+            && max_dim_sq <= max_fs.saturating_mul(8)
+            && mb_per_sec <= max_mbps
+            && br <= max_br
+        {
             return lvl;
         }
     }
@@ -113,7 +136,7 @@ pub fn h264_level_cstr(level: i32) -> &'static CStr {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct AudioPrimingState {
     trim_remaining: usize,
-    pad_at_end: usize,
+    trimmed_frames: usize,
     pts_shift: i64,
 }
 
@@ -122,10 +145,9 @@ impl AudioPrimingState {
         if !no_edit_list || codec != AudioEncodeCodec::Aac || initial_padding <= 0 {
             return Self::default();
         }
-        let pad = initial_padding as usize;
         Self {
-            trim_remaining: pad,
-            pad_at_end: pad,
+            trim_remaining: initial_padding as usize,
+            trimmed_frames: 0,
             pts_shift: i64::from(initial_padding),
         }
     }
@@ -137,13 +159,14 @@ impl AudioPrimingState {
         let frames = interleaved.len() / channels;
         let drop = self.trim_remaining.min(frames);
         self.trim_remaining -= drop;
+        self.trimmed_frames += drop;
         &interleaved[drop * channels..]
     }
 
     pub(super) fn append_trailing_pad(&mut self, pending: &mut Vec<f32>, channels: usize) {
-        if self.pad_at_end > 0 && channels > 0 {
-            pending.resize(pending.len() + self.pad_at_end * channels, 0.0);
-            self.pad_at_end = 0;
+        if self.trimmed_frames > 0 && channels > 0 {
+            pending.resize(pending.len() + self.trimmed_frames * channels, 0.0);
+            self.trimmed_frames = 0;
         }
     }
 
@@ -209,7 +232,7 @@ pub(super) unsafe fn apply_mux_options(
     }
     // SAFETY: `mux_opts` is owned by the caller and freed after `avformat_write_header`.
     unsafe {
-        if settings.no_edit_list {
+        if applies_no_edit_list(settings.codec, path, settings.no_edit_list) {
             ff::av_dict_set(
                 mux_opts,
                 c"movflags".as_ptr(),
@@ -508,6 +531,46 @@ mod tests {
             h264_level(3840, 2160, Rational::new(60, 1).unwrap(), 60_000_000),
             52
         );
+        // Annex A.3.2 per-dimension check: 4096x240 has 3840 MBs (fits 3.2 MaxFS 5120)
+        // but 256^2 = 65536 > 5120*8 = 40960 -> must escalate to Level 4.0 (8192*8 = 65536).
+        assert_eq!(
+            h264_level(4096, 240, Rational::new(30, 1).unwrap(), 10_000_000),
+            40
+        );
+    }
+
+    #[test]
+    fn applies_no_edit_list_gates_mp4_and_excludes_mkv_and_webm() {
+        assert!(applies_no_edit_list(
+            EncodeCodec::H264Nv12,
+            Path::new("reel.mp4"),
+            true
+        ));
+        assert!(applies_no_edit_list(
+            EncodeCodec::H264Nv12,
+            Path::new("reel.mov"),
+            true
+        ));
+        assert!(!applies_no_edit_list(
+            EncodeCodec::H264Nv12,
+            Path::new("reel.mkv"),
+            true
+        ));
+        assert!(!applies_no_edit_list(
+            EncodeCodec::H264Nv12,
+            Path::new("reel.webm"),
+            true
+        ));
+        assert!(!applies_no_edit_list(
+            EncodeCodec::H264Nv12,
+            Path::new("reel.mp4"),
+            false
+        ));
+        assert!(!applies_no_edit_list(
+            EncodeCodec::ProRes422Hq,
+            Path::new("master.mov"),
+            true
+        ));
     }
 
     #[test]
@@ -522,6 +585,20 @@ mod tests {
         p.append_trailing_pad(&mut pending, 2);
         assert_eq!(pending.len(), 2 + 4 * 2);
         assert!(pending[2..].iter().all(|&s| s == 0.0));
+
+        // 0-sample stream pads 0 (never over-pads).
+        let mut empty = AudioPrimingState::new(true, AudioEncodeCodec::Aac, 1024);
+        let mut empty_pending = Vec::new();
+        empty.append_trailing_pad(&mut empty_pending, 2);
+        assert!(empty_pending.is_empty());
+
+        // Short stream (< 1024 frames) pads only the frames actually trimmed.
+        let mut short = AudioPrimingState::new(true, AudioEncodeCodec::Aac, 1024);
+        let short_in = vec![0.25_f32; 300 * 2];
+        assert!(short.trim_input(&short_in, 2).is_empty());
+        let mut short_pending = Vec::new();
+        short.append_trailing_pad(&mut short_pending, 2);
+        assert_eq!(short_pending.len(), 300 * 2);
 
         // Disabled when no_edit_list is false or codec is PCM.
         let mut off = AudioPrimingState::new(false, AudioEncodeCodec::Aac, 1024);

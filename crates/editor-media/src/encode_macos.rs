@@ -108,7 +108,7 @@ pub(super) unsafe fn create_hw_device_ctx(
 pub(super) unsafe fn configure_codec_context(
     codec: *mut ff::AVCodecContext,
     settings: &EncodeSettings,
-    _encoder_name: &str,
+    encoder_name: &str,
 ) {
     if settings.codec == EncodeCodec::H264Nv12 {
         let level = super::io::h264_level(
@@ -120,6 +120,14 @@ pub(super) unsafe fn configure_codec_context(
         // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
         unsafe {
             (*codec).level = level;
+            if encoder_name == "h264_videotoolbox" && !(*codec).priv_data.is_null() && level <= 52 {
+                ff::av_opt_set(
+                    (*codec).priv_data,
+                    c"level".as_ptr(),
+                    super::io::h264_level_cstr(level).as_ptr(),
+                    0,
+                );
+            }
         }
     }
 }

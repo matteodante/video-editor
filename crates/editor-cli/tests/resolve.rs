@@ -542,3 +542,96 @@ fn insert_edit_auto_probes_has_audio_true_from_muxed_video_before_serde_default(
         "expected caller hasAudio=false to override probed audio, got {err_muted}"
     );
 }
+
+#[test]
+fn snake_case_null_fields_and_normalized_source_paths_resolve_without_duplicate_errors() {
+    let tmp = TempDir::new("snake-null-path");
+    let sub = tmp.0.join("nested");
+    std::fs::create_dir_all(&sub).expect("mkdir nested");
+    let local_clip = sub.join("clip.mp4");
+    std::fs::copy(FIXTURE_30FPS, &local_clip).expect("copy fixture");
+    let canonical = local_clip.canonicalize().expect("canonical");
+
+    let project_path = write_project(
+        &tmp.0,
+        60.0,
+        json!({ "m-norm": canonical.to_string_lossy() }),
+        json!([]),
+    );
+
+    // 1. Explicit snake_case `null` fields must be stripped before camelCase auto-probed fields are inserted.
+    let null_cmd = json!({
+        "op": "insertEdit",
+        "source": {
+            "media_id": "m-norm",
+            "kind": "video",
+            "source_in": 0,
+            "source_out": 15,
+            "source_fps": null,
+            "source_duration": null,
+            "source_size": null,
+            "has_audio": null
+        },
+        "recordIn": 0,
+        "videoTrackId": "v1",
+        "videoItemId": "vid-snake-null"
+    });
+    let out1 = run_apply(&project_path, &null_cmd);
+    assert!(
+        out1.status.success(),
+        "snake_case nulls must not cause serde duplicate field error: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    let parsed1 =
+        Project::parse(&std::fs::read_to_string(&project_path).expect("read")).expect("parse");
+    assert_eq!(
+        parsed1
+            .timeline
+            .layer("vid-snake-null")
+            .expect("vid-snake-null")
+            .duration_in_frames,
+        30,
+        "probed 30fps into 60fps project doubles duration"
+    );
+
+    // 2. source.path with `..` traversal, alternate slashes, and Windows drive-letter/path case flips.
+    let mut alt_path = tmp
+        .0
+        .join("nested")
+        .join("..")
+        .join("nested")
+        .join("clip.mp4")
+        .to_string_lossy()
+        .replace('\\', "/");
+    if cfg!(windows) {
+        alt_path = alt_path.to_lowercase();
+    }
+    let path_cmd = json!({
+        "op": "overwriteEdit",
+        "source": {
+            "path": alt_path,
+            "kind": "video",
+            "sourceIn": 0,
+            "sourceOut": 15
+        },
+        "recordIn": 60,
+        "videoTrackId": "v1",
+        "videoItemId": "vid-alt-path"
+    });
+    let out2 = run_apply(&project_path, &path_cmd);
+    assert!(
+        out2.status.success(),
+        "normalized source.path ({alt_path}) must match linked media: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    let parsed2 =
+        Project::parse(&std::fs::read_to_string(&project_path).expect("read 2")).expect("parse 2");
+    assert_eq!(
+        parsed2
+            .timeline
+            .layer("vid-alt-path")
+            .expect("vid-alt-path")
+            .duration_in_frames,
+        30
+    );
+}
