@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Box } from 'lucide-react'
 import type { EditorCommand } from '@editor/host-bridge'
@@ -11,6 +11,7 @@ import {
   useKeyframesStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
+import { useSentValue } from '../../../hooks/use-sent-value'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { compositionHas3d } from './composition-3d'
 import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
@@ -29,7 +30,6 @@ import {
   LayerMaterialInspector,
   SceneControls,
   createDefaultGltfModel,
-  dispatchOptimistic,
   hydrateExtrusionFromRecord,
   hydrateLayerMaterial3DFromRecord,
   normalizeGltfModel,
@@ -163,52 +163,17 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [fallbackMediaId, latestItemRecord],
   )
 
-  const [optimisticExtrusion, setOptimisticExtrusion] = useState<{
-    itemId: string
-    revision: number
-    value: ExtrusionSettingsState | null
-  } | null>(null)
-  const [optimisticLayerMaterial, setOptimisticLayerMaterial] = useState<{
-    itemId: string
-    revision: number
-    value: LayerMaterial3DState | null
-  } | null>(null)
-  const [optimisticGltf, setOptimisticGltf] = useState<{
-    itemId: string
-    revision: number
-    value: GltfModelState
-  } | null>(null)
+  const scope = `${activeCompositionId ?? ''}/${itemId}`
+  const [extrusion, sendExtrusion] = useSentValue(scope, hydratedExtrusion)
+  const [layerMaterial, sendLayerMaterial] = useSentValue(scope, hydratedLayerMaterial)
+  const [gltfModel, sendGltfModel] = useSentValue(scope, hydratedGltfModel)
 
   useEffect(() => {
     if (!primary || isLayoutOutdated) return
     setLayerTransform(primary.id, hydratedLayerTransform)
   }, [hydratedLayerTransform, isLayoutOutdated, primary, setLayerTransform])
 
-  useEffect(() => {
-    setOptimisticExtrusion(null)
-    setOptimisticLayerMaterial(null)
-    setOptimisticGltf(null)
-  }, [activeCompositionId, itemId, lastCommittedDoc, revision])
-
   const layerTransform = storedLayerTransform ?? hydratedLayerTransform
-  const extrusion =
-    optimisticExtrusion &&
-    optimisticExtrusion.itemId === itemId &&
-    optimisticExtrusion.revision === revision
-      ? optimisticExtrusion.value
-      : hydratedExtrusion
-  const layerMaterial =
-    optimisticLayerMaterial &&
-    optimisticLayerMaterial.itemId === itemId &&
-    optimisticLayerMaterial.revision === revision
-      ? optimisticLayerMaterial.value
-      : hydratedLayerMaterial
-  const gltfModel =
-    optimisticGltf &&
-    optimisticGltf.itemId === itemId &&
-    optimisticGltf.revision === revision
-      ? optimisticGltf.value
-      : hydratedGltfModel
 
   const rawItemType =
     typeof latestItemRecord?.type === 'string' ? latestItemRecord.type : (primary?.type ?? '')
@@ -267,7 +232,6 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   const handleExtrusionChange = useCallback(
     (next: ExtrusionSettingsState | null) => {
       if (!primary) return
-      const pending = { itemId: primary.id, revision, value: next }
       const cmd: EditorCommand = {
         op: 'setExtrusion',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
@@ -300,17 +264,16 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             }
           : null,
       }
-      void dispatchOptimistic(pending, setOptimisticExtrusion, () =>
+      sendExtrusion(next, () =>
         useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_EXTRUSION' }),
       )
     },
-    [compositionIdOpt, primary, revision],
+    [compositionIdOpt, primary, sendExtrusion],
   )
 
   const handleLayerMaterialChange = useCallback(
     (next: LayerMaterial3DState | null) => {
       if (!primary || !canEditLayerMaterial) return
-      const pending = { itemId: primary.id, revision, value: next }
       const cmd: EditorCommand = {
         op: 'setMaterial3d',
         ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
@@ -327,17 +290,17 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             }
           : null,
       }
-      void dispatchOptimistic(pending, setOptimisticLayerMaterial, () =>
+      sendLayerMaterial(next, () =>
         useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' }),
       )
     },
-    [canEditLayerMaterial, compositionIdOpt, primary, revision],
+    [canEditLayerMaterial, compositionIdOpt, primary, sendLayerMaterial],
   )
 
   const handleGltfChange = useCallback(
     (next: GltfModelState) => {
       if (!primary) return
-      void dispatchOptimistic({ itemId: primary.id, revision, value: next }, setOptimisticGltf, () =>
+      sendGltfModel(next, () =>
         dispatchItemFieldPatch(
           primary.id,
           buildGltfFlatFieldPatch(next),
@@ -346,7 +309,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
         ),
       )
     },
-    [primary, revision],
+    [primary, sendGltfModel],
   )
 
   if (!primary) return null

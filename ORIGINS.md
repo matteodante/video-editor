@@ -385,6 +385,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/ui/use-after-menu.ts` | `v2` | runs what a menu entry starts once the menu has given the focus back |
 | `desktop/packages/editor-ui/src/features/timeline/hooks/use-follow-playhead.ts` | `v2` | scrolls the timeline to a playhead that left the view |
 | `desktop/packages/editor-ui/src/features/timeline/hooks/use-follow-playhead.test.ts` | `v2` | Vitest specs for following the playhead |
+| `desktop/packages/editor-ui/src/features/editor/hooks/use-sent-value.ts` | `v2` | shows a sent value until the project stores it, with its test |
+| `desktop/packages/editor-ui/src/features/editor/hooks/use-sent-value.test.ts` | `v2` | tests of the above |
 | `desktop/packages/editor-ui/src/features/editor/hooks/use-store-pending-drafts.ts` | `v2` | stores typed text when the selection changes or the page ends |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/keyed-and-stored.ts` | `v2` | keys for the animated part of an edit and stored values for the rest, as one undo step |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |

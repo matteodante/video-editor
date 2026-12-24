@@ -21,7 +21,6 @@ import {
   createDefaultLight3D,
   createDefaultMotionBlur3D,
   createDefaultSky3D,
-  dispatchSceneEnvironment,
   hydrateScene3DEnvironment,
   normalizeExtrusion,
   normalizeGltfModel,
@@ -29,6 +28,7 @@ import {
   normalizeLight3D,
   supportsLayerMaterial3D,
 } from './index'
+import { sceneEnvironmentCommand } from './scene-controls'
 
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
@@ -170,37 +170,16 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
     expect(html).toContain('data-testid="layer-material-reflection"')
   })
 
-  it.each([-1, 1])('bounds sky rotation and clears only the rejected edit (%i)', async (sign) => {
+  it.each([-1, 1])('bounds sky rotation (%i)', (sign) => {
     const value = hydrateScene3DEnvironment({
       sky: { kind: 'image', mediaId: 'pano', rotationDeg: sign * 360_001 },
     })
     expect(value.sky?.rotationDeg).toBe(sign * 360_000)
-    const pending = { revision: 1, compId: 'sequence', value }
-    let current: Parameters<typeof dispatchSceneEnvironment>[0] | null = null
-    const dispatch = vi.spyOn(useSessionStore.getState(), 'dispatchCommand')
-      .mockRejectedValue(new Error('Rejected scene settings'))
-    try {
-      const submit = () => dispatchSceneEnvironment(pending, (update) => {
-        current = typeof update === 'function' ? update(current) : update
-      })
-      const first = submit()
-      expect(current).toBe(pending)
-      await first
-      expect(current).toBeNull()
-      expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
-        op: 'setScene3dSettings',
-        composition_id: 'sequence',
-        patch: { sky: { rotationDeg: sign * 360_000 } },
-      })
-
-      const second = submit()
-      const newer = { ...pending }
-      current = newer
-      await second
-      expect(current).toBe(newer)
-    } finally {
-      dispatch.mockRestore()
-    }
+    expect(sceneEnvironmentCommand(value, 'sequence')).toMatchObject({
+      op: 'setScene3dSettings',
+      composition_id: 'sequence',
+      patch: { sky: { rotationDeg: sign * 360_000 } },
+    })
   })
 
   it('renders Scene3DEnvironmentPanel with linear shading, sky, and fog controls', () => {

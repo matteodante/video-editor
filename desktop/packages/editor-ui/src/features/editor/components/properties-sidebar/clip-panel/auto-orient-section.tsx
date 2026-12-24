@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Compass } from 'lucide-react'
 import {
@@ -13,6 +13,7 @@ import {
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
+import { useSentValue } from '../../../hooks/use-sent-value'
 import { PropertyRow, PropertySection } from '../components'
 import { isLayer3d } from './composition-3d'
 import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
@@ -43,14 +44,7 @@ export const AutoOrientSection = memo(function AutoOrientSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCompositionId, item, lastCommittedDoc, revision])
 
-  const [optimistic, setOptimistic] = useState<{ revision: number; mode: AutoOrientMode } | null>(
-    null,
-  )
-  useEffect(() => {
-    setOptimistic(null)
-  }, [activeCompositionId, item.id, lastCommittedDoc, revision])
-
-  const mode = optimistic && optimistic.revision === revision ? optimistic.mode : hydratedMode
+  const [mode, sendMode] = useSentValue(`${activeCompositionId ?? ''}/${item.id}`, hydratedMode)
 
   const offered = is3d
     ? MODES
@@ -59,15 +53,16 @@ export const AutoOrientSection = memo(function AutoOrientSection({
   const handleChange = useCallback(
     (next: string) => {
       const chosen = parseAutoOrientMode(next)
-      setOptimistic({ revision, mode: chosen })
-      void dispatchItemFieldPatch(
-        item.id,
-        { autoOrient: chosen },
-        { type: 'SET_AUTO_ORIENT', payload: { id: item.id, mode: chosen } },
-        item,
+      sendMode(chosen, () =>
+        dispatchItemFieldPatch(
+          item.id,
+          { autoOrient: chosen },
+          { type: 'SET_AUTO_ORIENT', payload: { id: item.id, mode: chosen } },
+          item,
+        ),
       )
     },
-    [item, revision],
+    [item, sendMode],
   )
 
   return (

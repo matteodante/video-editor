@@ -198,35 +198,31 @@ function CameraFields({
       cameraAtPlayhead({ camera: stored, frame: shownFrame, evaluated, keyframes, canvasWidth }),
     [canvasWidth, evaluated, keyframes, shownFrame, stored],
   )
-  // The edit shows at once and gives way to the engine's answer.
-  const revision = useSessionStore((s) => s.revision)
+  // The edit shows at once and gives way to the engine's answer about it, not about an earlier one.
   const [pending, setPending] = useState<{
     frame: number
-    revision: number
     camera: SceneCamera
+    isStored: boolean
   } | null>(null)
-  const answered = evaluated !== null || isPlaying
+  const isAnswered = pending?.isStored === true && (evaluated !== null || isPlaying)
   useEffect(() => {
-    // An answer about the document before the edit says nothing about it.
-    if (answered) setPending((edit) => (edit?.revision === revision ? edit : null))
-  }, [answered, atPlayhead, revision])
+    if (isAnswered) setPending(null)
+  }, [isAnswered])
   const shown = pending?.frame === frame ? pending.camera : atPlayhead
 
   const handleChange = useCallback(
     (changed: Partial<SceneCamera>) => {
       const at = usePlaybackStore.getState().currentFrame
-      const { revision: before, flush, submitTypedCommand } = useSessionStore.getState()
+      const { flush, submitTypedCommand } = useSessionStore.getState()
       const next = { ...shown, ...changed }
       const commands = cameraEditCommands({ shown, next, frame: at, canvasWidth, compositionId })
       if (commands.length === 0) return
-      const edit = { frame: at, revision: before, camera: next }
+      const edit = { frame: at, camera: next, isStored: false }
       setPending(edit)
       submitTypedCommand(commands, { type: 'UPDATE_CAMERA' })
-      // A refused edit leaves the revision where it was, and no answer comes to replace it.
-      void flush().then(() => {
-        if (useSessionStore.getState().revision !== before) return
-        setPending((current) => (current === edit ? null : current))
-      })
+      void flush().then(() =>
+        setPending((current) => (current === edit ? { ...edit, isStored: true } : current)),
+      )
     },
     [canvasWidth, compositionId, shown],
   )

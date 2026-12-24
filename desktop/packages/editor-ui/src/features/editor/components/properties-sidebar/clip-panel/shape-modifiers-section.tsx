@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Compass } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
@@ -6,6 +6,7 @@ import {
   useCompositionNavigationStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
+import { useSentValue } from '../../../hooks/use-sent-value'
 import { PropertySection } from '../components'
 import {
   ShapeModifierInspector,
@@ -52,36 +53,25 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCompositionId, lastCommittedDoc, primary, revision])
 
-  const [optimisticModifiers, setOptimisticModifiers] = useState<{
-    itemId: string
-    revision: number
-    value: ShapeModifierEntry[]
-  } | null>(null)
-
-  useEffect(() => {
-    setOptimisticModifiers(null)
-  }, [activeCompositionId, itemId, lastCommittedDoc, revision])
-
-  const modifiers =
-    optimisticModifiers &&
-    optimisticModifiers.itemId === itemId &&
-    optimisticModifiers.revision === revision
-      ? optimisticModifiers.value
-      : hydratedModifiers
+  const [modifiers, sendModifiers] = useSentValue(
+    `${activeCompositionId ?? ''}/${itemId}`,
+    hydratedModifiers,
+  )
 
   const handleModifiersChange = useCallback(
     (next: ShapeModifierEntry[]) => {
       if (!primary) return
-      setOptimisticModifiers({ itemId: primary.id, revision, value: next })
-      void dispatchItemMetadataPatch(
-        primary.id,
-        'shapeModifiers',
-        next.length > 0 ? next : null,
-        { type: 'UPDATE_SHAPE_MODIFIERS', payload: { id: primary.id } },
-        primary,
+      sendModifiers(next, () =>
+        dispatchItemMetadataPatch(
+          primary.id,
+          'shapeModifiers',
+          next.length > 0 ? next : null,
+          { type: 'UPDATE_SHAPE_MODIFIERS', payload: { id: primary.id } },
+          primary,
+        ),
       )
     },
-    [primary, revision],
+    [primary, sendModifiers],
   )
 
   if (!primary) return null

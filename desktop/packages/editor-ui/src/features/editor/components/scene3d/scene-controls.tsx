@@ -1,5 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Axis3d, Camera, Plus, Sun } from 'lucide-react'
 import type { EditorCommand } from '@editor/host-bridge'
@@ -18,11 +17,11 @@ import { createOverlayLayerTrack } from '@/features/editor/deps/timeline-utils'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { isNullLayer } from '@/shared/timeline/null-layer'
 import { useSelectionStore } from '@/shared/state/selection'
+import { useSentValue } from '../../hooks/use-sent-value'
 import { CameraControls } from './camera-controls'
 import { cameraAtFrame } from './camera-edit'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
 import { LightInspector } from './light-inspector'
-import { dispatchOptimistic } from './optimistic'
 import { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
 import {
   collectProjectSkyImages,
@@ -32,21 +31,13 @@ import {
   type Scene3DEnvironmentState,
 } from './types'
 
-interface PendingEnvironment {
-  revision: number
-  compId: string | null
-  value: Scene3DEnvironmentState
-}
-
-export async function dispatchSceneEnvironment(
-  pending: PendingEnvironment,
-  setPending: Dispatch<SetStateAction<PendingEnvironment | null>>,
-) {
-  const { compId, value: next } = pending
-  if (next.sky?.kind === 'image' && !next.sky.mediaId) return
-  const cmd: EditorCommand = {
+export function sceneEnvironmentCommand(
+  next: Scene3DEnvironmentState,
+  compositionId: string | null,
+): EditorCommand {
+  return {
     op: 'setScene3dSettings',
-    ...(compId ? { composition_id: compId } : {}),
+    ...(compositionId ? { composition_id: compositionId } : {}),
     patch: {
       linearShading: next.linearShading,
       sky: next.sky ? { ...next.sky, enabled: true } : { enabled: false },
@@ -54,9 +45,6 @@ export async function dispatchSceneEnvironment(
       motionBlur: next.motionBlur ? { ...next.motionBlur, enabled: true } : { enabled: false },
     },
   }
-  return dispatchOptimistic(pending, setPending, () =>
-    useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_SCENE3D_SETTINGS' }),
-  )
 }
 
 interface OpenScene {
@@ -112,7 +100,6 @@ export const SceneControls = memo(function SceneControls({
   const { compositionId } = scene
   const duration = useSceneDuration(compositionId)
   const lastCommittedDoc = useSessionStore((s) => s.lastCommittedDoc)
-  const revision = useSessionStore((s) => s.revision)
   const mediaItems = useMediaLibraryStore((s) => s.mediaItems)
 
   const cameras = useMemo(
@@ -137,23 +124,9 @@ export const SceneControls = memo(function SceneControls({
     [items],
   )
 
-  const [pendingEnvironment, setPendingEnvironment] = useState<PendingEnvironment | null>(null)
-  const [pendingLights, setPendingLights] = useState<{
-    revision: number
-    compId: string | null
-    value: Light3DState[]
-  } | null>(null)
-  useEffect(() => {
-    setPendingEnvironment(null)
-    setPendingLights(null)
-  }, [compositionId, lastCommittedDoc, revision])
-
-  const isCurrent = (pending: { revision: number; compId: string | null } | null) =>
-    pending !== null && pending.revision === revision && pending.compId === compositionId
-  const environment = isCurrent(pendingEnvironment)
-    ? pendingEnvironment!.value
-    : storedEnvironment
-  const lights = isCurrent(pendingLights) ? pendingLights!.value : storedLights
+  const sceneScope = compositionId ?? ''
+  const [environment, sendEnvironment] = useSentValue(sceneScope, storedEnvironment)
+  const [lights, sendLightList] = useSentValue(sceneScope, storedLights)
 
   const skyImages = useMemo(
     () =>
@@ -197,11 +170,11 @@ export const SceneControls = memo(function SceneControls({
 
   const sendLights = useCallback(
     (value: Light3DState[], cmd: EditorCommand, type: string) => {
-      void dispatchOptimistic({ revision, compId: compositionId, value }, setPendingLights, () =>
+      sendLightList(value, () =>
         useSessionStore.getState().dispatchCommand(cmd, { type }),
       )
     },
-    [compositionId, revision],
+    [sendLightList],
   )
 
   const handleAddLight = useCallback(() => {
@@ -272,12 +245,16 @@ export const SceneControls = memo(function SceneControls({
 
   const handleEnvironmentChange = useCallback(
     (value: Scene3DEnvironmentState) => {
-      void dispatchSceneEnvironment(
-        { revision, compId: compositionId, value },
-        setPendingEnvironment,
+      if (value.sky?.kind === 'image' && !value.sky.mediaId) return
+      sendEnvironment(value, () =>
+        useSessionStore
+          .getState()
+          .dispatchCommand(sceneEnvironmentCommand(value, compositionId), {
+            type: 'SET_SCENE3D_SETTINGS',
+          }),
       )
     },
-    [compositionId, revision],
+    [compositionId, sendEnvironment],
   )
 
   return (
