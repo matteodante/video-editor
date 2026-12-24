@@ -238,7 +238,9 @@
           "detail": "{{count}} arquivo processado de clipe está ausente ({{clips}}).",
           "detail_one": "{{count}} arquivo processado de clipe está ausente ({{clips}}).",
           "detail_other": "{{count}} arquivos processados de clipe estão ausentes ({{clips}}).",
-          "fix": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente o arquivo ausente antes de exportar."
+          "fix": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente os arquivos ausentes antes de exportar.",
+          "fix_one": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente o arquivo ausente antes de exportar.",
+          "fix_other": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente os arquivos ausentes antes de exportar."
         },
         "large-file-risk": {
           "title": "Arquivo de exportação grande esperado",

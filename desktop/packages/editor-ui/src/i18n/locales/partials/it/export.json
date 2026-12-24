@@ -238,7 +238,9 @@
           "detail": "{{count}} file elaborato della clip è mancante ({{clips}}).",
           "detail_one": "{{count}} file elaborato della clip è mancante ({{clips}}).",
           "detail_other": "{{count}} file elaborati della clip sono mancanti ({{clips}}).",
-          "fix": "Apri {{clips}} nell'ispettore della clip per ripristinare o scaricare di nuovo il file mancante prima di esportare."
+          "fix": "Apri {{clips}} nell'ispettore della clip per ripristinare o scaricare di nuovo i file mancanti prima di esportare.",
+          "fix_one": "Apri {{clips}} nell'ispettore della clip per ripristinare o scaricare di nuovo il file mancante prima di esportare.",
+          "fix_other": "Apri {{clips}} nell'ispettore della clip per ripristinare o scaricare di nuovo i file mancanti prima di esportare."
         },
         "large-file-risk": {
           "title": "Previsto un file di esportazione grande",

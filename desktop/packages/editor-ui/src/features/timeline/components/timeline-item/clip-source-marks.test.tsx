@@ -136,6 +136,7 @@ describe('ClipSourceMarks timeline source-range projection', () => {
     expect(html).toContain('data-testid="clip-source-mark"')
     expect(html).toContain('left:20%')
     expect(html).toContain('50%')
-    expect(html).toContain('Frames 20–69 are cleaned.')
+    expect(html).toContain('data-tooltip="Frames 20–69 are cleaned."')
+    expect(html).not.toContain(' title=')
   })
 })

@@ -238,7 +238,9 @@
           "detail": "{{count}} processed clip file is missing ({{clips}}).",
           "detail_one": "{{count}} processed clip file is missing ({{clips}}).",
           "detail_other": "{{count}} processed clip files are missing ({{clips}}).",
-          "fix": "Open {{clips}} in the clip inspector to restore or download the missing file before exporting."
+          "fix": "Open {{clips}} in the clip inspector to restore or download the missing files before exporting.",
+          "fix_one": "Open {{clips}} in the clip inspector to restore or download the missing file before exporting.",
+          "fix_other": "Open {{clips}} in the clip inspector to restore or download the missing files before exporting."
         },
         "large-file-risk": {
           "title": "Large export file expected",

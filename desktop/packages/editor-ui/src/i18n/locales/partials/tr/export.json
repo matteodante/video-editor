@@ -238,7 +238,9 @@
           "detail": "{{count}} işlenmiş klip dosyası eksik ({{clips}}).",
           "detail_one": "{{count}} işlenmiş klip dosyası eksik ({{clips}}).",
           "detail_other": "{{count}} işlenmiş klip dosyası eksik ({{clips}}).",
-          "fix": "Dışa aktarmadan önce eksik dosyayı geri yüklemek veya yeniden indirmek için klip denetçisinde {{clips}} öğesini açın."
+          "fix": "Dışa aktarmadan önce eksik dosyaları geri yüklemek veya yeniden indirmek için klip denetçisinde {{clips}} öğesini açın.",
+          "fix_one": "Dışa aktarmadan önce eksik dosyayı geri yüklemek veya yeniden indirmek için klip denetçisinde {{clips}} öğesini açın.",
+          "fix_other": "Dışa aktarmadan önce eksik dosyaları geri yüklemek veya yeniden indirmek için klip denetçisinde {{clips}} öğesini açın."
         },
         "large-file-risk": {
           "title": "Büyük dışa aktarma dosyası bekleniyor",

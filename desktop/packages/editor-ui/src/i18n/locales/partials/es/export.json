@@ -238,7 +238,9 @@
           "detail": "Falta {{count}} archivo de clip procesado ({{clips}}).",
           "detail_one": "Falta {{count}} archivo de clip procesado ({{clips}}).",
           "detail_other": "Faltan {{count}} archivos de clip procesados ({{clips}}).",
-          "fix": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar el archivo antes de exportar."
+          "fix": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar los archivos faltantes antes de exportar.",
+          "fix_one": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar el archivo faltante antes de exportar.",
+          "fix_other": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar los archivos faltantes antes de exportar."
         },
         "large-file-risk": {
           "title": "Se espera un archivo de exportación grande",

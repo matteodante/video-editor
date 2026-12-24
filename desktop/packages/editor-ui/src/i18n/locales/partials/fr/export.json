@@ -238,7 +238,9 @@
           "detail": "{{count}} fichier de clip traité est manquant ({{clips}}).",
           "detail_one": "{{count}} fichier de clip traité est manquant ({{clips}}).",
           "detail_other": "{{count}} fichiers de clip traités sont manquants ({{clips}}).",
-          "fix": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau le fichier manquant avant d’exporter."
+          "fix": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau les fichiers manquants avant d’exporter.",
+          "fix_one": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau le fichier manquant avant d’exporter.",
+          "fix_other": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau les fichiers manquants avant d’exporter."
         },
         "large-file-risk": {
           "title": "Fichier d’export volumineux attendu",
