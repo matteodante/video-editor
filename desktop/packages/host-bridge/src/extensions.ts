@@ -27,6 +27,12 @@ export interface ClipPropertySectionProps {
   readonly items: readonly unknown[]
 }
 
+export interface ClipSourceMark {
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly label: string
+}
+
 export interface ClipInspectorTabIconProps {
   readonly className?: string
 }
@@ -234,6 +240,7 @@ export interface EditorExtensions {
   readonly previewOverlays?: readonly ComponentType<PreviewOverlayProps>[]
   readonly clipPropertySections?: readonly ComponentType<ClipPropertySectionProps>[]
   readonly clipInspectorTabs?: readonly ClipInspectorTabExtension[]
+  readonly clipSourceMarks?: (item: unknown) => readonly ClipSourceMark[]
   readonly mediaLifecycle?: MediaLifecycleExtension
   readonly animatableProperties?: AnimatablePropertiesExtension
   readonly colorProfiles?: ColorProfilesExtension

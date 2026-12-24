@@ -380,6 +380,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-edit-menu-items.tsx` | `v2` | the clip menu's cut, copy, paste, duplicate, split, rename, speed and export entries |
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-rename-field.tsx` | `v2` | name of a clip changed on the timeline |
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-rename-field.test.ts` | `v2` | Vitest specs for renaming a clip |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-source-marks.tsx` | `v2` | extension source-frame range strips projected onto timeline clips through trim, speed, and reverse |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-source-marks.test.tsx` | `v2` | Vitest specs for timeline clip source-range mark projection and rendering |
 | `desktop/packages/editor-ui/src/features/editor/components/auto-save-controller.tsx` | `v2` | auto save and typed text of the open project, in every workspace |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/use-typed-text.ts` | `v2` | the text typed in a number or name field until it is stored |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/name-field.tsx` | `v2` | the name of a camera, light or animator, stored as one undo step |

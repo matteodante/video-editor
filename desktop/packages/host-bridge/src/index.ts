@@ -134,6 +134,7 @@ export type {
   ClipInspectorTabExtension,
   ClipInspectorTabIconProps,
   ClipPropertySectionProps,
+  ClipSourceMark,
   ColorProfileOption,
   ColorProfilesExtension,
   EditorExtensions,
