@@ -37,8 +37,30 @@ async function resolveProjectPath(explicitPath, env = process.env) {
     throw new Error('No project path provided: pass projectPath or set EDITOR_PROJECT.')
   }
   const abs = path.resolve(candidate)
-  if (!existsSync(abs)) {
-    throw new Error(`Project file does not exist: ${abs}`)
+  let stat = null
+  try {
+    stat = await fs.stat(abs)
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      throw new Error(`Project file does not exist: ${abs}`)
+    }
+    throw err
+  }
+  if (stat.isDirectory()) {
+    const inside = path.join(abs, 'project.json')
+    let insideStat = null
+    try {
+      insideStat = await fs.stat(inside)
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err
+    }
+    if (insideStat?.isFile()) {
+      return inside
+    }
+    throw new Error(`${abs} is a folder, not a project.json`)
+  }
+  if (!stat.isFile()) {
+    throw new Error(`Project path is not a file: ${abs}`)
   }
   return abs
 }
@@ -1280,11 +1302,17 @@ export function resolveEditorCliBin() {
   const envBin = process.env.EDITOR_CLI_BIN
   if (envBin && existsSync(envBin)) return path.resolve(envBin)
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
+  const roots = [
+    ...(process.env.CARGO_TARGET_DIR ? [path.resolve(process.env.CARGO_TARGET_DIR)] : []),
+    ...['../../../../target', '../../../../../target', '../../../../../../../target'].map((rel) =>
+      path.resolve(here, rel),
+    ),
+  ]
   let best = null
   let bestMtime = -1
-  for (const rel of ['../../../../target', '../../../../../target', '../../../../../../../target']) {
+  for (const root of roots) {
     for (const profile of ['release', 'debug']) {
-      const candidate = path.resolve(here, rel, profile, exe)
+      const candidate = path.join(root, profile, exe)
       if (!existsSync(candidate)) continue
       const mtime = statSync(candidate).mtimeMs
       if (mtime > bestMtime) {
@@ -1939,8 +1967,17 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         throw new Error('`mediaPath` is required for `probe`.')
       }
       const absMediaPath = path.resolve(args.mediaPath)
-      if (!existsSync(absMediaPath)) {
-        throw new Error(`Media file does not exist: ${absMediaPath}`)
+      let mediaStat = null
+      try {
+        mediaStat = await fs.stat(absMediaPath)
+      } catch (err) {
+        if (err?.code === 'ENOENT') {
+          throw new Error(`Media file does not exist: ${absMediaPath}`)
+        }
+        throw err
+      }
+      if (mediaStat.isDirectory()) {
+        throw new Error(`${absMediaPath} is a folder, not a media file`)
       }
       const cli = resolveEditorCliBin()
       const { stdout } = await execEditorCli(cli, ['probe', absMediaPath], { maxBuffer: 10 * 1024 * 1024 })
@@ -1974,12 +2011,14 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
             throw new Error(`Composition not found in project: ${compositionId}`)
           }
         }
-      } else if (process.env.EDITOR_PROJECT && existsSync(path.resolve(process.env.EDITOR_PROJECT))) {
-        projectPath = path.resolve(process.env.EDITOR_PROJECT)
-        try {
-          projectDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
-        } catch {
-          projectDoc = null
+      } else if (process.env.EDITOR_PROJECT) {
+        projectPath = await resolveProjectPath(undefined).catch(() => null)
+        if (projectPath) {
+          try {
+            projectDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+          } catch {
+            projectDoc = null
+          }
         }
       }
 
@@ -2008,8 +2047,17 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
 
       const markAt = args.markAt ?? 'beats'
       if (!['beats', 'bars'].includes(markAt)) throw new Error('`beats` `markAt` is "beats" or "bars".')
-      if (!existsSync(mediaPath)) {
-        throw new Error(`Audio/media file does not exist: ${mediaPath}`)
+      let mediaStat = null
+      try {
+        mediaStat = await fs.stat(mediaPath)
+      } catch (err) {
+        if (err?.code === 'ENOENT') {
+          throw new Error(`Audio/media file does not exist: ${mediaPath}`)
+        }
+        throw err
+      }
+      if (mediaStat.isDirectory()) {
+        throw new Error(`${mediaPath} is a folder, not a media file`)
       }
       const { beats, bars, ...song } = (await songBeats(mediaPath, {
         '--bpm': args.bpm,

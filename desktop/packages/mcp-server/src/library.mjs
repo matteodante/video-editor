@@ -494,7 +494,22 @@ async function reserveProjectId(root) {
 }
 
 async function readSourceProject(from) {
-  const file = path.resolve(from)
+  let file = path.resolve(from)
+  let stat = null
+  try {
+    stat = await fs.stat(file)
+  } catch (err) {
+    if (err?.code === 'ENOENT') throw new Error(`Project file does not exist: ${file}`)
+    throw err
+  }
+  if (stat.isDirectory()) {
+    const inside = path.join(file, 'project.json')
+    const insideStat = await fs.stat(inside).catch(() => null)
+    if (!insideStat?.isFile()) {
+      throw new Error(`${file} is a folder, not a project.json`)
+    }
+    file = inside
+  }
   const doc = await readJson(file)
   if (!doc) throw new Error(`Project file does not exist: ${file}`)
   if (doc.schemaVersion !== '2.1') {

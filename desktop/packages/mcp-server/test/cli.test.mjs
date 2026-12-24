@@ -358,6 +358,53 @@ test('run, frame and export do not hang or read stdin when given files and stdin
   })
 })
 
+test('project folder resolves to project.json inside it, and non-project folders fail cleanly without EISDIR', async () => {
+  await withLibraries(1, async ({ dir, projectPath, out }) => {
+    const projectDir = path.dirname(projectPath)
+    const emptyFolder = path.join(dir, 'not-a-project')
+    await fs.mkdir(emptyFolder)
+
+    // Passing the project folder works for run, frame, and export.
+    const runDirRes = await cli(['run', projectDir, '--inspect'])
+    assert.equal(runDirRes.code, 0, runDirRes.stderr)
+    assert.equal(JSON.parse(runDirRes.stdout).project.id, 'p1')
+
+    const exportDirRes = await cli([
+      'export',
+      projectDir,
+      out,
+      '--codec',
+      'h264',
+      '--audio-codec',
+      'none',
+      '--from',
+      '0',
+      '--to',
+      '1',
+    ])
+    assert.equal(exportDirRes.code, 0, exportDirRes.stderr)
+    assert.equal(JSON.parse(exportDirRes.stdout).status, 'completed')
+
+    // Passing a folder without project.json fails cleanly with exit 1 and no EISDIR.
+    for (const argv of [
+      ['run', emptyFolder, '--inspect'],
+      ['frame', emptyFolder, '0'],
+      ['export', emptyFolder, out],
+    ]) {
+      const failed = await cli(argv)
+      assert.equal(failed.code, 1, argv.join(' '))
+      assert.match(failed.stderr, /is a folder, not a project\.json/)
+      assert.doesNotMatch(failed.stderr, /EISDIR/)
+    }
+
+    // Passing a folder to probe fails cleanly too.
+    const badProbe = await cli(['probe', emptyFolder])
+    assert.equal(badProbe.code, 1)
+    assert.match(badProbe.stderr, /is a folder, not a media file/)
+    assert.doesNotMatch(badProbe.stderr, /EISDIR/)
+  })
+})
+
 test('SVG files probe, generate media library thumbnails, and render frames', async () => {
   await withLibraries(1, async ({ dir, projectPath }) => {
     const svgPath = path.join(dir, 'badge.svg')
