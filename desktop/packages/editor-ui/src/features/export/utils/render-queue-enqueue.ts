@@ -150,6 +150,11 @@ export async function prepareNativeQueueSpecs(
       fromFrame: payload.fromFrame,
       toFrame: payload.toFrame,
       overwrite: true,
+      ...(job.clientSettings.noEditList &&
+      !isSeq &&
+      (codec === 'h264' || codec.startsWith('hevc'))
+        ? { noEditList: true }
+        : {}),
       ...(sidecarSrtPath && sidecarSrtContent ? { sidecarSrtPath, sidecarSrtContent } : {}),
     })
   }

@@ -397,11 +397,16 @@ test('project folder resolves to project.json inside it, and non-project folders
       assert.doesNotMatch(failed.stderr, /EISDIR/)
     }
 
-    // Passing a folder to probe fails cleanly too.
+    // Passing a folder to probe or import_media fails cleanly too.
     const badProbe = await cli(['probe', emptyFolder])
     assert.equal(badProbe.code, 1)
     assert.match(badProbe.stderr, /is a folder, not a media file/)
     assert.doesNotMatch(badProbe.stderr, /EISDIR/)
+
+    const badImport = await cli(['import-media', emptyFolder, '--project-path', projectPath])
+    assert.equal(badImport.code, 1)
+    assert.match(badImport.stderr, /is a folder, not a media file/)
+    assert.doesNotMatch(badImport.stderr, /EISDIR/)
   })
 })
 

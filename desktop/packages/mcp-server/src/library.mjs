@@ -280,7 +280,9 @@ async function statFile(filePath) {
   } catch (err) {
     if (err.code !== 'ENOENT') throw err
   }
-  if (!stat?.isFile()) throw new Error(`Media file does not exist: ${filePath}`)
+  if (!stat) throw new Error(`Media file does not exist: ${filePath}`)
+  if (stat.isDirectory()) throw new Error(`${filePath} is a folder, not a media file`)
+  if (!stat.isFile()) throw new Error(`Media path is not a file: ${filePath}`)
   return { filePath, fileName: path.basename(filePath), fileSize: stat.size, fileLastModified: Math.trunc(stat.mtimeMs) }
 }
 

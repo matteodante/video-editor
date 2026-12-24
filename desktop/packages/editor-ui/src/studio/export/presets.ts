@@ -218,6 +218,24 @@ export function resolvePilotPreset(
   return resolveProfile(profile, context)
 }
 
+export function shouldUseNoEditList(params: {
+  noEditList?: boolean
+  exportMode: 'video' | 'audio'
+  videoContainer: string
+  codec: ExportSettings['codec']
+  deliveryPresetId: string | null
+  hdr?: unknown
+}): boolean {
+  return (
+    Boolean(params.noEditList) &&
+    params.exportMode === 'video' &&
+    params.videoContainer === 'mp4' &&
+    params.codec === 'h264' &&
+    params.deliveryPresetId === null &&
+    !params.hdr
+  )
+}
+
 export function findActivePilotPresetId(
   container: string,
   settings: ExportSettings,

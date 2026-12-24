@@ -2273,6 +2273,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
 
       let markersWritten = 0
       let revision = typeof projectDoc?.revision === 'number' ? projectDoc.revision : undefined
+      const warnings = []
       if (writeMarkers) {
         if (!projectPath || !projectDoc) {
           projectPath = await resolveProjectPath(args.projectPath)
@@ -2283,6 +2284,8 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
             `Unsupported project schemaVersion ${JSON.stringify(projectDoc?.schemaVersion)}; schema "2.1" is required.`,
           )
         }
+        const openWarning = await checkOpenProjectWarning(projectPath)
+        if (openWarning) warnings.push(openWarning)
         const markerContainer = targetComp ?? projectDoc?.timeline
         const existingMarkers = Array.isArray(markerContainer?.markers) ? [...markerContainer.markers] : []
         const takenFrames = new Set(existingMarkers.map((m) => m.frame))
@@ -2337,6 +2340,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
                 barFrames,
                 markersWritten,
                 ...(revision !== undefined && { revision }),
+                ...(warnings.length > 0 && { warnings }),
               },
               null,
               2,

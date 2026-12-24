@@ -208,4 +208,38 @@ describe('render-queue-enqueue', () => {
       prepareNativeQueueSpecs([audioJob], [], { resolvePath: async (rel) => `/ws/${rel}` }),
     ).rejects.toThrow(/Audio-only export is not supported/)
   })
+
+  it('forwards noEditList=true onto NativeRenderQueueJobSpec for H.264/HEVC Instagram Reel jobs only', async () => {
+    const reelJob = makeJob({
+      fileName: 'reel.mp4',
+      nativeCodec: 'h264',
+      clientSettings: mapRequestedClientSettings(
+        { ...BASE_SETTINGS, codec: 'h264', noEditList: true },
+        60,
+      ).clientSettings,
+    })
+    const plainJob = makeJob({
+      id: 'job-2',
+      fileName: 'plain.mp4',
+      nativeCodec: 'h264',
+      clientSettings: mapRequestedClientSettings(BASE_SETTINGS, 60).clientSettings,
+    })
+    const exrJob = makeJob({
+      id: 'job-3',
+      fileName: 'seq',
+      nativeCodec: 'exr_16f',
+      clientSettings: mapRequestedClientSettings(
+        { ...BASE_SETTINGS, codec: 'h264', noEditList: true },
+        60,
+      ).clientSettings,
+    })
+    const specs = await prepareNativeQueueSpecs(
+      [reelJob, plainJob, exrJob],
+      [],
+      { resolvePath: async (rel) => `/ws/${rel}` },
+    )
+    expect(specs[0]?.noEditList).toBe(true)
+    expect(specs[1]?.noEditList).toBeUndefined()
+    expect(specs[2]?.noEditList).toBeUndefined()
+  })
 })

@@ -99,60 +99,60 @@ async function readProjectIfValid(root: WorkspaceRoot, id: string): Promise<Proj
 export async function getAllProjects(): Promise<Project[]> {
   const root = requireWorkspaceRoot()
   try {
-    const index = await readWorkspaceIndex(root)
-    const dirEntries = await listDirectory(root, [PROJECTS_DIR])
-    const diskDirIds = new Set(
-      dirEntries.filter((entry) => entry.kind === 'directory').map((entry) => entry.name),
-    )
+    return await withKeyLock(INDEX_LOCK_KEY, async () => {
+      const index = await readWorkspaceIndex(root)
+      const dirEntries = await listDirectory(root, [PROJECTS_DIR])
+      const diskDirIds = new Set(
+        dirEntries.filter((entry) => entry.kind === 'directory').map((entry) => entry.name),
+      )
 
-    const seenIds = new Set<string>()
-    const projects: Project[] = []
-    let needsPersist = false
+      const seenDirIds = new Set<string>()
+      const loaded: Array<{ dirId: string; project: Project }> = []
+      let needsPersist = false
 
-    for (const entry of index.projects) {
-      if (seenIds.has(entry.id) || !diskDirIds.has(entry.id)) {
-        needsPersist = true
-        continue
+      for (const entry of index.projects) {
+        if (seenDirIds.has(entry.id) || !diskDirIds.has(entry.id)) {
+          needsPersist = true
+          continue
+        }
+        const project = await readProjectIfValid(root, entry.id)
+        if (!project) {
+          needsPersist = true
+          continue
+        }
+        seenDirIds.add(entry.id)
+        loaded.push({ dirId: entry.id, project })
+        if (project.name !== entry.name || project.updatedAt !== entry.updatedAt) {
+          needsPersist = true
+        }
       }
-      const project = await readProjectIfValid(root, entry.id)
-      if (!project) {
+
+      for (const dirId of diskDirIds) {
+        if (seenDirIds.has(dirId)) continue
+        const project = await readProjectIfValid(root, dirId)
+        if (!project) continue
+        seenDirIds.add(dirId)
+        loaded.push({ dirId, project })
         needsPersist = true
-        continue
       }
-      seenIds.add(entry.id)
-      projects.push(project)
-      if (project.name !== entry.name || project.updatedAt !== entry.updatedAt) {
-        needsPersist = true
-      }
-    }
 
-    for (const dirId of diskDirIds) {
-      if (seenIds.has(dirId)) continue
-      const project = await readProjectIfValid(root, dirId)
-      if (!project) continue
-      seenIds.add(dirId)
-      projects.push(project)
-      needsPersist = true
-    }
+      loaded.sort((a, b) => (b.project.updatedAt ?? 0) - (a.project.updatedAt ?? 0))
 
-    projects.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-
-    if (needsPersist) {
-      const reconciled: WorkspaceIndexEntry[] = projects.map((project) => ({
-        id: project.id,
-        name: project.name,
-        updatedAt: project.updatedAt,
-      }))
-      await withKeyLock(INDEX_LOCK_KEY, async () => {
+      if (needsPersist) {
+        const reconciled: WorkspaceIndexEntry[] = loaded.map(({ dirId, project }) => ({
+          id: dirId,
+          name: project.name,
+          updatedAt: project.updatedAt,
+        }))
         try {
           await writeWorkspaceIndex(root, reconciled)
         } catch (error) {
           logger.warn('getAllProjects: could not persist reconciled index.json', error)
         }
-      })
-    }
+      }
 
-    return projects
+      return loaded.map(({ project }) => project)
+    })
   } catch (error) {
     logger.error('getAllProjects failed', error)
     throw new Error('Failed to load projects from workspace', { cause: error })

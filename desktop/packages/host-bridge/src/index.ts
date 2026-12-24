@@ -460,6 +460,8 @@ export interface NativeRenderQueueJobSpec {
   readonly fromFrame?: number
   readonly toFrame?: number
   readonly overwrite?: boolean
+  /** Disable MP4 `elst` edit lists (with AAC priming compensation) when requested by a delivery profile. */
+  readonly noEditList?: boolean
   /** Optional absolute path for a sidecar `.srt` written atomically when the job completes. */
   readonly sidecarSrtPath?: string
   /** Optional SRT file body written beside `outPath` (or to `sidecarSrtPath`) when the job completes. */

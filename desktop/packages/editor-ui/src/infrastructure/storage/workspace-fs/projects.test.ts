@@ -147,3 +147,20 @@ test('getAllProjects prunes removed folders from index.json and avoids rewriting
   expect(second.map((p) => p.id)).toEqual(['keep-1'])
   expect(fake.writeCounts.get('index.json')).toBe(writesAfterReconcile)
 })
+
+test('getAllProjects keys reconciled index entries by folder name so copied folders do not rewrite repeatedly', async () => {
+  fake.dirs.add('projects/copied-folder')
+  fake.files.set(
+    'projects/copied-folder/project.json',
+    JSON.stringify(makeProject('original-internal-id', 'Copied Film', 500)),
+  )
+
+  const first = await getAllProjects()
+  expect(first.map((p) => p.name)).toEqual(['Copied Film'])
+  const writesAfterFirst = fake.writeCounts.get('index.json') ?? 0
+  expect(writesAfterFirst).toBe(1)
+
+  const second = await getAllProjects()
+  expect(second.map((p) => p.name)).toEqual(['Copied Film'])
+  expect(fake.writeCounts.get('index.json')).toBe(writesAfterFirst)
+})

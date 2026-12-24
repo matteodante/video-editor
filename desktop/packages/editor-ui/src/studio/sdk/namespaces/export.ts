@@ -234,14 +234,20 @@ function presetContext(): PresetContext | undefined {
  * with the preset (Meta's Reel asks for 128 kbps AAC). `setSettings` refuses `audioBitrate`, so a job gets it
  * only this way. Undefined when no preset states one.
  */
-function presetAudioBitrate(
+function presetExportOverrides(
   settings: ExtendedExportSettings,
   container: string,
-): string | undefined {
+): { audioBitrate?: string; noEditList?: boolean } {
   const context = presetContext()
-  if (!context) return undefined
+  if (!context) return {}
   const id = findActivePilotPresetId(container, settings, context)
-  return id === null ? undefined : resolvePilotPreset(id, context)?.settings.audioBitrate
+  if (id === null) return {}
+  const preset = resolvePilotPreset(id, context)?.settings
+  if (!preset) return {}
+  return {
+    ...(preset.audioBitrate !== undefined ? { audioBitrate: preset.audioBitrate } : {}),
+    ...(preset.noEditList ? { noEditList: true } : {}),
+  }
 }
 
 /** `studio.export.presets`: the dialog's presets, resolved for the open project. */
@@ -302,9 +308,11 @@ async function start(options: ExportStartInput = {}): Promise<ExportJobInfo> {
   const name = requireName(options.name)
   const range = resolveStartRange(options, settings.renderWholeProject === true)
   const baseSettings: ExtendedExportSettings = settings
-  const audioBitrate = presetAudioBitrate(baseSettings, baseSettings.videoContainer ?? 'mp4')
+  const presetOverrides = presetExportOverrides(baseSettings, baseSettings.videoContainer ?? 'mp4')
   const exportSettings: ExtendedExportSettings =
-    audioBitrate === undefined ? baseSettings : { ...baseSettings, audioBitrate }
+    Object.keys(presetOverrides).length === 0
+      ? baseSettings
+      : { ...baseSettings, ...presetOverrides }
 
   let job: RenderJob
   try {

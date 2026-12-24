@@ -81,6 +81,7 @@ import {
   getPilotPresets,
   isPilotPresetId,
   resolvePilotPreset,
+  shouldUseNoEditList,
   type PresetContext,
 } from '@/studio/export/presets'
 import {
@@ -374,6 +375,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
         rateControl: 'variable',
         videoBitrate: undefined,
         smartCopy: false,
+        noEditList: false,
         resolution: { width: projectWidth, height: projectHeight },
       }))
       return
@@ -445,6 +447,14 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   const buildExtendedSettings = (): ExtendedExportSettings => ({
     ...settings,
+    noEditList: shouldUseNoEditList({
+      noEditList: settings.noEditList,
+      exportMode,
+      videoContainer,
+      codec: settings.codec,
+      deliveryPresetId: selectedDeliveryPresetId,
+      hdr,
+    }),
     sourceVideo,
     mode: exportMode,
     videoContainer,
@@ -667,6 +677,23 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     if (videoContainer !== HDR_CONTAINER) setVideoContainer(HDR_CONTAINER)
     if (settings.codec !== HDR_CODEC) setSettings((prev) => ({ ...prev, codec: HDR_CODEC }))
   }, [hdr, settings.codec, videoContainer])
+
+  // Clear edit-list-free muxing whenever the user switches away from MP4 H.264 or picks a delivery/HDR path.
+  useEffect(() => {
+    if (
+      settings.noEditList &&
+      !shouldUseNoEditList({
+        noEditList: settings.noEditList,
+        exportMode,
+        videoContainer,
+        codec: settings.codec,
+        deliveryPresetId: selectedDeliveryPresetId,
+        hdr,
+      })
+    ) {
+      setSettings((prev) => (prev.noEditList ? { ...prev, noEditList: false } : prev))
+    }
+  }, [exportMode, hdr, selectedDeliveryPresetId, settings.codec, settings.noEditList, videoContainer])
 
   useEffect(() => {
     if (!open || view !== 'settings') {

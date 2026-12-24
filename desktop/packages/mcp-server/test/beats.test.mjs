@@ -216,3 +216,22 @@ test('a clip inside a composition hints compositionId when omitted and marks the
     assert.equal(after.timeline.compositions[0].markers.length, 6)
   })
 })
+
+test('beats with writeMarkers: true warns when .project-open.json names a live PID', async () => {
+  await withSong(WALTZ, async ({ project, beats }) => {
+    const markerPath = path.join(path.dirname(project), '.project-open.json')
+    await fs.writeFile(markerPath, JSON.stringify({ pid: process.pid, projectId: 'p', openedAt: Date.now() }))
+
+    // Read-only beats analysis emits no open-project warning.
+    const readOnly = await beats({ projectPath: project, clipId: 'music' })
+    assert.equal(readOnly.warnings, undefined)
+
+    // Writing markers while open succeeds and includes the open-project warning.
+    const written = await beats({ projectPath: project, clipId: 'music', writeMarkers: true })
+    assert.equal(written.markersWritten, 6)
+    assert.ok(
+      written.warnings?.some((w) => w.includes('currently open in the desktop app') && w.includes(`PID ${process.pid}`)),
+      `expected open-project warning on beats writeMarkers, got ${JSON.stringify(written.warnings)}`,
+    )
+  })
+})

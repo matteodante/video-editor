@@ -166,8 +166,9 @@ function ProjectsIndex() {
   const projects = useProjects()
   const error = useProjectsError()
   const { loadProjects, updateProject } = useProjectActions()
+  const hasLoadedOnceRef = useRef(false)
 
-  const showInitialLoadingSpinner = isLoading && projects.length === 0
+  const showInitialLoadingSpinner = isLoading && !hasLoadedOnceRef.current && projects.length === 0
 
   useEffect(() => {
     let active = true
@@ -186,6 +187,7 @@ function ProjectsIndex() {
           logger.warn('Live project list refresh failed:', err)
         })
         .finally(() => {
+          hasLoadedOnceRef.current = true
           inFlight = false
           if (queued && active) {
             queued = false

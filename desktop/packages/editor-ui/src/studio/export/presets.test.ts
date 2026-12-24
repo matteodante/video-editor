@@ -4,6 +4,7 @@ import {
   findActivePilotPresetId,
   getPilotPresets,
   resolvePilotPreset,
+  shouldUseNoEditList,
   type PresetContext,
 } from './presets'
 
@@ -66,5 +67,23 @@ describe('shared export profiles', () => {
     expect(prores.settings.codec).toBe('prores')
     expect(prores.settings.proResProfile).toBe('hq')
     expect(prores.numbers.bitDepth).toBe(10)
+  })
+
+  it('clears noEditList whenever container, codec, mode, delivery preset, or HDR leaves MP4 H.264', () => {
+    const base = {
+      noEditList: true,
+      exportMode: 'video' as const,
+      videoContainer: 'mp4',
+      codec: 'h264' as const,
+      deliveryPresetId: null,
+      hdr: undefined,
+    }
+    expect(shouldUseNoEditList(base)).toBe(true)
+    expect(shouldUseNoEditList({ ...base, codec: 'h265' })).toBe(false)
+    expect(shouldUseNoEditList({ ...base, videoContainer: 'mkv' })).toBe(false)
+    expect(shouldUseNoEditList({ ...base, videoContainer: 'mov' })).toBe(false)
+    expect(shouldUseNoEditList({ ...base, deliveryPresetId: 'prores-4444' })).toBe(false)
+    expect(shouldUseNoEditList({ ...base, hdr: 'pq' })).toBe(false)
+    expect(shouldUseNoEditList({ ...base, exportMode: 'audio' })).toBe(false)
   })
 })
