@@ -1,9 +1,10 @@
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClipSourceMark } from '@editor/host-bridge'
 import { useEditorExtensions } from '@/extensions'
 import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
 import type { TimelineItem } from '@/types/timeline'
+import { useItemsStore } from '../../stores/items-store'
 
 export interface ProjectedSourceMark {
   readonly startFrame: number
@@ -80,13 +81,16 @@ export const ClipSourceMarks = memo(function ClipSourceMarks({
 }) {
   const { i18n } = useTranslation()
   const clipSourceMarks = useEditorExtensions().clipSourceMarks
+  // Subscribe to the latest item reference so extension fields (which TimelineItem's memo
+  // comparator does not list) still update the edge strip immediately without rerendering thumbnails.
+  const liveItem = useItemsStore(useCallback((s) => s.itemById[item.id], [item.id])) ?? item
   const segments = useMemo(() => {
     if (!clipSourceMarks) return []
-    const raw = clipSourceMarks(item)
-    return raw.length > 0 ? projectSourceMarksToTimeline(item, raw, fps) : []
+    const raw = clipSourceMarks(liveItem)
+    return raw.length > 0 ? projectSourceMarksToTimeline(liveItem, raw, fps) : []
     // Recompute localized mark labels when UI language switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipSourceMarks, item, fps, i18n.language])
+  }, [clipSourceMarks, liveItem, fps, i18n.language])
 
   if (segments.length === 0) return null
 

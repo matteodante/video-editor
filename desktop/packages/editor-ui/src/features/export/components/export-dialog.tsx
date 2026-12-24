@@ -300,11 +300,17 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       durationInFrames: exportRange.duration,
       width: projectWidth,
       height: projectHeight,
-      tracks,
+      tracks: tracks.map((track) => ({
+        ...track,
+        items:
+          track.items && track.items.length > 0
+            ? track.items
+            : items.filter((item) => item.trackId === track.id),
+      })),
       transitions,
       keyframes,
     }),
-    [exportRange.duration, fps, keyframes, projectHeight, projectWidth, tracks, transitions],
+    [exportRange.duration, fps, items, keyframes, projectHeight, projectWidth, tracks, transitions],
   )
 
   const resolutionOptions = useMemo(() => {
@@ -693,6 +699,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       settings: settingsForPreflight,
       fps,
       composition: preflightComposition,
+      items,
       durationFrames: exportRange.duration,
       supportedVideoCodecs: supportedVideoCodecs ?? [],
       brokenMediaIds,
@@ -714,6 +721,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     exportRange.duration,
     fps,
     hasTranscriptSubtitles,
+    items,
     open,
     preflightComposition,
     renderWholeProject,

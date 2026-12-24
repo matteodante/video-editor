@@ -45,6 +45,7 @@ export interface AssessExportPreflightOptions {
   offlineAudioContextAvailable?: boolean
   audioEncoderSupported?: boolean
   brokenMediaIds?: string[]
+  items?: readonly TimelineItem[]
   compositions?: readonly { readonly id: string; readonly items: readonly TimelineItem[] }[]
   missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
   smartCopyAssessment?: SmartCopyAssessment
@@ -95,9 +96,16 @@ function hasAudibleItem(tracks: TimelineTrack[]): boolean {
 
 function collectReachableItems(
   tracks: TimelineTrack[],
+  extraItems: readonly TimelineItem[] = [],
   compositions: readonly { readonly id: string; readonly items: readonly TimelineItem[] }[] = [],
 ): TimelineItem[] {
-  const rootItems = tracks.flatMap((track) => track.items ?? [])
+  const seenItemIds = new Set<string>()
+  const rootItems: TimelineItem[] = []
+  for (const item of [...tracks.flatMap((track) => track.items ?? []), ...extraItems]) {
+    if (seenItemIds.has(item.id)) continue
+    seenItemIds.add(item.id)
+    rootItems.push(item)
+  }
   if (compositions.length === 0) return rootItems
   const compById = new Map(compositions.map((comp) => [comp.id, comp]))
   const collected: TimelineItem[] = []
@@ -489,6 +497,7 @@ export async function assessExportPreflight({
   offlineAudioContextAvailable = typeof OfflineAudioContext !== 'undefined',
   audioEncoderSupported,
   brokenMediaIds = [],
+  items = [],
   compositions = [],
   missingFilesOf = getEditorExtensions().missingFilesOf,
   smartCopyAssessment,
@@ -514,7 +523,7 @@ export async function assessExportPreflight({
     deliveryCodec,
   )
   const tracks = composition.tracks ?? []
-  const reachableItems = collectReachableItems(tracks, compositions)
+  const reachableItems = collectReachableItems(tracks, items, compositions)
   const referencedMediaIds = collectTimelineMediaIds(reachableItems)
   const brokenReferencedCount = brokenMediaIds.filter((mediaId) =>
     referencedMediaIds.has(mediaId),

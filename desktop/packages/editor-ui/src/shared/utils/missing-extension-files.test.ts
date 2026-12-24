@@ -131,6 +131,39 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
     expect(check?.severity).toBe('error')
     expect(check?.detailParams).toMatchObject({ count: 1, clips: 'Alpine Shot' })
     expect(check?.fixParams).toMatchObject({ clips: 'Alpine Shot' })
+
+    // Also catches missing extension files passed via flat `items` when `track.items` is empty (schema 2.1)
+    const flatResult = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 90,
+      supportedVideoCodecs: ['avc'],
+      composition: {
+        fps: 30,
+        durationInFrames: 90,
+        width: 1280,
+        height: 720,
+        tracks: [
+          {
+            id: 't1',
+            name: 'V1',
+            height: 60,
+            locked: false,
+            visible: true,
+            muted: false,
+            solo: false,
+            order: 0,
+            items: [],
+          },
+        ],
+      },
+      items: [compRef],
+      compositions: [{ id: 'comp-1', items: [nestedClip] }],
+    })
+    expect(flatResult.canExport).toBe(false)
+    expect(
+      flatResult.checks.find((c) => c.id === 'missing-extension-files-blocks-export')?.detailParams,
+    ).toMatchObject({ count: 1, clips: 'Alpine Shot' })
   })
 
   it('assertShadowPiecesPresent only refuses missing pieces overlapping the exported range and localizes errors', async () => {
