@@ -3,7 +3,9 @@ import { create } from 'zustand'
 import { InlineNameField } from '@/shared/ui/property-controls'
 import { updateItems } from '../../stores/actions'
 import { useItemsStore } from '../../stores/items-store'
-import { getSynchronizedLinkedItems } from '../../utils/linked-items'
+import { isLinkedSelectionEnabled } from '../../stores/actions/edit/shared'
+import { resolveEffectiveTrackStates } from '../../utils/group-utils'
+import { filterUnlockedItemIds, getSynchronizedLinkedItems } from '../../utils/linked-items'
 
 /** The clip whose name is being changed on the timeline. */
 const useClipRenameStore = create<{ itemId: string | null }>(() => ({ itemId: null }))
@@ -12,10 +14,14 @@ export function beginClipRename(itemId: string): void {
   useClipRenameStore.setState({ itemId })
 }
 
-/** Names a clip and the sound or picture that goes with it, in one undo step. */
+/** Names a clip, and the sound or picture that is edited with it, in one undo step. */
 export function renameClip(itemId: string, name: string): void {
-  const linked = getSynchronizedLinkedItems(useItemsStore.getState().items, itemId)
-  updateItems(linked.map(({ id }) => ({ id, updates: { label: name } })))
+  const { items, tracks } = useItemsStore.getState()
+  const ids = isLinkedSelectionEnabled()
+    ? getSynchronizedLinkedItems(items, itemId).map(({ id }) => id)
+    : [itemId]
+  const unlocked = filterUnlockedItemIds(items, resolveEffectiveTrackStates(tracks), ids)
+  updateItems(unlocked.map((id) => ({ id, updates: { label: name } })))
 }
 
 export function ClipRenameField({ itemId, left }: { itemId: string; left: number }) {

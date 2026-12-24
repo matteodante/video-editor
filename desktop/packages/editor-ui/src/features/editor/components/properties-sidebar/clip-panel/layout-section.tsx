@@ -191,7 +191,12 @@ const PositionAxisControl = memo(function PositionAxisControl({
   const displayedValue = liveValue ?? canonicalValue
 
   return (
-    <div className="flex min-w-0 grow basis-32 items-center gap-0.5">
+    <KeyedField
+      itemIds={itemIds}
+      property={axis}
+      outerClassName="grow basis-32"
+      className="flex items-center gap-0.5"
+    >
       <NumberInput
         value={displayedValue}
         onChange={onChange}
@@ -207,7 +212,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
         currentValue={0}
         getCurrentValue={getCurrentValue}
       />
-    </div>
+    </KeyedField>
   )
 })
 
@@ -604,15 +609,15 @@ export const LayoutSection = memo(function LayoutSection({
     [mediaTransformItems, resetTransform],
   )
 
+  // With the proportions locked, one size changes the other too.
+  const sizeProperties = (own: 'width' | 'height') =>
+    aspectLocked ? (['width', 'height'] as const) : own
+
   return (
     <PropertySection title={t('editor.layoutSection.transform')} icon={Move} defaultOpen={true}>
       {/* Position */}
       <PropertyRow label={t('editor.layoutSection.position')}>
-        <KeyedField
-          itemIds={itemIds}
-          property={['x', 'y']}
-          className="flex items-start gap-1 w-full"
-        >
+        <div className="flex items-start gap-1 w-full">
           <div className="flex flex-1 min-w-0 flex-wrap gap-1">
             <PositionAxisControl
               axis="x"
@@ -629,42 +634,42 @@ export const LayoutSection = memo(function LayoutSection({
               onLiveChange={handleYLiveChange}
             />
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 flex-shrink-0"
-            onClick={handleResetPosition}
-            title={t('editor.layoutSection.resetPosition')}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </Button>
-        </KeyedField>
+          <KeyedField itemIds={itemIds} property={['x', 'y']} outerClassName="shrink-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 flex-shrink-0"
+              onClick={handleResetPosition}
+              title={t('editor.layoutSection.resetPosition')}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </Button>
+          </KeyedField>
+        </div>
       </PropertyRow>
 
       {/* Dimensions */}
       <PropertyRow label={t('editor.layoutSection.size')}>
-        <KeyedField
-          itemIds={itemIds}
-          property={['width', 'height']}
-          className="flex flex-wrap gap-1 w-full"
-        >
+        <div className="flex flex-wrap gap-1 w-full">
           <div className="flex min-w-0 grow basis-40 items-center gap-1">
-            <NumberInput
-              value={width}
-              onChange={handleWidthChange}
-              onLiveChange={handleWidthLiveChange}
-              label="W"
-              unit="px"
-              min={1}
-              max={7680}
-              step={1}
-              className="flex-1 min-w-0"
-            />
-            <KeyframeToggle
-              itemIds={itemIds}
-              property="width"
-              currentValue={demixValue(width, 100)}
-            />
+            <KeyedField itemIds={itemIds} property={sizeProperties('width')}>
+              <NumberInput
+                value={width}
+                onChange={handleWidthChange}
+                onLiveChange={handleWidthLiveChange}
+                label="W"
+                unit="px"
+                min={1}
+                max={7680}
+                step={1}
+                className="flex-1 min-w-0"
+              />
+              <KeyframeToggle
+                itemIds={itemIds}
+                property="width"
+                currentValue={demixValue(width, 100)}
+              />
+            </KeyedField>
             <Button
               variant="ghost"
               size="icon"
@@ -684,33 +689,37 @@ export const LayoutSection = memo(function LayoutSection({
             </Button>
           </div>
           <div className="flex min-w-0 grow basis-40 items-center gap-1">
-            <NumberInput
-              value={height}
-              onChange={handleHeightChange}
-              onLiveChange={handleHeightLiveChange}
-              label="H"
-              unit="px"
-              min={1}
-              max={7680}
-              step={1}
-              className="flex-1 min-w-0"
-            />
-            <KeyframeToggle
-              itemIds={itemIds}
-              property="height"
-              currentValue={demixValue(height, 100)}
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 flex-shrink-0"
-              onClick={handleResetScale}
-              title={t('editor.layoutSection.resetSize')}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </Button>
+            <KeyedField itemIds={itemIds} property={sizeProperties('height')}>
+              <NumberInput
+                value={height}
+                onChange={handleHeightChange}
+                onLiveChange={handleHeightLiveChange}
+                label="H"
+                unit="px"
+                min={1}
+                max={7680}
+                step={1}
+                className="flex-1 min-w-0"
+              />
+              <KeyframeToggle
+                itemIds={itemIds}
+                property="height"
+                currentValue={demixValue(height, 100)}
+              />
+            </KeyedField>
+            <KeyedField itemIds={itemIds} property={['width', 'height']} outerClassName="shrink-0">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 flex-shrink-0"
+                onClick={handleResetScale}
+                title={t('editor.layoutSection.resetSize')}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </Button>
+            </KeyedField>
           </div>
-        </KeyedField>
+        </div>
       </PropertyRow>
 
       <MediaFitRow items={items} />
@@ -744,13 +753,14 @@ export const LayoutSection = memo(function LayoutSection({
 
       {mediaTransformItems.length > 0 && (
         <PropertyRow label={t('editor.layoutSection.anchor')}>
-          <KeyedField
-            itemIds={mediaTransformItemIds}
-            property={['anchorX', 'anchorY']}
-            className="flex items-start gap-1 w-full"
-          >
+          <div className="flex items-start gap-1 w-full">
             <div className="flex flex-1 min-w-0 flex-wrap gap-1">
-              <div className="flex min-w-0 grow basis-32 items-center gap-0.5">
+              <KeyedField
+                itemIds={mediaTransformItemIds}
+                property="anchorX"
+                outerClassName="grow basis-32"
+                className="flex items-center gap-0.5"
+              >
                 <NumberInput
                   value={mediaAnchorX}
                   onChange={handleAnchorXChange}
@@ -765,8 +775,13 @@ export const LayoutSection = memo(function LayoutSection({
                   property="anchorX"
                   currentValue={demixValue(mediaAnchorX, 0)}
                 />
-              </div>
-              <div className="flex min-w-0 grow basis-32 items-center gap-0.5">
+              </KeyedField>
+              <KeyedField
+                itemIds={mediaTransformItemIds}
+                property="anchorY"
+                outerClassName="grow basis-32"
+                className="flex items-center gap-0.5"
+              >
                 <NumberInput
                   value={mediaAnchorY}
                   onChange={handleAnchorYChange}
@@ -781,18 +796,24 @@ export const LayoutSection = memo(function LayoutSection({
                   property="anchorY"
                   currentValue={demixValue(mediaAnchorY, 0)}
                 />
-              </div>
+              </KeyedField>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 flex-shrink-0"
-              onClick={handleResetAnchor}
-              title={t('editor.layoutSection.resetAnchor')}
+            <KeyedField
+              itemIds={mediaTransformItemIds}
+              property={['anchorX', 'anchorY']}
+              outerClassName="shrink-0"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </Button>
-          </KeyedField>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 flex-shrink-0"
+                onClick={handleResetAnchor}
+                title={t('editor.layoutSection.resetAnchor')}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </Button>
+            </KeyedField>
+          </div>
         </PropertyRow>
       )}
 

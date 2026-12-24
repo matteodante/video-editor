@@ -26,6 +26,8 @@ import { useItemsStore } from '../../stores/items-store'
 import { notifyRefusedChange } from '../../stores/session-refusal'
 import { getActiveSessionCompositionId, useSessionStore } from '../../stores/session-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
+import { resolveEffectiveTrackStates } from '../../utils/group-utils'
+import { filterUnlockedItemIds } from '../../utils/linked-items'
 import { beginClipRename } from './clip-rename-field'
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4]
@@ -41,7 +43,11 @@ async function pasteAtPlayhead(): Promise<void> {
   if (await settlePendingItemCut()) pasteTimelineClipboard(currentFrame)
 }
 
-function setLeftOutOfExport(ids: readonly string[], isLeftOut: boolean): void {
+/** Clips on a locked track stay as they are. */
+export function setLeftOutOfExport(selectedIds: string[], isLeftOut: boolean): void {
+  const { items, tracks } = useItemsStore.getState()
+  const ids = filterUnlockedItemIds(items, resolveEffectiveTrackStates(tracks), selectedIds)
+  if (ids.length === 0) return
   const compositionId = getActiveSessionCompositionId()
   const commands = ids.map((id) => ({
     op: 'setGuide' as const,
@@ -53,7 +59,7 @@ function setLeftOutOfExport(ids: readonly string[], isLeftOut: boolean): void {
     .getState()
     .dispatchCommand(
       { op: 'batch', composition_id: compositionId, commands },
-      { type: 'UPDATE_ITEM', payload: { ids: [...ids] } },
+      { type: 'UPDATE_ITEM', payload: { ids } },
     )
     .then((delta) => {
       if (delta) useTimelineSettingsStore.getState().markDirty()

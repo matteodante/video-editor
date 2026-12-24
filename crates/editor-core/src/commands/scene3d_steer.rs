@@ -246,19 +246,23 @@ fn steered(
     frame: i64,
     camera_move: &CameraMove,
 ) -> Result<CameraValues, SessionError> {
-    let around = |pivot: &Option<[f64; 3]>| pivot.map_or_else(|| rig.default_pivot(), DVec3::from);
+    let around = |pivot: &Option<[f64; 3]>| match pivot.map(DVec3::from) {
+        None => Ok(rig.default_pivot()),
+        Some(pivot) if pivot.is_finite() => Ok(pivot),
+        Some(_) => Err(invalid("`pivot` must be finite")),
+    };
     Ok(match camera_move {
         CameraMove::Orbit {
             yaw_deg,
             pitch_deg,
             pivot,
-        } => rig.orbit(*yaw_deg, *pitch_deg, around(pivot)),
-        CameraMove::Pan { x, y, pivot } => rig.pan(*x, *y, around(pivot)),
+        } => rig.orbit(*yaw_deg, *pitch_deg, around(pivot)?),
+        CameraMove::Pan { x, y, pivot } => rig.pan(*x, *y, around(pivot)?),
         CameraMove::Dolly { factor, pivot } => {
             if !factor.is_finite() || *factor <= 0.0 {
                 return Err(invalid("`factor` must be finite and > 0"));
             }
-            rig.dolly(*factor, around(pivot))
+            rig.dolly(*factor, around(pivot)?)
         }
         CameraMove::Look {
             yaw_deg,

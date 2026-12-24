@@ -6,7 +6,7 @@ use crate::session::Session;
 use glam::{Mat4, Vec3};
 
 /// Cameras that stand differently: plain, rolled, turned, on a parent, looking at a point.
-const RIGS: [(&str, &str); 8] = [
+const RIGS: [(&str, &str); 10] = [
     (
         "one node",
         r#""mode": "oneNode", "position": [0, 0, -1000]"#,
@@ -39,9 +39,19 @@ const RIGS: [(&str, &str); 8] = [
         "two nodes, on a parent",
         r#""mode": "twoNode", "position": [0, -100, -900], "pointOfInterest": [0, 50, 0], "parentId": "base""#,
     ),
+    (
+        "two nodes, looking aside",
+        r#""mode": "twoNode", "position": [0, 0, -1000], "pointOfInterest": [0, 0, 0], "orientation": [0, 45, 0], "rotation": [0, 0, 30]"#,
+    ),
+    (
+        BEHIND,
+        r#""mode": "twoNode", "position": [0, 0, -1000], "pointOfInterest": [0, 0, 0], "orientation": [0, 120, 0]"#,
+    ),
 ];
 
 const FRONT: &str = RIGS[0].1;
+/// Its point of interest is behind it, so it is not in the picture.
+const BEHIND: &str = "two nodes, looking back";
 
 fn key_lanes(properties: &[(&str, f64, f64)]) -> String {
     let lanes: Vec<String> = properties
@@ -227,6 +237,9 @@ fn a_pan_takes_what_is_as_deep_as_the_pivot_along_with_the_pointer() {
             pivot: None,
         };
         let moved = after(&session, &steer(20, slide));
+        if name == BEHIND {
+            continue;
+        }
         let there = seen(before, 20, pivot) + Vec3::new(40.0, -25.0, 0.0);
         near(seen(&moved, 20, pivot), there, 0.1, name);
     }
@@ -313,21 +326,54 @@ fn an_aim_and_a_frame_put_the_layer_in_the_middle_and_keep_the_horizon() {
             .fold(0.0, f32::max);
         assert!((reach - 0.9).abs() < 0.001, "{name}: {reach}");
     }
-    let session = session(RIGS[1].1, "");
-    let aim = CameraMove::Aim {
-        item_id: "card".into(),
-    };
-    let roll = |project: &Project| {
+    for (name, camera) in RIGS.iter().filter(|(name, _)| !name.contains("parent")) {
+        let session = session(camera, "");
+        let item_id = || "card".to_owned();
+        for turn in [
+            CameraMove::Aim { item_id: item_id() },
+            CameraMove::Frame { item_id: item_id() },
+        ] {
+            let (was, is) = (
+                roll(session.project()),
+                roll(&after(&session, &steer(20, turn))),
+            );
+            assert!((was - is).abs() < 0.01, "{name}: {was} {is}");
+        }
+    }
+}
+
+/// How far the picture leans, from the scene's up in it.
+fn roll(project: &Project) -> f32 {
+    let view = state(project, 20).view;
+    let up = Vec3::new(view[4], view[5], view[6]);
+    (up.x).atan2(-up.y).to_degrees()
+}
+
+#[test]
+fn a_look_and_an_orbit_go_the_same_way_from_every_rig() {
+    // Where the camera looks, in the axes of the picture before the move.
+    let ahead = |project: &Project| {
         let view = state(project, 20).view;
-        // The scene's right as the picture shows it, seen along the horizon.
-        let up = Vec3::new(view[4], view[5], view[6]);
-        (up.x).atan2(-up.y).to_degrees()
+        Vec3::new(view[2], view[6], view[10])
     };
-    let (was, is) = (
-        roll(session.project()),
-        roll(&after(&session, &steer(20, aim))),
-    );
-    assert!((was - is).abs() < 0.01, "{was} {is}");
+    for (name, camera) in RIGS {
+        let session = session(camera, "");
+        let before = session.project();
+        let view = Mat4::from_cols_array(&state(before, 20).view);
+        for (yaw, pitch) in [(20.0, 0.0), (0.0, 20.0)] {
+            let looked = after(&session, &steer(20, look(yaw, pitch, None)));
+            let turned = view.transform_vector3(ahead(&looked));
+            let along = if yaw > 0.0 { turned.x } else { turned.y };
+            assert!(along > 0.2, "{name}: {yaw} {pitch}: {turned}");
+            if name == BEHIND {
+                continue;
+            }
+            let round = after(&session, &steer(20, orbit(yaw, pitch, None)));
+            let went = view.transform_vector3(eye(&round, 20) - eye(before, 20));
+            let along = if yaw > 0.0 { went.x } else { went.y };
+            assert!(along > 0.0, "{name}: {yaw} {pitch}: {went}");
+        }
+    }
 }
 
 #[test]
@@ -642,6 +688,21 @@ fn says_what_is_wrong() {
             ),
             "`factor`",
         );
+    }
+    let nowhere = Some([f64::NAN, 0.0, 0.0]);
+    for turn in [
+        orbit(5.0, 0.0, nowhere),
+        CameraMove::Pan {
+            x: 40.0,
+            y: 0.0,
+            pivot: nowhere,
+        },
+        CameraMove::Dolly {
+            factor: 0.5,
+            pivot: nowhere,
+        },
+    ] {
+        refused(steer(20, turn), "`pivot`");
     }
     let place = r#"{"type": "place", "aperture": -1}"#;
     refused(

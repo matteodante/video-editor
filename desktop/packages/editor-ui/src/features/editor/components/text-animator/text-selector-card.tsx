@@ -31,7 +31,7 @@ interface SelectorCardProps {
   selector: TextSelector
   index: number
   itemIds: string[]
-  onChange: (next: TextSelector) => void
+  onChange: (next: TextSelector, animatedIds?: readonly string[]) => void
   onRemove: () => void
 }
 
@@ -134,7 +134,7 @@ function RangeSelectorFields({
   animatorId: string
   selector: TextRangeSelector
   itemIds: string[]
-  onChange: (next: TextRangeSelector) => void
+  onChange: (next: TextRangeSelector, animatedIds?: readonly string[]) => void
 }) {
   const { t } = useTranslation()
   const isPct = selector.units === 'percent'
@@ -208,7 +208,7 @@ function RangeSelectorFields({
           max={max}
           step={step}
           unit={unit}
-          onChange={(v) => onChange({ ...selector, [param]: v })}
+          onChange={(v, animatedIds) => onChange({ ...selector, [param]: v }, animatedIds)}
         />
       ))}
 
@@ -247,7 +247,7 @@ function WigglySelectorFields({
   animatorId: string
   selector: TextWigglySelector
   itemIds: string[]
-  onChange: (next: TextWigglySelector) => void
+  onChange: (next: TextWigglySelector, animatedIds?: readonly string[]) => void
 }) {
   const { t } = useTranslation()
 
@@ -273,7 +273,7 @@ function WigglySelectorFields({
           max={max}
           step={step}
           unit={unit}
-          onChange={(v) => onChange({ ...selector, [param]: v })}
+          onChange={(v, animatedIds) => onChange({ ...selector, [param]: v }, animatedIds)}
         />
       ))}
 

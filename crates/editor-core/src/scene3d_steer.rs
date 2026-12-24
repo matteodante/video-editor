@@ -197,7 +197,7 @@ impl CameraRig {
                 ViewAxes::looking(forward, axis(DVec3::NEG_Y).normalize_or(DVec3::NEG_Y))
             }
             CameraNodeMode::TwoNode => {
-                let base = self.level();
+                let base = self.base();
                 let axis = |v: DVec3| {
                     let v = turn * v;
                     base.right * v.x + base.up * v.y + base.forward * v.z
@@ -211,22 +211,20 @@ impl CameraRig {
         }
     }
 
-    /// The same view with a level horizon: for a two-node camera, the one toward its point of
-    /// interest.
+    /// Where a two-node camera looks before its own turn: at its point of interest.
+    fn base(&self) -> ViewAxes {
+        let toward = self.world(self.values.point_of_interest) - self.eye();
+        ViewAxes::looking(toward.normalize_or(DVec3::Z), self.scene_up())
+    }
+
+    /// The same view with a level horizon.
     fn level(&self) -> ViewAxes {
-        match self.mode {
-            CameraNodeMode::OneNode => {
-                let view = self.view();
-                if view.forward.cross(self.scene_up()).length_squared() < 1e-10 {
-                    return view;
-                }
-                ViewAxes::looking(view.forward, self.scene_up())
-            }
-            CameraNodeMode::TwoNode => {
-                let toward = self.world(self.values.point_of_interest) - self.eye();
-                ViewAxes::looking(toward.normalize_or(DVec3::Z), self.scene_up())
-            }
+        let view = self.view();
+        let is_steep = view.forward.cross(self.scene_up()).length_squared() < 1e-10;
+        if is_steep && self.mode == CameraNodeMode::OneNode {
+            return view;
         }
+        ViewAxes::looking(view.forward, self.scene_up())
     }
 
     /// What the camera turns around when nobody says: the point of interest, or the point in focus.
@@ -244,7 +242,7 @@ impl CameraRig {
         (point - self.eye()).dot(self.view().forward)
     }
 
-    /// The own turn that gives the picture `axes`, which look where the mode points the camera.
+    /// The rotation that gives the picture `axes`, from where this camera stands and points.
     fn rotation_toward(&self, axes: &ViewAxes) -> [f64; 3] {
         let total = match self.mode {
             CameraNodeMode::OneNode => {
@@ -253,8 +251,14 @@ impl CameraRig {
                 DQuat::from_mat3(&DMat3::from_cols(axes.right, -axes.up, axes.forward))
             }
             CameraNodeMode::TwoNode => {
-                let level = ViewAxes::looking(axes.forward, self.scene_up());
-                DQuat::from_rotation_z(-axes.roll_against(&level))
+                let base = self.base();
+                let within =
+                    |v: DVec3| DVec3::new(v.dot(base.right), v.dot(base.up), v.dot(base.forward));
+                DQuat::from_mat3(&DMat3::from_cols(
+                    within(axes.right),
+                    within(axes.up),
+                    within(axes.forward),
+                ))
             }
         };
         euler_near(
@@ -279,65 +283,53 @@ impl CameraRig {
             * DQuat::from_axis_angle(level.right, pitch.to_radians())
     }
 
-    /// Turns the whole camera around `pivot` and multiplies its distance to it.
-    fn moved(&self, turn: DQuat, pivot: DVec3, stretch: f64) -> CameraValues {
-        let place = |point: DVec3| pivot + turn * (point - pivot) * stretch;
-        let mut next = self.values;
-        next.position = self.local(place(self.eye()));
-        match self.mode {
-            CameraNodeMode::OneNode => {
-                let view = self.view();
-                next.rotation = self.rotation_toward(&ViewAxes {
-                    right: turn * view.right,
-                    up: turn * view.up,
-                    forward: turn * view.forward,
-                });
-            }
-            CameraNodeMode::TwoNode => {
-                next.point_of_interest =
-                    self.local(place(self.world(self.values.point_of_interest)));
-            }
+    /// This camera at `eye`, with a two-node one pointed at `target`, turned until the picture has
+    /// `axes`.
+    fn placed(&self, eye: DVec3, target: DVec3, axes: &ViewAxes) -> CameraValues {
+        let mut next = Self {
+            values: self.values,
+            ..*self
+        };
+        next.values.position = self.local(eye);
+        if self.mode == CameraNodeMode::TwoNode {
+            next.values.point_of_interest = self.local(target);
         }
-        next
+        next.values.rotation = next.rotation_toward(axes);
+        next.values
+    }
+
+    /// Turns the whole camera around `pivot` and multiplies its distance to it. `roll` then leans
+    /// the picture to the right.
+    fn moved(&self, turn: DQuat, roll: f64, pivot: DVec3, stretch: f64) -> CameraValues {
+        let place = |point: DVec3| pivot + turn * (point - pivot) * stretch;
+        let view = self.view();
+        let axes = ViewAxes {
+            right: turn * view.right,
+            up: turn * view.up,
+            forward: turn * view.forward,
+        };
+        self.placed(
+            place(self.eye()),
+            place(self.world(self.values.point_of_interest)),
+            &axes.rolled(roll),
+        )
     }
 
     /// Positive yaw takes the camera to its right, positive pitch takes it up.
     pub(crate) fn orbit(&self, yaw_deg: f64, pitch_deg: f64, pivot: DVec3) -> CameraValues {
-        self.moved(self.turn(-yaw_deg, -pitch_deg), pivot, 1.0)
+        self.moved(self.turn(-yaw_deg, -pitch_deg), 0.0, pivot, 1.0)
     }
 
     /// Multiplies the distance to `pivot`, but never comes closer to it than a pixel.
     pub(crate) fn dolly(&self, factor: f64, pivot: DVec3) -> CameraValues {
         let least = (1.0 / self.eye().distance(pivot)).min(1.0);
-        self.moved(DQuat::IDENTITY, pivot, factor.max(least))
+        self.moved(DQuat::IDENTITY, 0.0, pivot, factor.max(least))
     }
 
     /// Positive yaw looks to the right, positive pitch looks up, positive roll leans to the right.
     pub(crate) fn look(&self, yaw_deg: f64, pitch_deg: f64, roll_deg: f64) -> CameraValues {
         let turn = self.turn(yaw_deg, pitch_deg);
-        let roll = roll_deg.to_radians();
-        match self.mode {
-            CameraNodeMode::OneNode => {
-                let forward = turn * self.view().forward;
-                self.moved(
-                    DQuat::from_axis_angle(forward, roll) * turn,
-                    self.eye(),
-                    1.0,
-                )
-            }
-            CameraNodeMode::TwoNode => {
-                let mut next = self.moved(turn, self.eye(), 1.0);
-                if roll != 0.0 {
-                    next.rotation = euler_near(
-                        euler_quat(self.values.orientation).inverse()
-                            * self.own_turn()
-                            * DQuat::from_rotation_z(-roll),
-                        self.values.rotation,
-                    );
-                }
-                next
-            }
-        }
+        self.moved(turn, roll_deg.to_radians(), self.eye(), 1.0)
     }
 
     /// Slides the camera along the picture until what is as deep as `pivot` has moved by `x`, `y`
@@ -363,13 +355,7 @@ impl CameraRig {
     fn facing(&self, eye: DVec3, target: DVec3, forward: DVec3) -> CameraValues {
         let roll = self.view().roll_against(&self.level());
         let axes = ViewAxes::looking(forward, self.scene_up()).rolled(roll);
-        let mut next = self.values;
-        next.position = self.local(eye);
-        if self.mode == CameraNodeMode::TwoNode {
-            next.point_of_interest = self.local(target);
-        }
-        next.rotation = self.rotation_toward(&axes);
-        next
+        self.placed(eye, target, &axes)
     }
 
     fn toward(&self, target: DVec3) -> DVec3 {

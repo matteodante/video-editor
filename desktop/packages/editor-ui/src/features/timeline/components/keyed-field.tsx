@@ -7,7 +7,7 @@ import type { AnimatableProperty } from '@/types/keyframe'
 import { useItemsStore } from '../stores/items-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useTransitionsStore } from '../stores/transitions-store'
-import { getTypedValueBlock } from '../stores/actions/typed-value-actions'
+import { getSelectionValueBlock } from '../stores/actions/typed-value-actions'
 
 function useTypedValueBlock(
   itemIds: readonly string[],
@@ -19,16 +19,7 @@ function useTypedValueBlock(
   useTransitionsStore((s) => s.transitions)
   return usePlaybackStore(
     useCallback(
-      ({ currentFrame }) => {
-        for (const [index, item] of items.entries()) {
-          if (!item || !lanes[index]) continue
-          for (const property of properties) {
-            const block = getTypedValueBlock(item, lanes[index], property, currentFrame)
-            if (block) return block
-          }
-        }
-        return null
-      },
+      ({ currentFrame }) => getSelectionValueBlock(items, lanes, properties, currentFrame),
       [items, lanes, properties],
     ),
   )
@@ -42,11 +33,14 @@ export function KeyedField({
   itemIds,
   property,
   className = 'flex w-full items-center gap-1',
+  outerClassName = 'w-full',
   children,
 }: {
   itemIds: readonly string[]
   property: AnimatableProperty | readonly AnimatableProperty[] | null | undefined
   className?: string
+  /** Its place in the row around it. */
+  outerClassName?: string
   children: ReactNode
 }) {
   const { t } = useTranslation()
@@ -58,13 +52,13 @@ export function KeyedField({
   const block = useTypedValueBlock(itemIds, properties)
   return (
     <div
-      className="w-full min-w-0"
+      className={cn('min-w-0', outerClassName)}
       data-keyed-block={block ?? undefined}
       data-tooltip={
         block === 'outside'
           ? t('timeline.keyedField.outside')
           : block === 'transition'
-            ? t('timeline.keyframeEditor.keyframesBlockedTransition')
+            ? t('timeline.keyframeEditor.transitionBlocked')
             : undefined
       }
     >

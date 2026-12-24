@@ -115,6 +115,36 @@ fn a_directional_light_stands_on_its_way_to_the_target() {
 }
 
 #[test]
+fn a_directional_light_on_a_scaled_parent_stands_where_its_gizmo_starts() {
+    let mut project = project(STILL, "");
+    let base = project
+        .timeline
+        .layers
+        .iter_mut()
+        .find(|l| l.id == "base")
+        .expect("base");
+    base.transform_3d.scale = [200.0, 50.0, 100.0];
+    let sun = project
+        .timeline
+        .lights
+        .iter_mut()
+        .find(|l| l.id == "sun")
+        .expect("sun");
+    sun.parent_id = Some("base".into());
+    sun.direction = [1.0, 1.0, 0.0];
+    let front = layout(&project, CameraViewPreset::Front, None);
+    let sun = &front.lights[2].place;
+    let parent = world_matrix_3d(&Scene::root(&project), "base", 20).as_dmat4();
+    let [start, target] = [sun.position, sun.target.expect("target")]
+        .map(|p| parent.transform_point3(DVec3::from_array(p)));
+    assert!((start.distance(target) - 300.0).abs() < 0.01, "{start}");
+    let along = parent
+        .transform_vector3(DVec3::new(1.0, 1.0, 0.0))
+        .normalize();
+    assert!((target - start).normalize().abs_diff_eq(along, 1e-4));
+}
+
+#[test]
 fn a_layer_says_where_its_middle_is_in_the_scene() {
     let project = project(STILL, "");
     let front = layout(&project, CameraViewPreset::Front, None);

@@ -165,7 +165,8 @@ export function TextSpanEditors({
               />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <KeyedField itemIds={titleSizeIds} property="fontSize">
+              {/* The size of a title of one line can have keys, the size of another line cannot. */}
+              <KeyedField itemIds={index === 0 ? titleSizeIds : []} property="fontSize">
                 <NumberInput
                   label={t('editor.textSection.size')}
                   value={line.fontSize ?? 'mixed'}

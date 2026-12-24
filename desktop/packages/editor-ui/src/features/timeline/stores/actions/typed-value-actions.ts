@@ -1,8 +1,11 @@
 import { usePlaybackStore } from '@/shared/state/playback'
-import type {
-  AnimatableProperty,
-  ItemKeyframes,
-  TransformAnimatableProperty,
+import { getMappedSelectionEffectEntry } from '@/types/effects'
+import {
+  buildEffectAnimatableProperty,
+  parseEffectAnimatableProperty,
+  type AnimatableProperty,
+  type ItemKeyframes,
+  type TransformAnimatableProperty,
 } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import type { TransformProperties } from '@/types/transform'
@@ -49,10 +52,41 @@ export function getTypedValueBlock(
   return isInside ? 'transition' : 'outside'
 }
 
+/** The same property on another selected clip: an effect has an id of its own on each. */
+function propertyOn(
+  item: TimelineItem,
+  first: TimelineItem | undefined,
+  property: AnimatableProperty,
+): AnimatableProperty | null {
+  const parsed = parseEffectAnimatableProperty(property)
+  if (!parsed) return property
+  const own = getMappedSelectionEffectEntry(first?.effects, item.effects, parsed.effectId)
+  return own && buildEffectAnimatableProperty(parsed.gpuEffectType, own.id, parsed.paramKey)
+}
+
+/** `getTypedValueBlock` for the selected clips. `properties` are named as on the first of them. */
+export function getSelectionValueBlock(
+  items: readonly (TimelineItem | undefined)[],
+  lanes: readonly Lanes[],
+  properties: readonly AnimatableProperty[],
+  frame: number,
+): 'outside' | 'transition' | null {
+  for (const [index, item] of items.entries()) {
+    if (!item || !lanes[index]) continue
+    for (const property of properties) {
+      const own = propertyOn(item, items[0], property)
+      const block = own && getTypedValueBlock(item, lanes[index], own, frame)
+      if (block) return block
+    }
+  }
+  return null
+}
+
 /**
  * Stores one typed value on clips, as one undo step: a key under the playhead where the clip
- * animates `property`, its own value through `storeRest` elsewhere. A clip that `takesKey` leaves
- * out goes with the rest even when it is animated.
+ * animates `property`, its own value through `storeRest` elsewhere. An animated clip that can take no
+ * key here is left alone: its keys would hide the value. A clip that `takesKey` leaves out goes with
+ * the rest even when it is animated.
  */
 export function storeTypedValue(
   itemIds: readonly string[],
@@ -70,11 +104,10 @@ export function storeTypedValue(
     const item = itemById[id]
     if (!item) continue
     const lanes = keyframesByItemId[id]
-    const key = takesKey(item, lanes)
-      ? getAutoKeyframeOperation(item, lanes, property, value, frame)
-      : null
+    const isKeyed = takesKey(item, lanes)
+    const key = isKeyed ? getAutoKeyframeOperation(item, lanes, property, value, frame) : null
     if (key) keys.push(key)
-    else rest.push(id)
+    else if (!isKeyed || !hasLane(lanes, property)) rest.push(id)
   }
   applyKeyedAndStored(keys, rest.length > 0 ? () => storeRest(rest) : null)
 }
@@ -120,9 +153,8 @@ export function storeTypedTransforms(
     }
     for (const property of Object.keys(own) as TransformAnimatableProperty[]) {
       const key = getAutoKeyframeOperation(item, lanes, property, own[property]!, frame)
-      if (!key) continue
-      keys.push(key)
-      delete own[property]
+      if (key) keys.push(key)
+      if (key || hasLane(lanes, property)) delete own[property]
     }
     if (Object.keys(own).length > 0) rest.set(id, own)
   }

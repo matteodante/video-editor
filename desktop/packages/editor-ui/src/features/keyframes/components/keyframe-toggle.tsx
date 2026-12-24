@@ -193,9 +193,7 @@ function getToggleButtonLabel(
   hasKeyframe: boolean,
 ): string {
   if (isInTransition) {
-    return t('timeline.keyframeEditor.keyframesBlockedTransition', {
-      defaultValue: 'Keyframes blocked (transition region)',
-    })
+    return t('timeline.keyframeEditor.transitionBlocked')
   }
   if (isOutsideBounds) {
     return t('timeline.keyframeEditor.playheadOutsideClipBounds', {

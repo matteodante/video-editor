@@ -342,11 +342,18 @@ fn light_layout(view: &mut View, scene: &Scene<'_>, light: &Light3D, frame: i64)
     let [mut position, target, direction] = light_points(scene, light, rel);
     if light.kind == Light3DKind::Directional {
         // It shines the same everywhere: its handle stands where its gizmo starts.
-        let toward = DVec3::from(target);
-        let along = DVec3::from(direction)
-            .normalize_or((toward - DVec3::from(position)).normalize_or(DVec3::Z));
+        // Its reach is measured in the scene, as the gizmo does, whatever the scale of the parent.
+        let world = parent.as_dmat4();
+        let toward = world.transform_point3(DVec3::from(target));
+        let from = world.transform_point3(DVec3::from(position));
+        let along = world
+            .transform_vector3(DVec3::from(direction))
+            .normalize_or((toward - from).normalize_or(DVec3::Z));
         let reach = scene.logical.0.max(scene.logical.1).max(64.0) * LIGHT_REACH;
-        position = (toward - along * reach).to_array();
+        let start = world.inverse().transform_point3(toward - along * reach);
+        if start.is_finite() {
+            position = start.to_array();
+        }
     }
     let target = (light.kind != Light3DKind::Point).then_some(target);
     LightLayout3d {

@@ -24,8 +24,8 @@ interface AnimatedSliderRowProps {
   max: number
   step: number
   unit: string
-  /** Stores the value where the property has no keys. */
-  onChange: (value: number) => void
+  /** Stores the value where the property has no keys, so not in the clips that animate it. */
+  onChange: (value: number, animatedIds: readonly string[]) => void
   children?: ReactNode
 }
 
@@ -53,7 +53,14 @@ export function AnimatedSliderRow({
         <SliderInput
           {...slider}
           value={shown}
-          onChange={(next) => storeTypedValue(itemIds, property, next, () => onChange(next))}
+          onChange={(next) =>
+            storeTypedValue(itemIds, property, next, (rest) =>
+              onChange(
+                next,
+                itemIds.filter((id) => !rest.includes(id)),
+              ),
+            )
+          }
           className="flex-1 min-w-0"
         />
         <KeyframeToggle itemIds={itemIds} property={property} currentValue={shown} />

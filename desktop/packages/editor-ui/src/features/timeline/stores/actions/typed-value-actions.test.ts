@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePlaybackStore } from '@/shared/state/playback'
 import type { ItemKeyframes } from '@/types/keyframe'
 import {
@@ -11,7 +11,12 @@ import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useSessionStore } from '../session-store'
 import { updateItemsTransformMap } from './transform-actions'
-import { getTypedValueBlock, storeTypedTransforms, storeTypedValue } from './typed-value-actions'
+import {
+  getSelectionValueBlock,
+  getTypedValueBlock,
+  storeTypedTransforms,
+  storeTypedValue,
+} from './typed-value-actions'
 
 const MOVING: ItemKeyframes = {
   itemId: 'moving',
@@ -69,6 +74,44 @@ describe('values typed for animated clips', () => {
     expect(itemOf('moving').transform?.opacity).toBe(1)
     expect(itemOf('still').transform?.opacity).toBe(0.5)
     expect(useSessionStore.getState().undoDepth).toBe(depth + 1)
+  })
+
+  it('leaves an animated clip alone where it can take no key', async () => {
+    usePlaybackStore.setState({ currentFrame: 20 })
+    const storeRest = vi.fn()
+    storeTypedValue(['moving', 'still'], 'opacity', 0.5, storeRest)
+    expect(storeRest).toHaveBeenCalledWith(['still'])
+
+    const typed = { values: { opacity: 0.5, rotation: 5 }, shown: {}, base: { width: 200, height: 100 } }
+    storeTypedTransforms(new Map([['moving', typed], ['still', typed]]), updateItemsTransformMap)
+    await flush()
+    expect(itemOf('moving').transform).toMatchObject({ opacity: 1, rotation: 5 })
+    expect(itemOf('still').transform).toMatchObject({ opacity: 0.5, rotation: 5 })
+  })
+
+  it('knows an animated effect by the id it has on each selected clip', () => {
+    const blur = (id: string) => ({
+      id,
+      enabled: true,
+      effect: { type: 'gpu-effect' as const, gpuEffectType: 'gpu-blur', params: { radius: 4 } },
+    })
+    const items = ['still', 'moving'].map((id) => ({
+      ...itemOf(id),
+      effects: [blur(`blur-${id}`)],
+    }))
+    const lanes: ItemKeyframes = {
+      itemId: 'moving',
+      properties: [
+        {
+          property: 'effect:gpu-blur:blur-moving:radius',
+          keyframes: [{ id: 'r0', frame: 0, value: 4, easing: 'linear' }],
+        },
+      ],
+    }
+    const block = (frame: number) =>
+      getSelectionValueBlock(items, [undefined, lanes], ['effect:gpu-blur:blur-still:radius'], frame)
+    expect(block(20)).toBe('outside')
+    expect(block(130)).toBeNull()
   })
 
   it('puts X in a position key together with the Y on screen', async () => {

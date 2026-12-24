@@ -59,12 +59,14 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
   const textPath = primary?.textPath
 
   // Every selected text keeps its own animators: a change made on the first one's card is applied
-  // to the animator in the same place of each of the others.
+  // to the animator in the same place of each of the others. A clip that animates the value has got a
+  // key for it instead.
   const changeAnimators = useCallback(
-    (change: (own: TextAnimator[]) => TextAnimator[]) => {
+    (change: (own: TextAnimator[]) => TextAnimator[], animatedIds: readonly string[] = []) => {
       updateClipsTogether(
         'UPDATE_TEXT_ANIMATORS',
-        items.map((item) => {
+        items.flatMap((item) => {
+          if (animatedIds.includes(item.id)) return []
           const next = change(item.textAnimators ?? [])
           return { id: item.id, updates: { textAnimators: next.length > 0 ? next : undefined } }
         }),
@@ -75,11 +77,11 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
 
   // A path edit goes to the texts that follow a path, each keeping its own points.
   const changeTextPaths = useCallback(
-    (change: (own: TextPath) => TextPath) => {
+    (change: (own: TextPath) => TextPath, animatedIds: readonly string[] = []) => {
       updateClipsTogether(
         'UPDATE_TEXT_PATH',
         items.flatMap((item) =>
-          item.textPath ? [{ id: item.id, updates: { textPath: change(item.textPath) } }] : [],
+          item.textPath && !animatedIds.includes(item.id) ? [{ id: item.id, updates: { textPath: change(item.textPath) } }] : [],
         ),
       )
     },
@@ -117,9 +119,15 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
   )
 
   const handleReplaceAnimator = useCallback(
-    (index: number, before: TextAnimator, updated: TextAnimator) => {
-      changeAnimators((own) =>
-        own.map((a, i) => (i === index ? applyChangedFields(a, before, updated) : a)),
+    (
+      index: number,
+      before: TextAnimator,
+      updated: TextAnimator,
+      animatedIds?: readonly string[],
+    ) => {
+      changeAnimators(
+        (own) => own.map((a, i) => (i === index ? applyChangedFields(a, before, updated) : a)),
+        animatedIds,
       )
     },
     [changeAnimators],
@@ -181,7 +189,9 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
                 items={items.filter((item) =>
                   item.textAnimators?.some((own) => own.id === animator.id),
                 )}
-                onChange={(updated) => handleReplaceAnimator(idx, animator, updated)}
+                onChange={(updated, animatedIds) =>
+                  handleReplaceAnimator(idx, animator, updated, animatedIds)
+                }
                 onMove={(dir) => handleMoveAnimator(idx, dir)}
                 onRemove={() => handleRemoveAnimator(idx)}
               />
@@ -267,7 +277,9 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
               max={800}
               step={1}
               unit="px"
-              onChange={(v) => changeTextPaths((own) => ({ ...own, firstMargin: v }))}
+              onChange={(v, animatedIds) =>
+                changeTextPaths((own) => ({ ...own, firstMargin: v }), animatedIds)
+              }
             />
 
             <AnimatedSliderRow
@@ -279,7 +291,9 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
               max={800}
               step={1}
               unit="px"
-              onChange={(v) => changeTextPaths((own) => ({ ...own, lastMargin: v }))}
+              onChange={(v, animatedIds) =>
+                changeTextPaths((own) => ({ ...own, lastMargin: v }), animatedIds)
+              }
             />
           </div>
         )}
@@ -294,7 +308,7 @@ interface AnimatorCardProps {
   total: number
   /** The selected texts that have this animator. */
   items: TextItem[]
-  onChange: (next: TextAnimator) => void
+  onChange: (next: TextAnimator, animatedIds?: readonly string[]) => void
   onMove: (direction: -1 | 1) => void
   onRemove: () => void
 }
@@ -463,8 +477,8 @@ const AnimatorCard = memo(function AnimatorCard({
                 ),
               )
               .map((item) => item.id)}
-            onChange={(updatedSel) =>
-              onChange(updateSelectorInAnimator(animator, sel.id, () => updatedSel))
+            onChange={(updatedSel, animatedIds) =>
+              onChange(updateSelectorInAnimator(animator, sel.id, () => updatedSel), animatedIds)
             }
             onRemove={() => handleRemoveSelector(sel.id)}
           />
@@ -478,7 +492,7 @@ interface AnimatorPropertyControlProps {
   animator: TextAnimator
   propKey: TextAnimatorPropertyKey
   itemIds: string[]
-  onChange: (next: TextAnimator) => void
+  onChange: (next: TextAnimator, animatedIds?: readonly string[]) => void
   onRemove: () => void
 }
 
@@ -495,11 +509,9 @@ function AnimatorPropertyControl({
   const setProp = <K extends TextAnimatorPropertyKey>(
     key: K,
     value: NonNullable<TextAnimator['properties'][K]>,
+    animatedIds?: readonly string[],
   ) => {
-    onChange({
-      ...animator,
-      properties: { ...props, [key]: value },
-    })
+    onChange({ ...animator, properties: { ...props, [key]: value } }, animatedIds)
   }
 
   const removeButton = (
@@ -526,7 +538,7 @@ function AnimatorPropertyControl({
           max={400}
           step={1}
           unit="px"
-          onChange={(v) => setProp('position', [v, py])}
+          onChange={(v, animatedIds) => setProp('position', [v, py], animatedIds)}
         >
           {removeButton}
         </AnimatedSliderRow>
@@ -539,7 +551,7 @@ function AnimatorPropertyControl({
           max={400}
           step={1}
           unit="px"
-          onChange={(v) => setProp('position', [px, v])}
+          onChange={(v, animatedIds) => setProp('position', [px, v], animatedIds)}
         />
       </div>
     )
@@ -558,7 +570,7 @@ function AnimatorPropertyControl({
           max={400}
           step={1}
           unit="%"
-          onChange={(v) => setProp('scale', [v, sy])}
+          onChange={(v, animatedIds) => setProp('scale', [v, sy], animatedIds)}
         >
           {removeButton}
         </AnimatedSliderRow>
@@ -571,7 +583,7 @@ function AnimatorPropertyControl({
           max={400}
           step={1}
           unit="%"
-          onChange={(v) => setProp('scale', [sx, v])}
+          onChange={(v, animatedIds) => setProp('scale', [sx, v], animatedIds)}
         />
       </div>
     )
@@ -617,7 +629,7 @@ function AnimatorPropertyControl({
       max={cfg.max}
       step={cfg.step}
       unit={cfg.unit}
-      onChange={(v) => setProp(propKey as 'rotation', v)}
+      onChange={(v, animatedIds) => setProp(propKey as 'rotation', v, animatedIds)}
     >
       {removeButton}
     </AnimatedSliderRow>
