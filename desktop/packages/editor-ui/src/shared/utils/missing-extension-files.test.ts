@@ -260,4 +260,373 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
       expect(checkKeys?.fix, `preflight fix in ${locale}`).toBeTruthy()
     }
   })
+
+  it('preflight excludes missing files outside In/Out range, trimmed out, or on hidden tracks/items', async () => {
+    const visibleClip = makeTimelineVideoItem({
+      id: 'v-main',
+      trackId: 't-visible',
+      from: 0,
+      durationInFrames: 90,
+      sourceStart: 0,
+      sourceEnd: 90,
+      sourceFps: 30,
+      label: 'Main Shot',
+    })
+    const hiddenTrackClip = makeTimelineVideoItem({
+      id: 'v-hidden-track',
+      trackId: 't-hidden',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Hidden Track Clip',
+    })
+    const guideClip = makeTimelineVideoItem({
+      id: 'v-guide',
+      trackId: 't-visible',
+      from: 0,
+      durationInFrames: 90,
+      isGuide: true,
+      label: 'Guide Clip',
+    })
+    const trimmedClip = makeTimelineVideoItem({
+      id: 'v-trimmed',
+      trackId: 't-visible',
+      from: 90,
+      durationInFrames: 60,
+      sourceStart: 40,
+      sourceEnd: 100,
+      sourceFps: 30,
+      label: 'Trimmed Shot',
+    })
+    const reversedClip = makeTimelineVideoItem({
+      id: 'v-reversed',
+      trackId: 't-visible',
+      from: 150,
+      durationInFrames: 60,
+      sourceStart: 0,
+      sourceEnd: 90,
+      sourceFps: 30,
+      isReversed: true,
+      label: 'Reversed Shot',
+    })
+    const fastClip = makeTimelineVideoItem({
+      id: 'v-fast',
+      trackId: 't-visible',
+      from: 210,
+      durationInFrames: 30,
+      sourceStart: 0,
+      sourceEnd: 60,
+      sourceFps: 30,
+      speed: 2,
+      label: 'Fast Shot',
+    })
+
+    const missingFilesOf = (raw: unknown) => {
+      const item = raw as TimelineItem
+      if (item.id === 'v-main') {
+        return [{ id: 'f-main', label: '0_30.mp4', clipName: item.label, startFrame: 0, endFrame: 30 }]
+      }
+      if (item.id === 'v-hidden-track') {
+        return [{ id: 'f-hidden', label: 'hidden.mp4', clipName: item.label, startFrame: 0, endFrame: 90 }]
+      }
+      if (item.id === 'v-guide') {
+        return [{ id: 'f-guide', label: 'guide.mp4', clipName: item.label, startFrame: 0, endFrame: 90 }]
+      }
+      if (item.id === 'v-trimmed') {
+        return [{ id: 'f-trimmed', label: '0_30.mp4', clipName: item.label, startFrame: 0, endFrame: 30 }]
+      }
+      if (item.id === 'v-reversed') {
+        // Reversed clip plays source frames [30, 89], so [0, 30) is trimmed out
+        return [{ id: 'f-rev', label: '0_30.mp4', clipName: item.label, startFrame: 0, endFrame: 30 }]
+      }
+      if (item.id === 'v-fast') {
+        // 2x speed over 30 timeline frames plays source [0, 58]; [40, 50) falls in second half [15, 30)
+        return [{ id: 'f-fast', label: '40_50.mp4', clipName: item.label, startFrame: 40, endFrame: 50 }]
+      }
+      return []
+    }
+
+    const tracks = [
+      {
+        id: 't-visible',
+        name: 'V1',
+        height: 60,
+        locked: false,
+        visible: true,
+        muted: false,
+        solo: false,
+        order: 0,
+        items: [visibleClip, guideClip, trimmedClip, reversedClip, fastClip],
+      },
+      {
+        id: 't-hidden',
+        name: 'V2',
+        height: 60,
+        locked: false,
+        visible: false,
+        muted: false,
+        solo: false,
+        order: 1,
+        items: [hiddenTrackClip],
+      },
+    ]
+
+    // Toolbar project summary still reports all 6 missing files across the project
+    expect(
+      collectProjectMissingExtensionFiles({
+        activeItems: [visibleClip, hiddenTrackClip, guideClip, trimmedClip, reversedClip, fastClip],
+        activeCompositionId: null,
+        compositions: [],
+        missingFilesOf,
+      }).files,
+    ).toHaveLength(6)
+
+    // In/Out [30, 225) skips:
+    // - v-main [0, 30) (outside In/Out)
+    // - v-hidden-track (hidden track)
+    // - v-guide (guide layer)
+    // - v-trimmed [0, 30) (trimmed out by sourceStart: 40)
+    // - v-reversed [0, 30) (reversed clip only reads [30, 89])
+    // - v-fast [40, 50) (In/Out ends at 225 => clip frames [0, 14] => source [0, 28])
+    const cleanRange = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 195,
+      exportRange: { fromFrame: 30, toFrame: 225 },
+      supportedVideoCodecs: ['avc'],
+      composition: { fps: 30, durationInFrames: 195, width: 1280, height: 720, tracks },
+      missingFilesOf,
+    })
+    expect(cleanRange.canExport).toBe(true)
+    expect(cleanRange.checks.find((c) => c.id === 'missing-extension-files-blocks-export')).toBeUndefined()
+
+    // In/Out [225, 240) overlaps v-fast source frames [30, 58] -> blocks on Fast Shot
+    const fastBlocked = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 15,
+      exportRange: { fromFrame: 225, toFrame: 240 },
+      supportedVideoCodecs: ['avc'],
+      composition: { fps: 30, durationInFrames: 15, width: 1280, height: 720, tracks },
+      missingFilesOf,
+    })
+    expect(fastBlocked.canExport).toBe(false)
+    expect(
+      fastBlocked.checks.find((c) => c.id === 'missing-extension-files-blocks-export')?.detailParams,
+    ).toMatchObject({ count: 1, clips: 'Fast Shot' })
+  })
+
+  it('respects differing nested composition fps in both export preflight and assertShadowPiecesPresent', async () => {
+    const nestedClip = makeTimelineVideoItem({
+      id: 'v-nested-60',
+      trackId: 'nt1',
+      from: 0,
+      durationInFrames: 120,
+      sourceStart: 0,
+      sourceEnd: 120,
+      sourceFps: 60,
+      label: 'High FPS Shot',
+    })
+    const compRef: CompositionItem = {
+      id: 'comp-ref',
+      type: 'composition',
+      compositionId: 'comp-60',
+      compositionWidth: 1280,
+      compositionHeight: 720,
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Precomp 60fps',
+    }
+    const missingFilesOf = (raw: unknown) => {
+      const item = raw as TimelineItem
+      if (item.id === 'v-nested-60') {
+        return [{ id: 'f-nested-80', label: '80_100.mp4', clipName: item.label, startFrame: 80, endFrame: 100 }]
+      }
+      return []
+    }
+    const compositions = [
+      {
+        id: 'comp-60',
+        fps: 60,
+        tracks: [
+          {
+            id: 'nt1',
+            name: 'V1',
+            height: 60,
+            locked: false,
+            visible: true,
+            muted: false,
+            solo: false,
+            order: 0,
+            items: [],
+          },
+        ],
+        items: [nestedClip],
+      },
+    ]
+    const rootTracks = [
+      {
+        id: 't1',
+        name: 'V1',
+        height: 60,
+        locked: false,
+        visible: true,
+        muted: false,
+        solo: false,
+        order: 0,
+        items: [compRef],
+      },
+    ]
+
+    // Root [0, 30) at 30fps maps to nested [0, 58] at 60fps -> [80, 100) does NOT overlap
+    const firstSecond = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 30,
+      exportRange: { fromFrame: 0, toFrame: 30 },
+      supportedVideoCodecs: ['avc'],
+      composition: { fps: 30, durationInFrames: 30, width: 1280, height: 720, tracks: rootTracks },
+      compositions,
+      missingFilesOf,
+    })
+    expect(firstSecond.canExport).toBe(true)
+
+    // Root [30, 60) at 30fps maps to nested [60, 118] at 60fps -> [80, 100) DOES overlap
+    const secondSecond = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 30,
+      exportRange: { fromFrame: 30, toFrame: 60 },
+      supportedVideoCodecs: ['avc'],
+      composition: { fps: 30, durationInFrames: 30, width: 1280, height: 720, tracks: rootTracks },
+      compositions,
+      missingFilesOf,
+    })
+    expect(secondSecond.canExport).toBe(false)
+    expect(
+      secondSecond.checks.find((c) => c.id === 'missing-extension-files-blocks-export')?.detailParams,
+    ).toMatchObject({ count: 1, clips: 'High FPS Shot' })
+
+    // Verify assertShadowPiecesPresent matches the exact same 30fps -> 60fps nested comp mapping
+    const statPaths = vi.fn(async () => ({}))
+    ;(globalThis as { window?: unknown }).window = {
+      editorHost: { files: { statPaths } },
+    }
+    const nestedProjectJson = JSON.stringify({
+      metadata: { fps: 30, width: 1280, height: 720 },
+      timeline: {
+        tracks: [{ id: 't1', visible: true }],
+        items: [compRef],
+        compositions: [
+          {
+            id: 'comp-60',
+            fps: 60,
+            tracks: [{ id: 'nt1', visible: true }],
+            items: [
+              {
+                ...nestedClip,
+                shadowRemoval: {
+                  pieces: [{ jobId: 'j1', path: 'media/m1/shadow/80_20.mp4', startFrame: 80, frames: 20 }],
+                  ranges: [{ jobId: 'j1', startFrame: 80, endFrame: 100 }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    await expect(
+      assertShadowPiecesPresent(nestedProjectJson, {}, { fromFrame: 0, toFrame: 30 }),
+    ).resolves.toBeUndefined()
+    await expect(
+      assertShadowPiecesPresent(nestedProjectJson, {}, { fromFrame: 30, toFrame: 60 }),
+    ).rejects.toThrow(/missing from disk/i)
+  })
+
+  it('assertShadowPiecesPresent ignores older missing pieces completely superseded by newer present pieces', async () => {
+    const statPaths = vi.fn(async (paths: string[]) =>
+      Object.fromEntries(
+        paths.map((p) => [p, p.includes('new.mp4') ? { exists: true, size: 1024 } : { exists: false, size: 0 }]),
+      ),
+    )
+    ;(globalThis as { window?: unknown }).window = {
+      editorHost: { files: { statPaths } },
+    }
+
+    const supersededJson = JSON.stringify({
+      metadata: { fps: 30, width: 1280, height: 720 },
+      timeline: {
+        tracks: [{ id: 't1', visible: true }],
+        items: [
+          {
+            id: 'c1',
+            type: 'video',
+            trackId: 't1',
+            from: 0,
+            durationInFrames: 60,
+            sourceStart: 0,
+            sourceEnd: 60,
+            sourceFps: 30,
+            shadowRemoval: {
+              pieces: [
+                { jobId: 'j-old', path: 'media/m1/shadow/old.mp4', startFrame: 0, frames: 60 },
+                { jobId: 'j-new', path: 'media/m1/shadow/new.mp4', startFrame: 0, frames: 30 },
+              ],
+              ranges: [
+                { jobId: 'j-old', startFrame: 0, endFrame: 60 },
+                { jobId: 'j-new', startFrame: 0, endFrame: 30 },
+              ],
+            },
+          },
+        ],
+      },
+    })
+
+    const mediaFiles = {
+      'media/m1/shadow/old.mp4': '/ws/old.mp4',
+      'media/m1/shadow/new.mp4': '/ws/new.mp4',
+    }
+
+    // [0, 30) is completely superseded by j-new (present) -> must pass!
+    await expect(
+      assertShadowPiecesPresent(supersededJson, mediaFiles, { fromFrame: 0, toFrame: 30 }),
+    ).resolves.toBeUndefined()
+
+    // [20, 40) uses j-old on [30, 40) (missing) -> must refuse!
+    await expect(
+      assertShadowPiecesPresent(supersededJson, mediaFiles, { fromFrame: 20, toFrame: 40 }),
+    ).rejects.toThrow(/missing or empty/i)
+
+    // Rust resolve_shadow_piece_index rule: if older missing piece owns a range while newer present piece does not,
+    // older piece still wins on those frames and must refuse export.
+    const rangePriorityJson = JSON.stringify({
+      metadata: { fps: 30, width: 1280, height: 720 },
+      timeline: {
+        tracks: [{ id: 't1', visible: true }],
+        items: [
+          {
+            id: 'c1',
+            type: 'video',
+            trackId: 't1',
+            from: 0,
+            durationInFrames: 30,
+            sourceStart: 0,
+            sourceEnd: 30,
+            sourceFps: 30,
+            shadowRemoval: {
+              pieces: [
+                { jobId: 'j-old', path: 'media/m1/shadow/old.mp4', startFrame: 0, frames: 30 },
+                { jobId: 'j-new', path: 'media/m1/shadow/new.mp4', startFrame: 0, frames: 30 },
+              ],
+              ranges: [{ jobId: 'j-old', startFrame: 0, endFrame: 30 }],
+            },
+          },
+        ],
+      },
+    })
+    await expect(
+      assertShadowPiecesPresent(rangePriorityJson, mediaFiles, { fromFrame: 0, toFrame: 30 }),
+    ).rejects.toThrow(/missing or empty/i)
+  })
 })

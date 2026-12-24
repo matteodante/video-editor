@@ -4,7 +4,10 @@ import type { CompositionInputProps, ExtendedExportSettings } from '@/types/expo
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { framesToSeconds } from '@/shared/utils/time-utils'
 import { isGifUrl, isWebpUrl } from '@/shared/utils/media-utils'
-import { collectMissingExtensionFiles } from '@/shared/utils/missing-extension-files'
+import {
+  collectExportedMissingExtensionFiles,
+  type ExportMissingFilesScope,
+} from '@/shared/utils/missing-extension-files'
 import { ensureAudioEncoderSupport } from '@/shared/media/audio-encoder-support'
 import type { ClientCodec, ClientExportSettings, ClientVideoContainer } from '../deps/renderer'
 import {
@@ -40,13 +43,14 @@ export interface AssessExportPreflightOptions {
   fps: number
   composition: CompositionInputProps
   durationFrames: number
+  exportRange?: { readonly fromFrame: number; readonly toFrame: number }
   supportedVideoCodecs?: ClientCodec[]
   workerAvailable?: boolean
   offlineAudioContextAvailable?: boolean
   audioEncoderSupported?: boolean
   brokenMediaIds?: string[]
   items?: readonly TimelineItem[]
-  compositions?: readonly { readonly id: string; readonly items: readonly TimelineItem[] }[]
+  compositions?: readonly ExportMissingFilesScope[]
   missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
   smartCopyAssessment?: SmartCopyAssessment
   deliveryCodec?: string
@@ -492,6 +496,7 @@ export async function assessExportPreflight({
   fps,
   composition,
   durationFrames,
+  exportRange,
   supportedVideoCodecs,
   workerAvailable = typeof Worker !== 'undefined',
   offlineAudioContextAvailable = typeof OfflineAudioContext !== 'undefined',
@@ -528,7 +533,20 @@ export async function assessExportPreflight({
   const brokenReferencedCount = brokenMediaIds.filter((mediaId) =>
     referencedMediaIds.has(mediaId),
   ).length
-  const missingExtensionFiles = collectMissingExtensionFiles(reachableItems, [], missingFilesOf)
+  const rangeFrom = Math.max(0, Math.round(exportRange?.fromFrame ?? 0))
+  const rangeTo = Math.max(
+    rangeFrom,
+    Math.round(exportRange?.toFrame ?? Math.max(0, durationFrames)),
+  )
+  const missingExtensionFiles = collectExportedMissingExtensionFiles({
+    tracks,
+    items,
+    fps,
+    fromFrame: rangeFrom,
+    toFrame: rangeTo,
+    compositions,
+    missingFilesOf,
+  })
 
   if (durationFrames <= 0) {
     checks.push({

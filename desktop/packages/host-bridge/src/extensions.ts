@@ -37,6 +37,9 @@ export interface MissingExtensionFile {
   readonly id: string
   readonly label: string
   readonly clipName: string
+  /** Optional source-frame range `[startFrame, endFrame)` covered by this file. */
+  readonly startFrame?: number
+  readonly endFrame?: number
 }
 
 export interface ClipInspectorTabIconProps {

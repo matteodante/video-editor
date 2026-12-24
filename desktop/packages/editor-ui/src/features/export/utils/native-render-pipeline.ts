@@ -360,16 +360,37 @@ interface SerializedPiece {
   readonly frames?: unknown
 }
 
+interface SerializedShadowRange {
+  readonly jobId?: unknown
+  readonly startFrame?: unknown
+  readonly endFrame?: unknown
+}
+
+interface NormalizedPiece {
+  readonly raw: SerializedPiece
+  readonly jobId: string
+  readonly startFrame: number
+  readonly frames: number
+}
+
+interface NormalizedRange {
+  readonly jobId: string
+  readonly startFrame: number
+  readonly endFrame: number
+}
+
 interface SerializedTimelineItem extends ClipTiming {
   readonly id?: unknown
   readonly trackId?: unknown
   readonly visible?: unknown
+  readonly isGuide?: unknown
+  readonly disabled?: unknown
   readonly from?: unknown
   readonly durationInFrames?: number
   readonly compositionId?: unknown
   readonly timeRemap?: unknown
   readonly motionBlur?: { readonly shutterDegrees?: number; readonly smoothSlowMotion?: unknown }
-  readonly shadowRemoval?: { readonly pieces?: unknown } | null
+  readonly shadowRemoval?: { readonly pieces?: unknown; readonly ranges?: unknown } | null
 }
 
 interface SerializedTimelineScope {
@@ -377,6 +398,103 @@ interface SerializedTimelineScope {
   readonly fps?: unknown
   readonly tracks?: ReadonlyArray<{ readonly id?: unknown; readonly visible?: unknown }>
   readonly items?: readonly unknown[]
+}
+
+/** Matches Rust `resolve_shadow_piece_index` (`crates/editor-engine/src/scene/shadow.rs`). */
+function resolveSerializedShadowPieceIndex(
+  pieces: readonly NormalizedPiece[],
+  ranges: readonly NormalizedRange[],
+  sourceFrame: number,
+): number | null {
+  let newestCovering: number | null = null
+  for (let index = pieces.length - 1; index >= 0; index--) {
+    const piece = pieces[index]!
+    const pieceFrame = sourceFrame - piece.startFrame
+    if (pieceFrame < 0 || pieceFrame >= piece.frames) continue
+    if (
+      piece.jobId &&
+      ranges.some(
+        (range) =>
+          range.jobId === piece.jobId &&
+          range.startFrame <= sourceFrame &&
+          sourceFrame < range.endFrame,
+      )
+    ) {
+      return index
+    }
+    newestCovering ??= index
+  }
+  return newestCovering
+}
+
+function activeSerializedShadowPiecesInRange(
+  rawPieces: readonly unknown[],
+  rawRanges: readonly unknown[],
+  srcMin: number,
+  srcMax: number,
+): SerializedPiece[] {
+  const rangeStart = Math.max(0, Math.floor(srcMin))
+  const rangeEnd = Math.floor(srcMax) + 1
+  if (!(rangeEnd > rangeStart)) return []
+
+  const pieces: NormalizedPiece[] = []
+  for (const raw of rawPieces) {
+    if (!raw || typeof raw !== 'object') continue
+    const piece = raw as SerializedPiece
+    const startFrame = typeof piece.startFrame === 'number' && Number.isFinite(piece.startFrame)
+      ? Math.floor(piece.startFrame)
+      : 0
+    const frames = typeof piece.frames === 'number' && Number.isFinite(piece.frames)
+      ? Math.floor(piece.frames)
+      : 0
+    if (frames <= 0) continue
+    pieces.push({
+      raw: piece,
+      jobId: typeof piece.jobId === 'string' ? piece.jobId : '',
+      startFrame,
+      frames,
+    })
+  }
+  if (pieces.length === 0) return []
+
+  const ranges: NormalizedRange[] = []
+  for (const raw of rawRanges) {
+    if (!raw || typeof raw !== 'object') continue
+    const range = raw as SerializedShadowRange
+    const startFrame = typeof range.startFrame === 'number' && Number.isFinite(range.startFrame)
+      ? Math.floor(range.startFrame)
+      : 0
+    const endFrame = typeof range.endFrame === 'number' && Number.isFinite(range.endFrame)
+      ? Math.floor(range.endFrame)
+      : 0
+    const jobId = typeof range.jobId === 'string' ? range.jobId : ''
+    if (jobId && endFrame > startFrame) {
+      ranges.push({ jobId, startFrame, endFrame })
+    }
+  }
+
+  const boundarySet = new Set<number>([rangeStart, rangeEnd])
+  for (const piece of pieces) {
+    if (piece.startFrame > rangeStart && piece.startFrame < rangeEnd) boundarySet.add(piece.startFrame)
+    const pieceEnd = piece.startFrame + piece.frames
+    if (pieceEnd > rangeStart && pieceEnd < rangeEnd) boundarySet.add(pieceEnd)
+  }
+  for (const range of ranges) {
+    if (range.startFrame > rangeStart && range.startFrame < rangeEnd) boundarySet.add(range.startFrame)
+    if (range.endFrame > rangeStart && range.endFrame < rangeEnd) boundarySet.add(range.endFrame)
+  }
+  const pts = Array.from(boundarySet).sort((a, b) => a - b)
+
+  const neededIndices = new Set<number>()
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!
+    const b = pts[i + 1]!
+    if (!(b > a)) continue
+    const winner = resolveSerializedShadowPieceIndex(pieces, ranges, a)
+    if (winner !== null) neededIndices.add(winner)
+  }
+
+  return Array.from(neededIndices, (index) => pieces[index]!.raw)
 }
 
 function collectShadowPiecesInRange(
@@ -412,7 +530,7 @@ function collectShadowPiecesInRange(
     for (const raw of scope.items ?? []) {
       if (!raw || typeof raw !== 'object') continue
       const item = raw as SerializedTimelineItem
-      if (item.visible === false) continue
+      if (item.visible === false || item.isGuide === true || item.disabled === true) continue
       if (typeof item.trackId === 'string' && hiddenTracks.has(item.trackId)) continue
       const itemFrom = typeof item.from === 'number' && Number.isFinite(item.from) ? item.from : 0
       const itemDuration =
@@ -437,8 +555,9 @@ function collectShadowPiecesInRange(
           if (item.timeRemap !== undefined) {
             scanScope(comp, 0, Number.POSITIVE_INFINITY, compFps)
           } else {
-            const s0 = clipSourcePosition(item, firstClip, scopeFps).frame
-            const s1 = clipSourcePosition(item, lastClip, scopeFps).frame
+            const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }
+            const s0 = clipSourcePosition(compTiming, firstClip, scopeFps).frame
+            const s1 = clipSourcePosition(compTiming, lastClip, scopeFps).frame
             scanScope(comp, Math.max(0, Math.min(s0, s1)), Math.max(s0, s1) + 1, compFps)
           }
         } finally {
@@ -460,15 +579,8 @@ function collectShadowPiecesInRange(
       const srcMin = Math.min(s0, s1) - pad
       const srcMax = Math.max(s0, s1) + pad
 
-      for (const rawPiece of pieces) {
-        if (!rawPiece || typeof rawPiece !== 'object') continue
-        const piece = rawPiece as SerializedPiece
-        const pieceStart = typeof piece.startFrame === 'number' ? piece.startFrame : 0
-        const pieceFrames = typeof piece.frames === 'number' ? piece.frames : 0
-        if (pieceFrames > 0 && pieceStart <= srcMax && pieceStart + pieceFrames > srcMin) {
-          needed.push(piece)
-        }
-      }
+      const ranges = Array.isArray(item.shadowRemoval?.ranges) ? item.shadowRemoval.ranges : []
+      needed.push(...activeSerializedShadowPiecesInRange(pieces, ranges, srcMin, srcMax))
     }
   }
 
