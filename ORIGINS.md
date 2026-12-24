@@ -30,6 +30,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/commands/scene3d_steer.rs`, `crates/editor-core/src/commands/scene3d_steer_tests.rs` | `v2` | `steerCamera`: writes a camera move as keyframes or stored values, with undo |
 | `crates/editor-core/src/commands/scene3d_lights_keyed.rs`, `crates/editor-core/src/commands/scene3d_lights_tests.rs` | `v2` | keyframe-aware `updateLight3d`, winning-lane writes, locked-track and link/expression refusal, and tests |
 | `crates/editor-core/src/scene3d_property.rs` | `v2` | stored value of a 3D transform or camera property, under a keyframe lane |
+| `crates/editor-core/src/particles_animated.rs` | `v2` | deterministic time-integrated evaluation of animated `PropertyId::Particle*` keyframe lanes |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |

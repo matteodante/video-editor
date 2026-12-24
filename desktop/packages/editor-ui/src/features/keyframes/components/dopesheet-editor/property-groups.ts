@@ -98,6 +98,18 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
     label: 'Mask',
     properties: ['maskExpansion'],
   },
+  {
+    id: 'particles',
+    label: 'Particles',
+    properties: [
+      'particleBirthRate',
+      'particleLongevity',
+      'particleVelocity',
+      'particleGravity',
+      'particleSize',
+      'particleSeed',
+    ],
+  },
 ]
 
 const CAMERA_GROUP_DEFINITIONS: typeof PROPERTY_GROUP_DEFINITIONS = [

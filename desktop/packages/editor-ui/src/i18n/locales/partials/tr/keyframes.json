@@ -136,7 +136,12 @@
       "cameraTarget": "İlgi Noktası",
       "cameraRotation": "Kamera Dönüşü",
       "cameraLens": "Lens ve Odak",
-      "textAnimators": "Metin Animatörleri"
+      "textAnimators": "Metin Animatörleri",
+      "lightSettings": "Işık",
+      "lightPosition": "Işık Konumu",
+      "lightTarget": "Işık Hedefi",
+      "lightDirection": "Işık Yönü",
+      "particles": "Parçacıklar"
     },
     "properties": {
       "x": "X Konumu",
@@ -188,7 +193,13 @@
       "lightTargetZ": "Hedef Z",
       "lightDirectionX": "Yön X",
       "lightDirectionY": "Yön Y",
-      "lightDirectionZ": "Yön Z"
+      "lightDirectionZ": "Yön Z",
+      "particleBirthRate": "Üretim Hızı",
+      "particleLongevity": "Yaşam Süresi",
+      "particleVelocity": "Başlangıç Hızı",
+      "particleGravity": "Yerçekimi Y",
+      "particleSize": "Parçacık Boyutu",
+      "particleSeed": "Rastgele Tohum"
     }
   }
 }

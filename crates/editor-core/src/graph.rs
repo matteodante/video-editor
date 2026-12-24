@@ -1499,6 +1499,67 @@ fn layer_property(
         return Some(keyed_value(k, property, base, relative, c.fps));
     }
     let layer = scope.timeline.layer(id)?;
+    if let Some(spec) = crate::particles::ParticleSystemSpec::from_layer(layer) {
+        let particle_val = match property {
+            PropertyId::ParticleBirthRate => Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(f64::from(spec.birth_rate)),
+                relative,
+                c.fps,
+            )),
+            PropertyId::ParticleLongevity => Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(f64::from(spec.lifetime_sec)),
+                relative,
+                c.fps,
+            )),
+            PropertyId::ParticleVelocity => Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(f64::from(spec.initial_speed)),
+                relative,
+                c.fps,
+            )),
+            PropertyId::ParticleGravity => Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(f64::from(spec.physics.gravity[1])),
+                relative,
+                c.fps,
+            )),
+            PropertyId::ParticleSize => Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(crate::particles_animated::peak_particle_size(&spec)),
+                relative,
+                c.fps,
+            )),
+            PropertyId::ParticleSeed => Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(f64::from(spec.seed)),
+                relative,
+                c.fps,
+            )),
+            PropertyId::ParticleColor => {
+                let base = crate::particles_animated::base_particle_color(&spec);
+                let rgba = k.map_or(base, |kf| {
+                    crate::particles_animated::eval_particle_color_lane(
+                        kf.lane(property),
+                        relative,
+                        base,
+                    )
+                });
+                Some(PropertyValue::ColorRgba(rgba))
+            }
+            _ => None,
+        };
+        if let Some(val) = particle_val {
+            return Some(val);
+        }
+    }
     match property {
         PropertyId::CropLeft
         | PropertyId::CropRight

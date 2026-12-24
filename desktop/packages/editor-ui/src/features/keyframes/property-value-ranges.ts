@@ -95,6 +95,12 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   lightDirectionX: { property: 'lightDirectionX', min: -1, max: 1, unit: '', decimals: 2 },
   lightDirectionY: { property: 'lightDirectionY', min: -1, max: 1, unit: '', decimals: 2 },
   lightDirectionZ: { property: 'lightDirectionZ', min: -1, max: 1, unit: '', decimals: 2 },
+  particleBirthRate: { property: 'particleBirthRate', min: 0, max: 25000, unit: '/s', decimals: 0 },
+  particleLongevity: { property: 'particleLongevity', min: 0.05, max: 10, unit: 's', decimals: 2 },
+  particleVelocity: { property: 'particleVelocity', min: 0, max: 1500, unit: '', decimals: 0 },
+  particleGravity: { property: 'particleGravity', min: -2000, max: 2000, unit: '', decimals: 0 },
+  particleSize: { property: 'particleSize', min: 0, max: 500, unit: 'px', decimals: 1 },
+  particleSeed: { property: 'particleSeed', min: 0, max: 999999, unit: '', decimals: 0 },
   textPathFirstMargin: { property: 'textPathFirstMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
   textPathLastMargin: { property: 'textPathLastMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
 }

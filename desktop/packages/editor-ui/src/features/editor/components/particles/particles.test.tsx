@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { ParticlesSection } from '../properties-sidebar/clip-panel/particles-section'
+import { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
+import type { TimelineItem } from '@/types/timeline'
 import { ParticleEmitterInspector } from './particle-emitter-inspector'
 import { ParticleEmitterOverlay } from './particle-emitter-overlay'
 import {
@@ -63,6 +67,40 @@ describe('ParticleEmitterInspector', () => {
       <ParticleEmitterInspector config={PARTICLE_PRESETS.smoke} onChange={() => {}} />,
     )
     expect(smokeHtml).toContain('data-testid="particle-layer-dimensions"')
+  })
+
+  it('renders keyframe diamonds in ParticlesSection and exposes particle lanes in animatable properties', () => {
+    const item = {
+      id: 'p-item',
+      type: 'shape',
+      shapeType: 'rectangle',
+      fillColor: '#ffffff',
+      trackId: 't0',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Particles',
+      metadata: { particleSystem: DEFAULT_PARTICLE_SYSTEM_CONFIG },
+    } as unknown as TimelineItem
+
+    const props = getAnimatablePropertiesForItem(item)
+    expect(props).toContain('particleBirthRate')
+    expect(props).toContain('particleLongevity')
+    expect(props).toContain('particleVelocity')
+    expect(props).toContain('particleGravity')
+    expect(props).toContain('particleSize')
+    expect(props).toContain('particleSeed')
+
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <ParticlesSection items={[item]} />
+      </TooltipProvider>,
+    )
+    expect(html).toContain('data-keyframe-property="particleBirthRate"')
+    expect(html).toContain('data-keyframe-property="particleLongevity"')
+    expect(html).toContain('data-keyframe-property="particleVelocity"')
+    expect(html).toContain('data-keyframe-property="particleGravity"')
+    expect(html).toContain('data-keyframe-property="particleSize"')
+    expect(html).toContain('data-keyframe-property="particleSeed"')
   })
 })
 

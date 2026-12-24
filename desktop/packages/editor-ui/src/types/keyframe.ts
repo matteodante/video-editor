@@ -65,6 +65,12 @@ export type BuiltInAnimatableProperty =
   | 'lightDirectionX'
   | 'lightDirectionY'
   | 'lightDirectionZ'
+  | 'particleBirthRate'
+  | 'particleLongevity'
+  | 'particleVelocity'
+  | 'particleGravity'
+  | 'particleSize'
+  | 'particleSeed'
 
 export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
 
@@ -511,6 +517,12 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   lightDirectionX: 'Direction X',
   lightDirectionY: 'Direction Y',
   lightDirectionZ: 'Direction Z',
+  particleBirthRate: 'Birth Rate',
+  particleLongevity: 'Lifetime',
+  particleVelocity: 'Initial Speed',
+  particleGravity: 'Gravity Y',
+  particleSize: 'Particle Size',
+  particleSeed: 'Random Seed',
 }
 
 const BUILT_IN_ANIMATABLE_PROPERTIES = new Set<BuiltInAnimatableProperty>(

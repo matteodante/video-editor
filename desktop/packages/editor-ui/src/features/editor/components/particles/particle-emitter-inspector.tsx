@@ -1,6 +1,7 @@
-import { useCallback } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
+import type { AnimatableProperty } from '@/types/keyframe'
 import { Plus, Shuffle, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -33,12 +34,14 @@ import {
 export interface ParticleEmitterInspectorProps {
   readonly config: ParticleSystemConfig
   readonly onChange: (next: ParticleSystemConfig) => void
+  readonly renderKeyframeToggle?: (property: AnimatableProperty, value: number) => ReactNode
   readonly disabled?: boolean
 }
 
 export function ParticleEmitterInspector({
   config,
   onChange,
+  renderKeyframeToggle,
   disabled = false,
 }: ParticleEmitterInspectorProps) {
   const { t } = useTranslation()
@@ -309,11 +312,12 @@ export function ParticleEmitterInspector({
 
         {/* Birth Rate, Lifetime, Max Particles, Seed */}
         <div className="flex flex-col gap-1">
-          <div className="flex justify-between">
+          <div className="flex items-center justify-between gap-1">
             <Label className="text-[11px]">{t('particles.emitter.birthRate')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {config.birthRate.toFixed(0)}/s
-            </span>
+            <div className="flex items-center gap-1">
+              <span className="tabular-nums text-muted-foreground">{config.birthRate.toFixed(0)}/s</span>
+              {renderKeyframeToggle?.('particleBirthRate', config.birthRate)}
+            </div>
           </div>
           <Slider
             data-testid="particle-birth-rate-slider"
@@ -327,11 +331,12 @@ export function ParticleEmitterInspector({
         </div>
 
         <div className="flex flex-col gap-1">
-          <div className="flex justify-between">
+          <div className="flex items-center justify-between gap-1">
             <Label className="text-[11px]">{t('particles.emitter.lifetime')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {config.lifetimeSec.toFixed(2)}s
-            </span>
+            <div className="flex items-center gap-1">
+              <span className="tabular-nums text-muted-foreground">{config.lifetimeSec.toFixed(2)}s</span>
+              {renderKeyframeToggle?.('particleLongevity', config.lifetimeSec)}
+            </div>
           </div>
           <Slider
             data-testid="particle-lifetime-slider"
@@ -361,7 +366,10 @@ export function ParticleEmitterInspector({
             />
           </label>
           <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] text-muted-foreground">{t('particles.emitter.seed')}</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-muted-foreground">{t('particles.emitter.seed')}</span>
+              {renderKeyframeToggle?.('particleSeed', config.seed)}
+            </div>
             <div className="flex gap-1">
               <DraftNumberField
                 min={0}
@@ -389,11 +397,12 @@ export function ParticleEmitterInspector({
 
         <div className="grid grid-cols-2 gap-2">
           <div className="flex flex-col gap-1">
-            <div className="flex justify-between">
+            <div className="flex items-center justify-between gap-1">
               <Label className="text-[11px]">{t('particles.emitter.initialSpeed')}</Label>
-              <span className="tabular-nums text-muted-foreground">
-                {config.initialSpeed.toFixed(0)}
-              </span>
+              <div className="flex items-center gap-1">
+                <span className="tabular-nums text-muted-foreground">{config.initialSpeed.toFixed(0)}</span>
+                {renderKeyframeToggle?.('particleVelocity', config.initialSpeed)}
+              </div>
             </div>
             <Slider
               data-testid="particle-initial-speed-slider"
@@ -436,10 +445,11 @@ export function ParticleEmitterInspector({
         </Label>
         <div className="grid grid-cols-3 gap-1.5">
           {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
-            <label key={axis} className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-muted-foreground">
-                {t('particles.physics.gravityAxis', { axis })}
-              </span>
+            <div key={axis} className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-muted-foreground">{t('particles.physics.gravityAxis', { axis })}</span>
+                {idx === 1 && renderKeyframeToggle?.('particleGravity', config.physics.gravity[1]!)}
+              </div>
               <DraftNumberField
                 step={10}
                 disabled={disabled}
@@ -448,7 +458,7 @@ export function ParticleEmitterInspector({
                 onCommit={(v) => handleGravityAxis(idx as 0 | 1 | 2, v)}
                 className="h-7 rounded border border-border bg-background px-2 text-[11px]"
               />
-            </label>
+            </div>
           ))}
         </div>
 
@@ -609,9 +619,13 @@ export function ParticleEmitterInspector({
       {/* Size Over Life Ramp */}
       <section className="flex flex-col gap-1.5" data-testid="particle-size-ramp-section">
         <div className="flex items-center justify-between">
-          <Label className="text-[11px] text-muted-foreground">
-            {t('particles.visual.sizeOverLife')}
-          </Label>
+          <div className="flex items-center gap-1">
+            <Label className="text-[11px] text-muted-foreground">{t('particles.visual.sizeOverLife')}</Label>
+            {renderKeyframeToggle?.(
+              'particleSize',
+              config.visual.sizeOverLife.reduce((m, [, s]) => Math.max(m, s), 0) || 8,
+            )}
+          </div>
           <Button
             type="button"
             size="sm"

@@ -1,7 +1,7 @@
 //! Per-frame scratch target reuse, upfront GPU working-set validation, and batched command-buffer
 //! submission for 3D sub-frame motion blur and accumulation Depth of Field.
 
-use crate::render_graph::particles::ParticlePass;
+use crate::render_graph::particles::{ParticlePass, SceneParticleEmitter};
 use crate::scene::{FrameDrawer, TextKit};
 use editor_core::compose::Scene;
 use editor_core::project::{Content, Scene3dCameraState};
@@ -306,7 +306,7 @@ pub(super) fn draw_lit_bin_pass(
     unlit_quads: &[Scene3dQuad<'_>],
     pbr_draws: &[PbrDrawItem<'_>],
     wireframe: &[Scene3dWireVertex],
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
     frame: i64,
     fps: f32,
     global_ibl: f32,
@@ -349,18 +349,16 @@ pub(super) fn draw_lit_bin_pass(
                 Some(pbr_reuse),
             );
             if let (Some(ppass), Some(queue)) = (particle_pass, particle_queue(drawer)) {
-                for (_, spec, opacity) in emitters {
-                    ppass.render_into_bin(
+                for emitter in emitters {
+                    ppass.render_emitter_into_bin(
                         drawer.device,
                         queue,
                         encoder,
                         target,
                         camera,
-                        spec,
+                        emitter,
                         frame,
                         fps,
-                        *opacity,
-                        None,
                     );
                 }
             }
@@ -429,18 +427,16 @@ pub(super) fn draw_lit_bin_pass(
         shading,
     );
     if let (Some(ppass), Some(queue)) = (particle_pass, particle_queue(drawer)) {
-        for (_, spec, opacity) in emitters {
-            ppass.render_into_bin(
+        for emitter in emitters {
+            ppass.render_emitter_into_bin(
                 drawer.device,
                 queue,
                 encoder,
                 &mut target,
                 camera,
-                spec,
+                emitter,
                 frame,
                 fps,
-                *opacity,
-                None,
             );
         }
     }
@@ -460,7 +456,7 @@ pub(super) fn draw_unlit_bin_pass(
     camera: &Scene3dCameraState,
     quads: &[Scene3dQuad<'_>],
     wireframe: &[Scene3dWireVertex],
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
     frame: i64,
     fps: f32,
     shading: Scene3dShadingOptions,
@@ -486,18 +482,16 @@ pub(super) fn draw_unlit_bin_pass(
                 clear,
             );
             if let (Some(ppass), Some(queue)) = (particle_pass, particle_queue(drawer)) {
-                for (_, spec, opacity) in emitters {
-                    ppass.render_into_bin(
+                for emitter in emitters {
+                    ppass.render_emitter_into_bin(
                         drawer.device,
                         queue,
                         encoder,
                         target,
                         camera,
-                        spec,
+                        emitter,
                         frame,
                         fps,
-                        *opacity,
-                        None,
                     );
                 }
             }
@@ -547,18 +541,16 @@ pub(super) fn draw_unlit_bin_pass(
         clear,
     );
     if let (Some(ppass), Some(queue)) = (particle_pass, particle_queue(drawer)) {
-        for (_, spec, opacity) in emitters {
-            ppass.render_into_bin(
+        for emitter in emitters {
+            ppass.render_emitter_into_bin(
                 drawer.device,
                 queue,
                 encoder,
                 &mut target,
                 camera,
-                spec,
+                emitter,
                 frame,
                 fps,
-                *opacity,
-                None,
             );
         }
     }
@@ -577,7 +569,7 @@ pub(super) fn draw_particle_only_bin(
     encoder: &mut wgpu::CommandEncoder,
     size: (u32, u32),
     camera: &Scene3dCameraState,
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
     frame: i64,
     fps: f32,
     scratch: Option<&mut Scene3dSampleScratch>,
@@ -586,18 +578,16 @@ pub(super) fn draw_particle_only_bin(
         {
             let target = sc.bin_target_mut(renderer, drawer.device, size);
             renderer.draw_quads_into(drawer.device, encoder, target, camera, &[]);
-            for (_, spec, opacity) in emitters {
-                ppass.render_into_bin(
+            for emitter in emitters {
+                ppass.render_emitter_into_bin(
                     drawer.device,
                     queue,
                     encoder,
                     target,
                     camera,
-                    spec,
+                    emitter,
                     frame,
                     fps,
-                    *opacity,
-                    None,
                 );
             }
         }
@@ -616,18 +606,16 @@ pub(super) fn draw_particle_only_bin(
 
     let mut target = renderer.begin_bin(drawer.device, size);
     renderer.draw_quads_into(drawer.device, encoder, &mut target, camera, &[]);
-    for (_, spec, opacity) in emitters {
-        ppass.render_into_bin(
+    for emitter in emitters {
+        ppass.render_emitter_into_bin(
             drawer.device,
             queue,
             encoder,
             &mut target,
             camera,
-            spec,
+            emitter,
             frame,
             fps,
-            *opacity,
-            None,
         );
     }
     Rc::new(renderer.finalize_bin(drawer.device, encoder, target, camera))

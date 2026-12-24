@@ -21,6 +21,7 @@ pub mod motion;
 pub mod multicam;
 pub mod outline;
 pub mod particles;
+pub mod particles_animated;
 pub mod pin;
 pub mod preview;
 pub mod project;

@@ -2,13 +2,26 @@ import { memo, useCallback, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Sparkles } from 'lucide-react'
 import { create } from 'zustand'
+import type { AnimatableProperty, ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import {
+  KeyframeToggle,
+  PARTICLE_ANIMATABLE_PROPERTIES,
+  getAutoKeyframeOperation,
+  getPropertyKeyframes,
+  resolveKeyframedScalarValue,
+  useSessionEvaluatedItem,
+  type AutoKeyframeOperation,
+} from '@/features/editor/deps/keyframes'
+import {
+  applyKeyedAndStored,
   useCompositionNavigationStore,
+  useKeyframesStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { PropertySection } from '../components'
 import {
   dispatchItemMetadataPatch,
@@ -30,6 +43,21 @@ interface ParticleUiState {
   hydrateFromSession: (itemId: string, persisted: ParticleSystemConfig | null) => void
 }
 
+function peakSizeOf(config: ParticleSystemConfig): number {
+  const peak = config.visual.sizeOverLife.reduce((acc, [, size]) => Math.max(acc, size), 0)
+  return peak > 0 ? peak : 8
+}
+
+function scaleSizeStops(
+  stops: ParticleSystemConfig['visual']['sizeOverLife'],
+  targetPeak: number,
+): Array<[number, number]> {
+  const currentPeak = stops.reduce((acc, [, size]) => Math.max(acc, size), 0)
+  if (currentPeak <= 1e-6) return stops.map(([t]) => [t, Math.max(0, targetPeak)])
+  const ratio = Math.max(0, targetPeak) / currentPeak
+  return stops.map(([t, s]) => [t, Number((s * ratio).toFixed(2))])
+}
+
 function parseParticleSystemConfig(raw: unknown): ParticleSystemConfig | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const candidate = raw as Partial<ParticleSystemConfig>
@@ -46,6 +74,47 @@ function parseParticleSystemConfig(raw: unknown): ParticleSystemConfig | null {
       ...(candidate.visual && typeof candidate.visual === 'object' ? candidate.visual : {}),
     },
   })
+}
+
+function evaluateParticleConfigAtFrame(
+  base: ParticleSystemConfig,
+  from: number,
+  frame: number,
+  evaluated: ReturnType<typeof useSessionEvaluatedItem>,
+  keyframes: ItemKeyframes | undefined,
+): ParticleSystemConfig {
+  const evalProp = (property: AnimatableProperty, fallback: number): number => {
+    const fromRust = evaluated?.properties[property]
+    if (typeof fromRust === 'number' && Number.isFinite(fromRust)) return fromRust
+    const lane = getPropertyKeyframes(keyframes, property)
+    return lane.length > 0 ? resolveKeyframedScalarValue(lane, frame - from, fallback) : fallback
+  }
+  const hasSizeLane =
+    typeof evaluated?.properties.particleSize === 'number' ||
+    getPropertyKeyframes(keyframes, 'particleSize').length > 0
+  const basePeak = peakSizeOf(base)
+  const nextPeak = hasSizeLane ? evalProp('particleSize', basePeak) : basePeak
+  return {
+    ...base,
+    birthRate: Math.max(0, evalProp('particleBirthRate', base.birthRate)),
+    lifetimeSec: Math.max(0.05, evalProp('particleLongevity', base.lifetimeSec)),
+    initialSpeed: Math.max(0, evalProp('particleVelocity', base.initialSpeed)),
+    seed: Math.max(0, Math.round(evalProp('particleSeed', base.seed))),
+    physics: {
+      ...base.physics,
+      gravity: [
+        base.physics.gravity[0],
+        evalProp('particleGravity', base.physics.gravity[1]),
+        base.physics.gravity[2],
+      ],
+    },
+    visual: hasSizeLane
+      ? {
+          ...base.visual,
+          sizeOverLife: scaleSizeStops(base.visual.sizeOverLife, nextPeak),
+        }
+      : base.visual,
+  }
 }
 
 export const useParticleEmitterUiStore = create<ParticleUiState>((set) => ({
@@ -90,6 +159,9 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const lastCommittedDoc = useSessionStore((s) => s.lastCommittedDoc)
   const revision = useSessionStore((s) => s.revision)
+  const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  const isPlaying = usePlaybackStore((s) => s.isPlaying)
+  const itemKeyframes = useKeyframesStore((s) => s.keyframesByItemId[itemId])
 
   const persistedConfig = useMemo(() => {
     if (!primary) return null
@@ -109,7 +181,26 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
   const storedEnabled = useParticleEmitterUiStore((s) => s.enabledByItemId[itemId])
   const storedConfig = useParticleEmitterUiStore((s) => s.configsByItemId[itemId])
   const enabled = storedEnabled !== undefined ? storedEnabled : persistedConfig !== null
-  const config = storedConfig ?? persistedConfig ?? DEFAULT_PARTICLE_SYSTEM_CONFIG
+  const baseConfig = storedConfig ?? persistedConfig ?? DEFAULT_PARTICLE_SYSTEM_CONFIG
+
+  const evaluated = useSessionEvaluatedItem(
+    enabled && !isPlaying ? itemId : null,
+    currentFrame,
+    PARTICLE_ANIMATABLE_PROPERTIES,
+  )
+  const shownConfig = useMemo(
+    () =>
+      primary && enabled
+        ? evaluateParticleConfigAtFrame(
+            baseConfig,
+            primary.from,
+            currentFrame,
+            evaluated,
+            itemKeyframes,
+          )
+        : baseConfig,
+    [baseConfig, currentFrame, enabled, evaluated, itemKeyframes, primary],
+  )
 
   const syncToSession = useCallback(
     (item: TimelineItem, nextConfig: ParticleSystemConfig | null) => {
@@ -138,10 +229,77 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
   const handleChange = useCallback(
     (next: ParticleSystemConfig) => {
       if (!primary) return
-      useParticleEmitterUiStore.getState().setConfig(primary.id, next)
-      syncToSession(primary, next)
+      const frame = usePlaybackStore.getState().currentFrame
+      const kfs = useKeyframesStore.getState().keyframesByItemId[primary.id]
+      const keyOps: AutoKeyframeOperation[] = []
+      const storedNext: { -readonly [K in keyof ParticleSystemConfig]: ParticleSystemConfig[K] } = {
+        ...next,
+        physics: { ...next.physics, gravity: [...next.physics.gravity] },
+        visual: { ...next.visual },
+      }
+
+      const routeScalar = (
+        property: AnimatableProperty,
+        prevVal: number,
+        nextVal: number,
+        restoreBase: () => void,
+      ) => {
+        if (Math.abs(nextVal - prevVal) <= 1e-6) return
+        const op = getAutoKeyframeOperation(primary, kfs, property, nextVal, frame)
+        if (op) {
+          keyOps.push(op)
+          restoreBase()
+        }
+      }
+
+      routeScalar('particleBirthRate', shownConfig.birthRate, next.birthRate, () => {
+        storedNext.birthRate = baseConfig.birthRate
+      })
+      routeScalar('particleLongevity', shownConfig.lifetimeSec, next.lifetimeSec, () => {
+        storedNext.lifetimeSec = baseConfig.lifetimeSec
+      })
+      routeScalar('particleVelocity', shownConfig.initialSpeed, next.initialSpeed, () => {
+        storedNext.initialSpeed = baseConfig.initialSpeed
+      })
+      routeScalar('particleGravity', shownConfig.physics.gravity[1], next.physics.gravity[1], () => {
+        storedNext.physics = {
+          ...storedNext.physics,
+          gravity: [
+            storedNext.physics.gravity[0],
+            baseConfig.physics.gravity[1],
+            storedNext.physics.gravity[2],
+          ],
+        }
+      })
+      routeScalar('particleSize', peakSizeOf(shownConfig), peakSizeOf(next), () => {
+        storedNext.visual = { ...storedNext.visual, sizeOverLife: baseConfig.visual.sizeOverLife }
+      })
+      routeScalar('particleSeed', shownConfig.seed, next.seed, () => {
+        storedNext.seed = baseConfig.seed
+      })
+
+      const storedChanged = JSON.stringify(storedNext) !== JSON.stringify(baseConfig)
+      if (storedChanged) {
+        useParticleEmitterUiStore.getState().setConfig(primary.id, storedNext)
+      }
+      applyKeyedAndStored(
+        keyOps,
+        storedChanged ? () => syncToSession(primary, storedNext) : null,
+      )
     },
-    [primary, syncToSession],
+    [baseConfig, primary, shownConfig, syncToSession],
+  )
+
+  const renderKeyframeToggle = useCallback(
+    (property: AnimatableProperty, value: number) => (
+      <KeyframeToggle
+        itemIds={[itemId]}
+        property={property}
+        currentValue={value}
+        className="h-4 w-4"
+      />
+    ),
+    [itemId],
   )
 
   if (!primary) return null
@@ -165,7 +323,11 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
           />
         </div>
         {enabled && (
-          <ParticleEmitterInspector config={config} onChange={handleChange} />
+          <ParticleEmitterInspector
+            config={shownConfig}
+            onChange={handleChange}
+            renderKeyframeToggle={renderKeyframeToggle}
+          />
         )}
       </div>
     </PropertySection>

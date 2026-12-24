@@ -136,7 +136,12 @@
       "cameraTarget": "目標点",
       "cameraRotation": "カメラ回転",
       "cameraLens": "レンズとフォーカス",
-      "textAnimators": "テキストアニメーター"
+      "textAnimators": "テキストアニメーター",
+      "lightSettings": "ライト",
+      "lightPosition": "ライト位置",
+      "lightTarget": "ライトターゲット",
+      "lightDirection": "ライト方向",
+      "particles": "パーティクル"
     },
     "properties": {
       "x": "X位置",
@@ -188,7 +193,13 @@
       "lightTargetZ": "ターゲットZ",
       "lightDirectionX": "方向X",
       "lightDirectionY": "方向Y",
-      "lightDirectionZ": "方向Z"
+      "lightDirectionZ": "方向Z",
+      "particleBirthRate": "発生レート",
+      "particleLongevity": "寿命",
+      "particleVelocity": "初速度",
+      "particleGravity": "重力 Y",
+      "particleSize": "パーティクルサイズ",
+      "particleSeed": "ランダムシード"
     }
   }
 }

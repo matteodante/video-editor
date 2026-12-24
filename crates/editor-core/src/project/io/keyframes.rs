@@ -302,13 +302,27 @@ fn is_light_linkable_scalar(id: &PropertyId) -> bool {
     )
 }
 
+fn is_particle_linkable_scalar(id: &PropertyId) -> bool {
+    matches!(
+        id,
+        PropertyId::ParticleBirthRate
+            | PropertyId::ParticleLongevity
+            | PropertyId::ParticleVelocity
+            | PropertyId::ParticleGravity
+            | PropertyId::ParticleSize
+    )
+}
+
 fn resolve_linkable_id(
     name: &str,
     enabled: bool,
     what: &str,
 ) -> Result<Option<PropertyId>, String> {
     if let Some(id) = PropertyRegistry::parse_id(name) {
-        if PropertyRegistry::is_evaluated_transform_linkable(&id) || is_light_linkable_scalar(&id) {
+        if PropertyRegistry::is_evaluated_transform_linkable(&id)
+            || is_light_linkable_scalar(&id)
+            || is_particle_linkable_scalar(&id)
+        {
             return Ok(Some(id));
         }
         if PropertyRegistry::is_shape_property(name) && enabled {
@@ -427,11 +441,14 @@ fn parse_legacy_expression(
 pub(crate) fn expressible(target: &PropertyId) -> bool {
     PropertyRegistry::is_evaluated_transform_linkable(target)
         || is_light_linkable_scalar(target)
+        || is_particle_linkable_scalar(target)
         || crate::compose::is_text_property(target)
         || crate::compose::is_shape_property(target)
         || matches!(
             target,
             PropertyId::LightColor
+                | PropertyId::ParticleColor
+                | PropertyId::ParticleSeed
                 | PropertyId::Effect { .. }
                 | PropertyId::ExpressionControl { .. }
         )

@@ -136,7 +136,12 @@
       "cameraTarget": "Punto de interés",
       "cameraRotation": "Rotación de cámara",
       "cameraLens": "Lente y enfoque",
-      "textAnimators": "Animadores de texto"
+      "textAnimators": "Animadores de texto",
+      "lightSettings": "Luz",
+      "lightPosition": "Posición de luz",
+      "lightTarget": "Objetivo de luz",
+      "lightDirection": "Dirección de luz",
+      "particles": "Partículas"
     },
     "properties": {
       "x": "Posición X",
@@ -188,7 +193,13 @@
       "lightTargetZ": "Objetivo Z",
       "lightDirectionX": "Dirección X",
       "lightDirectionY": "Dirección Y",
-      "lightDirectionZ": "Dirección Z"
+      "lightDirectionZ": "Dirección Z",
+      "particleBirthRate": "Tasa de emisión",
+      "particleLongevity": "Duración",
+      "particleVelocity": "Velocidad inicial",
+      "particleGravity": "Gravedad Y",
+      "particleSize": "Tamaño de partícula",
+      "particleSeed": "Semilla aleatoria"
     }
   }
 }

@@ -222,3 +222,66 @@ export function getLightPropertyBaseValues(
     lightConeFeather: light.coneFeather ?? 0.25,
   }
 }
+
+export const PARTICLE_ANIMATABLE_PROPERTIES = [
+  'particleBirthRate',
+  'particleLongevity',
+  'particleVelocity',
+  'particleGravity',
+  'particleSize',
+  'particleSeed',
+] as const satisfies readonly AnimatableProperty[]
+
+export type ParticleAnimatableProperty = (typeof PARTICLE_ANIMATABLE_PROPERTIES)[number]
+
+interface StoredParticleSystem {
+  birthRate?: number
+  lifetimeSec?: number
+  initialSpeed?: number
+  seed?: number
+  physics?: { gravity?: readonly number[] }
+  visual?: { sizeOverLife?: ReadonlyArray<readonly [number, number]> }
+}
+
+function particleSystemOf(item: TimelineItem): StoredParticleSystem | undefined {
+  const rec = item as unknown as {
+    metadata?: { particleSystem?: StoredParticleSystem }
+    particleSystem?: StoredParticleSystem
+  }
+  const spec = rec.metadata?.particleSystem ?? rec.particleSystem
+  return spec && typeof spec === 'object' ? spec : undefined
+}
+
+export function getParticleAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
+  return particleSystemOf(item) ? [...PARTICLE_ANIMATABLE_PROPERTIES] : []
+}
+
+export function getParticlePropertyBaseValue(
+  item: TimelineItem,
+  property: AnimatableProperty,
+): number | undefined {
+  const spec = particleSystemOf(item)
+  if (!spec) return undefined
+  switch (property) {
+    case 'particleBirthRate':
+      return typeof spec.birthRate === 'number' ? spec.birthRate : 1500
+    case 'particleLongevity':
+      return typeof spec.lifetimeSec === 'number' ? spec.lifetimeSec : 1.8
+    case 'particleVelocity':
+      return typeof spec.initialSpeed === 'number' ? spec.initialSpeed : 220
+    case 'particleGravity':
+      return typeof spec.physics?.gravity?.[1] === 'number' ? spec.physics.gravity[1] : 260
+    case 'particleSize': {
+      const stops = spec.visual?.sizeOverLife ?? []
+      const peak = stops.reduce(
+        (acc, stop) => (Array.isArray(stop) && typeof stop[1] === 'number' ? Math.max(acc, stop[1]) : acc),
+        0,
+      )
+      return peak > 0 ? peak : 8
+    }
+    case 'particleSeed':
+      return typeof spec.seed === 'number' ? spec.seed : 42
+    default:
+      return undefined
+  }
+}

@@ -136,7 +136,12 @@
       "cameraTarget": "목표 지점",
       "cameraRotation": "카메라 회전",
       "cameraLens": "렌즈와 초점",
-      "textAnimators": "텍스트 애니메이터"
+      "textAnimators": "텍스트 애니메이터",
+      "lightSettings": "조명",
+      "lightPosition": "조명 위치",
+      "lightTarget": "조명 타깃",
+      "lightDirection": "조명 방향",
+      "particles": "파티클"
     },
     "properties": {
       "x": "X 위치",
@@ -188,7 +193,13 @@
       "lightTargetZ": "타깃 Z",
       "lightDirectionX": "방향 X",
       "lightDirectionY": "방향 Y",
-      "lightDirectionZ": "방향 Z"
+      "lightDirectionZ": "방향 Z",
+      "particleBirthRate": "생성 속도",
+      "particleLongevity": "수명",
+      "particleVelocity": "초기 속도",
+      "particleGravity": "중력 Y",
+      "particleSize": "파티클 크기",
+      "particleSeed": "랜덤 시드"
     }
   }
 }
