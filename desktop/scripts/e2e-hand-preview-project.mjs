@@ -75,7 +75,7 @@ export function handPreviewProject(id) {
       markers: [],
       keyframes: [
         lanes('one-line', lane('fontSize', [[0, 90], [50, 120]]), lane('textAnimator:lift-b:opacity', [[0, 100], [50, 100]])),
-        lanes('graded', lane('effect:gpu-color-wheels:grade:temperature', [[0, 0], [50, 40]])),
+        lanes('graded', lane('effect:gpu-color-wheels:grade:temperature', [[0, 0], [50, 40]]), lane('effect:gpu-color-wheels:grade:shadowsHue', [[0, 0], [50, 0]])),
         lanes('runner', lane('x', [[0, -500], [99, 500]])),
       ],
       compositions: [

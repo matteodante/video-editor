@@ -139,19 +139,14 @@ function SidebarWheelReadout({
 }
 
 function SidebarResetButton({
-  compact,
-  dock,
   resetLabel,
   disabled,
   onReset,
 }: {
-  compact: boolean
-  dock: boolean
   resetLabel: string
   disabled: boolean
   onReset: () => void
 }) {
-  if (compact || dock) return null
   return (
     <Button
       variant="ghost"
@@ -366,16 +361,12 @@ export const WheelControl = memo(function WheelControl({
       )}
       <SidebarWheelReadout dock={dock} label={label} hue={localHue} amount={localAmount} />
       {dock && dockFields}
-      {keyed(
-        resetLanes,
-        <SidebarResetButton
-          compact={compact}
-          dock={dock}
-          resetLabel={resetLabel}
-          disabled={disabled}
-          onReset={onReset}
-        />,
-      )}
+      {!compact &&
+        !dock &&
+        keyed(
+          resetLanes,
+          <SidebarResetButton resetLabel={resetLabel} disabled={disabled} onReset={onReset} />,
+        )}
     </div>
   )
 })

@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { KEYED, RUN, STAGE, TITLES, handPreviewProject } from './e2e-hand-preview-project.mjs'
-import { captureLiveViewportPng, cleanupScratchDir, clickTimelineItem, dispatchOrThrow } from './e2e-parity-helpers.mjs'
+import { cleanupScratchDir, clickTimelineItem, dispatchOrThrow } from './e2e-parity-helpers.mjs'
 import { assert, person, testId } from './e2e-person.mjs'
 import { assertBuiltArtifacts, openProjectFromDashboard, sleep, waitFor, waitForEditorReady, withElectronSession } from './e2e-smoke.mjs'
 
@@ -133,9 +133,9 @@ async function checkAbove(cdp, me, own) {
 async function checkRefusal(cdp, me, own) {
   await me.seek(STAGE + 30)
   await own.selectNothing()
+  const free = await me.picture('refused-free')
   await dispatchOrThrow(cdp, { op: 'setPropertyExpression', item_id: 'eye', target_property: 'x', source: '25', enabled: true })
-  await sleep(1000)
-  const before = await me.picture('refused-before')
+  const before = await me.newPicture('refused-before', free)
   const start = await me.revision()
   const { x, y } = await me.locate('[data-engine-preview]')
   await me.click(testId('scene3d-nav-pan'))
@@ -214,11 +214,22 @@ async function checkWheels(cdp, me, own) {
   await me.seek(TITLES + 5)
   assert(/clip/.test(await reason()), 'off the clip with keys the control says why it is disabled', await reason())
   const start = await me.revision()
-  const { x, y } = await me.locate(field)
+  const { x, y, value: shown } = await me.locate(field)
   await cdp.click(x, y, 2)
   await cdp.send('Input.insertText', { text: '55' })
+  // Leaving a field stores it. Enter outside a field renders the preview instead.
+  await me.shortcut('Tab', 9)
   await sleep(600)
-  assert((await me.revision()) === start, 'a disabled color changes nothing')
+  const typed = (await me.locate(field)).value
+  assert((await me.revision()) === start && typed === shown, 'a disabled color takes nothing', { typed, shown })
+  // Only the hue of the lift has keys: what writes it is disabled, its level and the other wheels are not.
+  const off = (selector) => cdp.evalValue(`document.querySelector(${JSON.stringify(selector)}).matches(':disabled')`)
+  for (const selector of ['[aria-label="Adjust Lift wheel"]', '[aria-label="Reset Lift"]', 'input[name=dock-lift-red]']) {
+    assert(await off(selector), `${selector} is disabled off the clip`)
+  }
+  for (const selector of ['input[name=dock-lift]', '[aria-label="Adjust Gain wheel"]', 'input[name=dock-gain-red]']) {
+    assert(!(await off(selector)), `${selector} still works`)
+  }
   await me.seek(at)
   assert((await reason()) === null, 'over the clip it works again', await reason())
   report.both = await own.seenAndUndone(
@@ -275,8 +286,10 @@ async function checkNested(cdp, me, own) {
   const { x, y } = await me.locate('[data-engine-preview]')
   const start = await me.revision()
   await me.click(testId('scene3d-nav-dolly'))
+  // Found first: the wheel rests after 0.3 s, and the person must be gone by then.
+  const editTab = await me.locate(testId('workspace-tab-edit'))
   for (let i = 0; i < 3; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120 })
-  await me.click(testId('workspace-tab-edit'))
+  await cdp.click(editTab.x, editTab.y, 1)
   await waitFor('the move left while the wheel turned', async () => (await me.revision()) === start + 1)
   assert((await inner())[1] > -1190, 'the move of the wheel is stored in the composition', await inner())
   const back = await me.newPicture('nested-back-in-main', inside)
@@ -289,7 +302,7 @@ async function checkNested(cdp, me, own) {
   await me.oneEdit('undo of the wheel', me.undo)
   assert((await inner())[1] === -1200, 'undo restores the camera of the composition', await inner())
   await me.click(testId('workspace-tab-edit'))
-  const undone = await me.difference(main, await me.newPicture('nested-undone', back))
+  const undone = await me.difference(main, await me.newPicture('nested-undone', inside))
   assert(undone < SAME, 'and the main timeline shows it', undone)
   return { ...report, ...from }
 }
@@ -297,18 +310,26 @@ async function checkNested(cdp, me, own) {
 async function checkPlayback(cdp, me, outDir) {
   await me.seek(RUN + 5)
   const presented = () => cdp.evalValue('window.__m3Presented.n')
+  const area = await cdp.evalValue(`(() => {
+    const r = document.querySelector('[data-engine-preview] canvas').getBoundingClientRect()
+    return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }
+  })()`)
   const caught = new Map()
   await me.shortcut('Space', 32)
   await waitFor('playback', async () => (await presented()) > RUN + 8)
   const until = Date.now() + 6000
   while (caught.size < 5 && Date.now() < until) {
     const n = await presented()
-    if (caught.has(n)) continue
-    const file = path.join(outDir, `playing-${n}.png`)
-    await captureLiveViewportPng(cdp, file)
+    if (caught.has(n)) {
+      await sleep(15)
+      continue
+    }
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', clip: area })
     // Kept only when no other frame came while the screen was read.
-    if ((await presented()) === n) caught.set(n, file)
-    else fs.rmSync(file)
+    if ((await presented()) !== n) continue
+    const file = path.join(outDir, `playing-${n}.png`)
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'))
+    caught.set(n, file)
   }
   await me.shortcut('Space', 32)
   await sleep(500)
