@@ -410,8 +410,11 @@ async function checkTitle(cdp, me, projectFile) {
   const given = await me.difference(plain, await me.newPicture('title-color-back', colored))
   assert(green > SAME && given < SAME, 'a color is seen while it is typed, and Escape takes it back', { green, given })
   assert((await me.revision()) === stored, 'a color given up is not an edit')
-  await me.write('[role=tabpanel][data-state=active] input[autocapitalize=characters]', '00FF0')
+  // `#00F` on the way to `#00FF00`, then the picker is closed.
+  await me.click('[role=tabpanel][data-state=active] button[title="Open color picker"]')
+  await me.write('[data-radix-popper-content-wrapper] input[autocapitalize=characters]', '00FF0')
   await me.click(field)
+  await waitFor('the picker to close', () => cdp.evalValue(`!document.querySelector('[data-radix-popper-content-wrapper]')`))
   await sleep(400)
   assert((await me.revision()) === stored, 'half a color code is not an edit')
 
@@ -501,6 +504,17 @@ async function main() {
           console.log('save and reopen: ok')
 
           if (wants('discard')) {
+            // Left while the wheel still turns: a camera move is a change to save like any other.
+            await me.escape()
+            await me.seek(300)
+            await me.click(testId('scene3d-nav-dolly'))
+            const { x, y } = await me.locate('[data-engine-preview]')
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 240 })
+            await clickBackToProjects(cdp)
+            await me.click(testId('unsaved-discard'))
+            await open('[data-timeline-item][data-item-id=film-0]')
+            assert((await changed()).length === 0, 'the camera move is given up', await changed())
+
             await clickTimelineItem(cdp, 'film-0')
             await me.click(testId('clip-tab-content'))
             await me.oneEdit('a title to give up', () => me.write('[role=tabpanel][data-state=active] textarea', 'GIVE UP'))

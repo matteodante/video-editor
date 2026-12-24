@@ -84,7 +84,8 @@ export function CameraControls({ cameras, parents, compositionId }: CameraContro
         </Button>
       </div>
       <CameraFields
-        key={camera.id}
+        // Each composition can have a camera with the same id.
+        key={`${compositionId ?? ''}/${camera.id}`}
         stored={camera}
         parents={parents}
         compositionId={compositionId}
@@ -202,9 +203,12 @@ function CameraFields({
   const [pending, setPending] = useState<{
     frame: number
     camera: SceneCamera
-    isStored: boolean
+    storedAt: number | null
   } | null>(null)
-  const isAnswered = pending?.isStored === true && (evaluated !== null || isPlaying)
+  const revision = useSessionStore((s) => s.revision)
+  const isStored = pending !== null && pending.storedAt !== null
+  const isAnswered =
+    isStored && (evaluated !== null || isPlaying || revision !== pending.storedAt)
   useEffect(() => {
     if (isAnswered) setPending(null)
   }, [isAnswered])
@@ -217,11 +221,13 @@ function CameraFields({
       const next = { ...shown, ...changed }
       const commands = cameraEditCommands({ shown, next, frame: at, canvasWidth, compositionId })
       if (commands.length === 0) return
-      const edit = { frame: at, camera: next, isStored: false }
+      const edit = { frame: at, camera: next, storedAt: null }
       setPending(edit)
       submitTypedCommand(commands, { type: 'UPDATE_CAMERA' })
       void flush().then(() =>
-        setPending((current) => (current === edit ? { ...edit, isStored: true } : current)),
+        setPending((current) =>
+          current === edit ? { ...edit, storedAt: useSessionStore.getState().revision } : current,
+        ),
       )
     },
     [canvasWidth, compositionId, shown],

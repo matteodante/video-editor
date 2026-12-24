@@ -1292,13 +1292,17 @@ function selfTest() {
   check(knipGood.length === 0, `knip validator expected 0 problems, got ${knipGood.length}`)
 
   const contract = { ops: new Set(['addThing']), fields: new Set(['ThingPatch.size']) }
-  const noWords = { literals: new Set(), written: new Set() }
-  const allWords = { literals: new Set(['addThing']), written: new Set(['size']) }
+  const noWords = { literals: new Set(), written: new Set(), sent: new Set() }
+  const allWords = { literals: new Set(['addThing']), written: new Set(['size']), sent: new Set(['addThing']) }
   const openEntries = { addThing: 'no control yet', 'ThingPatch.size': 'no control yet' }
   const parity = (words, table, cap) => agentParityProblems(contract, words, table, cap).length
   check(parity(allWords, {}, 0) === 0, 'an op and a field the UI writes should pass')
   check(parity(noWords, {}, 0) === 2, 'an op and a field missing from UI and table should fail')
-  check(parity({ literals: new Set(), written: new Set(['addThing', 'size']) }, {}, 0) === 1, 'an op needs a string literal')
+  check(parity({ ...allWords, sent: new Set() }, {}, 0) === 1, 'an op that is only named, not sent, should fail')
+  const withField = { ops: contract.ops, fields: new Set(['addThing.depth']) }
+  const fieldParity = (words, table) => agentParityProblems(withField, words, table, 0).length
+  check(fieldParity(allWords, {}) === 1, 'a field of a command the UI sends should need a control')
+  check(fieldParity(noWords, { addThing: 'covered by setThings' }) === 0, 'the entry of an unsent op speaks for its fields')
   check(parity(noWords, openEntries, 2) === 0, 'explained entries at the cap should pass')
   check(parity(noWords, openEntries, 1) === 1, 'more open entries than the cap should fail')
   check(parity(allWords, openEntries, 2) === 2, 'entries the UI no longer needs should fail')

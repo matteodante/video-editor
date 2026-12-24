@@ -63,7 +63,14 @@ export function createSessionHistoryActions(
 ): SessionHistoryBundle {
   const { runtime, set, get, enqueueBridgeTask } = ctx
 
+  /** The steps that were the first change since the last save, with the version they made. */
+  const firstChanges = new WeakMap<SessionHistoryEntry, number>()
+
+  /** Every step of the history is a change to save, whoever sent it. */
   const pushHistoryEntry = (entry: SessionHistoryEntry) => {
+    const { isDirty, markDirty } = useTimelineSettingsStore.getState()
+    markDirty()
+    if (!isDirty) firstChanges.set(entry, useTimelineSettingsStore.getState().dirtyVersion)
     set((state) => {
       const undoEntries = [...state.undoEntries, entry].slice(-MAX_UNDO_HISTORY)
       return {
@@ -96,6 +103,8 @@ export function createSessionHistoryActions(
     redo?: { cleared: SessionHistoryEntry[]; left: SessionHistoryEntry[] },
   ) => {
     runtime.refusedUndoEntries.add(entry)
+    const settings = useTimelineSettingsStore.getState()
+    if (firstChanges.get(entry) === settings.dirtyVersion) settings.setIsDirty(false)
     const matchesLeft = (list: SessionHistoryEntry[]) =>
       redo !== undefined &&
       list.length === redo.left.length &&

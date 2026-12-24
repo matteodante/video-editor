@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useSessionStore } from '@/features/preview/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { usePendingDraft } from '@/shared/ui/property-controls/pending-drafts'
 import {
@@ -133,8 +134,12 @@ export function SteerSurface({
   }
 
   const [wheel] = useState(createWheelRun)
-  /** An undo or another composition does not wait for the wheel to rest. */
-  const wheelDraft = usePendingDraft(wheel.finish)
+  /** An undo or another composition does not wait for the wheel to rest. A closed project has gone. */
+  const finishWheel = useCallback(() => {
+    if (useSessionStore.getState().sessionOpen) wheel.finish()
+    else wheel.cancel()
+  }, [wheel])
+  const wheelDraft = usePendingDraft(finishWheel)
 
   const onPointerDown = useEffectEvent((event: PointerEvent) => {
     wheel.finish()
@@ -207,7 +212,7 @@ export function SteerSurface({
 
   // Another camera, view, frame or tool is another gesture.
   const frame = usePlaybackStore((s) => s.currentFrame)
-  useEffect(() => () => wheel.finish(), [cameraId, frame, tool, viewId, wheel])
+  useEffect(() => finishWheel, [cameraId, finishWheel, frame, tool, viewId])
 
   return (
     <div

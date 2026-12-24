@@ -33,6 +33,7 @@ import {
 } from './session-projection'
 import { addMarker, setInPoint } from './actions/marker-actions'
 import { useMarkersStore } from './markers-store'
+import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useCompositionsStore } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -1481,6 +1482,46 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(redoSpy).not.toHaveBeenCalled()
     expect(useSessionStore.getState().undoDepth).toBe(1)
     expect(useSessionStore.getState().redoDepth).toBe(1)
+  })
+
+  it('marks the project as changed for a command whose caller says nothing about it', async () => {
+    installTestSessionBridge()
+    const settings = () => useTimelineSettingsStore.getState()
+    settings().setIsDirty(false)
+
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 10 },
+      { type: 'MOVE_ITEM' },
+    )
+    expect(settings().isDirty).toBe(true)
+
+    settings().setIsDirty(false)
+    await useSessionStore.getState().undo()
+    expect(settings().isDirty).toBe(true)
+  })
+
+  it('leaves a saved project saved when its only change is refused, and an edited one edited', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const settings = () => useTimelineSettingsStore.getState()
+    const refused = () => {
+      vi.spyOn(bridge, 'applyCommand').mockRejectedValueOnce(new Error('Invalid: negative frame'))
+      return useSessionStore
+        .getState()
+        .dispatchCommand({ op: 'moveItem', item_id: 'clip-1', new_from: -9 }, { type: 'MOVE_ITEM' })
+        .catch(() => null)
+    }
+
+    settings().setIsDirty(false)
+    await refused()
+    expect(settings().isDirty).toBe(false)
+
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 10 },
+      { type: 'MOVE_ITEM' },
+    )
+    await refused()
+    expect(settings().isDirty).toBe(true)
   })
 
   it('auto-seeds displayMeta for splitOrigins returned by delta before projecting', async () => {

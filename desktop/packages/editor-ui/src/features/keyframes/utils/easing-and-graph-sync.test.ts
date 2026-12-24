@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TimelineTrack, VideoItem } from '@/types/timeline'
 import type { VectorKeyframe } from '@/types/keyframe'
 import { applyEasingConfig, cubicBezier, easeIn, easeOut } from '@/shared/utils/easing'
 import { getBezierPresetForEasing } from './easing-presets'
+import { handleGraphPaneKeyDown } from '../components/dopesheet-editor/dopesheet-graph-display'
 import { interpolateVectorPropertyValue } from './vector-interpolation'
 import {
   applyVectorBezierHandleMove,
@@ -284,5 +285,25 @@ describe('UI-6 & KFRM-1/2 TS easing and keyframe graph editor sync', () => {
 
     const evaluated = interpolateVectorPropertyValue('position', updated, 7.5, { x: 0, y: 0 }, 30)
     expect(evaluated.x).toBeCloseTo(cubicBezier(0.25, customBezier) * 300, 3)
+  })
+
+  it('leaves Delete and the arrows to a field inside the graph pane', () => {
+    const press = (key: string, inField: boolean) => {
+      const options = {
+        disabled: false,
+        propertyLocked: false,
+        selectedRefs: [{ itemId: 'vid-1', property: 'x' as const, keyframeId: 'k1' }],
+        onRemoveKeyframes: vi.fn(),
+        onNudge: vi.fn(),
+      }
+      const target = { closest: () => (inField ? {} : null) }
+      const event = { target, key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }
+      handleGraphPaneKeyDown({ ...event, preventDefault: vi.fn(), stopPropagation: vi.fn() }, options)
+      return options.onRemoveKeyframes.mock.calls.length + options.onNudge.mock.calls.length
+    }
+    expect(press('Delete', false)).toBe(1)
+    expect(press('ArrowRight', false)).toBe(1)
+    expect(press('Delete', true)).toBe(0)
+    expect(press('ArrowRight', true)).toBe(0)
   })
 })

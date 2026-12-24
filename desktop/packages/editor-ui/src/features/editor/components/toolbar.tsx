@@ -42,6 +42,7 @@ import { hasUnseenChangelog } from './whats-new-seen'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { formatHotkeyBinding } from '@/config/hotkeys'
 import { cn } from '@/shared/ui/cn'
+import { storePendingDrafts } from '@/shared/ui/property-controls'
 import { LanguageSwitcher } from '@/shared/ui/language-switcher'
 import { formatProjectFps } from '@/features/editor/deps/projects'
 import { useResolvedHotkeys } from '@/features/editor/deps/settings'
@@ -242,6 +243,7 @@ export const Toolbar = memo(function Toolbar({
   }
 
   const handleBackClick = () => {
+    storePendingDrafts()
     if (useTimelineSettingsStore.getState().isDirty) {
       setShowUnsavedDialog(true)
     } else {

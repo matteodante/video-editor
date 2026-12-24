@@ -21,6 +21,7 @@ import { clipOf } from './keyframe-owner'
 import type { HandleLinkMode, NormalizedEaseCurve } from '@/features/keyframes'
 import { toast } from 'sonner'
 import { cn } from '@/shared/ui/cn'
+import { isTextField } from '@/shared/utils/text-field'
 import { MotionBakeConfirmationDialog } from '@/shared/ui/motion-bake-confirmation-dialog'
 import { ErrorBoundary } from '@/components/error-boundary'
 import {
@@ -697,7 +698,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
       }}
       onKeyDown={(event) => {
         // In a field these keys erase what is typed.
-        if ((event.target as Element).closest('input, textarea, [contenteditable="true"]')) return
+        if (isTextField(event.target)) return
         if (event.key === 'Delete' || event.key === 'Backspace') {
           if (actionRefs.length > 0) {
             event.preventDefault()

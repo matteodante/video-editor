@@ -836,7 +836,7 @@ describe('external project sync', () => {
     controller.dispose()
   })
 
-  it('defers external reload while a non-optimistic command is pending and transitions to conflict once it marks dirty', async () => {
+  it('defers external reload while a non-optimistic command is pending and transitions to conflict once it is stored', async () => {
     const harness = installMockHost(1)
     const baseProject = makeProject(1, [makeClip('clip-a', 0, 100)])
     diskProjectJson = JSON.stringify(baseProject)
@@ -872,7 +872,7 @@ describe('external project sync', () => {
       sleep: async () => undefined,
     })
 
-    // Non-optimistic split command is queued while isDirty is still false.
+    // A command under way is a change to save, and the check still waits for its answer.
     const pendingSplit = useSessionStore
       .getState()
       .dispatchCommand(
@@ -889,7 +889,7 @@ describe('external project sync', () => {
         false,
       )
     expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(true)
-    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
 
     // External writer advances project.json to revision 2 while the split is still in flight.
     diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-external', 0, 80)]))
@@ -897,7 +897,7 @@ describe('external project sync', () => {
     expect(reloadSpy).not.toHaveBeenCalled()
     expect(useExternalProjectSyncStore.getState().status).toBe('deferred')
 
-    // Once the split commits and marks dirty, the deferred check must transition to conflict, not reload.
+    // Once the split commits, the deferred check must transition to conflict, not reload.
     for (let i = 0; i < 20 && !releaseCommand; i += 1) {
       await Promise.resolve()
     }
@@ -1779,7 +1779,7 @@ describe('external project sync', () => {
     await vi.waitFor(() => {
       expect(releaseCommand).not.toBeNull()
     })
-    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
     expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(true)
     expect(isEditorBusyForExternalSync(PROJECT_ID)).toBe(true)
 
@@ -1795,7 +1795,7 @@ describe('external project sync', () => {
     await cmdPromise
 
     expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(false)
-    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
     await vi.waitFor(() => {
       expect(useExternalProjectSyncStore.getState()).toMatchObject({
         status: 'conflict',

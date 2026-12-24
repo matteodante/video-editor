@@ -1,6 +1,8 @@
+import { isTextField } from '@/shared/utils/text-field'
 import type { AnimatableProperty, KeyframeRef } from '@/types/keyframe'
 
 export interface PaneKeyEvent {
+  target?: unknown
   key: string
   shiftKey: boolean
   ctrlKey: boolean
@@ -61,6 +63,8 @@ export function handleGraphPaneKeyDown(
     onNudge: (deltaFrames: number) => void
   },
 ): void {
+  // In a field these keys edit what is typed.
+  if (isTextField(event.target)) return
   const { disabled, propertyLocked, selectedRefs, onRemoveKeyframes, onNudge } = options
   if (disabled || propertyLocked || selectedRefs.length === 0) return
 
