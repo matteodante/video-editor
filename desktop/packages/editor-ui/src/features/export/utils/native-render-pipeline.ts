@@ -457,6 +457,7 @@ export async function runRender({
     overwrite: true,
     ...(hdr ? { hdr } : {}),
     ...(alphaMode && alphaMode !== 'none' ? { alphaMode } : {}),
+    ...(clientSettings.noEditList ? { noEditList: true } : {}),
   }
   const jobId = await exportBridge.start(jobRequest)
 

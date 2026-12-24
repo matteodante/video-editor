@@ -311,6 +311,11 @@ if (!existsSync(sdkRefSrc)) {
   throw new Error(`Missing MCP SDK reference JSON at ${sdkRefSrc}`)
 }
 copyFileSync(sdkRefSrc, path.join(mcpDir, 'server/sdk-reference.json'))
+const exportProfilesSrc = path.join(desktopDir, 'packages/editor-ui/src/studio/export/export-profiles.json')
+if (!existsSync(exportProfilesSrc)) {
+  throw new Error(`Missing export profiles JSON at ${exportProfilesSrc}`)
+}
+copyFileSync(exportProfilesSrc, path.join(mcpDir, 'server/export-profiles.json'))
 
 const fontsourceSrc = path.join(desktopDir, 'node_modules/@fontsource')
 const fontsourceDst = path.join(resourcesDir, 'fonts/@fontsource')

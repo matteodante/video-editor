@@ -28,6 +28,7 @@ export interface ClientExportSettings {
   sampleRate?: number
   subtitleMode?: SubtitleExportMode
   destination?: ExportOutputDestination
+  noEditList?: boolean
 }
 
 export interface RenderProgress {
@@ -194,6 +195,7 @@ export function mapToClientSettings(
     smartCopy: settings.smartCopy ?? true,
     audioBitrate: parseAudioBitrate(settings.audioBitrate) ?? 192_000,
     subtitleMode,
+    ...(settings.noEditList ? { noEditList: true } : {}),
   }
 }
 

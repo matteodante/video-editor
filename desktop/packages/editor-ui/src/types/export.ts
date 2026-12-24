@@ -28,6 +28,7 @@ export interface ExportSettings {
   smartCopy?: boolean
   audioBitrate?: string
   proResProfile?: 'proxy' | 'light' | 'standard' | 'hq' | '4444' | '4444-xq'
+  noEditList?: boolean
 }
 
 export interface ExtendedExportSettings extends ExportSettings {

@@ -1,4 +1,5 @@
 import type { ExportSettings } from '@/types/export'
+import rawProfiles from './export-profiles.json'
 
 export type PilotPresetId =
   | 'same-as-source'
@@ -49,50 +50,52 @@ export interface ResolvedPilotPreset {
   nativeFormat?: NativeMasterFormat
   settings: Pick<
     ExportSettings,
-    'codec' | 'quality' | 'resolution' | 'rateControl' | 'videoBitrate' | 'smartCopy'
+    'codec' | 'quality' | 'resolution' | 'rateControl' | 'videoBitrate' | 'smartCopy' | 'noEditList'
   > &
     Pick<ExportSettings, 'audioBitrate'> &
     Partial<Pick<ExportSettings, 'proResProfile'>>
   numbers: PresetNumbers
 }
 
-interface PilotPresetDefinition {
-  id: PilotPresetId
-  labelKey: string
-  requires?: 'nativeEncoder'
-  nativeFormat?: NativeMasterFormat
-  needsSource?: boolean
-  resolve(context: PresetContext): ResolvedPilotPreset
+interface ExportProfileEntry {
+  readonly id: PilotPresetId
+  readonly labelKey: string
+  readonly description: string
+  readonly requires?: 'nativeEncoder'
+  readonly nativeFormat?: NativeMasterFormat
+  readonly needsSource?: boolean
+  readonly macosOnly?: boolean
+  readonly container: 'mp4' | 'mov'
+  readonly codec: ExportSettings['codec']
+  readonly cliCodec: string
+  readonly bitDepth: 8 | 10
+  readonly quality?: ExportSettings['quality']
+  readonly sizing: 'same-as-source' | 'fit' | 'fit-vertical-box' | 'project'
+  readonly box?: { readonly width: number; readonly height: number }
+  readonly videoBitrateLowFps?: number
+  readonly videoBitrateHighFps?: number
+  readonly useMaxBitrate?: boolean
+  readonly audioBitrate?: string
+  readonly proResProfile?: ExportSettings['proResProfile']
+  readonly noEditList?: boolean
 }
 
-const MIN_VIDEO_BITRATE = 100_000
-const MAX_VIDEO_BITRATE = 500_000_000
-
-function youtube4kBitrate(fps: number): number {
-  return fps > 30 ? 60_000_000 : 40_000_000
+interface ExportProfilesFile {
+  readonly minVideoBitrate: number
+  readonly maxVideoBitrate: number
+  readonly proresHqBitsPerPixel: number
+  readonly profiles: readonly ExportProfileEntry[]
 }
+
+const PROFILE_TABLE = rawProfiles as ExportProfilesFile
+
+const MIN_VIDEO_BITRATE = PROFILE_TABLE.minVideoBitrate
+const MAX_VIDEO_BITRATE = PROFILE_TABLE.maxVideoBitrate
+const PRORES_HQ_BITS_PER_PIXEL = PROFILE_TABLE.proresHqBitsPerPixel
 
 function verticalBox(project: PresetFrame): { width: number; height: number } {
   return project.height >= project.width ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }
 }
-
-function instagramReelBitrate(fps: number): number {
-  return fps > 30 ? 20_000_000 : 12_000_000
-}
-
-function tiktokBitrate(fps: number): number {
-  return fps > 30 ? 16_000_000 : 10_000_000
-}
-
-function youtubeShortsBitrate(fps: number): number {
-  return fps > 30 ? 12_000_000 : 8_000_000
-}
-
-function smallFileBitrate(fps: number): number {
-  return fps > 30 ? 7_000_000 : 5_000_000
-}
-
-const PRORES_HQ_BITS_PER_PIXEL = 2.83
 
 function proresHqBitrate(frame: PresetFrame): number {
   return Math.round((frame.width * frame.height * frame.fps * PRORES_HQ_BITS_PER_PIXEL) / 1_000_000) * 1_000_000
@@ -122,203 +125,97 @@ function fitInBox(
   }
 }
 
-function build(
-  context: PresetContext,
-  options: {
-    container: 'mp4' | 'mov'
-    codec: ExportSettings['codec']
-    resolution: { width: number; height: number }
-    bitrate: number
-    bitDepth: 8 | 10
-    quality?: ExportSettings['quality']
-    audioBitrate?: string
-    proResProfile?: ExportSettings['proResProfile']
-    nativeFormat?: NativeMasterFormat
-    shownBitrate?: number
-  },
-): ResolvedPilotPreset {
-  const bitrate = clampBitrate(options.bitrate)
+function resolveProfile(profile: ExportProfileEntry, context: PresetContext): ResolvedPilotPreset {
+  const { project, source } = context
+  let resolution: { width: number; height: number }
+  if (profile.sizing === 'same-as-source') {
+    const sameShape =
+      source !== undefined &&
+      Math.abs(source.width / source.height / (project.width / project.height) - 1) <= 0.01
+    resolution = sameShape
+      ? { width: evenDimension(source.width), height: evenDimension(source.height) }
+      : { width: project.width, height: project.height }
+  } else if (profile.sizing === 'fit' && profile.box) {
+    resolution = fitInBox(project, profile.box)
+  } else if (profile.sizing === 'fit-vertical-box') {
+    resolution = fitInBox(project, verticalBox(project))
+  } else {
+    resolution = { width: project.width, height: project.height }
+  }
+
+  let rawBitrate: number
+  let shownBitrate: number | undefined
+  if (profile.useMaxBitrate) {
+    rawBitrate = MAX_VIDEO_BITRATE
+    shownBitrate = proresHqBitrate({ ...project })
+  } else {
+    const tableBitrate =
+      project.fps > 30
+        ? (profile.videoBitrateHighFps ?? 60_000_000)
+        : (profile.videoBitrateLowFps ?? 40_000_000)
+    rawBitrate =
+      profile.sizing === 'same-as-source' && source && source.bitrate > 0
+        ? source.bitrate
+        : tableBitrate
+  }
+
+  const bitrate = clampBitrate(rawBitrate)
   return {
-    container: options.container,
-    ...(options.nativeFormat ? { nativeFormat: options.nativeFormat } : {}),
+    container: profile.container,
+    ...(profile.nativeFormat ? { nativeFormat: profile.nativeFormat } : {}),
     settings: {
-      codec: options.codec,
-      quality: options.quality ?? 'high',
-      resolution: options.resolution,
+      codec: profile.codec,
+      quality: profile.quality ?? 'high',
+      resolution,
       rateControl: 'variable',
       videoBitrate: bitrate,
       smartCopy: false,
-      audioBitrate: options.audioBitrate,
-      ...(options.proResProfile ? { proResProfile: options.proResProfile } : {}),
+      noEditList: Boolean(profile.noEditList),
+      audioBitrate: profile.audioBitrate,
+      ...(profile.proResProfile ? { proResProfile: profile.proResProfile } : {}),
     },
     numbers: {
-      width: options.resolution.width,
-      height: options.resolution.height,
-      fps: context.project.fps,
-      codec: options.codec,
-      bitrate: options.shownBitrate ?? bitrate,
-      bitDepth: options.bitDepth,
+      width: resolution.width,
+      height: resolution.height,
+      fps: project.fps,
+      codec: profile.codec,
+      bitrate: shownBitrate ?? bitrate,
+      bitDepth: profile.bitDepth,
     },
   }
 }
-
-const DEFINITIONS: PilotPresetDefinition[] = [
-  {
-    id: 'same-as-source',
-    labelKey: 'export.settings.presetSameAsSource',
-    needsSource: true,
-    resolve(context) {
-      const source = context.source
-      const sameShape =
-        source !== undefined &&
-        Math.abs(
-          source.width / source.height / (context.project.width / context.project.height) - 1,
-        ) <= 0.01
-      const resolution = sameShape
-        ? { width: evenDimension(source.width), height: evenDimension(source.height) }
-        : { width: context.project.width, height: context.project.height }
-      const fallback = context.project.fps > 30 ? 60_000_000 : 40_000_000
-      const bitrate = source && source.bitrate > 0 ? source.bitrate : fallback
-      return build(context, { container: 'mp4', codec: 'h265', resolution, bitrate, bitDepth: 8 })
-    },
-  },
-  {
-    id: 'youtube-4k',
-    labelKey: 'export.settings.presetYoutube4k',
-    resolve(context) {
-      return build(context, {
-        container: 'mp4',
-        codec: 'h265',
-        resolution: fitInBox(context.project, { width: 3840, height: 2160 }),
-        bitrate: youtube4kBitrate(context.project.fps),
-        bitDepth: 8,
-      })
-    },
-  },
-  {
-    id: 'instagram-reel',
-    labelKey: 'export.settings.presetInstagramReel',
-    resolve(context) {
-      const resolution = fitInBox(context.project, verticalBox(context.project))
-      return build(context, {
-        container: 'mp4',
-        codec: 'h264',
-        resolution,
-        bitrate: instagramReelBitrate(context.project.fps),
-        bitDepth: 8,
-        audioBitrate: '128k',
-      })
-    },
-  },
-  {
-    id: 'tiktok',
-    labelKey: 'export.settings.presetTiktok',
-    resolve(context) {
-      return build(context, {
-        container: 'mp4',
-        codec: 'h264',
-        resolution: fitInBox(context.project, verticalBox(context.project)),
-        bitrate: tiktokBitrate(context.project.fps),
-        bitDepth: 8,
-        audioBitrate: '128k',
-      })
-    },
-  },
-  {
-    id: 'youtube-shorts',
-    labelKey: 'export.settings.presetYoutubeShorts',
-    resolve(context) {
-      return build(context, {
-        container: 'mp4',
-        codec: 'h264',
-        resolution: fitInBox(context.project, verticalBox(context.project)),
-        bitrate: youtubeShortsBitrate(context.project.fps),
-        bitDepth: 8,
-        audioBitrate: '384k',
-      })
-    },
-  },
-  {
-    id: 'small-file',
-    labelKey: 'export.settings.presetSmallFile',
-    resolve(context) {
-      return build(context, {
-        container: 'mp4',
-        codec: 'h265',
-        resolution: fitInBox(context.project, { width: 1920, height: 1080 }),
-        bitrate: smallFileBitrate(context.project.fps),
-        bitDepth: 8,
-        quality: 'medium',
-      })
-    },
-  },
-  {
-    id: 'master-prores',
-    labelKey: 'export.settings.presetMasterProres',
-    requires: 'nativeEncoder',
-    nativeFormat: 'prores-422-hq',
-    resolve(context) {
-      return build(context, {
-        container: 'mov',
-        codec: 'prores',
-        resolution: { width: context.project.width, height: context.project.height },
-        bitrate: MAX_VIDEO_BITRATE,
-        shownBitrate: proresHqBitrate({ ...context.project }),
-        bitDepth: 10,
-        proResProfile: 'hq',
-        nativeFormat: 'prores-422-hq',
-      })
-    },
-  },
-  {
-    id: 'master-hevc-10bit',
-    labelKey: 'export.settings.presetMasterHevc10',
-    requires: 'nativeEncoder',
-    nativeFormat: 'hevc-main10',
-    resolve(context) {
-      return build(context, {
-        container: 'mp4',
-        codec: 'h265',
-        resolution: { width: context.project.width, height: context.project.height },
-        bitrate: context.project.fps > 30 ? 120_000_000 : 80_000_000,
-        bitDepth: 10,
-        nativeFormat: 'hevc-main10',
-      })
-    },
-  },
-]
 
 export interface PilotPresetChoice {
   id: PilotPresetId
   labelKey: string
 }
 
-function isAvailable(definition: PilotPresetDefinition, context: PresetContext): boolean {
-  if (definition.needsSource && !context.source) return false
-  if (definition.requires === undefined) return true
+function isAvailable(profile: ExportProfileEntry, context: PresetContext): boolean {
+  if (profile.needsSource && !context.source) return false
+  if (profile.requires === undefined) return true
   if (!context.capabilities.nativeEncoder) return false
   const formats = context.capabilities.nativeFormats
-  return definition.nativeFormat === undefined || formats === undefined || formats.includes(definition.nativeFormat)
+  return profile.nativeFormat === undefined || formats === undefined || formats.includes(profile.nativeFormat)
 }
 
 export function getPilotPresets(context: PresetContext): PilotPresetChoice[] {
-  return DEFINITIONS.filter((d) => isAvailable(d, context)).map(({ id, labelKey }) => ({
+  return PROFILE_TABLE.profiles.filter((d) => isAvailable(d, context)).map(({ id, labelKey }) => ({
     id,
     labelKey,
   }))
 }
 
 export function isPilotPresetId(id: string): id is PilotPresetId {
-  return DEFINITIONS.some((d) => d.id === id)
+  return PROFILE_TABLE.profiles.some((d) => d.id === id)
 }
 
 export function resolvePilotPreset(
   id: PilotPresetId,
   context: PresetContext,
 ): ResolvedPilotPreset | null {
-  const definition = DEFINITIONS.find((d) => d.id === id)
-  if (!definition || !isAvailable(definition, context)) return null
-  return definition.resolve(context)
+  const profile = PROFILE_TABLE.profiles.find((d) => d.id === id)
+  if (!profile || !isAvailable(profile, context)) return null
+  return resolveProfile(profile, context)
 }
 
 export function findActivePilotPresetId(

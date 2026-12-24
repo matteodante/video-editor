@@ -399,6 +399,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       rateControl: 'auto',
       videoBitrate: undefined,
       smartCopy: true,
+      noEditList: false,
       resolution: scaledResolution(projectWidth, projectHeight, preset.scale),
     }))
   }

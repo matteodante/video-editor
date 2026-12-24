@@ -364,6 +364,8 @@ export interface ExportJobRequest {
   readonly alphaMode?: 'none' | 'straight' | 'premultiplied'
   /** Export the colour-managed project as HDR through its HDR view: 10-bit HEVC (`hevc_main10`) tagged BT.2020 PQ or HLG. */
   readonly hdr?: 'pq' | 'hlg'
+  /** Disable MP4 `elst` edit lists (with AAC priming compensation) when requested by a delivery profile. */
+  readonly noEditList?: boolean
 }
 
 export interface ExportSummary {

@@ -198,6 +198,31 @@ describe('runRender alpha delivery and professional codecs', () => {
     expect(requests).toHaveLength(0)
   })
 
+  it('forwards noEditList=true to ExportJobRequest only when enabled by the preset', async () => {
+    const requests = exportHost()
+    await runRender({
+      clientSettings: mapRequestedClientSettings({ ...HEVC_MP4, codec: 'h264', noEditList: true }, 60).clientSettings,
+      exportMode: 'video',
+      composition: { fps: 60, durationInFrames: 60, tracks: [] },
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      outPath: '/exports/reel.mp4',
+      nativePayload: { projectJson: '{}', mediaFiles: {} },
+    })
+    expect(requests[0]?.noEditList).toBe(true)
+
+    await runRender({
+      clientSettings: mapRequestedClientSettings(HEVC_MP4, 60).clientSettings,
+      exportMode: 'video',
+      composition: { fps: 60, durationInFrames: 60, tracks: [] },
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      outPath: '/exports/plain.mp4',
+      nativePayload: { projectJson: '{}', mediaFiles: {} },
+    })
+    expect(requests[1]?.noEditList).toBeUndefined()
+  })
+
   it('builds queued payload from job.snapshot, materializes virtual transcript captions, and respects omitSubtitles (DATA-09, DATA-10, AUD-03)', () => {
     const track: TimelineTrack = {
       id: 'v1',
