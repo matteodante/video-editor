@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -14,6 +14,13 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGED_SDK_REF = path.resolve(here, '../sdk-reference.json')
 const WORKSPACE_SDK_REF = path.resolve(here, '../../editor-ui/src/studio/sdk/reference/sdk-reference.json')
 const DEFAULT_SDK_REF = existsSync(PACKAGED_SDK_REF) ? PACKAGED_SDK_REF : WORKSPACE_SDK_REF
+const PACKAGED_EXPORT_PROFILES = path.resolve(here, '../export-profiles.json')
+const WORKSPACE_EXPORT_PROFILES = path.resolve(here, '../../editor-ui/src/studio/export/export-profiles.json')
+const DEFAULT_EXPORT_PROFILES = existsSync(PACKAGED_EXPORT_PROFILES)
+  ? PACKAGED_EXPORT_PROFILES
+  : WORKSPACE_EXPORT_PROFILES
+const EXPORT_PROFILES = JSON.parse(readFileSync(DEFAULT_EXPORT_PROFILES, 'utf8'))
+const EXPORT_PROFILE_IDS = EXPORT_PROFILES.profiles.map((p) => p.id)
 // The colours the app marks beats with (`editor-ui/src/studio/beats/mark.ts`).
 const BEAT_COLOR = '#3B82F6'
 const BAR_COLOR = '#F59E0B'
@@ -1526,6 +1533,124 @@ function timelineFramesWithStrengths(times, strengths, timelineFps, clip) {
   }
 }
 
+export function parseBitrateBps(value, name = 'bitRate') {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error(`\`${name}\` must be a positive number in bits per second, got ${value}.`)
+    }
+    return Math.round(value)
+  }
+  if (typeof value === 'string') {
+    const match = /^\s*(\d+(?:\.\d+)?)\s*([km])?\s*$/i.exec(value)
+    if (!match) {
+      throw new Error(`\`${name}\` must be bits per second or a shorthand like "128k" or "20m", got ${JSON.stringify(value)}.`)
+    }
+    const base = Number(match[1])
+    const unit = (match[2] ?? '').toLowerCase()
+    const mul = unit === 'm' ? 1_000_000 : unit === 'k' ? 1_000 : 1
+    const bps = Math.round(base * mul)
+    if (!Number.isFinite(bps) || bps <= 0) {
+      throw new Error(`\`${name}\` must be positive, got ${JSON.stringify(value)}.`)
+    }
+    return bps
+  }
+  throw new Error(`\`${name}\` must be a positive bitrate in bits per second.`)
+}
+
+function evenDimension(value) {
+  const rounded = Math.max(2, Math.round(value))
+  return rounded % 2 === 0 ? rounded : rounded + 1
+}
+
+function fitInBox(frame, box) {
+  const frameAspect = frame.width / frame.height
+  const boxAspect = box.width / box.height
+  if (Math.abs(frameAspect / boxAspect - 1) <= 0.01) return { width: box.width, height: box.height }
+  const scale = Math.min(box.width / frame.width, box.height / frame.height)
+  return {
+    width: evenDimension(frame.width * scale),
+    height: evenDimension(frame.height * scale),
+  }
+}
+
+function clampProfileBitrate(bitrate) {
+  const rounded = Math.round(bitrate / 1000) * 1000
+  return Math.min(EXPORT_PROFILES.maxVideoBitrate, Math.max(EXPORT_PROFILES.minVideoBitrate, rounded))
+}
+
+export async function resolveExportProfile(profileId, projectDoc, projectDir) {
+  const profile = EXPORT_PROFILES.profiles.find((p) => p.id === profileId)
+  if (!profile) {
+    throw new Error(`Unknown export profile ${JSON.stringify(profileId)}. Available profiles: ${EXPORT_PROFILE_IDS.join(', ')}.`)
+  }
+  if (profile.macosOnly && process.platform !== 'darwin') {
+    throw new Error(`Export profile "${profile.id}" (ProRes 422 HQ) is only available on macOS.`)
+  }
+  const projectWidth = Number(projectDoc?.metadata?.width) || 1920
+  const projectHeight = Number(projectDoc?.metadata?.height) || 1080
+  const projectFps = Number(projectDoc?.metadata?.fps) || DEFAULT_FPS
+
+  let width = projectWidth
+  let height = projectHeight
+  let sourceBitrate = 0
+
+  if (profile.sizing === 'same-as-source') {
+    const firstVideo = (projectDoc?.timeline?.items ?? []).find(
+      (item) => item?.type === 'video' && typeof item.mediaId === 'string' && item.mediaId.length > 0,
+    )
+    const rawMedia = firstVideo ? projectDoc?.media?.[firstVideo.mediaId] : null
+    const mediaPath =
+      typeof rawMedia === 'string' && rawMedia.length > 0
+        ? path.isAbsolute(rawMedia)
+          ? rawMedia
+          : path.resolve(projectDir, rawMedia)
+        : null
+    if (!mediaPath || !existsSync(mediaPath)) {
+      throw new Error('Export profile "same-as-source" requires a video clip with a readable source file in the project.')
+    }
+    const { stdout } = await execEditorCli(resolveEditorCliBin(), ['probe', '--record', mediaPath], {
+      maxBuffer: 10 * 1024 * 1024,
+    })
+    const probed = JSON.parse(stdout)
+    const srcW = Number(probed.width) || 0
+    const srcH = Number(probed.height) || 0
+    if (srcW > 0 && srcH > 0) {
+      const sameShape = Math.abs(srcW / srcH / (projectWidth / projectHeight) - 1) <= 0.01
+      if (sameShape) {
+        width = evenDimension(srcW)
+        height = evenDimension(srcH)
+      }
+    }
+    sourceBitrate = Number(probed.bitrate) || 0
+  } else if (profile.sizing === 'fit' && profile.box) {
+    const fitted = fitInBox({ width: projectWidth, height: projectHeight }, profile.box)
+    width = fitted.width
+    height = fitted.height
+  } else if (profile.sizing === 'fit-vertical-box') {
+    const box = projectHeight >= projectWidth ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }
+    const fitted = fitInBox({ width: projectWidth, height: projectHeight }, box)
+    width = fitted.width
+    height = fitted.height
+  }
+
+  let bitRate
+  if (!profile.useMaxBitrate) {
+    const fallback = projectFps > 30 ? (profile.videoBitrateHighFps ?? 60_000_000) : (profile.videoBitrateLowFps ?? 40_000_000)
+    const raw = profile.sizing === 'same-as-source' && sourceBitrate > 0 ? sourceBitrate : fallback
+    bitRate = clampProfileBitrate(raw)
+  }
+  const audioBitRate = profile.audioBitrate ? parseBitrateBps(profile.audioBitrate, 'audioBitRate') : undefined
+  return {
+    id: profile.id,
+    codec: profile.cliCodec,
+    width,
+    height,
+    bitRate,
+    audioBitRate,
+    noEditList: Boolean(profile.noEditList),
+  }
+}
+
 export const MCP_TOOLS = [
   {
     name: 'catalog',
@@ -1702,9 +1827,15 @@ export const MCP_TOOLS = [
           type: 'string',
           description: 'Destination file path (.mp4, .mov, .webm, .mxf) or sequence folder/pattern (.exr, .png); defaults beside project',
         },
+        profile: {
+          type: 'string',
+          enum: EXPORT_PROFILE_IDS,
+          description:
+            'Optional delivery profile from the shared app preset table (sets codec, resolution, bitRate, audioBitRate, and edit-list-free muxing for instagram-reel); explicit arguments override the profile',
+        },
         codec: {
           type: 'string',
-          description: 'Video/sequence codec (default "hevc")',
+          description: 'Video/sequence codec (defaults to the profile codec, or "hevc" when no profile is given)',
           enum: [
             'hevc',
             'hevc_main10',
@@ -1732,6 +1863,14 @@ export const MCP_TOOLS = [
           description: 'Audio codec (defaults per container: aac for mp4, pcm_s24le for mov/sequences, opus for webm, or none when silent)',
           enum: ['aac', 'pcm_s16le', 'pcm_s24le', 'opus', 'none'],
         },
+        bitRate: {
+          type: 'number',
+          description: 'Optional target video bitrate in bits per second (e.g. 20000000 for 20 Mbps); overrides the profile bitrate',
+        },
+        audioBitRate: {
+          type: 'number',
+          description: 'Optional target audio bitrate in bits per second (e.g. 128000 for 128 kbps); overrides the profile audio bitrate',
+        },
         alphaMode: {
           type: 'string',
           enum: ['none', 'straight', 'premultiplied'],
@@ -1744,8 +1883,8 @@ export const MCP_TOOLS = [
         },
         from: { type: 'number', description: 'First frame (inclusive)' },
         to: { type: 'number', description: 'End frame (exclusive)' },
-        width: { type: 'number', description: 'Optional even output width' },
-        height: { type: 'number', description: 'Optional even output height' },
+        width: { type: 'number', description: 'Optional even output width (must be paired with height)' },
+        height: { type: 'number', description: 'Optional even output height (must be paired with width)' },
       },
     },
   },
@@ -2309,13 +2448,41 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
 
     case 'export': {
       const projectPath = await resolveProjectPath(args.projectPath)
+      const hasWidth = args.width !== undefined
+      const hasHeight = args.height !== undefined
+      if (hasWidth !== hasHeight) {
+        throw new Error('`width` and `height` must be passed together.')
+      }
       const addon = tryLoadAddon()
-      const codec = args.codec ? String(args.codec) : 'hevc'
+      const projectJson = await fs.readFile(projectPath, 'utf8')
+      let projectDoc = null
+      try {
+        projectDoc = JSON.parse(projectJson)
+      } catch {
+        projectDoc = null
+      }
+      const resolvedProfile =
+        typeof args.profile === 'string' && args.profile.trim().length > 0
+          ? await resolveExportProfile(args.profile.trim(), projectDoc, path.dirname(projectPath))
+          : null
+      const codec = args.codec ? String(args.codec) : (resolvedProfile?.codec ?? 'hevc')
       const normalizedCodec = codec.toLowerCase()
       const isSequence =
         normalizedCodec.startsWith('exr') ||
         normalizedCodec.startsWith('openexr') ||
         normalizedCodec.startsWith('png')
+      const outWidth = hasWidth ? Math.floor(args.width) : resolvedProfile?.width
+      const outHeight = hasHeight ? Math.floor(args.height) : resolvedProfile?.height
+      const bitRate =
+        args.bitRate !== undefined ? parseBitrateBps(args.bitRate, 'bitRate') : resolvedProfile?.bitRate
+      const audioBitRate =
+        args.audioBitRate !== undefined
+          ? parseBitrateBps(args.audioBitRate, 'audioBitRate')
+          : resolvedProfile?.audioBitRate
+      const noEditList =
+        Boolean(resolvedProfile?.noEditList) &&
+        !isSequence &&
+        (normalizedCodec === 'h264' || normalizedCodec.startsWith('hevc'))
       const ext =
         normalizedCodec.startsWith('prores') || normalizedCodec.startsWith('dnxhr')
           ? '.mov'
@@ -2327,7 +2494,6 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       const outPath = args.outPath
         ? path.resolve(String(args.outPath))
         : path.join(path.dirname(projectPath), 'exports', `export-${Date.now()}${ext}`)
-      const projectJson = await fs.readFile(projectPath, 'utf8')
       const hasAddonExport = Boolean(addon?.startExport && addon?.exportProgress)
       if (!hasAddonExport) {
         assertGenericCliFallbackAllowed(projectJson, 'export')
@@ -2355,6 +2521,13 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         return total
       }
       const started = performance.now()
+      const resolvedMeta = {
+        ...(resolvedProfile && { profile: resolvedProfile.id }),
+        ...(outWidth !== undefined && outHeight !== undefined && { width: outWidth, height: outHeight }),
+        ...(bitRate !== undefined && { bitRate }),
+        ...(audioBitRate !== undefined && { audioBitRate }),
+        ...(noEditList && { noEditList: true }),
+      }
       if (hasAddonExport) {
         const { resolvedMedia, hasAudio } = resolveProjectMediaMap(projectJson, path.dirname(projectPath))
         const req = {
@@ -2369,10 +2542,13 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         if (typeof args.hdr === 'string') req.hdr = args.hdr
         if (typeof args.from === 'number') req.fromFrame = Math.floor(args.from)
         if (typeof args.to === 'number') req.toFrame = Math.floor(args.to)
-        if (typeof args.width === 'number' && typeof args.height === 'number') {
-          req.width = Math.floor(args.width)
-          req.height = Math.floor(args.height)
+        if (outWidth !== undefined && outHeight !== undefined) {
+          req.width = outWidth
+          req.height = outHeight
         }
+        if (bitRate !== undefined) req.bitRate = bitRate
+        if (audioBitRate !== undefined) req.audioBitRate = audioBitRate
+        if (noEditList) req.noEditList = true
         const jobId = addon.startExport(req)
         let progress = addon.exportProgress(jobId)
         while (progress.status === 'running') {
@@ -2393,6 +2569,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
                   status: 'completed',
                   path: outPath,
                   codec,
+                  ...resolvedMeta,
                   bytes,
                   durationMs: Math.round(performance.now() - started),
                   summary: progress.summary ?? null,
@@ -2411,9 +2588,12 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       if (args.hdr) cliArgs.push('--hdr', String(args.hdr))
       if (typeof args.from === 'number') cliArgs.push('--from', String(Math.floor(args.from)))
       if (typeof args.to === 'number') cliArgs.push('--to', String(Math.floor(args.to)))
-      if (typeof args.width === 'number' && typeof args.height === 'number') {
-        cliArgs.push('--width', String(Math.floor(args.width)), '--height', String(Math.floor(args.height)))
+      if (outWidth !== undefined && outHeight !== undefined) {
+        cliArgs.push('--width', String(outWidth), '--height', String(outHeight))
       }
+      if (bitRate !== undefined) cliArgs.push('--bitrate', String(bitRate))
+      if (audioBitRate !== undefined) cliArgs.push('--audio-bitrate', String(audioBitRate))
+      if (noEditList) cliArgs.push('--no-edit-list')
       const { stdout } = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
       const bytes = await measureOutputBytes(outPath)
       return {
@@ -2425,6 +2605,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
                 status: 'completed',
                 path: outPath,
                 codec,
+                ...resolvedMeta,
                 bytes,
                 durationMs: Math.round(performance.now() - started),
                 log: stdout.trim(),

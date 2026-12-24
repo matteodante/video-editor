@@ -13,7 +13,9 @@ import {
   assertGenericCliFallbackAllowed,
   handleToolCall,
   inspectHostProviderRequirements,
+  parseBitrateBps,
   resolveEditorCliBin,
+  resolveExportProfile,
   rustCommandMatchesCategory,
 } from './tools.mjs'
 
@@ -996,4 +998,42 @@ test('MCP provider guard refuses generic CLI fallback when stabilization or cust
     else process.env.EDITOR_HOST_ADDON_HINT = prevHint
     await fs.rm(workDir, { recursive: true, force: true })
   }
+})
+
+test('export profile table and bitrate parser match shared UI preset rules', async () => {
+  assert.equal(parseBitrateBps('128k', 'audioBitRate'), 128_000)
+  assert.equal(parseBitrateBps('20m', 'bitRate'), 20_000_000)
+  assert.equal(parseBitrateBps(15_000_000, 'bitRate'), 15_000_000)
+  assert.throws(() => parseBitrateBps('nope', 'bitRate'))
+
+  const exportTool = MCP_TOOLS.find((t) => t.name === 'export')
+  assert.ok(exportTool?.inputSchema?.properties?.profile?.enum?.includes('instagram-reel'))
+  assert.ok(exportTool?.inputSchema?.properties?.bitRate)
+  assert.ok(exportTool?.inputSchema?.properties?.audioBitRate)
+
+  const vertical60 = { metadata: { width: 2160, height: 3840, fps: 60 }, media: {}, timeline: { items: [] } }
+  const ig = await resolveExportProfile('instagram-reel', vertical60, os.tmpdir())
+  assert.deepEqual(ig, {
+    id: 'instagram-reel',
+    codec: 'h264',
+    width: 1080,
+    height: 1920,
+    bitRate: 20_000_000,
+    audioBitRate: 128_000,
+    noEditList: true,
+  })
+
+  const shorts30 = await resolveExportProfile(
+    'youtube-shorts',
+    { metadata: { width: 1080, height: 1920, fps: 30 }, media: {}, timeline: { items: [] } },
+    os.tmpdir(),
+  )
+  assert.equal(shorts30.bitRate, 8_000_000)
+  assert.equal(shorts30.audioBitRate, 384_000)
+  assert.equal(shorts30.noEditList, false)
+
+  await assert.rejects(
+    resolveExportProfile('same-as-source', vertical60, os.tmpdir()),
+    /requires a video clip/,
+  )
 })

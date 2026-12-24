@@ -446,6 +446,79 @@ test('run and import_media warn when .project-open.json names a live PID and cle
   })
 })
 
+test('export supports shared delivery profiles, explicit overrides, width/height pairing, and platform guards', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    // 1. Instagram Reel profile sets h264, 128k audio, edit-list-free muxing, and fits 1080p box.
+    const reelOut = path.join(dir, 'reel.mp4')
+    const reelRes = await cli([
+      'export',
+      projectPath,
+      reelOut,
+      '--profile',
+      'instagram-reel',
+      '--audio-codec',
+      'none',
+      '--from',
+      '0',
+      '--to',
+      '2',
+    ])
+    assert.equal(reelRes.code, 0, reelRes.stderr)
+    const reelMeta = JSON.parse(reelRes.stdout)
+    assert.equal(reelMeta.status, 'completed')
+    assert.equal(reelMeta.profile, 'instagram-reel')
+    assert.equal(reelMeta.codec, 'h264')
+    assert.equal(reelMeta.bitRate, 12_000_000)
+    assert.equal(reelMeta.audioBitRate, 128_000)
+    assert.equal(reelMeta.noEditList, true)
+
+    // 2. Explicit codec, bitRate, audioBitRate, and width/height override the profile.
+    const overrideOut = path.join(dir, 'override.mp4')
+    const overrideRes = await cli([
+      'export',
+      projectPath,
+      overrideOut,
+      '--profile',
+      'instagram-reel',
+      '--codec',
+      'hevc',
+      '--bit-rate',
+      '15000000',
+      '--audio-bit-rate',
+      '256000',
+      '--width',
+      '320',
+      '--height',
+      '240',
+      '--audio-codec',
+      'none',
+      '--from',
+      '0',
+      '--to',
+      '2',
+    ])
+    assert.equal(overrideRes.code, 0, overrideRes.stderr)
+    const overrideMeta = JSON.parse(overrideRes.stdout)
+    assert.equal(overrideMeta.codec, 'hevc')
+    assert.equal(overrideMeta.bitRate, 15_000_000)
+    assert.equal(overrideMeta.audioBitRate, 256_000)
+    assert.equal(overrideMeta.width, 320)
+    assert.equal(overrideMeta.height, 240)
+
+    // 3. Passing width without height fails cleanly with exit code 1.
+    const unpaired = await cli(['export', projectPath, path.join(dir, 'bad.mp4'), '--width', '320'])
+    assert.equal(unpaired.code, 1)
+    assert.match(unpaired.stderr, /width.*height.*together/i)
+
+    // 4. Platform guard: master-prores is refused cleanly on non-macOS hosts.
+    if (process.platform !== 'darwin') {
+      const prores = await cli(['export', projectPath, path.join(dir, 'p.mov'), '--profile', 'master-prores'])
+      assert.equal(prores.code, 1)
+      assert.match(prores.stderr, /macOS/i)
+    }
+  })
+})
+
 test('SVG files probe, generate media library thumbnails, and render frames', async () => {
   await withLibraries(1, async ({ dir, projectPath }) => {
     const svgPath = path.join(dir, 'badge.svg')
