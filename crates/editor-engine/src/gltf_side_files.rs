@@ -6,7 +6,7 @@ use editor_core::project::Project;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 const GLB_MAGIC: u32 = 0x4654_6C67;
@@ -26,9 +26,38 @@ struct BoundsCacheEntry {
     bounds: ([f32; 3], [f32; 3]),
 }
 
-fn bounds_cache() -> &'static Mutex<Vec<BoundsCacheEntry>> {
-    static CACHE: OnceLock<Mutex<Vec<BoundsCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+/// Bounded per-engine cache of loaded glTF local-space AABB bounds, keyed by file stamp.
+#[derive(Default)]
+pub struct GltfBoundsCache {
+    entries: Mutex<Vec<BoundsCacheEntry>>,
+}
+
+impl GltfBoundsCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn lookup_or_load(&self, path: &Path) -> Option<([f32; 3], [f32; 3])> {
+        let stamp = bounds_stamp(path)?;
+        if let Ok(mut guard) = self.entries.lock()
+            && let Some(pos) = guard.iter().position(|e| e.stamp == stamp)
+        {
+            let entry = guard.remove(pos);
+            let bounds = entry.bounds;
+            guard.push(entry);
+            return Some(bounds);
+        }
+        let loaded = crate::gltf_loader::load_gltf_file(path).ok()?;
+        let bounds = (loaded.bounds_min, loaded.bounds_max);
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.retain(|e| e.stamp.path != stamp.path);
+            if guard.len() >= MAX_CACHED_BOUNDS_ENTRIES {
+                guard.remove(0);
+            }
+            guard.push(BoundsCacheEntry { stamp, bounds });
+        }
+        Some(bounds)
+    }
 }
 
 fn bounds_stamp(path: &Path) -> Option<BoundsStamp> {
@@ -45,48 +74,18 @@ fn bounds_stamp(path: &Path) -> Option<BoundsStamp> {
     })
 }
 
-/// Records loaded glTF model AABB bounds into the bounded process-wide bounds cache.
-pub(crate) fn record_gltf_bounds_cache(path: &Path, bounds_min: [f32; 3], bounds_max: [f32; 3]) {
-    let Some(stamp) = bounds_stamp(path) else {
-        return;
-    };
-    let Ok(mut guard) = bounds_cache().lock() else {
-        return;
-    };
-    guard.retain(|e| e.stamp.path != stamp.path);
-    if guard.len() >= MAX_CACHED_BOUNDS_ENTRIES {
-        guard.remove(0);
-    }
-    guard.push(BoundsCacheEntry {
-        stamp,
-        bounds: (bounds_min, bounds_max),
-    });
-}
-
-/// Returns cached local-space AABB bounds `(min, max)` for a `.glb`/`.gltf` file, loading once on miss.
-pub fn cached_gltf_bounds(path: &Path) -> Option<([f32; 3], [f32; 3])> {
-    let stamp = bounds_stamp(path)?;
-    if let Ok(mut guard) = bounds_cache().lock()
-        && let Some(pos) = guard.iter().position(|e| e.stamp == stamp)
-    {
-        let entry = guard.remove(pos);
-        let bounds = entry.bounds;
-        guard.push(entry);
-        return Some(bounds);
-    }
-    let loaded = crate::gltf_loader::load_gltf_file(path).ok()?;
-    let bounds = (loaded.bounds_min, loaded.bounds_max);
-    record_gltf_bounds_cache(path, bounds.0, bounds.1);
-    Some(bounds)
-}
-
 /// Resolves glTF local-space mesh bounds by `media_id` using the session's resolved media paths.
 pub struct MediaBoundsLookup {
     paths: HashMap<String, PathBuf>,
+    cache: Arc<GltfBoundsCache>,
 }
 
 impl MediaBoundsLookup {
-    pub fn from_project(project: &Project, media_files: &HashMap<String, PathBuf>) -> Self {
+    pub fn from_project(
+        project: &Project,
+        media_files: &HashMap<String, PathBuf>,
+        cache: Arc<GltfBoundsCache>,
+    ) -> Self {
         let mut paths = HashMap::with_capacity(project.media.len() + media_files.len());
         for (id, p) in &project.media {
             paths.insert(id.clone(), PathBuf::from(p));
@@ -94,14 +93,14 @@ impl MediaBoundsLookup {
         for (id, p) in media_files {
             paths.insert(id.clone(), p.clone());
         }
-        Self { paths }
+        Self { paths, cache }
     }
 }
 
 impl ModelBoundsLookup for MediaBoundsLookup {
     fn model_bounds(&self, media_id: &str) -> Option<([f32; 3], [f32; 3])> {
         let path = self.paths.get(media_id)?;
-        cached_gltf_bounds(path)
+        self.cache.lookup_or_load(path)
     }
 }
 
@@ -278,15 +277,12 @@ mod tests {
     use editor_core::project::SCHEMA_VERSION;
     use std::collections::HashMap;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(tag: &str) -> Self {
-            static COUNTER: AtomicU64 = AtomicU64::new(0);
-            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir()
-                .join(format!("editor-gltf-side-{tag}-{}-{n}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("editor-gltf-side-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).expect("mkdir");
             Self(dir)

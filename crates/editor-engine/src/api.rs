@@ -106,6 +106,7 @@ pub struct EngineApi {
     memory_budget: MemoryBudget,
     disk_cache: Option<DiskCacheConfig>,
     active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
+    gltf_bounds_cache: Arc<crate::gltf_side_files::GltfBoundsCache>,
 }
 
 fn sync_media_into_session(session: &mut Session, media_files: &HashMap<String, PathBuf>) {
@@ -152,6 +153,7 @@ impl EngineApi {
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
+            gltf_bounds_cache: Arc::new(crate::gltf_side_files::GltfBoundsCache::new()),
         }
     }
 
@@ -190,6 +192,7 @@ impl EngineApi {
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
+            gltf_bounds_cache: Arc::new(crate::gltf_side_files::GltfBoundsCache::new()),
         })
     }
 
@@ -285,6 +288,7 @@ impl EngineApi {
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
+            gltf_bounds_cache: Arc::new(crate::gltf_side_files::GltfBoundsCache::new()),
         })
     }
 
@@ -360,7 +364,11 @@ impl EngineApi {
         &self,
         project: &Project,
     ) -> crate::gltf_side_files::MediaBoundsLookup {
-        crate::gltf_side_files::MediaBoundsLookup::from_project(project, &self.media_files)
+        crate::gltf_side_files::MediaBoundsLookup::from_project(
+            project,
+            &self.media_files,
+            Arc::clone(&self.gltf_bounds_cache),
+        )
     }
 
     /// The project as `cmd` would leave it; nothing of it is kept or written to the journal.

@@ -1289,54 +1289,38 @@ fn property_in(
 ) -> Result<PropertyValue, String> {
     let missing = || format!("ReferenceError: there is no layer {id} in this composition");
     let node = items.node(id).ok_or_else(missing)?;
-    if matches!(property, PropertyId::X | PropertyId::Y)
-        && let Some(light) = items.scope().and_then(|sc| sc.timeline.light(id))
-    {
-        let rel = c.frame - node.from;
-        let base_vec = crate::scene3d_lights::light_vec3_pre_scalar(
-            node.keyframes,
-            rel,
-            c.fps,
-            light.position,
-            &PropertyId::LightPosition,
-            Some(&PropertyId::Position),
-        );
-        let axis = usize::from(*property == PropertyId::Y);
-        let pre_kf = match node
-            .keyframes
-            .map(|k| k.lane(property))
-            .filter(|l| !l.is_empty())
-        {
-            Some(lane) => interpolate(lane, rel, base_vec[axis]),
-            None => base_vec[axis],
-        };
-        let linked = PropertyValue::Scalar(linked_scalar(items, id, property, pre_kf, c, s));
-        if pre_expression {
-            return Ok(linked);
-        }
-        return Ok(expressed(items, id, property, linked, c, s).value);
-    }
-    if PropertyRegistry::is_evaluated_transform_linkable(property) {
+    let mut pre = if let Some(v) = crate::scene3d_property::light_xy_pre_kf(
+        items.scope().as_ref(),
+        id,
+        node.keyframes,
+        property,
+        c.frame - node.from,
+        c.fps,
+    ) {
+        PropertyValue::Scalar(v)
+    } else if PropertyRegistry::is_evaluated_transform_linkable(property) {
         let value = if pre_expression {
             pre_transform(items, id, &node, property, c, s)
         } else {
             referenced_linkable(items, id, property, c, s)
         };
         return value.ok_or_else(missing);
-    }
-    let mut pre = layer_property(items, &node, id, property, c).ok_or_else(|| {
-        format!(
-            "TypeError: the layer {id} has no property {}",
-            PropertyRegistry::canonical_key(property)
-        )
-    })?;
+    } else {
+        layer_property(items, &node, id, property, c).ok_or_else(|| {
+            format!(
+                "TypeError: the layer {id} has no property {}",
+                PropertyRegistry::canonical_key(property)
+            )
+        })?
+    };
     if let PropertyValue::Scalar(v) = pre {
         pre = PropertyValue::Scalar(linked_scalar(items, id, property, v, c, s));
     }
-    if pre_expression {
-        return Ok(pre);
-    }
-    Ok(expressed(items, id, property, pre, c, s).value)
+    Ok(if pre_expression {
+        pre
+    } else {
+        expressed(items, id, property, pre, c, s).value
+    })
 }
 
 /// A transform property's value before its own expression: keyframes, then its link.
@@ -1384,182 +1368,19 @@ fn layer_property(
         ));
     }
     let scope = items.scope()?;
-    if let Some(light) = scope.timeline.light(id) {
-        let light_pre = match property {
-            PropertyId::Z => {
-                let v = crate::scene3d_lights::light_vec3_pre_scalar(
-                    k,
-                    relative,
-                    c.fps,
-                    light.position,
-                    &PropertyId::LightPosition,
-                    Some(&PropertyId::Position),
-                );
-                Some(keyed_value(
-                    k,
-                    property,
-                    PropertyValue::Scalar(v[2]),
-                    relative,
-                    c.fps,
-                ))
-            }
-            PropertyId::LightTargetX | PropertyId::LightTargetY | PropertyId::LightTargetZ => {
-                let v = crate::scene3d_lights::light_vec3_pre_scalar(
-                    k,
-                    relative,
-                    c.fps,
-                    light.target,
-                    &PropertyId::LightTarget,
-                    None,
-                );
-                let idx = match property {
-                    PropertyId::LightTargetX => 0,
-                    PropertyId::LightTargetY => 1,
-                    _ => 2,
-                };
-                Some(keyed_value(
-                    k,
-                    property,
-                    PropertyValue::Scalar(v[idx]),
-                    relative,
-                    c.fps,
-                ))
-            }
-            PropertyId::LightDirectionX
-            | PropertyId::LightDirectionY
-            | PropertyId::LightDirectionZ => {
-                let v = crate::scene3d_lights::light_vec3_pre_scalar(
-                    k,
-                    relative,
-                    c.fps,
-                    light.direction,
-                    &PropertyId::LightDirection,
-                    None,
-                );
-                let idx = match property {
-                    PropertyId::LightDirectionX => 0,
-                    PropertyId::LightDirectionY => 1,
-                    _ => 2,
-                };
-                Some(keyed_value(
-                    k,
-                    property,
-                    PropertyValue::Scalar(v[idx]),
-                    relative,
-                    c.fps,
-                ))
-            }
-            PropertyId::LightPosition => Some(PropertyValue::Vec3(
-                crate::scene3d_lights::light_vec3_pre_scalar(
-                    k,
-                    relative,
-                    c.fps,
-                    light.position,
-                    &PropertyId::LightPosition,
-                    Some(&PropertyId::Position),
-                ),
-            )),
-            PropertyId::LightTarget => Some(PropertyValue::Vec3(
-                crate::scene3d_lights::light_vec3_pre_scalar(
-                    k,
-                    relative,
-                    c.fps,
-                    light.target,
-                    &PropertyId::LightTarget,
-                    None,
-                ),
-            )),
-            PropertyId::LightDirection => Some(PropertyValue::Vec3(
-                crate::scene3d_lights::light_vec3_pre_scalar(
-                    k,
-                    relative,
-                    c.fps,
-                    light.direction,
-                    &PropertyId::LightDirection,
-                    None,
-                ),
-            )),
-            PropertyId::LightColor => {
-                let rgb = crate::scene3d_lights::eval_light_color_lane(k, relative, light.color);
-                Some(PropertyValue::ColorRgba([
-                    rgb[0] as f32,
-                    rgb[1] as f32,
-                    rgb[2] as f32,
-                    1.0,
-                ]))
-            }
-            _ => None,
-        };
-        if let Some(val) = light_pre {
-            return Some(val);
-        }
-    }
-    if let Some(base) = crate::scene3d_property::stored(&scope, id, property) {
-        let base = PropertyValue::Scalar(base);
-        return Some(keyed_value(k, property, base, relative, c.fps));
+    if let Some(val) = crate::scene3d_property::eval(&scope, id, k, property, relative, c.fps) {
+        return Some(val);
     }
     let layer = scope.timeline.layer(id)?;
-    if let Some(spec) = crate::particles::ParticleSystemSpec::from_layer(layer) {
-        let particle_val = match property {
-            PropertyId::ParticleBirthRate => Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(f64::from(spec.birth_rate)),
-                relative,
-                c.fps,
-            )),
-            PropertyId::ParticleLongevity => Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(f64::from(spec.lifetime_sec)),
-                relative,
-                c.fps,
-            )),
-            PropertyId::ParticleVelocity => Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(f64::from(spec.initial_speed)),
-                relative,
-                c.fps,
-            )),
-            PropertyId::ParticleGravity => Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(f64::from(spec.physics.gravity[1])),
-                relative,
-                c.fps,
-            )),
-            PropertyId::ParticleSize => Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(crate::particles_animated::peak_particle_size(&spec)),
-                relative,
-                c.fps,
-            )),
-            PropertyId::ParticleSeed => Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(f64::from(spec.seed)),
-                relative,
-                c.fps,
-            )),
-            PropertyId::ParticleColor => {
-                let base = crate::particles_animated::base_particle_color(&spec);
-                let rgba = k.map_or(base, |kf| {
-                    crate::particles_animated::eval_particle_color_lane(
-                        kf.lane(property),
-                        relative,
-                        base,
-                    )
-                });
-                Some(PropertyValue::ColorRgba(rgba))
-            }
-            _ => None,
-        };
-        if let Some(val) = particle_val {
-            return Some(val);
-        }
-    }
+    let keyed_scalar = |base| {
+        Some(keyed_value(
+            k,
+            property,
+            PropertyValue::Scalar(base),
+            relative,
+            c.fps,
+        ))
+    };
     match property {
         PropertyId::CropLeft
         | PropertyId::CropRight
@@ -1591,13 +1412,7 @@ fn layer_property(
                 )
             });
             let base = crate::keyframes::crop_property_pixels(layer.crop.as_ref(), property, dims)?;
-            return Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(base),
-                relative,
-                c.fps,
-            ));
+            return keyed_scalar(base);
         }
         PropertyId::FramingX | PropertyId::FramingY => {
             let Content::Video { stabilization, .. } = &layer.content else {
@@ -1614,13 +1429,7 @@ fn layer_property(
                     .unwrap_or(0.0),
                 _ => 0.0,
             };
-            return Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(base),
-                relative,
-                c.fps,
-            ));
+            return keyed_scalar(base);
         }
         PropertyId::TimeRemap => {
             let base = match &layer.content {
@@ -1644,13 +1453,7 @@ fn layer_property(
                 }
                 _ => layer.time_remap.unwrap_or(0.0),
             };
-            return Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(base),
-                relative,
-                c.fps,
-            ));
+            return keyed_scalar(base);
         }
         _ => {}
     }

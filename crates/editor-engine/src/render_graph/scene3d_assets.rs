@@ -130,11 +130,6 @@ impl BoundedGltfCache {
         }
 
         let loaded = load_gltf_file(path)?;
-        crate::gltf_side_files::record_gltf_bounds_cache(
-            path,
-            loaded.bounds_min,
-            loaded.bounds_max,
-        );
         let mut prims = Vec::with_capacity(loaded.primitives.len());
         let mut gpu_bytes = 0u64;
         for (i, prim) in loaded.primitives.into_iter().enumerate() {
