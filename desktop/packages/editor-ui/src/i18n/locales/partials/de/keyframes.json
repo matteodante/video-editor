@@ -179,7 +179,16 @@
       "cameraZoom": "Kamera-Zoom",
       "cameraFocusDistance": "Fokusdistanz",
       "cameraAperture": "Blende",
-      "cameraBlurLevel": "Unschärfegrad"
+      "cameraBlurLevel": "Unschärfegrad",
+      "lightIntensity": "Intensität",
+      "lightConeAngle": "Kegelwinkel",
+      "lightConeFeather": "Kegelweichzeichnung",
+      "lightTargetX": "Ziel X",
+      "lightTargetY": "Ziel Y",
+      "lightTargetZ": "Ziel Z",
+      "lightDirectionX": "Richtung X",
+      "lightDirectionY": "Richtung Y",
+      "lightDirectionZ": "Richtung Z"
     }
   }
 }

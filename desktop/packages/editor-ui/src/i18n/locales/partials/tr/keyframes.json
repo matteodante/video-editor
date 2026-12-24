@@ -179,7 +179,16 @@
       "cameraZoom": "Kamera Yakınlaştırması",
       "cameraFocusDistance": "Odak Mesafesi",
       "cameraAperture": "Diyafram",
-      "cameraBlurLevel": "Bulanıklık Düzeyi"
+      "cameraBlurLevel": "Bulanıklık Düzeyi",
+      "lightIntensity": "Yoğunluk",
+      "lightConeAngle": "Koni Açısı",
+      "lightConeFeather": "Koni Yumuşatma",
+      "lightTargetX": "Hedef X",
+      "lightTargetY": "Hedef Y",
+      "lightTargetZ": "Hedef Z",
+      "lightDirectionX": "Yön X",
+      "lightDirectionY": "Yön Y",
+      "lightDirectionZ": "Yön Z"
     }
   }
 }

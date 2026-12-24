@@ -1,6 +1,9 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Vec3Row } from '@/features/editor/deps/preview'
+import { LIGHT_AXES } from '@/features/editor/deps/keyframes'
 import { DraftNumberField, NameField, UnitColorField } from '@/shared/ui/property-controls'
+import type { AnimatableProperty } from '@/types/keyframe'
 import { SceneParentSelect, SceneSpanFields, type SceneParent } from './scene-object-fields'
 import {
   LIGHT3D_KINDS,
@@ -12,15 +15,31 @@ import {
   type LightFalloffMode,
 } from './types'
 
+type KeyframeToggleRenderer = (property: AnimatableProperty, value: number) => ReactNode
+
 export interface LightInspectorProps {
   light: Light3DState
   /** The 3D layers that can carry the light. */
   parents?: readonly SceneParent[]
+  /** Extra buttons in the header row (e.g. previous/next keyframe and open keyframe panel). */
+  headerActions?: ReactNode
+  /** Draws the keyframe diamond beside an animatable scalar field. */
+  renderKeyframeToggle?: KeyframeToggleRenderer
+  /** Draws the keyframe diamond beside the light color field. */
+  colorKeyframeToggle?: ReactNode
   onChange: (next: Light3DState) => void
   onRemove?: (lightId: string) => void
 }
 
-export function LightInspector({ light, parents = [], onChange, onRemove }: LightInspectorProps) {
+export function LightInspector({
+  light,
+  parents = [],
+  headerActions,
+  renderKeyframeToggle,
+  colorKeyframeToggle,
+  onChange,
+  onRemove,
+}: LightInspectorProps) {
   const { t } = useTranslation()
   const patch = (partial: Partial<Light3DState>) => onChange(normalizeLight3D({ ...light, ...partial }))
   const supportsShadows = light.kind === 'spot' || light.kind === 'directional'
@@ -47,16 +66,19 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
             className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
           />
         </div>
-        {onRemove ? (
-          <button
-            type="button"
-            data-testid="light-remove-button"
-            onClick={() => onRemove(light.id)}
-            className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-          >
-            {t('scene3dLights.light.remove')}
-          </button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {headerActions}
+          {onRemove ? (
+            <button
+              type="button"
+              data-testid="light-remove-button"
+              onClick={() => onRemove(light.id)}
+              className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+            >
+              {t('scene3dLights.light.remove')}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
@@ -77,24 +99,33 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
 
       <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.color')}</span>
-        <UnitColorField
-          data-testid="light-color-input"
-          color={light.color}
-          onChange={(color) => patch({ color })}
-        />
+        <div className="flex min-w-0 items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <UnitColorField
+              data-testid="light-color-input"
+              color={light.color}
+              onChange={(color) => patch({ color })}
+            />
+          </div>
+          {colorKeyframeToggle}
+        </div>
       </div>
 
-      <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
+      <div className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.intensity')}</span>
-        <DraftNumberField
-          min={0}
-          step={0.1}
-          data-testid="light-intensity-input"
-          value={Number(light.intensity.toFixed(2))}
-          onCommit={(v) => patch({ intensity: v })}
-          className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
-        />
-      </label>
+        <div className="flex min-w-0 items-center gap-1">
+          <DraftNumberField
+            aria-label={t('scene3dLights.light.intensity')}
+            min={0}
+            step={0.1}
+            data-testid="light-intensity-input"
+            value={Number(light.intensity.toFixed(2))}
+            onCommit={(v) => patch({ intensity: v })}
+            className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+          />
+          {renderKeyframeToggle?.('lightIntensity', light.intensity)}
+        </div>
+      </div>
 
       <SceneSpanFields span={light} testIdPrefix="light" onChange={patch} />
 
@@ -112,6 +143,8 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
           label={t('scene3dLights.light.position')}
           value={light.position}
           testIdPrefix="light-pos"
+          properties={LIGHT_AXES.position}
+          renderKeyframeToggle={renderKeyframeToggle}
           onChange={(position) => patch({ position })}
         />
       ) : null}
@@ -122,32 +155,42 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
             label={t('scene3dLights.light.target')}
             value={light.target}
             testIdPrefix="light-target"
+            properties={LIGHT_AXES.target}
+            renderKeyframeToggle={renderKeyframeToggle}
             onChange={(target) => patch({ target })}
           />
-          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
+          <div className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneAngle')}</span>
-            <DraftNumberField
-              min={1}
-              max={178}
-              step={1}
-              data-testid="light-cone-angle"
-              value={Number(light.coneAngleDeg.toFixed(1))}
-              onCommit={(v) => patch({ coneAngleDeg: v })}
-              className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
-            />
-          </label>
-          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <DraftNumberField
+                aria-label={t('scene3dLights.light.coneAngle')}
+                min={1}
+                max={178}
+                step={1}
+                data-testid="light-cone-angle"
+                value={Number(light.coneAngleDeg.toFixed(1))}
+                onCommit={(v) => patch({ coneAngleDeg: v })}
+                className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+              {renderKeyframeToggle?.('lightConeAngle', light.coneAngleDeg)}
+            </div>
+          </div>
+          <div className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneFeather')}</span>
-            <DraftNumberField
-              min={0}
-              max={1}
-              step={0.05}
-              data-testid="light-cone-feather"
-              value={Number(light.coneFeather.toFixed(2))}
-              onCommit={(v) => patch({ coneFeather: v })}
-              className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
-            />
-          </label>
+            <div className="flex min-w-0 items-center gap-1">
+              <DraftNumberField
+                aria-label={t('scene3dLights.light.coneFeather')}
+                min={0}
+                max={1}
+                step={0.05}
+                data-testid="light-cone-feather"
+                value={Number(light.coneFeather.toFixed(2))}
+                onCommit={(v) => patch({ coneFeather: v })}
+                className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+              />
+              {renderKeyframeToggle?.('lightConeFeather', light.coneFeather)}
+            </div>
+          </div>
         </>
       ) : null}
 
@@ -156,6 +199,8 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
           label={t('scene3dLights.light.direction')}
           value={light.direction}
           testIdPrefix="light-dir"
+          properties={LIGHT_AXES.direction}
+          renderKeyframeToggle={renderKeyframeToggle}
           onChange={(direction) => patch({ direction })}
         />
       ) : null}

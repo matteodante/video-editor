@@ -997,7 +997,7 @@ export type KeyframeProperty =
   | 'framingX'
   | 'framingY'
   | 'z' | 'scaleX' | 'scaleY' | 'scaleZ' | 'anchorZ' | 'rotationX' | 'rotationY' | 'rotationZ'
-  | 'pointOfInterestX' | 'pointOfInterestY' | 'pointOfInterestZ' | 'cameraZoom' | 'cameraFocusDistance' | 'cameraAperture' | 'cameraBlurLevel'
+  | 'pointOfInterestX' | 'pointOfInterestY' | 'pointOfInterestZ' | 'cameraZoom' | 'cameraFocusDistance' | 'cameraAperture' | 'cameraBlurLevel' | 'lightIntensity' | 'lightConeAngle' | 'lightConeFeather' | 'lightTargetX' | 'lightTargetY' | 'lightTargetZ' | 'lightDirectionX' | 'lightDirectionY' | 'lightDirectionZ'
   | `effect:${string}:${string}:${string}`
   | `pathVertex:${number}:${PathVertexComponent}`
   | `layerStyle:${string}:${string}:${string}`

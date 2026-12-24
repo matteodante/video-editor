@@ -179,7 +179,16 @@
       "cameraZoom": "摄像机变焦",
       "cameraFocusDistance": "对焦距离",
       "cameraAperture": "光圈",
-      "cameraBlurLevel": "模糊程度"
+      "cameraBlurLevel": "模糊程度",
+      "lightIntensity": "强度",
+      "lightConeAngle": "锥角",
+      "lightConeFeather": "锥体羽化",
+      "lightTargetX": "目标 X",
+      "lightTargetY": "目标 Y",
+      "lightTargetZ": "目标 Z",
+      "lightDirectionX": "方向 X",
+      "lightDirectionY": "方向 Y",
+      "lightDirectionZ": "方向 Z"
     }
   }
 }

@@ -67,14 +67,18 @@ function movableCamera(
   }
 }
 
-function movableLight(light: LightLayout3d, compositionId: string | null): MovableObject {
+function movableLight(
+  light: LightLayout3d,
+  frame: number,
+  compositionId: string | null,
+): MovableObject {
   return {
     kind: 'light',
     Icon: LIGHT_ICONS[light.kind],
     layout: light,
     rotation: NO_TURN,
-    moveTo: (position) => moveLightEdit(light, compositionId, { position }),
-    aimAt: (target) => moveLightEdit(light, compositionId, { target }),
+    moveTo: (position) => moveLightEdit(light, compositionId, { position }, frame),
+    aimAt: (target) => moveLightEdit(light, compositionId, { target }, frame),
     turnTo: null,
   }
 }
@@ -268,7 +272,7 @@ export function SceneObjects({
   }
 
   const movable = [
-    ...lights.map((light) => movableLight(light, compositionId)),
+    ...lights.map((light) => movableLight(light, playhead, compositionId)),
     ...cameras.map((camera) => movableCamera(camera, playhead, compositionId)),
   ]
   const held = movable.find(

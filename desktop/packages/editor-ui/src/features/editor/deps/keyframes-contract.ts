@@ -62,5 +62,8 @@ export { isAutoKeyframeEnabled } from '@/features/keyframes/stores/auto-keyframe
 export {
   CAMERA_ANIMATABLE_PROPERTIES,
   CAMERA_AXES,
+  LIGHT_ANIMATABLE_PROPERTIES,
+  LIGHT_AXES,
+  LIGHT_EVALUATED_PROPERTIES,
   focalToZoom,
 } from '@/features/keyframes/utils/scene3d-animatable-properties'

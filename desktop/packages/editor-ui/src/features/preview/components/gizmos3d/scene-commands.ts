@@ -1,5 +1,9 @@
 import type { CameraMove, EditorCommand, LightLayout3d } from '@editor/host-bridge'
-import { CAMERA_ANIMATABLE_PROPERTIES, isAutoKeyframeEnabled } from '@/features/preview/deps/keyframes'
+import {
+  CAMERA_ANIMATABLE_PROPERTIES,
+  LIGHT_ANIMATABLE_PROPERTIES,
+  isAutoKeyframeEnabled,
+} from '@/features/preview/deps/keyframes'
 import {
   dollyFactor,
   orbitDragDegrees,
@@ -63,11 +67,18 @@ function lightEdit(
   lightId: string,
   compositionId: string | null,
   patch: Extract<EditorCommand, { op: 'updateLight3d' }>['patch'],
+  frame?: number,
 ): SceneEdit {
   return commandEdit('UPDATE_LIGHT_3D', {
     op: 'updateLight3d',
     ...(compositionId ? { composition_id: compositionId } : {}),
     light_id: lightId,
+    ...(frame !== undefined
+      ? {
+          frame,
+          keyed: LIGHT_ANIMATABLE_PROPERTIES.filter((lane) => isAutoKeyframeEnabled(lightId, lane)),
+        }
+      : {}),
     patch,
   })
 }
@@ -92,17 +103,23 @@ export function moveLightEdit(
   light: LightLayout3d,
   compositionId: string | null,
   moved: { readonly position?: Vec3; readonly target?: Vec3 },
+  frame?: number,
 ): SceneEdit {
   if (light.kind !== 'directional') {
     const to = ([x, y, z]: Vec3): Vec3 => [thousandths(x), thousandths(y), thousandths(z)]
-    return lightEdit(light.id, compositionId, {
-      ...(moved.position ? { position: to(moved.position) } : {}),
-      ...(moved.target ? { target: to(moved.target) } : {}),
-    })
+    return lightEdit(
+      light.id,
+      compositionId,
+      {
+        ...(moved.position ? { position: to(moved.position) } : {}),
+        ...(moved.target ? { target: to(moved.target) } : {}),
+      },
+      frame,
+    )
   }
   const direction = directionBetween(
     moved.position ?? light.position,
     moved.target ?? light.target ?? light.position,
   )
-  return lightEdit(light.id, compositionId, direction ? { direction } : {})
+  return lightEdit(light.id, compositionId, direction ? { direction } : {}, frame)
 }

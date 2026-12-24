@@ -86,6 +86,15 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   cameraFocusDistance: { property: 'cameraFocusDistance', min: 1, max: 20000, unit: 'px', decimals: 0 },
   cameraAperture: { property: 'cameraAperture', min: 0, max: 1000, unit: 'px', decimals: 1 },
   cameraBlurLevel: { property: 'cameraBlurLevel', min: 0, max: 5, unit: '', decimals: 2 },
+  lightIntensity: { property: 'lightIntensity', min: 0, max: 1000, unit: '', decimals: 2 },
+  lightConeAngle: { property: 'lightConeAngle', min: 1, max: 178, unit: '°', decimals: 1 },
+  lightConeFeather: { property: 'lightConeFeather', min: 0, max: 1, unit: '', decimals: 2 },
+  lightTargetX: { property: 'lightTargetX', min: -5000, max: 5000, unit: 'px', decimals: 0 },
+  lightTargetY: { property: 'lightTargetY', min: -5000, max: 5000, unit: 'px', decimals: 0 },
+  lightTargetZ: { property: 'lightTargetZ', min: -5000, max: 5000, unit: 'px', decimals: 0 },
+  lightDirectionX: { property: 'lightDirectionX', min: -1, max: 1, unit: '', decimals: 2 },
+  lightDirectionY: { property: 'lightDirectionY', min: -1, max: 1, unit: '', decimals: 2 },
+  lightDirectionZ: { property: 'lightDirectionZ', min: -1, max: 1, unit: '', decimals: 2 },
   textPathFirstMargin: { property: 'textPathFirstMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
   textPathLastMargin: { property: 'textPathLastMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
 }
@@ -283,6 +292,12 @@ const UNLIMITED_PROPERTIES: ReadonlySet<AnimatableProperty> = new Set<Animatable
   'pointOfInterestX',
   'pointOfInterestY',
   'pointOfInterestZ',
+  'lightTargetX',
+  'lightTargetY',
+  'lightTargetZ',
+  'lightDirectionX',
+  'lightDirectionY',
+  'lightDirectionZ',
 ])
 
 /** What an edit may write, `undefined` where any number goes. */

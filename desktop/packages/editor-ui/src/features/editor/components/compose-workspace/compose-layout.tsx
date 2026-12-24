@@ -213,9 +213,11 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
   )
   const lastOpenedCompositionId = useComposeUiStore((state) => state.lastOpenedCompositionId)
   const setLastOpenedCompositionId = useComposeUiStore((state) => state.setLastOpenedCompositionId)
-  // The layers have their keyframes in the Motion timeline; a camera has no layer there.
+  // The layers have their keyframes in the Motion timeline; cameras and lights have no layer there.
   const isCameraPanelOpen = useSelectionStore(
-    (state) => state.editKeyframePanelOpen && state.selectedSceneObject?.kind === 'camera',
+    (state) =>
+      state.editKeyframePanelOpen &&
+      (state.selectedSceneObject?.kind === 'camera' || state.selectedSceneObject?.kind === 'light'),
   )
 
   useLayoutEffect(() => {

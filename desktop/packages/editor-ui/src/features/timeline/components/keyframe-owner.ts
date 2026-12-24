@@ -4,7 +4,10 @@ import {
   getCameraAnimatableProperties,
   getCameraPropertyBaseValues,
   getKeyframeEditorProperties,
+  getLightAnimatableProperties,
+  getLightPropertyBaseValues,
   type StoredCamera,
+  type StoredLight,
 } from '@/features/timeline/deps/keyframes-contract'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { AnimatableProperty, ItemKeyframes } from '@/types/keyframe'
@@ -14,11 +17,11 @@ import { useCompositionNavigationStore } from '../stores/composition-navigation-
 import { useCompositionsStore } from '../stores/compositions-store'
 import { useItemsStore } from '../stores/items-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
-import { useOpenSceneCamera } from '../stores/scene-cameras'
+import { useOpenSceneCamera, useOpenSceneLight } from '../stores/scene-cameras'
 
-/** A 3D camera in the keyframe panel: it has a span and lanes like a clip, and nothing else of one. */
-export interface CameraKeyframeOwner {
-  readonly type: 'camera'
+/** A 3D camera or light in the keyframe panel: it has a span and lanes like a clip, and nothing else of one. */
+export interface SceneObjectKeyframeOwner {
+  readonly type: 'camera' | 'light'
   readonly id: string
   readonly label: string
   readonly from: number
@@ -28,18 +31,24 @@ export interface CameraKeyframeOwner {
   readonly baseValues: Partial<Record<AnimatableProperty, number>>
 }
 
+export type CameraKeyframeOwner = SceneObjectKeyframeOwner
+
 /** What the keyframe panel edits. */
-export type KeyframeOwner = TimelineItem | CameraKeyframeOwner
+export type KeyframeOwner = TimelineItem | SceneObjectKeyframeOwner
+
+export function isSceneObjectOwner(owner: KeyframeOwner): owner is SceneObjectKeyframeOwner {
+  return owner.type === 'camera' || owner.type === 'light'
+}
 
 export function clipOf(owner: KeyframeOwner | null): TimelineItem | null {
-  return owner === null || owner.type === 'camera' ? null : owner
+  return owner === null || isSceneObjectOwner(owner) ? null : owner
 }
 
 export function createCameraOwner(
   camera: StoredCamera,
   keyframes: ItemKeyframes | undefined,
   canvasWidth: number,
-): CameraKeyframeOwner {
+): SceneObjectKeyframeOwner {
   return {
     type: 'camera',
     id: camera.id,
@@ -51,11 +60,28 @@ export function createCameraOwner(
   }
 }
 
+export function createLightOwner(
+  light: StoredLight,
+  keyframes: ItemKeyframes | undefined,
+): SceneObjectKeyframeOwner {
+  return {
+    type: 'light',
+    id: light.id,
+    label: light.name || light.id,
+    from: light.from ?? 0,
+    durationInFrames: light.durationInFrames ?? 1,
+    properties: getLightAnimatableProperties(light, keyframes),
+    baseValues: getLightPropertyBaseValues(light),
+  }
+}
+
 export function getOwnerProperties(
   owner: KeyframeOwner,
   keyframes: ItemKeyframes | undefined,
 ): AnimatableProperty[] {
-  return owner.type === 'camera' ? owner.properties : getKeyframeEditorProperties(owner, keyframes)
+  return isSceneObjectOwner(owner)
+    ? owner.properties
+    : getKeyframeEditorProperties(owner, keyframes)
 }
 
 export function getOwnerBaseValue(
@@ -63,23 +89,28 @@ export function getOwnerBaseValue(
   property: AnimatableProperty,
   canvas: CanvasSettings,
 ): number {
-  return owner.type === 'camera'
+  return isSceneObjectOwner(owner)
     ? (owner.baseValues[property] ?? 0)
     : getAnimatablePropertyBaseValue(owner, property, canvas)
 }
 
 /**
- * The selected camera, or the selected clips. The panel shows the first one, and what it pastes
- * goes to all of them.
+ * The selected camera or light, or the selected clips. The panel shows the first one, and what it
+ * pastes goes to all of them.
  */
 export function useKeyframeOwners(canvas: CanvasSettings): KeyframeOwner[] {
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const cameraId = useSelectionStore((s) =>
     s.selectedSceneObject?.kind === 'camera' ? s.selectedSceneObject.id : null,
   )
+  const lightId = useSelectionStore((s) =>
+    s.selectedSceneObject?.kind === 'light' ? s.selectedSceneObject.id : null,
+  )
   const camera = useOpenSceneCamera(cameraId)
-  const cameraKeyframes = useKeyframesStore((s) =>
-    cameraId === null ? undefined : s.keyframesByItemId[cameraId],
+  const light = useOpenSceneLight(lightId)
+  const sceneObjectId = cameraId ?? lightId
+  const sceneKeyframes = useKeyframesStore((s) =>
+    sceneObjectId === null ? undefined : s.keyframesByItemId[sceneObjectId],
   )
   const compositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const compositionWidth = useCompositionsStore((s) =>
@@ -89,7 +120,8 @@ export function useKeyframeOwners(canvas: CanvasSettings): KeyframeOwner[] {
   const itemById = useItemsStore((s) => s.itemById)
 
   return useMemo(() => {
-    if (camera) return [createCameraOwner(camera, cameraKeyframes, canvasWidth)]
+    if (camera) return [createCameraOwner(camera, sceneKeyframes, canvasWidth)]
+    if (light) return [createLightOwner(light, sceneKeyframes)]
     return selectedItemIds.flatMap((id) => itemById[id] ?? [])
-  }, [camera, cameraKeyframes, canvasWidth, itemById, selectedItemIds])
+  }, [camera, canvasWidth, itemById, light, sceneKeyframes, selectedItemIds])
 }

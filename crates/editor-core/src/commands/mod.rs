@@ -30,6 +30,7 @@ pub mod nle_trim;
 pub mod scene3d;
 mod scene3d_camera;
 pub mod scene3d_lights;
+mod scene3d_lights_keyed;
 pub mod scene3d_settings;
 mod scene3d_steer;
 pub mod structure;
@@ -934,6 +935,10 @@ pub enum Command {
         composition_id: Option<String>,
         light_id: String,
         patch: Box<scene3d_lights::Light3dPatch>,
+        #[serde(default)]
+        frame: Option<i64>,
+        #[serde(default)]
+        keyed: Vec<String>,
     },
     RemoveLight3d {
         #[serde(default)]

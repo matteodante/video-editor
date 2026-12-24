@@ -56,6 +56,15 @@ export type BuiltInAnimatableProperty =
   | 'cameraFocusDistance'
   | 'cameraAperture'
   | 'cameraBlurLevel'
+  | 'lightIntensity'
+  | 'lightConeAngle'
+  | 'lightConeFeather'
+  | 'lightTargetX'
+  | 'lightTargetY'
+  | 'lightTargetZ'
+  | 'lightDirectionX'
+  | 'lightDirectionY'
+  | 'lightDirectionZ'
 
 export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
 
@@ -493,6 +502,15 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   cameraFocusDistance: 'Focus Distance',
   cameraAperture: 'Aperture',
   cameraBlurLevel: 'Blur Level',
+  lightIntensity: 'Intensity',
+  lightConeAngle: 'Cone Angle',
+  lightConeFeather: 'Cone Feather',
+  lightTargetX: 'Target X',
+  lightTargetY: 'Target Y',
+  lightTargetZ: 'Target Z',
+  lightDirectionX: 'Direction X',
+  lightDirectionY: 'Direction Y',
+  lightDirectionZ: 'Direction Z',
 }
 
 const BUILT_IN_ANIMATABLE_PROPERTIES = new Set<BuiltInAnimatableProperty>(

@@ -21,6 +21,7 @@ import { buildEditorKeyframesByProperty, buildVectorControlRows } from './keyfra
 import {
   clipOf,
   createCameraOwner,
+  createLightOwner,
   getOwnerBaseValue,
   getOwnerProperties,
   type KeyframeOwner,
@@ -152,6 +153,45 @@ describe('a camera in the keyframe panel', () => {
     await flush()
     expect(keysOf('eye').z).toHaveLength(3)
     expect(applyCommand).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('a light in the keyframe panel', () => {
+  it('exposes kind-appropriate lanes and base values', () => {
+    const spot = createLightOwner(
+      {
+        id: 'key-light',
+        name: 'Key Spot',
+        from: 10,
+        durationInFrames: 80,
+        kind: 'spot',
+        intensity: 2.5,
+        coneAngleDeg: 45,
+        coneFeather: 0.4,
+        position: [10, -200, -300],
+        target: [0, 50, 0],
+      },
+      undefined,
+    )
+    expect(spot).toMatchObject({ type: 'light', label: 'Key Spot', from: 10, durationInFrames: 80 })
+    expect(clipOf(spot)).toBeNull()
+    expect(getOwnerProperties(spot, undefined)).toEqual([
+      'lightIntensity',
+      'x',
+      'y',
+      'z',
+      'lightTargetX',
+      'lightTargetY',
+      'lightTargetZ',
+      'lightConeAngle',
+      'lightConeFeather',
+    ])
+    expect(getOwnerBaseValue(spot, 'lightIntensity', canvas)).toBe(2.5)
+    expect(getOwnerBaseValue(spot, 'lightConeFeather', canvas)).toBe(0.4)
+    expect(getOwnerBaseValue(spot, 'lightTargetY', canvas)).toBe(50)
+
+    const ambient = createLightOwner({ id: 'amb', kind: 'ambient', intensity: 0.3 }, undefined)
+    expect(getOwnerProperties(ambient, undefined)).toEqual(['lightIntensity'])
   })
 })
 

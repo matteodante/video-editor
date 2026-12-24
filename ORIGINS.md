@@ -28,6 +28,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/scene3d_steer.rs` | `v2` | orbit, pan, dolly, look, aim and frame as a change of a 3D camera's values |
 | `crates/editor-core/src/scene3d_handles.rs`, `crates/editor-core/src/scene3d_handles_tests.rs` | `v2` | where cameras, their paths and lights land in the picture, and the orbit that shows the whole scene |
 | `crates/editor-core/src/commands/scene3d_steer.rs`, `crates/editor-core/src/commands/scene3d_steer_tests.rs` | `v2` | `steerCamera`: writes a camera move as keyframes or stored values, with undo |
+| `crates/editor-core/src/commands/scene3d_lights_keyed.rs`, `crates/editor-core/src/commands/scene3d_lights_tests.rs` | `v2` | keyframe-aware `updateLight3d`, winning-lane writes, locked-track and link/expression refusal, and tests |
 | `crates/editor-core/src/scene3d_property.rs` | `v2` | stored value of a 3D transform or camera property, under a keyframe lane |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
@@ -426,6 +427,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.test.ts` | `v2` | Vitest specs for cut easing curves |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.test.ts` | `v2` | stored values under text lanes |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | Vitest specs for the commands of a camera edit and the values shown at the playhead |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-edit.ts` | `v2` | partial light patch diffing, evaluated playhead light values, and keyframe-aware `updateLight3d` commands |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-controls.tsx` | `v2` | evaluated 3D light inspector fields, keyframe diamonds, and keyframe navigation buttons |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |
 | `desktop/packages/editor-ui/src/features/preview/components/overlap-menu.tsx` | `v2` | menu of the layers under the pointer |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-commands.ts` | `v2` | commands that steer a camera and move a light from the picture |

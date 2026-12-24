@@ -179,7 +179,16 @@
       "cameraZoom": "카메라 줌",
       "cameraFocusDistance": "초점 거리",
       "cameraAperture": "조리개",
-      "cameraBlurLevel": "흐림 수준"
+      "cameraBlurLevel": "흐림 수준",
+      "lightIntensity": "강도",
+      "lightConeAngle": "원뿔 각도",
+      "lightConeFeather": "원뿔 페더",
+      "lightTargetX": "타깃 X",
+      "lightTargetY": "타깃 Y",
+      "lightTargetZ": "타깃 Z",
+      "lightDirectionX": "방향 X",
+      "lightDirectionY": "방향 Y",
+      "lightDirectionZ": "방향 Z"
     }
   }
 }

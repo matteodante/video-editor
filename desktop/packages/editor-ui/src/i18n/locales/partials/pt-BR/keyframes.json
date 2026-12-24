@@ -179,7 +179,16 @@
       "cameraZoom": "Zoom da câmera",
       "cameraFocusDistance": "Distância de foco",
       "cameraAperture": "Abertura",
-      "cameraBlurLevel": "Nível de desfoque"
+      "cameraBlurLevel": "Nível de desfoque",
+      "lightIntensity": "Intensidade",
+      "lightConeAngle": "Ângulo do cone",
+      "lightConeFeather": "Suavização do cone",
+      "lightTargetX": "Alvo X",
+      "lightTargetY": "Alvo Y",
+      "lightTargetZ": "Alvo Z",
+      "lightDirectionX": "Direção X",
+      "lightDirectionY": "Direção Y",
+      "lightDirectionZ": "Direção Z"
     }
   }
 }

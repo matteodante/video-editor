@@ -179,7 +179,16 @@
       "cameraZoom": "Zoom de la caméra",
       "cameraFocusDistance": "Distance de mise au point",
       "cameraAperture": "Ouverture",
-      "cameraBlurLevel": "Niveau de flou"
+      "cameraBlurLevel": "Niveau de flou",
+      "lightIntensity": "Intensité",
+      "lightConeAngle": "Angle du cône",
+      "lightConeFeather": "Contour progressif",
+      "lightTargetX": "Cible X",
+      "lightTargetY": "Cible Y",
+      "lightTargetZ": "Cible Z",
+      "lightDirectionX": "Direction X",
+      "lightDirectionY": "Direction Y",
+      "lightDirectionZ": "Direction Z"
     }
   }
 }

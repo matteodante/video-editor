@@ -273,6 +273,16 @@ describe('commands for the scene', () => {
     expect(patch('directional', { target: [0, -100, 50] })).toEqual({ direction: [0, 0, 1] })
     expect(patch('spot', { target: [0, 10, 0] })).toEqual({ target: [0, 10, 0] })
     expect(patch('point', { position: [5, 6, 7] })).toEqual({ position: [5, 6, 7] })
+
+    const framed = moveLightEdit({ ...light, kind: 'point' }, 'comp-1', { position: [5, 6, 7] }, 42)
+      .commands[0]
+    expect(framed).toMatchObject({
+      op: 'updateLight3d',
+      composition_id: 'comp-1',
+      light_id: 'sun',
+      frame: 42,
+      patch: { position: [5, 6, 7] },
+    })
   })
 })
 

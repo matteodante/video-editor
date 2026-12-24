@@ -1,6 +1,7 @@
 //! Undoable 3D lighting, vector/text extrusion, and glTF/GLB model commands
 //! (`addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`).
 
+use super::scene3d_lights_keyed::{exec_update_light, put_back_light};
 use super::scene3d_settings::apply_extrusion_spec;
 pub use super::scene3d_settings::{ExtrusionMaterialSpec, ExtrusionSettingsSpec};
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
@@ -75,6 +76,7 @@ pub(crate) enum Scene3dLightsUndo {
     RestoreLight {
         composition_id: Option<String>,
         light: Box<Light3D>,
+        old_keyframes: Option<ItemKeyframes>,
         old_last_end: i64,
     },
     ReinsertLight {
@@ -96,7 +98,10 @@ pub(crate) enum Scene3dLightsUndo {
     },
 }
 
-fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), SessionError> {
+pub(super) fn apply_light_patch(
+    light: &mut Light3D,
+    patch: &Light3dPatch,
+) -> Result<(), SessionError> {
     let mut next = light.clone();
     if let Some(name) = &patch.name {
         next.name = name.clone();
@@ -326,31 +331,17 @@ pub(super) fn exec(
             composition_id,
             light_id,
             patch,
-        } => {
-            let tl = timeline_mut(project, composition_id.as_deref())?;
-            let old_last_end = tl.last_end;
-            let light = tl
-                .lights
-                .iter_mut()
-                .find(|l| l.id == *light_id)
-                .ok_or_else(|| SessionError::NotFound {
-                    what: format!("light `{light_id}`"),
-                })?;
-            let old_light = light.clone();
-            apply_light_patch(light, patch)?;
-            let span = (light.from, light.from + light.duration_in_frames);
-            super::timeline::recompute_timeline_derived(tl);
-            delta.changes.push(ChangeKind::Transforms);
-            delta.affected_item_ids.push(light_id.clone());
-            delta.affected_frame_ranges.push(span);
-            Ok(InverseOp::RestoreScene3dLights(Box::new(
-                Scene3dLightsUndo::RestoreLight {
-                    composition_id: composition_id.clone(),
-                    light: Box::new(old_light),
-                    old_last_end,
-                },
-            )))
-        }
+            frame,
+            keyed,
+        } => exec_update_light(
+            project,
+            composition_id,
+            light_id,
+            patch,
+            *frame,
+            keyed,
+            delta,
+        ),
         Command::RemoveLight3d {
             composition_id,
             light_id,
@@ -587,21 +578,22 @@ pub(super) fn apply_inverse(
         Scene3dLightsUndo::RestoreLight {
             composition_id,
             light,
+            old_keyframes,
             old_last_end,
         } => {
-            let tl = timeline_mut(project, composition_id.as_deref())?;
-            if let Some(existing) = tl.lights.iter_mut().find(|l| l.id == light.id) {
-                *existing = (**light).clone();
-            } else {
-                tl.lights.push((**light).clone());
-            }
-            tl.last_end = *old_last_end;
+            put_back_light(
+                project,
+                composition_id.as_deref(),
+                light,
+                old_keyframes.clone(),
+                *old_last_end,
+            )?;
             Ok(SessionDelta {
                 affected_frame_ranges: vec![(light.from, light.from + light.duration_in_frames)],
                 ..SessionDelta::with_changes(
                     delta_command,
                     composition_id.clone(),
-                    vec![ChangeKind::Transforms],
+                    vec![ChangeKind::Transforms, ChangeKind::Keyframes],
                     vec![light.id.clone()],
                 )
             })
@@ -677,191 +669,5 @@ pub(super) fn apply_inverse(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::commands::{COMMAND_CATALOG, normalize_command_json};
-    use crate::project::{Project, SCHEMA_VERSION};
-    use crate::session::Session;
-
-    fn base_session() -> Session {
-        let json = format!(
-            r#"{{
-                "schemaVersion": "{SCHEMA_VERSION}",
-                "metadata": {{"width": 1280, "height": 720, "fps": 30}},
-                "timeline": {{
-                    "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
-                    "items": [
-                        {{"id": "title", "type": "shape", "trackId": "t0", "from": 0, "durationInFrames": 90, "shapeType": "rectangle"}}
-                    ],
-                    "transitions": [],
-                    "keyframes": []
-                }}
-            }}"#
-        );
-        let project = Project::parse(&json).expect("parse");
-        Session::new(project, 0)
-    }
-
-    #[test]
-    fn light_extrusion_gltf_commands_roundtrip_undo_and_keep_engine_owned() {
-        for name in [
-            "addLight3d",
-            "updateLight3d",
-            "removeLight3d",
-            "setExtrusion",
-            "addGltfModel",
-        ] {
-            assert!(
-                COMMAND_CATALOG.iter().any(|c| c.name == name),
-                "missing `{name}` from COMMAND_CATALOG"
-            );
-        }
-
-        let mut s = base_session();
-
-        // Test camelCase JSON normalization on addLight3d.
-        let add_light_val = normalize_command_json(serde_json::json!({
-            "op": "addLight3d",
-            "id": "spot-key",
-            "name": "Key Spot",
-            "trackId": "t0",
-            "from": 0,
-            "durationInFrames": 90,
-            "kind": "spot",
-            "patch": {
-                "intensity": 2.0,
-                "coneAngleDeg": 45.0,
-                "coneFeather": 0.3,
-                "castsShadows": true,
-                "shadowDarkness": 0.9,
-                "shadowDiffusion": 2.0,
-                "position": [0.0, -400.0, -300.0],
-                "target": [0.0, 0.0, 0.0]
-            }
-        }));
-        let add_cmd: Command = serde_json::from_value(add_light_val).expect("parse addLight3d");
-        s.apply(add_cmd, None).expect("apply addLight3d");
-        assert_eq!(s.project().timeline.lights().len(), 1);
-        assert_eq!(s.project().timeline.lights()[0].intensity, 2.0);
-
-        // Update light via camelCase JSON.
-        let upd_val = normalize_command_json(serde_json::json!({
-            "op": "updateLight3d",
-            "lightId": "spot-key",
-            "patch": { "intensity": 3.5, "shadowDiffusion": 3.0 }
-        }));
-        let upd_cmd: Command = serde_json::from_value(upd_val).expect("parse updateLight3d");
-        s.apply(upd_cmd, None).expect("apply updateLight3d");
-        assert_eq!(s.project().timeline.lights()[0].intensity, 3.5);
-
-        // Set extrusion on shape layer.
-        let ext_val = normalize_command_json(serde_json::json!({
-            "op": "setExtrusion",
-            "itemId": "title",
-            "extrusion": {
-                "depth": 64.0,
-                "direction": "back",
-                "bevelStyle": "convex",
-                "bevelDepth": 6.0,
-                "bevelSegments": 6,
-                "frontMaterial": { "metallic": 0.2, "roughness": 0.3 }
-            }
-        }));
-        let ext_cmd: Command = serde_json::from_value(ext_val).expect("parse setExtrusion");
-        s.apply(ext_cmd, None).expect("apply setExtrusion");
-        let ext = s
-            .project()
-            .timeline
-            .extrusion("title")
-            .copied()
-            .expect("extrusion set");
-        assert_eq!(ext.depth, 64.0);
-        assert_eq!(ext.direction, crate::project::ExtrusionDirection::Back);
-        assert_eq!(ext.bevel_style, crate::project::ExtrusionBevelStyle::Convex);
-        assert_eq!(ext.bevel_segments, 6);
-
-        // Add glTF model layer.
-        let gltf_val = normalize_command_json(serde_json::json!({
-            "op": "addGltfModel",
-            "id": "hero-glb",
-            "trackId": "t0",
-            "from": 0,
-            "durationInFrames": 90,
-            "mediaId": "m-cube",
-            "scale": 120.0,
-            "iblIntensity": 1.25,
-            "castsShadows": true,
-            "receivesShadows": true,
-            "position": [80.0, -40.0, 0.0]
-        }));
-        let gltf_cmd: Command = serde_json::from_value(gltf_val).expect("parse addGltfModel");
-        s.apply(gltf_cmd, None).expect("apply addGltfModel");
-        let gltf_layer = s.project().timeline.layer("hero-glb").unwrap();
-        assert!(gltf_layer.transform_3d.is_3d);
-        assert!(matches!(gltf_layer.content, Content::GltfModel(_)));
-
-        // JSON 2.1 round-trip.
-        let serialized = s.project().to_json().expect("serialize");
-        let reparsed = Project::parse(&serialized).expect("reparse");
-        assert_eq!(reparsed.timeline.lights(), s.project().timeline.lights());
-        assert_eq!(
-            reparsed.timeline.extrusion("title"),
-            s.project().timeline.extrusion("title")
-        );
-        assert_eq!(
-            reparsed.timeline.layer("hero-glb").unwrap().content,
-            s.project().timeline.layer("hero-glb").unwrap().content
-        );
-
-        // Verify keep_engine_owned preserves lights and extrusion across a compat JSON patch.
-        let patch_json = serde_json::json!({
-            "ops": [{
-                "op": "upsert",
-                "in": "items",
-                "value": {
-                    "id": "title",
-                    "type": "shape",
-                    "trackId": "t0",
-                    "from": 0,
-                    "durationInFrames": 90,
-                    "shapeType": "rectangle"
-                }
-            }]
-        })
-        .to_string();
-        let (patched, _) =
-            crate::project::io::apply_compat_json_patch(s.project(), None, &patch_json)
-                .expect("compat patch");
-        assert_eq!(
-            patched.timeline.lights().len(),
-            1,
-            "keep_engine_owned must preserve timeline lights across compat patches"
-        );
-        assert!(
-            patched.timeline.extrusion("title").is_some(),
-            "keep_engine_owned must preserve layer extrusion across compat patches"
-        );
-
-        // Remove light and undo all 5 commands back to clean state.
-        s.apply(
-            Command::RemoveLight3d {
-                composition_id: None,
-                light_id: "spot-key".into(),
-            },
-            None,
-        )
-        .expect("removeLight3d");
-        assert!(s.project().timeline.lights().is_empty());
-
-        s.undo(None).expect("undo removeLight3d");
-        assert_eq!(s.project().timeline.lights().len(), 1);
-        s.undo(None).expect("undo addGltfModel");
-        assert!(s.project().timeline.layer("hero-glb").is_none());
-        s.undo(None).expect("undo setExtrusion");
-        assert!(s.project().timeline.extrusion("title").is_none());
-        s.undo(None).expect("undo updateLight3d");
-        assert_eq!(s.project().timeline.lights()[0].intensity, 2.0);
-        s.undo(None).expect("undo addLight3d");
-        assert!(s.project().timeline.lights().is_empty());
-    }
-}
+#[path = "scene3d_lights_tests.rs"]
+mod tests;

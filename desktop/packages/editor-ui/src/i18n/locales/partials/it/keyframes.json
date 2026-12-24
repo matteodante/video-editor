@@ -179,7 +179,16 @@
       "cameraZoom": "Zoom videocamera",
       "cameraFocusDistance": "Distanza di messa a fuoco",
       "cameraAperture": "Apertura",
-      "cameraBlurLevel": "Livello sfocatura"
+      "cameraBlurLevel": "Livello sfocatura",
+      "lightIntensity": "Intensità",
+      "lightConeAngle": "Angolo cono",
+      "lightConeFeather": "Sfumatura cono",
+      "lightTargetX": "Target X",
+      "lightTargetY": "Target Y",
+      "lightTargetZ": "Target Z",
+      "lightDirectionX": "Direzione X",
+      "lightDirectionY": "Direzione Y",
+      "lightDirectionZ": "Direzione Z"
     }
   }
 }

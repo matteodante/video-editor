@@ -286,13 +286,29 @@ fn kf_enabled(map: &Map<String, Value>, what: &str) -> Result<bool, String> {
         .ok_or_else(|| format!("{what}: a link or an expression has no `enabled`"))
 }
 
+fn is_light_linkable_scalar(id: &PropertyId) -> bool {
+    matches!(
+        id,
+        PropertyId::Z
+            | PropertyId::LightIntensity
+            | PropertyId::LightConeAngle
+            | PropertyId::LightConeFeather
+            | PropertyId::LightTargetX
+            | PropertyId::LightTargetY
+            | PropertyId::LightTargetZ
+            | PropertyId::LightDirectionX
+            | PropertyId::LightDirectionY
+            | PropertyId::LightDirectionZ
+    )
+}
+
 fn resolve_linkable_id(
     name: &str,
     enabled: bool,
     what: &str,
 ) -> Result<Option<PropertyId>, String> {
     if let Some(id) = PropertyRegistry::parse_id(name) {
-        if PropertyRegistry::is_evaluated_transform_linkable(&id) {
+        if PropertyRegistry::is_evaluated_transform_linkable(&id) || is_light_linkable_scalar(&id) {
             return Ok(Some(id));
         }
         if PropertyRegistry::is_shape_property(name) && enabled {
@@ -410,11 +426,14 @@ fn parse_legacy_expression(
 /// parameters and Expression Controls.
 pub(crate) fn expressible(target: &PropertyId) -> bool {
     PropertyRegistry::is_evaluated_transform_linkable(target)
+        || is_light_linkable_scalar(target)
         || crate::compose::is_text_property(target)
         || crate::compose::is_shape_property(target)
         || matches!(
             target,
-            PropertyId::Effect { .. } | PropertyId::ExpressionControl { .. }
+            PropertyId::LightColor
+                | PropertyId::Effect { .. }
+                | PropertyId::ExpressionControl { .. }
         )
 }
 

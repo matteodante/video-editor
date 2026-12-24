@@ -2,15 +2,34 @@
 //! a camera's rotation, lens and depth of field. `graph` lays their keyframes on top.
 
 use crate::graph::Scope;
-use crate::project::{Camera3D, Layer};
+use crate::project::{Camera3D, Layer, Light3D};
 use editor_types::property::PropertyId;
 
-/// The value `property` has without keyframes on the layer or camera `id`, if it is a 3D one.
+/// The value `property` has without keyframes on the layer, camera or light `id`, if it is a 3D one.
 pub(crate) fn stored(scope: &Scope<'_>, id: &str, property: &PropertyId) -> Option<f64> {
-    match scope.timeline.camera(id) {
-        Some(camera) => camera_value(camera, property, scope.logical.0),
-        None => layer_value(scope.timeline.layer(id)?, property),
+    if let Some(camera) = scope.timeline.camera(id) {
+        return camera_value(camera, property, scope.logical.0);
     }
+    if let Some(light) = scope.timeline.light(id) {
+        return light_value(light, property);
+    }
+    layer_value(scope.timeline.layer(id)?, property)
+}
+
+fn light_value(light: &Light3D, property: &PropertyId) -> Option<f64> {
+    Some(match property {
+        PropertyId::Z => light.position[2],
+        PropertyId::LightIntensity => light.intensity,
+        PropertyId::LightConeAngle => light.cone_angle_deg,
+        PropertyId::LightConeFeather => light.cone_feather,
+        PropertyId::LightTargetX => light.target[0],
+        PropertyId::LightTargetY => light.target[1],
+        PropertyId::LightTargetZ => light.target[2],
+        PropertyId::LightDirectionX => light.direction[0],
+        PropertyId::LightDirectionY => light.direction[1],
+        PropertyId::LightDirectionZ => light.direction[2],
+        _ => return None,
+    })
 }
 
 fn layer_value(layer: &Layer, property: &PropertyId) -> Option<f64> {

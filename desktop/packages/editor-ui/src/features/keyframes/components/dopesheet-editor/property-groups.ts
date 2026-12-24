@@ -119,16 +119,37 @@ const CAMERA_GROUP_DEFINITIONS: typeof PROPERTY_GROUP_DEFINITIONS = [
   },
 ]
 
+const LIGHT_GROUP_DEFINITIONS: typeof PROPERTY_GROUP_DEFINITIONS = [
+  {
+    id: 'lightSettings',
+    label: 'Light',
+    properties: ['lightIntensity', 'lightConeAngle', 'lightConeFeather'],
+  },
+  { id: 'lightPosition', label: 'Light Position', properties: ['x', 'y', 'z'] },
+  {
+    id: 'lightTarget',
+    label: 'Light Target',
+    properties: ['lightTargetX', 'lightTargetY', 'lightTargetZ'],
+  },
+  {
+    id: 'lightDirection',
+    label: 'Light Direction',
+    properties: ['lightDirectionX', 'lightDirectionY', 'lightDirectionZ'],
+  },
+]
+
 export function getPropertyAccordionGroups(
   properties: readonly AnimatableProperty[],
 ): PropertyAccordionGroup[] {
   const remaining = new Set(properties)
   const groups: PropertyAccordionGroup[] = []
 
-  // Only a camera has a zoom: its x, y and rotations are not those of a layer.
+  // Cameras have zoom and lights have intensity: their x/y/z are not those of a layer.
   const definitions = remaining.has('cameraZoom')
     ? CAMERA_GROUP_DEFINITIONS
-    : PROPERTY_GROUP_DEFINITIONS
+    : remaining.has('lightIntensity')
+      ? LIGHT_GROUP_DEFINITIONS
+      : PROPERTY_GROUP_DEFINITIONS
   for (const definition of definitions) {
     const groupedProperties = definition.properties.filter((property) => remaining.has(property))
     if (groupedProperties.length === 0) continue

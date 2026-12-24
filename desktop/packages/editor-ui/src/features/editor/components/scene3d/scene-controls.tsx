@@ -21,7 +21,8 @@ import { useSentValue } from '../../hooks/use-sent-value'
 import { CameraControls } from './camera-controls'
 import { cameraAtFrame } from './camera-edit'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
-import { LightInspector } from './light-inspector'
+import { LightFields } from './light-controls'
+import { lightDiffPatch } from './light-edit'
 import { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
 import {
   collectProjectSkyImages,
@@ -31,8 +32,9 @@ import {
   type Scene3DEnvironmentState,
 } from './types'
 
+export { lightDiffPatch }
+
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
-type Light3dPatch = Extract<EditorCommand, { op: 'updateLight3d' }>['patch']
 type Scene3dSettingsPatch = Extract<EditorCommand, { op: 'setScene3dSettings' }>['patch']
 type Sky3dPatch = NonNullable<Scene3dSettingsPatch['sky']>
 type Fog3dPatch = NonNullable<Scene3dSettingsPatch['fog']>
@@ -40,52 +42,6 @@ type MotionBlur3dPatch = NonNullable<Scene3dSettingsPatch['motionBlur']>
 
 function vec3Equal(a: readonly [number, number, number], b: readonly [number, number, number]): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
-}
-
-const LIGHT_SCALAR_FIELDS = [
-  'name',
-  'from',
-  'durationInFrames',
-  'kind',
-  'intensity',
-  'falloff',
-  'radius',
-  'falloffDistance',
-  'coneAngleDeg',
-  'coneFeather',
-  'castsShadows',
-  'shadowDarkness',
-  'shadowDiffusion',
-  'shadowBias',
-  'shadowResolution',
-  'shadowLightSize',
-  'shadowFitCamera',
-  'parentId',
-  'enabled',
-] as const satisfies readonly (keyof Light3DState)[]
-
-const LIGHT_VEC3_FIELDS = [
-  'color',
-  'position',
-  'target',
-  'direction',
-] as const satisfies readonly (keyof Light3DState)[]
-
-/** Only the fields that differ between the shown light and the edited one, or `null` when equal. */
-export function lightDiffPatch(shown: Light3DState, next: Light3DState): Light3dPatch | null {
-  const patch: Record<string, unknown> = {}
-  for (const field of LIGHT_SCALAR_FIELDS) {
-    if (next[field] !== shown[field]) {
-      patch[field] =
-        field === 'shadowResolution' && next.shadowResolution === 1024 ? 0 : next[field]
-    }
-  }
-  for (const field of LIGHT_VEC3_FIELDS) {
-    if (!vec3Equal(shown[field], next[field])) {
-      patch[field] = [next[field][0], next[field][1], next[field][2]]
-    }
-  }
-  return Object.keys(patch).length > 0 ? (patch as Light3dPatch) : null
 }
 
 function diffSkyPatch(
@@ -347,21 +303,6 @@ export const SceneControls = memo(function SceneControls({
     )
   }, [cameras, duration, lights, scope, sendLights])
 
-  const handleLightChange = useCallback(
-    (updated: Light3DState) => {
-      const current = lights.find((entry) => entry.id === updated.id)
-      if (!current) return
-      const patch = lightDiffPatch(current, updated)
-      if (!patch) return
-      sendLights(
-        lights.map((entry) => (entry.id === updated.id ? updated : entry)),
-        { op: 'updateLight3d', ...scope, light_id: updated.id, patch },
-        'UPDATE_LIGHT_3D',
-      )
-    },
-    [lights, scope, sendLights],
-  )
-
   const handleRemoveLight = useCallback(
     (lightId: string) =>
       sendLights(
@@ -435,11 +376,11 @@ export const SceneControls = memo(function SceneControls({
         />
       )}
       {lights.map((light) => (
-        <LightInspector
-          key={light.id}
-          light={light}
+        <LightFields
+          key={`${compositionId ?? ''}/${light.id}`}
+          stored={light}
           parents={parents}
-          onChange={handleLightChange}
+          compositionId={compositionId}
           onRemove={handleRemoveLight}
         />
       ))}

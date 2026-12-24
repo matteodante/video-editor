@@ -179,7 +179,16 @@
       "cameraZoom": "Camera Zoom",
       "cameraFocusDistance": "Focus Distance",
       "cameraAperture": "Aperture",
-      "cameraBlurLevel": "Blur Level"
+      "cameraBlurLevel": "Blur Level",
+      "lightIntensity": "Intensity",
+      "lightConeAngle": "Cone Angle",
+      "lightConeFeather": "Cone Feather",
+      "lightTargetX": "Target X",
+      "lightTargetY": "Target Y",
+      "lightTargetZ": "Target Z",
+      "lightDirectionX": "Direction X",
+      "lightDirectionY": "Direction Y",
+      "lightDirectionZ": "Direction Z"
     }
   }
 }

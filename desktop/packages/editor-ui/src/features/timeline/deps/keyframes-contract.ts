@@ -72,7 +72,10 @@ export { getAnimatablePropertyBaseValue } from '@/features/keyframes/utils/anima
 export {
   getCameraAnimatableProperties,
   getCameraPropertyBaseValues,
+  getLightAnimatableProperties,
+  getLightPropertyBaseValues,
   type StoredCamera,
+  type StoredLight,
 } from '@/features/keyframes/utils/scene3d-animatable-properties'
 export {
   getProceduralBands,

@@ -149,7 +149,19 @@ impl graph::Items for Scene<'_> {
                 )
             } else {
                 let light = t.lights().iter().find(|l| l.id == id)?;
-                (light.from, None, &[][..], &[][..], None, None)
+                camera_transform = TransformProperties {
+                    x: Some(light.position[0]),
+                    y: Some(light.position[1]),
+                    ..TransformProperties::default()
+                };
+                (
+                    light.from,
+                    Some(&camera_transform),
+                    &[][..],
+                    &[][..],
+                    None,
+                    None,
+                )
             };
         Some(graph::Node {
             from: from as f64,

@@ -28,6 +28,8 @@ import {
   normalizeLight3D,
   supportsLayerMaterial3D,
 } from './index'
+import { LightFields } from './light-controls'
+import { lightAtPlayhead, lightEditCommand } from './light-edit'
 import { lightDiffPatch, sceneEnvironmentCommand } from './scene-controls'
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -449,5 +451,63 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
       op: 'setScene3dSettings',
       patch: { sky: { enabled: false } },
     })
+  })
+
+  it('evaluates animated light fields at the playhead and builds frame-scoped updateLight3d commands', () => {
+    const base = {
+      ...createDefaultLight3D('spot-kf', 'spot'),
+      from: 10,
+      durationInFrames: 60,
+      intensity: 1.0,
+      coneFeather: 0.2,
+    }
+    const evaluated = {
+      world: null,
+      local: null,
+      properties: {
+        lightIntensity: 3.25,
+        lightConeFeather: 0.65,
+        lightColor: [0.8, 0.4, 0.2, 1],
+        x: 150,
+      },
+    }
+    const shown = lightAtPlayhead({
+      light: base,
+      frame: 25,
+      evaluated,
+      keyframes: undefined,
+    })
+    expect(shown.intensity).toBe(3.25)
+    expect(shown.coneFeather).toBe(0.65)
+    expect(shown.color).toEqual([0.8, 0.4, 0.2])
+    expect(shown.position[0]).toBe(150)
+
+    const cmd = lightEditCommand({
+      shown,
+      next: { ...shown, intensity: 4.5 },
+      frame: 25,
+      compositionId: 'comp-a',
+    })
+    expect(cmd).toEqual({
+      op: 'updateLight3d',
+      composition_id: 'comp-a',
+      light_id: 'spot-kf',
+      frame: 25,
+      patch: { intensity: 4.5 },
+    })
+
+    // Renders LightFields with keyframe diamonds for animatable properties.
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <LightFields stored={base} parents={[]} compositionId={null} onRemove={() => {}} />
+      </TooltipProvider>,
+    )
+    expect(html).toContain('data-keyframe-property="lightColor"')
+    expect(html).toContain('data-keyframe-property="lightIntensity"')
+    expect(html).toContain('data-keyframe-property="x"')
+    expect(html).toContain('data-keyframe-property="lightTargetX"')
+    expect(html).toContain('data-keyframe-property="lightConeAngle"')
+    expect(html).toContain('data-keyframe-property="lightConeFeather"')
+    expect(html).toContain('data-testid="scene3d-light-show-keyframes"')
   })
 })
