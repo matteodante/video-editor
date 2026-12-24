@@ -405,6 +405,47 @@ test('project folder resolves to project.json inside it, and non-project folders
   })
 })
 
+test('run and import_media warn when .project-open.json names a live PID and clean up stale markers', async () => {
+  await withLibraries(1, async ({ projectPath, song }) => {
+    const markerPath = path.join(path.dirname(projectPath), '.project-open.json')
+
+    // 1. Live PID: warn (never refuse) on both run and import_media.
+    await fs.writeFile(markerPath, JSON.stringify({ pid: process.pid, projectId: 'p1', openedAt: Date.now() }))
+    const runRes = await cli(['run', projectPath, '--commands', JSON.stringify(rename)])
+    assert.equal(runRes.code, 0, runRes.stderr)
+    const runOut = JSON.parse(runRes.stdout)
+    assert.equal(runOut.saved, true)
+    assert.ok(
+      runOut.warnings?.some((w) => w.includes('currently open in the desktop app') && w.includes(`PID ${process.pid}`)),
+      `expected open-project warning, got ${JSON.stringify(runOut.warnings)}`,
+    )
+
+    const importRes = await cli(['import-media', song, '--project-path', projectPath])
+    assert.equal(importRes.code, 0, importRes.stderr)
+    const importOut = JSON.parse(importRes.stdout)
+    assert.ok(
+      importOut.warnings?.some((w) => w.includes('currently open in the desktop app')),
+      `expected open-project warning on import_media, got ${JSON.stringify(importOut.warnings)}`,
+    )
+
+    // 2. Dead PID: stale marker is cleaned up silently and emits no open-project warning.
+    const deadPid = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore' })
+      child.on('error', reject)
+      child.on('exit', () => resolve(child.pid))
+    })
+    await fs.writeFile(markerPath, JSON.stringify({ pid: deadPid, projectId: 'p1', openedAt: 1 }))
+    const staleRun = await cli(['run', projectPath, '--dry-run', '--commands', JSON.stringify(rename)])
+    assert.equal(staleRun.code, 0, staleRun.stderr)
+    const staleOut = JSON.parse(staleRun.stdout)
+    assert.ok(
+      !(staleOut.warnings ?? []).some((w) => w.includes('currently open')),
+      `did not expect warning for dead PID ${deadPid}, got ${JSON.stringify(staleOut.warnings)}`,
+    )
+    await assert.rejects(fs.stat(markerPath), { code: 'ENOENT' })
+  })
+})
+
 test('SVG files probe, generate media library thumbnails, and render frames', async () => {
   await withLibraries(1, async ({ dir, projectPath }) => {
     const svgPath = path.join(dir, 'badge.svg')

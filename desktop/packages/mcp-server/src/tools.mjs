@@ -17,6 +17,7 @@ const DEFAULT_SDK_REF = existsSync(PACKAGED_SDK_REF) ? PACKAGED_SDK_REF : WORKSP
 // The colours the app marks beats with (`editor-ui/src/studio/beats/mark.ts`).
 const BEAT_COLOR = '#3B82F6'
 const BAR_COLOR = '#F59E0B'
+const OPEN_PROJECT_MARKER = '.project-open.json'
 const DEFAULT_FPS = 30
 const MAX_BACKUPS = 5
 let cachedAddon = undefined
@@ -29,6 +30,37 @@ let cachedCommandCatalog = {
   effects: null,
   layerStyles: null,
   transitions: null,
+}
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err?.code === 'EPERM'
+  }
+}
+
+async function checkOpenProjectWarning(projectPath) {
+  const markerPath = path.join(path.dirname(projectPath), OPEN_PROJECT_MARKER)
+  let raw
+  try {
+    raw = await fs.readFile(markerPath, 'utf8')
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null
+    return null
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed && isProcessAlive(parsed.pid)) {
+      return `Project is currently open in the desktop app (PID ${parsed.pid}). The app will reload external changes or prompt on conflict if you have unsaved edits.`
+    }
+  } catch {
+    // Corrupt marker falls through to stale cleanup.
+  }
+  await fs.rm(markerPath, { force: true }).catch(() => {})
+  return null
 }
 
 async function resolveProjectPath(explicitPath, env = process.env) {
@@ -1735,6 +1767,7 @@ const libraryHost = {
     }),
   applyCommands: (projectPath, commands) => applyRustCommands(projectPath, commands, { label: 'import_media' }),
   resolveProjectPath,
+  checkOpenProjectWarning,
 }
 
 /** `onProgress({ done, total })` hears about a long export; the result is the same without it. */
@@ -2180,12 +2213,19 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         )
       }
       const payload = args.commands !== undefined ? args.commands : args.command
+      const openWarning = await checkOpenProjectWarning(projectPath)
       const result = await applyRustCommands(projectPath, payload, {
         baseRevision: args.baseRevision,
         dryRun: Boolean(args.dryRun),
         summary: Boolean(args.summary),
         label,
       })
+      if (openWarning) {
+        const existing = Array.isArray(result.warnings) ? result.warnings : []
+        if (!existing.includes(openWarning)) {
+          result.warnings = [...existing, openWarning]
+        }
+      }
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
 

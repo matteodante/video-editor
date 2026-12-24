@@ -1,9 +1,17 @@
-import { watch as fsWatch, type FSWatcher, type Stats } from 'node:fs'
+import {
+  renameSync,
+  unlinkSync,
+  watch as fsWatch,
+  writeFileSync,
+  type FSWatcher,
+  type Stats,
+} from 'node:fs'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
 
 const PROJECT_JSON_FILENAME = 'project.json'
+export const PROJECT_OPEN_MARKER_FILENAME = '.project-open.json'
 const DEFAULT_DEBOUNCE_MS = 250
 const DEFAULT_EVENT_CHANNEL = 'editor:workspace:projectChanged'
 const DEFAULT_RESET_EVENT_CHANNEL = 'editor:workspace:projectWatchersReset'
@@ -187,6 +195,41 @@ export class ProjectWatcherManager {
     })
   }
 
+  private hasActiveWatchOnDir(dirAbs: string, exclude?: WatchEntry): boolean {
+    for (const senderMap of this.watchersBySender.values()) {
+      for (const candidate of senderMap.values()) {
+        if (candidate !== exclude && !candidate.closed && candidate.dirAbs === dirAbs) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  private writeOpenMarker(dirAbs: string, projectId: string): void {
+    const markerPath = path.join(dirAbs, PROJECT_OPEN_MARKER_FILENAME)
+    const tmpPath = `${markerPath}.${process.pid}.tmp`
+    const body = JSON.stringify({ pid: process.pid, projectId, openedAt: Date.now() })
+    try {
+      writeFileSync(tmpPath, body, 'utf8')
+      renameSync(tmpPath, markerPath)
+    } catch {
+      try {
+        unlinkSync(tmpPath)
+      } catch {}
+      try {
+        writeFileSync(markerPath, body, 'utf8')
+      } catch {}
+    }
+  }
+
+  private removeOpenMarkerIfUnused(entry: WatchEntry): void {
+    if (this.hasActiveWatchOnDir(entry.dirAbs, entry)) return
+    try {
+      unlinkSync(path.join(entry.dirAbs, PROJECT_OPEN_MARKER_FILENAME))
+    } catch {}
+  }
+
   private closeEntry(entry: WatchEntry): void {
     if (entry.closed) return
     entry.closed = true
@@ -197,6 +240,7 @@ export class ProjectWatcherManager {
     try {
       entry.watcher.close()
     } catch {}
+    this.removeOpenMarkerIfUnused(entry)
   }
 
   async watch(sender: ProjectWatcherSender, rawProjectId: string): Promise<boolean> {
@@ -328,9 +372,14 @@ export class ProjectWatcherManager {
       this.watchersBySender.set(sender.id, senderMap)
     }
     senderMap.set(projectId, entry)
+    this.writeOpenMarker(dirAbs, projectId)
 
     await flush()
     if (entry.closed || this.disposed || sender.isDestroyed()) {
+      this.closeEntry(entry)
+      if (senderMap.get(projectId) === entry) {
+        senderMap.delete(projectId)
+      }
       this.clearGenerationIfUnused(sender.id, projectId, gen)
       return false
     }

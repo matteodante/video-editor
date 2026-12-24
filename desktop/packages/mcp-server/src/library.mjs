@@ -583,7 +583,7 @@ async function createProject(args, { editor }) {
   }
 }
 
-async function importMedia(args, { editor, applyCommands, resolveProjectPath }) {
+async function importMedia(args, { editor, applyCommands, resolveProjectPath, checkOpenProjectWarning }) {
   const projectPath = await resolveProjectPath(args.projectPath)
   const library = libraryOf(projectPath)
   if (!library) {
@@ -597,6 +597,7 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath }) 
     throw new Error(`Unsupported project schemaVersion ${JSON.stringify(doc.schemaVersion)}; schema "2.1" is required.`)
   }
   await readLinks(library.root, library.id) // refuses a corrupt file before anything is written
+  const openWarning = await checkOpenProjectWarning?.(projectPath)
   const wanted = filesArg(args.files, true).map((filePath) => ({ filePath }))
   const media = await planMedia(library.root, wanted, editor)
   await writeMedia(library.root, media, editor)
@@ -607,6 +608,7 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath }) 
   const applied = commands.length > 0 ? await applyCommands(projectPath, commands) : null
   await linkMedia(library.root, library.id, media.map(({ record }) => record.id))
   const warnings = collectMediaWarnings(media)
+  if (openWarning && !warnings.includes(openWarning)) warnings.push(openWarning)
   return {
     projectId: library.id,
     projectPath,

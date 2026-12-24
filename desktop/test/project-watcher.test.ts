@@ -11,6 +11,7 @@ import {
 } from '../packages/electron-main/src/channels.ts'
 import {
   assertValidProjectId,
+  PROJECT_OPEN_MARKER_FILENAME,
   ProjectWatcherManager,
   type ProjectWatcherSender,
 } from '../packages/electron-main/src/project-watcher.ts'
@@ -402,5 +403,51 @@ test('ProjectWatcherManager.unwatchAll notifies live senders on reset channel an
       1,
       'dispose must not emit an extra reset event',
     )
+  })
+})
+
+test('ProjectWatcherManager maintains .project-open.json without triggering spurious change events', async () => {
+  await withTempWorkspace(async (root) => {
+    const projectDir = path.join(root, 'projects', 'proj-open')
+    await fs.mkdir(projectDir, { recursive: true })
+    await writeFileAtomic(path.join(projectDir, 'project.json'), JSON.stringify({ id: 'proj-open', revision: 1 }))
+
+    const senderA = new FakeSender(71)
+    const senderB = new FakeSender(72)
+    const manager = new ProjectWatcherManager({
+      resolveProjectDir: async () => projectDir,
+      debounceMs: 40,
+    })
+
+    const markerPath = path.join(projectDir, PROJECT_OPEN_MARKER_FILENAME)
+    try {
+      assert.equal(await manager.watch(senderA, 'proj-open'), true)
+      const marker = JSON.parse(await fs.readFile(markerPath, 'utf8'))
+      assert.equal(marker.pid, process.pid)
+      assert.equal(marker.projectId, 'proj-open')
+
+      // Watching from a second sender and unwatching the first keeps the marker.
+      assert.equal(await manager.watch(senderB, 'proj-open'), true)
+      manager.unwatch(senderA.id, 'proj-open')
+      const stillThere = JSON.parse(await fs.readFile(markerPath, 'utf8'))
+      assert.equal(stillThere.pid, process.pid)
+
+      // Unwatching the last sender removes the marker cleanly.
+      manager.unwatch(senderB.id, 'proj-open')
+      await assert.rejects(fs.stat(markerPath), { code: 'ENOENT' })
+
+      // Neither creating nor deleting the marker should trigger a projectChanged event.
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      assert.equal(
+        senderA.sent.filter((m) => m.channel === WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL).length,
+        0,
+      )
+      assert.equal(
+        senderB.sent.filter((m) => m.channel === WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL).length,
+        0,
+      )
+    } finally {
+      manager.dispose()
+    }
   })
 })
