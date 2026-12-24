@@ -18,7 +18,7 @@
 // - close: a number still being typed when the window closes is offered back at the next opening.
 // Every edit must be one revision and one undo step.
 // Needs `npm --prefix desktop/apps/standalone run build`.
-// Usage: node desktop/scripts/e2e-agent-project.mjs [--out-dir <dir>] [--only=camera,3d-layers,nesting,clips,title,discard,close]
+// Usage: node desktop/scripts/e2e-agent-project.mjs [--out-dir <dir>] [--only=camera,steering,3d-layers,nesting,clips,title,discard,close]
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -99,10 +99,14 @@ async function checkCamera(me) {
 
   await me.seek(298)
   assert((await me.lane('eye', 'x')).some((k) => k.frame === 298), 'the film has a camera key at 298')
-  await me.oneEdit('camera key retiming', () => me.type(testId('scene3d-camera-keyframe-frame'), 299))
+  await me.click(testId('scene3d-camera-show-keyframes'))
+  const keyOf = async (frame) => (await me.lane('eye', 'x')).find((k) => k.frame === frame).id
+  await me.click(`[data-testid="row-keyframe-x-${await keyOf(298)}"]`)
+  await me.oneEdit('camera key retiming', () => me.type('input[aria-label="Local frame"]', 299))
   const frames = (await me.lane('eye', 'x')).map((k) => k.frame)
   assert(frames.includes(299) && !frames.includes(298), 'the camera key moved', frames.slice(10, 20))
   await me.oneEdit('undo of the retiming', me.undo)
+  await me.click(testId('scene3d-camera-show-keyframes'))
 
   await me.oneEdit('camera name', () => me.type(testId('scene3d-camera-name'), 'Main eye'))
   assert((await me.timeline()).cameras[0].name === 'Main eye', 'the camera is renamed')
@@ -153,6 +157,53 @@ async function checkCamera(me) {
   await showsNumber(samples, stored)
   await me.escape()
   return { keys, moved, undone, restored, lit }
+}
+
+/** The camera moved in the picture itself, and seen from outside. */
+async function checkSteering(cdp, me) {
+  await me.seek(300)
+  const picture = await me.locate('[data-engine-preview]')
+  const before = await me.picture('steer-before')
+  const eye = async () => JSON.stringify((await me.timeline()).keyframes.find((k) => k.itemId === 'eye'))
+  const stored = await eye()
+  for (const tool of ['orbit', 'pan', 'dolly']) {
+    await me.click(testId(`scene3d-nav-${tool}`))
+    const start = await me.revision()
+    let live
+    await me.drag(picture.x, picture.y, 90, 40, async () => {
+      live = await me.newPicture(`steer-${tool}-live`, before)
+      await me.escape()
+    })
+    assert((await me.difference(before, live)) > CHANGED, `the picture follows the ${tool} drag`)
+    const givenUp = await me.difference(before, await me.newPicture(`steer-${tool}-given-up`, live))
+    assert((await me.revision()) === start && givenUp < SAME, `Escape gives the ${tool} up`, givenUp)
+    await me.oneEdit(`a camera ${tool}`, () => me.drag(picture.x, picture.y, 90, 40))
+    const kept = await me.difference(live, await me.newPicture(`steer-${tool}-kept`, before))
+    assert(kept < SAME, `the ${tool} is stored as it was shown`, kept)
+    await me.oneEdit(`undo of the ${tool}`, me.undo)
+    assert((await eye()) === stored, `undo restores the camera after the ${tool}`)
+    await me.click(testId(`scene3d-nav-${tool}`))
+  }
+
+  await me.pick(testId('scene3d-view-select'), 'top')
+  await sleep(600)
+  const start = await me.revision()
+  await me.click(testId('scene3d-fit'))
+  await sleep(400)
+  assert((await me.revision()) === start, 'looking from above changes nothing in the document')
+  const handle = await me.locate(testId('scene3d-camera-handle'))
+  const at = async () => Promise.all(['x', 'y', 'z'].map(async (axis) => (await me.lane('eye', axis)).find((k) => k.frame === 300)?.value))
+  await me.oneEdit('the camera dragged from above', () => me.drag(handle.x, handle.y, 60, 0))
+  const [x, y, z] = await at()
+  assert(x !== undefined || z !== undefined, 'the drag makes a key at the playhead', [x, y, z])
+  await me.oneEdit('undo of the drag', me.undo)
+  assert((await eye()) === stored, 'undo restores the path of the camera')
+  const far = await cdp.evalValue(
+    `Math.max(...[...document.querySelectorAll('${testId('scene3d-camera-path-key')}')].map((e) => Number(e.dataset.frame)))`,
+  )
+  await me.click(`${testId('scene3d-camera-path-key')}[data-frame="${far}"]`)
+  await waitFor('the playhead on the key clicked', () => cdp.evalValue(`window.__m3Presented?.n === ${far}`))
+  await me.pick(testId('scene3d-view-select'), 'activeCamera')
 }
 
 async function checkPicking(cdp, me) {
@@ -348,11 +399,10 @@ async function checkTitle(cdp, me, projectFile) {
   const stored = await me.revision()
   const plain = await me.picture('title-color')
   await me.write('[role=tabpanel][data-state=active] input[autocapitalize=characters]', '00FF00')
-  await sleep(400)
-  const green = await me.difference(plain, await me.picture('title-green'))
+  const colored = await me.newPicture('title-green', plain)
+  const green = await me.difference(plain, colored)
   await me.escape()
-  await sleep(400)
-  const given = await me.difference(plain, await me.picture('title-color-back'))
+  const given = await me.difference(plain, await me.newPicture('title-color-back', colored))
   assert(green > SAME && given < SAME, 'a color is seen while it is typed, and Escape takes it back', { green, given })
   assert((await me.revision()) === stored, 'a color given up is not an edit')
 
@@ -416,6 +466,7 @@ async function main() {
           await me.locate(testId('scene3d-cam-pos-x'))
           for (const [part, check] of [
             ['camera', () => checkCamera(me)],
+            ['steering', () => checkSteering(cdp, me)],
             ['3d-layers', () => checkPicking(cdp, me)],
             ['nesting', () => checkNesting(cdp, me)],
             ['clips', () => checkClips(cdp, me)],

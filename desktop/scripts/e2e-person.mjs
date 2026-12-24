@@ -44,8 +44,12 @@ export function person(cdp, outDir) {
       cdp.evalValue(`(() => {
         const e = document.querySelector(${JSON.stringify(selector)})
         if (!e) return null
-        e.scrollIntoView({ block: 'center', inline: 'nearest' })
-        const r = e.getBoundingClientRect()
+        const at = () => e.getBoundingClientRect()
+        const middle = at()
+        const top = document.elementFromPoint(middle.x + middle.width / 2, middle.y + middle.height / 2)
+        // What is already in reach stays where it is, as under a person's hand.
+        if (!e.contains(top)) e.scrollIntoView({ block: 'center', inline: 'nearest' })
+        const r = at()
         return r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, value: e.value ?? '' } : null
       })()`),
     )
@@ -80,14 +84,27 @@ export function person(cdp, outDir) {
         await sleep(30)
       }
     },
-    async drag(x, y, dx, dy) {
+    /** `held` runs before the button is let go. */
+    async drag(x, y, dx, dy, held) {
       await mouse('mouseMoved', x, y, 0)
       await mouse('mousePressed', x, y, 1)
       for (let i = 1; i <= 8; i++) {
         await mouse('mouseMoved', x + (dx * i) / 8, y + (dy * i) / 8, 1)
         await sleep(20)
       }
+      await held?.()
       await mouse('mouseReleased', x + dx, y + dy, 0)
+    },
+    /** The list of a system menu is not part of the page, so the choice is made for it. */
+    async pick(selector, value) {
+      await locate(selector)
+      await cdp.evalValue(`(() => {
+        const e = document.querySelector(${JSON.stringify(selector)})
+        if (![...e.options].some((o) => o.value === '${value}')) throw new Error('no ${value} in ' + e.dataset.testid)
+        e.value = '${value}'
+        e.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      await sleep(250)
     },
     escape: () => key('Escape', 27),
     /** Right-clicks a clip and takes an entry of its menu, named as on screen without its shortcut. */
@@ -143,6 +160,21 @@ export function person(cdp, outDir) {
     async difference(a, b) {
       const m = await comparePngFullFrame(cdp, fs.readFileSync(a), fs.readFileSync(b))
       return m.meanAbsDiff ?? m.mae ?? m.mean ?? m
+    },
+    /** The picture once it no longer is `old` and has stayed still for a second. A GPU at rest takes that long to wake. */
+    async newPicture(name, old) {
+      const file = path.join(outDir, `${name}.png`)
+      let last = null
+      let stillSince = 0
+      return waitFor(`a new picture for ${name}`, async () => {
+        const seen = await captureDirectPreviewPng(cdp)
+        const isOld = (await comparePngFullFrame(cdp, fs.readFileSync(old), seen)).meanAbsDiff === 0
+        if (!last?.equals(seen)) stillSince = Date.now()
+        last = seen
+        if (isOld || Date.now() - stillSince < 1000) return null
+        fs.writeFileSync(file, seen)
+        return file
+      })
     },
     /** Runs one gesture and requires it to be exactly one revision. */
     async oneEdit(label, gesture) {
