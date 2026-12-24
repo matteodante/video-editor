@@ -424,6 +424,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/composition-navigation-path.test.ts` | `v2` | path of the open composition and media of the waiting film |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/split-selection.test.ts` | `v2` | which clips a cut at the playhead takes |
 | `desktop/packages/editor-ui/src/infrastructure/storage/workspace-fs/paths.test.ts` | `v2` | file names Windows accepts |
+| `desktop/packages/editor-ui/src/infrastructure/storage/workspace-fs/projects.test.ts` | `v2` | workspace index reconciliation against disk project folders (concurrent CLI writes, trashed and half-written folders) |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.ts` | `v2` | adding a key without changing the curve it lands on |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.test.ts` | `v2` | Vitest specs for cut easing curves |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.test.ts` | `v2` | stored values under text lanes |

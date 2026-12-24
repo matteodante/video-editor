@@ -83,27 +83,75 @@ async function upsertIndexEntry(
   })
 }
 
+async function readProjectIfValid(root: WorkspaceRoot, id: string): Promise<Project | null> {
+  if (await isTrashed(root, id)) return null
+  try {
+    const project = await readJson<Project>(root, projectJsonPath(id))
+    if (!project || typeof project.id !== 'string' || project.id.length === 0) return null
+    return project
+  } catch (error) {
+    if (!(error instanceof WorkspaceFileCorruptError)) throw error
+    logger.warn(`getAllProjects: skipping corrupt project.json for ${id}`, error)
+    return null
+  }
+}
+
 export async function getAllProjects(): Promise<Project[]> {
   const root = requireWorkspaceRoot()
   try {
-    let entries = (await readWorkspaceIndex(root)).projects
-    if (entries.length === 0) {
-      entries = await refreshIndex(root, 'best-effort')
-    }
+    const index = await readWorkspaceIndex(root)
+    const dirEntries = await listDirectory(root, [PROJECTS_DIR])
+    const diskDirIds = new Set(
+      dirEntries.filter((entry) => entry.kind === 'directory').map((entry) => entry.name),
+    )
+
+    const seenIds = new Set<string>()
     const projects: Project[] = []
-    for (const entry of entries) {
-      if (await isTrashed(root, entry.id)) continue
-      let project: Project | null = null
-      try {
-        project = await readJson<Project>(root, projectJsonPath(entry.id))
-      } catch (error) {
-        if (!(error instanceof WorkspaceFileCorruptError)) throw error
-        logger.warn(`getAllProjects: skipping corrupt project.json for ${entry.id}`, error)
+    let needsPersist = false
+
+    for (const entry of index.projects) {
+      if (seenIds.has(entry.id) || !diskDirIds.has(entry.id)) {
+        needsPersist = true
         continue
       }
-      if (!project) continue
+      const project = await readProjectIfValid(root, entry.id)
+      if (!project) {
+        needsPersist = true
+        continue
+      }
+      seenIds.add(entry.id)
       projects.push(project)
+      if (project.name !== entry.name || project.updatedAt !== entry.updatedAt) {
+        needsPersist = true
+      }
     }
+
+    for (const dirId of diskDirIds) {
+      if (seenIds.has(dirId)) continue
+      const project = await readProjectIfValid(root, dirId)
+      if (!project) continue
+      seenIds.add(dirId)
+      projects.push(project)
+      needsPersist = true
+    }
+
+    projects.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+
+    if (needsPersist) {
+      const reconciled: WorkspaceIndexEntry[] = projects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        updatedAt: project.updatedAt,
+      }))
+      await withKeyLock(INDEX_LOCK_KEY, async () => {
+        try {
+          await writeWorkspaceIndex(root, reconciled)
+        } catch (error) {
+          logger.warn('getAllProjects: could not persist reconciled index.json', error)
+        }
+      })
+    }
+
     return projects
   } catch (error) {
     logger.error('getAllProjects failed', error)
