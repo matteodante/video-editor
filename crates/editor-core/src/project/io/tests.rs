@@ -3131,6 +3131,7 @@ fn wave4_p2_hardening_spatial_text_kf_transitions_3d_and_multicam() {
             Command::AddNull3d {
                 composition_id: None,
                 id: "light-1".into(),
+                name: None,
                 track_id: "track-0".into(),
                 from: 0,
                 duration_in_frames: 30,
@@ -3231,6 +3232,7 @@ fn wave4_p2_hardening_spatial_text_kf_transitions_3d_and_multicam() {
         Command::AddNull3d {
             composition_id: None,
             id: "dup-flat-v0".into(),
+            name: None,
             track_id: "track-1".into(),
             from: 60,
             duration_in_frames: 10,

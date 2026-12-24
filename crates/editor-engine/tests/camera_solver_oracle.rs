@@ -12,7 +12,8 @@ use editor_core::commands::{
 };
 use editor_core::compose::Scene;
 use editor_core::project::{Project, SCHEMA_VERSION};
-use editor_core::scene3d::{evaluate_camera_3d, project_point_to_viewport};
+use editor_core::scene3d::project_point_to_viewport;
+use editor_core::scene3d_camera::evaluate_camera_3d;
 use editor_core::session::Session;
 use editor_engine::camera_solver::{
     CameraSolveConfig, FocalLengthMode, align_solve_to_ground_plane, project_solved_point,

@@ -47,6 +47,31 @@ struct Slots {
     targets: Vec<(wgpu::Texture, u64, bool)>,
 }
 
+impl Slots {
+    fn new(gpu: &Gpu) -> Self {
+        let targets = (0..3)
+            .map(|_| {
+                let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("slot"),
+                    size: wgpu::Extent3d {
+                        width: 256,
+                        height: 144,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                (t, 0, false)
+            })
+            .collect();
+        Self { targets }
+    }
+}
+
 impl FramePresenter for Slots {
     type Delivery = (usize, u64);
 
@@ -106,25 +131,7 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let files = HashMap::from([("m".to_string(), clip)]);
     let gpu = Gpu::new(false).expect("the GPU");
-    let targets = (0..3)
-        .map(|_| {
-            let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("slot"),
-                size: wgpu::Extent3d {
-                    width: 256,
-                    height: 144,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            (t, 0, false)
-        })
-        .collect();
+    let slots = Slots::new(&gpu);
     let mut doc = Session::from_json(&project(), 1).expect("the project");
     assert_eq!(doc.project().layers().len(), CLIPS);
     let (tx, frames) = mpsc::channel::<Delivered<(usize, u64)>>();
@@ -138,7 +145,7 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
             stage_provider: None,
             disk_cache: None,
         },
-        Slots { targets },
+        slots,
         move |frame| {
             let _ = tx.send(frame);
         },
@@ -241,29 +248,66 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
 }
 
 #[test]
+fn a_redraw_draws_the_paused_frame_from_the_new_document() {
+    let gpu = Gpu::new(false).expect("the GPU");
+    let slots = Slots::new(&gpu);
+    let json = r##"{
+        "schemaVersion": "2.1",
+        "metadata": { "width": 256, "height": 144, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{
+                "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                "type": "shape", "shapeType": "rectangle", "fillColor": "#33aa55"
+            }]
+        }
+    }"##;
+    let doc = Session::from_json(json, 1).expect("the project");
+    let (tx, frames) = mpsc::channel::<Delivered<(usize, u64)>>();
+    let playback = Playback::spawn_project(
+        gpu,
+        ProjectSetup {
+            project: doc.project().clone(),
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: None,
+            stage_provider: None,
+            disk_cache: None,
+        },
+        slots,
+        move |frame| {
+            let _ = tx.send(frame);
+        },
+    )
+    .expect("the playback");
+    // Nothing is on the screen yet, so there is nothing to draw again.
+    playback.redraw().expect("redraw");
+    playback.request(Request::Seek(12)).expect("seek");
+    let still = frames.recv_timeout(WAIT).expect("the still");
+    playback.release(still.frame.0, still.frame.1);
+    assert_eq!(still.n, 12);
+
+    let moved = doc
+        .preview(&Command::PatchItems {
+            composition_id: None,
+            patches_json: r##"[{"id": "s0", "fillColor": "#aa3355"}]"##.into(),
+            repair_transitions: false,
+        })
+        .expect("the preview");
+    playback.update(2, moved, HashMap::new()).expect("update");
+    playback.redraw().expect("redraw");
+    let again = frames.recv_timeout(WAIT).expect("the frame again");
+    playback.release(again.frame.0, again.frame.1);
+    assert_eq!((again.n, again.revision), (12, 2));
+    assert_eq!(again.request, still.request);
+}
+
+#[test]
 fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let gpu = Gpu::new(false).expect("the GPU");
-    let targets = (0..3)
-        .map(|_| {
-            let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("slot"),
-                size: wgpu::Extent3d {
-                    width: 256,
-                    height: 144,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            (t, 0, false)
-        })
-        .collect();
+    let slots = Slots::new(&gpu);
 
     let short_json = r##"{
         "schemaVersion": "2.1",
@@ -306,7 +350,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
             stage_provider: None,
             disk_cache: None,
         },
-        Slots { targets },
+        slots,
         move |frame| {
             let _ = tx.send(frame);
         },

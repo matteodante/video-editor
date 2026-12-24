@@ -1,7 +1,7 @@
 use super::{
     Command, InverseOp, SessionDelta, SessionError, audio, camera_track, composition, effects,
-    keyframes, multicam, nle_trim, scene3d, scene3d_lights, scene3d_settings, structure, templates,
-    text, timeline, track, transcript,
+    keyframes, multicam, nle_trim, scene3d, scene3d_lights, scene3d_settings, scene3d_steer,
+    structure, templates, text, timeline, track, transcript,
 };
 use crate::project::Project;
 
@@ -192,6 +192,7 @@ fn execute_with_depth(
         | Command::UpdateCamera { .. }
         | Command::RemoveCamera { .. }
         | Command::AddNull3d { .. } => scene3d::exec(project, cmd, &mut delta)?,
+        Command::SteerCamera { .. } => scene3d_steer::exec(project, cmd, &mut delta)?,
         Command::AddLight3d { .. }
         | Command::UpdateLight3d { .. }
         | Command::RemoveLight3d { .. }

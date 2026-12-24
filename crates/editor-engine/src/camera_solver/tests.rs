@@ -55,7 +55,8 @@ fn p3p_grunert_recovers_exact_camera_pose() {
 fn camera_orientation_matches_scene3d_projection() {
     use editor_core::compose::Scene;
     use editor_core::project::{Project, SCHEMA_VERSION};
-    use editor_core::scene3d::{evaluate_camera_3d, project_point_to_viewport};
+    use editor_core::scene3d::project_point_to_viewport;
+    use editor_core::scene3d_camera::evaluate_camera_3d;
     use editor_types::scene3d::{Camera3D, CameraNodeMode};
     use glam::{Mat4, Vec3};
 

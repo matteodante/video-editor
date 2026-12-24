@@ -4,16 +4,17 @@
 use crate::compose::Scene;
 use crate::project::{Content, Draw, Layer, Project};
 use crate::scene3d::{
-    RenderBin, resolve_camera_state, resolve_layer_transform_3d, split_render_bins, world_matrix_3d,
+    RenderBin, ResolvedTransform3D, resolve_layer_transform_3d, split_render_bins, world_matrix_3d,
 };
+use crate::scene3d_camera::resolve_camera_state;
 use editor_types::scene3d::{CameraViewPreset, CustomCameraOrbit};
-use glam::{DMat3, DVec3, Mat4, Vec4};
+use glam::{DMat3, DVec3, Mat4, Vec3, Vec4};
 use serde::Serialize;
 
 /// Points closer to the eye plane than this many pixels are cut away before the division, so an
 /// outline that passes the camera keeps coordinates a screen can draw. Without perspective every
 /// point has 1, which must stay clear of the cut.
-const NEAR_W: f32 = 0.5;
+pub(crate) const NEAR_W: f32 = 0.5;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +31,8 @@ pub struct LayerLayout3d {
     pub nearness: [f64; 3],
     /// Width and height before the scale: the flat anchor counts from this box's corner.
     pub size: [f64; 2],
+    /// The middle of the box in the scene, whatever the parent and the anchor are.
+    pub center: [f32; 3],
     pub position: [f32; 3],
     pub anchor: [f32; 3],
     /// Percent.
@@ -39,7 +42,7 @@ pub struct LayerLayout3d {
 }
 
 /// The 3D layers drawn at `frame`, as seen by the active camera or by an inspection view.
-pub fn layer_layouts_3d(
+pub(crate) fn layer_layouts_3d(
     project: &Project,
     scene: &Scene<'_>,
     frame: i64,
@@ -99,6 +102,56 @@ fn is_3d(layer: &Layer) -> bool {
     layer.transform_3d.is_3d || matches!(layer.content, Content::GltfModel(_))
 }
 
+/// A 3D layer in the scene.
+struct Placed {
+    local: ResolvedTransform3D,
+    parent: Mat4,
+    world: Mat4,
+}
+
+impl Placed {
+    fn at(scene: &Scene<'_>, layer: &Layer, frame: i64) -> Self {
+        let local = resolve_layer_transform_3d(scene, layer, frame);
+        let parent = layer
+            .parent
+            .as_ref()
+            .and_then(|b| b.parent.as_deref())
+            .map_or(Mat4::IDENTITY, |id| world_matrix_3d(scene, id, frame));
+        Self {
+            local,
+            parent,
+            world: parent * local.local_matrix(),
+        }
+    }
+
+    fn corners(&self) -> [Vec3; 4] {
+        let (w, h) = (
+            self.local.width as f32 * 0.5,
+            self.local.height as f32 * 0.5,
+        );
+        [(-w, -h), (w, -h), (w, h), (-w, h)].map(|(x, y)| Vec3::new(x, y, 0.0))
+    }
+
+    fn center(&self) -> Vec3 {
+        self.world.transform_point3(Vec3::ZERO)
+    }
+}
+
+/// The middle and the corners of a layer in the scene; `None` for a flat one.
+pub(crate) fn layer_box(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    frame: i64,
+) -> Option<(DVec3, [DVec3; 4])> {
+    is_3d(layer).then(|| {
+        let placed = Placed::at(scene, layer, frame);
+        let corners = placed
+            .corners()
+            .map(|c| placed.world.transform_point3(c).as_dvec3());
+        (placed.center().as_dvec3(), corners)
+    })
+}
+
 fn layout(
     scene: &Scene<'_>,
     layer: &Layer,
@@ -107,16 +160,16 @@ fn layout(
     depth_view: Option<Mat4>,
     canvas: (f32, f32),
 ) -> LayerLayout3d {
-    let local = resolve_layer_transform_3d(scene, layer, frame);
-    let parent = layer
-        .parent
-        .as_ref()
-        .and_then(|b| b.parent.as_deref())
-        .map_or(Mat4::IDENTITY, |id| world_matrix_3d(scene, id, frame));
-    let world = parent * local.local_matrix();
-    let (w, h) = (local.width as f32 * 0.5, local.height as f32 * 0.5);
-    let corners = [(-w, -h), (w, -h), (w, h), (-w, h)]
-        .map(|(x, y)| view_proj * world * Vec4::new(x, y, 0.0, 1.0));
+    let placed = Placed::at(scene, layer, frame);
+    let corners = placed
+        .corners()
+        .map(|c| view_proj * placed.world * c.extend(1.0));
+    let center = placed.center().to_array();
+    let Placed {
+        local,
+        parent,
+        world,
+    } = placed;
     // The drawing scale carries a flip as a minus sign; the stored one does not.
     let (flip_x, flip_y) = layer
         .transform
@@ -138,6 +191,7 @@ fn layout(
             )
         },
         size: [local.width, local.height],
+        center,
         position: local.position.to_array(),
         anchor: local.anchor.to_array(),
         scale: [

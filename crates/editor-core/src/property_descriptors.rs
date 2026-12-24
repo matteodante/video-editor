@@ -191,6 +191,9 @@ pub const STATIC_DESCRIPTORS: &[PropertyDescriptor] = &[
         Some(0.0),
         None,
     ),
+    p("pointOfInterestX", D::Camera3D, K::Scalar, true, None, None),
+    p("pointOfInterestY", D::Camera3D, K::Scalar, true, None, None),
+    p("pointOfInterestZ", D::Camera3D, K::Scalar, true, None, None),
     // Light3D
     p(
         "lightIntensity",

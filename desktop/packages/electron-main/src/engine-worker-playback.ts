@@ -16,6 +16,7 @@ export function syncPlaybackWithSession(
   extraMedia?: Record<string, string>,
 ): { needsReopen: boolean } {
   const { state } = ctx
+  state.pendingPreview = null
   if (
     !state.playback ||
     state.playbackStopping ||
@@ -43,6 +44,22 @@ export function syncPlaybackWithSession(
     }
     throw err
   }
+}
+
+function queuePreview(ctx: WorkerContext, preview: NonNullable<WorkerContext['state']['pendingPreview']>): void {
+  const { state, port } = ctx
+  state.pendingPreview = preview
+  setImmediate(() => {
+    const next = state.pendingPreview
+    state.pendingPreview = null
+    if (!next || !state.session || !state.playback || state.playbackStopping) return
+    try {
+      state.playback.previewCommand?.(state.session, next.commandJson, next.compositionId)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      port.postMessage({ type: 'commandError', what: 'previewCommand', message })
+    }
+  })
 }
 
 function normalizeCacheStatus(s: NativeRamCacheStatus) {
@@ -169,6 +186,7 @@ export function handlePlaybackMessage(
   switch (msg.type) {
     case 'open': {
       stopCachePolling(ctx)
+      state.pendingPreview = null
       const openStarted = performance.now()
       const nextCompId =
         typeof msg.compositionId === 'string' && msg.compositionId.length > 0
@@ -372,11 +390,13 @@ export function handlePlaybackMessage(
       reply({ type: 'clearRamCacheResult' })
       return true
     case 'snapshot':
+      state.pendingPreview = null
       if (state.playbackStopping) return true
       if (!state.playback) throw new Error('documentSnapshot: the engine is not open')
       state.playback.documentSnapshot(msg.text as string, msg.revision as number, msg.media as Record<string, string> | undefined)
       return true
     case 'patch':
+      state.pendingPreview = null
       if (state.playbackStopping) return true
       if (!state.playback) throw new Error('documentPatch: the engine is not open')
       if (state.session && typeof state.playback.applyPreviewPatch === 'function') {
@@ -391,7 +411,15 @@ export function handlePlaybackMessage(
         state.playback.documentPatch(msg.text as string, msg.revision as number, msg.media as Record<string, string> | undefined)
       }
       return true
+    case 'previewCommand':
+      queuePreview(ctx, {
+        commandJson: String(msg.commandJson ?? ''),
+        compositionId:
+          (typeof msg.compositionId === 'string' && msg.compositionId) || state.activeCompositionId || undefined,
+      })
+      return true
     case 'clearPreviewPatch':
+      state.pendingPreview = null
       if (typeof msg.compositionId === 'string') {
         state.activeCompositionId = msg.compositionId.length > 0 ? msg.compositionId : null
       }

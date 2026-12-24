@@ -19,7 +19,7 @@ use editor_core::outline::{self, ShapeBox, Tessellation};
 use editor_core::project::{
     CameraViewPreset, ExtrusionSettings, MaskShapeKind, Project, SCHEMA_VERSION,
 };
-use editor_core::scene3d::resolve_camera_state;
+use editor_core::scene3d_camera::resolve_camera_state;
 use editor_engine::color_kit::OutputTarget;
 use editor_engine::render_graph::{
     Scene3dAssetCache, Scene3dViewOptions, execute_scene_3d_with_cache,

@@ -10,6 +10,7 @@ export const PLAYBACK_SET_CAMERA_VIEW_CHANNEL = 'editor:playback:setCameraView'
 export const PLAYBACK_SET_MULTICAM_VIEW_CHANNEL = 'editor:playback:setMulticamView'
 export const DOCUMENT_SNAPSHOT_CHANNEL = 'editor:document:snapshot'
 export const DOCUMENT_PATCH_CHANNEL = 'editor:document:patch'
+export const DOCUMENT_PREVIEW_COMMAND_CHANNEL = 'editor:document:previewCommand'
 export const DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL = 'editor:document:clearPreviewPatch'
 export const SESSION_APPLY_COMMAND_CHANNEL = 'editor:session:applyCommand'
 export const SESSION_UNDO_CHANNEL = 'editor:session:undo'
@@ -248,6 +249,11 @@ export interface DocumentCommand {
   text: string
   revision: number
   media?: Record<string, string>
+}
+
+export interface PreviewCommandRequest {
+  commandJson: string
+  compositionId?: string
 }
 
 export interface PlaybackCommand {

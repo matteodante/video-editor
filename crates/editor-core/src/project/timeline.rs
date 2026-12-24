@@ -435,18 +435,26 @@ impl Timeline {
         &self.markers
     }
 
+    fn track_visible(&self, track_id: &str) -> bool {
+        self.tracks
+            .iter()
+            .find(|t| t.id == track_id)
+            .is_none_or(|t| t.visible)
+    }
+
     /// All enabled 3D lights covering `frame` whose owning track (if named) is visible.
     pub fn active_lights(&self, frame: i64) -> Vec<&super::types::Light3D> {
-        let track_visible = |track_id: &str| {
-            self.tracks
-                .iter()
-                .find(|t| t.id == track_id)
-                .is_none_or(|t| t.visible)
-        };
         self.lights
             .iter()
-            .filter(|l| l.covers(frame) && track_visible(&l.track_id))
+            .filter(|l| l.covers(frame) && self.track_visible(&l.track_id))
             .collect()
+    }
+
+    /// All enabled 3D cameras covering `frame` whose owning track (if named) is visible.
+    pub fn active_cameras(&self, frame: i64) -> impl Iterator<Item = &super::types::Camera3D> {
+        self.cameras
+            .iter()
+            .filter(move |c| c.covers(frame) && self.track_visible(&c.track_id))
     }
 
     /// Topmost enabled 3D camera active at `frame` (lowest track `order`, then declaration order).
@@ -457,30 +465,8 @@ impl Timeline {
                 .find(|t| t.id == track_id)
                 .map_or(f64::INFINITY, |t| t.order)
         };
-        let track_visible = |track_id: &str| {
-            self.tracks
-                .iter()
-                .find(|t| t.id == track_id)
-                .is_none_or(|t| t.visible)
-        };
-        let mut best: Option<(f64, usize, &super::types::Camera3D)> = None;
-        for (idx, cam) in self.cameras.iter().enumerate() {
-            if !cam.covers(frame) || !track_visible(&cam.track_id) {
-                continue;
-            }
-            let ord = track_order(&cam.track_id);
-            let better = match best {
-                None => true,
-                Some((best_ord, best_idx, _)) => {
-                    ord.total_cmp(&best_ord).is_lt()
-                        || (ord.total_cmp(&best_ord).is_eq() && idx < best_idx)
-                }
-            };
-            if better {
-                best = Some((ord, idx, cam));
-            }
-        }
-        best.map(|(_, _, c)| c)
+        self.active_cameras(frame)
+            .min_by(|a, b| track_order(&a.track_id).total_cmp(&track_order(&b.track_id)))
     }
 
     pub fn adjustments(&self) -> &[AdjustmentLayer] {

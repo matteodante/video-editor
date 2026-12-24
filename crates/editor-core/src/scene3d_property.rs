@@ -39,12 +39,47 @@ fn camera_value(camera: &Camera3D, property: &PropertyId, canvas_width: f64) -> 
         PropertyId::RotationX => camera.rotation[0],
         PropertyId::RotationY => camera.rotation[1],
         PropertyId::RotationZ => camera.rotation[2],
-        PropertyId::CameraZoom => crate::scene3d::camera_zoom_px(camera, canvas_width),
+        PropertyId::CameraZoom => crate::scene3d_camera::camera_zoom_px(camera, canvas_width),
         PropertyId::CameraFocusDistance => camera.dof.focus_distance,
         PropertyId::CameraAperture => camera.dof.aperture,
         PropertyId::CameraBlurLevel => camera.dof.blur_level,
+        PropertyId::PointOfInterestX => camera.point_of_interest[0],
+        PropertyId::PointOfInterestY => camera.point_of_interest[1],
+        PropertyId::PointOfInterestZ => camera.point_of_interest[2],
         _ => return None,
     })
+}
+
+/// Stores a value of a camera that no keyframe holds.
+pub(crate) fn store_camera_value(
+    camera: &mut Camera3D,
+    property: &PropertyId,
+    value: f64,
+    canvas_width: f64,
+) {
+    match property {
+        PropertyId::X => camera.position[0] = value,
+        PropertyId::Y => camera.position[1] = value,
+        PropertyId::Z => camera.position[2] = value,
+        PropertyId::RotationX => camera.rotation[0] = value,
+        PropertyId::RotationY => camera.rotation[1] = value,
+        PropertyId::RotationZ => camera.rotation[2] = value,
+        PropertyId::PointOfInterestX => camera.point_of_interest[0] = value,
+        PropertyId::PointOfInterestY => camera.point_of_interest[1] = value,
+        PropertyId::PointOfInterestZ => camera.point_of_interest[2] = value,
+        PropertyId::CameraFocusDistance => camera.dof.focus_distance = value,
+        PropertyId::CameraAperture => camera.dof.aperture = value,
+        PropertyId::CameraBlurLevel => camera.dof.blur_level = value,
+        PropertyId::CameraZoom => {
+            // A camera without a zoom of its own keeps one that follows its lens and the canvas.
+            let lens = value * camera.film_size_mm / canvas_width.max(1.0);
+            if camera.zoom_px.is_some() || lens < 1.0 {
+                camera.zoom_px = Some(value);
+            }
+            camera.focal_length_mm = lens;
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

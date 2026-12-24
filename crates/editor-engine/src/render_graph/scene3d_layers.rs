@@ -18,6 +18,7 @@ use editor_core::project::{
     Scene3dCameraState,
 };
 use editor_core::scene3d::{Bin3DItem, RenderBin};
+use editor_core::scene3d_handles::LIGHT_REACH;
 use editor_core::scene3d_lights::DirectionalShadowBounds;
 use editor_core::shape::{animated_shape, shape_modifiers_from_metadata};
 use editor_core::timeline::layer_styles::any_enabled;
@@ -632,7 +633,7 @@ pub(super) fn build_view_wireframe(
         [0.95, 0.85, 0.25, 0.9],
     ));
     for light in lights {
-        verts.extend(light_gizmo_wireframe(light, span * 0.3));
+        verts.extend(light_gizmo_wireframe(light, span * LIGHT_REACH as f32));
     }
     verts
 }

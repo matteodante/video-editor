@@ -837,6 +837,7 @@ pub struct ResolvedLight3D {
     pub radius: f32,
     pub falloff_distance: f32,
     pub position: [f32; 3],
+    pub target: [f32; 3],
     pub direction: [f32; 3],
     pub cone_cos_inner: f32,
     pub cone_cos_outer: f32,

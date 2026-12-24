@@ -13,6 +13,7 @@ pub mod media_tasks;
 pub mod multicam;
 pub mod playback;
 pub mod plugins;
+pub mod preview_command;
 pub mod project_ops;
 pub mod render_queue;
 pub mod roto;

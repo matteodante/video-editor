@@ -600,10 +600,17 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: true,
     },
     CommandMeta {
+        name: "steerCamera",
+        domain: "scene3d",
+        description: "Move a 3D camera the way an operator does instead of computing angles: orbit (positive yaw goes to its right, positive pitch up), pan in canvas pixels, dolly, look, place, or aim, frame and focus on a layer. Values with keyframes, or named in `keyed`, get a key at `frame`; the others change for the whole camera",
+        params: "{ cameraId, frame, move: { type: \"orbit\", yawDeg, pitchDeg, pivot?: [x,y,z] } | { type: \"pan\", x, y, pivot? } | { type: \"dolly\", factor, pivot? } | { type: \"look\", yawDeg, pitchDeg, rollDeg? } | { type: \"place\", position?, rotation?, pointOfInterest?: [x|null,y|null,z|null], zoomPx?, focusDistance?, aperture?, blurLevel? } | { type: \"aim\"|\"frame\"|\"focus\", itemId }, keyed?: string[], compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "addNull3d",
         domain: "scene3d",
         description: "Add a 3D Null layer for hierarchical 3D parenting rigs",
-        params: "{ id, trackId, durationInFrames, from?, position?: [x,y,z], rotation?: [x,y,z], scale?: [x,y,z], compositionId? }",
+        params: "{ id, trackId, durationInFrames, name?, from?, position?: [x,y,z], rotation?: [x,y,z], scale?: [x,y,z], compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {

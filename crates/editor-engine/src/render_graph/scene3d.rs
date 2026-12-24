@@ -35,7 +35,8 @@ use editor_core::project::{
     CameraViewPreset, Content, CustomCameraOrbit, Draw, ExtrusionSettings, LayerMaterial3D,
     Scene3dCameraState,
 };
-use editor_core::scene3d::{Bin3DItem, RenderBin, resolve_camera_state, scene_has_3d};
+use editor_core::scene3d::{Bin3DItem, RenderBin, scene_has_3d};
+use editor_core::scene3d_camera::resolve_camera_state;
 use editor_core::scene3d_lights::{ShadowFitContext, resolve_active_lights_with_fit};
 use editor_gpu::compositing::{LayerPlacement, Picture};
 use editor_gpu::pool::PooledTexture;
@@ -880,8 +881,8 @@ fn render_3d_bin(
         subframe_encode,
         scratch.as_deref_mut().map(|s| &mut s.working_sky),
     )?;
-    if camera.view_preset.is_orthographic() {
-        // Top, Front and the like look from far away, where the film's fog would hide the scene.
+    if camera.view_preset != CameraViewPreset::ActiveCamera {
+        // The inspection views look from far away, where the film's fog would hide the scene.
         shading.fog_mode = Scene3dShadingOptions::default().fog_mode;
     }
     let sky_input = prepared_sky.as_ref().map(|s| s.as_input(drawer));

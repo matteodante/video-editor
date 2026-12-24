@@ -585,7 +585,7 @@ mod tests {
     use crate::commands::{COMMAND_CATALOG, normalize_command_json};
     use crate::compose::Scene;
     use crate::project::{Project, SCHEMA_VERSION};
-    use crate::scene3d::evaluate_camera_3d;
+    use crate::scene3d_camera::evaluate_camera_3d;
     use crate::session::Session;
 
     fn base_session() -> Session {

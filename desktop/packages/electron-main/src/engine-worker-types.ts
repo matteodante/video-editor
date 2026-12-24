@@ -128,6 +128,11 @@ export interface NativePlayback {
     compositionId?: string,
     media?: Record<string, string>,
   ): void
+  previewCommand?(
+    session: NativeSession,
+    commandJson: string,
+    compositionId?: string,
+  ): void
   clearPreviewPatch?(
     session: NativeSession,
     compositionId?: string,
@@ -392,6 +397,8 @@ export interface WorkerState {
   playback: NativePlayback | null
   playbackStopping: boolean
   activeCompositionId: string | null
+  /** The newest preview not drawn yet: it waits for the messages behind it, so a burst costs one update. */
+  pendingPreview: { commandJson: string; compositionId?: string } | null
   generation: number
   connectedAt: number
   lastCacheVersion: number
@@ -419,6 +426,7 @@ export function createWorkerState(): WorkerState {
     playback: null,
     playbackStopping: false,
     activeCompositionId: null,
+    pendingPreview: null,
     generation: 0,
     connectedAt: 0,
     lastCacheVersion: -1,

@@ -355,6 +355,11 @@ impl EngineApi {
         self.session.project()
     }
 
+    /// The project as `cmd` would leave it; nothing of it is kept or written to the journal.
+    pub fn preview(&self, cmd: &Command) -> Result<Project, SessionError> {
+        self.session.preview(cmd)
+    }
+
     /// What the expression on `property` of `item` gives at `frame` of composition `comp` (the
     /// root timeline for `None`), with text measured in the bundled fonts so `sourceRectAtTime()`
     /// answers as it does when the frame draws. `None` when the item has no such expression.

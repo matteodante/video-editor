@@ -37,7 +37,7 @@ use editor_core::puppet::{
     LiquifyBrush, LiquifySpec, LiquifyStroke, PuppetArapSolver, PuppetMeshConfig, PuppetPin,
     triangulate_rgba_silhouette,
 };
-use editor_core::scene3d::evaluate_camera_3d;
+use editor_core::scene3d_camera::evaluate_camera_3d;
 use editor_core::shape::{ShapeStyle, shape_paint_stack};
 use editor_core::shape_ops::{
     MergePathsMode, MergePathsModifier, RepeaterComposite, RepeaterModifier, ShapeModifier,

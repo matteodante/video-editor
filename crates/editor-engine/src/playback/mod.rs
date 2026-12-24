@@ -144,6 +144,7 @@ enum Message {
     Proxies(HashMap<String, PathBuf>),
     CameraView(Scene3dViewOptions),
     MulticamView(Option<MulticamGridLayout>),
+    Redraw,
 }
 
 #[derive(Default)]

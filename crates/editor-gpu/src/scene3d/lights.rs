@@ -718,10 +718,11 @@ pub fn light_gizmo_wireframe(light: &ResolvedLight3D, length: f32) -> Vec<Scene3
             }
         }
         Light3DKind::Directional => {
-            let dir = Vec3::from_array(light.direction).normalize_or(Vec3::Z);
-            let tip = origin + dir * length;
+            // It has a direction and no place, so it is drawn on its way to the target.
+            let tip = Vec3::from_array(light.target);
+            let start = tip - Vec3::from_array(light.direction).normalize_or(Vec3::Z) * length;
             out.push(Scene3dWireVertex {
-                position: origin.to_array(),
+                position: start.to_array(),
                 color: col,
             });
             out.push(Scene3dWireVertex {

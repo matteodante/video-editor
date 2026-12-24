@@ -672,7 +672,7 @@ function builtinGuideEntries() {
         'warp',
         'liquify',
       ],
-      text: 'Promote layers to 3D via `run` commands `setLayer3d` and `setTransform3d`; add 1/2-node cameras (`addCamera`, `updateCamera`, `removeCamera`), lights with 2x2 PCF shadows (`addLight3d`, `updateLight3d`, `removeLight3d`), 3D nulls (`addNull3d`), watertight extrusion (`setExtrusion`), and PBR glTF 2.0 models (`addGltfModel`). Configure deterministic 3D GPU particles on a layer via `patchItems` (`{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<layerId>", metadataPatch: { particleSystem: { ... } } }]) }`); add ARAP/Mesh/Bezier/Liquify warps (`gpu-puppet`, `gpu-puppet-pin`, `gpu-mesh-warp`, `gpu-bezier-warp`, `gpu-liquify`) via `addEffect` + `updateEffectParam`. Apply 2D, planar, mask, and pure-Rust SfM 3D camera solves via `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, and `applyCameraSolve`.',
+      text: 'Promote layers to 3D via `run` commands `setLayer3d` and `setTransform3d`; add 1/2-node cameras (`addCamera`, `updateCamera`, `removeCamera`) and move them with `steerCamera` (orbit, pan, dolly, look, or aim, frame and focus on a layer) instead of computing angles; add lights with 2x2 PCF shadows (`addLight3d`, `updateLight3d`, `removeLight3d`), 3D nulls (`addNull3d`), watertight extrusion (`setExtrusion`), and PBR glTF 2.0 models (`addGltfModel`). Configure deterministic 3D GPU particles on a layer via `patchItems` (`{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<layerId>", metadataPatch: { particleSystem: { ... } } }]) }`); add ARAP/Mesh/Bezier/Liquify warps (`gpu-puppet`, `gpu-puppet-pin`, `gpu-mesh-warp`, `gpu-bezier-warp`, `gpu-liquify`) via `addEffect` + `updateEffectParam`. Apply 2D, planar, mask, and pure-Rust SfM 3D camera solves via `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, and `applyCameraSolve`.',
     },
     {
       title: 'Multicam Editing › Audio/Timecode Sync, Live Grid & Flatten',
@@ -897,9 +897,9 @@ function builtinCapabilities() {
       category: 'scene3d',
       title: 'Native 2.5D/3D Compositor, Cameras, Shadow Lights, Extrusion, glTF PBR & GPU Particles',
       tool: 'run',
-      aliases: ['3d', 'scene3d', 'camera', 'dof', 'light', 'shadow map', 'extrusion', 'gltf', 'glb', 'pbr', 'particles', 'null 3d'],
+      aliases: ['3d', 'scene3d', 'camera', 'orbit', 'dolly', 'camera move', 'dof', 'light', 'shadow map', 'extrusion', 'gltf', 'glb', 'pbr', 'particles', 'null 3d'],
       replaces: ['after effects 3d', 'element 3d', 'trapcode particular'],
-      howTo: 'Call `run` with `setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `removeCamera`, `addNull3d`, `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`, or `patchItems` with `metadataPatch: { particleSystem: ... }`.',
+      howTo: 'Call `run` with `setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `steerCamera` (orbit, pan, dolly, look, or aim, frame and focus on a layer), `removeCamera`, `addNull3d`, `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`, or `patchItems` with `metadataPatch: { particleSystem: ... }`.',
     },
     {
       id: 'tracking-2d-planar-mask-3d',

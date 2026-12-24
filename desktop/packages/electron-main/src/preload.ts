@@ -24,7 +24,6 @@ import {
   type EditorCommand,
   type EngineFrame,
   type EvaluatedItemAtFrame,
-  type LayerLayout3d,
   type ExportCapabilities,
   type ExpressionDiagnostic,
   type ExpressionReport,
@@ -71,6 +70,7 @@ import {
   type RamCacheStatus,
   type RotoCapabilities,
   type RotoModelStatus,
+  type Scene3dLayout,
   type ScopeConfigureOptions,
   type SecondMonitorOpenOptions,
   type SecondMonitorState,
@@ -103,6 +103,7 @@ import {
   type WorkspaceState,
   type WriteBinaryFileResult,
 } from '@editor/host-bridge'
+import { documentBridge } from './document-ipc'
 import { PLUGIN_WINDOW_CHANNELS } from './plugin-windows'
 import { aiBridge } from './preload-ai'
 import {
@@ -132,9 +133,6 @@ import {
   SECOND_MONITOR_TOGGLE_CHANNEL,
   type AudioMonitorCommand,
   type MixerLiveCommand,
-  DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
-  DOCUMENT_PATCH_CHANNEL,
-  DOCUMENT_SNAPSHOT_CHANNEL,
   ENGINE_CACHE_STATUS_CHANNEL,
   ENGINE_CACHE_STATUS_EVENT_CHANNEL,
   ENGINE_CLEAR_RAM_CACHE_CHANNEL,
@@ -266,7 +264,6 @@ import {
   VIEWER_STOP_CHANNEL,
   VIEWER_TELEMETRY_CHANNEL,
   VIEWER_WARM_CHANNEL,
-  type DocumentCommand,
   type EngineOpenRequest,
   type LiveLogEventPayload,
   type PlaybackCommand,
@@ -542,11 +539,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       setMulticamView: (spec: MulticamViewSpec | null) =>
         ipcRenderer.invoke(PLAYBACK_SET_MULTICAM_VIEW_CHANNEL, spec) as Promise<void>,
     },
-    document: {
-      snapshot: (text, revision, media) => ipcRenderer.send(DOCUMENT_SNAPSHOT_CHANNEL, { text, revision, media } satisfies DocumentCommand),
-      patch: (text, revision, media) => ipcRenderer.send(DOCUMENT_PATCH_CHANNEL, { text, revision, media } satisfies DocumentCommand),
-      clearPreviewPatch: (compositionId?: string) => ipcRenderer.send(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, compositionId ?? null),
-    },
+    document: documentBridge(ipcRenderer),
     session: {
       applyCommand: (command: EditorCommand | string, baseRevision?: number, media?: Record<string, string>) => {
         const commandJson = typeof command === 'string' ? command : JSON.stringify(command)
@@ -595,7 +588,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         frame: number,
         view: Pick<CameraViewOptions, 'viewPreset' | 'customOrbit'>,
         compositionId?: string | null,
-      ) => askSession<LayerLayout3d[]>({ op: 'scene3d', frame, view, compositionId: compositionId ?? null }),
+        preview?: EditorCommand,
+      ) => askSession<Scene3dLayout>({ op: 'scene3d', frame, view, compositionId: compositionId ?? null, preview }),
       templatePackage: (compositionId: string, name: string) =>
         askSession<string>({ op: 'templatePackage', compositionId, name }),
       setItemExtensionOverlay: (

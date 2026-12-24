@@ -1,6 +1,5 @@
-//! Native 2.5D and 3D scene math, 1-node and 2-node virtual cameras with physical Depth of Field,
-//! orthographic/perspective multi-camera view presets, AE-style 2D/3D bin splitting, and 3D
-//! Collapse Transformations for nested compositions.
+//! Native 2.5D and 3D scene math: layer transforms and parents, view and projection matrices,
+//! AE-style 2D/3D bin splitting, and 3D Collapse Transformations for nested compositions.
 //!
 //! Coordinate system (After Effects 2.5D/3D convention, composition-centered):
 //! - `+X` points right
@@ -15,13 +14,13 @@
 use crate::compose::{Scene, layer_node, layer_opacity};
 use crate::graph;
 use crate::project::{
-    AutoOrientMode, Camera3D, CameraNodeMode, CameraViewPreset, Content, CustomCameraOrbit, Draw,
-    Layer, MetadataValue, Project, Scene3dCameraState, Timeline,
+    AutoOrientMode, Camera3D, Content, Draw, Layer, MetadataValue, Project, Timeline,
 };
+use crate::scene3d_camera::{camera_point_of_interest, camera_position};
 use crate::timeline::layer_styles::any_enabled;
 use crate::transforms::resolve_transform;
 use editor_types::property::PropertyId;
-use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use glam::{DVec3, EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashSet;
 
 const MAX_PARENT_DEPTH: usize = 64;
@@ -67,7 +66,7 @@ pub fn euler_zyx_quat(deg: Vec3) -> Quat {
     Quat::from_euler(EulerRot::ZYX, rz, ry, rx)
 }
 
-fn eval_scalar_lane(
+pub(crate) fn eval_scalar_lane(
     scene: &Scene<'_>,
     item_id: &str,
     from: i64,
@@ -101,7 +100,7 @@ fn has_2d_driver(timeline: &Timeline, layer: &Layer, props: &[PropertyId], live_
         })
 }
 
-fn eval_orientation_lane(
+pub(crate) fn eval_orientation_lane(
     scene: &Scene<'_>,
     item_id: &str,
     from: i64,
@@ -319,45 +318,13 @@ fn auto_orient_3d_target(
         .map(|pid| world_matrix_3d(scene, pid, frame))
         .unwrap_or(Mat4::IDENTITY);
 
-    match mode {
-        AutoOrientMode::TowardsCamera => {
-            let px = eval_scalar_lane(
-                scene,
-                &cam.id,
-                cam.from,
-                frame,
-                &PropertyId::X,
-                cam.position[0],
-            );
-            let py = eval_scalar_lane(
-                scene,
-                &cam.id,
-                cam.from,
-                frame,
-                &PropertyId::Y,
-                cam.position[1],
-            );
-            let pz = eval_scalar_lane(
-                scene,
-                &cam.id,
-                cam.from,
-                frame,
-                &PropertyId::Z,
-                cam.position[2],
-            );
-            let eye = parent_world.transform_point3(Vec3::new(px as f32, py as f32, pz as f32));
-            Some([f64::from(eye.x), f64::from(eye.y), f64::from(eye.z)])
-        }
-        AutoOrientMode::TowardsPointOfInterest => {
-            let poi = parent_world.transform_point3(Vec3::new(
-                cam.point_of_interest[0] as f32,
-                cam.point_of_interest[1] as f32,
-                cam.point_of_interest[2] as f32,
-            ));
-            Some([f64::from(poi.x), f64::from(poi.y), f64::from(poi.z)])
-        }
-        _ => None,
-    }
+    let point = match mode {
+        AutoOrientMode::TowardsCamera => camera_position(scene, &cam, frame),
+        AutoOrientMode::TowardsPointOfInterest => camera_point_of_interest(scene, &cam, frame),
+        _ => return None,
+    };
+    let world = parent_world.transform_point3(DVec3::from_array(point).as_vec3());
+    Some(world.as_dvec3().to_array())
 }
 
 fn item_local_matrix_3d(scene: &Scene<'_>, id: &str, frame: i64) -> Option<(Mat4, Option<String>)> {
@@ -471,310 +438,6 @@ pub fn orthographic_projection_wgpu(half_w: f32, half_h: f32, near: f32, far: f3
         Vec4::new(0.0, 0.0, 1.0 / span, 0.0),
         Vec4::new(0.0, 0.0, -near / span, 1.0),
     )
-}
-
-fn default_zoom_px(canvas_w: f64, focal_length_mm: f64, film_size_mm: f64) -> f64 {
-    (canvas_w.max(1.0) * focal_length_mm.max(1.0)) / film_size_mm.max(1.0)
-}
-
-/// The camera's stored zoom in pixels: its own, or the one its lens gives on this canvas.
-pub(crate) fn camera_zoom_px(camera: &Camera3D, canvas_w: f64) -> f64 {
-    camera
-        .zoom_px
-        .unwrap_or_else(|| default_zoom_px(canvas_w, camera.focal_length_mm, camera.film_size_mm))
-}
-
-/// Evaluates an explicit `Camera3D` (1-node or 2-node, with animated lanes and optional 3D parent).
-pub fn evaluate_camera_3d(scene: &Scene<'_>, camera: &Camera3D, frame: i64) -> Scene3dCameraState {
-    let (cw, ch) = (scene.logical.0.max(1.0), scene.logical.1.max(1.0));
-    let aspect = (cw / ch) as f32;
-
-    let px = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::X,
-        camera.position[0],
-    );
-    let py = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::Y,
-        camera.position[1],
-    );
-    let pz = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::Z,
-        camera.position[2],
-    );
-    let rx = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::RotationX,
-        camera.rotation[0],
-    );
-    let ry = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::RotationY,
-        camera.rotation[1],
-    );
-    let rz = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::RotationZ,
-        camera.rotation[2],
-    );
-    let orient = eval_orientation_lane(scene, &camera.id, camera.from, frame, camera.orientation);
-
-    let base_zoom = camera_zoom_px(camera, cw);
-    let zoom_px = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::CameraZoom,
-        base_zoom,
-    )
-    .max(1.0);
-    let fov_y_rad = (2.0 * ((ch * 0.5) / zoom_px).atan()) as f32;
-
-    let parent_world = camera
-        .parent_id
-        .as_deref()
-        .map(|pid| world_matrix_3d(scene, pid, frame))
-        .unwrap_or(Mat4::IDENTITY);
-
-    let local_pos = Vec3::new(px as f32, py as f32, pz as f32);
-    let local_rot = euler_zyx_quat(Vec3::new(
-        orient[0] as f32,
-        orient[1] as f32,
-        orient[2] as f32,
-    )) * euler_zyx_quat(Vec3::new(rx as f32, ry as f32, rz as f32));
-
-    let eye_world = parent_world.transform_point3(local_pos);
-    let view = match camera.mode {
-        CameraNodeMode::TwoNode => {
-            let local_poi = Vec3::new(
-                camera.point_of_interest[0] as f32,
-                camera.point_of_interest[1] as f32,
-                camera.point_of_interest[2] as f32,
-            );
-            let poi_world = parent_world.transform_point3(local_poi);
-            // Screen-up in AE world is -Y; transform direction through parent.
-            let parent_up = parent_world.transform_vector3(Vec3::NEG_Y);
-            let world_up = if parent_up.length_squared() > 1e-8 {
-                parent_up.normalize()
-            } else {
-                Vec3::NEG_Y
-            };
-            let base_view = look_at_view_matrix(eye_world, poi_world, world_up);
-            if local_rot.is_near_identity() {
-                base_view
-            } else {
-                // Local orientation/rotation offsets around the camera's own optical axes.
-                Mat4::from_quat(local_rot.conjugate()) * base_view
-            }
-        }
-        CameraNodeMode::OneNode => {
-            // Camera local axes: +X right, -Y up, +Z forward.
-            let cam_local = Mat4::from_translation(local_pos) * Mat4::from_quat(local_rot);
-            let cam_world = parent_world * cam_local;
-            let forward = cam_world.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
-            let up = cam_world
-                .transform_vector3(Vec3::NEG_Y)
-                .normalize_or(Vec3::NEG_Y);
-            look_at_view_matrix(eye_world, eye_world + forward, up)
-        }
-    };
-
-    let near = camera.near_plane.max(0.01) as f32;
-    let far = camera.far_plane.max(f64::from(near) + 1.0) as f32;
-    let projection = perspective_projection_wgpu(fov_y_rad, aspect, near, far);
-    let view_proj = projection * view;
-
-    let focus_distance = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::CameraFocusDistance,
-        camera.dof.focus_distance,
-    )
-    .max(1.0) as f32;
-    let aperture = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::CameraAperture,
-        camera.dof.aperture,
-    )
-    .max(0.0) as f32;
-    let blur_level = eval_scalar_lane(
-        scene,
-        &camera.id,
-        camera.from,
-        frame,
-        &PropertyId::CameraBlurLevel,
-        camera.dof.blur_level,
-    )
-    .max(0.0) as f32;
-
-    Scene3dCameraState {
-        view: view.to_cols_array(),
-        projection: projection.to_cols_array(),
-        view_proj: view_proj.to_cols_array(),
-        eye_world: eye_world.to_array(),
-        near_plane: near,
-        far_plane: far,
-        focal_length_px: zoom_px as f32,
-        dof_enabled: camera.dof.enabled && aperture > 0.0 && blur_level > 0.0,
-        focus_distance,
-        aperture,
-        blur_level,
-        f_stop: camera.dof.f_stop.max(0.1) as f32,
-        is_orthographic: false,
-        view_preset: CameraViewPreset::ActiveCamera,
-    }
-}
-
-/// Evaluates the camera matrices for any multi-camera preset (`ActiveCamera`, `Top`, `Front`, `Left`, `CustomView1`..`3`).
-pub fn resolve_camera_state(
-    scene: &Scene<'_>,
-    frame: i64,
-    view_preset: CameraViewPreset,
-    custom_orbit: Option<CustomCameraOrbit>,
-) -> Scene3dCameraState {
-    let (cw, ch) = (scene.logical.0.max(1.0), scene.logical.1.max(1.0));
-    let aspect = (cw / ch) as f32;
-    let default_zoom = default_zoom_px(cw, 50.0, 36.0);
-
-    match view_preset {
-        CameraViewPreset::ActiveCamera => {
-            if let Some(cam) = scene.timeline.active_camera(frame) {
-                evaluate_camera_3d(scene, cam, frame)
-            } else {
-                let fallback = Camera3D::with_defaults("__default__", "", 0, i64::MAX / 4, cw);
-                evaluate_camera_3d(scene, &fallback, frame)
-            }
-        }
-        CameraViewPreset::Top
-        | CameraViewPreset::Bottom
-        | CameraViewPreset::Front
-        | CameraViewPreset::Back
-        | CameraViewPreset::Left
-        | CameraViewPreset::Right => {
-            // Orthographic inspection cameras centered on the composition origin.
-            let ortho_span = cw.max(ch) as f32 * 1.25;
-            let half_h = ortho_span * 0.5;
-            let half_w = half_h * aspect;
-            let dist = ortho_span * 4.0;
-            let (eye, up) = match view_preset {
-                CameraViewPreset::Top => (Vec3::new(0.0, -dist, 0.0), Vec3::Z),
-                CameraViewPreset::Bottom => (Vec3::new(0.0, dist, 0.0), Vec3::NEG_Z),
-                CameraViewPreset::Front => (Vec3::new(0.0, 0.0, -dist), Vec3::NEG_Y),
-                CameraViewPreset::Back => (Vec3::new(0.0, 0.0, dist), Vec3::NEG_Y),
-                CameraViewPreset::Left => (Vec3::new(-dist, 0.0, 0.0), Vec3::NEG_Y),
-                CameraViewPreset::Right => (Vec3::new(dist, 0.0, 0.0), Vec3::NEG_Y),
-                _ => (Vec3::new(0.0, 0.0, -dist), Vec3::NEG_Y),
-            };
-            let near = 1.0_f32;
-            let far = dist * 2.0 + ortho_span * 4.0;
-            let view = look_at_view_matrix(eye, Vec3::ZERO, up);
-            let projection = orthographic_projection_wgpu(half_w, half_h, near, far);
-            let view_proj = projection * view;
-            Scene3dCameraState {
-                view: view.to_cols_array(),
-                projection: projection.to_cols_array(),
-                view_proj: view_proj.to_cols_array(),
-                eye_world: eye.to_array(),
-                near_plane: near,
-                far_plane: far,
-                focal_length_px: default_zoom as f32,
-                dof_enabled: false,
-                focus_distance: dist,
-                aperture: 0.0,
-                blur_level: 0.0,
-                f_stop: 2.8,
-                is_orthographic: true,
-                view_preset,
-            }
-        }
-        CameraViewPreset::CustomView1
-        | CameraViewPreset::CustomView2
-        | CameraViewPreset::CustomView3 => {
-            let orbit = custom_orbit.unwrap_or_else(|| match view_preset {
-                CameraViewPreset::CustomView1 => CustomCameraOrbit {
-                    yaw_deg: -35.0,
-                    pitch_deg: 25.0,
-                    distance: default_zoom * 1.15,
-                    target: [0.0, 0.0, 0.0],
-                },
-                CameraViewPreset::CustomView2 => CustomCameraOrbit {
-                    yaw_deg: 40.0,
-                    pitch_deg: 20.0,
-                    distance: default_zoom * 1.25,
-                    target: [0.0, 0.0, 0.0],
-                },
-                _ => CustomCameraOrbit {
-                    yaw_deg: -55.0,
-                    pitch_deg: 45.0,
-                    distance: default_zoom * 1.4,
-                    target: [0.0, 0.0, 0.0],
-                },
-            });
-            let yaw = (orbit.yaw_deg as f32).to_radians();
-            let pitch = (orbit.pitch_deg as f32).clamp(-85.0, 85.0).to_radians();
-            let dist = (orbit.distance as f32).max(10.0);
-            let target = Vec3::new(
-                orbit.target[0] as f32,
-                orbit.target[1] as f32,
-                orbit.target[2] as f32,
-            );
-            // Orbit around target in AE world (+X right, +Y down, +Z into screen).
-            let eye = target
-                + Vec3::new(
-                    dist * pitch.cos() * yaw.sin(),
-                    -dist * pitch.sin(),
-                    -dist * pitch.cos() * yaw.cos(),
-                );
-            let near = 1.0_f32;
-            let far = 100_000.0_f32;
-            let fov_y_rad = (2.0 * ((ch * 0.5) / default_zoom).atan()) as f32;
-            let view = look_at_view_matrix(eye, target, Vec3::NEG_Y);
-            let projection = perspective_projection_wgpu(fov_y_rad, aspect, near, far);
-            let view_proj = projection * view;
-            Scene3dCameraState {
-                view: view.to_cols_array(),
-                projection: projection.to_cols_array(),
-                view_proj: view_proj.to_cols_array(),
-                eye_world: eye.to_array(),
-                near_plane: near,
-                far_plane: far,
-                focal_length_px: default_zoom as f32,
-                dof_enabled: false,
-                focus_distance: dist,
-                aperture: 0.0,
-                blur_level: 0.0,
-                f_stop: 2.8,
-                is_orthographic: false,
-                view_preset,
-            }
-        }
-    }
 }
 
 /// Projects a world-space point into `[x_px, y_px, ndc_z]` viewport coordinates (top-left origin).
@@ -1137,7 +800,9 @@ fn flush_3d_bin<'a>(open_3d: &mut Vec<Bin3DItem<'a>>, bins: &mut Vec<RenderBin<'
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::CameraViewPreset;
     use crate::project::SCHEMA_VERSION;
+    use crate::scene3d_camera::resolve_camera_state;
 
     fn parse(json: &str) -> Project {
         Project::parse(json).unwrap_or_else(|e| panic!("parse failed: {}", e.0))

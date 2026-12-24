@@ -8,7 +8,7 @@ use crate::project::{Project, Timeline};
 use editor_types::property::{PropertyId, PropertyKind, PropertyValue};
 use std::collections::HashSet;
 
-fn restore_keyframes(tl: &mut Timeline, item_id: &str, old: Option<ItemKeyframes>) {
+pub(super) fn restore_keyframes(tl: &mut Timeline, item_id: &str, old: Option<ItemKeyframes>) {
     match old {
         Some(kf) => {
             tl.keyframes.insert(item_id.to_owned(), kf);
@@ -41,6 +41,47 @@ fn has_property_link_cycle(tl: &Timeline, start_item: &str, start_prop: &Propert
         }
     }
     false
+}
+
+/// Writes the key of `property` at `frame`. Without an easing, a key already there keeps its curve
+/// and a new one is linear.
+pub(super) fn put_key(
+    entry: &mut ItemKeyframes,
+    property: PropertyId,
+    frame: f64,
+    value: PropertyValue,
+    easing: Option<Easing>,
+) {
+    let kf = UnifiedKeyframe {
+        id: None,
+        frame,
+        value,
+        easing: easing.unwrap_or(Easing::Linear),
+        config: None,
+        ease_in: None,
+        ease_out: None,
+        spatial: None,
+        source: None,
+    };
+    let Some(lane) = entry.lanes.iter_mut().find(|l| l.property == property) else {
+        entry.lanes.push(KeyframeLane {
+            property,
+            keyframes: vec![kf],
+        });
+        return;
+    };
+    match lane
+        .keyframes
+        .iter_mut()
+        .find(|k| (k.frame - frame).abs() < 1e-6)
+    {
+        Some(existing) if easing.is_none() => existing.value = kf.value,
+        Some(existing) => *existing = kf,
+        None => {
+            lane.keyframes.push(kf);
+            lane.keyframes.sort_by(|a, b| a.frame.total_cmp(&b.frame));
+        }
+    }
 }
 
 pub(super) fn exec(
@@ -82,34 +123,7 @@ pub(super) fn exec(
             }
             let old = tl.keyframes.get(item_id).cloned();
             let entry = tl.keyframes.entry(item_id.clone()).or_default();
-            let kf = UnifiedKeyframe {
-                id: None,
-                frame: *frame,
-                value: val,
-                easing: easing_val,
-                config: None,
-                ease_in: None,
-                ease_out: None,
-                spatial: None,
-                source: None,
-            };
-            if let Some(lane) = entry.lanes.iter_mut().find(|l| l.property == prop_id) {
-                if let Some(existing) = lane
-                    .keyframes
-                    .iter_mut()
-                    .find(|k| (k.frame - *frame).abs() < 1e-6)
-                {
-                    *existing = kf;
-                } else {
-                    lane.keyframes.push(kf);
-                    lane.keyframes.sort_by(|a, b| a.frame.total_cmp(&b.frame));
-                }
-            } else {
-                entry.lanes.push(KeyframeLane {
-                    property: prop_id,
-                    keyframes: vec![kf],
-                });
-            }
+            put_key(entry, prop_id, *frame, val, Some(easing_val));
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {

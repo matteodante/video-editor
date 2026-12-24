@@ -1080,6 +1080,15 @@ where
             .map_err(|_| EngineError("the producer has stopped".into()))
     }
 
+    /// Draws the paused frame again, for a document that changed under it. A play goes on as it is.
+    pub fn redraw(&self) -> Result<(), EngineError> {
+        let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
+        requests
+            .1
+            .send(Message::Redraw)
+            .map_err(|_| EngineError("the producer has stopped".into()))
+    }
+
     /// Enables or disables live multicam grid compositing (`2x2` / `3x3`) for the multicam viewport stream.
     pub fn set_multicam_view(&self, layout: Option<MulticamGridLayout>) -> Result<(), EngineError> {
         let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use editor_core::compose::Scene;
-use editor_core::project::{CameraViewPreset, Project, SCHEMA_VERSION};
+use editor_core::project::{CameraViewPreset, CustomCameraOrbit, Project, SCHEMA_VERSION};
 use editor_core::scene3d::{RenderBin, split_render_bins};
 use editor_engine::api::EngineApi;
 use editor_engine::color_kit::OutputTarget;
@@ -479,6 +479,30 @@ fn multi_camera_views_active_vs_top_show_distinct_depth_layout() {
             show_camera_wireframe: true,
         },
     );
+    let (orbit_rgba, live3) = render_project_with_pictures(
+        &gpu,
+        &project,
+        &media,
+        0,
+        Scene3dViewOptions {
+            view_preset: CameraViewPreset::CustomView1,
+            custom_orbit: Some(CustomCameraOrbit {
+                distance: 2000.0,
+                ..Default::default()
+            }),
+            show_camera_wireframe: false,
+        },
+    );
+    let colored = orbit_rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0].abs_diff(p[1]) > 100);
+    assert!(
+        colored.count() > 20,
+        "a far orbit view shows the planes without the fog"
+    );
+    assert_eq!(live3, 0);
     assert_eq!(live1, 0);
     assert_eq!(live2, 0);
 

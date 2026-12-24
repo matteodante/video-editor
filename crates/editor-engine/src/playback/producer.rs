@@ -658,6 +658,14 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
+    fn redraw_paused(&mut self) {
+        if self.scheduler.is_stopped()
+            && let Some(n) = self.last_scope_frame
+        {
+            self.scheduler.submit(Request::Seek(n));
+        }
+    }
+
     fn take(&mut self, message: Message) -> bool {
         match message {
             Message::Wake => false,
@@ -707,31 +715,23 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                     gop.clear();
                 }
                 self.sync_ram_hashes();
-                if self.scheduler.is_stopped()
-                    && let Some(n) = self.last_scope_frame
-                {
-                    self.scheduler.submit(Request::Seek(n));
-                }
+                self.redraw_paused();
                 false
             }
             Message::CameraView(options) => {
                 self.maker.set_camera_view(options);
                 drop(self.stills.drain());
-                if self.scheduler.is_stopped()
-                    && let Some(n) = self.last_scope_frame
-                {
-                    self.scheduler.submit(Request::Seek(n));
-                }
+                self.redraw_paused();
                 false
             }
             Message::MulticamView(layout) => {
                 self.maker.set_multicam_view(layout);
                 drop(self.stills.drain());
-                if self.scheduler.is_stopped()
-                    && let Some(n) = self.last_scope_frame
-                {
-                    self.scheduler.submit(Request::Seek(n));
-                }
+                self.redraw_paused();
+                false
+            }
+            Message::Redraw => {
+                self.redraw_paused();
                 false
             }
             Message::Request(number, request) => {

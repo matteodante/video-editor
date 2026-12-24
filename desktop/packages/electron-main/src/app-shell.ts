@@ -22,9 +22,6 @@ import {
   AUDIO_REQUEST_MICROPHONE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
-  DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
-  DOCUMENT_PATCH_CHANNEL,
-  DOCUMENT_SNAPSHOT_CHANNEL,
   ENGINE_CACHE_STATUS_CHANNEL,
   ENGINE_CACHE_STATUS_EVENT_CHANNEL,
   ENGINE_CLEAR_RAM_CACHE_CHANNEL,
@@ -65,7 +62,6 @@ import {
   AUDIO_SET_MIXER_LIVE_CHANNEL,
   type AudioMonitorCommand,
   type MixerLiveCommand,
-  type DocumentCommand,
   type EngineOpenRequest,
   type LiveLogEventPayload,
   type PlaybackCommand,
@@ -74,6 +70,7 @@ import {
   type ViewportAttachRequest,
 } from './channels'
 import { createWindowOpenHandler, registerExtendedBridgeIpc } from './bridge-ipc'
+import { registerDocumentIpc } from './document-ipc'
 import { EngineHost } from './engine-host'
 import { setSecondMonitorFrameTarget } from './frames'
 import {
@@ -640,15 +637,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     )
     ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => { await host?.clearRamCache() })
     ipcMain.handle(ENGINE_CLOSE_CHANNEL, async () => { await host?.close() })
-    ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) =>
-      host?.documentSnapshot(c.text, c.revision, mergeMedia(c.media)),
-    )
-    ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) =>
-      host?.documentPatch(c.text, c.revision, mergeMedia(c.media)),
-    )
-    ipcMain.on(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, (_e, compositionId?: string | null) =>
-      host?.clearPreviewPatch(compositionId ?? undefined),
-    )
+    registerDocumentIpc(ipcMain, () => host, mergeMedia)
     ipcMain.handle(SESSION_APPLY_COMMAND_CHANNEL, async (_e, req: SessionApplyCommandRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.applyCommand(req.commandJson, req.baseRevision, req.media ? mergeMedia(req.media) : undefined)

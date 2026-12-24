@@ -21,6 +21,7 @@ export type {
   AutomationPointCommand,
   Camera3dPatchCommand,
   CameraDofPatchCommand,
+  CameraMove,
   ChangeKind,
   ChannelStripDspCommand,
   ChannelStripDspPatchCommand,
@@ -37,7 +38,7 @@ export type {
   EditorCommandOp,
   EffectParamValue,
   EqBandTypeName,
-  EvaluatedItemAtFrame, LayerLayout3d,
+  EvaluatedItemAtFrame,
   EvaluatedTransformSnapshot,
   ExpressionControlKindName,
   ExpressionDiagnostic,
@@ -106,7 +107,9 @@ export type {
   VoiceIsolationConfigCommand,
 } from './session'
 import type { AiBridge, NativeTranscript } from './ai'
+import type { CameraViewOptions } from './scene3d'
 import type {
+  EditorCommand,
   MaskTrackCurve,
   MulticamSyncMethodName,
   PlanarQuad,
@@ -123,6 +126,7 @@ import type {
 } from './session'
 
 export * from './ai'
+export * from './scene3d'
 
 export type {
   AnimatablePropertiesExtension,
@@ -921,47 +925,12 @@ export interface HostDiagnostics {
 export interface DocumentPush {
   snapshot(project: string, revision: number, media?: Record<string, string>): void
   patch(patch: string, revision: number, media?: Record<string, string>): void
+  /**
+   * Shows the committed project with `command` applied, without storing it. Every call starts from the committed
+   * project, so send the whole gesture so far; the latest call wins. `clearPreviewPatch` or a commit ends it.
+   */
+  previewCommand?(command: EditorCommand, compositionId?: string): void
   clearPreviewPatch?(compositionId?: string): void
-}
-
-export type CameraViewPresetName =
-  | 'activeCamera'
-  | 'active'
-  | 'top'
-  | 'bottom'
-  | 'front'
-  | 'back'
-  | 'left'
-  | 'right'
-  | 'customView1'
-  | 'custom1'
-  | 'customView2'
-  | 'custom2'
-  | 'customView3'
-  | 'custom3'
-
-export interface CameraViewOrbit {
-  readonly yawDeg: number
-  readonly pitchDeg: number
-  readonly distance: number
-  readonly target?: readonly [number, number, number]
-  readonly panX?: number
-  readonly panY?: number
-}
-
-export interface CameraViewOptions {
-  /** Canonical 3D camera view preset matching Rust `CameraViewPreset::from_str_id`. */
-  readonly viewPreset?: CameraViewPresetName
-  /** Alias for `viewPreset`. */
-  readonly preset?: CameraViewPresetName
-  /** Interactive orbit/pan/dolly override for custom 3D views (`CustomView1`..`CustomView3`). */
-  readonly customOrbit?: CameraViewOrbit | null
-  /** Alias for `customOrbit`. */
-  readonly orbit?: CameraViewOrbit | null
-  /** Renders the ActiveCamera frustum, light cones, and world origin axes in non-active views. */
-  readonly showCameraWireframe?: boolean
-  /** Alias for `showCameraWireframe`. */
-  readonly wireframe?: boolean
 }
 
 export interface MulticamViewSpec {

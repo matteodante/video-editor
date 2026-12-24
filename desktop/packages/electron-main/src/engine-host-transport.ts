@@ -384,6 +384,12 @@ export class EngineHostTransportBase extends EngineHostViewersBase {
     )
   }
 
+  previewCommand(commandJson: string, compositionId?: string): void {
+    if (!this.pendingOpen && !this.openInFlight && !this.recovering && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+      this.post({ type: 'previewCommand', commandJson, compositionId: compositionId ?? this.lastOpen?.compositionId ?? null })
+    }
+  }
+
   clearPreviewPatch(compositionId?: string): void {
     this.patchesSinceSnapshot = []
     if (this.lastOpen && compositionId !== undefined) {

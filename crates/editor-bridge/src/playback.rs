@@ -667,7 +667,7 @@ impl EnginePlayback {
         })
     }
 
-    fn clear_preview_doc(&self) {
+    pub(crate) fn clear_preview_doc(&self) {
         if let Ok(mut guard) = self.preview_doc.lock() {
             *guard = None;
         }
@@ -702,7 +702,16 @@ impl EnginePlayback {
         }
     }
 
-    fn push_document(&self, project: Project, files: HashMap<String, PathBuf>) -> Result<u64> {
+    /// Draws the paused frame again, from the project it has now.
+    pub(crate) fn redraw(&self) -> Result<()> {
+        self.live()?.redraw().map_err(reason)
+    }
+
+    pub(crate) fn push_document(
+        &self,
+        project: Project,
+        files: HashMap<String, PathBuf>,
+    ) -> Result<u64> {
         let playback = self.live()?;
         let mut generation = self
             .document_generation
@@ -947,33 +956,7 @@ impl EnginePlayback {
         composition_id: Option<String>,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let (projected, session_media) = {
-            let guard = session
-                .api
-                .lock()
-                .map_err(|_| Error::from_reason("session lock poisoned"))?;
-            let api = guard
-                .as_ref()
-                .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
-            let projected = api
-                .project()
-                .project_for_viewport(composition_id.as_deref())
-                .map_err(|e| reason(e.0))?;
-            let session_media: HashMap<String, String> = api
-                .media_files()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned()))
-                .collect();
-            (projected, session_media)
-        };
-        let mut combined_media = session_media;
-        if let Some(extra) = media {
-            combined_media.extend(extra);
-        }
-        self.clear_preview_doc();
-        let files = merge_media_paths(&projected, Some(combined_media));
-        self.push_document(projected, files)?;
-        Ok(())
+        self.show_session(session, None, composition_id.as_deref(), media)
     }
 
     #[napi]
@@ -1039,6 +1022,7 @@ impl EnginePlayback {
         Ok(())
     }
 
+    /// Ends a preview: the session's project again, drawn at once when paused.
     #[napi]
     pub fn clear_preview_patch(
         &self,
@@ -1046,7 +1030,8 @@ impl EnginePlayback {
         composition_id: Option<String>,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        self.sync_from_session(session, composition_id, media)
+        self.show_session(session, None, composition_id.as_deref(), media)?;
+        self.redraw()
     }
 
     #[napi]

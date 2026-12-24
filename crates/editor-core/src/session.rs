@@ -233,6 +233,14 @@ impl Session {
         Ok(delta)
     }
 
+    /// The project as `cmd` would leave it. The session keeps nothing of it: no revision, no undo
+    /// step.
+    pub fn preview(&self, cmd: &Command) -> Result<Project, SessionError> {
+        let mut project = self.project.clone();
+        execute(&mut project, cmd)?;
+        Ok(project)
+    }
+
     pub fn undo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
         let comp_key = composition_id.map(str::to_owned);
         let mut pair = self

@@ -723,7 +723,7 @@ mod tests {
             .iter()
             .map(|v| RenameRule::CamelCase.apply_variant(&clean_ident(&v.ident)))
             .collect();
-        assert_eq!(rust_ops.len(), 117);
+        assert_eq!(rust_ops.len(), 118);
 
         let generated = render_session_commands_ts(&editor_root).expect("codegen succeeds");
         let ops_section = generated

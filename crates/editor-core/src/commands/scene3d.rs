@@ -104,6 +104,7 @@ pub(crate) enum Scene3dUndo {
         old_last_end: i64,
     },
     ReinsertCamera(Box<super::scene3d_camera::RemovedCamera>),
+    Steered(Box<super::scene3d_steer::Steered>),
     RemoveAddedNull3d {
         composition_id: Option<String>,
         item_id: String,
@@ -458,6 +459,7 @@ pub(super) fn exec(
             position,
             rotation,
             scale,
+            ..
         } => {
             if id.is_empty() {
                 return Err(SessionError::Invalid {
@@ -677,6 +679,9 @@ pub(super) fn apply_inverse(
         Scene3dUndo::ReinsertCamera(removed) => {
             super::scene3d_camera::reinsert(project, removed, delta_command)
         }
+        Scene3dUndo::Steered(steered) => {
+            super::scene3d_steer::restore(project, steered, delta_command)
+        }
         Scene3dUndo::RemoveAddedNull3d {
             composition_id,
             item_id,
@@ -836,6 +841,7 @@ mod tests {
             Command::AddNull3d {
                 composition_id: None,
                 id: "rig-null".into(),
+                name: Some("Rig".into()),
                 track_id: "t0".into(),
                 from: 0,
                 duration_in_frames: 90,

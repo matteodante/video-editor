@@ -350,6 +350,41 @@ fn fit_directional_shadow_to_camera(
     (proj * view, ortho_width, ortho_depth)
 }
 
+/// The position, target and direction of a light in its parent's space, `rel` frames after its
+/// start.
+pub(crate) fn light_points(scene: &Scene<'_>, light: &Light3D, rel: f64) -> [[f64; 3]; 3] {
+    let point =
+        |base, all, flat, axes| eval_light_vec3(scene, &light.id, rel, base, all, flat, axes);
+    [
+        point(
+            light.position,
+            &PropertyId::LightPosition,
+            Some(&PropertyId::Position),
+            [&PropertyId::X, &PropertyId::Y, &PropertyId::Z],
+        ),
+        point(
+            light.target,
+            &PropertyId::LightTarget,
+            None,
+            [
+                &PropertyId::LightTargetX,
+                &PropertyId::LightTargetY,
+                &PropertyId::LightTargetZ,
+            ],
+        ),
+        point(
+            light.direction,
+            &PropertyId::LightDirection,
+            None,
+            [
+                &PropertyId::LightDirectionX,
+                &PropertyId::LightDirectionY,
+                &PropertyId::LightDirectionZ,
+            ],
+        ),
+    ]
+}
+
 /// Evaluates one [`Light3D`] at fractional `frame`, including keyframed position, target,
 /// direction, color, intensity, cone angle/feather, optional 3D parent inheritance, camera-fitted
 /// directional shadow bounds, and PCSS shadow parameters.
@@ -374,44 +409,10 @@ pub fn evaluate_light_3d_at(
         })
         .unwrap_or(Mat4::IDENTITY);
 
-    let (pos_arr, target_arr, dir_arr, color_arr, intensity, cone_angle_deg, cone_feather) =
+    let [pos_arr, target_arr, dir_arr] = light_points(scene, light, rel);
+    let (color_arr, intensity, cone_angle_deg, cone_feather) =
         if let Some(kf) = scene.timeline.keyframes(&light.id) {
             (
-                eval_light_vec3(
-                    scene,
-                    &light.id,
-                    rel,
-                    light.position,
-                    &PropertyId::LightPosition,
-                    Some(&PropertyId::Position),
-                    [&PropertyId::X, &PropertyId::Y, &PropertyId::Z],
-                ),
-                eval_light_vec3(
-                    scene,
-                    &light.id,
-                    rel,
-                    light.target,
-                    &PropertyId::LightTarget,
-                    None,
-                    [
-                        &PropertyId::LightTargetX,
-                        &PropertyId::LightTargetY,
-                        &PropertyId::LightTargetZ,
-                    ],
-                ),
-                eval_light_vec3(
-                    scene,
-                    &light.id,
-                    rel,
-                    light.direction,
-                    &PropertyId::LightDirection,
-                    None,
-                    [
-                        &PropertyId::LightDirectionX,
-                        &PropertyId::LightDirectionY,
-                        &PropertyId::LightDirectionZ,
-                    ],
-                ),
                 eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color),
                 eval_light_scalar(
                     scene,
@@ -440,9 +441,6 @@ pub fn evaluate_light_3d_at(
             )
         } else {
             (
-                light.position,
-                light.target,
-                light.direction,
                 light.color,
                 light.intensity,
                 light.cone_angle_deg,
@@ -588,6 +586,7 @@ pub fn evaluate_light_3d_at(
                     + 1.0,
             ) as f32,
         position: pos_world.to_array(),
+        target: target_world.to_array(),
         direction: dir_world.to_array(),
         cone_cos_inner,
         cone_cos_outer,

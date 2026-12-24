@@ -31,6 +31,7 @@ pub mod scene3d;
 mod scene3d_camera;
 pub mod scene3d_lights;
 pub mod scene3d_settings;
+mod scene3d_steer;
 pub mod structure;
 pub mod templates;
 pub mod text;
@@ -50,6 +51,7 @@ pub use scene3d_settings::{
     ExtrusionMaterialSpec, ExtrusionSettingsSpec, Fog3dPatch, Material3dPatch, MotionBlur3dPatch,
     Scene3dSettingsPatch, Sky3dPatch,
 };
+pub use scene3d_steer::CameraMove;
 pub use text::{
     AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
 };
@@ -878,10 +880,23 @@ pub enum Command {
         camera_id: String,
         patch: Box<scene3d::Camera3dPatch>,
     },
+    SteerCamera {
+        #[serde(default)]
+        composition_id: Option<String>,
+        camera_id: String,
+        frame: i64,
+        #[serde(rename = "move")]
+        camera_move: Box<scene3d_steer::CameraMove>,
+        /// Properties that get a key at `frame` even when they have none yet.
+        #[serde(default)]
+        keyed: Vec<String>,
+    },
     AddNull3d {
         #[serde(default)]
         composition_id: Option<String>,
         id: String,
+        #[serde(default)]
+        name: Option<String>,
         track_id: String,
         #[serde(default)]
         from: i64,

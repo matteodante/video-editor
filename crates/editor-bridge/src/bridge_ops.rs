@@ -132,7 +132,11 @@ impl ViewportStreamRegistry {
 pub fn parse_command_json(command_json: &str) -> Result<Command, String> {
     let val: serde_json::Value =
         serde_json::from_str(command_json).map_err(|e| format!("invalid command JSON: {e}"))?;
-    let normalized = editor_core::commands::normalize_command_json(val);
+    parse_command_value(val)
+}
+
+pub fn parse_command_value(command: serde_json::Value) -> Result<Command, String> {
+    let normalized = editor_core::commands::normalize_command_json(command);
     serde_json::from_value::<Command>(normalized).map_err(|e| format!("invalid command JSON: {e}"))
 }
 

@@ -11,7 +11,7 @@ use editor_core::particles::{
     SpriteKind, simulate_particles_cpu,
 };
 use editor_core::project::{Camera3D, CameraNodeMode, CameraViewPreset, Project, SCHEMA_VERSION};
-use editor_core::scene3d::{evaluate_camera_3d, resolve_camera_state};
+use editor_core::scene3d_camera::{evaluate_camera_3d, resolve_camera_state};
 use editor_engine::render_graph::{
     ParticleLayerInput, ParticlePass, build_sim_uniforms, collect_scene_particle_emitters,
 };

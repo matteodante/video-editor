@@ -1116,6 +1116,7 @@ fn d_per_light_shadow_maps_allocate_requested_resolution_not_max_across_lights()
     let make_light = |res: u32| ResolvedLight3D {
         kind: Light3DKind::Directional,
         position: [0.0, 0.0, -300.0],
+        target: [0.0, 0.0, 0.0],
         direction: [0.0, 0.0, 1.0],
         color: [1.0, 1.0, 1.0],
         intensity: 1.0,
@@ -1172,7 +1173,7 @@ fn d_per_light_shadow_maps_allocate_requested_resolution_not_max_across_lights()
 #[test]
 fn e_fitted_directional_shadow_is_texel_locked_under_slow_camera_pan_and_motion_blur() {
     use editor_core::compose::Scene;
-    use editor_core::scene3d::resolve_camera_state;
+    use editor_core::scene3d_camera::resolve_camera_state;
     use editor_core::scene3d_lights::{
         DirectionalShadowBounds, ShadowFitContext, resolve_active_lights_with_fit,
     };

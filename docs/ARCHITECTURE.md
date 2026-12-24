@@ -23,7 +23,7 @@
 - `wgpu` Metal/DX12 device, texture pool (`with_deferred_recycle` for post-submit text reuse), scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`).
 - Scene compositor over `WorkingFormat` (`Rgba16Float`/`Rgba32Float` with `// float32:` shader variants in `working.rs`; in-place normal blend when supported); `Picture::upload` builds hardware mips upfront.
 - 60+ GPU effects (`effect_chain/`): Hue curves, color match, Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP, cross-layer Displacement/Set Matte/Compound Blur/Calculations, 6 layer styles (`styles/`), SDF boolean masks (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector blur.
-- Native 2.5D/3D compositor (`scene3d/`): cameras, DoF, bins, 4K PCSS shadows, extrusion, glTF PBR+IBL, `material3d`, `scene3d` (linear shading, sky, fog, batched single-scratch motion blur/DoF without nested multiplication), projection-aware mips (`mipmap.rs`), bounded caches (`scene3d_{cache,assets}.rs`), and 3D particles. `scene3d_layout.rs` tells the UI where each layer lands on screen; the UI never projects by itself.
+- Native 2.5D/3D compositor (`scene3d/`): cameras, DoF, bins, 4K PCSS shadows, extrusion, glTF PBR+IBL, `material3d`, `scene3d` (linear shading, sky, fog, batched single-scratch motion blur/DoF without nested multiplication), projection-aware mips (`mipmap.rs`), bounded caches (`scene3d_{cache,assets}.rs`), and 3D particles. `scene3d_{layout,handles}.rs` project to screen (never the UI); `scene3d_steer.rs` runs `steerCamera`.
 - Color pipeline: `.cube` 3D LUTs, `Lut3dPass` for OpenColorIO baked LUTs, BT.2390 PQ/HLG tone-mapping (`hdr.rs`), HDR viewport blit (`Presentation::Pq` on `Rgba16Float`), optional `R16Uint`/`Rg16Uint` fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent.
 - CPU `naga` validation of every WGSL shader and uniform layout (`tests/wgsl_validate.rs`).
 
@@ -54,7 +54,7 @@
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
 - `editor-cli`: standalone `editor` binary. See `editor --help` for all commands.
-- `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView` viewport hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
+- `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView`/`previewCommand` hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - `electron-main/src/example-projects.ts` installs bundled `docs/examples/library/` once per user.
 - Desktop shell (`editor-ui` + `electron-main`): desktop-first 1B architecture (zero browser-legacy storage/fallbacks), dockable workspaces, Icon-Tab 2A inspector, and native preflight/file pickers.

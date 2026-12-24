@@ -1,6 +1,6 @@
 use crate::bridge_ops::{
-    apply_command_json, discard_journal_file, merge_media_paths, redo_to_json,
-    session_history_depths, undo_to_json,
+    apply_command_json, discard_journal_file, format_session_error, merge_media_paths,
+    parse_command_value, redo_to_json, session_history_depths, undo_to_json,
 };
 use crate::stack_guard;
 use crate::{
@@ -42,6 +42,9 @@ enum ExpressionQuery {
         composition_id: Option<String>,
         frame: i64,
         view: crate::playback::CameraViewOptionsDto,
+        /// Answers for the project as this command would leave it.
+        #[serde(default)]
+        preview: Option<serde_json::Value>,
     },
     TemplatePackage {
         composition_id: String,
@@ -346,7 +349,7 @@ impl EngineSession {
     /// `{ op: "report", itemId, property, frame, compositionId? }` -> `{ pre, value, error }` or
     /// `null`; `{ op: "evaluateItem", itemId, frame, properties?, compositionId? }` ->
     /// `{ world, local, properties }` or `null`; `{ op: "scene3d", frame, view: { viewPreset,
-    /// customOrbit? }, compositionId? }` -> the 3D layers as drawn; `{ op: "templatePackage", compositionId, name }`
+    /// customOrbit? }, compositionId?, preview?: command }` -> the 3D scene as that view shows it; `{ op: "templatePackage", compositionId, name }`
     /// -> the package as a JSON string.
     #[napi]
     pub fn query_expression(&self, request_json: String) -> Result<String> {
@@ -457,8 +460,13 @@ impl EngineSession {
                     composition_id,
                     frame,
                     view,
+                    preview,
                 } => {
                     let view = crate::playback::camera_view_options(view).map_err(reason)?;
+                    let preview = preview
+                        .map(parse_command_value)
+                        .transpose()
+                        .map_err(reason)?;
                     let guard = self
                         .api
                         .lock()
@@ -469,7 +477,11 @@ impl EngineSession {
                     let measurer = editor_engine::scene::FontMeasurer(
                         editor_engine::fonts::BundledFontBook::shared(),
                     );
-                    let project = api.project();
+                    let previewed = preview
+                        .map(|command| api.preview(&command))
+                        .transpose()
+                        .map_err(|e| reason(format_session_error(&e)))?;
+                    let project = previewed.as_ref().unwrap_or_else(|| api.project());
                     let scene = match composition_id.as_deref() {
                         None => Some(
                             editor_core::compose::Scene::root(project).measured(Some(&measurer)),
@@ -478,8 +490,8 @@ impl EngineSession {
                             editor_core::compose::Scene::composition(project, id, Some(&measurer))
                         }
                     };
-                    let layers = scene.map_or_else(Vec::new, |scene| {
-                        editor_core::scene3d_layout::layer_layouts_3d(
+                    let layout = scene.map(|scene| {
+                        editor_core::scene3d_handles::scene_layout_3d(
                             project,
                             &scene,
                             frame,
@@ -487,7 +499,7 @@ impl EngineSession {
                             view.custom_orbit,
                         )
                     });
-                    serde_json::to_value(layers).map_err(reason)?
+                    serde_json::to_value(layout.unwrap_or_default()).map_err(reason)?
                 }
                 ExpressionQuery::TemplatePackage {
                     composition_id,
