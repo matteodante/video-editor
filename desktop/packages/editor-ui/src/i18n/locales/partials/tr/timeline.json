@@ -140,6 +140,9 @@
       "removeFillerWords": "Dolgu sözcüklerini kaldır",
       "removeSilence": "Sessizliği kaldır",
       "markBeats": "Vuruşları işaretle",
+      "markBeatsAll": "Tüm vuruşlar",
+      "markBeatsStrong": "Güçlü vuruşlar",
+      "markBeatsBars": "Yalnızca ölçüler",
       "reverse": "Ters çevir",
       "rippleDelete": "Ripple sil",
       "unlinkClips": "Kliplerin bağını kaldır",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "Önce bir ses/video klibi seçin",
       "beatsAnalysing": "Vuruşlar aranıyor…",
       "beatsNone": "Bu klipte vuruş bulunamadı",
+      "beatsStrongNone": "Bu klipte güçlü vuruş bulunamadı",
       "beatsMarked_one": "{{count}} vuruş işaretlendi",
       "beatsMarked_other": "{{count}} vuruş işaretlendi",
       "beatsFailed": "Bu klibin vuruşları bulunamadı"

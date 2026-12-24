@@ -140,6 +140,9 @@
       "removeFillerWords": "Remover bordões",
       "removeSilence": "Remover silêncio",
       "markBeats": "Marcar batidas",
+      "markBeatsAll": "Todas as batidas",
+      "markBeatsStrong": "Batidas fortes",
+      "markBeatsBars": "Apenas compassos",
       "reverse": "Reverter",
       "rippleDelete": "Excluir e fechar espaço",
       "unlinkClips": "Desvincular clipes",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "Selecione primeiro um clipe de áudio/vídeo",
       "beatsAnalysing": "Procurando as batidas…",
       "beatsNone": "Nenhuma batida encontrada neste clipe",
+      "beatsStrongNone": "Nenhuma batida forte encontrada neste clipe",
       "beatsMarked_one": "{{count}} batida marcada",
       "beatsMarked_other": "{{count}} batidas marcadas",
       "beatsFailed": "Não foi possível encontrar as batidas deste clipe"

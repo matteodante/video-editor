@@ -140,6 +140,9 @@
       "removeFillerWords": "移除填充词",
       "removeSilence": "移除静音",
       "markBeats": "标记节拍",
+      "markBeatsAll": "所有节拍",
+      "markBeatsStrong": "强拍",
+      "markBeatsBars": "仅小节",
       "reverse": "反向",
       "rippleDelete": "波纹删除",
       "unlinkClips": "取消链接剪辑",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "请先选择音视频剪辑",
       "beatsAnalysing": "正在查找节拍…",
       "beatsNone": "此剪辑中未找到节拍",
+      "beatsStrongNone": "此剪辑中未找到强拍",
       "beatsMarked_one": "已标记 {{count}} 个节拍",
       "beatsMarked_other": "已标记 {{count}} 个节拍",
       "beatsFailed": "无法找到此剪辑的节拍"

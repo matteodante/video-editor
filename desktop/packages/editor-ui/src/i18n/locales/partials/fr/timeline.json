@@ -140,6 +140,9 @@
       "removeFillerWords": "Supprimer les hésitations",
       "removeSilence": "Supprimer le silence",
       "markBeats": "Marquer les temps",
+      "markBeatsAll": "Tous les temps",
+      "markBeatsStrong": "Temps forts",
+      "markBeatsBars": "Mesures uniquement",
       "reverse": "Inverser",
       "rippleDelete": "Supprimer et fermer l'espace",
       "unlinkClips": "Délier les clips",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "Sélectionnez d'abord un clip audio et vidéo",
       "beatsAnalysing": "Recherche des temps…",
       "beatsNone": "Aucun temps trouvé dans ce clip",
+      "beatsStrongNone": "Aucun temps fort trouvé dans ce clip",
       "beatsMarked_one": "{{count}} temps marqué",
       "beatsMarked_other": "{{count}} temps marqués",
       "beatsFailed": "Impossible de trouver les temps de ce clip"

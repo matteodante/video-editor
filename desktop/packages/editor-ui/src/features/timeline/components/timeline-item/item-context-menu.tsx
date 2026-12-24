@@ -102,7 +102,7 @@ type MediaActionsProps = ItemContextMenuSectionProps & {
   onReverse?: () => void
   onFreezeFrame?: () => void
   onRemoveSilence?: () => void
-  onMarkBeats?: () => void
+  onMarkBeats?: (mode?: 'beats' | 'bars' | 'strong') => void
   onSplitAtSceneCuts?: () => void
   onRemoveFillers?: () => void
   onGenerateAudioFromText?: () => void
@@ -518,9 +518,22 @@ function MediaActions({
 
       {canMarkBeats && onMarkBeats && (
         <>
-          <ContextMenuItem onClick={onMarkBeats}>
-            {t('timeline.contextMenu.markBeats', { defaultValue: 'Mark Beats' })}
-          </ContextMenuItem>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              {t('timeline.contextMenu.markBeats', { defaultValue: 'Mark Beats' })}
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-44">
+              <ContextMenuItem onClick={() => onMarkBeats('beats')}>
+                {t('timeline.contextMenu.markBeatsAll', { defaultValue: 'All Beats' })}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => onMarkBeats('strong')}>
+                {t('timeline.contextMenu.markBeatsStrong', { defaultValue: 'Strong Beats' })}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => onMarkBeats('bars')}>
+                {t('timeline.contextMenu.markBeatsBars', { defaultValue: 'Bars Only' })}
+              </ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
           <ContextMenuSeparator />
         </>
       )}

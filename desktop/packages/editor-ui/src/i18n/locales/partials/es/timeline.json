@@ -140,6 +140,9 @@
       "removeFillerWords": "Eliminar muletillas",
       "removeSilence": "Eliminar silencio",
       "markBeats": "Marcar beats",
+      "markBeatsAll": "Todos los beats",
+      "markBeatsStrong": "Beats fuertes",
+      "markBeatsBars": "Solo compases",
       "reverse": "Invertir",
       "rippleDelete": "Eliminar y cerrar hueco",
       "unlinkClips": "Desvincular clips",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "Selecciona primero un clip de audio y vídeo",
       "beatsAnalysing": "Buscando los beats…",
       "beatsNone": "No se encontraron beats en este clip",
+      "beatsStrongNone": "No se encontraron beats fuertes en este clip",
       "beatsMarked_one": "{{count}} beat marcado",
       "beatsMarked_other": "{{count}} beats marcados",
       "beatsFailed": "No se pudieron encontrar los beats de este clip"

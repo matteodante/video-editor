@@ -97,6 +97,8 @@ export interface SongBeats {
   readonly steady: boolean
   readonly beats: readonly number[]
   readonly bars: readonly number[]
+  /** Relative onset strength (0 to 1) of each beat in `beats`. */
+  readonly strengths?: readonly number[]
 }
 
 /** Speech to text, beats and scene cuts in the native engine. Nothing here touches the network except `downloadModel`. */

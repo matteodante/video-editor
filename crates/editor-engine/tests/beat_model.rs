@@ -74,6 +74,14 @@ fn the_beats_and_bars_of_a_song_are_found() {
         (found.first_downbeat_seconds - first).abs() < 0.01,
         "{found:?}"
     );
+    assert_eq!(found.strengths.len(), found.beats.len());
+    assert!(
+        found
+            .strengths
+            .iter()
+            .all(|s| s.is_finite() && (0.0..=1.0).contains(s))
+    );
+    assert!(found.strengths.iter().any(|&s| s > 0.9));
 }
 
 #[test]

@@ -1146,10 +1146,9 @@ export interface MarkerInfo {
 
 /** Where the beats of a clip's sound play, as `markers.addBeats` returns them. */
 export interface ClipBeats {
-  /** The frames with a beat, in order. */
   beats: Frame[]
-  /** The ones that start a bar: the strongest places to cut. */
   bars: Frame[]
+  strengths?: number[]
 }
 
 /** Input of `markers.add`. */
@@ -2670,7 +2669,7 @@ export interface MarkersApi {
    * @throws MEDIA_UNAVAILABLE when the clip's audio cannot be loaded or decoded
    * @example const { bars } = await studio.markers.addBeats('a1')
    */
-  addBeats(clipId: ClipId): Promise<ClipBeats>
+  addBeats(clipId: ClipId, mode?: 'beats' | 'bars' | 'strong'): Promise<ClipBeats>
 
   /**
    * Change a marker's frame, label or colour. One undo step.

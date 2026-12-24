@@ -10,15 +10,36 @@ import { studioError } from '@/studio/sdk/errors'
 import { transaction } from '@/studio/sdk/transaction'
 import type { ClipBeats } from '@/studio/sdk/types'
 
+export type BeatMarkMode = 'beats' | 'bars' | 'strong'
+
 const BEAT_COLOR = '#3B82F6'
 const BAR_COLOR = '#F59E0B'
+/** Beats with normalized onset strength at or above this value count as strong beats. */
+export const STRONG_BEAT_THRESHOLD = 0.65
 
-/** The frames a clip plays `sourceSeconds` at, in order, without the ones it does not play. */
-function framesOnClip(item: TimelineItem, sourceSeconds: readonly number[], fps: number): number[] {
-  const frames = sourceSeconds
-    .map((seconds) => sourceSecondsToTimelineFrame(item, seconds, fps))
-    .filter((frame) => frame >= item.from && frame < item.from + item.durationInFrames)
-  return [...new Set(frames)].toSorted((a, b) => a - b)
+/** The frames a clip plays `sourceSeconds` at, in order, carrying each beat's strength across filtering, reversal and deduplication. */
+function framesWithStrengthsOnClip(
+  item: TimelineItem,
+  sourceSeconds: readonly number[],
+  strengths: readonly number[] | undefined,
+  fps: number,
+): { frames: number[]; strengths: number[] } {
+  const hasStrengths = Array.isArray(strengths) && strengths.length > 0
+  const byFrame = new Map<number, number>()
+  for (let i = 0; i < sourceSeconds.length; i += 1) {
+    const frame = sourceSecondsToTimelineFrame(item, sourceSeconds[i]!, fps)
+    if (frame < item.from || frame >= item.from + item.durationInFrames) continue
+    const strength = hasStrengths && Number.isFinite(strengths[i]) ? Number(strengths[i]) : 0
+    const prev = byFrame.get(frame)
+    if (prev === undefined || strength > prev) {
+      byFrame.set(frame, strength)
+    }
+  }
+  const sorted = [...byFrame.entries()].toSorted((a, b) => a[0] - b[0])
+  return {
+    frames: sorted.map(([frame]) => frame),
+    strengths: sorted.map(([, strength]) => strength),
+  }
 }
 
 /** Where the beats and bars of a clip's sound play on the timeline; both lists are empty when it has no beat. */
@@ -49,17 +70,29 @@ export async function findClipBeats(clipId: string, method: string): Promise<Cli
   // The clip may have moved, or gone, while the engine listened.
   const current = requireClip(clipId, method, 'clipId')
   const { fps } = useTimelineSettingsStore.getState()
+  const mappedBeats = framesWithStrengthsOnClip(current, found?.beats ?? [], found?.strengths, fps)
+  const mappedBars = framesWithStrengthsOnClip(current, found?.bars ?? [], undefined, fps)
   return {
-    beats: framesOnClip(current, found?.beats ?? [], fps),
-    bars: framesOnClip(current, found?.bars ?? [], fps),
+    beats: mappedBeats.frames,
+    bars: mappedBars.frames,
+    strengths: mappedBeats.strengths,
   }
 }
 
-/** A marker for each beat on a frame that has none yet; the ones that start a bar have their own colour. */
-export function newBeatMarkers({ beats, bars }: ClipBeats): ProjectMarker[] {
-  const taken = new Set(useMarkersStore.getState().markers.map((marker) => marker.frame))
-  const barFrames = new Set(bars)
+/** The beat frames matching `mode`: all beats, bars only, or strong beats (`strength >= STRONG_BEAT_THRESHOLD`). */
+export function selectBeatFrames({ beats, bars, strengths }: ClipBeats, mode: BeatMarkMode = 'beats'): number[] {
+  if (mode === 'bars') return bars
+  if (mode === 'strong') {
+    return beats.filter((_, i) => (strengths?.[i] ?? 0) >= STRONG_BEAT_THRESHOLD)
+  }
   return beats
+}
+
+/** A marker for each selected beat on a frame that has none yet; the ones that start a bar have their own colour. */
+export function newBeatMarkers(found: ClipBeats, mode: BeatMarkMode = 'beats'): ProjectMarker[] {
+  const taken = new Set(useMarkersStore.getState().markers.map((marker) => marker.frame))
+  const barFrames = new Set(found.bars)
+  return selectBeatFrames(found, mode)
     .filter((frame) => !taken.has(frame))
     .map((frame) => ({
       id: crypto.randomUUID(),
@@ -69,9 +102,9 @@ export function newBeatMarkers({ beats, bars }: ClipBeats): ProjectMarker[] {
 }
 
 /** Marks the beats of a clip's sound, as one undo step. */
-export async function markBeats(clipId: string): Promise<ClipBeats> {
+export async function markBeats(clipId: string, mode: BeatMarkMode = 'beats'): Promise<ClipBeats> {
   const found = await findClipBeats(clipId, 'markers.addBeats')
-  const markers = newBeatMarkers(found)
+  const markers = newBeatMarkers(found, mode)
   if (markers.length > 0) transaction('MARKERS_ADD_BEATS', () => addMarkers(markers))
   return found
 }

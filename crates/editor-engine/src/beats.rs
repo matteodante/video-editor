@@ -60,6 +60,8 @@ pub struct SongBeats {
     pub steady: bool,
     pub beats: Vec<f64>,
     pub bars: Vec<f64>,
+    /// Peak onset strength near each beat in `beats`, normalized to `0.0..=1.0` over the song.
+    pub strengths: Vec<f32>,
 }
 
 /// Finds the beats of a media file; `None` when it has no beat. `models_root` holds the `beat-this-small` folder and

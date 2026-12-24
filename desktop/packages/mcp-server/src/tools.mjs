@@ -17,6 +17,7 @@ const DEFAULT_SDK_REF = existsSync(PACKAGED_SDK_REF) ? PACKAGED_SDK_REF : WORKSP
 // The colours the app marks beats with (`editor-ui/src/studio/beats/mark.ts`).
 const BEAT_COLOR = '#3B82F6'
 const BAR_COLOR = '#F59E0B'
+const STRONG_BEAT_THRESHOLD = 0.65
 const OPEN_PROJECT_MARKER = '.project-open.json'
 const DEFAULT_FPS = 30
 const MAX_BACKUPS = 5
@@ -1486,6 +1487,15 @@ function rateOf(fps) {
 
 /** The timeline frames a clip plays `times` of its media at, or the whole media from frame 0 without a clip. */
 function timelineFrames(times, timelineFps, clip) {
+  return timelineFramesWithStrengths(times, null, timelineFps, clip).frames
+}
+
+/**
+ * Maps media beat timestamps and parallel normalized onset strengths onto timeline frames,
+ * keeping each strength paired with its frame across filtering, reversal, deduplication (keeping
+ * the stronger onset when two beats land on one frame), and sorting.
+ */
+function timelineFramesWithStrengths(times, strengths, timelineFps, clip) {
   const { from = 0, durationInFrames = Infinity, speed = 1, sourceStart = 0 } = clip ?? {}
   const rate = rateOf(timelineFps)
   const sourceRate = rateOf(clip?.sourceFps ?? timelineFps)
@@ -1498,10 +1508,22 @@ function timelineFrames(times, timelineFps, clip) {
       : Math.floor((durationInFrames * speed * sourceRate.num * rate.den) / (sourceRate.den * rate.num))
   const sourceEnd = clip?.sourceEnd ?? sourceStart + sourceFrames
   const played = clip?.isReversed ? (time) => seconds(sourceEnd) - time : (time) => time - seconds(sourceStart)
-  const frames = times
-    .map((time) => Math.round(from + (played(time) * fps) / speed))
-    .filter((frame) => frame >= from && frame < from + durationInFrames)
-  return [...new Set(frames)].sort((a, b) => a - b)
+  const hasStrengths = Array.isArray(strengths) && strengths.length > 0
+  const byFrame = new Map()
+  for (let i = 0; i < times.length; i += 1) {
+    const frame = Math.round(from + (played(times[i]) * fps) / speed)
+    if (frame < from || frame >= from + durationInFrames) continue
+    const strength = hasStrengths && Number.isFinite(strengths[i]) ? Number(strengths[i]) : 0
+    const prev = byFrame.get(frame)
+    if (prev === undefined || strength > prev) {
+      byFrame.set(frame, strength)
+    }
+  }
+  const sorted = [...byFrame.entries()].sort((a, b) => a[0] - b[0])
+  return {
+    frames: sorted.map(([frame]) => frame),
+    strengths: sorted.map(([, strength]) => strength),
+  }
 }
 
 export const MCP_TOOLS = [
@@ -1610,7 +1632,12 @@ export const MCP_TOOLS = [
         beatsPerBar: { type: 'number', description: 'Beats in a bar, 1 to 16 (default: 4 or 3, as heard)' },
         writeMarkers: { type: 'boolean', description: 'Atomically write markers into project.timeline.markers via Rust `editor apply` with rotating backup' },
         baseRevision: { type: 'number', description: 'Optional expected project revision for optimistic concurrency when writeMarkers is true' },
-        markAt: { type: 'string', enum: ['beats', 'bars'], description: 'What writeMarkers marks: every beat, with the bars in another colour (default), or only the bars' },
+        markAt: {
+          type: 'string',
+          enum: ['beats', 'bars', 'strong'],
+          description:
+            'What writeMarkers marks: every beat, with the bars in another colour (default), only the bars, or only strong beats (normalized onset strength >= 0.65)',
+        },
         labelPrefix: { type: 'string', description: 'Label the new markers with this text and their number, e.g. "Drop" for "Drop 1"' },
         color: { type: 'string', description: 'One color for all the new markers (#RGB, #RRGGBB, or oklch(...))' },
       },
@@ -2079,7 +2106,9 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
             : DEFAULT_FPS
 
       const markAt = args.markAt ?? 'beats'
-      if (!['beats', 'bars'].includes(markAt)) throw new Error('`beats` `markAt` is "beats" or "bars".')
+      if (!['beats', 'bars', 'strong'].includes(markAt)) {
+        throw new Error('`beats` `markAt` is "beats", "bars", or "strong".')
+      }
       let mediaStat = null
       try {
         mediaStat = await fs.stat(mediaPath)
@@ -2092,13 +2121,16 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       if (mediaStat.isDirectory()) {
         throw new Error(`${mediaPath} is a folder, not a media file`)
       }
-      const { beats, bars, ...song } = (await songBeats(mediaPath, {
+      const { beats, bars, strengths = [], ...song } = (await songBeats(mediaPath, {
         '--bpm': args.bpm,
         '--first-downbeat': args.firstDownbeat,
         '--beats-per-bar': args.beatsPerBar,
-      })) ?? { bpm: null, beats: [], bars: [] }
-      const beatFrames = timelineFrames(beats, fps, clip)
+      })) ?? { bpm: null, beats: [], bars: [], strengths: [] }
+      const mappedBeats = timelineFramesWithStrengths(beats, strengths, fps, clip)
+      const beatFrames = mappedBeats.frames
+      const beatStrengths = mappedBeats.strengths
       const barFrames = timelineFrames(bars, fps, clip)
+      const strongBeatFrames = beatFrames.filter((_, i) => (beatStrengths[i] ?? 0) >= STRONG_BEAT_THRESHOLD)
 
       let markersWritten = 0
       let revision = typeof projectDoc?.revision === 'number' ? projectDoc.revision : undefined
@@ -2118,8 +2150,9 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         const labelPrefix = typeof args.labelPrefix === 'string' ? args.labelPrefix.trim() : ''
         const color = typeof args.color === 'string' ? args.color.trim() : ''
         const barFrameSet = new Set(barFrames)
+        const targetFrames = markAt === 'bars' ? barFrames : markAt === 'strong' ? strongBeatFrames : beatFrames
 
-        for (const frame of markAt === 'bars' ? barFrames : beatFrames) {
+        for (const frame of targetFrames) {
           if (takenFrames.has(frame)) continue
           markersWritten += 1
           existingMarkers.push({
@@ -2161,6 +2194,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
                 ...song,
                 fps,
                 beatFrames,
+                beatStrengths,
                 barFrames,
                 markersWritten,
                 ...(revision !== undefined && { revision }),

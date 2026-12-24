@@ -1,18 +1,21 @@
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { createLogger } from '@/shared/logging/logger'
-import { markBeats } from './mark'
+import { markBeats, selectBeatFrames, type BeatMarkMode } from './mark'
 
 const logger = createLogger('MarkBeats')
 
-export async function markBeatsFromMenu(clipId: string): Promise<void> {
+export async function markBeatsFromMenu(
+  clipId: string,
+  mode: BeatMarkMode = 'beats',
+): Promise<void> {
   const progress = toast.loading(
     i18n.t('timeline.itemActions.beatsAnalysing', { defaultValue: 'Finding the beats…' }),
   )
   try {
-    const { beats } = await markBeats(clipId)
+    const found = await markBeats(clipId, mode)
     toast.dismiss(progress)
-    if (beats.length === 0) {
+    if (found.beats.length === 0) {
       toast.info(
         i18n.t('timeline.itemActions.beatsNone', {
           defaultValue: 'No beat found in this clip',
@@ -20,9 +23,18 @@ export async function markBeatsFromMenu(clipId: string): Promise<void> {
       )
       return
     }
+    const selected = selectBeatFrames(found, mode)
+    if (selected.length === 0) {
+      toast.info(
+        i18n.t('timeline.itemActions.beatsStrongNone', {
+          defaultValue: 'No strong beats found in this clip',
+        }),
+      )
+      return
+    }
     toast.success(
       i18n.t('timeline.itemActions.beatsMarked', {
-        count: beats.length,
+        count: selected.length,
         defaultValue: 'Marked {{count}} beats',
       }),
     )

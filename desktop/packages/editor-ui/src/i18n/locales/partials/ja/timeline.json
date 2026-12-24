@@ -140,6 +140,9 @@
       "removeFillerWords": "フィラー語を削除",
       "removeSilence": "無音を削除",
       "markBeats": "ビートをマーク",
+      "markBeatsAll": "すべてのビート",
+      "markBeatsStrong": "強いビート",
+      "markBeatsBars": "小節のみ",
       "reverse": "反転",
       "rippleDelete": "リップル削除",
       "unlinkClips": "クリップのリンクを解除",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "先にAVクリップを選択してください",
       "beatsAnalysing": "ビートを検出中…",
       "beatsNone": "このクリップにビートは見つかりませんでした",
+      "beatsStrongNone": "このクリップに強いビートは見つかりませんでした",
       "beatsMarked_one": "{{count}} 個のビートをマークしました",
       "beatsMarked_other": "{{count}} 個のビートをマークしました",
       "beatsFailed": "このクリップのビートを検出できませんでした"

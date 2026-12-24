@@ -211,3 +211,77 @@ fn a_sound_without_beats_has_none() {
     };
     assert_eq!(fit(&silence, RATE, &one_time, &none), None);
 }
+
+#[test]
+fn beat_strengths_distinguish_accented_beats_quiet_breaks_and_long_songs() {
+    let song = Song::steady(120.0, 0.25, 30.0, 4);
+    let found = song
+        .fit(&heard(&song), &KnownSong::default())
+        .expect("beats");
+    assert_eq!(found.strengths.len(), found.beats.len());
+    assert!(
+        found
+            .strengths
+            .iter()
+            .all(|s| s.is_finite() && (0.0..=1.0).contains(s))
+    );
+    let max_s = found.strengths.iter().copied().fold(0.0_f32, f32::max);
+    assert!((max_s - 1.0).abs() < 1e-5, "max strength must be 1.0");
+
+    // In Song::samples(0), beat 0 of every bar has kick 0.9 while beats 1..3 have 0.5.
+    let mut accented = Vec::new();
+    let mut regular = Vec::new();
+    for (idx, &s) in found.strengths.iter().enumerate() {
+        if idx % 4 == 0 {
+            accented.push(s);
+        } else {
+            regular.push(s);
+        }
+    }
+    let min_accented = accented.iter().copied().fold(f32::INFINITY, f32::min);
+    let max_regular = regular.iter().copied().fold(0.0_f32, f32::max);
+    assert!(
+        min_accented > 0.7 && max_regular < 0.65,
+        "accented ({min_accented}) must clearly separate from regular ({max_regular})"
+    );
+
+    // Silence out a middle breakdown (10s..18s): those beats must drop near 0 while others stay high.
+    let mut with_break = song.samples(0);
+    for sample in &mut with_break[10 * RATE as usize..18 * RATE as usize] {
+        *sample = 0.0;
+    }
+    let broken = fit(&with_break, RATE, &heard(&song), &KnownSong::default()).expect("beats");
+    assert_eq!(broken.strengths.len(), broken.beats.len());
+    let break_strengths: Vec<f32> = broken
+        .beats
+        .iter()
+        .zip(&broken.strengths)
+        .filter(|(t, _)| **t >= 11.0 && **t <= 17.0)
+        .map(|(_, &s)| s)
+        .collect();
+    assert!(!break_strengths.is_empty());
+    assert!(
+        break_strengths.iter().all(|&s| s < 0.05),
+        "silent breakdown beats must be near 0, got {break_strengths:?}"
+    );
+
+    // A song longer than FITTED_SECONDS (600 s) still reports strengths for beats past 600 s.
+    let long_song = Song::steady(120.0, 0.25, 620.0, 4);
+    let long_found = long_song
+        .fit(&heard(&long_song), &KnownSong::default())
+        .expect("long beats");
+    assert_eq!(long_found.strengths.len(), long_found.beats.len());
+    let late_accented: Vec<f32> = long_found
+        .beats
+        .iter()
+        .zip(&long_found.strengths)
+        .enumerate()
+        .filter(|(i, (t, _))| **t > 605.0 && i % 4 == 0)
+        .map(|(_, (_, &s))| s)
+        .collect();
+    assert!(!late_accented.is_empty());
+    assert!(
+        late_accented.iter().all(|&s| s > 0.7),
+        "late accented beats past 600s must keep strong scores, got {late_accented:?}"
+    );
+}

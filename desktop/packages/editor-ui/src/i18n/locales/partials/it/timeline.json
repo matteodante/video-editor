@@ -140,6 +140,9 @@
       "removeFillerWords": "Rimuovi parole riempitive",
       "removeSilence": "Rimuovi silenzi",
       "markBeats": "Segna i battiti",
+      "markBeatsAll": "Tutti i battiti",
+      "markBeatsStrong": "Battiti forti",
+      "markBeatsBars": "Solo battute",
       "reverse": "Inverti",
       "rippleDelete": "Elimina e chiudi lo spazio",
       "unlinkClips": "Scollega clip",
@@ -301,6 +304,7 @@
       "selectAvClipFirst": "Seleziona prima una clip audio/video",
       "beatsAnalysing": "Ricerca dei battiti…",
       "beatsNone": "Nessun battito trovato in questa clip",
+      "beatsStrongNone": "Nessun battito forte trovato in questa clip",
       "beatsMarked_one": "Segnato {{count}} battito",
       "beatsMarked_other": "Segnati {{count}} battiti",
       "beatsFailed": "Impossibile trovare i battiti di questa clip"

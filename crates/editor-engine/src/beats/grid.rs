@@ -21,6 +21,8 @@ const MIN_STRETCH_BEATS: usize = 8;
 const METERS: [u32; 2] = [4, 3];
 const FITTED_SECONDS: usize = 600;
 const DRIFT_WINDOW_SECONDS: f64 = 20.0;
+/// Half-width around each beat timestamp in which to measure its peak onset strength.
+const BEAT_STRENGTH_WINDOW_SECONDS: f64 = 0.035;
 
 /// How strongly something starts at each hop, `hop` seconds apart.
 struct Onsets {
@@ -261,6 +263,58 @@ fn times(first: f64, step: f64, end: f64) -> Vec<f64> {
         .collect()
 }
 
+fn beat_strengths(
+    samples: &[f32],
+    rate: u32,
+    fitted_sound: &[Onsets; 2],
+    beats: &[f64],
+) -> Vec<f32> {
+    if beats.is_empty() {
+        return Vec::new();
+    }
+    let last_needed = beats.iter().copied().fold(0.0_f64, f64::max) + BEAT_STRENGTH_WINDOW_SECONDS;
+    let full_sound;
+    let [bass, band] = if last_needed > fitted_sound[0].seconds()
+        && samples.len() > FITTED_SECONDS.saturating_mul(rate as usize)
+    {
+        full_sound = Onsets::of_sound(samples, rate);
+        &full_sound
+    } else {
+        fitted_sound
+    };
+    let hop = bass.hop;
+    let len = bass.strength.len().min(band.strength.len());
+    if len == 0 || !(hop.is_finite() && hop > 0.0) {
+        return vec![0.0; beats.len()];
+    }
+    let mut raw = Vec::with_capacity(beats.len());
+    let mut peak_all = 0.0_f64;
+    for &time in beats {
+        let start = (((time - BEAT_STRENGTH_WINDOW_SECONDS).max(0.0)) / hop).floor() as usize;
+        let end = (((time + BEAT_STRENGTH_WINDOW_SECONDS).max(0.0)) / hop).ceil() as usize;
+        let hi = end.min(len.saturating_sub(1));
+        let mut local_peak = 0.0_f64;
+        if start <= hi {
+            for h in start..=hi {
+                let combined = bass.strength[h] + band.strength[h];
+                if combined > local_peak {
+                    local_peak = combined;
+                }
+            }
+        }
+        if local_peak > peak_all {
+            peak_all = local_peak;
+        }
+        raw.push(local_peak);
+    }
+    if !(peak_all.is_finite() && peak_all > 0.0) {
+        return vec![0.0; beats.len()];
+    }
+    raw.into_iter()
+        .map(|v| (v / peak_all).clamp(0.0, 1.0) as f32)
+        .collect()
+}
+
 pub(super) fn fit(
     samples: &[f32],
     rate: u32,
@@ -282,14 +336,15 @@ pub(super) fn fit(
     let heard_per_beat = known.bpm.map_or(1.0, |bpm| (tempo / bpm).round().max(1.0));
     let about = known.bpm.map_or(tempo, |bpm| bpm * heard_per_beat);
     let near = impulses.clearest_pulse(about, about * TEMPO_RANGE).bpm;
-    let [bass, band] = sound.map(|onsets| {
-        let pulse = onsets.clearest_pulse(near, near * MODEL_STEP_SECONDS / onsets.seconds());
-        (onsets, pulse)
-    });
-    let (onsets, pulse) = if band.1.clarity > bass.1.clarity {
-        band
+    let [bass_onsets, band_onsets] = sound;
+    let bass_pulse =
+        bass_onsets.clearest_pulse(near, near * MODEL_STEP_SECONDS / bass_onsets.seconds());
+    let band_pulse =
+        band_onsets.clearest_pulse(near, near * MODEL_STEP_SECONDS / band_onsets.seconds());
+    let (onsets, pulse) = if band_pulse.clarity > bass_pulse.clarity {
+        (&band_onsets, band_pulse)
     } else {
-        bass
+        (&bass_onsets, bass_pulse)
     };
     if pulse.clarity == 0.0 {
         return None;
@@ -345,6 +400,7 @@ pub(super) fn fit(
     } else {
         (heard.beats.clone(), heard.downbeats.clone())
     };
+    let strengths = beat_strengths(samples, rate, &[bass_onsets, band_onsets], &beats);
     Some(SongBeats {
         bpm: pulse.bpm / f64::from(heard_per_beat),
         beats_per_bar,
@@ -359,6 +415,7 @@ pub(super) fn fit(
         steady,
         beats,
         bars,
+        strengths,
     })
 }
 

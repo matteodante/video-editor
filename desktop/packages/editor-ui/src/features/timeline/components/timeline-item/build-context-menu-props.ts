@@ -136,7 +136,7 @@ export function buildTimelineItemContextMenuProps({
         (item.type === 'video' || item.type === 'audio') && !!item.mediaId && !isBroken,
       onRemoveSilence: handleRemoveSilence,
       canMarkBeats: (item.type === 'video' || item.type === 'audio') && !!item.mediaId && !isBroken,
-      onMarkBeats: () => void markBeatsFromMenu(item.id),
+      onMarkBeats: (mode) => void markBeatsFromMenu(item.id, mode),
       canSplitAtSceneCuts: item.type === 'video' && !!item.mediaId && !isBroken,
       onSplitAtSceneCuts: () => void splitAtSceneCutsFromMenu(item.id),
       canRemoveFillers:

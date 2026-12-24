@@ -34,6 +34,7 @@ const heard: SongBeats = {
   steady: true,
   beats: [0.5, 1, 1.5, 2, 2.5, 3, 3.5],
   bars: [0.5, 1.5, 2.5, 3.5],
+  strengths: [0.9, 0.4, 0.95, 0.3, 0.8, 0.2, 0.9],
 }
 
 function installEngine(songBeats: (path: string) => Promise<SongBeats | null>): void {
@@ -59,7 +60,11 @@ describe('markBeats', () => {
     })
 
     // The clip plays seconds 1 to 3 of the song from frame 100; the beat at 3 s is past its last frame.
-    expect(await markBeats('song')).toEqual({ beats: [100, 115, 130, 145], bars: [115, 145] })
+    expect(await markBeats('song')).toEqual({
+      beats: [100, 115, 130, 145],
+      bars: [115, 145],
+      strengths: [0.4, 0.95, 0.3, 0.8],
+    })
 
     expect(asked).toEqual(['/music/song.wav'])
     const { markers } = useMarkersStore.getState()
@@ -82,12 +87,27 @@ describe('markBeats', () => {
 
   it('marks nothing in a sound without a beat, and reports an analysis that failed', async () => {
     installEngine(async () => null)
-    expect(await markBeats('song')).toEqual({ beats: [], bars: [] })
+    expect(await markBeats('song')).toEqual({ beats: [], bars: [], strengths: [] })
 
     installEngine(async () => {
       throw new Error('model missing: beat-this-small')
     })
     await expect(markBeats('song')).rejects.toThrow('beat-this-small')
     expect(useMarkersStore.getState().markers).toEqual([])
+  })
+
+  it('marks only strong beats (strength >= 0.65) or bars only when requested, including on reversed clips', async () => {
+    installEngine(async () => heard)
+
+    await markBeats('song', 'strong')
+    expect(useMarkersStore.getState().markers.map((m) => m.frame)).toEqual([115, 145])
+
+    // Reversed clip: seconds 3.0 down to 1.0 -> beats at 3.0s (0.2), 2.5s (0.8), 2.0s (0.3), 1.5s (0.95).
+    useMarkersStore.getState().setMarkers([])
+    useItemsStore.getState().setItems([{ ...song, isReversed: true }])
+    const rev = await markBeats('song', 'strong')
+    expect(rev.beats).toEqual([100, 115, 130, 145])
+    expect(rev.strengths).toEqual([0.2, 0.8, 0.3, 0.95])
+    expect(useMarkersStore.getState().markers.map((m) => m.frame)).toEqual([115, 145])
   })
 })

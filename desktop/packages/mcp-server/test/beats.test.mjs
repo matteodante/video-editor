@@ -12,6 +12,7 @@ const WALTZ = {
   bpm: 120, beatsPerBar: 3, beatSeconds: 0.5, firstDownbeatSeconds: 0.5, downbeatConfidence: 0.95, driftSeconds: 0, steady: true,
   beats: Array.from({ length: 30 }, (_, n) => 0.5 + n * 0.5),
   bars: Array.from({ length: 10 }, (_, n) => 0.5 + n * 1.5),
+  strengths: Array.from({ length: 30 }, (_, n) => (n % 3 === 0 ? 0.95 : n % 3 === 1 ? 0.45 : 0.25)),
 }
 
 /** Runs `fn` with a project whose clip plays the song from second 4 on frame 100, and an engine that heard `heard`. */
@@ -72,7 +73,12 @@ test('a trimmed clip gets the beats and bars it plays, marked in two colours', a
     const found = await beats({ ...call, baseRevision: 1 })
     assert.deepEqual(found, {
       bpm: 120, beatsPerBar: 3, beatSeconds: 0.5, firstDownbeatSeconds: 0.5, downbeatConfidence: 0.95, driftSeconds: 0, steady: true,
-      fps: 30, beatFrames: [100, 115, 130, 145, 160, 175], barFrames: [130, 175], markersWritten: 6, revision: 2,
+      fps: 30,
+      beatFrames: [100, 115, 130, 145, 160, 175],
+      beatStrengths: [0.45, 0.25, 0.95, 0.45, 0.25, 0.95],
+      barFrames: [130, 175],
+      markersWritten: 6,
+      revision: 2,
     })
     const written = await markers()
     assert.deepEqual(written.map((marker) => marker.frame), found.beatFrames)
@@ -98,9 +104,11 @@ test('a clip played backwards at double speed gets its beats from its end', asyn
     const doc = JSON.parse(await fs.readFile(project, 'utf8'))
     Object.assign(doc.timeline.items[0], { isReversed: true, speed: 2, durationInFrames: 45 })
     await fs.writeFile(project, JSON.stringify(doc))
-    const { beatFrames, barFrames } = await beats({ projectPath: project, clipId: 'music' })
+    const { beatFrames, beatStrengths, barFrames } = await beats({ projectPath: project, clipId: 'music' })
     assert.deepEqual(beatFrames, [100, 108, 115, 123, 130, 138])
     assert.deepEqual(barFrames, [108, 130])
+    // Reversed playback flips beat order: strongest beats stay aligned with frames 108 and 130.
+    assert.deepEqual(beatStrengths, [0.45, 0.95, 0.25, 0.45, 0.95, 0.25])
   })
 })
 
@@ -136,7 +144,29 @@ test('what is known of the song reaches the engine', async () => {
 
 test('a sound without a beat has no tempo and no frames', async () => {
   await withSong(null, async ({ song, beats }) => {
-    assert.deepEqual(await beats({ mediaPath: song }), { bpm: null, fps: 30, beatFrames: [], barFrames: [], markersWritten: 0 })
+    assert.deepEqual(await beats({ mediaPath: song }), {
+      bpm: null,
+      fps: 30,
+      beatFrames: [],
+      beatStrengths: [],
+      barFrames: [],
+      markersWritten: 0,
+    })
+  })
+})
+
+test('markAt: strong marks only beats at or above the 0.65 strength threshold, including on reversed clips', async () => {
+  const accented = {
+    ...WALTZ,
+    // Beat at 4.5s (frame 115) and 6.0s (frame 160) are strong; 5.0s (bar, frame 130) is soft here.
+    strengths: WALTZ.beats.map((t) => (t === 4.5 || t === 6.0 ? 0.9 : 0.3)),
+  }
+  await withSong(accented, async ({ project, beats, markers }) => {
+    const res = await beats({ projectPath: project, clipId: 'music', writeMarkers: true, markAt: 'strong' })
+    assert.deepEqual(res.beatFrames, [100, 115, 130, 145, 160, 175])
+    assert.deepEqual(res.beatStrengths, [0.3, 0.9, 0.3, 0.3, 0.9, 0.3])
+    assert.equal(res.markersWritten, 2)
+    assert.deepEqual((await markers()).map((m) => m.frame), [115, 160])
   })
 })
 
