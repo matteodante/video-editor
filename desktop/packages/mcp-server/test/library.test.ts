@@ -208,3 +208,66 @@ test('import_media into an invalid project file leaves media/ untouched', async 
   await expect(call('import_media', { files: [clip], projectPath: made.projectPath })).rejects.toThrow(/schemaVersion/)
   expect(await readdir(path.join(workspace, 'media')).catch(() => [])).toEqual([])
 })
+
+test('import_media re-probes a modified file while keeping its id, createdAt, and tags', async () => {
+  await utimes(clip, 1_700_000_000, 1_700_000_000)
+  const appRecord = {
+    id: 'stable-id',
+    storageType: 'path',
+    filePath: clip,
+    fileName: 'clip.mp4',
+    fileSize: 4,
+    fileLastModified: 1_700_000_000_000,
+    mimeType: 'video/mp4',
+    duration: 5,
+    width: 1920,
+    height: 1080,
+    fps: 24,
+    codec: 'avc',
+    bitrate: 0,
+    tags: ['hero', 'select'],
+    createdAt: 12345,
+    updatedAt: 12345,
+  } as MediaMetadata
+  await createMedia(appRecord)
+  const { projectPath, projectId } = await call('create_project', { name: 'Refresh', workspace })
+
+  // Unchanged file keeps old metadata and does not set refreshed.
+  const first = await call('import_media', { files: [clip], projectPath })
+  expect(first.media[0]).toMatchObject({
+    mediaId: 'stable-id',
+    alreadyInLibrary: true,
+    durationSeconds: 5,
+  })
+  expect(first.media[0].refreshed).toBeUndefined()
+
+  // Rewrite file with new size & mtime -> re-probes, keeps id/createdAt/tags, updates metadata/link/thumbnail.
+  await writeFile(clip, 'longer-re-rendered-clip')
+  await utimes(clip, 1_700_001_000, 1_700_001_000)
+  const second = await call('import_media', { files: [clip], projectPath })
+  expect(second.media[0]).toMatchObject({
+    mediaId: 'stable-id',
+    alreadyInLibrary: true,
+    refreshed: true,
+    durationSeconds: 10,
+    width: 3840,
+    height: 2880,
+    fps: 59.94005994005994,
+  })
+
+  const [stored] = await getMediaForProject(projectId)
+  expect(stored).toMatchObject({
+    id: 'stable-id',
+    createdAt: 12345,
+    tags: ['hero', 'select'],
+    duration: 10,
+    width: 3840,
+    height: 2880,
+    fileSize: 'longer-re-rendered-clip'.length,
+    fileLastModified: 1_700_001_000_000,
+  })
+  expect(stored?.thumbnailId).toBeTruthy()
+  const link = JSON.parse(await readFile(path.join(workspace, 'media', 'stable-id', 'source.link.json'), 'utf8'))
+  expect(link.fileSize).toBe('longer-re-rendered-clip'.length)
+  expect(link.fileLastModified).toBe(1_700_001_000_000)
+})

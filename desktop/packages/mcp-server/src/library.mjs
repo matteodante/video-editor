@@ -270,6 +270,10 @@ const isSameFile = (record, file) =>
     record.fileSize === file.fileSize &&
     Math.trunc(record.fileLastModified ?? 0) === file.fileLastModified)
 
+const isFileChanged = (record, file) =>
+  record.fileSize !== file.fileSize ||
+  Math.trunc(record.fileLastModified ?? 0) !== file.fileLastModified
+
 function mediaRecord(id, file, probed) {
   const now = Date.now()
   const record = {
@@ -352,12 +356,26 @@ async function planMedia(root, wanted, editor) {
       throw new Error(`Media id "${id}" already names another file in this library: ${known.filePath ?? known.fileName}`)
     }
     if (known) {
+      if (isFileChanged(known, file)) {
+        const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
+        if (!probed.mimeType) throw new Error(`Not a video, audio or image file the app can import: ${filePath}`)
+        const refreshedRecord = {
+          ...mediaRecord(known.id, file, probed),
+          createdAt: known.createdAt ?? Date.now(),
+          tags: Array.isArray(known.tags) ? known.tags : [],
+        }
+        const warnings = Array.isArray(probed.warnings) ? probed.warnings : []
+        const idx = library.indexOf(known)
+        if (idx >= 0) library[idx] = refreshedRecord
+        planned.push({ file, probed, record: refreshedRecord, alreadyInLibrary: true, refreshed: true, warnings })
+        continue
+      }
       let warnings = []
       if (known.mimeType === 'image/svg+xml') {
         const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
         warnings = Array.isArray(probed.warnings) ? probed.warnings : []
       }
-      planned.push({ file, record: known, alreadyInLibrary: true, warnings })
+      planned.push({ file, record: known, alreadyInLibrary: true, refreshed: false, warnings })
       continue
     }
     const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
@@ -365,14 +383,14 @@ async function planMedia(root, wanted, editor) {
     const record = mediaRecord(id ?? crypto.randomUUID(), file, probed)
     const warnings = Array.isArray(probed.warnings) ? probed.warnings : []
     library.push(record)
-    planned.push({ file, probed, record, alreadyInLibrary: false, warnings })
+    planned.push({ file, probed, record, alreadyInLibrary: false, refreshed: false, warnings })
   }
   return planned
 }
 
 async function writeMedia(root, planned, editor) {
-  for (const { file, probed, record, alreadyInLibrary } of planned) {
-    if (alreadyInLibrary) continue
+  for (const { file, probed, record, alreadyInLibrary, refreshed } of planned) {
+    if (alreadyInLibrary && !refreshed) continue
     const thumbnailId = await writeThumbnail(root, record.id, file, probed, editor)
     await writeJson(metadataFile(root, record.id), { ...record, ...(thumbnailId && { thumbnailId }) })
     await writeJson(path.join(root, 'media', record.id, 'source.link.json'), { version: 1, ...file })
@@ -392,7 +410,7 @@ function filesArg(files, required) {
   return unique
 }
 
-const describeMedia = ({ file, record, alreadyInLibrary, warnings = [] }) => ({
+const describeMedia = ({ file, record, alreadyInLibrary, refreshed = false, warnings = [] }) => ({
   mediaId: record.id,
   path: file.filePath,
   mimeType: record.mimeType,
@@ -401,6 +419,7 @@ const describeMedia = ({ file, record, alreadyInLibrary, warnings = [] }) => ({
   ...(record.mimeType?.startsWith('video/') && { fps: record.fps }),
   ...(warnings.length > 0 && { warnings }),
   alreadyInLibrary,
+  ...(refreshed && { refreshed: true }),
 })
 
 const collectMediaWarnings = (media) =>
