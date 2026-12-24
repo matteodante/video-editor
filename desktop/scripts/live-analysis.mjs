@@ -142,18 +142,24 @@ async function drive(cdp, liveLogPath, found) {
       })()`))
     await cdp.click(button.x, button.y, 1)
   }
-  const pickFromMenu = async (clipId, text) => {
+  const pickFromMenu = async (clipId, text, subText) => {
     await rightClick(cdp, await waitFor(`${clipId} on the timeline`, () =>
       cdp.evalValue(`(() => {
         const r = document.querySelector('[data-timeline-item][data-item-id="${clipId}"]')?.getBoundingClientRect();
         return r?.width > 0 ? { x: r.left + Math.min(40, r.width / 2), y: r.top + r.height / 2 } : null;
       })()`)))
     const item = await named(cdp, '[role="menuitem"]', textsOf('contextMenu', text))
-    await cdp.click(item.x, item.y, 1)
+    if (subText) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: item.x, y: item.y, buttons: 0 })
+      const subItem = await named(cdp, '[role="menuitem"]', textsOf('contextMenu', subText))
+      await cdp.click(subItem.x, subItem.y, 1)
+    } else {
+      await cdp.click(item.x, item.y, 1)
+    }
   }
   const before = shotsOf(await session())
 
-  await pickFromMenu('song', 'markBeats')
+  await pickFromMenu('song', 'markBeats', 'markBeatsAll')
   const marked = await changed('beat markers', (now) => markersOf(now).length > 0)
   await cdp.capturePng('marked.png')
   const markers = markersOf(marked)
