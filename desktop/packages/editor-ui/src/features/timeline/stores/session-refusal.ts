@@ -7,11 +7,12 @@ export type SessionEditKind = 'ripple' | 'roll' | 'slip' | 'slide' | 'insert' | 
 
 /**
  * The engine's own sentence from a session call it rejected. Electron wraps a rejected
- * `ipcRenderer.invoke` as `Error invoking remote method '<channel>': Error: <sentence>`; the user
- * needs only the sentence.
+ * `ipcRenderer.invoke` as `Error invoking remote method '<channel>': Error: <sentence>`, and the
+ * engine repeats the sentence as JSON for an agent; the user needs only the sentence.
  */
 export function sessionRefusalReason(error: unknown): string {
-  return stripSessionErrorPrefix(error)
+  const [sentence] = stripSessionErrorPrefix(error).split(' ({"error":')
+  return sentence!.replace(/^invalid command: /, '')
 }
 
 /** The timeline item a refusal names (`the item \`id\` ...`), when it names one. */

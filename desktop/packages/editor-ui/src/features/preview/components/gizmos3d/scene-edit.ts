@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { EditorCommand } from '@editor/host-bridge'
 import { getHostBridge } from '@/studio/desktop/bridge'
-import { packTypedCommand, useSessionStore } from '@/features/preview/deps/timeline-store'
+import { getActiveSessionCompositionId, packTypedCommand, useSessionStore } from '@/features/preview/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
@@ -37,12 +37,14 @@ export function showEdit({ commands }: SceneEdit, compositionId: string | null):
   useScene3DViewportStore.getState().setLiveEdit({ command, compositionId, revision })
 }
 
-/** Takes back what `showEdit` shows. */
+/** Takes back what `showEdit` shows. Another composition on screen has replaced it already. */
 export function dropEdit(): void {
   const { liveEdit, setLiveEdit } = useScene3DViewportStore.getState()
   if (!liveEdit) return
   setLiveEdit(null)
-  getHostBridge()?.document?.clearPreviewPatch?.(liveEdit.compositionId ?? undefined)
+  const { compositionId } = liveEdit
+  if (compositionId !== (getActiveSessionCompositionId() ?? null)) return
+  getHostBridge()?.document?.clearPreviewPatch?.(compositionId ?? undefined)
 }
 
 /** Stores an edit. The picture keeps showing it until the engine has it, or refuses it. */

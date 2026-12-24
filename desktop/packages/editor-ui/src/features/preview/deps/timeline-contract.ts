@@ -53,7 +53,7 @@ export {
   uiKeyframesToCanonical21,
   type CanonicalProjectDoc,
 } from '@/features/timeline/stores/session-projection'
-export { useSessionStore } from '@/features/timeline/stores/session-store'
+export { getActiveSessionCompositionId, useSessionStore } from '@/features/timeline/stores/session-store'
 export { packTypedCommand } from '@/features/timeline/stores/session-store-helpers'
 export {
   serializeItemKeyframesForSession,

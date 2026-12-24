@@ -195,12 +195,12 @@ export function person(cdp, outDir) {
       await sleep(1200)
       assert((await revision()) === before + 2, `${label} and its undo must be two revisions`, (await revision()) - before)
     },
-    /** Marks the first control of a labelled row of the open inspector tab, and returns its selector. */
-    async field(label) {
-      const name = label.toLowerCase().replaceAll(' ', '-')
+    /** Marks the first control of a labelled row of the open inspector tab, and returns its selector. `nth` counts the rows of that label. */
+    async field(label, nth = 0) {
+      const name = `${label.toLowerCase().replaceAll(' ', '-')}-${nth}`
       await waitFor(`the ${label} field`, () =>
         cdp.evalValue(`(() => {
-          const text = [...document.querySelectorAll('[role=tabpanel][data-state=active] *')].find((e) => !e.children.length && e.textContent.trim() === ${JSON.stringify(label)})
+          const text = [...document.querySelectorAll('[role=tabpanel][data-state=active] *')].filter((e) => !e.children.length && e.textContent.trim() === ${JSON.stringify(label)})[${nth}]
           let row = text
           while (row && !row.querySelector('input, [role=slider]')) row = row.parentElement
           row?.querySelector('input, [role=slider]').setAttribute('data-e2e', ${JSON.stringify(name)})

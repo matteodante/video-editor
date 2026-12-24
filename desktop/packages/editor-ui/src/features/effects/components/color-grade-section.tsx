@@ -644,9 +644,14 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     </div>
   )
 
+  // The clip on show may have no wheels yet while another one has keys on its own.
+  const graded = visualItems.filter((item) => findGradeEntry(item, 'gpu-color-wheels'))
+  const keyedWheels = graded[0] && findGradeEntry(graded[0], 'gpu-color-wheels')
+
   const wheelsPanel = (
     <GpuWheelsPanel
       itemIds={itemIds}
+      keyedOn={keyedWheels && { itemIds: graded.map((item) => item.id), effect: keyedWheels }}
       effect={wheelsEntry}
       gpuEffect={wheelsGpuEffect}
       definition={wheelsDefinition}

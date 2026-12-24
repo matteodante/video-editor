@@ -7,12 +7,13 @@ import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { copyGradeFromItem, pasteGradeToItems } from '@/features/timeline/utils/grade-clipboard-ops'
 import type { ItemEffect } from '@/types/effects'
-import type { GpuPanelBaseProps } from './panels/panel-props'
+import type { ComponentProps } from 'react'
+import type { GpuWheelsPanel } from './panels'
 import { ColorGradeSection } from './color-grade-section'
 
-let panel: GpuPanelBaseProps
+let panel: ComponentProps<typeof GpuWheelsPanel>
 vi.mock('./panels', () => ({
-  GpuWheelsPanel: (props: GpuPanelBaseProps) => { panel = props; return null },
+  GpuWheelsPanel: (props: typeof panel) => { panel = props; return null },
   GpuCurvesPanel: () => null,
 }))
 
@@ -62,6 +63,14 @@ describe('grading a selection', () => {
     await useSessionStore.getState().redo()
     expect(effects('a')[0]?.effect.params.exposure).toBe(2)
     expect(effects('b')[0]?.effect.params.exposure).toBe(2)
+  })
+
+  it('takes the keys from the first clip that has wheels, not from the one on show', async () => {
+    await openPanel([], [wheels('right', 2)])
+    expect(panel.effect.id).toContain('__grade:')
+    expect(panel.keyedOn).toMatchObject({ itemIds: ['b'], effect: { id: 'right' } })
+    await openPanel([], [])
+    expect(panel.keyedOn).toBeUndefined()
   })
 
   it('disables the whole selection without enabling an already disabled grade', async () => {

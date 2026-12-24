@@ -24,6 +24,7 @@ const SUITES = [
   { name: 'templates', script: 'live-templates.mjs' },
   { name: 'agent-project', script: 'e2e-agent-project.mjs' },
   { name: 'rebuild-by-hand', script: 'e2e-rebuild-by-hand.mjs' },
+  { name: 'hand-preview', script: 'e2e-hand-preview.mjs' },
   { name: 'hdr', script: 'live-hdr.mjs' },
   { name: 'analysis', script: 'live-analysis.mjs' },
 ]

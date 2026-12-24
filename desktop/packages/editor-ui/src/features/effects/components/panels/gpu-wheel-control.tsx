@@ -1,10 +1,12 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
 import { useTranslation } from 'react-i18next'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import { cn } from '@/shared/ui/cn'
 import { clamp } from '@/shared/utils/math'
+import type { AnimatableProperty } from '@/types/keyframe'
 
 const PUCK_RADIUS_PX = 4
 const DOCK_RING_THICKNESS = 5
@@ -32,6 +34,10 @@ function getHueAmountFromClient(clientX: number, clientY: number, element: HTMLB
 }
 
 interface WheelControlProps {
+  itemIds: readonly string[]
+  /** The lanes the disc writes to, and the ones its reset writes to. */
+  discLanes: readonly AnimatableProperty[]
+  resetLanes: readonly AnimatableProperty[]
   label: string
   hue: number
   amount: number
@@ -70,7 +76,9 @@ function DockWheelHeader({
   resetLabel,
   disabled,
   onReset,
+  keyed,
 }: {
+  keyed: (button: ReactNode) => ReactNode
   dock: boolean
   label: string
   resetLabel: string
@@ -81,6 +89,7 @@ function DockWheelHeader({
   return (
     <div className="flex h-5 w-full items-center justify-center gap-1">
       <span className="truncate text-[11px] font-semibold text-foreground">{label}</span>
+      {keyed(
       <Button
         variant="ghost"
         size="icon"
@@ -91,7 +100,8 @@ function DockWheelHeader({
         aria-label={resetLabel}
       >
         <RotateCcw className="h-3 w-3" />
-      </Button>
+      </Button>,
+      )}
     </div>
   )
 }
@@ -159,6 +169,9 @@ function SidebarResetButton({
 
 /** One colour wheel: a disc to drag or step with the keys, and in the dock the ring of its level. */
 export const WheelControl = memo(function WheelControl({
+  itemIds,
+  discLanes,
+  resetLanes,
   label,
   hue,
   amount,
@@ -268,7 +281,14 @@ export const WheelControl = memo(function WheelControl({
   const puckY = Math.sin((localHue * Math.PI) / 180) * (displayTrackRadius * localAmount)
   const resetLabel = t('effects.wheels.resetWheel', { name: label })
 
-  const wheelButton = (
+  const keyed = (lanes: readonly AnimatableProperty[], control: ReactNode) => (
+    <KeyedField itemIds={itemIds} property={lanes} outerClassName="shrink-0" className="">
+      {control}
+    </KeyedField>
+  )
+
+  const wheelButton = keyed(
+    discLanes,
     <button
       ref={wheelRef}
       type="button"
@@ -304,7 +324,7 @@ export const WheelControl = memo(function WheelControl({
           transform: `translate(-50%, -50%) translate(${puckX}px, ${puckY}px)`,
         }}
       />
-    </button>
+    </button>,
   )
 
   const ringMask = `radial-gradient(closest-side, transparent calc(100% - ${DOCK_RING_THICKNESS}px), #000 calc(100% - ${DOCK_RING_THICKNESS - 1}px))`
@@ -324,6 +344,7 @@ export const WheelControl = memo(function WheelControl({
         resetLabel={resetLabel}
         disabled={disabled}
         onReset={onReset}
+        keyed={(button) => keyed(resetLanes, button)}
       />
       {dock ? (
         <div className="relative shrink-0" style={{ width: size, height: size }}>
@@ -345,13 +366,16 @@ export const WheelControl = memo(function WheelControl({
       )}
       <SidebarWheelReadout dock={dock} label={label} hue={localHue} amount={localAmount} />
       {dock && dockFields}
-      <SidebarResetButton
-        compact={compact}
-        dock={dock}
-        resetLabel={resetLabel}
-        disabled={disabled}
-        onReset={onReset}
-      />
+      {keyed(
+        resetLanes,
+        <SidebarResetButton
+          compact={compact}
+          dock={dock}
+          resetLabel={resetLabel}
+          disabled={disabled}
+          onReset={onReset}
+        />,
+      )}
     </div>
   )
 })

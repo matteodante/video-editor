@@ -260,11 +260,16 @@ async function checkNesting(cdp, me) {
   const lane = () => me.lane('terminal-3', 'textSelector:typed:r:start', 'terminal')
   const keys = (await lane()).length
   await me.seek(125)
+  const before = await me.picture('typed-before')
   await me.oneEdit('typed-text value', () => me.type(field, 40))
   const written = (await lane()).find((k) => k.frame === 125)
   assert(written?.value === 40, 'the typed text takes a key at the playhead', { written, keys })
+  const typed = await me.newPicture('typed-after', before)
+  assert((await me.difference(before, typed)) > SAME, 'the preview of the composition shows the typed text')
   await me.oneEdit('undo of the typed-text value', me.undo)
   assert((await lane()).length === keys, 'undo removes the typed-text key')
+  const undone = await me.difference(before, await me.newPicture('typed-undone', typed))
+  assert(undone < SAME, 'undo restores the picture of the composition', undone)
 
   await clickTestId(cdp, 'workspace-tab-edit')
   await sleep(1200)

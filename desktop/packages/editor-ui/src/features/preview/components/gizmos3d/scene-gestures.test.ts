@@ -326,6 +326,15 @@ describe('gesture', () => {
     expect(live()).toBeNull()
   })
 
+  it('leaves the picture to the composition opened while the edit is stored', async () => {
+    startGesture(press, orbit())
+    pointer('pointermove', 150, 100)
+    pointer('pointerup', 150, 100)
+    useSessionStore.setState({ activeContextKey: 'other', undoEntries: [] })
+    await vi.waitFor(() => expect(live()).toBeNull())
+    expect(clearPreviewPatch).not.toHaveBeenCalled()
+  })
+
   it('stores nothing after Escape', () => {
     startGesture(press, orbit())
     pointer('pointermove', 150, 100)

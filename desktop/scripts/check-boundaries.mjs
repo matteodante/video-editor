@@ -99,7 +99,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx', 1013],
   ['packages/editor-ui/src/features/editor/services/supertonic-tts-service.ts', 1134],
   ['packages/editor-ui/src/features/effects/components/effects-section.tsx', 1042],
-  ['packages/editor-ui/src/features/effects/components/panels/gpu-wheels-panel.tsx', 978],
+  ['packages/editor-ui/src/features/effects/components/panels/gpu-wheels-panel.tsx', 988],
   ['packages/editor-ui/src/features/export/components/export-dialog.tsx', 950],
   ['packages/editor-ui/src/features/keyframes/components/dopesheet-editor/index.tsx', 1043],
   ['packages/editor-ui/src/features/keyframes/components/value-graph-editor/index.tsx', 1312],

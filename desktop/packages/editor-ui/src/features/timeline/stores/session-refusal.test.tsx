@@ -155,6 +155,8 @@ describe('a project the engine refuses to open', () => {
   it('reads the reader\'s own sentence out of the IPC error and the item it names', () => {
     expect(sessionRefusalReason(new Error(OPEN_REFUSAL))).toBe(REASON)
     expect(sessionRefusalReason(`Error: ${REASON}`)).toBe(REASON)
+    const forAgents = JSON.stringify({ error: 'invalid', reason: REASON })
+    expect(sessionRefusalReason(`${APPLY_REFUSAL.replace(REASON, '')}invalid command: ${REASON} (${forAgents})`)).toBe(REASON)
     expect(refusedItemId(REASON)).toBe('clip-b')
     expect(refusedItemId('a project of no frames')).toBeNull()
   })

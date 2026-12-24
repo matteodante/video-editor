@@ -28,8 +28,12 @@ import { WheelControl } from './gpu-wheel-control'
 import { ParamResetButton } from './param-reset-button'
 import type { GpuKeyframePanelProps, GpuParamUpdates } from './panel-props'
 import type { GpuEffectDefinition } from '@/infrastructure/gpu-effects'
+import type { ItemEffect } from '@/types/effects'
+import { getGpuEffectKeyframeProperty } from '@/features/effects/utils/effect-keyframes'
 
 interface GpuWheelsPanelProps extends GpuKeyframePanelProps {
+  /** The first clip that has the effect may not be the one on show. */
+  keyedOn?: { itemIds: string[]; effect: ItemEffect }
   layout?: 'sidebar' | 'dock'
   onParamsBatchChange: (effectId: string, updates: GpuParamUpdates) => void
   onParamsBatchLiveChange: (effectId: string, updates: GpuParamUpdates) => void
@@ -422,6 +426,7 @@ function PointPipette({ className }: { className: string }) {
 export const GpuWheelsPanel = memo(function GpuWheelsPanel({
   itemIds,
   effect,
+  keyedOn = { itemIds, effect },
   gpuEffect,
   definition,
   layout = 'sidebar',
@@ -575,7 +580,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
 
   /** The names of the lanes a control writes to. */
   const lanesOf = (keys: readonly string[]) =>
-    keys.flatMap((key) => getKeyframeProperty(effect.id, key) ?? [])
+    keys.flatMap((key) => getGpuEffectKeyframeProperty(keyedOn.effect, key) ?? [])
 
   const renderDockTool = (
     label: string,
@@ -583,7 +588,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     run: () => Promise<void>,
     icon: ReactNode,
   ) => (
-    <KeyedField itemIds={itemIds} property={lanesOf(keys)} outerClassName="shrink-0">
+    <KeyedField itemIds={keyedOn.itemIds} property={lanesOf(keys)} outerClassName="shrink-0">
       <Button
         variant="ghost"
         size="icon"
@@ -612,7 +617,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     return (
       <KeyedField
         key={key}
-        itemIds={itemIds}
+        itemIds={keyedOn.itemIds}
         property={lanesOf([key])}
         className="flex min-w-[3.5rem] flex-col gap-0.5 overflow-hidden"
       >
@@ -710,11 +715,15 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       else emitCommitBatch(updates)
     }
 
+    // A channel is the level and the colour of the wheel together.
+    const all = { itemIds: keyedOn.itemIds, property: lanesOf([levelKey, hueKey, amountKey]) }
+    const level = { itemIds: keyedOn.itemIds, property: lanesOf([levelKey]) }
+
     return (
       <div className="w-full max-w-[14rem] px-0.5">
         <div className={cn('grid gap-0.5', masterChip ? 'grid-cols-4' : 'grid-cols-3')}>
           {masterChip && (
-            <span className="flex min-w-0 flex-col items-center">
+            <KeyedField {...level} className="flex min-w-0 flex-col items-center">
               <DockNumberInput
                 ariaLabel={wheelLabel}
                 name={`dock-${levelKey}`}
@@ -728,10 +737,14 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
                 className={chipClass}
               />
               <span aria-hidden="true" className="mt-0.5 h-0.5 w-7 rounded-full bg-zinc-200" />
-            </span>
+            </KeyedField>
           )}
           {WHEEL_CHANNEL_INDICES.map((index) => (
-            <span key={WHEEL_CHANNEL_LABELS[index]} className="flex min-w-0 flex-col items-center">
+            <KeyedField
+              key={WHEEL_CHANNEL_LABELS[index]}
+              {...all}
+              className="flex min-w-0 flex-col items-center"
+            >
               <DockNumberInput
                 ariaLabel={`${wheelLabel} ${WHEEL_CHANNEL_LABELS[index]}`}
                 name={`dock-${levelKey}-${WHEEL_CHANNEL_LABELS[index].toLowerCase()}`}
@@ -748,20 +761,22 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
                 aria-hidden="true"
                 className={cn('mt-0.5 h-0.5 w-7 rounded-full', WHEEL_CHANNEL_ACCENTS[index])}
               />
-            </span>
+            </KeyedField>
           ))}
         </div>
-        <DockThumbWheel
-          ariaLabel={`${wheelLabel} thumb wheel`}
-          name={`dock-${levelKey}-thumb`}
-          value={levelDisplay}
-          min={displayMin}
-          max={displayMax}
-          step={display.step}
-          disabled={!effect.enabled}
-          onLive={(raw) => updateLevelFromDisplay(raw, 'live')}
-          onCommit={(raw) => updateLevelFromDisplay(raw, 'commit')}
-        />
+        <KeyedField {...level} className="w-full">
+          <DockThumbWheel
+            ariaLabel={`${wheelLabel} thumb wheel`}
+            name={`dock-${levelKey}-thumb`}
+            value={levelDisplay}
+            min={displayMin}
+            max={displayMax}
+            step={display.step}
+            disabled={!effect.enabled}
+            onLive={(raw) => updateLevelFromDisplay(raw, 'live')}
+            onCommit={(raw) => updateLevelFromDisplay(raw, 'commit')}
+          />
+        </KeyedField>
       </div>
     )
   }
@@ -775,7 +790,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       const label = getEffectParamLabel(t, definition, key)
       return (
         <PropertyRow key={key} label={label} className="[&>span]:w-[84px] [&>span]:min-w-[84px]">
-          <KeyedField itemIds={itemIds} property={keyframeProperty}>
+          <KeyedField itemIds={keyedOn.itemIds} property={lanesOf([key])}>
             <SliderInput
               value={value}
               onChange={(v) => emitCommitParam(key, v)}
@@ -870,71 +885,20 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
             <div ref={wheelGridRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-1">
               <div className="grid min-h-full grid-cols-[repeat(4,minmax(2.75rem,1fr))] items-center gap-2">
                 {DOCK_WHEEL_DESCRIPTORS.map((desc) => (
-                  <KeyedField
-                    key={desc.labelKey}
-                    itemIds={itemIds}
-                    property={lanesOf([desc.hueKey, desc.amountKey, desc.levelKey])}
-                    className="w-full"
-                  >
-                    <WheelControl
-                      label={t(desc.labelKey)}
-                      hue={(displayParams[desc.hueKey] as number) ?? 0}
-                      amount={(displayParams[desc.amountKey] as number) ?? 0}
-                      size={wheelSize}
-                      disabled={!effect.enabled}
-                      dock
-                      masterRingFill={getMasterRingFill(desc)}
-                      masterRingFromDeg={desc.ring.fromDeg}
-                      dockFields={renderDockWheelFields(desc, t(desc.labelKey))}
-                      onLiveChange={(hue, amount) => {
-                        emitLiveBatch({
-                          [desc.hueKey]: hue,
-                          [desc.amountKey]: amount,
-                        })
-                      }}
-                      onCommit={(hue, amount) => {
-                        emitCommitBatch({
-                          [desc.hueKey]: hue,
-                          [desc.amountKey]: amount,
-                        })
-                      }}
-                      onReset={() => {
-                        emitCommitBatch({
-                          [desc.hueKey]: definition.params[desc.hueKey]?.default ?? 0,
-                          [desc.amountKey]: definition.params[desc.amountKey]?.default ?? 0,
-                          [desc.levelKey]: (definition.params[desc.levelKey]?.default as number) ?? 0,
-                        })
-                      }}
-                    />
-                  </KeyedField>
-                ))}
-              </div>
-            </div>
-            <div
-              className="grid shrink-0 items-center gap-x-1.5 overflow-x-auto border-t border-border/70 px-2 py-0.5"
-              style={{
-                gridTemplateColumns: `repeat(${DOCK_BOTTOM_PARAMS.length}, minmax(3.5rem, 1fr))`,
-              }}
-            >
-              {DOCK_BOTTOM_PARAMS.map(renderDockNumberControl)}
-            </div>
-          </div>
-        ) : (
-          <div className="px-2 pb-2">
-            <div ref={wheelGridRef} className="grid grid-cols-3 gap-1">
-              {WHEEL_DESCRIPTORS.map((desc) => (
-                <KeyedField
-                  key={desc.labelKey}
-                  itemIds={itemIds}
-                  property={lanesOf([desc.hueKey, desc.amountKey])}
-                  className="w-full"
-                >
                   <WheelControl
+                    key={desc.labelKey}
+                    itemIds={keyedOn.itemIds}
+                    discLanes={lanesOf([desc.hueKey, desc.amountKey])}
+                    resetLanes={lanesOf([desc.hueKey, desc.amountKey, desc.levelKey])}
                     label={t(desc.labelKey)}
                     hue={(displayParams[desc.hueKey] as number) ?? 0}
                     amount={(displayParams[desc.amountKey] as number) ?? 0}
                     size={wheelSize}
                     disabled={!effect.enabled}
+                    dock
+                    masterRingFill={getMasterRingFill(desc)}
+                    masterRingFromDeg={desc.ring.fromDeg}
+                    dockFields={renderDockWheelFields(desc, t(desc.labelKey))}
                     onLiveChange={(hue, amount) => {
                       emitLiveBatch({
                         [desc.hueKey]: hue,
@@ -951,10 +915,55 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
                       emitCommitBatch({
                         [desc.hueKey]: definition.params[desc.hueKey]?.default ?? 0,
                         [desc.amountKey]: definition.params[desc.amountKey]?.default ?? 0,
+                        [desc.levelKey]: (definition.params[desc.levelKey]?.default as number) ?? 0,
                       })
                     }}
                   />
-                </KeyedField>
+                ))}
+              </div>
+            </div>
+            <div
+              className="grid shrink-0 items-center gap-x-1.5 overflow-x-auto border-t border-border/70 px-2 py-0.5"
+              style={{
+                gridTemplateColumns: `repeat(${DOCK_BOTTOM_PARAMS.length}, minmax(3.5rem, 1fr))`,
+              }}
+            >
+              {DOCK_BOTTOM_PARAMS.map(renderDockNumberControl)}
+            </div>
+          </div>
+        ) : (
+          <div className="px-2 pb-2">
+            <div ref={wheelGridRef} className="grid grid-cols-3 gap-1">
+              {WHEEL_DESCRIPTORS.map((desc) => (
+                <WheelControl
+                  key={desc.labelKey}
+                  itemIds={keyedOn.itemIds}
+                  discLanes={lanesOf([desc.hueKey, desc.amountKey])}
+                  resetLanes={lanesOf([desc.hueKey, desc.amountKey])}
+                  label={t(desc.labelKey)}
+                  hue={(displayParams[desc.hueKey] as number) ?? 0}
+                  amount={(displayParams[desc.amountKey] as number) ?? 0}
+                  size={wheelSize}
+                  disabled={!effect.enabled}
+                  onLiveChange={(hue, amount) => {
+                    emitLiveBatch({
+                      [desc.hueKey]: hue,
+                      [desc.amountKey]: amount,
+                    })
+                  }}
+                  onCommit={(hue, amount) => {
+                    emitCommitBatch({
+                      [desc.hueKey]: hue,
+                      [desc.amountKey]: amount,
+                    })
+                  }}
+                  onReset={() => {
+                    emitCommitBatch({
+                      [desc.hueKey]: definition.params[desc.hueKey]?.default ?? 0,
+                      [desc.amountKey]: definition.params[desc.amountKey]?.default ?? 0,
+                    })
+                  }}
+                />
               ))}
             </div>
           </div>
