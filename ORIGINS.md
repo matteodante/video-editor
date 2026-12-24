@@ -887,6 +887,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/utils/text-field.ts` | `v2` | whether a key pressed on an element edits text |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.ts` | `v2` | pure `data:` URL to `Blob` decoder avoiding raw `fetch` |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.test.ts` | `v2` | Vitest specs for `dataUrlToBlob` |
+| `desktop/packages/editor-ui/src/shared/utils/missing-extension-files.ts` | `v2` | collects deduplicated missing extension-managed files across root and nested compositions |
+| `desktop/packages/editor-ui/src/shared/utils/missing-extension-files.test.ts` | `v2` | Vitest specs for missing extension files in toolbar, export preflight, and range-checked native export |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `desktop/packages/editor-ui/src/features/keyframes/components/keyframe-toggle.test.tsx` | `v2` | Vitest regression specs for post-split KeyframeToggle playhead bounds and locale-neutral selectors |
 | `desktop/packages/editor-ui/src/features/preview/hooks/use-throttled-frame.test.ts` | `v2` | Vitest regression specs for paused seek delivery and trailing scrub updates in `useThrottledFrame` |

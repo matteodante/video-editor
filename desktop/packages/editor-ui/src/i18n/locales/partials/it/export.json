@@ -29,7 +29,9 @@
       "titleSettings": "Esporta"
     },
     "errors": {
-      "verifyCodec": "Impossibile verificare il supporto del codec per le impostazioni correnti."
+      "verifyCodec": "Impossibile verificare il supporto del codec per le impostazioni correnti.",
+      "missingShadowPiecePath": "Un frammento con ombra rimossa manca dal disco; ripristinalo prima di esportare.",
+      "missingShadowPieceFile": "Il file di un frammento con ombra rimossa è mancante o vuoto; ripristinalo o scaricalo di nuovo prima di esportare."
     },
     "progress": {
       "cancelExport": "Annulla",
@@ -230,6 +232,13 @@
           "detail_one": "{{count}} file multimediale referenziato è mancante o richiede un'autorizzazione.",
           "detail_other": "{{count}} file multimediali referenziati sono mancanti o richiedono un'autorizzazione.",
           "fix": "Ricollega i media mancanti dalla libreria multimediale prima di esportare."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "File elaborati mancanti: esportazione bloccata",
+          "detail": "{{count}} file elaborato della clip è mancante ({{clips}}).",
+          "detail_one": "{{count}} file elaborato della clip è mancante ({{clips}}).",
+          "detail_other": "{{count}} file elaborati della clip sono mancanti ({{clips}}).",
+          "fix": "Apri {{clips}} nell'ispettore della clip per ripristinare o scaricare di nuovo il file mancante prima di esportare."
         },
         "large-file-risk": {
           "title": "Previsto un file di esportazione grande",

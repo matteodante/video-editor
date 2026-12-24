@@ -29,7 +29,9 @@
       "titleSettings": "Dışa aktar"
     },
     "errors": {
-      "verifyCodec": "Mevcut ayarlar için codec desteği doğrulanamadı."
+      "verifyCodec": "Mevcut ayarlar için codec desteği doğrulanamadı.",
+      "missingShadowPiecePath": "Gölgesi temizlenmiş bir parça diskte eksik; dışa aktarmadan önce geri yükleyin.",
+      "missingShadowPieceFile": "Gölgesi temizlenmiş bir parça dosyası eksik veya boş; dışa aktarmadan önce geri yükleyin veya yeniden indirin."
     },
     "progress": {
       "cancelExport": "Dışa aktarmayı iptal et",
@@ -230,6 +232,13 @@
           "detail_one": "{{count}} başvurulan medya dosyası eksik veya izin gerekiyor.",
           "detail_other": "{{count}} başvurulan medya dosyası eksik veya izin gerekiyor.",
           "fix": "Dışa aktarmadan önce eksik medyayı Medya Kitaplığı’ndan yeniden bağlayın."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "Eksik işlenmiş dosyalar dışa aktarmayı engelliyor",
+          "detail": "{{count}} işlenmiş klip dosyası eksik ({{clips}}).",
+          "detail_one": "{{count}} işlenmiş klip dosyası eksik ({{clips}}).",
+          "detail_other": "{{count}} işlenmiş klip dosyası eksik ({{clips}}).",
+          "fix": "Dışa aktarmadan önce eksik dosyayı geri yüklemek veya yeniden indirmek için klip denetçisinde {{clips}} öğesini açın."
         },
         "large-file-risk": {
           "title": "Büyük dışa aktarma dosyası bekleniyor",

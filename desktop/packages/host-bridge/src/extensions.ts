@@ -33,6 +33,12 @@ export interface ClipSourceMark {
   readonly label: string
 }
 
+export interface MissingExtensionFile {
+  readonly id: string
+  readonly label: string
+  readonly clipName: string
+}
+
 export interface ClipInspectorTabIconProps {
   readonly className?: string
 }
@@ -241,6 +247,7 @@ export interface EditorExtensions {
   readonly clipPropertySections?: readonly ComponentType<ClipPropertySectionProps>[]
   readonly clipInspectorTabs?: readonly ClipInspectorTabExtension[]
   readonly clipSourceMarks?: (item: unknown) => readonly ClipSourceMark[]
+  readonly missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
   readonly mediaLifecycle?: MediaLifecycleExtension
   readonly animatableProperties?: AnimatablePropertiesExtension
   readonly colorProfiles?: ColorProfilesExtension

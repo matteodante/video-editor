@@ -112,6 +112,7 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 | `clipPropertySections` | Additional inspector panels for selected timeline items (rendered inside Transform) |
 | `clipInspectorTabs` | Dedicated icon tabs added to the clip inspector after 3D (`id`, `labelKey`, `icon`, `sections`, `isShown`, optional `isActive`), persisted as `ext:<id>` per workspace |
 | `clipSourceMarks` | Source-frame range marks (`startFrame`, `endFrame`, `label`) drawn as edge strips on timeline clips, mapped through trim, speed curves, and reverse |
+| `missingFilesOf` | Reports missing extension-managed files per timeline item (`id`, `label`, `clipName`) for the toolbar missing count and blocking export preflight |
 | `mediaLifecycle` | Deletion guards, media hydration, project saver hooks, and bundle export/import extras |
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |

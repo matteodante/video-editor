@@ -1,8 +1,10 @@
-import type { ExportCapabilities } from '@editor/host-bridge'
+import type { ExportCapabilities, MissingExtensionFile } from '@editor/host-bridge'
+import { getEditorExtensions } from '@/extensions'
 import type { CompositionInputProps, ExtendedExportSettings } from '@/types/export'
-import type { TimelineTrack } from '@/types/timeline'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { framesToSeconds } from '@/shared/utils/time-utils'
 import { isGifUrl, isWebpUrl } from '@/shared/utils/media-utils'
+import { collectMissingExtensionFiles } from '@/shared/utils/missing-extension-files'
 import { ensureAudioEncoderSupport } from '@/shared/media/audio-encoder-support'
 import type { ClientCodec, ClientExportSettings, ClientVideoContainer } from '../deps/renderer'
 import {
@@ -43,6 +45,8 @@ export interface AssessExportPreflightOptions {
   offlineAudioContextAvailable?: boolean
   audioEncoderSupported?: boolean
   brokenMediaIds?: string[]
+  compositions?: readonly { readonly id: string; readonly items: readonly TimelineItem[] }[]
+  missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
   smartCopyAssessment?: SmartCopyAssessment
   deliveryCodec?: string
 }
@@ -89,13 +93,34 @@ function hasAudibleItem(tracks: TimelineTrack[]): boolean {
   return false
 }
 
-function collectTimelineMediaIds(tracks: TimelineTrack[]): Set<string> {
-  const mediaIds = new Set<string>()
-  for (const track of tracks) {
-    for (const item of track.items ?? []) {
-      if ('mediaId' in item && item.mediaId) {
-        mediaIds.add(item.mediaId)
+function collectReachableItems(
+  tracks: TimelineTrack[],
+  compositions: readonly { readonly id: string; readonly items: readonly TimelineItem[] }[] = [],
+): TimelineItem[] {
+  const rootItems = tracks.flatMap((track) => track.items ?? [])
+  if (compositions.length === 0) return rootItems
+  const compById = new Map(compositions.map((comp) => [comp.id, comp]))
+  const collected: TimelineItem[] = []
+  const visited = new Set<string>()
+  const walk = (items: readonly TimelineItem[]) => {
+    for (const item of items) {
+      collected.push(item)
+      if (item.type === 'composition' && item.compositionId && !visited.has(item.compositionId)) {
+        visited.add(item.compositionId)
+        const nested = compById.get(item.compositionId)
+        if (nested) walk(nested.items)
       }
+    }
+  }
+  walk(rootItems)
+  return collected
+}
+
+function collectTimelineMediaIds(items: readonly TimelineItem[]): Set<string> {
+  const mediaIds = new Set<string>()
+  for (const item of items) {
+    if ('mediaId' in item && item.mediaId) {
+      mediaIds.add(item.mediaId)
     }
   }
   return mediaIds
@@ -464,6 +489,8 @@ export async function assessExportPreflight({
   offlineAudioContextAvailable = typeof OfflineAudioContext !== 'undefined',
   audioEncoderSupported,
   brokenMediaIds = [],
+  compositions = [],
+  missingFilesOf = getEditorExtensions().missingFilesOf,
   smartCopyAssessment,
   deliveryCodec,
 }: AssessExportPreflightOptions): Promise<ExportPreflightResult> {
@@ -487,10 +514,12 @@ export async function assessExportPreflight({
     deliveryCodec,
   )
   const tracks = composition.tracks ?? []
-  const referencedMediaIds = collectTimelineMediaIds(tracks)
+  const reachableItems = collectReachableItems(tracks, compositions)
+  const referencedMediaIds = collectTimelineMediaIds(reachableItems)
   const brokenReferencedCount = brokenMediaIds.filter((mediaId) =>
     referencedMediaIds.has(mediaId),
   ).length
+  const missingExtensionFiles = collectMissingExtensionFiles(reachableItems, [], missingFilesOf)
 
   if (durationFrames <= 0) {
     checks.push({
@@ -521,6 +550,19 @@ export async function assessExportPreflight({
       detailKey: 'export.preflight.checks.missing-media-blocks-export.detail',
       detailParams: { count: brokenReferencedCount },
       fixKey: 'export.preflight.checks.missing-media-blocks-export.fix',
+    })
+  }
+
+  if (missingExtensionFiles.files.length > 0) {
+    const clips = missingExtensionFiles.clipNames.join(', ')
+    checks.push({
+      id: 'missing-extension-files-blocks-export',
+      severity: 'error',
+      titleKey: 'export.preflight.checks.missing-extension-files-blocks-export.title',
+      detailKey: 'export.preflight.checks.missing-extension-files-blocks-export.detail',
+      detailParams: { count: missingExtensionFiles.files.length, clips },
+      fixKey: 'export.preflight.checks.missing-extension-files-blocks-export.fix',
+      fixParams: { clips },
     })
   }
 

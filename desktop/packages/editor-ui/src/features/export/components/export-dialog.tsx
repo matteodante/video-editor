@@ -20,6 +20,7 @@ import {
 import { useRenderQueueStore, type RenderJob } from '../stores/render-queue-store'
 import {
   getActiveExportSequenceId,
+  getEffectiveCompositionsForExport,
   getExportableSequence,
   listExportableSequences,
   type ExportableSequence,
@@ -695,6 +696,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       durationFrames: exportRange.duration,
       supportedVideoCodecs: supportedVideoCodecs ?? [],
       brokenMediaIds,
+      compositions: getEffectiveCompositionsForExport(),
       smartCopyAssessment,
       ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
     }).then((result) => {

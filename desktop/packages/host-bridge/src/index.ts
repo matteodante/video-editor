@@ -140,6 +140,7 @@ export type {
   EditorExtensions,
   LogoProps,
   MediaLifecycleExtension,
+  MissingExtensionFile,
   PreviewOverlayProps,
   SdkExtension,
   TelemetryExtension,

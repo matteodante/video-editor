@@ -11,9 +11,10 @@ import {
 } from './alpha-delivery'
 import {
   buildProjectMediaMap,
-  collectShadowPiecePaths,
   safePieceRelativePath,
 } from '@/shared/projects/media-map'
+import { i18n } from '@/i18n'
+import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
@@ -352,25 +353,149 @@ function mapNativeCodecs(
   return { codec: 'hevc_main10', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
 }
 
+interface SerializedPiece {
+  readonly jobId?: unknown
+  readonly path?: unknown
+  readonly startFrame?: unknown
+  readonly frames?: unknown
+}
+
+interface SerializedTimelineItem extends ClipTiming {
+  readonly id?: unknown
+  readonly trackId?: unknown
+  readonly visible?: unknown
+  readonly from?: unknown
+  readonly durationInFrames?: number
+  readonly compositionId?: unknown
+  readonly timeRemap?: unknown
+  readonly motionBlur?: { readonly shutterDegrees?: number; readonly smoothSlowMotion?: unknown }
+  readonly shadowRemoval?: { readonly pieces?: unknown } | null
+}
+
+interface SerializedTimelineScope {
+  readonly id?: unknown
+  readonly fps?: unknown
+  readonly tracks?: ReadonlyArray<{ readonly id?: unknown; readonly visible?: unknown }>
+  readonly items?: readonly unknown[]
+}
+
+function collectShadowPiecesInRange(
+  parsed: {
+    readonly metadata?: { readonly fps?: unknown }
+    readonly timeline?: SerializedTimelineScope & { readonly compositions?: readonly SerializedTimelineScope[] }
+  },
+  fromFrame: number,
+  toFrame: number,
+): SerializedPiece[] {
+  const timeline = parsed.timeline
+  if (!timeline) return []
+  const rootFps =
+    typeof parsed.metadata?.fps === 'number' && parsed.metadata.fps > 0 ? parsed.metadata.fps : 30
+  const compById = new Map<string, SerializedTimelineScope>()
+  for (const comp of timeline.compositions ?? []) {
+    if (typeof comp.id === 'string' && comp.id) compById.set(comp.id, comp)
+  }
+
+  const needed: SerializedPiece[] = []
+  const visiting = new Set<string>()
+
+  const scanScope = (
+    scope: SerializedTimelineScope,
+    scopeStart: number,
+    scopeEnd: number,
+    scopeFps: number,
+  ) => {
+    const hiddenTracks = new Set<string>()
+    for (const track of scope.tracks ?? []) {
+      if (typeof track.id === 'string' && track.visible === false) hiddenTracks.add(track.id)
+    }
+    for (const raw of scope.items ?? []) {
+      if (!raw || typeof raw !== 'object') continue
+      const item = raw as SerializedTimelineItem
+      if (item.visible === false) continue
+      if (typeof item.trackId === 'string' && hiddenTracks.has(item.trackId)) continue
+      const itemFrom = typeof item.from === 'number' && Number.isFinite(item.from) ? item.from : 0
+      const itemDuration =
+        typeof item.durationInFrames === 'number' && Number.isFinite(item.durationInFrames)
+          ? item.durationInFrames
+          : 0
+      const overlapStart = Math.max(itemFrom, scopeStart)
+      const overlapEnd = Math.min(itemFrom + itemDuration, scopeEnd)
+      if (!(overlapEnd > overlapStart)) continue
+
+      const firstClip = Math.max(0, Math.floor(overlapStart - itemFrom))
+      const lastClip = Math.min(Math.floor(itemDuration) - 1, Math.ceil(overlapEnd - itemFrom) - 1)
+      if (lastClip < firstClip) continue
+
+      if (item.type === 'composition' && typeof item.compositionId === 'string') {
+        if (visiting.has(item.compositionId)) continue
+        const comp = compById.get(item.compositionId)
+        if (!comp) continue
+        const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
+        visiting.add(item.compositionId)
+        try {
+          if (item.timeRemap !== undefined) {
+            scanScope(comp, 0, Number.POSITIVE_INFINITY, compFps)
+          } else {
+            const s0 = clipSourcePosition(item, firstClip, scopeFps).frame
+            const s1 = clipSourcePosition(item, lastClip, scopeFps).frame
+            scanScope(comp, Math.max(0, Math.min(s0, s1)), Math.max(s0, s1) + 1, compFps)
+          }
+        } finally {
+          visiting.delete(item.compositionId)
+        }
+        continue
+      }
+
+      if (item.type !== 'video') continue
+      const pieces = item.shadowRemoval?.pieces
+      if (!Array.isArray(pieces) || pieces.length === 0) continue
+
+      const s0 = clipSourcePosition(item, firstClip, scopeFps).frame
+      const s1 = clipSourcePosition(item, lastClip, scopeFps).frame
+      const hasMotionBlur =
+        item.motionBlur !== undefined &&
+        ((item.motionBlur.shutterDegrees ?? 0) > 0 || item.motionBlur.smoothSlowMotion !== undefined)
+      const pad = hasMotionBlur ? 2 : 0
+      const srcMin = Math.min(s0, s1) - pad
+      const srcMax = Math.max(s0, s1) + pad
+
+      for (const rawPiece of pieces) {
+        if (!rawPiece || typeof rawPiece !== 'object') continue
+        const piece = rawPiece as SerializedPiece
+        const pieceStart = typeof piece.startFrame === 'number' ? piece.startFrame : 0
+        const pieceFrames = typeof piece.frames === 'number' ? piece.frames : 0
+        if (pieceFrames > 0 && pieceStart <= srcMax && pieceStart + pieceFrames > srcMin) {
+          needed.push(piece)
+        }
+      }
+    }
+  }
+
+  scanScope(timeline, fromFrame, toFrame, rootFps)
+  return needed
+}
+
 export async function assertShadowPiecesPresent(
   projectJson: string,
   mediaFiles: Record<string, string>,
+  range?: { readonly fromFrame?: number; readonly toFrame?: number },
 ): Promise<void> {
   const statPaths = typeof window !== 'undefined' ? window.editorHost?.files?.statPaths : undefined
   if (!statPaths) return
-  let parsed: { timeline?: { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> } }
+  let parsed: {
+    metadata?: { fps?: unknown }
+    timeline?: SerializedTimelineScope & { compositions?: SerializedTimelineScope[] }
+  }
   try {
     parsed = JSON.parse(projectJson) as typeof parsed
   } catch {
     return
   }
-  const items: unknown[] = [
-    ...(Array.isArray(parsed.timeline?.items) ? parsed.timeline.items : []),
-    ...(Array.isArray(parsed.timeline?.compositions)
-      ? parsed.timeline.compositions.flatMap((c) => (Array.isArray(c.items) ? c.items : []))
-      : []),
-  ]
-  const pieces = collectShadowPiecePaths(items)
+  const fromFrame = range?.fromFrame != null ? Math.max(0, Math.round(range.fromFrame)) : 0
+  const toFrame =
+    range?.toFrame != null ? Math.max(fromFrame, Math.round(range.toFrame)) : Number.POSITIVE_INFINITY
+  const pieces = collectShadowPiecesInRange(parsed, fromFrame, toFrame)
   if (pieces.length === 0) return
 
   const cleanRoot = getWorkspaceRoot()?.replace(/[/\\]+$/, '') ?? null
@@ -383,7 +508,11 @@ export async function assertShadowPiecesPresent(
       (jobId && mediaFiles[jobId]) ||
       (cleanRoot && rawPath ? `${cleanRoot}/${rawPath}` : '')
     if (!mapped) {
-      throw new Error('A shadow-removed piece is missing from disk; restore it before exporting.')
+      throw new Error(
+        i18n.t('export.errors.missingShadowPiecePath', {
+          defaultValue: 'A shadow-removed piece is missing from disk; restore it before exporting.',
+        }),
+      )
     }
     if (!candidatePaths.includes(mapped)) candidatePaths.push(mapped)
   }
@@ -392,7 +521,12 @@ export async function assertShadowPiecesPresent(
   for (const p of candidatePaths) {
     const info = stats[p]
     if (!info || info.size <= 0) {
-      throw new Error('A shadow-removed piece file is missing or empty; restore or re-download it before exporting.')
+      throw new Error(
+        i18n.t('export.errors.missingShadowPieceFile', {
+          defaultValue:
+            'A shadow-removed piece file is missing or empty; restore or re-download it before exporting.',
+        }),
+      )
     }
   }
 }
@@ -428,7 +562,10 @@ export async function runRender({
   }
 
   const payload = nativePayload ?? buildNativeProjectPayload()
-  await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles)
+  await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles, {
+    fromFrame: payload.fromFrame,
+    toFrame: payload.toFrame,
+  })
   const { codec, audioCodec, mimeType } = mapNativeCodecs(
     clientSettings,
     native?.format,
