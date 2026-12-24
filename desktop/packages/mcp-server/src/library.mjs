@@ -81,7 +81,7 @@ export const LIBRARY_TOOLS = [
     name: 'create_project',
     title: "Create a project in the app's library",
     description:
-      "Create a project in the desktop app's library, optionally from an existing project.json and with media files linked to it. Without width, height and fps the canvas follows the first video. Returns the `projectPath` to edit with `run`.",
+      "Create a project in the desktop app's library, optionally from an existing project.json and with media files linked to it. If `workspace` explicitly names a missing or empty folder, it is initialized as a new project library. Without width, height and fps the canvas follows the first video. Returns the `projectPath` to edit with `run`.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -160,8 +160,11 @@ async function appWorkspace(appTitle) {
   return path.join(os.homedir(), 'Documents', `${appTitle} Projects`)
 }
 
-async function resolveWorkspace(explicit) {
-  const named = explicit || process.env.EDITOR_WORKSPACE
+const WORKSPACE_SCHEMA_VERSION = '2.0'
+
+async function resolveWorkspace(explicit, { allowInit = false } = {}) {
+  const hasExplicit = typeof explicit === 'string' && explicit.trim().length > 0
+  const named = hasExplicit ? explicit : process.env.EDITOR_WORKSPACE
   const root = named
     ? path.resolve(named)
     : process.env.EDITOR_APP_TITLE
@@ -170,10 +173,27 @@ async function resolveWorkspace(explicit) {
   if (!root) {
     throw new Error('No project library: pass `workspace` or set EDITOR_WORKSPACE.')
   }
-  if (!existsSync(path.join(root, MARKER))) {
-    throw new Error(`Not a project library: ${root} (the desktop app sets one up the first time it opens the folder).`)
+  if (existsSync(path.join(root, MARKER))) {
+    return { root, needsInit: false }
   }
-  return root
+  if (allowInit && hasExplicit) {
+    let stat = null
+    try {
+      stat = await fs.stat(root)
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err
+    }
+    if (!stat) {
+      return { root, needsInit: true }
+    }
+    if (stat.isDirectory()) {
+      const entries = await fs.readdir(root)
+      if (entries.length === 0) {
+        return { root, needsInit: true }
+      }
+    }
+  }
+  throw new Error(`Not a project library: ${root} (the desktop app sets one up the first time it opens the folder).`)
 }
 
 const projectFile = (root, id) => path.join(root, 'projects', id, 'project.json')
@@ -504,11 +524,15 @@ const newTracks = () =>
 async function createProject(args, { editor }) {
   const name = typeof args.name === 'string' ? args.name.trim() : ''
   if (!name || name.length > 100) throw new Error('`name` is required, up to 100 characters.')
-  const root = await resolveWorkspace(args.workspace)
+  const { root, needsInit } = await resolveWorkspace(args.workspace, { allowInit: true })
   const source = args.from ? await readSourceProject(args.from) : null
   const files = filesArg(args.files, false).filter((f) => !source?.media.some((m) => sameFsPath(m.filePath, f)))
   const media = await planMedia(root, [...(source?.media ?? []), ...files.map((filePath) => ({ filePath }))], editor)
   const canvas = canvasFor(args, source?.doc.metadata, media)
+  if (needsInit) {
+    await fs.mkdir(root, { recursive: true })
+    await writeJson(path.join(root, MARKER), { schemaVersion: WORKSPACE_SCHEMA_VERSION, createdAt: Date.now() })
+  }
   await writeMedia(root, media, editor)
 
   const { thumbnail: _t, thumbnailId: _i, ...copied } = source?.doc ?? {}
@@ -578,7 +602,7 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath }) 
 }
 
 async function listProjects(args) {
-  const root = await resolveWorkspace(args.workspace)
+  const { root } = await resolveWorkspace(args.workspace)
   const filter = String(args.filter ?? '').trim().toLowerCase()
   const projects = (await readProjects(root)).filter((p) => String(p.name ?? '').toLowerCase().includes(filter))
   return {

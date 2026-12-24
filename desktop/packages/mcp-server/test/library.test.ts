@@ -271,3 +271,47 @@ test('import_media re-probes a modified file while keeping its id, createdAt, an
   expect(link.fileSize).toBe('longer-re-rendered-clip'.length)
   expect(link.fileLastModified).toBe(1_700_001_000_000)
 })
+
+test('create_project initializes an explicitly named missing or empty workspace folder, while projects never does', async () => {
+  const freshDir = path.join(dir, 'brand-new-library')
+  const emptyDir = path.join(dir, 'empty-library')
+  await mkdir(emptyDir)
+
+  // `projects` must never create or initialize folders.
+  await expect(call('projects', { workspace: freshDir })).rejects.toThrow(/Not a project library/)
+  await expect(call('projects', { workspace: emptyDir })).rejects.toThrow(/Not a project library/)
+  expect(await readdir(emptyDir)).toEqual([])
+
+  // `EDITOR_WORKSPACE` without explicit `workspace` must also refuse a missing folder.
+  const prevEnv = process.env.EDITOR_WORKSPACE
+  process.env.EDITOR_WORKSPACE = freshDir
+  try {
+    await expect(call('create_project', { name: 'EnvOnly' })).rejects.toThrow(/Not a project library/)
+  } finally {
+    if (prevEnv === undefined) delete process.env.EDITOR_WORKSPACE
+    else process.env.EDITOR_WORKSPACE = prevEnv
+  }
+
+  // Failed create_project (bad media) leaves the missing folder uncreated.
+  await expect(
+    call('create_project', { name: 'Fail', files: [path.join(dir, 'missing.mp4')], workspace: freshDir }),
+  ).rejects.toThrow(/does not exist/)
+  await expect(readdir(freshDir)).rejects.toThrow()
+
+  // Explicit missing folder is initialized with schemaVersion 2.0 marker and readable by the app.
+  const made1 = await call('create_project', { name: 'Fresh', files: [clip], workspace: freshDir })
+  const marker1 = JSON.parse(await readFile(path.join(freshDir, '.freecut-workspace.json'), 'utf8'))
+  expect(marker1.schemaVersion).toBe('2.0')
+  expect(typeof marker1.createdAt).toBe('number')
+  expect((await call('projects', { workspace: freshDir })).projects.map((p: { projectId: string }) => p.projectId)).toEqual([
+    made1.projectId,
+  ])
+
+  // Explicit empty folder is also initialized cleanly.
+  const made2 = await call('create_project', { name: 'FromEmpty', workspace: emptyDir })
+  const marker2 = JSON.parse(await readFile(path.join(emptyDir, '.freecut-workspace.json'), 'utf8'))
+  expect(marker2.schemaVersion).toBe('2.0')
+  expect((await call('projects', { workspace: emptyDir })).projects.map((p: { projectId: string }) => p.projectId)).toEqual([
+    made2.projectId,
+  ])
+})
