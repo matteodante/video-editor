@@ -528,6 +528,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/composition-3d.test.ts` | `v2` | Vitest specs for finding 3D content in a composition |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/clip-lock-note.tsx` | `v2` | note with the Unlock button for clips on a locked track |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/use-open-canvas.ts` | `v2` | canvas of the open composition or of the project, for the clip inspector |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/extension-tabs.ts` | `v2` | ordering, persistence, and fallback helpers for extension clip inspector tabs |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/extension-tabs.test.tsx` | `v2` | Vitest specs for extension clip inspector tabs and core LooksSection mount |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/components/resize-canvas.ts` | `v2` | canvas size after one side is typed, with the proportions kept or not |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/components/resize-canvas.test.ts` | `v2` | Vitest specs for typed canvas sizes |
 | `desktop/packages/editor-ui/src/features/timeline/stores/composition-controls-session.test.ts` | `v2` | Vitest specs for template promotion, instance overrides and package import through the session |

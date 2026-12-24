@@ -109,7 +109,8 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 | `brand` | Custom `appName`, `Logo` component, `mcpServerName`, CSS theme variables, and extra license notice sections |
 | `i18nOverrides` | Per-locale translation overrides merged at runtime via `applyI18nOverrides` |
 | `previewOverlays` | Interactive canvas/DOM overlays rendered over `<VideoViewport/>` with exact player/project coordinates and optional `viewportKey` (`'program' \| 'source' \| 'trim-in' \| 'trim-out' \| 'multicam' \| 'second-monitor' \| 'scopes'`) |
-| `clipPropertySections` | Additional inspector panels for selected timeline items |
+| `clipPropertySections` | Additional inspector panels for selected timeline items (rendered inside Transform) |
+| `clipInspectorTabs` | Dedicated icon tabs added to the clip inspector after 3D (`id`, `labelKey`, `icon`, `sections`, `isShown`, optional `isActive`), persisted as `ext:<id>` per workspace |
 | `mediaLifecycle` | Deletion guards, media hydration, project saver hooks, and bundle export/import extras |
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |

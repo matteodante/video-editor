@@ -131,6 +131,8 @@ export * from './scene3d'
 export type {
   AnimatablePropertiesExtension,
   BrandExtension,
+  ClipInspectorTabExtension,
+  ClipInspectorTabIconProps,
   ClipPropertySectionProps,
   ColorProfileOption,
   ColorProfilesExtension,
