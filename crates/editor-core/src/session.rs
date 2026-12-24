@@ -12,8 +12,9 @@ use crate::commands::dispatch::{
 use crate::commands::types::{CompStackSnapshot, RedoCompositionSnapshot, RedoCompositionState};
 use crate::commands::{
     COMMAND_CATALOG, Command, InverseOp, InversePair, SessionDelta, SessionError, apply_inverse,
-    execute, validate_timeline_invariants,
+    execute_with_lookups, validate_timeline_invariants,
 };
+use crate::compose::SceneLookups;
 use crate::project::Project;
 use crate::project::io::{
     ShadowRemovalDiff, ShadowRemovalMap, extract_ui_meta_from_project_json,
@@ -193,6 +194,15 @@ impl Session {
         cmd: Command,
         base_revision: Option<u64>,
     ) -> Result<SessionDelta, SessionError> {
+        self.apply_with_lookups(cmd, base_revision, SceneLookups::default())
+    }
+
+    pub fn apply_with_lookups(
+        &mut self,
+        cmd: Command,
+        base_revision: Option<u64>,
+        lookups: SceneLookups<'_>,
+    ) -> Result<SessionDelta, SessionError> {
         if let Some(expected) = base_revision
             && expected != self.revision
         {
@@ -202,7 +212,7 @@ impl Session {
             });
         }
         let comp_key = cmd.composition_id().map(str::to_owned);
-        let (undo_op, mut delta) = execute(&mut self.project, &cmd)?;
+        let (undo_op, mut delta) = execute_with_lookups(&mut self.project, &cmd, lookups)?;
         let (old_shadow_removals, old_ui_meta) = self.sync_sidecars(&cmd, &undo_op);
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
@@ -236,8 +246,17 @@ impl Session {
     /// The project as `cmd` would leave it. The session keeps nothing of it: no revision, no undo
     /// step.
     pub fn preview(&self, cmd: &Command) -> Result<Project, SessionError> {
+        self.preview_with_lookups(cmd, SceneLookups::default())
+    }
+
+    /// Like [`Self::preview`], supplying optional font and 3D model-bounds lookups.
+    pub fn preview_with_lookups(
+        &self,
+        cmd: &Command,
+        lookups: SceneLookups<'_>,
+    ) -> Result<Project, SessionError> {
         let mut project = self.project.clone();
-        execute(&mut project, cmd)?;
+        execute_with_lookups(&mut project, cmd, lookups)?;
         Ok(project)
     }
 
@@ -385,6 +404,14 @@ impl Session {
     }
 
     pub fn redo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
+        self.redo_with_lookups(composition_id, SceneLookups::default())
+    }
+
+    pub fn redo_with_lookups(
+        &mut self,
+        composition_id: Option<&str>,
+        lookups: SceneLookups<'_>,
+    ) -> Result<SessionDelta, SessionError> {
         let comp_key = composition_id.map(str::to_owned);
         let pair = self
             .redo_stacks
@@ -421,16 +448,17 @@ impl Session {
             .as_ref()
             .is_some_and(|rs| !rs.compositions.is_empty())
             .then(|| self.project.clone());
-        let (undo_op, mut delta) = match execute(&mut self.project, &pair.cmd_replay) {
-            Ok(res) => res,
-            Err(err) => {
-                self.redo_stacks
-                    .entry(comp_key)
-                    .or_default()
-                    .push(Arc::new(pair));
-                return Err(err);
-            }
-        };
+        let (undo_op, mut delta) =
+            match execute_with_lookups(&mut self.project, &pair.cmd_replay, lookups) {
+                Ok(res) => res,
+                Err(err) => {
+                    self.redo_stacks
+                        .entry(comp_key)
+                        .or_default()
+                        .push(Arc::new(pair));
+                    return Err(err);
+                }
+            };
 
         let mut overlaid_comp_ids: Vec<String> = Vec::new();
         if let Some(rs) = pair.redo_state.as_ref()

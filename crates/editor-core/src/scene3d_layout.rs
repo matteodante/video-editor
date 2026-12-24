@@ -137,19 +137,189 @@ impl Placed {
     }
 }
 
+/// Local-space 8 corners and center of a glTF model's bounding box scaled by `model_ref.scale`.
+fn gltf_local_box(scene: &Scene<'_>, layer: &Layer) -> Option<(Vec3, [Vec3; 8])> {
+    let Content::GltfModel(model_ref) = &layer.content else {
+        return None;
+    };
+    let (min, max) = scene.model_bounds?.model_bounds(&model_ref.media_id)?;
+    let s = (model_ref.scale as f32).max(1e-4);
+    let lo = Vec3::from_array(min) * s;
+    let hi = Vec3::from_array(max) * s;
+    if !lo.is_finite() || !hi.is_finite() {
+        return None;
+    }
+    let corners = [
+        Vec3::new(lo.x, lo.y, lo.z),
+        Vec3::new(hi.x, lo.y, lo.z),
+        Vec3::new(hi.x, hi.y, lo.z),
+        Vec3::new(lo.x, hi.y, lo.z),
+        Vec3::new(lo.x, lo.y, hi.z),
+        Vec3::new(hi.x, lo.y, hi.z),
+        Vec3::new(hi.x, hi.y, hi.z),
+        Vec3::new(lo.x, hi.y, hi.z),
+    ];
+    Some(((lo + hi) * 0.5, corners))
+}
+
+/// Local-space 4 corners and center of a text layer's laid-out glyph bounds when a `Measurer` is
+/// available (`compose::text_rect`). Falls back to `None` for empty text or when no measurer exists.
+fn text_local_rect(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    frame: i64,
+    local: &ResolvedTransform3D,
+) -> Option<(Vec3, [Vec3; 4])> {
+    let Content::Text(style) = &layer.content else {
+        return None;
+    };
+    let measurer = scene.measurer?;
+    let style_at =
+        crate::graph::text_style(scene, layer, style, scene.frame_time(frame), scene.fps)
+            .unwrap_or_else(|_| style.clone());
+    let [left, top, rw, rh] =
+        crate::compose::text_rect(&style_at, local.width, local.height, measurer);
+    if !rw.is_finite() || !rh.is_finite() || rw <= 0.0 || rh <= 0.0 {
+        return None;
+    }
+    let x0 = (-local.width * 0.5 + left) as f32;
+    let x1 = x0 + rw as f32;
+    let y0 = (-local.height * 0.5 + top) as f32;
+    let y1 = y0 + rh as f32;
+    let corners = [
+        Vec3::new(x0, y0, 0.0),
+        Vec3::new(x1, y0, 0.0),
+        Vec3::new(x1, y1, 0.0),
+        Vec3::new(x0, y1, 0.0),
+    ];
+    Some((Vec3::new((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0), corners))
+}
+
 /// The middle and the corners of a layer in the scene; `None` for a flat one.
 pub(crate) fn layer_box(
     scene: &Scene<'_>,
     layer: &Layer,
     frame: i64,
-) -> Option<(DVec3, [DVec3; 4])> {
+) -> Option<(DVec3, Vec<DVec3>)> {
     is_3d(layer).then(|| {
         let placed = Placed::at(scene, layer, frame);
+        if let Some((center, corners)) = gltf_local_box(scene, layer) {
+            let world_center = placed.world.transform_point3(center).as_dvec3();
+            let world_corners = corners
+                .iter()
+                .map(|c| placed.world.transform_point3(*c).as_dvec3())
+                .collect();
+            return (world_center, world_corners);
+        }
+        if let Some((center, corners)) = text_local_rect(scene, layer, frame, &placed.local) {
+            let world_center = placed.world.transform_point3(center).as_dvec3();
+            let world_corners = corners
+                .iter()
+                .map(|c| placed.world.transform_point3(*c).as_dvec3())
+                .collect();
+            return (world_center, world_corners);
+        }
         let corners = placed
             .corners()
-            .map(|c| placed.world.transform_point3(c).as_dvec3());
+            .into_iter()
+            .map(|c| placed.world.transform_point3(c).as_dvec3())
+            .collect();
         (placed.center().as_dvec3(), corners)
     })
+}
+
+const BOX_FACES: [[usize; 4]; 6] = [
+    [0, 1, 2, 3],
+    [4, 5, 6, 7],
+    [0, 1, 5, 4],
+    [2, 3, 7, 6],
+    [0, 3, 7, 4],
+    [1, 2, 6, 5],
+];
+
+/// Projects the 8 corners of a 3D bounding box into a near-clipped 2D convex hull in canvas
+/// pixels, along with the camera-space nearness of the closest visible part.
+fn box_outline_and_nearness(
+    world: Mat4,
+    corners: &[Vec3; 8],
+    view_proj: Mat4,
+    depth_view: Option<Mat4>,
+    canvas: (f32, f32),
+) -> (Vec<[f32; 2]>, [f64; 3]) {
+    let world_pts = corners.map(|c| world.transform_point3(c));
+    let clip_pts = world_pts.map(|p| view_proj * p.extend(1.0));
+    let mut projected: Vec<[f32; 2]> = Vec::with_capacity(24);
+    let mut max_inv_w = f64::NEG_INFINITY;
+    for face in BOX_FACES {
+        let quad = face.map(|i| clip_pts[i]);
+        let seen = cut(&cut(&quad, |p| p.w - NEAR_W), |p| p.z);
+        for p in seen {
+            if p.w >= NEAR_W {
+                max_inv_w = max_inv_w.max(1.0 / f64::from(p.w));
+                projected.push([
+                    (p.x / p.w * 0.5 + 0.5) * canvas.0,
+                    (0.5 - p.y / p.w * 0.5) * canvas.1,
+                ]);
+            }
+        }
+    }
+    let hull = convex_hull_2d(&mut projected);
+    let near = if let Some(view) = depth_view {
+        world_pts
+            .iter()
+            .map(|p| -f64::from((view * p.extend(1.0)).z))
+            .fold(f64::NEG_INFINITY, f64::max)
+    } else {
+        max_inv_w
+    };
+    let near_val = if near.is_finite() {
+        near
+    } else {
+        f64::from(f32::MIN)
+    };
+    (hull, [0.0, 0.0, near_val])
+}
+
+/// 2D monotone-chain convex hull (Andrew's algorithm).
+fn convex_hull_2d(points: &mut [[f32; 2]]) -> Vec<[f32; 2]> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| -> f64 {
+        f64::from(a[0] - o[0]) * f64::from(b[1] - o[1])
+            - f64::from(a[1] - o[1]) * f64::from(b[0] - o[0])
+    };
+    let mut lower: Vec<[f32; 2]> = Vec::with_capacity(points.len());
+    for &p in points.iter() {
+        if lower
+            .last()
+            .is_some_and(|l| (l[0] - p[0]).abs() < 1e-4 && (l[1] - p[1]).abs() < 1e-4)
+        {
+            continue;
+        }
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<[f32; 2]> = Vec::with_capacity(points.len());
+    for &p in points.iter().rev() {
+        if upper
+            .last()
+            .is_some_and(|u| (u[0] - p[0]).abs() < 1e-4 && (u[1] - p[1]).abs() < 1e-4)
+        {
+            continue;
+        }
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
 }
 
 fn layout(
@@ -161,15 +331,29 @@ fn layout(
     canvas: (f32, f32),
 ) -> LayerLayout3d {
     let placed = Placed::at(scene, layer, frame);
-    let corners = placed
-        .corners()
-        .map(|c| view_proj * placed.world * c.extend(1.0));
-    let center = placed.center().to_array();
-    let Placed {
-        local,
-        parent,
-        world,
-    } = placed;
+    let gltf_box = gltf_local_box(scene, layer);
+    let (layer_outline, layer_nearness, center) = if let Some((local_center, corners)) = gltf_box {
+        let (hull, near) =
+            box_outline_and_nearness(placed.world, &corners, view_proj, depth_view, canvas);
+        let world_center = placed.world.transform_point3(local_center).to_array();
+        (hull, near, world_center)
+    } else {
+        let corners = placed
+            .corners()
+            .map(|c| view_proj * placed.world * c.extend(1.0));
+        let near = if matches!(layer.content, Content::GltfModel(_)) {
+            // Unloaded model: keep the canvas fallback behind every real layer.
+            [0.0, 0.0, f64::from(f32::MIN)]
+        } else {
+            nearness(
+                view_proj * placed.world,
+                depth_view.map(|view| view * placed.world),
+                canvas,
+            )
+        };
+        (outline(&corners, canvas), near, placed.center().to_array())
+    };
+    let Placed { local, parent, .. } = placed;
     // The drawing scale carries a flip as a minus sign; the stored one does not.
     let (flip_x, flip_y) = layer
         .transform
@@ -178,18 +362,9 @@ fn layout(
     LayerLayout3d {
         id: layer.id.clone(),
         view_proj: (view_proj * parent).to_cols_array(),
-        outline: outline(&corners, canvas),
+        outline: layer_outline,
         bin: 0,
-        nearness: if matches!(layer.content, Content::GltfModel(_)) {
-            // Its outline is the canvas and not the mesh, so any other layer there goes first.
-            [0.0, 0.0, f64::from(f32::MIN)]
-        } else {
-            nearness(
-                view_proj * world,
-                depth_view.map(|view| view * world),
-                canvas,
-            )
-        },
+        nearness: layer_nearness,
         size: [local.width, local.height],
         center,
         position: local.position.to_array(),
@@ -443,5 +618,140 @@ mod tests {
         let clip = Mat4::from_cols_array(&child.view_proj) * Vec4::new(50.0, 0.0, 0.0, 1.0);
         assert!(((clip.x / clip.w * 0.5 + 0.5) * 1000.0 - 650.0).abs() < 0.1);
         assert_eq!(child.position[0], 50.0);
+    }
+
+    struct StubBounds(Option<([f32; 3], [f32; 3])>);
+    impl crate::compose::ModelBoundsLookup for StubBounds {
+        fn model_bounds(&self, _media_id: &str) -> Option<([f32; 3], [f32; 3])> {
+            self.0
+        }
+    }
+
+    struct StubMeasurer;
+    impl crate::text::Measurer for StubMeasurer {
+        fn measure(&self, font: &crate::text::Font, text: &str, letter_spacing: f64) -> f64 {
+            let n = text.chars().count() as f64;
+            n * font.size * 0.5 + (n - 1.0).max(0.0) * letter_spacing
+        }
+        fn metrics(&self, font: &crate::text::Font) -> (f64, f64) {
+            (font.size * 0.8, font.size * 0.2)
+        }
+    }
+
+    #[test]
+    fn gltf_picking_uses_projected_mesh_hull_and_real_nearness_and_falls_back_when_unloaded() {
+        let gltf_item = r#"{"id": "cube", "type": "gltf", "trackId": "t0", "from": 0, "durationInFrames": 90,
+            "mediaId": "m-cube", "scale": 100, "transform3d": {"is3d": true, "position": [0, 0, -200]}}"#;
+        let items = format!("{gltf_item},{}", card("back", "[0, 0, 0]", ""));
+        let p = project(&items, EYE, "");
+
+        // Without bounds lookup, glTF falls back to the canvas behind real layers.
+        let fallback = layer_layouts_3d(
+            &p,
+            &Scene::root(&p),
+            0,
+            CameraViewPreset::ActiveCamera,
+            None,
+        );
+        let fb_cube = fallback.iter().find(|l| l.id == "cube").expect("cube");
+        let fb_back = fallback.iter().find(|l| l.id == "back").expect("back");
+        assert!(near_at(fb_cube, 500.0, 250.0) < near_at(fb_back, 500.0, 250.0));
+
+        // With bounds [-1, -1, -1]..[1, 1, 1] scaled by 100 -> [-100..100] at z = -200:
+        // front face is at z = -300 (distance 700 from eye at z = -1000, in front of card at z = 0).
+        let bounds = StubBounds(Some(([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0])));
+        let scene = Scene::root(&p).with_lookups(crate::compose::SceneLookups {
+            measurer: None,
+            model_bounds: Some(&bounds),
+        });
+        let loaded = layer_layouts_3d(&p, &scene, 0, CameraViewPreset::ActiveCamera, None);
+        let cube = loaded.iter().find(|l| l.id == "cube").expect("cube");
+        let back = loaded.iter().find(|l| l.id == "back").expect("back");
+
+        // Outline is much smaller than the full 1000x500 canvas and centered around (500, 250).
+        assert!(cube.outline.len() >= 4, "{cube:?}");
+        let min_x = cube
+            .outline
+            .iter()
+            .map(|pt| pt[0])
+            .fold(f32::INFINITY, f32::min);
+        let max_x = cube
+            .outline
+            .iter()
+            .map(|pt| pt[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            min_x > 250.0 && max_x < 750.0,
+            "expected mesh hull inside canvas, got [{min_x}, {max_x}]"
+        );
+        assert!(
+            near_at(cube, 500.0, 250.0) > near_at(back, 500.0, 250.0),
+            "cube in front of card must win nearness"
+        );
+
+        // steerCamera Frame uses the same glTF bounds lookup.
+        let s = crate::session::Session::new(p.clone(), 0);
+        let cmd = crate::commands::Command::SteerCamera {
+            composition_id: None,
+            camera_id: "eye".into(),
+            frame: 0,
+            camera_move: Box::new(crate::commands::CameraMove::Frame {
+                item_id: "cube".into(),
+            }),
+            keyed: vec![],
+        };
+        let framed = s
+            .preview_with_lookups(
+                &cmd,
+                crate::compose::SceneLookups {
+                    measurer: None,
+                    model_bounds: Some(&bounds),
+                },
+            )
+            .expect("frame gltf");
+        let framed_fallback = s.preview(&cmd).expect("frame fallback");
+        // Framing a 200px cube puts the camera much closer than framing the full 1000px canvas fallback.
+        let z_with_bounds = framed.timeline.camera("eye").unwrap().position[2];
+        let z_without_bounds = framed_fallback.timeline.camera("eye").unwrap().position[2];
+        assert!(
+            z_with_bounds > z_without_bounds + 200.0,
+            "expected bounds framing ({z_with_bounds}) much closer than canvas fallback ({z_without_bounds})"
+        );
+    }
+
+    #[test]
+    fn steer_camera_frames_real_text_box_when_measurer_is_present() {
+        let text_item = r##"{"id": "title", "type": "text", "trackId": "t0", "from": 0, "durationInFrames": 90,
+            "text": "Hi", "fontSize": 60, "color": "#ffffff",
+            "transform": {"x": 0, "y": 0, "width": 800, "height": 400},
+            "transform3d": {"is3d": true, "position": [0, 0, 0]}}"##;
+        let p = project(text_item, EYE, "");
+        let s = crate::session::Session::new(p, 0);
+        let cmd = crate::commands::Command::SteerCamera {
+            composition_id: None,
+            camera_id: "eye".into(),
+            frame: 0,
+            camera_move: Box::new(crate::commands::CameraMove::Frame {
+                item_id: "title".into(),
+            }),
+            keyed: vec![],
+        };
+        let with_fonts = s
+            .preview_with_lookups(
+                &cmd,
+                crate::compose::SceneLookups {
+                    measurer: Some(&StubMeasurer),
+                    model_bounds: None,
+                },
+            )
+            .expect("frame text with measurer");
+        let without_fonts = s.preview(&cmd).expect("frame text without measurer");
+        // Short word "Hi" inside an 800x400 box frames much closer when measured than the full 800x400 box.
+        let z_measured = with_fonts.timeline.camera("eye").unwrap().position[2];
+        let z_box = without_fonts.timeline.camera("eye").unwrap().position[2];
+        assert!(
+            z_measured > z_box + 200.0,
+            "expected measured text ({z_measured}) closer than raw box ({z_box})"
+        );
     }
 }

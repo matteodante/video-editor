@@ -494,12 +494,18 @@ impl EngineSession {
                         .transpose()
                         .map_err(|e| reason(format_session_error(&e)))?;
                     let project = previewed.as_ref().unwrap_or_else(|| api.project());
+                    let model_bounds = api.model_bounds_lookup(project);
+                    let lookups = editor_core::compose::SceneLookups {
+                        measurer: Some(&measurer),
+                        model_bounds: Some(&model_bounds),
+                    };
                     let scene = match composition_id.as_deref() {
-                        None => Some(
-                            editor_core::compose::Scene::root(project).measured(Some(&measurer)),
-                        ),
+                        None => {
+                            Some(editor_core::compose::Scene::root(project).with_lookups(lookups))
+                        }
                         Some(id) => {
                             editor_core::compose::Scene::composition(project, id, Some(&measurer))
+                                .map(|s| s.with_lookups(lookups))
                         }
                     };
                     let layout = scene.map(|scene| {

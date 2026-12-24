@@ -1,13 +1,109 @@
 //! External side-file validation and project-collection helpers for JSON `.gltf` assets.
 
 use crate::project_collect::{CollectAssetKind, CollectManifestEntry};
+use editor_core::compose::ModelBoundsLookup;
+use editor_core::project::Project;
 use serde::Deserialize;
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
 
 const GLB_MAGIC: u32 = 0x4654_6C67;
 const MAX_JSON_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BUFFER_BYTES: usize = 256 * 1024 * 1024;
+const MAX_CACHED_BOUNDS_ENTRIES: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BoundsStamp {
+    path: PathBuf,
+    len: u64,
+    mtime_nanos: u128,
+}
+
+struct BoundsCacheEntry {
+    stamp: BoundsStamp,
+    bounds: ([f32; 3], [f32; 3]),
+}
+
+fn bounds_cache() -> &'static Mutex<Vec<BoundsCacheEntry>> {
+    static CACHE: OnceLock<Mutex<Vec<BoundsCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn bounds_stamp(path: &Path) -> Option<BoundsStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime_nanos = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some(BoundsStamp {
+        path: path.to_path_buf(),
+        len: meta.len(),
+        mtime_nanos,
+    })
+}
+
+/// Records loaded glTF model AABB bounds into the bounded process-wide bounds cache.
+pub(crate) fn record_gltf_bounds_cache(path: &Path, bounds_min: [f32; 3], bounds_max: [f32; 3]) {
+    let Some(stamp) = bounds_stamp(path) else {
+        return;
+    };
+    let Ok(mut guard) = bounds_cache().lock() else {
+        return;
+    };
+    guard.retain(|e| e.stamp.path != stamp.path);
+    if guard.len() >= MAX_CACHED_BOUNDS_ENTRIES {
+        guard.remove(0);
+    }
+    guard.push(BoundsCacheEntry {
+        stamp,
+        bounds: (bounds_min, bounds_max),
+    });
+}
+
+/// Returns cached local-space AABB bounds `(min, max)` for a `.glb`/`.gltf` file, loading once on miss.
+pub fn cached_gltf_bounds(path: &Path) -> Option<([f32; 3], [f32; 3])> {
+    let stamp = bounds_stamp(path)?;
+    if let Ok(mut guard) = bounds_cache().lock()
+        && let Some(pos) = guard.iter().position(|e| e.stamp == stamp)
+    {
+        let entry = guard.remove(pos);
+        let bounds = entry.bounds;
+        guard.push(entry);
+        return Some(bounds);
+    }
+    let loaded = crate::gltf_loader::load_gltf_file(path).ok()?;
+    let bounds = (loaded.bounds_min, loaded.bounds_max);
+    record_gltf_bounds_cache(path, bounds.0, bounds.1);
+    Some(bounds)
+}
+
+/// Resolves glTF local-space mesh bounds by `media_id` using the session's resolved media paths.
+pub struct MediaBoundsLookup {
+    paths: HashMap<String, PathBuf>,
+}
+
+impl MediaBoundsLookup {
+    pub fn from_project(project: &Project, media_files: &HashMap<String, PathBuf>) -> Self {
+        let mut paths = HashMap::with_capacity(project.media.len() + media_files.len());
+        for (id, p) in &project.media {
+            paths.insert(id.clone(), PathBuf::from(p));
+        }
+        for (id, p) in media_files {
+            paths.insert(id.clone(), p.clone());
+        }
+        Self { paths }
+    }
+}
+
+impl ModelBoundsLookup for MediaBoundsLookup {
+    fn model_bounds(&self, media_id: &str) -> Option<([f32; 3], [f32; 3])> {
+        let path = self.paths.get(media_id)?;
+        cached_gltf_bounds(path)
+    }
+}
 
 #[derive(Deserialize)]
 struct GltfSideRefs {

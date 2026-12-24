@@ -6,7 +6,7 @@ use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, invalid, parse_property_id,
     timeline_mut,
 };
-use crate::compose::Scene;
+use crate::compose::{Scene, SceneLookups};
 use crate::graph::expression_report;
 use crate::keyframes::ItemKeyframes;
 use crate::project::{Camera3D, Project};
@@ -117,6 +117,7 @@ struct Change {
 pub(super) fn exec(
     project: &mut Project,
     cmd: &Command,
+    lookups: SceneLookups<'_>,
     delta: &mut SessionDelta,
 ) -> Result<InverseOp, SessionError> {
     let Command::SteerCamera {
@@ -130,7 +131,7 @@ pub(super) fn exec(
         return Err(invalid("unexpected command routed to steerCamera"));
     };
     let scope = composition_id.as_deref();
-    let scene = scene_of(project, scope)?;
+    let scene = scene_of(project, scope, lookups)?;
     let camera = scene
         .timeline
         .camera(camera_id)
@@ -183,7 +184,7 @@ pub(super) fn exec(
             stored = true;
         }
     }
-    if let Some(property) = not_reached(project, scope, camera_id, *frame, &changes)? {
+    if let Some(property) = not_reached(project, scope, lookups, camera_id, *frame, &changes)? {
         put_back(project, &old)?;
         return Err(invalid(format!(
             "`{property}` of camera `{camera_id}` follows a link or an expression: turn that off first"
@@ -205,12 +206,15 @@ pub(super) fn exec(
 fn scene_of<'a>(
     project: &'a Project,
     composition_id: Option<&str>,
+    lookups: SceneLookups<'a>,
 ) -> Result<Scene<'a>, SessionError> {
     match composition_id {
-        None => Ok(Scene::root(project)),
-        Some(id) => Scene::composition(project, id, None).ok_or_else(|| SessionError::NotFound {
-            what: format!("composition `{id}`"),
-        }),
+        None => Ok(Scene::root(project).with_lookups(lookups)),
+        Some(id) => Scene::composition(project, id, lookups.measurer)
+            .map(|scene| scene.with_lookups(lookups))
+            .ok_or_else(|| SessionError::NotFound {
+                what: format!("composition `{id}`"),
+            }),
     }
 }
 
@@ -228,7 +232,7 @@ fn target(
     scene: &Scene<'_>,
     item_id: &str,
     frame: i64,
-) -> Result<(DVec3, [DVec3; 4]), SessionError> {
+) -> Result<(DVec3, Vec<DVec3>), SessionError> {
     let layer = scene
         .timeline
         .layer(item_id)
@@ -377,11 +381,12 @@ fn keyed_lanes(values: &CameraValues, names: &[String]) -> Result<Vec<PropertyId
 fn not_reached(
     project: &Project,
     composition_id: Option<&str>,
+    lookups: SceneLookups<'_>,
     camera_id: &str,
     frame: i64,
     changes: &[Change],
 ) -> Result<Option<String>, SessionError> {
-    let scene = scene_of(project, composition_id)?;
+    let scene = scene_of(project, composition_id, lookups)?;
     let Some(camera) = scene.timeline.camera(camera_id) else {
         return Ok(None);
     };

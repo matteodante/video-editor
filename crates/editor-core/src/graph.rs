@@ -1886,7 +1886,7 @@ struct GraphHost<'i, 's> {
 /// The items a `LayerRef` names: the evaluated composition's, or another composition's.
 enum Place<'p> {
     Here,
-    There(crate::compose::Scene<'p>),
+    There(Box<crate::compose::Scene<'p>>),
 }
 
 impl<'i> GraphHost<'i, '_> {
@@ -1899,7 +1899,8 @@ impl<'i> GraphHost<'i, '_> {
         if scope.comp == Some(comp) {
             return Some(Place::Here);
         }
-        crate::compose::Scene::composition(scope.project, comp, scope.measurer).map(Place::There)
+        crate::compose::Scene::composition(scope.project, comp, scope.measurer)
+            .map(|s| Place::There(Box::new(s)))
     }
 
     /// Runs `f` on the items `comp` names, at that composition's frame rate.
@@ -1919,7 +1920,7 @@ impl<'i> GraphHost<'i, '_> {
                     out_of_budget: self.s.out_of_budget,
                     ..State::default()
                 };
-                let out = f(&scene, &mut sub, scene.fps);
+                let out = f(scene.as_ref(), &mut sub, scene.fps);
                 self.s.budget = sub.budget;
                 self.s.cycles += sub.cycles;
                 self.s.too_deep += sub.too_deep;

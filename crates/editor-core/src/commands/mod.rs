@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 
 pub use catalog::{COMMAND_CATALOG, CommandMeta};
 pub use dispatch::apply_compat_json_patch_preview;
-pub(crate) use dispatch::{apply_inverse, execute, validate_timeline_invariants};
+pub(crate) use dispatch::{
+    apply_inverse, execute, execute_with_lookups, validate_timeline_invariants,
+};
 use io::double_option_of;
 pub use io::normalize_command_json;
 pub(in crate::commands) use meta::{check_floats_finite, default_true, invalid, not_found};
