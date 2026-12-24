@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { usePendingDraft } from '@/shared/ui/property-controls/pending-drafts'
 import {
   dollyFactor,
   dollyView,
@@ -132,6 +133,8 @@ export function SteerSurface({
   }
 
   const [wheel] = useState(createWheelRun)
+  /** An undo or another composition does not wait for the wheel to rest. */
+  const wheelDraft = usePendingDraft(wheel.finish)
 
   const onPointerDown = useEffectEvent((event: PointerEvent) => {
     wheel.finish()
@@ -152,6 +155,7 @@ export function SteerSurface({
     const px = wheelDragPx(event)
     if (isCameraView) {
       wheel.turn(px, () => cameraGesture('dolly', cameraId!))
+      wheelDraft.hold()
       return
     }
     const surface = surfaceRef.current

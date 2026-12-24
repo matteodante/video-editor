@@ -696,6 +696,8 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
         setIsFocusWithinEditor(false)
       }}
       onKeyDown={(event) => {
+        // In a field these keys erase what is typed.
+        if ((event.target as Element).closest('input, textarea, [contenteditable="true"]')) return
         if (event.key === 'Delete' || event.key === 'Backspace') {
           if (actionRefs.length > 0) {
             event.preventDefault()

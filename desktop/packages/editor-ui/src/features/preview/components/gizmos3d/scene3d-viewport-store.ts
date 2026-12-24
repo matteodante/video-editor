@@ -154,7 +154,7 @@ export interface Scene3DViewportStoreState {
   setOrbit: (viewId: string, orbit: CustomCameraOrbit) => void
   /** Shows the whole scene in the view of the last layout. */
   fitView: () => void
-  forgetViews: () => void
+  forgetProject: () => void
   setLayout: (layout: Scene3dLayout | null, source: LayoutSource) => void
   clearLayout: () => void
   setLiveEdit: (edit: LiveEdit | null) => void
@@ -202,7 +202,7 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
           }
         : {},
     ),
-  forgetViews: () => set({ orbits: {} }),
+  forgetProject: () => set({ orbits: {}, liveEdit: null, layerTransformsByItemId: {} }),
   setLayout: (layout, source) =>
     set((state) => {
       const viewId = viewIdOf(source.compositionId, source.viewPreset)

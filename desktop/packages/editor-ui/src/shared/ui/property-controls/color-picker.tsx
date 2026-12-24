@@ -70,8 +70,10 @@ function HexInput({
       editedRef.current = true
       setDraft(next)
       if (isCompleteHex(next, !!allowAlpha)) onLiveChange(`#${next}`)
+      // `#123` on the way to `#1234ab` is not a choice: closing the picker now must not store it.
+      else onCancel()
     },
-    [onLiveChange, allowAlpha, maxDigits],
+    [onCancel, onLiveChange, allowAlpha, maxDigits],
   )
 
   const commit = useCallback(() => {

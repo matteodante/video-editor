@@ -102,6 +102,11 @@ async function checkCamera(me) {
   await me.click(testId('scene3d-camera-show-keyframes'))
   const keyOf = async (frame) => (await me.lane('eye', 'x')).find((k) => k.frame === frame).id
   await me.click(`[data-testid="row-keyframe-x-${await keyOf(298)}"]`)
+  const selecting = await me.revision()
+  await me.write('input[aria-label="Local frame"]', '29')
+  await me.shortcut('Backspace', 8)
+  await sleep(400)
+  assert((await me.revision()) === selecting, 'Backspace in a field erases what is typed, not the selected key')
   await me.oneEdit('camera key retiming', () => me.type('input[aria-label="Local frame"]', 299))
   const frames = (await me.lane('eye', 'x')).map((k) => k.frame)
   assert(frames.includes(299) && !frames.includes(298), 'the camera key moved', frames.slice(10, 20))
@@ -405,6 +410,10 @@ async function checkTitle(cdp, me, projectFile) {
   const given = await me.difference(plain, await me.newPicture('title-color-back', colored))
   assert(green > SAME && given < SAME, 'a color is seen while it is typed, and Escape takes it back', { green, given })
   assert((await me.revision()) === stored, 'a color given up is not an edit')
+  await me.write('[role=tabpanel][data-state=active] input[autocapitalize=characters]', '00FF0')
+  await me.click(field)
+  await sleep(400)
+  assert((await me.revision()) === stored, 'half a color code is not an edit')
 
   await me.oneEdit('typing a title', () => me.write(field, 'LOOK, MY HANDS.'))
   assert(JSON.stringify(title(await me.timeline())).includes('LOOK, MY HANDS.'), 'the title is stored')

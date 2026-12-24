@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { EditorCommand } from '@editor/host-bridge'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { packTypedCommand, useSessionStore } from '@/features/preview/deps/timeline-store'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
 import {
   suppressPendingReleaseClick,
   suppressReleaseClick,
@@ -26,7 +28,9 @@ export function commandEdit(type: string, command: EditorCommand): SceneEdit {
 /** Shows an edit without storing it. Each one replaces the one before, so pass the whole gesture. */
 export function showEdit({ commands }: SceneEdit, compositionId: string | null): void {
   const show = getHostBridge()?.document?.previewCommand
-  if (!show || commands.length === 0) return
+  if (!show) return
+  // Back where it started: what the last edit showed goes too.
+  if (commands.length === 0) return dropEdit()
   const command = packTypedCommand(commands, compositionId ?? undefined, false)
   show(command, compositionId ?? undefined)
   const { revision } = useSessionStore.getState()
@@ -57,6 +61,8 @@ export function storeEdit(edit: SceneEdit): void {
 
 /** What a drag does. Distances are in player pixels from the press. */
 export interface Gesture {
+  /** It changes the scene as it was at the press, so it ends when something else is edited. */
+  readonly isEdit?: boolean
   move: (dx: number, dy: number) => void
   /** `moved` is false when the drag was only a click. */
   finish: (moved: boolean) => void
@@ -70,6 +76,7 @@ export function editGesture(
 ): Gesture {
   let last: SceneEdit | null = null
   return {
+    isEdit: true,
     move: (dx, dy) => {
       last = edit(dx, dy)
       showEdit(last, compositionId)
@@ -87,6 +94,7 @@ const CLICK_SLOP_PX = 3
 export type Press = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY' | 'target'>
 
 let cancelRunning: (() => void) | null = null
+let cancelRunningEdit: (() => void) | null = null
 
 export function isGestureRunning(): boolean {
   return cancelRunning !== null
@@ -105,6 +113,8 @@ export function startGesture(press: Press, gesture: Gesture): () => void {
   const end = () => {
     over = true
     cancelRunning = null
+    cancelRunningEdit = null
+    window.removeEventListener('blur', cancel)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onPointerCancel)
@@ -118,6 +128,8 @@ export function startGesture(press: Press, gesture: Gesture): () => void {
   }
   const onMove = (event: PointerEvent) => {
     if (isOther(event)) return
+    // The button came up where the window could not see it.
+    if (event.pointerType === 'mouse' && event.buttons === 0) return cancel()
     const dx = event.clientX - press.clientX
     const dy = event.clientY - press.clientY
     if (!moved && Math.hypot(dx, dy) < CLICK_SLOP_PX) return
@@ -140,6 +152,7 @@ export function startGesture(press: Press, gesture: Gesture): () => void {
     cancel()
   }
 
+  window.addEventListener('blur', cancel)
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
   window.addEventListener('pointercancel', onPointerCancel)
@@ -147,6 +160,7 @@ export function startGesture(press: Press, gesture: Gesture): () => void {
   // The cursor of what was pressed stays while the pointer is elsewhere.
   const pressed = press.target as Partial<Element> | null
   cancelRunning = cancel
+  cancelRunningEdit = gesture.isEdit ? cancel : null
   pressed?.setPointerCapture?.(press.pointerId)
   return cancel
 }
@@ -196,3 +210,27 @@ export function useSceneGesture(): (press: Press, gesture: Gesture) => void {
     cancelRef.current = startGesture(press, gesture)
   }, [])
 }
+
+// A drag of the scene knows the frame, the selection and the composition of its press.
+usePlaybackStore.subscribe((state, before) => {
+  if (state.currentFrame !== before.currentFrame) cancelRunningEdit?.()
+})
+useSelectionStore.subscribe((state, before) => {
+  if (
+    state.selectedItemIds !== before.selectedItemIds ||
+    state.selectedSceneObject !== before.selectedSceneObject
+  ) {
+    cancelRunningEdit?.()
+  }
+})
+useSessionStore.subscribe((state, before) => {
+  if (
+    state.activeContextKey !== before.activeContextKey ||
+    state.sessionOpen !== before.sessionOpen
+  ) {
+    cancelRunningEdit?.()
+  }
+})
+useScene3DViewportStore.subscribe((state, before) => {
+  if (state.viewPreset !== before.viewPreset) cancelRunningEdit?.()
+})

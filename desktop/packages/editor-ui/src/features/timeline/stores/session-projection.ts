@@ -11,6 +11,7 @@ import { useMarkersStore, type InOutAutoMark } from './markers-store'
 import { rootScene3dFields, useTimelineSettingsStore } from './timeline-settings-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
+import { isInOpenScene } from './scene-cameras'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
@@ -423,7 +424,8 @@ export function reconcileTimelineSelection(): void {
   const lostTracks = selectedTrackIds.length !== state.selectedTrackIds.length
   const expandedKeyframeLanes = new Set([...state.expandedKeyframeLanes].filter(id => Object.hasOwn(itemById, id)))
   const lostLanes = expandedKeyframeLanes.size !== state.expandedKeyframeLanes.size
-  if (!lostActive && !lostTransition && !lostMarker && !lostItems && !lostTracks && !lostLanes) return
+  const lostSceneObject = state.selectedSceneObject !== null && !isInOpenScene(state.selectedSceneObject)
+  if (!lostActive && !lostTransition && !lostMarker && !lostItems && !lostTracks && !lostLanes && !lostSceneObject) return
 
   const activeTrackId = lostActive
     ? selectedTrackIds[0] ?? getDefaultActiveTrackId(tracks)
@@ -442,6 +444,7 @@ export function reconcileTimelineSelection(): void {
     }),
     ...(lostTransition && { selectedTransitionId: null }),
     ...(lostMarker && { selectedMarkerId: null }),
+    ...(lostSceneObject && { selectedSceneObject: null }),
     ...(lostSelection && { selectionType: null }),
   })
 }
@@ -651,10 +654,6 @@ export function projectSessionJsonToStores(
     rawScope?.autoMark === 'in' || rawScope?.autoMark === 'out' ? rawScope.autoMark : null
   useMarkersStore.getState().setMarkers(Array.isArray(rawScope?.markers) ? rawScope.markers : [])
   useMarkersStore.getState().setInOutPoints(sanitized.inPoint, sanitized.outPoint, rawAutoMark)
-  reconcileTimelineSelection()
-
-  usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
-  useMixerStore.getState().setBuses(raw.timeline?.audioBuses ?? [])
   useTimelineSettingsStore
     .getState()
     .setRootCameras(Array.isArray(raw.timeline?.cameras) ? raw.timeline.cameras : [])
@@ -669,6 +668,10 @@ export function projectSessionJsonToStores(
         ? (rawScene3d as Record<string, unknown>)
         : null,
     )
+  reconcileTimelineSelection()
+
+  usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
+  useMixerStore.getState().setBuses(raw.timeline?.audioBuses ?? [])
   usePlaybackStore
     .getState()
     .setBusAudioEq((activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined)

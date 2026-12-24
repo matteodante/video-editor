@@ -160,6 +160,7 @@ function storeFieldsFor(state: SelectionState, fields: SelectionInfo): Partial<S
     activeTrackId: fields.tracks[0] ?? null,
     selectedMarkerId: fields.marker,
     selectedTransitionId: fields.transition,
+    selectedSceneObject: null,
     selectionType: selectionTypeFor(fields),
     expandedKeyframeLanes:
       state.editKeyframePanelOpen && fields.clips.length === 1

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorCommand, LightLayout3d, Scene3dLayout } from '@editor/host-bridge'
 import { useAutoKeyframeStore } from '@/features/keyframes/stores/auto-keyframe-store'
 import { useSessionStore } from '@/features/preview/deps/timeline-store'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
 import {
   dollyView,
   orbitView,
@@ -11,7 +13,15 @@ import {
   type Vec3,
 } from './math3d'
 import { changedAxes, moveLightEdit, steerEdit, steerMove } from './scene-commands'
-import { createWheelRun, editGesture, startGesture, storeEdit, type Gesture } from './scene-edit'
+import {
+  createWheelRun,
+  editGesture,
+  isGestureRunning,
+  showEdit,
+  startGesture,
+  storeEdit,
+  type Gesture,
+} from './scene-edit'
 import { createLatestRunner } from './scene-layout'
 import { useScene3DViewportStore, viewIdOf } from './scene3d-viewport-store'
 import { showsSceneBar } from './scene3d-viewport'
@@ -43,13 +53,24 @@ beforeEach(() => {
     flush: async () => engine(),
     submitTypedCommand: ((command: EditorCommand) => void sent.push(command)) as never,
   })
-  useScene3DViewportStore.setState({ orbits: {}, liveEdit: null, viewTool: null })
+  useScene3DViewportStore.setState({
+    orbits: {},
+    liveEdit: null,
+    viewTool: null,
+    viewPreset: 'activeCamera',
+  })
+  useSelectionStore.getState().clearSelection()
 })
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   useAutoKeyframeStore.getState().reset()
-  useSessionStore.setState({ flush: real.flush, submitTypedCommand: real.submitTypedCommand })
+  useSessionStore.setState({
+    flush: real.flush,
+    submitTypedCommand: real.submitTypedCommand,
+    activeContextKey: real.activeContextKey,
+    sessionOpen: real.sessionOpen,
+  })
 })
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -293,6 +314,60 @@ describe('gesture', () => {
     expect(clearPreviewPatch).toHaveBeenCalledTimes(1)
     expect(live()).toBeNull()
     expect(sent).toEqual([])
+  })
+
+  it.each<[string, () => void]>([
+    ['the window loses the focus', () => window.dispatchEvent(new Event('blur'))],
+    [
+      'the button came up outside the window',
+      () =>
+        window.dispatchEvent(
+          Object.assign(new Event('pointermove'), {
+            pointerId: 1,
+            pointerType: 'mouse',
+            buttons: 0,
+            clientX: 170,
+            clientY: 100,
+          }),
+        ),
+    ],
+    ['the playhead moves', () => usePlaybackStore.setState((s) => ({ currentFrame: s.currentFrame + 1 }))],
+    ['something else is selected', () => useSelectionStore.setState({ selectedItemIds: ['other'] })],
+    ['another view opens', () => useScene3DViewportStore.setState({ viewPreset: 'top' })],
+    ['another timeline opens', () => useSessionStore.setState({ activeContextKey: 'other' })],
+  ])('gives the edit up when %s', (_, happen) => {
+    startGesture(press, orbit())
+    pointer('pointermove', 150, 100)
+    expect(live()).not.toBeNull()
+    happen()
+    expect(isGestureRunning()).toBe(false)
+    expect(live()).toBeNull()
+    pointer('pointerup', 150, 100)
+    expect(sent).toEqual([])
+  })
+
+  it('keeps a turn of the view while the playhead moves', () => {
+    const gesture: Gesture = { move: vi.fn(), finish: vi.fn(), cancel: vi.fn() }
+    const giveUp = startGesture(press, gesture)
+    usePlaybackStore.setState((s) => ({ currentFrame: s.currentFrame + 1 }))
+    expect(isGestureRunning()).toBe(true)
+    giveUp()
+  })
+
+  it('shows the stored scene again when the drag is back where it began', () => {
+    showEdit(steerEdit(EYE, { type: 'frame', itemId: 'card' }), null)
+    expect(live()).not.toBeNull()
+    showEdit({ commands: [], store: () => {} }, null)
+    expect(live()).toBeNull()
+    expect(clearPreviewPatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('forgets the edit and the views of a project that closes', () => {
+    useSessionStore.setState({ sessionOpen: true })
+    showEdit(steerEdit(EYE, { type: 'frame', itemId: 'card' }), null)
+    useScene3DViewportStore.setState({ orbits: { top: ORBIT } })
+    useSessionStore.setState({ sessionOpen: false })
+    expect(useScene3DViewportStore.getState()).toMatchObject({ liveEdit: null, orbits: {} })
   })
 
   it('tells a click from a drag', () => {

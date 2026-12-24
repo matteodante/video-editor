@@ -25,8 +25,12 @@ export function createLatestRunner(): (job: () => Promise<void>) => void {
 }
 
 /** The edit in the picture, unless the session has gone on without it. */
-function currentEdit(edit: LiveEdit | null, revision: number): LiveEdit | null {
-  return edit?.revision === revision ? edit : null
+function currentEdit(
+  edit: LiveEdit | null,
+  revision: number,
+  compositionId: string | null,
+): LiveEdit | null {
+  return edit?.revision === revision && edit.compositionId === compositionId ? edit : null
 }
 
 /** Keeps the store on the engine's layout of the frame the paused preview shows. */
@@ -40,7 +44,7 @@ export function useScene3dLayouts(options: {
 }): void {
   const { enabled, paused, frame, compositionId, viewPreset, orbit } = options
   const revision = useSessionStore((s) => s.revision)
-  const edit = useScene3DViewportStore((s) => currentEdit(s.liveEdit, revision))
+  const edit = useScene3DViewportStore((s) => currentEdit(s.liveEdit, revision, compositionId))
   const runRef = useRef<ReturnType<typeof createLatestRunner> | null>(null)
   runRef.current ??= createLatestRunner()
   /** Another object once the answer on its way is about a composition nobody looks at. */
@@ -84,11 +88,11 @@ export function useIsLayoutOutdated(itemId: string | null): boolean {
       itemId !== null &&
       layoutsByItemId[itemId] !== undefined &&
       (layoutSource?.revision !== revision ||
-        layoutSource.edit !== currentEdit(liveEdit, revision)),
+        layoutSource.edit !== currentEdit(liveEdit, revision, layoutSource.compositionId)),
   )
 }
 
-// The views of one project say nothing about the next one.
+// The views and the edits of one project say nothing about the next one.
 useSessionStore.subscribe((state, before) => {
-  if (before.sessionOpen && !state.sessionOpen) useScene3DViewportStore.getState().forgetViews()
+  if (before.sessionOpen && !state.sessionOpen) useScene3DViewportStore.getState().forgetProject()
 })

@@ -24,7 +24,7 @@ import { submitKeyframesMutation } from '../stores/actions/keyframe-actions'
 import { useItemsStore } from '../stores/items-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
-import { useSessionStore } from '../stores/session-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../stores/session-store'
 import { useTransitionsStore } from '../stores/transitions-store'
 import { isVectorPropertySeparated } from './edit-keyframe-panel-model'
 import {
@@ -324,7 +324,10 @@ export async function pasteKeyframes(params: {
   const { pendingCut, clipboard: copied } = useKeyframeSelectionStore.getState()
   const clipboard = pendingCut ?? copied
   if (params.owners.length === 0 || !clipboard?.keyframes.length) return
+  const compositionId = getActiveSessionCompositionId()
   if (pendingCut) await useSessionStore.getState().flush()
+  // The owners belong to the composition the person pasted in.
+  if (getActiveSessionCompositionId() !== compositionId) return
   const selection = useKeyframeSelectionStore.getState()
   if (clipboard !== selection.clipboard || pendingCutPastes.has(clipboard)) return
   const { isCut } = selection

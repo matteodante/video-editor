@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { AudioBus } from '@/types/audio'
 import type { Project } from '@/types/project'
 import { useProjectStore } from '@/features/timeline/deps/projects'
+import { useSelectionStore } from '@/shared/state/selection'
+import { createSelectionApi } from '@/studio/sdk/namespaces/selection'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { makeTimelineTrack } from '../test-helpers'
 import { useCompositionNavigationStore } from './composition-navigation-store'
@@ -44,6 +46,32 @@ describe('project settings across session projection, snapshots, save and load',
     await hydrateTimelineStoresFromProject({ ...project, timeline: { tracks: [], items: [] } })
     expect(buildTimelineFromStores()).not.toHaveProperty('scene3d')
     expect(buildCanonicalProjectSnapshot()?.timeline).not.toHaveProperty('scene3d')
+  })
+
+  it('selects a camera or a light only while the scene has it', () => {
+    const bare = buildCanonicalProjectSnapshot()
+    if (!bare) throw new Error('no snapshot')
+    const project = (cameras: object[], lights: object[]) =>
+      projectSessionJsonToStores(JSON.stringify({ ...bare, timeline: { ...bare.timeline, cameras, lights } }))
+    const selected = () => useSelectionStore.getState().selectedSceneObject
+    const eye = { kind: 'camera', id: 'eye' } as const
+    const sun = { kind: 'light', id: 'sun' } as const
+
+    project([{ id: 'eye' }], [{ id: 'sun' }])
+    useSelectionStore.getState().selectSceneObject(eye)
+    project([{ id: 'eye' }], [])
+    expect(selected()).toEqual(eye)
+    project([], [{ id: 'sun' }])
+    expect(selected()).toBeNull()
+    useSelectionStore.getState().selectSceneObject(sun)
+    project([], [{ id: 'sun' }])
+    expect(selected()).toEqual(sun)
+    // An extension that selects something else takes the light's place.
+    createSelectionApi().set({ tracks: ['a1'] })
+    expect(selected()).toBeNull()
+    useSelectionStore.getState().selectSceneObject(sun)
+    project([], [])
+    expect(selected()).toBeNull()
   })
 
   it('hydrates buses from the session, carries them in the snapshot, and gets them back on rollback', () => {

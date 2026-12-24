@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { StoredCamera } from '@/features/timeline/deps/keyframes-contract'
+import type { SelectedSceneObject } from '@/shared/state/selection'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useCompositionsStore } from './compositions-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
@@ -18,6 +19,16 @@ export function getOpenSceneCamera(id: string): StoredCamera | undefined {
       : useTimelineSettingsStore.getState().rootCameras,
     id,
   )
+}
+
+/** Whether the timeline that is open still has this camera or light. */
+export function isInOpenScene({ kind, id }: SelectedSceneObject): boolean {
+  if (kind === 'camera') return getOpenSceneCamera(id) !== undefined
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const lights = compositionId
+    ? useCompositionsStore.getState().compositionById[compositionId]?.lights
+    : useTimelineSettingsStore.getState().rootLights
+  return (lights as readonly { id?: unknown }[] | undefined)?.some((light) => light.id === id) ?? false
 }
 
 export function useOpenSceneCamera(id: string | null): StoredCamera | undefined {

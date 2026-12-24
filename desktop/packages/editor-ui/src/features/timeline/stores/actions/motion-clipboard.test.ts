@@ -226,6 +226,26 @@ describe('Motion and timeline clipboard', () => {
     expect(useKeyframeSelectionStore.getState().clipboard).toBeNull()
   })
 
+  it('does not paste into the timeline that opened while the cut was on its way', async () => {
+    const selection = useKeyframeSelectionStore.getState()
+    selection.selectAllForItem('animated')
+    selection.cutSelectedKeyframes()
+    const { flush } = useSessionStore.getState()
+    const { activeContextKey } = useSessionStore.getState()
+    useSessionStore.setState({
+      flush: async () => {
+        await flush()
+        useSessionStore.setState({ activeContextKey: 'precomp' })
+      },
+    })
+    pasteKeys(1)
+    await vi.waitFor(() => expect(useSessionStore.getState().activeContextKey).toBe('precomp'))
+    useSessionStore.setState({ flush, activeContextKey })
+    await flush()
+    expect(useKeyframesStore.getState().keyframesByItemId.first).toBeUndefined()
+    expect(useKeyframeSelectionStore.getState().clipboard).not.toBeNull()
+  })
+
   it('does not paste, change the clipboard, or show success when Rust rejects a cut', async () => {
     useSelectionStore.getState().selectItems(['parent'])
     press(HOTKEYS.COPY)
