@@ -26,6 +26,7 @@ const TOOL_CURSOR: Record<ViewTool, string> = {
   orbit: 'cursor-move',
   pan: 'cursor-grab active:cursor-grabbing',
   dolly: 'cursor-ns-resize',
+  roll: 'cursor-ew-resize',
 }
 
 /** The bar stays a bar while a tool is on. */
@@ -78,6 +79,8 @@ export function moveView(
       return panView(preset, from, dx / scale, dy / scale, canvasWidth)
     case 'dolly':
       return dollyView(preset, from, dollyFactor(dy), canvasWidth)
+    case 'roll':
+      return from
   }
 }
 

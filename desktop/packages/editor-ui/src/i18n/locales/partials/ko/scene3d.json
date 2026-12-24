@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "궤도",
       "pan": "화면 이동",
-      "dolly": "돌리"
+      "dolly": "돌리",
+      "roll": "롤"
     },
     "viewport": {
       "fit": "장면 전체 보기",
@@ -37,6 +38,7 @@
       "noCamera": "이 프레임을 찍는 카메라가 없습니다",
       "cameraLocked": "카메라 트랙이 잠겨 있습니다",
       "flatView": "평면 뷰는 회전하지 않습니다",
+      "rollCameraOnly": "롤하려면 카메라 뷰로 전환하세요",
       "cameraHasNoSize": "카메라에는 크기가 없습니다",
       "lightOnlyMoves": "조명은 이동만 할 수 있습니다"
     },

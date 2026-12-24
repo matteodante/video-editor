@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "Orbita",
       "pan": "Panoramica",
-      "dolly": "Carrellata"
+      "dolly": "Carrellata",
+      "roll": "Rollio"
     },
     "viewport": {
       "fit": "Inquadra tutta la scena",
@@ -37,6 +38,7 @@
       "noCamera": "nessuna videocamera riprende questo fotogramma",
       "cameraLocked": "la traccia della videocamera è bloccata",
       "flatView": "una vista piana non ruota",
+      "rollCameraOnly": "Passa alla vista videocamera per applicare il rollio",
       "cameraHasNoSize": "una videocamera non ha dimensioni",
       "lightOnlyMoves": "una luce si può solo spostare"
     },

@@ -184,7 +184,11 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
   setViewPreset: (viewPreset) =>
     set((state) => ({
       viewPreset,
-      viewTool: state.viewTool === 'orbit' && isFlatView(viewPreset) ? null : state.viewTool,
+      viewTool:
+        (state.viewTool === 'orbit' && isFlatView(viewPreset)) ||
+        (state.viewTool === 'roll' && viewPreset !== 'activeCamera')
+          ? null
+          : state.viewTool,
     })),
   setGizmoMode: (gizmoMode) => set({ gizmoMode, viewTool: null }),
   toggleViewTool: (tool) => set((state) => ({ viewTool: state.viewTool === tool ? null : tool })),

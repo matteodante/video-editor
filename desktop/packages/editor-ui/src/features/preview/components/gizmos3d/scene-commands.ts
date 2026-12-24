@@ -7,6 +7,7 @@ import {
 import {
   dollyFactor,
   orbitDragDegrees,
+  rollDragDegrees,
   vec3Add,
   vec3Scale,
   type Vec3,
@@ -49,6 +50,8 @@ export function steerMove(
       return { type: 'pan', x: dx / scale, y: dy / scale, ...around }
     case 'dolly':
       return { type: 'dolly', factor: dollyFactor(dy), ...around }
+    case 'roll':
+      return { type: 'look', yawDeg: 0, pitchDeg: 0, rollDeg: rollDragDegrees(dx) }
   }
 }
 

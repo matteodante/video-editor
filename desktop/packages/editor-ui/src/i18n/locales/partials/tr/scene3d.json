@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "Yörünge",
       "pan": "Kaydır",
-      "dolly": "Yakınlaştır"
+      "dolly": "Yakınlaştır",
+      "roll": "Yatırma"
     },
     "viewport": {
       "fit": "Tüm sahneyi göster",
@@ -37,6 +38,7 @@
       "noCamera": "bu kareyi çeken kamera yok",
       "cameraLocked": "kameranın izi kilitli",
       "flatView": "düz görünüm dönmez",
+      "rollCameraOnly": "Yatırmak için kamera görünümüne geçin",
       "cameraHasNoSize": "kameranın boyutu yoktur",
       "lightOnlyMoves": "ışık yalnızca taşınabilir"
     },

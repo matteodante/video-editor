@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "Orbitar",
       "pan": "Panorâmica",
-      "dolly": "Aproximar"
+      "dolly": "Aproximar",
+      "roll": "Rolagem"
     },
     "viewport": {
       "fit": "Enquadrar toda a cena",
@@ -37,6 +38,7 @@
       "noCamera": "nenhuma câmera filma este quadro",
       "cameraLocked": "a faixa da câmera está bloqueada",
       "flatView": "uma vista plana não gira",
+      "rollCameraOnly": "Mude para a vista da câmera para incliná-la",
       "cameraHasNoSize": "uma câmera não tem tamanho",
       "lightOnlyMoves": "uma luz só pode ser movida"
     },

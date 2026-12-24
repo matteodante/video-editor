@@ -196,7 +196,7 @@ export function Scene3dViewport({ playerSize, projectSize, isCanvasTaken }: Scen
       : 'ready'
   const canUseTool = isCameraView
     ? camera === 'ready'
-    : !(viewTool === 'orbit' && isFlatView(viewPreset))
+    : viewTool !== 'roll' && !(viewTool === 'orbit' && isFlatView(viewPreset))
   const showBar = showsSceneBar({
     hasScene,
     isBusy,

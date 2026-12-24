@@ -53,7 +53,6 @@ const AGENT_ONLY = {
   'switchMulticamAngle.roll_cut_index': 'no control yet: a cut between angles is not rolled',
   'flattenMulticam.id_prefix': 'covered by the ids the engine makes on its own',
   addGltfModel: 'no control yet: media import takes no .glb or .gltf file',
-  'CameraMove.rollDeg': 'no control yet',
   'MaskTrackSample.homography': 'covered by applyMaskTrack (the tracked curve goes back as the engine made it)',
   'PlanarTrackSample.homography': 'covered by applyPlanarTrack (the tracked curve goes back as the engine made it)',
   'PlanarTrackSample.inlierRatio': 'covered by applyPlanarTrack (the tracked curve goes back as the engine made it)',
@@ -76,7 +75,7 @@ const AGENT_ONLY = {
 }
 
 // Only ever goes down.
-const NO_CONTROL_CAP = 21
+const NO_CONTROL_CAP = 20
 
 const walk = (node, visit) => {
   visit(node)

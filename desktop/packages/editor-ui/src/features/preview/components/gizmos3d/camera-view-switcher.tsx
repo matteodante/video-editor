@@ -8,6 +8,7 @@ import {
   Move,
   Orbit,
   Rotate3d,
+  RotateCw,
   ScanSearch,
   ZoomIn,
   type LucideIcon,
@@ -64,7 +65,7 @@ const VIEW_TOOLS: readonly {
   id: ViewTool
   labelKey: string
   /** What does the same in an inspection view without the tool. */
-  shortcutKey: string
+  shortcutKey: string | null
   Icon: LucideIcon
 }[] = [
   {
@@ -84,6 +85,12 @@ const VIEW_TOOLS: readonly {
     labelKey: 'scene3d.cameraNav.dolly',
     shortcutKey: 'scene3d.viewport.dollyShortcut',
     Icon: ZoomIn,
+  },
+  {
+    id: 'roll',
+    labelKey: 'scene3d.cameraNav.roll',
+    shortcutKey: null,
+    Icon: RotateCw,
   },
 ]
 
@@ -170,6 +177,7 @@ export function CameraViewSwitcher({
         camera === 'locked' ? 'scene3d.viewport.cameraLocked' : 'scene3d.viewport.noCamera',
       )
     }
+    if (tool === 'roll' && !isCameraView) return t('scene3d.viewport.rollCameraOnly')
     return tool === 'orbit' && isFlatView(viewPreset) ? t('scene3d.viewport.flatView') : null
   }
 
@@ -204,7 +212,7 @@ export function CameraViewSwitcher({
               label={t(labelKey)}
               Icon={Icon}
               pressed={viewTool === id && !problem}
-              shortcut={isCameraView ? null : t(shortcutKey)}
+              shortcut={isCameraView || !shortcutKey ? null : t(shortcutKey)}
               problem={problem}
               onClick={() => onViewToolToggle(id)}
             />
