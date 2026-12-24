@@ -99,13 +99,13 @@ import {
   type WasmValidateOptions,
   type WorkspaceDirEntry,
   type WorkspaceEntryStat,
-  type WorkspaceProjectChangeEvent,
   type WorkspaceState,
   type WriteBinaryFileResult,
 } from '@editor/host-bridge'
 import { documentBridge } from './document-ipc'
 import { PLUGIN_WINDOW_CHANNELS } from './plugin-windows'
 import { aiBridge } from './preload-ai'
+import { createWorkspaceWatchBridge } from './preload-workspace-watch'
 import {
   AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
   AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL,
@@ -239,16 +239,12 @@ import {
   WORKSPACE_FORGET_DIR_CHANNEL,
   WORKSPACE_GET_STATE_CHANNEL,
   WORKSPACE_LIST_CHANNEL,
-  WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
-  WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
   WORKSPACE_READ_BYTES_CHANNEL,
   WORKSPACE_READ_TEXT_CHANNEL,
   WORKSPACE_REMOVE_CHANNEL,
   WORKSPACE_RESOLVE_PATH_CHANNEL,
   WORKSPACE_SELECT_DIR_CHANNEL,
   WORKSPACE_STAT_CHANNEL,
-  WORKSPACE_UNWATCH_PROJECT_CHANNEL,
-  WORKSPACE_WATCH_PROJECT_CHANNEL,
   WORKSPACE_WRITE_BYTES_CHANNEL,
   WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
@@ -332,27 +328,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     if (!listeners) return
     for (const cb of listeners) cb(progress)
   })
-  let projectWatchEpoch = 0
-  let nextProjectWatchToken = 0
-  const projectWatchSubscribers = new Map<string, Set<(event: WorkspaceProjectChangeEvent) => void>>()
-  const activeProjectWatchTokens = new Map<string, number>()
-  const resetProjectWatchCache = () => {
-    projectWatchEpoch += 1
-    projectWatchSubscribers.clear()
-    activeProjectWatchTokens.clear()
-  }
-  ipcRenderer.on(WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL, () => {
-    resetProjectWatchCache()
-  })
-  ipcRenderer.on(
-    WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
-    (_e, payload: WorkspaceProjectChangeEvent | undefined) => {
-      if (!payload?.projectId) return
-      const listeners = projectWatchSubscribers.get(payload.projectId)
-      if (!listeners) return
-      for (const cb of [...listeners]) cb(payload)
-    },
-  )
+  const workspaceWatch = createWorkspaceWatchBridge(ipcRenderer)
   const emitLiveLog = (
     source: LiveLogEventPayload['source'],
     event: string,
@@ -768,55 +744,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(WORKSPACE_REMOVE_CHANNEL, relPath, opts) as Promise<void>,
       resolvePath: (relPath: string) =>
         ipcRenderer.invoke(WORKSPACE_RESOLVE_PATH_CHANNEL, relPath) as Promise<string>,
-      watchProject: (
-        projectId: string,
-        listener: (event: WorkspaceProjectChangeEvent) => void,
-      ) => {
-        const subEpoch = projectWatchEpoch
-        let listeners = projectWatchSubscribers.get(projectId)
-        if (!listeners) {
-          listeners = new Set()
-          projectWatchSubscribers.set(projectId, listeners)
-        }
-        listeners.add(listener)
-        if (!activeProjectWatchTokens.has(projectId)) {
-          const watchToken = ++nextProjectWatchToken
-          activeProjectWatchTokens.set(projectId, watchToken)
-          void Promise.resolve(
-            ipcRenderer.invoke(WORKSPACE_WATCH_PROJECT_CHANNEL, projectId) as Promise<
-              boolean | undefined
-            >,
-          ).then(
-            (watched) => {
-              if (watched === false && activeProjectWatchTokens.get(projectId) === watchToken) {
-                activeProjectWatchTokens.delete(projectId)
-              }
-            },
-            () => {
-              if (activeProjectWatchTokens.get(projectId) === watchToken) {
-                activeProjectWatchTokens.delete(projectId)
-              }
-            },
-          )
-        }
-        let active = true
-        return () => {
-          if (!active) return
-          active = false
-          if (subEpoch !== projectWatchEpoch) return
-          const current = projectWatchSubscribers.get(projectId)
-          if (!current) return
-          current.delete(listener)
-          if (current.size === 0) {
-            projectWatchSubscribers.delete(projectId)
-            if (activeProjectWatchTokens.delete(projectId)) {
-              void Promise.resolve(
-                ipcRenderer.invoke(WORKSPACE_UNWATCH_PROJECT_CHANNEL, projectId),
-              ).catch(() => {})
-            }
-          }
-        }
-      },
+      watchProject: workspaceWatch.watchProject,
+      watchIndex: workspaceWatch.watchIndex,
     },
     files: {
       pickMediaFiles: (opts?: { readonly multiple?: boolean }) =>

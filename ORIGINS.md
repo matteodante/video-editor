@@ -876,6 +876,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/preview/components/vfx-overlays-container.tsx` | `v2` | viewport container composing tracker, puppet, camera-tracker, and 3D gizmo overlays |
 | `desktop/packages/editor-ui/src/i18n/i18n-locale-sync.test.ts` | `v2` | Vitest specs verifying locale key parity across all 10 editor languages |
 | `desktop/packages/electron-main/src/project-watcher.ts` | `v2` | main-process debounced `project.json` directory watcher with per-sender lifecycle cleanup |
+| `desktop/packages/electron-main/src/index-watcher.ts` | `v2` | main-process debounced `index.json` workspace watcher with content fingerprinting |
+| `desktop/packages/electron-main/src/workspace-watchers-ipc.ts` | `v2` | Electron main IPC wiring for project and workspace index watchers |
+| `desktop/packages/electron-main/src/preload-workspace-watch.ts` | `v2` | preload subscription bridge for `watchProject` and `watchIndex` |
 | `desktop/packages/editor-ui/src/features/editor/components/external-project-conflict-notice.tsx` | `v2` | non-blocking external project conflict banner (reload from disk, keep local & save, dismiss) |
 | `desktop/packages/editor-ui/src/features/editor/services/external-project-sync.ts` | `v2` | live external `project.json` sync state machine, watcher controller, and conflict handlers |
 | `desktop/packages/editor-ui/src/features/editor/services/external-project-sync.test.tsx` | `v2` | Vitest specs for live external reload, self-write suppression, drag deferral, stale journal, and conflict notice |

@@ -170,7 +170,53 @@ function ProjectsIndex() {
   const showInitialLoadingSpinner = isLoading && projects.length === 0
 
   useEffect(() => {
-    loadProjects()
+    let active = true
+    let inFlight = false
+    let queued = false
+
+    const reload = () => {
+      if (!active) return
+      if (inFlight) {
+        queued = true
+        return
+      }
+      inFlight = true
+      void loadProjects()
+        .catch((err) => {
+          logger.warn('Live project list refresh failed:', err)
+        })
+        .finally(() => {
+          inFlight = false
+          if (queued && active) {
+            queued = false
+            reload()
+          }
+        })
+    }
+
+    reload()
+
+    const unwatch =
+      typeof window !== 'undefined'
+        ? window.editorHost?.workspace?.watchIndex?.(() => {
+            reload()
+          })
+        : undefined
+
+    const handleFocus = () => {
+      reload()
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus)
+    }
+
+    return () => {
+      active = false
+      unwatch?.()
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus)
+      }
+    }
   }, [loadProjects])
 
   const handleImportClick = () => {

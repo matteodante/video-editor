@@ -6,9 +6,12 @@ import path from 'node:path'
 import test from 'node:test'
 import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
 import {
+  WORKSPACE_INDEX_CHANGED_EVENT_CHANNEL,
+  WORKSPACE_INDEX_WATCHERS_RESET_EVENT_CHANNEL,
   WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
   WORKSPACE_PROJECT_WATCHERS_RESET_EVENT_CHANNEL,
 } from '../packages/electron-main/src/channels.ts'
+import { WorkspaceIndexWatcher } from '../packages/electron-main/src/index-watcher.ts'
 import {
   assertValidProjectId,
   PROJECT_OPEN_MARKER_FILENAME,
@@ -448,6 +451,83 @@ test('ProjectWatcherManager maintains .project-open.json without triggering spur
       )
     } finally {
       manager.dispose()
+    }
+  })
+})
+
+test('WorkspaceIndexWatcher detects new and updated index.json, ignores unchanged content, and cleans up', async () => {
+  await withTempWorkspace(async (root) => {
+    const indexPath = path.join(root, 'index.json')
+    const sender = new FakeSender(81)
+    const watcher = new WorkspaceIndexWatcher({
+      resolveWorkspaceDir: async () => root,
+      debounceMs: 40,
+    })
+
+    try {
+      // Start watching before index.json exists.
+      assert.equal(await watcher.watch(sender), true)
+      assert.equal(watcher.activeWatchCount, 1)
+
+      // External CLI writes index.json for the first time -> fires event.
+      await writeFileAtomic(
+        indexPath,
+        JSON.stringify({
+          version: '1.0',
+          updatedAt: 100,
+          projects: [{ id: 'cli-1', name: 'CLI Film', updatedAt: 100 }],
+        }),
+      )
+      await waitFor(
+        () =>
+          sender.sent.filter((m) => m.channel === WORKSPACE_INDEX_CHANGED_EVENT_CHANNEL).length ===
+          1,
+      )
+
+      // Rewriting index.json with the exact same projects list (only outer updatedAt changed) must NOT loop.
+      await writeFileAtomic(
+        indexPath,
+        JSON.stringify({
+          version: '1.0',
+          updatedAt: 999,
+          projects: [{ id: 'cli-1', name: 'CLI Film', updatedAt: 100 }],
+        }),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 140))
+      assert.equal(
+        sender.sent.filter((m) => m.channel === WORKSPACE_INDEX_CHANGED_EVENT_CHANNEL).length,
+        1,
+        'unchanged project list must not re-fire indexChanged',
+      )
+
+      // Adding a second project fires a second event.
+      await writeFileAtomic(
+        indexPath,
+        JSON.stringify({
+          version: '1.0',
+          updatedAt: 200,
+          projects: [
+            { id: 'cli-2', name: 'Second', updatedAt: 200 },
+            { id: 'cli-1', name: 'CLI Film', updatedAt: 100 },
+          ],
+        }),
+      )
+      await waitFor(
+        () =>
+          sender.sent.filter((m) => m.channel === WORKSPACE_INDEX_CHANGED_EVENT_CHANNEL).length ===
+          2,
+      )
+
+      // Workspace reset notifies live sender and cleans up.
+      watcher.unwatchAll()
+      assert.equal(watcher.activeWatchCount, 0)
+      assert.equal(
+        sender.sent.filter((m) => m.channel === WORKSPACE_INDEX_WATCHERS_RESET_EVENT_CHANNEL)
+          .length,
+        1,
+      )
+    } finally {
+      watcher.dispose()
     }
   })
 })

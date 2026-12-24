@@ -1,14 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { WorkspaceFs } from '../../../../../electron-main/src/workspace-fs'
+import { beforeEach, expect, test, vi } from 'vitest'
 import type { Project } from '@/types/project'
 import { createProject, getAllProjects } from './projects'
 import { setWorkspaceRoot } from './root'
-
-let dir: string
-let workspace: string
 
 function makeProject(id: string, name: string, updatedAt: number): Project {
   return {
@@ -24,49 +17,116 @@ function makeProject(id: string, name: string, updatedAt: number): Project {
   } as unknown as Project
 }
 
-beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'editor-projects-index-'))
-  workspace = path.join(dir, 'Projects')
-  const fs = new WorkspaceFs({
-    userDataDir: path.join(dir, 'user'),
-    cacheDir: path.join(dir, 'cache'),
-    scheme: 'editor',
-    defaultWorkspace: workspace,
-  })
-  await fs.ensureInitialized()
-  await writeFile(
-    path.join(workspace, '.freecut-workspace.json'),
-    JSON.stringify({ schemaVersion: '2.0', createdAt: 1 }),
-  )
-  vi.stubGlobal('window', { editorHost: { workspace: fs } })
-  setWorkspaceRoot(workspace)
-})
+interface FakeWorkspace {
+  files: Map<string, string>
+  dirs: Set<string>
+  writeCounts: Map<string, number>
+}
 
-afterEach(async () => {
-  setWorkspaceRoot(null)
+function createFakeWorkspace(): FakeWorkspace {
+  const files = new Map<string, string>()
+  const dirs = new Set<string>(['', 'projects'])
+  const writeCounts = new Map<string, number>()
+
+  const norm = (relPath: string) => relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  const ensureParents = (relPath: string) => {
+    const parts = norm(relPath).split('/').filter(Boolean)
+    let cur = ''
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      cur = cur ? `${cur}/${parts[i]}` : parts[i]!
+      dirs.add(cur)
+    }
+  }
+
+  const workspaceBridge = {
+    readText: async (relPath: string) => {
+      const key = norm(relPath)
+      const val = files.get(key)
+      if (val === undefined) {
+        const err = new Error(`ENOENT: ${key}`) as Error & { code?: string }
+        err.code = 'ENOENT'
+        throw err
+      }
+      return val
+    },
+    writeText: async (relPath: string, text: string) => {
+      const key = norm(relPath)
+      ensureParents(key)
+      files.set(key, text)
+      writeCounts.set(key, (writeCounts.get(key) ?? 0) + 1)
+    },
+    stat: async (relPath: string) => {
+      const key = norm(relPath)
+      if (files.has(key)) return { exists: true, isFile: true, isDirectory: false, size: files.get(key)!.length, mtimeMs: 1 }
+      if (dirs.has(key)) return { exists: true, isFile: false, isDirectory: true, size: 0, mtimeMs: 1 }
+      return { exists: false, isFile: false, isDirectory: false, size: 0, mtimeMs: 0 }
+    },
+    list: async (relPath: string) => {
+      const prefix = norm(relPath)
+      const seen = new Map<string, 'file' | 'directory'>()
+      const scan = (entryPath: string, kind: 'file' | 'directory') => {
+        if (!entryPath) return
+        if (prefix === '') {
+          const [head, ...rest] = entryPath.split('/')
+          if (head) seen.set(head, rest.length > 0 ? 'directory' : kind)
+          return
+        }
+        if (!entryPath.startsWith(`${prefix}/`)) return
+        const sub = entryPath.slice(prefix.length + 1)
+        const [head, ...rest] = sub.split('/')
+        if (head) seen.set(head, rest.length > 0 ? 'directory' : kind)
+      }
+      for (const d of dirs) scan(d, 'directory')
+      for (const f of files.keys()) scan(f, 'file')
+      return [...seen.entries()].map(([name, kind]) => ({ name, kind }))
+    },
+    ensureDir: async (relPath: string) => {
+      const key = norm(relPath)
+      ensureParents(`${key}/_`)
+      dirs.add(key)
+    },
+    remove: async (relPath: string) => {
+      const key = norm(relPath)
+      files.delete(key)
+      dirs.delete(key)
+      for (const f of [...files.keys()]) {
+        if (f.startsWith(`${key}/`)) files.delete(f)
+      }
+      for (const d of [...dirs]) {
+        if (d.startsWith(`${key}/`)) dirs.delete(d)
+      }
+    },
+  }
+
+  vi.stubGlobal('window', { editorHost: { workspace: workspaceBridge } })
+  setWorkspaceRoot('/fake-workspace')
+  return { files, dirs, writeCounts }
+}
+
+let fake: FakeWorkspace
+
+beforeEach(() => {
   vi.unstubAllGlobals()
-  await rm(dir, { recursive: true, force: true })
+  fake = createFakeWorkspace()
 })
 
 test('getAllProjects reconciles a concurrently created project missing from non-empty index.json', async () => {
   await createProject(makeProject('app-1', 'From App', 100))
 
-  // Simulate a CLI project written to disk whose index.json entry was overwritten by a concurrent writer.
-  const cliDir = path.join(workspace, 'projects', 'cli-2')
-  await mkdir(cliDir, { recursive: true })
-  await writeFile(path.join(cliDir, 'project.json'), JSON.stringify(makeProject('cli-2', 'From CLI', 200)))
+  // Simulate a CLI project on disk whose index.json entry was overwritten by another writer.
+  fake.dirs.add('projects/cli-2')
+  fake.files.set('projects/cli-2/project.json', JSON.stringify(makeProject('cli-2', 'From CLI', 200)))
 
-  // Also create a half-written directory (no project.json) and a trashed project folder.
-  await mkdir(path.join(workspace, 'projects', 'half-written'), { recursive: true })
-  const trashedDir = path.join(workspace, 'projects', 'trashed-3')
-  await mkdir(trashedDir, { recursive: true })
-  await writeFile(path.join(trashedDir, 'project.json'), JSON.stringify(makeProject('trashed-3', 'Trashed', 300)))
-  await writeFile(path.join(trashedDir, '.freecut-trashed.json'), JSON.stringify({ trashedAt: 301 }))
+  // Also include a half-written directory (no project.json) and a trashed project directory.
+  fake.dirs.add('projects/half-written')
+  fake.dirs.add('projects/trashed-3')
+  fake.files.set('projects/trashed-3/project.json', JSON.stringify(makeProject('trashed-3', 'Trashed', 300)))
+  fake.files.set('projects/trashed-3/.freecut-trashed.json', JSON.stringify({ trashedAt: 301 }))
 
   const listed = await getAllProjects()
   expect(listed.map((p) => p.id)).toEqual(['cli-2', 'app-1'])
 
-  const persisted = JSON.parse(await readFile(path.join(workspace, 'index.json'), 'utf8'))
+  const persisted = JSON.parse(fake.files.get('index.json') ?? '{}')
   expect(persisted.projects.map((p: { id: string }) => p.id)).toEqual(['cli-2', 'app-1'])
 })
 
@@ -74,20 +134,16 @@ test('getAllProjects prunes removed folders from index.json and avoids rewriting
   await createProject(makeProject('keep-1', 'Keep', 100))
   await createProject(makeProject('gone-2', 'Gone', 200))
 
-  // Delete gone-2 directly on disk without updating index.json.
-  await rm(path.join(workspace, 'projects', 'gone-2'), { recursive: true, force: true })
+  // Remove gone-2 from disk without updating index.json.
+  fake.dirs.delete('projects/gone-2')
+  fake.files.delete('projects/gone-2/project.json')
+
   const listed = await getAllProjects()
   expect(listed.map((p) => p.id)).toEqual(['keep-1'])
+  const writesAfterReconcile = fake.writeCounts.get('index.json') ?? 0
 
-  const indexPath = path.join(workspace, 'index.json')
-  const indexAfterFirst = await readFile(indexPath, 'utf8')
-  expect(JSON.parse(indexAfterFirst).projects.map((p: { id: string }) => p.id)).toEqual(['keep-1'])
-  const statBefore = await stat(indexPath)
-
-  // Second call on a clean, matching index must not rewrite index.json.
+  // Second listing on a clean matching index must not rewrite index.json.
   const second = await getAllProjects()
   expect(second.map((p) => p.id)).toEqual(['keep-1'])
-  const statAfter = await stat(indexPath)
-  expect(statAfter.mtimeMs).toBe(statBefore.mtimeMs)
-  expect(await readFile(indexPath, 'utf8')).toBe(indexAfterFirst)
+  expect(fake.writeCounts.get('index.json')).toBe(writesAfterReconcile)
 })

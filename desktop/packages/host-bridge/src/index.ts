@@ -702,6 +702,11 @@ export interface WorkspaceProjectChangeEvent {
   readonly size: number
 }
 
+export interface WorkspaceIndexChangeEvent {
+  readonly updatedAt: number
+  readonly projectCount: number
+}
+
 export interface WorkspaceBridge {
   getState(): Promise<WorkspaceState>
   chooseDirectory(): Promise<WorkspaceState>
@@ -725,6 +730,7 @@ export interface WorkspaceBridge {
     projectId: string,
     listener: (event: WorkspaceProjectChangeEvent) => void,
   ): () => void
+  watchIndex?(listener: (event: WorkspaceIndexChangeEvent) => void): () => void
 }
 
 export interface NativeFileInfo {
