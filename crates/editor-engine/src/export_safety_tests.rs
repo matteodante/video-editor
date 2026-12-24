@@ -268,6 +268,7 @@ fn strict_export_guards_providers_shadow_pieces_audio_and_preserves_existing_mas
         audio_bit_rate: 128_000,
         size: Some((64, 64)),
         hdr: None,
+        no_edit_list: false,
     };
     let cancel = AtomicBool::new(false);
     let hooks = ExportHooks::default();
@@ -594,6 +595,7 @@ fn png_sequence_export_refuses_to_overwrite_input_source_at_later_frame() {
         audio_bit_rate: 128_000,
         size: Some((64, 64)),
         hdr: None,
+        no_edit_list: false,
     };
     let cancel = AtomicBool::new(false);
     let hooks = ExportHooks::default();
@@ -683,6 +685,7 @@ fn motion_blur_strict_export_fails_on_unreadable_shadow_piece_while_preview_succ
         audio_bit_rate: 128_000,
         size: Some((64, 64)),
         hdr: None,
+        no_edit_list: false,
     };
     let cancel = AtomicBool::new(false);
     let hooks = ExportHooks::default();

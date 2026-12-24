@@ -1,5 +1,7 @@
 use crate::decode::DecodeError as Error;
-use crate::encode::EncodeCodec;
+use crate::encode::{AudioEncodeCodec, EncodeCodec, EncodeSettings};
+use editor_ffmpeg_sys as ff;
+use editor_types::Rational;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -47,6 +49,177 @@ pub(super) fn uses_faststart(codec: EncodeCodec, path: &Path) -> bool {
         EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => true,
         EncodeCodec::Av1 => ext.as_deref() != Some("webm"),
         _ => false,
+    }
+}
+
+/// Computes the lowest ITU-T H.264 Annex A level (in FFmpeg `level_idc` units, e.g. `42` = 4.2)
+/// that accommodates `width x height` at `frame_rate` and `bit_rate` (High Profile MaxBR).
+pub fn h264_level(width: u32, height: u32, frame_rate: Rational, bit_rate: i64) -> i32 {
+    let mb_w = u64::from(width.max(16).div_ceil(16));
+    let mb_h = u64::from(height.max(16).div_ceil(16));
+    let frame_mbs = mb_w.saturating_mul(mb_h);
+    let fps = if frame_rate.den > 0 && frame_rate.num > 0 {
+        frame_rate.num as f64 / frame_rate.den as f64
+    } else {
+        30.0
+    };
+    let mb_per_sec = (frame_mbs as f64 * fps).ceil() as u64;
+    let br = bit_rate.max(0) as u64;
+    // (level_idc, max_frame_mbs, max_mb_per_sec, high_profile_max_bitrate_bps)
+    const TABLE: &[(i32, u64, u64, u64)] = &[
+        (30, 1_620, 40_500, 12_500_000),
+        (31, 3_600, 108_000, 17_500_000),
+        (32, 5_120, 216_000, 25_000_000),
+        (40, 8_192, 245_760, 25_000_000),
+        (41, 8_192, 245_760, 62_500_000),
+        (42, 8_704, 522_240, 62_500_000),
+        (50, 22_080, 589_824, 168_750_000),
+        (51, 36_864, 983_040, 300_000_000),
+        (52, 36_864, 2_073_600, 300_000_000),
+        (60, 139_264, 4_177_920, 300_000_000),
+        (61, 139_264, 8_355_840, 600_000_000),
+        (62, 139_264, 16_711_680, 1_000_000_000),
+    ];
+    for &(lvl, max_fs, max_mbps, max_br) in TABLE {
+        if frame_mbs <= max_fs && mb_per_sec <= max_mbps && br <= max_br {
+            return lvl;
+        }
+    }
+    62
+}
+
+/// FFmpeg option string for an H.264 `level_idc` value (e.g. `42` -> `"4.2"`).
+pub fn h264_level_cstr(level: i32) -> &'static CStr {
+    match level {
+        30 => c"3.0",
+        31 => c"3.1",
+        32 => c"3.2",
+        40 => c"4.0",
+        41 => c"4.1",
+        42 => c"4.2",
+        50 => c"5.0",
+        51 => c"5.1",
+        52 => c"5.2",
+        60 => c"6.0",
+        61 => c"6.1",
+        _ => c"6.2",
+    }
+}
+
+/// Compensates for AAC encoder MDCT priming when muxing MP4 without an `elst` edit list.
+///
+/// Trimming `initial_padding` samples from the leading PCM input cancels the encoder's priming
+/// delay so decoded audio stays aligned with video frame 0 even in players that ignore edit lists.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct AudioPrimingState {
+    trim_remaining: usize,
+    pad_at_end: usize,
+    pts_shift: i64,
+}
+
+impl AudioPrimingState {
+    pub(super) fn new(no_edit_list: bool, codec: AudioEncodeCodec, initial_padding: i32) -> Self {
+        if !no_edit_list || codec != AudioEncodeCodec::Aac || initial_padding <= 0 {
+            return Self::default();
+        }
+        let pad = initial_padding as usize;
+        Self {
+            trim_remaining: pad,
+            pad_at_end: pad,
+            pts_shift: i64::from(initial_padding),
+        }
+    }
+
+    pub(super) fn trim_input<'a>(&mut self, interleaved: &'a [f32], channels: usize) -> &'a [f32] {
+        if self.trim_remaining == 0 || channels == 0 {
+            return interleaved;
+        }
+        let frames = interleaved.len() / channels;
+        let drop = self.trim_remaining.min(frames);
+        self.trim_remaining -= drop;
+        &interleaved[drop * channels..]
+    }
+
+    pub(super) fn append_trailing_pad(&mut self, pending: &mut Vec<f32>, channels: usize) {
+        if self.pad_at_end > 0 && channels > 0 {
+            pending.resize(pending.len() + self.pad_at_end * channels, 0.0);
+            self.pad_at_end = 0;
+        }
+    }
+
+    pub(super) fn pts_shift(&self) -> i64 {
+        self.pts_shift
+    }
+}
+
+/// Receives encoded packets from `codec`, optionally shifts PTS/DTS before rescaling, and writes
+/// them into `output`.
+///
+/// # Safety
+/// All FFmpeg pointers must be live and owned by the active encoder.
+pub(super) unsafe fn drain_stream(
+    output: *mut ff::AVFormatContext,
+    codec: *mut ff::AVCodecContext,
+    stream: *mut ff::AVStream,
+    packet: *mut ff::AVPacket,
+    packets: &mut i64,
+    pts_shift: i64,
+) -> Result<(), Error> {
+    // SAFETY: caller guarantees live FFmpeg encoder/muxer contexts and packet.
+    unsafe {
+        loop {
+            let r = ff::avcodec_receive_packet(codec, packet);
+            if r == ff::AVERROR_EAGAIN || r == ff::AVERROR_EOF {
+                return Ok(());
+            }
+            if r < 0 {
+                return Err(crate::encode::err("avcodec_receive_packet", r));
+            }
+            if pts_shift != 0 {
+                if (*packet).pts != ff::AV_NOPTS_VALUE {
+                    (*packet).pts += pts_shift;
+                }
+                if (*packet).dts != ff::AV_NOPTS_VALUE {
+                    (*packet).dts += pts_shift;
+                }
+            }
+            ff::av_packet_rescale_ts(packet, (*codec).time_base, (*stream).time_base);
+            (*packet).stream_index = (*stream).index;
+            let r = ff::av_interleaved_write_frame(output, packet);
+            if r < 0 {
+                return Err(crate::encode::err("av_interleaved_write_frame", r));
+            }
+            *packets += 1;
+        }
+    }
+}
+
+/// Applies MP4 muxer options (`+faststart`, and `use_editlist=0` + `+negative_cts_offsets` when
+/// edit-list-free output is requested).
+///
+/// # Safety
+/// `mux_opts` must be a valid pointer to a nullable `AVDictionary` pointer.
+pub(super) unsafe fn apply_mux_options(
+    settings: &EncodeSettings,
+    path: &Path,
+    mux_opts: *mut *mut ff::AVDictionary,
+) {
+    if !uses_faststart(settings.codec, path) {
+        return;
+    }
+    // SAFETY: `mux_opts` is owned by the caller and freed after `avformat_write_header`.
+    unsafe {
+        if settings.no_edit_list {
+            ff::av_dict_set(
+                mux_opts,
+                c"movflags".as_ptr(),
+                c"+faststart+negative_cts_offsets".as_ptr(),
+                0,
+            );
+            ff::av_dict_set(mux_opts, c"use_editlist".as_ptr(), c"0".as_ptr(), 0);
+        } else {
+            ff::av_dict_set(mux_opts, c"movflags".as_ptr(), c"+faststart".as_ptr(), 0);
+        }
     }
 }
 
@@ -199,6 +372,7 @@ mod tests {
             },
             gop_size: None,
             max_b_frames: None,
+            no_edit_list: false,
             audio: None,
         };
 
@@ -276,6 +450,7 @@ mod tests {
             },
             gop_size: None,
             max_b_frames: None,
+            no_edit_list: false,
             audio: None,
         };
         let mut enc = VideoEncoder::create_transactional(
@@ -304,5 +479,53 @@ mod tests {
                 .contains(&preserved[0].path().display().to_string())
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn h264_level_matches_annex_a_macroblocks_rate_and_bitrate() {
+        use editor_types::Rational;
+        // 1080x1920 @ 60 fps = 8160 MB/frame * 60 = 489,600 MB/s -> Level 4.2 (42)
+        assert_eq!(
+            h264_level(1080, 1920, Rational::new(60, 1).unwrap(), 20_000_000),
+            42
+        );
+        assert_eq!(h264_level_cstr(42), c"4.2");
+        // 1080x1920 @ 30 fps = 244,800 MB/s at 12 Mbps -> Level 4.0 (40); at 40 Mbps -> Level 4.1 (41)
+        assert_eq!(
+            h264_level(1080, 1920, Rational::new(30, 1).unwrap(), 12_000_000),
+            40
+        );
+        assert_eq!(
+            h264_level(1080, 1920, Rational::new(30, 1).unwrap(), 40_000_000),
+            41
+        );
+        // 4K 30 fps -> 5.1 (51); 4K 60 fps -> 5.2 (52)
+        assert_eq!(
+            h264_level(3840, 2160, Rational::new(30, 1).unwrap(), 40_000_000),
+            51
+        );
+        assert_eq!(
+            h264_level(3840, 2160, Rational::new(60, 1).unwrap(), 60_000_000),
+            52
+        );
+    }
+
+    #[test]
+    fn audio_priming_state_trims_leading_samples_and_pads_tail() {
+        let mut p = AudioPrimingState::new(true, AudioEncodeCodec::Aac, 4);
+        assert_eq!(p.pts_shift(), 4);
+        let chunk1 = [1.0, -1.0, 2.0, -2.0]; // 2 stereo frames -> all trimmed
+        assert!(p.trim_input(&chunk1, 2).is_empty());
+        let chunk2 = [3.0, -3.0, 4.0, -4.0, 5.0, -5.0]; // 2 trimmed, 1 kept
+        assert_eq!(p.trim_input(&chunk2, 2), &[5.0, -5.0]);
+        let mut pending = vec![5.0, -5.0];
+        p.append_trailing_pad(&mut pending, 2);
+        assert_eq!(pending.len(), 2 + 4 * 2);
+        assert!(pending[2..].iter().all(|&s| s == 0.0));
+
+        // Disabled when no_edit_list is false or codec is PCM.
+        let mut off = AudioPrimingState::new(false, AudioEncodeCodec::Aac, 1024);
+        assert_eq!(off.pts_shift(), 0);
+        assert_eq!(off.trim_input(&chunk1, 2), &chunk1);
     }
 }

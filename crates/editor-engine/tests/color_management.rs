@@ -327,6 +327,7 @@ fn export(
         audio_bit_rate: 192_000,
         size: None,
         hdr,
+        no_edit_list: false,
     };
     api.export(&gpu, 0..6, out, &options, &AtomicBool::new(false), |_| {})
         .map(|_| ())

@@ -126,6 +126,7 @@ fn assert_refused(case: &str, timeline: Value, refused: &[Range<i64>]) {
             audio_bit_rate: 128_000,
             size: None,
             hdr: None,
+            no_edit_list: false,
         };
         let out = dir.join("frame.png");
         let cancel = AtomicBool::new(false);

@@ -161,6 +161,7 @@ pub fn generate_proxy(
         color,
         gop_size: Some(options.gop_size.max(1)),
         max_b_frames: Some(0),
+        no_edit_list: false,
         audio: None,
     };
     let (mut encoder, codec_name, out_pix_fmt) = match VideoEncoder::create(&tmp, &h264_settings) {

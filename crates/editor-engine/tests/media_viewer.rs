@@ -571,6 +571,7 @@ fn gpu_a_viewer_with_audio_plays_its_file_backwards_with_sound_and_closes_to_bas
         audio_bit_rate: 192_000,
         size: None,
         hdr: None,
+        no_edit_list: false,
     };
     export_project_with_options(
         &gpu,

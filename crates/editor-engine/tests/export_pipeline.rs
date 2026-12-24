@@ -91,6 +91,7 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
             audio_bit_rate: 192_000,
             size: None,
             hdr: None,
+            no_edit_list: false,
         };
         assert!(
             export_project_with_options(
@@ -144,6 +145,7 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
             audio_bit_rate: 192_000,
             size: None,
             hdr: None,
+            no_edit_list: false,
         };
         let mut progress_count = 0usize;
         let summary = export_project_with_options(

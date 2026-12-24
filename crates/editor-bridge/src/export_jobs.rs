@@ -37,6 +37,8 @@ pub struct ExportJobRequestJs {
     pub hdr: Option<String>,
     /// `none`, `straight`, or `premultiplied` for alpha-capable codecs (`prores_4444`, `webm_vp9_alpha`, EXR/PNG).
     pub alpha_mode: Option<String>,
+    /// Disable MP4 `elst` edit lists (with AAC priming compensation) when requested by a delivery profile.
+    pub no_edit_list: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -271,6 +273,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                     .ok_or_else(|| reason(format!("unknown HDR export `{h}`")))
             })
             .transpose()?,
+        no_edit_list: req.no_edit_list.unwrap_or(false),
     };
     let job_id = format!("exp-{}", NEXT_EXPORT_ID.fetch_add(1, Ordering::Relaxed));
     let cancel = Arc::new(AtomicBool::new(false));

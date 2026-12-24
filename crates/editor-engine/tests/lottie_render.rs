@@ -351,6 +351,7 @@ fn export_renders_lottie_frames_to_video() {
         audio_bit_rate: 192_000,
         size: None,
         hdr: None,
+        no_edit_list: false,
     };
     let cancel = AtomicBool::new(false);
     let summary = export_project_with_options(

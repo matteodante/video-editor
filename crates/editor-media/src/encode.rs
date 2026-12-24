@@ -25,7 +25,7 @@ type HwEncoderSpec = (
     ff::AVPixelFormat::Type,
 );
 
-fn err(op: &'static str, code: i32) -> Error {
+pub(super) fn err(op: &'static str, code: i32) -> Error {
     let mut buf = [0 as libc::c_char; 256];
     // SAFETY: av_strerror writes at most buf.len() bytes, NUL-terminated.
     unsafe { ff::av_strerror(code, buf.as_mut_ptr(), buf.len()) };
@@ -201,6 +201,8 @@ pub struct EncodeSettings {
     pub color: ColorInfo,
     pub gop_size: Option<i32>,
     pub max_b_frames: Option<i32>,
+    /// Disable MP4 `elst` edit lists (with AAC priming compensation and negative CTS offsets).
+    pub no_edit_list: bool,
     pub audio: Option<AudioEncodeSettings>,
 }
 
@@ -269,6 +271,7 @@ struct AudioEncoderState {
     frame_samples: usize,
     pending_f32: Vec<f32>,
     pts: i64,
+    priming: io::AudioPrimingState,
 }
 
 pub struct VideoEncoder {
@@ -493,7 +496,7 @@ unsafe fn set_priv_opt(c: *mut ff::AVCodecContext, key: &std::ffi::CStr, val: &s
     }
 }
 
-use io::{format_name_for, uses_faststart};
+use io::format_name_for;
 
 impl VideoEncoder {
     pub fn create(path: &Path, settings: &EncodeSettings) -> Result<Self, Error> {
@@ -800,6 +803,7 @@ impl VideoEncoder {
             if (*(*enc.output).oformat).flags & ff::AVFMT_GLOBALHEADER as i32 != 0 {
                 (*c).flags |= ff::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
             }
+            platform::configure_codec_context(c, settings, encoder_name);
             let r = ff::avcodec_open2(c, codec, ptr::null_mut());
             if r < 0 {
                 return Err(err("avcodec_open2", r));
@@ -819,7 +823,11 @@ impl VideoEncoder {
             (*enc.stream).avg_frame_rate = (*c).framerate;
 
             if let Some(ref audio) = settings.audio {
-                enc.audio = Some(unsafe_open_audio_stream(enc.output, audio)?);
+                enc.audio = Some(unsafe_open_audio_stream(
+                    enc.output,
+                    audio,
+                    settings.no_edit_list,
+                )?);
             }
 
             let r = ff::avio_open(
@@ -832,14 +840,7 @@ impl VideoEncoder {
             }
             enc.opened = true;
             let mut mux_opts: *mut ff::AVDictionary = ptr::null_mut();
-            if uses_faststart(settings.codec, path) {
-                ff::av_dict_set(
-                    &mut mux_opts,
-                    c"movflags".as_ptr(),
-                    c"+faststart".as_ptr(),
-                    0,
-                );
-            }
+            io::apply_mux_options(settings, path, &mut mux_opts);
             let r = ff::avformat_write_header(enc.output, &mut mux_opts);
             ff::av_dict_free(&mut mux_opts);
             if r < 0 {
@@ -999,12 +1000,13 @@ impl VideoEncoder {
         let mut count = 0i64;
         // SAFETY: receive/write loop on contexts this value owns.
         unsafe {
-            drain_stream(
+            io::drain_stream(
                 self.output,
                 self.codec,
                 self.stream,
                 self.packet,
                 &mut count,
+                0,
             )?
         };
         self.packets += count;
@@ -1028,7 +1030,8 @@ impl VideoEncoder {
                 ),
             ));
         }
-        audio.pending_f32.extend_from_slice(interleaved_f32);
+        let trimmed = audio.priming.trim_input(interleaved_f32, audio.channels);
+        audio.pending_f32.extend_from_slice(trimmed);
         let chunk_floats = audio.frame_samples * audio.channels;
         let mut packets = 0i64;
         while audio.pending_f32.len() >= chunk_floats {
@@ -1060,9 +1063,26 @@ impl VideoEncoder {
         self.drain()?;
 
         if let Some(mut audio) = self.audio.take() {
-            let rem_frames = audio.pending_f32.len() / audio.channels;
+            audio
+                .priming
+                .append_trailing_pad(&mut audio.pending_f32, audio.channels);
             let mut packets = 0i64;
             let res = (|| -> Result<(), Error> {
+                let chunk_floats = audio.frame_samples * audio.channels;
+                while audio.pending_f32.len() >= chunk_floats {
+                    let n = audio.frame_samples;
+                    unsafe {
+                        encode_audio_chunk(
+                            self.output,
+                            self.packet,
+                            &mut audio,
+                            n,
+                            &mut self.audio_samples,
+                            &mut packets,
+                        )?;
+                    }
+                }
+                let rem_frames = audio.pending_f32.len() / audio.channels;
                 if rem_frames > 0 {
                     // SAFETY: remaining buffered samples fit within `audio.frame_samples`.
                     unsafe {
@@ -1082,12 +1102,13 @@ impl VideoEncoder {
                     if r < 0 && r != ff::AVERROR_EOF {
                         return Err(err("avcodec_send_frame(audio flush)", r));
                     }
-                    drain_stream(
+                    io::drain_stream(
                         self.output,
                         audio.codec,
                         audio.stream,
                         self.packet,
                         &mut packets,
+                        audio.priming.pts_shift(),
                     )?;
                 }
                 Ok(())
@@ -1129,36 +1150,10 @@ impl VideoEncoder {
     }
 }
 
-unsafe fn drain_stream(
-    output: *mut ff::AVFormatContext,
-    codec: *mut ff::AVCodecContext,
-    stream: *mut ff::AVStream,
-    packet: *mut ff::AVPacket,
-    packets: &mut i64,
-) -> Result<(), Error> {
-    unsafe {
-        loop {
-            let r = ff::avcodec_receive_packet(codec, packet);
-            if r == ff::AVERROR_EAGAIN || r == ff::AVERROR_EOF {
-                return Ok(());
-            }
-            if r < 0 {
-                return Err(err("avcodec_receive_packet", r));
-            }
-            ff::av_packet_rescale_ts(packet, (*codec).time_base, (*stream).time_base);
-            (*packet).stream_index = (*stream).index;
-            let r = ff::av_interleaved_write_frame(output, packet);
-            if r < 0 {
-                return Err(err("av_interleaved_write_frame", r));
-            }
-            *packets += 1;
-        }
-    }
-}
-
 unsafe fn unsafe_open_audio_stream(
     output: *mut ff::AVFormatContext,
     audio: &AudioEncodeSettings,
+    no_edit_list: bool,
 ) -> Result<AudioEncoderState, Error> {
     if audio.sample_rate == 0 || audio.channels == 0 {
         return Err(plain(
@@ -1269,6 +1264,8 @@ unsafe fn unsafe_open_audio_stream(
             ff::avcodec_free_context(&mut codec);
             return Err(err("av_frame_get_buffer(audio)", r));
         }
+        let priming =
+            io::AudioPrimingState::new(no_edit_list, audio.codec, (*codec).initial_padding);
         Ok(AudioEncoderState {
             codec,
             stream,
@@ -1278,6 +1275,7 @@ unsafe fn unsafe_open_audio_stream(
             frame_samples,
             pending_f32: Vec::with_capacity(frame_samples * audio.channels as usize * 2),
             pts: 0,
+            priming,
         })
     }
 }
@@ -1314,7 +1312,14 @@ unsafe fn encode_audio_chunk(
         if r < 0 {
             return Err(err("avcodec_send_frame(audio)", r));
         }
-        drain_stream(output, audio.codec, audio.stream, packet, packets)?;
+        io::drain_stream(
+            output,
+            audio.codec,
+            audio.stream,
+            packet,
+            packets,
+            audio.priming.pts_shift(),
+        )?;
         audio.pending_f32.drain(..nb_samples * audio.channels);
         Ok(())
     }
@@ -2368,6 +2373,7 @@ mod tests {
             },
             gop_size: None,
             max_b_frames: None,
+            no_edit_list: false,
             audio: None,
         }
     }

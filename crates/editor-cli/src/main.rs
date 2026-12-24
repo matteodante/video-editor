@@ -422,6 +422,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
                     let audio_codec = flag("--audio-codec");
                     let alpha = flag("--alpha");
                     let hdr = flag("--hdr");
+                    let no_edit_list = args.iter().any(|a| a == "--no-edit-list");
                     let media = media_flags(&args)?;
                     export(
                         Path::new(&args[1]),
@@ -439,6 +440,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
                         audio_codec.as_deref(),
                         alpha.as_deref(),
                         hdr.as_deref(),
+                        no_edit_list,
                     )
                 })()
                 .map_err(CliError::from)
@@ -506,6 +508,7 @@ fn export(
     audio_codec: Option<&str>,
     alpha: Option<&str>,
     hdr: Option<&str>,
+    no_edit_list: bool,
 ) -> Result<(), String> {
     use editor_engine::export::{
         ExportAudioCodec, ExportCodec, ExportHdr, ExportOptions, export_project_with_alpha_options,
@@ -561,6 +564,7 @@ fn export(
         hdr: hdr
             .map(|h| ExportHdr::from_str_id(h).ok_or_else(|| format!("unknown --hdr {h:?}")))
             .transpose()?,
+        no_edit_list,
     };
     let gpu = Gpu::new(false)?;
     let cancel = std::sync::atomic::AtomicBool::new(false);

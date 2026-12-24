@@ -100,6 +100,30 @@ pub(super) unsafe fn create_hw_device_ctx(
     }
 }
 
+/// Applies macOS encoder-specific parameters before `avcodec_open2` (e.g. explicit H.264 level on
+/// `AVCodecContext` for VideoToolbox).
+///
+/// # Safety
+/// `codec` must be a freshly allocated, unopened `AVCodecContext`.
+pub(super) unsafe fn configure_codec_context(
+    codec: *mut ff::AVCodecContext,
+    settings: &EncodeSettings,
+    _encoder_name: &str,
+) {
+    if settings.codec == EncodeCodec::H264Nv12 {
+        let level = super::io::h264_level(
+            settings.width,
+            settings.height,
+            settings.frame_rate,
+            settings.bit_rate,
+        );
+        // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
+        unsafe {
+            (*codec).level = level;
+        }
+    }
+}
+
 /// Tags HDR PQ/HLG VideoToolbox pixel buffers with their colour attachments before encoding.
 ///
 /// # Safety

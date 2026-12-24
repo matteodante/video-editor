@@ -46,6 +46,29 @@ pub(super) unsafe fn create_hw_device_ctx(
     ))
 }
 
+/// Applies codec-level defaults before `avcodec_open2`.
+///
+/// # Safety
+/// `codec` must be a freshly allocated, unopened `AVCodecContext`.
+pub(super) unsafe fn configure_codec_context(
+    codec: *mut ff::AVCodecContext,
+    settings: &EncodeSettings,
+    _encoder_name: &str,
+) {
+    if settings.codec == EncodeCodec::H264Nv12 {
+        let level = super::io::h264_level(
+            settings.width,
+            settings.height,
+            settings.frame_rate,
+            settings.bit_rate,
+        );
+        // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
+        unsafe {
+            (*codec).level = level;
+        }
+    }
+}
+
 /// # Safety
 /// `codec` and `frame` must be live FFmpeg objects.
 pub(super) unsafe fn prepare_hw_frame(

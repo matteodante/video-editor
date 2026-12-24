@@ -249,6 +249,9 @@ pub struct ExportOptions {
     /// HDR output (10-bit HEVC tagged BT.2020 with the PQ or HLG transfer), rendered through a colour-managed
     /// project's HDR view; `None` exports SDR BT.709.
     pub hdr: Option<ExportHdr>,
+    /// Mux MP4 without `elst` edit lists (with AAC priming compensation) for strict social ingest
+    /// pipelines such as Instagram Reels.
+    pub no_edit_list: bool,
 }
 
 /// The transfer of an HDR export.
@@ -340,6 +343,7 @@ impl Default for ExportOptions {
             audio_bit_rate: 192_000,
             size: None,
             hdr: None,
+            no_edit_list: false,
         }
     }
 }
@@ -556,6 +560,7 @@ pub fn export_project(
         audio_bit_rate: 192_000,
         size,
         hdr: None,
+        no_edit_list: false,
     };
     let cancel = AtomicBool::new(false);
     let summary =
@@ -874,6 +879,15 @@ pub fn export_project_with_alpha_hooks(
             ExportCodec::Av1 => EncodeBackend::Software,
             _ => platform::Pipeline::backend(&importer)?,
         };
+        let (gop_size, max_b_frames) = match encode_codec {
+            EncodeCodec::H264Nv12 | EncodeCodec::HevcMain10 => {
+                let gop = (rate.num as f64 / rate.den.max(1) as f64)
+                    .round()
+                    .clamp(1.0, 240.0) as i32;
+                (Some(gop), Some(2))
+            }
+            _ => (None, None),
+        };
         let mut encoder = VideoEncoder::create_transactional(
             out,
             &EncodeSettings {
@@ -884,8 +898,9 @@ pub fn export_project_with_alpha_hooks(
                 frame_rate: rate,
                 bit_rate,
                 color: out_color,
-                gop_size: None,
-                max_b_frames: None,
+                gop_size,
+                max_b_frames,
+                no_edit_list: options.no_edit_list,
                 audio: audio_settings,
             },
             hdr10_metadata,

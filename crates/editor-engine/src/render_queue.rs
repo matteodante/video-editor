@@ -250,6 +250,7 @@ impl RenderJobExecutor for DefaultExportExecutor {
             audio_bit_rate: spec.audio_bit_rate,
             size,
             hdr,
+            no_edit_list: false,
         };
         // Dedicated GPU instance dropped on exit so background queue never leaks GPU handles.
         let gpu = Gpu::new(false)?;
