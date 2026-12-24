@@ -350,6 +350,7 @@ function computeItemTypeInfo(items: TimelineItem[]) {
       types.has('composition') ||
       types.has('subtitle') ||
       types.has('lottie') ||
+      types.has('gltf') ||
       items.some(isNullLayer),
     hasVideoItems: types.has('video'),
     hasCompositionItems: types.has('composition'),

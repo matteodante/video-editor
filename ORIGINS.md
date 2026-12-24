@@ -134,6 +134,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/render_graph/scene3d_layers.rs` | `v2` | per-layer 3D picture rasterisation, extrusion contour extraction, and isolated barrier finishing with neutral local-space transforms |
 | `crates/editor-engine/src/render_graph/scene3d_cache.rs` | `v2` | projection-aware 3D mip-level selection and content-hashed caching for static 3D shapes, texts, and compositions |
 | `crates/editor-engine/src/render_graph/scene3d_assets.rs` | `v2` | file-identity keyed bounded LRU caches for 3D glTF models and extruded meshes |
+| `crates/editor-engine/src/gltf_side_files.rs` | `v2` | external side-file validation and project-collection helpers for `.gltf` models |
 | `crates/editor-engine/src/render_graph/scene3d_motion.rs` | `v2` | per-loop 3D motion-blur scratch target reuse, upfront GPU memory validation, and batched submission |
 | `crates/editor-engine/tests/scene3d_isolated_bins.rs` | `v2` | sky compositing with isolated layers and GPU memory limits for multiple bins |
 | `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
@@ -429,6 +430,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | Vitest specs for the commands of a camera edit and the values shown at the playhead |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-edit.ts` | `v2` | partial light patch diffing, evaluated playhead light values, and keyframe-aware `updateLight3d` commands |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-controls.tsx` | `v2` | evaluated 3D light inspector fields, keyframe diamonds, and keyframe navigation buttons |
+| `desktop/packages/editor-ui/src/features/media-library/utils/gltf-import.test.ts` | `v2` | unit tests for `.glb`/`.gltf` import validation, picker support, and `addGltfModel` timeline placement |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |
 | `desktop/packages/editor-ui/src/features/preview/components/overlap-menu.tsx` | `v2` | menu of the layers under the pointer |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-commands.ts` | `v2` | commands that steer a camera and move a light from the picture |

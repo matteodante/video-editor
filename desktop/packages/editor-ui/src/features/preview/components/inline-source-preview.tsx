@@ -102,7 +102,7 @@ const InlineSourcePreviewContent = memo(function InlineSourcePreviewContent({
   }
 
   const mediaType = getMediaType(media.mimeType)
-  if (mediaType === 'unknown') {
+  if (mediaType === 'unknown' || mediaType === 'gltf') {
     return null
   }
 

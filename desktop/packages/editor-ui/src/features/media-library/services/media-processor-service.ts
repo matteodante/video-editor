@@ -35,6 +35,11 @@ export interface ImageMetadata {
   warnings?: string[]
 }
 
+export interface GltfMetadata {
+  type: 'gltf'
+  codec: string
+}
+
 interface ProcessMediaRequest {
   type: 'process'
   requestId: string
@@ -52,7 +57,7 @@ interface ProcessMediaRequest {
   }
 }
 
-type MediaMetadataResult = VideoMetadata | AudioMetadata | ImageMetadata
+type MediaMetadataResult = VideoMetadata | AudioMetadata | ImageMetadata | GltfMetadata
 
 type ProcessMediaOptions = NonNullable<ProcessMediaRequest['options']>
 
@@ -108,6 +113,8 @@ async function probeNative(
       sampleRate: probed.audioSampleRate ?? undefined,
       bitrate: probed.bitrate,
     }
+  } else if (probed.mediaType === 'gltf') {
+    metadata = { type: 'gltf', codec: probed.codec ?? 'gltf' }
   } else {
     metadata = {
       type: 'image',

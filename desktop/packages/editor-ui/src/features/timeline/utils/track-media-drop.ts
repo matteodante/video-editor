@@ -148,7 +148,10 @@ export function planTrackMediaDropPlacements<T>(params: {
 
     const isVideoWithAudio = entry.mediaType === 'video' && !!entry.hasLinkedAudio
     const isVisualMedia =
-      entry.mediaType === 'video' || entry.mediaType === 'image' || entry.mediaType === 'lottie'
+      entry.mediaType === 'video' ||
+      entry.mediaType === 'image' ||
+      entry.mediaType === 'lottie' ||
+      entry.mediaType === 'gltf'
     const targetTrackKind = getTrackKind(targetTrack)
     const requiredPrimaryKind: TrackKind = isVisualMedia ? 'video' : 'audio'
 

@@ -237,6 +237,8 @@ struct GltfImage {
     buffer_view: Option<usize>,
     #[serde(default)]
     mime_type: Option<String>,
+    #[serde(default)]
+    uri: Option<String>,
 }
 
 fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, String> {
@@ -389,6 +391,10 @@ pub fn load_gltf_file(path: &Path) -> Result<LoadedGltfModel, String> {
     let root: GltfRoot =
         serde_json::from_str(json_str).map_err(|e| format!("invalid glTF JSON: {e}"))?;
 
+    let buf_uris: Vec<Option<&str>> = root.buffers.iter().map(|b| b.uri.as_deref()).collect();
+    let img_uris: Vec<Option<&str>> = root.images.iter().map(|i| i.uri.as_deref()).collect();
+    crate::gltf_side_files::check_gltf_side_files_exist(path, &buf_uris, &img_uris)?;
+
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut buffers = Vec::with_capacity(root.buffers.len());
     for (idx, buf_desc) in root.buffers.iter().enumerate() {
@@ -399,24 +405,7 @@ pub fn load_gltf_file(path: &Path) -> Result<LoadedGltfModel, String> {
         let data = if uri.starts_with("data:") {
             decode_data_uri(uri)?
         } else {
-            if uri.contains("..")
-                || uri.starts_with('/')
-                || uri.starts_with('\\')
-                || uri.contains(':')
-            {
-                return Err(format!("unsafe relative buffer URI `{uri}` rejected"));
-            }
-            let buf_path = base_dir.join(uri);
-            let bmeta = std::fs::metadata(&buf_path)
-                .map_err(|e| format!("cannot stat buffer `{}`: {e}", buf_path.display()))?;
-            if bmeta.len() as usize > MAX_GLB_BYTES {
-                return Err(format!(
-                    "buffer `{}` exceeds size limit",
-                    buf_path.display()
-                ));
-            }
-            std::fs::read(&buf_path)
-                .map_err(|e| format!("cannot read buffer `{}`: {e}", buf_path.display()))?
+            crate::gltf_side_files::read_gltf_relative_file(base_dir, uri)?
         };
         if buf_desc.byte_length > data.len() {
             return Err(format!(

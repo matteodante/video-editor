@@ -219,7 +219,8 @@
         "video": "视频",
         "audio": "音频",
         "image": "图像",
-        "lottie": "LOTTIE"
+        "lottie": "LOTTIE",
+        "gltf": "3D"
       },
       "sortShort": {
         "name": "名称",
@@ -250,7 +251,8 @@
       "upscaleProgress": "超分辨率进度",
       "importCopyToWorkspace": "复制到工作区",
       "importLinkOriginal": "链接原始文件",
-      "importMoreOptions": "导入选项"
+      "importMoreOptions": "导入选项",
+      "groupModels": "3D 模型"
     },
     "missingMedia": {
       "title": "缺失媒体",
@@ -320,7 +322,8 @@
       "audio": "音频",
       "image": "图像",
       "lottie": "Lottie",
-      "video": "视频"
+      "video": "视频",
+      "gltf": "3D 模型"
     },
     "unsupportedCodec": {
       "bodyMultiple": "{{count}} 个文件使用了引擎无法解码的编解码器，可能无法正常播放。",

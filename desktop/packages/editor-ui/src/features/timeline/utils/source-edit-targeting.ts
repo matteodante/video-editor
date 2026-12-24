@@ -233,7 +233,7 @@ export function resolveSourceEditTrackTargets(params: {
   activeTrackId?: string | null
   preferredVideoTrackId?: string | null
   preferredAudioTrackId?: string | null
-  mediaType: 'video' | 'audio' | 'image' | 'lottie'
+  mediaType: 'video' | 'audio' | 'image' | 'lottie' | 'gltf'
   hasAudio: boolean
   patchVideo: boolean
   patchAudio: boolean
@@ -260,7 +260,7 @@ export function resolveSourceEditTrackTargets(params: {
     findUnlockedTrackById(tracks, preferredAudioTrackId) ??
     null
   const wantsVideo =
-    (mediaType === 'video' || mediaType === 'image' || mediaType === 'lottie') && patchVideo
+    (mediaType === 'video' || mediaType === 'image' || mediaType === 'lottie' || mediaType === 'gltf') && patchVideo
   const wantsAudio = ((mediaType === 'video' && hasAudio) || mediaType === 'audio') && patchAudio
 
   if (!wantsVideo && !wantsAudio) {

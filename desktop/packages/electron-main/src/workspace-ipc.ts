@@ -120,9 +120,7 @@ const MEDIA_PICKER_EXTENSIONS = [
   'jpeg',
   'webp',
   'gif',
-  'svg',
-  'json',
-  'lottie',
+  'svg', 'json', 'lottie', 'glb', 'gltf',
 ]
 
 export function createAppProtocolHandler(options: {

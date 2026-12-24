@@ -246,6 +246,29 @@ export type LottieItem = BaseTimelineItem & TrackMatteFields & {
   slotOverrides?: Record<string, number | [number, number]>
 }
 
+export type GltfItem = BaseTimelineItem & TrackMatteFields & {
+  type: 'gltf'
+  mediaId: string
+  src?: string
+  thumbnailUrl?: string
+  scale?: number
+  iblIntensity?: number
+  castsShadows?: boolean
+  receivesShadows?: boolean
+  metallicOverride?: number | null
+  roughnessOverride?: number | null
+  baseColorTint?: [number, number, number, number]
+  transform3d?: {
+    is3d?: boolean
+    collapseTransformations?: boolean
+    position?: [number, number, number]
+    scale?: [number, number, number]
+    anchor?: [number, number, number]
+    rotation?: [number, number, number]
+    orientation?: [number, number, number]
+  }
+}
+
 export type ShapeType =
   | 'rectangle'
   | 'circle'
@@ -368,6 +391,7 @@ export type TimelineItem =
   | TextItem
   | ImageItem
   | LottieItem
+  | GltfItem
   | ShapeItem
   | AdjustmentItem
   | ControllerItem

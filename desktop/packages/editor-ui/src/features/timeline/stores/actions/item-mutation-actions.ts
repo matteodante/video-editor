@@ -1,6 +1,6 @@
 import type { EditorCommand } from '@editor/host-bridge'
 import type { ItemKeyframes } from '@/types/keyframe'
-import type { TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import type { GltfItem, TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
 import { useKeyframesStore } from '../keyframes-store'
@@ -119,19 +119,52 @@ function buildNormalizedItemPatch(
   return patch as ItemPatchEntry
 }
 
+function buildInsertCommands(
+  items: readonly TimelineItem[],
+  compositionId: string | undefined,
+): EditorCommand[] {
+  const gltfItems = items.filter((item): item is GltfItem => item.type === 'gltf')
+  const regularItems = items.filter((item) => item.type !== 'gltf')
+  const commands: EditorCommand[] = []
+  if (regularItems.length > 0) {
+    commands.push({
+      op: 'insertItems',
+      composition_id: compositionId,
+      items_json: serializeItemsForSession(regularItems),
+      repair_transitions: false,
+    })
+  }
+  for (const model of gltfItems) {
+    const pos = model.transform3d?.position
+    const rot = model.transform3d?.rotation
+    commands.push({
+      op: 'addGltfModel',
+      ...(compositionId ? { composition_id: compositionId } : {}),
+      id: model.id,
+      track_id: model.trackId,
+      from: model.from,
+      duration_in_frames: model.durationInFrames,
+      media_id: model.mediaId,
+      ...(model.scale !== undefined ? { scale: model.scale } : {}),
+      ...(model.iblIntensity !== undefined ? { ibl_intensity: model.iblIntensity } : {}),
+      ...(model.castsShadows !== undefined ? { casts_shadows: model.castsShadows } : {}),
+      ...(model.receivesShadows !== undefined ? { receives_shadows: model.receivesShadows } : {}),
+      ...(pos ? { position: [pos[0], pos[1], pos[2]] } : {}),
+      ...(rot ? { rotation: [rot[0], rot[1], rot[2]] } : {}),
+    })
+  }
+  return commands
+}
+
 export function addItem(item: TimelineItem): void {
   const [placedItem] = placeItemsWithoutTimelineOverlap([item])
   if (!placedItem) return
   const normalized = normalizeFrameFields(placedItem)
+  const commands = buildInsertCommands([normalized], getActiveSessionCompositionId())
 
   submitTyped(
-    'ADD_ITEM',
-    {
-      op: 'insertItems',
-      composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession([normalized]),
-      repair_transitions: false,
-    },
+    normalized.type === 'gltf' ? 'ADD_GLTF_MODEL' : 'ADD_ITEM',
+    commands.length === 1 ? commands[0]! : commands,
     {
       payload: { itemId: normalized.id, type: normalized.type },
       optimisticApply: () => {
@@ -147,15 +180,11 @@ export function addItems(items: TimelineItem[]): void {
   const placedItems = placeItemsWithoutTimelineOverlap(items).map((item) =>
     normalizeFrameFields(item),
   )
+  const commands = buildInsertCommands(placedItems, getActiveSessionCompositionId())
 
   submitTyped(
     'ADD_ITEMS',
-    {
-      op: 'insertItems',
-      composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(placedItems),
-      repair_transitions: false,
-    },
+    commands.length === 1 ? commands[0]! : commands,
     {
       payload: { count: placedItems.length },
       optimisticApply: () => {
@@ -227,12 +256,7 @@ export function addItemOnNewTrack(item: TimelineItem, tracks: TimelineTrack[]): 
         tracks_json: serializeTracksForSession(tracks),
         prune_orphans: false,
       },
-      {
-        op: 'insertItems',
-        composition_id: compId,
-        items_json: serializeItemsForSession([normalized]),
-        repair_transitions: false,
-      },
+      ...buildInsertCommands([normalized], compId),
     ],
     {
       payload: { itemId: normalized.id, type: normalized.type, trackId: normalized.trackId },
@@ -291,12 +315,7 @@ export function addItemsOnNewTracks(items: TimelineItem[], tracks: TimelineTrack
         tracks_json: serializeTracksForSession(tracks),
         prune_orphans: false,
       },
-      {
-        op: 'insertItems',
-        composition_id: compId,
-        items_json: serializeItemsForSession(normalized),
-        repair_transitions: false,
-      },
+      ...buildInsertCommands(normalized, compId),
     ],
     {
       payload: { count: normalized.length, trackCount: tracks.length },

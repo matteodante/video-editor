@@ -68,13 +68,8 @@ import {
   getThumbnailDimensions,
   persistGeneratedMediaAsset,
 } from './media-asset-helpers'
-import {
-  validateMediaFileContent,
-  getMediaType,
-  getMimeType,
-  isLottieMime,
-} from '../utils/validation'
-import type { AudioMetadata, ImageMetadata, VideoMetadata } from './media-processor-service'
+import { validateMediaFileContent, getMediaType, getMimeType, isGltfMime, isLottieMime } from '../utils/validation'
+import type { AudioMetadata, GltfMetadata, ImageMetadata, VideoMetadata } from './media-processor-service'
 import { parseLottieFileBytes } from '@/infrastructure/lottie/lottie-metadata'
 import { getSharedProxyKey } from '../utils/proxy-key'
 import { mediaProcessorService } from './media-processor-service'
@@ -102,7 +97,7 @@ const LINKED_PATH_PROBE_CONCURRENCY = 2
 
 interface LinkedPathProbe {
   readonly mimeType: string
-  readonly metadata: VideoMetadata | AudioMetadata | ImageMetadata
+  readonly metadata: VideoMetadata | AudioMetadata | ImageMetadata | GltfMetadata
   readonly thumbnail?: Blob
 }
 
@@ -139,7 +134,7 @@ function applyVideoProbeFields(record: MediaMetadata, metadata: VideoMetadata): 
 }
 
 function probeNumber(
-  metadata: VideoMetadata | AudioMetadata | ImageMetadata,
+  metadata: VideoMetadata | AudioMetadata | ImageMetadata | GltfMetadata,
   field: 'duration' | 'width' | 'height',
 ): number {
   const values = metadata as Partial<Record<typeof field, number>>
@@ -619,14 +614,16 @@ class MediaLibraryService {
         updatedAt: createdAt,
       }
 
-      return persistGeneratedMediaAsset({
-        file,
-        projectId,
-        mediaMetadata,
-        thumbnailBlob: thumb?.blob,
-        thumbnailWidth: thumb?.width,
-        thumbnailHeight: thumb?.height,
-      })
+      return persistGeneratedMediaAsset({ file, projectId, mediaMetadata, thumbnailBlob: thumb?.blob, thumbnailWidth: thumb?.width, thumbnailHeight: thumb?.height })
+    }
+    if (isGltfMime(resolvedMimeType)) {
+      const createdAt = Date.now()
+      const mediaMetadata: MediaMetadata = {
+        id: crypto.randomUUID(), storageType: 'workspace', fileName: file.name, fileSize: file.size,
+        mimeType: resolvedMimeType, duration: 0, width: 0, height: 0, fps: 30, codec: 'gltf',
+        bitrate: 0, tags: [], attribution: options?.attribution, createdAt, updatedAt: createdAt,
+      }
+      return persistGeneratedMediaAsset({ file, projectId, mediaMetadata })
     }
 
     const { metadata, thumbnail } = await mediaProcessorService.processMedia(
@@ -867,7 +864,7 @@ class MediaLibraryService {
       fileHandle?: FileSystemFileHandle
     },
     mimeType: string,
-    metadata: VideoMetadata | AudioMetadata | ImageMetadata,
+    metadata: VideoMetadata | AudioMetadata | ImageMetadata | GltfMetadata,
     thumbnailId: string | undefined,
   ): MediaMetadata {
     const record: MediaMetadata = {
@@ -899,6 +896,8 @@ class MediaLibraryService {
       record.codec = metadata.codec || 'unknown'
       record.bitrate = metadata.bitrate ?? 0
       record.audioChannels = metadata.channels
+    } else if (metadata.type === 'gltf') {
+      record.codec = metadata.codec || 'gltf'
     }
     return record
   }
@@ -1057,7 +1056,18 @@ class MediaLibraryService {
       await createMediaDB(mediaMetadata)
       await persistMediaSourceLink(id, file, filePath)
       await associateMediaWithProject(projectId, id)
-
+      return mediaMetadata
+    }
+    if (isGltfMime(resolvedMimeType)) {
+      const id = crypto.randomUUID(), createdAt = Date.now()
+      const mediaMetadata: MediaMetadata = {
+        id, storageType: filePath ? 'path' : 'handle', ...(filePath ? { filePath } : { fileHandle: handle }),
+        fileName: file.name, fileSize: file.size, fileLastModified: file.lastModified, mimeType: resolvedMimeType,
+        duration: 0, width: 0, height: 0, fps: 30, codec: 'gltf', bitrate: 0, tags: [], createdAt, updatedAt: createdAt,
+      }
+      await createMediaDB(mediaMetadata)
+      await persistMediaSourceLink(id, file, filePath)
+      await associateMediaWithProject(projectId, id)
       return mediaMetadata
     }
 
@@ -1223,7 +1233,7 @@ class MediaLibraryService {
   private async probeLinkedPath(source: LinkedPathSource): Promise<LinkedPathProbe> {
     const mimeType = getMimeType({ name: source.name, type: '' })
     if (getMediaType(mimeType) === 'unknown') {
-      throw new Error(`"${source.name}" is not video, audio or image`)
+      throw new Error(`"${source.name}" is not a supported video, audio, image, Lottie or 3D model file`)
     }
     try {
       const probed = await mediaProcessorService.processMediaFromUrl(source.url, mimeType, {

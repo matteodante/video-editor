@@ -222,7 +222,8 @@
         "video": "VIDEO",
         "audio": "AUDIO",
         "image": "IMMAGINE",
-        "lottie": "LOTTIE"
+        "lottie": "LOTTIE",
+        "gltf": "3D"
       },
       "sortShort": {
         "name": "NOME",
@@ -250,7 +251,8 @@
       "importFailed_one": "{{count}} file non è stato importato. Controlla il file e riprova.",
       "importFailed_other": "{{count}} file non sono stati importati. Controlla i file e riprova.",
       "upscalingVideo": "Upscale del video",
-      "upscaleProgress": "Avanzamento upscale"
+      "upscaleProgress": "Avanzamento upscale",
+      "groupModels": "Modelli 3D"
     },
     "missingMedia": {
       "title": "Media mancanti",
@@ -320,7 +322,8 @@
       "audio": "Audio",
       "image": "Immagine",
       "lottie": "Lottie",
-      "video": "Video"
+      "video": "Video",
+      "gltf": "Modello 3D"
     },
     "unsupportedCodec": {
       "bodyMultiple": "{{count}} file usano codec che il motore non riesce a decodificare. Potrebbero non riprodursi correttamente.",

@@ -39,6 +39,7 @@ function getBucketColorClasses(item: TimelineItem): string {
     case 'audio':
       return 'bg-timeline-audio border-timeline-audio'
     case 'image':
+    case 'gltf':
       return 'bg-timeline-image/40 border-timeline-image'
     case 'text':
       return 'bg-timeline-text/40 border-timeline-text'

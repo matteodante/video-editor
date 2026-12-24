@@ -41,6 +41,7 @@ export interface GizmoState {
     | 'audio'
     | 'image'
     | 'lottie'
+    | 'gltf'
     | 'text'
     | 'shape'
     | 'adjustment'

@@ -219,7 +219,8 @@
         "video": "VÍDEO",
         "audio": "AUDIO",
         "image": "IMAGEN",
-        "lottie": "LOTTIE"
+        "lottie": "LOTTIE",
+        "gltf": "3D"
       },
       "sortShort": {
         "name": "NOMBRE",
@@ -250,7 +251,8 @@
       "upscaleProgress": "Progreso del escalado",
       "importCopyToWorkspace": "Copiar al espacio de trabajo",
       "importLinkOriginal": "Vincular archivos originales",
-      "importMoreOptions": "Opciones de importación"
+      "importMoreOptions": "Opciones de importación",
+      "groupModels": "Modelos 3D"
     },
     "missingMedia": {
       "title": "Medios faltantes",
@@ -320,7 +322,8 @@
       "audio": "Audio",
       "image": "Imagen",
       "lottie": "Lottie",
-      "video": "Vídeo"
+      "video": "Vídeo",
+      "gltf": "Modelo 3D"
     },
     "unsupportedCodec": {
       "bodyMultiple": "{{count}} archivos usan códecs que el motor no puede decodificar. Es posible que no se reproduzcan correctamente.",

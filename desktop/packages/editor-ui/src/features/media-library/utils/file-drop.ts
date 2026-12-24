@@ -3,7 +3,7 @@ import { getMediaType, getMimeType, validateMediaFileContent } from './validatio
 export interface ExtractedMediaFileEntry {
   handle: FileSystemFileHandle
   file: File
-  mediaType: 'video' | 'audio' | 'image' | 'lottie' | 'unknown'
+  mediaType: 'video' | 'audio' | 'image' | 'lottie' | 'gltf' | 'unknown'
 }
 
 export interface ExtractedMediaFileDropResult {

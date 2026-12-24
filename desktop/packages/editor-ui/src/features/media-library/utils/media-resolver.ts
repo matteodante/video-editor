@@ -125,7 +125,8 @@ export async function resolveMediaUrls(
         (item.type === 'video' ||
           item.type === 'audio' ||
           item.type === 'image' ||
-          item.type === 'lottie')
+          item.type === 'lottie' ||
+          item.type === 'gltf')
       ) {
         const promise = resolveMediaUrl(item.mediaId).then((blobUrl) => {
           if (useProxy && item.type === 'video') {

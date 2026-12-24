@@ -219,7 +219,8 @@
         "video": "VİDEO",
         "audio": "SES",
         "image": "GÖRSEL",
-        "lottie": "LOTTIE"
+        "lottie": "LOTTIE",
+        "gltf": "3B"
       },
       "sortShort": {
         "name": "AD",
@@ -250,7 +251,8 @@
       "upscaleProgress": "Ölçekleme ilerlemesi",
       "importCopyToWorkspace": "Çalışma alanına kopyala",
       "importLinkOriginal": "Özgün dosyaları bağla",
-      "importMoreOptions": "İçe aktarma seçenekleri"
+      "importMoreOptions": "İçe aktarma seçenekleri",
+      "groupModels": "3B Modeller"
     },
     "missingMedia": {
       "title": "Eksik medya",
@@ -320,7 +322,8 @@
       "audio": "Ses",
       "image": "Görsel",
       "lottie": "Lottie",
-      "video": "Video"
+      "video": "Video",
+      "gltf": "3B Model"
     },
     "unsupportedCodec": {
       "bodyMultiple": "{{count}} dosya motorun çözemediği kodekler kullanıyor. Düzgün oynatılmayabilirler.",

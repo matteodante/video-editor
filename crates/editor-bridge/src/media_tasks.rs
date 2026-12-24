@@ -81,8 +81,46 @@ impl Task for ProbeMediaTask {
     type JsValue = MediaProbeJs;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        let probed = editor_media::probe::probe_media(std::path::Path::new(&self.path))
-            .map_err(|e| reason(e.to_string()))?;
+        let path = std::path::Path::new(&self.path);
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase());
+        if matches!(ext.as_deref(), Some("glb" | "gltf")) {
+            let _ = editor_engine::gltf_loader::load_gltf_file(path).map_err(reason)?;
+            let mime = if ext.as_deref() == Some("glb") {
+                "model/gltf-binary"
+            } else {
+                "model/gltf+json"
+            };
+            return Ok(MediaProbeJs {
+                media_type: "gltf".into(),
+                mime_type: mime.into(),
+                duration: 0.0,
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                fps_num: 0,
+                fps_den: 1,
+                codec: Some("gltf".into()),
+                bitrate: 0.0,
+                bit_depth: None,
+                audio_codec: None,
+                audio_codec_supported: true,
+                audio_sample_rate: None,
+                audio_channels: None,
+                drone_model: None,
+                rotation_degrees: 0.0,
+                is_vfr: false,
+                frame_rate_is_constant: true,
+                min_fps: 0.0,
+                max_fps: 0.0,
+                gop_interval: 0.0,
+                keyframe_timestamps: Vec::new(),
+                warnings: None,
+            });
+        }
+        let probed = editor_media::probe::probe_media(path).map_err(|e| reason(e.to_string()))?;
         Ok(MediaProbeJs {
             media_type: probed.media_type,
             mime_type: probed.mime_type,

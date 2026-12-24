@@ -277,7 +277,7 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     }
   }, [mediaId, mediaType])
 
-  if (!media || mediaType === 'unknown') return null
+  if (!media || mediaType === 'unknown' || mediaType === 'gltf') return null
 
   const fps = media.fps || 30
   const mediaWidth = media.width || 640

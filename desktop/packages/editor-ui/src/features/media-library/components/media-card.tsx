@@ -9,20 +9,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
-import {
-  Video,
-  FileAudio,
-  FileJson,
-  Image as ImageIcon,
-  Trash2,
-  Loader2,
-  Link2Off,
-  RefreshCw,
-  Zap,
-  FileText,
-  ScanSearch,
-  Wind,
-  Maximize2,
+import { Box, Video, FileAudio, FileJson, Image as ImageIcon, Trash2, Loader2, Link2Off, RefreshCw, Zap, FileText, ScanSearch, Wind, Maximize2,
   X,
   Scissors,
 } from 'lucide-react'
@@ -1598,6 +1585,8 @@ const MediaCardInternal = memo(function MediaCardInternal({
         return <ImageIcon className="w-5 h-5 text-blue-500" />
       case 'lottie':
         return <FileJson className="w-5 h-5 text-purple-500" />
+      case 'gltf':
+        return <Box className="w-5 h-5 text-cyan-400" />
       default:
         return <Video className="w-5 h-5 text-muted-foreground" />
     }
@@ -1737,6 +1726,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                       {mediaType === 'audio' && <FileAudio className="w-2.5 h-2.5" />}
                       {mediaType === 'image' && <ImageIcon className="w-2.5 h-2.5" />}
                       {mediaType === 'lottie' && <FileJson className="w-2.5 h-2.5" />}
+                      {mediaType === 'gltf' && <Box className="w-2.5 h-2.5" />}
                     </div>
                     <h3 className="text-xs font-medium text-foreground truncate">
                       {media.fileName}
@@ -1889,6 +1879,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                     {mediaType === 'audio' && <FileAudio className="w-2.5 h-2.5" />}
                     {mediaType === 'image' && <ImageIcon className="w-2.5 h-2.5" />}
                     {mediaType === 'lottie' && <FileJson className="w-2.5 h-2.5" />}
+                    {mediaType === 'gltf' && <Box className="w-2.5 h-2.5" />}
                   </div>
 
                   {/* Duration badge */}

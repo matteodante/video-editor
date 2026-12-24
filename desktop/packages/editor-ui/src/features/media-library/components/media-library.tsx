@@ -31,12 +31,7 @@ import {
   ArrowLeft,
   Zap,
   Loader2,
-  Copy,
-  Check,
-  Upload,
-  FileText,
-  ScanSearch,
-  FileJson,
+  Copy, Check, Upload, FileText, ScanSearch, FileJson, Box,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { importSceneBrowserPanel, useSceneBrowserStore } from '../deps/scene-browser'
@@ -148,6 +143,7 @@ const GROUP_ICONS = {
   image: ImageIcon,
   gif: Film,
   lottie: FileJson,
+  gltf: Box,
 } as const
 
 interface MediaTypeGroupProps {
@@ -238,7 +234,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const [headerCompactLevel, setHeaderCompactLevel] = useState(0)
   const [openGroups, setOpenGroups] = useState<Set<string>>(
-    () => new Set(['video', 'audio', 'image', 'gif', 'lottie']),
+    () => new Set(['video', 'audio', 'image', 'gif', 'lottie', 'gltf']),
   )
   const [showImportUrlDialog, setShowImportUrlDialog] = useState(false)
   const [importUrlValue, setImportUrlValue] = useState('')
@@ -285,14 +281,11 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     const groups: {
       key: string
       label: string
-      icon: 'video' | 'audio' | 'image' | 'gif' | 'lottie'
+      icon: keyof typeof GROUP_ICONS
       items: MediaMetadata[]
     }[] = []
-    const videos: MediaMetadata[] = []
-    const audio: MediaMetadata[] = []
-    const gifs: MediaMetadata[] = []
-    const images: MediaMetadata[] = []
-    const lotties: MediaMetadata[] = []
+    const videos: MediaMetadata[] = [], audio: MediaMetadata[] = [], gifs: MediaMetadata[] = [],
+      images: MediaMetadata[] = [], lotties: MediaMetadata[] = [], models: MediaMetadata[] = []
     for (const item of filteredMediaItems) {
       if (item.mimeType === 'image/gif') {
         gifs.push(item)
@@ -301,39 +294,16 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
         if (t === 'video') videos.push(item)
         else if (t === 'audio') audio.push(item)
         else if (t === 'lottie') lotties.push(item)
+        else if (t === 'gltf') models.push(item)
         else images.push(item)
       }
     }
-    if (videos.length > 0)
-      groups.push({
-        key: 'video',
-        label: t('media.library.groupVideos'),
-        icon: 'video',
-        items: videos,
-      })
-    if (audio.length > 0)
-      groups.push({
-        key: 'audio',
-        label: t('media.library.groupAudio'),
-        icon: 'audio',
-        items: audio,
-      })
-    if (images.length > 0)
-      groups.push({
-        key: 'image',
-        label: t('media.library.groupImages'),
-        icon: 'image',
-        items: images,
-      })
-    if (gifs.length > 0)
-      groups.push({ key: 'gif', label: t('media.library.groupGifs'), icon: 'gif', items: gifs })
-    if (lotties.length > 0)
-      groups.push({
-        key: 'lottie',
-        label: t('media.library.groupLottie'),
-        icon: 'lottie',
-        items: lotties,
-      })
+    if (videos.length > 0) groups.push({ key: 'video', label: t('media.library.groupVideos'), icon: 'video', items: videos })
+    if (audio.length > 0) groups.push({ key: 'audio', label: t('media.library.groupAudio'), icon: 'audio', items: audio })
+    if (images.length > 0) groups.push({ key: 'image', label: t('media.library.groupImages'), icon: 'image', items: images })
+    if (gifs.length > 0) groups.push({ key: 'gif', label: t('media.library.groupGifs'), icon: 'gif', items: gifs })
+    if (lotties.length > 0) groups.push({ key: 'lottie', label: t('media.library.groupLottie'), icon: 'lottie', items: lotties })
+    if (models.length > 0) groups.push({ key: 'gltf', label: t('media.library.groupModels'), icon: 'gltf', items: models })
     return groups
   }, [filteredMediaItems, t])
   const compositions = useCompositionsStore((s) => s.compositions)
@@ -1070,6 +1040,13 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                   >
                     <FileJson className="w-3 h-3 mr-2" />
                     {t('media.type.lottie')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setFilterByType('gltf')}
+                    className="text-xs hover:bg-accent hover:text-accent-foreground"
+                  >
+                    <Box className="w-3 h-3 mr-2" />
+                    {t('media.type.gltf')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
