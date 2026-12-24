@@ -889,8 +889,8 @@
         },
         {
           "name": "addBeats",
-          "signature": "addBeats(clipId: ClipId): Promise<ClipBeats>",
-          "summary": "Put a marker on each beat of an audio or video clip's sound, at the project frame where it plays: the clip's trim, position, speed and reversal are respected. The beats that start a bar get their own colour. The engine finds them in a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames of the beats and of the bars; both are empty for a sound without a beat. One undo step.",
+          "signature": "addBeats(clipId: ClipId, mode?: 'beats' | 'bars' | 'strong'): Promise<ClipBeats>",
+          "summary": "Put a marker on each beat (or only strong beats or bars) of an audio or video clip's sound, at the project frame where it plays: the clip's trim, position, speed and reversal are respected. The beats that start a bar get their own colour. The engine finds them in a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames of the beats, bars, and normalized onset strengths; empty for a sound without a beat. One undo step.",
           "mapsTo": "markBeats (src/studio/beats/mark.ts) with ADD_MARKERS (marker-actions.ts)",
           "throws": [
             "NOT_FOUND",
@@ -1853,7 +1853,7 @@
     },
     {
       "name": "ClipBeats",
-      "declaration": "export interface ClipBeats {\n    beats: Frame[];\n    bars: Frame[];\n}",
+      "declaration": "export interface ClipBeats {\n    beats: Frame[];\n    bars: Frame[];\n    strengths?: number[];\n}",
       "summary": "Where the beats of a clip's sound play, as `markers.addBeats` returns them."
     },
     {

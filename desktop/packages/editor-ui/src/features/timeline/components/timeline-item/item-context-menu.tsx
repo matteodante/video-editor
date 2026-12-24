@@ -522,7 +522,7 @@ function MediaActions({
             <ContextMenuSubTrigger>
               {t('timeline.contextMenu.markBeats', { defaultValue: 'Mark Beats' })}
             </ContextMenuSubTrigger>
-            <ContextMenuSubContent className="w-44">
+            <ContextMenuSubContent className="min-w-44">
               <ContextMenuItem onClick={() => onMarkBeats('beats')}>
                 {t('timeline.contextMenu.markBeatsAll', { defaultValue: 'All Beats' })}
               </ContextMenuItem>

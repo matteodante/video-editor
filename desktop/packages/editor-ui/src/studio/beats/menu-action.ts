@@ -25,11 +25,19 @@ export async function markBeatsFromMenu(
     }
     const selected = selectBeatFrames(found, mode)
     if (selected.length === 0) {
-      toast.info(
-        i18n.t('timeline.itemActions.beatsStrongNone', {
-          defaultValue: 'No strong beats found in this clip',
-        }),
-      )
+      if (mode === 'bars') {
+        toast.info(
+          i18n.t('timeline.itemActions.beatsBarsNone', {
+            defaultValue: 'No bar starts found in this clip',
+          }),
+        )
+      } else {
+        toast.info(
+          i18n.t('timeline.itemActions.beatsStrongNone', {
+            defaultValue: 'No strong beats found in this clip',
+          }),
+        )
+      }
       return
     }
     toast.success(

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 import type { SongBeats } from '@editor/host-bridge'
 import type { MediaMetadata } from '@/types/storage'
 import type { AudioItem } from '@/types/timeline'
@@ -7,6 +8,7 @@ import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { markBeats } from './mark'
+import { markBeatsFromMenu } from './menu-action'
 
 const song: AudioItem = {
   id: 'song',
@@ -109,5 +111,29 @@ describe('markBeats', () => {
     expect(rev.beats).toEqual([100, 115, 130, 145])
     expect(rev.strengths).toEqual([0.2, 0.8, 0.3, 0.95])
     expect(useMarkersStore.getState().markers.map((m) => m.frame)).toEqual([115, 145])
+  })
+
+  it('shows distinct empty-selection toasts for Bars Only vs Strong Beats in markBeatsFromMenu', async () => {
+    const infoSpy = vi.spyOn(toast, 'info').mockImplementation(() => '')
+    const loadingSpy = vi.spyOn(toast, 'loading').mockImplementation(() => 'toast-1')
+    const dismissSpy = vi.spyOn(toast, 'dismiss').mockImplementation(() => '')
+    try {
+      // Clip has beats, but no bar starts inside its trimmed window, and all beats are soft (< 0.65).
+      installEngine(async () => ({
+        ...heard,
+        bars: [0.5],
+        strengths: heard.beats.map(() => 0.2),
+      }))
+
+      await markBeatsFromMenu('song', 'bars')
+      expect(infoSpy).toHaveBeenLastCalledWith('No bar starts found in this clip')
+
+      await markBeatsFromMenu('song', 'strong')
+      expect(infoSpy).toHaveBeenLastCalledWith('No strong beats found in this clip')
+    } finally {
+      infoSpy.mockRestore()
+      loadingSpy.mockRestore()
+      dismissSpy.mockRestore()
+    }
   })
 })

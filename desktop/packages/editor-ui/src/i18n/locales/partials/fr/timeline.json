@@ -305,6 +305,7 @@
       "beatsAnalysing": "Recherche des temps…",
       "beatsNone": "Aucun temps trouvé dans ce clip",
       "beatsStrongNone": "Aucun temps fort trouvé dans ce clip",
+      "beatsBarsNone": "Aucun début de mesure trouvé dans ce clip",
       "beatsMarked_one": "{{count}} temps marqué",
       "beatsMarked_other": "{{count}} temps marqués",
       "beatsFailed": "Impossible de trouver les temps de ce clip"

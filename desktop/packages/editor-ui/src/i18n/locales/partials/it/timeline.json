@@ -305,6 +305,7 @@
       "beatsAnalysing": "Ricerca dei battiti…",
       "beatsNone": "Nessun battito trovato in questa clip",
       "beatsStrongNone": "Nessun battito forte trovato in questa clip",
+      "beatsBarsNone": "Nessun inizio di battuta trovato in questa clip",
       "beatsMarked_one": "Segnato {{count}} battito",
       "beatsMarked_other": "Segnati {{count}} battiti",
       "beatsFailed": "Impossibile trovare i battiti di questa clip"

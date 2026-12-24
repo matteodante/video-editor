@@ -305,6 +305,7 @@
       "beatsAnalysing": "Procurando as batidas…",
       "beatsNone": "Nenhuma batida encontrada neste clipe",
       "beatsStrongNone": "Nenhuma batida forte encontrada neste clipe",
+      "beatsBarsNone": "Nenhum início de compasso encontrado neste clipe",
       "beatsMarked_one": "{{count}} batida marcada",
       "beatsMarked_other": "{{count}} batidas marcadas",
       "beatsFailed": "Não foi possível encontrar as batidas deste clipe"

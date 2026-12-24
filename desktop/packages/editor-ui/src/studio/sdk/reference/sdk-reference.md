@@ -1385,10 +1385,10 @@ const id = studio.markers.add({ frame: 120, label: 'take off' })
 ### `studio.markers.addBeats()`
 
 ```ts
-addBeats(clipId: ClipId): Promise<ClipBeats>
+addBeats(clipId: ClipId, mode?: 'beats' | 'bars' | 'strong'): Promise<ClipBeats>
 ```
 
-Put a marker on each beat of an audio or video clip's sound, at the project frame where it plays: the clip's trim, position, speed and reversal are respected. The beats that start a bar get their own colour. The engine finds them in a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames of the beats and of the bars; both are empty for a sound without a beat. One undo step.
+Put a marker on each beat (or only strong beats or bars) of an audio or video clip's sound, at the project frame where it plays: the clip's trim, position, speed and reversal are respected. The beats that start a bar get their own colour. The engine finds them in a few seconds for a three-minute song, so the call is async. A frame that already has a marker keeps it. Resolves with the frames of the beats, bars, and normalized onset strengths; empty for a sound without a beat. One undo step.
 
 - Maps to: `markBeats (src/studio/beats/mark.ts) with ADD_MARKERS (marker-actions.ts)`
 - Throws: NOT_FOUND, UNSUPPORTED, MEDIA_UNAVAILABLE
@@ -3353,6 +3353,7 @@ Where the beats of a clip's sound play, as `markers.addBeats` returns them.
 export interface ClipBeats {
     beats: Frame[];
     bars: Frame[];
+    strengths?: number[];
 }
 ```
 

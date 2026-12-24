@@ -305,6 +305,7 @@
       "beatsAnalysing": "ビートを検出中…",
       "beatsNone": "このクリップにビートは見つかりませんでした",
       "beatsStrongNone": "このクリップに強いビートは見つかりませんでした",
+      "beatsBarsNone": "このクリップに小節の先頭は見つかりませんでした",
       "beatsMarked_one": "{{count}} 個のビートをマークしました",
       "beatsMarked_other": "{{count}} 個のビートをマークしました",
       "beatsFailed": "このクリップのビートを検出できませんでした"

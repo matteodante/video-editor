@@ -305,6 +305,7 @@
       "beatsAnalysing": "Buscando los beats…",
       "beatsNone": "No se encontraron beats en este clip",
       "beatsStrongNone": "No se encontraron beats fuertes en este clip",
+      "beatsBarsNone": "No se encontraron inicios de compás en este clip",
       "beatsMarked_one": "{{count}} beat marcado",
       "beatsMarked_other": "{{count}} beats marcados",
       "beatsFailed": "No se pudieron encontrar los beats de este clip"

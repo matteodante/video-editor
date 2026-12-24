@@ -305,6 +305,7 @@
       "beatsAnalysing": "Vuruşlar aranıyor…",
       "beatsNone": "Bu klipte vuruş bulunamadı",
       "beatsStrongNone": "Bu klipte güçlü vuruş bulunamadı",
+      "beatsBarsNone": "Bu klipte ölçü başlangıcı bulunamadı",
       "beatsMarked_one": "{{count}} vuruş işaretlendi",
       "beatsMarked_other": "{{count}} vuruş işaretlendi",
       "beatsFailed": "Bu klibin vuruşları bulunamadı"
