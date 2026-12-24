@@ -11,8 +11,7 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { useClipboardShortcuts } from '../../hooks/shortcuts/use-clipboard-shortcuts'
-import { useKeyframeDragCommands } from '../../components/use-keyframe-drag-commands'
-import { buildKeyframePastePlan } from '../../components/keyframe-graph-panel-model'
+import { buildKeyframePastePlan, pasteKeyframes } from '../../components/paste-keyframes'
 import {
   installTestSessionBridge,
   makeTimelineAudioItem,
@@ -63,45 +62,14 @@ function layerMenu(selectItems = vi.fn()) {
 }
 
 function pasteKeys(relativeFrame: number) {
-  let paste!: () => void
-  function Hook() {
-    const selection = useKeyframeSelectionStore.getState()
-    const allItemsById = useItemsStore.getState().itemById
-    const allKeyframesByItemId = useKeyframesStore.getState().keyframesByItemId
-    paste = useKeyframeDragCommands({
-      selectedItemForEditor: allItemsById.first!,
-      selectedItemKeyframes: allKeyframesByItemId.first ?? null,
-      selectedEditorKeyframes: [],
-      keyframesByProperty: {},
-      allAvailableProperties: ['opacity', 'x', 'y'],
-      transitionBlockedRanges: [],
-      vectorBaseTransform: {
-        x: 0, y: 0, width: 120, height: 80, anchorX: 0, anchorY: 0,
-        rotation: 0, opacity: 1, cornerRadius: 0,
-      },
-      relativeFrame,
-      canvas: { width: 1920, height: 1080, fps: 30 },
-      allItemsById,
-      allKeyframesByItemId,
-      keyframeClipboard: selection.clipboard,
-      t: ((key: string) => key) as TFunction,
-      _updateKeyframe: vi.fn(),
-      ensureVectorKeyframeForLiveEdit: () => null,
-      applyVectorKeyframeUpdates: () => false,
-      selectKeyframe: selection.selectKeyframe,
-      selectKeyframes: selection.selectKeyframes,
-      clearKeyframeSelection: selection.clearSelection,
-      copySelectedKeyframes: selection.copySelectedKeyframes,
-      cutSelectedKeyframes: selection.cutSelectedKeyframes,
-      clearKeyframeClipboard: selection.clearClipboard,
-      setSelectedProperty: vi.fn(),
-      promotedVectorDragIdsRef: { current: new Map() },
-      valueScrubCreatedKeyframesRef: { current: new Map() },
-    }).handlePasteKeyframes
-    return null
-  }
-  renderToStaticMarkup(createElement(Hook))
-  paste()
+  const first = useItemsStore.getState().itemById.first!
+  void pasteKeyframes({
+    owners: [first],
+    anchor: 'playhead',
+    currentFrame: first.from + relativeFrame,
+    canvas: { width: 1920, height: 1080, fps: 30 },
+    t: ((key: string) => key) as TFunction,
+  })
 }
 
 function animation(): ItemKeyframes {

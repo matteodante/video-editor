@@ -1,5 +1,7 @@
 export { KeyframeToggle } from '@/features/keyframes/components/keyframe-toggle'
 export { resolveAnimatedTransform } from '@/features/keyframes/utils/animated-transform-resolver'
+export { resolveAnimatedShapeItem } from '@/features/keyframes/utils/animated-shape-item'
+export { resolveAnimatedTextItem } from '@/features/keyframes/utils/animated-text-item'
 export {
   getCropPropertyValue,
   resolveAnimatedCrop,
@@ -56,7 +58,9 @@ export { createMotionAnimationLayer } from '@/features/keyframes/utils/motion-la
 export { buildBakeMotionPlan } from '@/features/keyframes/utils/bake-motion'
 export { setPropertyRangeCanvas } from '@/features/keyframes/property-value-ranges'
 export { ExpressionControlsInspector } from '@/features/keyframes/components/expression-controls/expression-controls-inspector'
+export { isAutoKeyframeEnabled } from '@/features/keyframes/stores/auto-keyframe-store'
 export {
-  SegmentEasingPopover,
-  type SegmentEasingUpdate,
-} from '@/features/keyframes/components/dopesheet-editor/segment-easing-popover'
+  CAMERA_ANIMATABLE_PROPERTIES,
+  CAMERA_AXES,
+  focalToZoom,
+} from '@/features/keyframes/utils/scene3d-animatable-properties'

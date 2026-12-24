@@ -1,5 +1,9 @@
 import type { Keyframe, AnimatableProperty } from '@/types/keyframe'
-import { PROPERTY_VALUE_RANGES } from '@/features/keyframes/property-value-ranges'
+import {
+  clampPropertyValue,
+  getPropertyValueLimits,
+  PROPERTY_VALUE_RANGES,
+} from '@/features/keyframes/property-value-ranges'
 
 export interface GraphViewport {
   width: number
@@ -57,4 +61,4 @@ export const DEFAULT_GRAPH_PADDING: GraphPadding = {
   left: 9,
 }
 
-export { PROPERTY_VALUE_RANGES }
+export { PROPERTY_VALUE_RANGES, clampPropertyValue, getPropertyValueLimits }

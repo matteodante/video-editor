@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "环绕",
       "pan": "平移",
-      "dolly": "推拉",
-      "reset": "重置"
+      "dolly": "推拉"
+    },
+    "viewport": {
+      "fit": "显示整个场景",
+      "aim": "将摄像机对准所选图层",
+      "frame": "让所选图层充满画面",
+      "focus": "对焦到所选图层",
+      "orbitShortcut": "Alt + 拖动",
+      "panShortcut": "按住中键拖动",
+      "dollyShortcut": "鼠标滚轮",
+      "targetOf": "{{name}} 的目标",
+      "pathKey": "{{name}}，第 {{frame}} 帧的关键帧",
+      "noCamera": "没有摄像机拍摄这一帧",
+      "cameraLocked": "摄像机的轨道已锁定",
+      "flatView": "平面视图不能旋转",
+      "cameraHasNoSize": "摄像机没有大小",
+      "lightOnlyMoves": "灯光只能移动"
     },
     "inspector": {
       "layerTitle": "3D 图层",
       "cameraTitle": "3D 摄像机",
+      "nullTitle": "3D 空对象",
+      "nullHint": "灯光和图层可以跟随的不可见对象",
       "enable3d": "3D 图层",
       "collapseTransformations": "折叠变换",
       "position": "位置",
@@ -37,18 +54,15 @@
       "orientation": "方向",
       "sceneTitle": "3D 场景",
       "cameraName": "摄像机名称",
-      "removeCamera": "移除摄像机",
-      "keyframeTime": "关键帧时间",
-      "keyframeEasing": "关键帧缓动",
-      "keyframeCurve": "编辑曲线",
-      "keyframeLane": "关键帧属于",
-      "allKeyframeLanes": "所有摄像机数值"
+      "removeCamera": "移除摄像机"
     },
     "camera": {
+      "enabled": "启用摄像机",
       "oneNode": "单节点摄像机",
       "twoNode": "双节点摄像机",
       "pointOfInterest": "目标点",
       "focalLength": "焦距 (mm)",
+      "filmSize": "传感器宽度 (mm)",
       "nearPlane": "近平面",
       "farPlane": "远平面"
     },

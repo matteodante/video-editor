@@ -6,6 +6,7 @@ import {
   type KeyframeEditorSurface,
   type VectorEditorRow,
 } from './keyframe-graph-panel-model'
+import { clipOf, type KeyframeOwner } from './keyframe-owner'
 import type { KeyframeEditorMode } from './use-keyframe-graph-panel-view-state'
 import type {
   AnimatableProperty,
@@ -16,7 +17,6 @@ import type {
   KeyframeRef,
 } from '@/types/keyframe'
 import type { CanvasSettings } from '@/types/transform'
-import type { TimelineItem } from '@/types/timeline'
 
 type DopesheetProps = ComponentProps<typeof DopesheetEditor>
 
@@ -66,7 +66,7 @@ const SURFACE_PROFILES: Record<KeyframeEditorSurface, EditorSurfaceProfile> = {
 
 export interface DopesheetEditorPropsInput {
   surface: KeyframeEditorSurface
-  selectedItemForEditor: TimelineItem
+  owner: KeyframeOwner
   containerWidth: number
   resolvedContentHeight: number
   maxItemEndFrame: number
@@ -215,7 +215,7 @@ function buildLinkedTimelineProps({
 function buildDockedSheetProps({
   surface,
   currentFrame,
-  selectedItemForEditor,
+  owner,
   maxItemEndFrame,
   editTimelineFps,
   handleTrimAnimation,
@@ -224,7 +224,7 @@ function buildDockedSheetProps({
   DopesheetEditorPropsInput,
   | 'surface'
   | 'currentFrame'
-  | 'selectedItemForEditor'
+  | 'owner'
   | 'maxItemEndFrame'
   | 'editTimelineFps'
   | 'handleTrimAnimation'
@@ -235,8 +235,8 @@ function buildDockedSheetProps({
 > {
   if (surface !== 'edit') return {}
 
-  const itemFrom = selectedItemForEditor.from
-  const totalFrames = selectedItemForEditor.durationInFrames
+  const itemFrom = owner.from
+  const totalFrames = owner.durationInFrames
 
   return {
     playheadFrame: currentFrame - itemFrom,
@@ -280,16 +280,9 @@ function buildPropertyExpressions(
   return itemKeyframes?.expressions?.filter((expression) => expression.type === 'expression')
 }
 
-function buildHiddenPropertyRows(
-  item: TimelineItem,
-  rows: DopesheetProps['hiddenPropertyRows'],
-): DopesheetProps['hiddenPropertyRows'] {
-  return supportsVectorTransform(item) ? rows : undefined
-}
-
 export function buildDopesheetEditorProps({
   surface,
-  selectedItemForEditor,
+  owner,
   containerWidth,
   resolvedContentHeight,
   maxItemEndFrame,
@@ -377,8 +370,9 @@ export function buildDopesheetEditorProps({
   isFocusWithinEditor,
   hotkeys,
 }: DopesheetEditorPropsInput): DopesheetProps {
-  const itemFrom = selectedItemForEditor.from
-  const totalFrames = selectedItemForEditor.durationInFrames
+  const clip = clipOf(owner)
+  const itemFrom = owner.from
+  const totalFrames = owner.durationInFrames
   const editorInset = surface === 'edit' ? 0 : 16
   const editorWidth = Math.max(0, containerWidth - editorInset)
   const editorHeight = Math.max(0, resolvedContentHeight - editorInset)
@@ -399,7 +393,7 @@ export function buildDopesheetEditorProps({
     ...buildDockedSheetProps({
       surface,
       currentFrame,
-      selectedItemForEditor,
+      owner,
       maxItemEndFrame,
       editTimelineFps,
       handleTrimAnimation,
@@ -413,8 +407,8 @@ export function buildDopesheetEditorProps({
       isFocusWithinEditor,
     }),
 
-    itemId: selectedItemForEditor.id,
-    motionModifiers: selectedItemForEditor.motionModifiers,
+    itemId: owner.id,
+    motionModifiers: clip?.motionModifiers,
     textMotionBands: editTextMotionBands,
     onTextMotionDurationDragStart: handleTextMotionDurationDragStart,
     onTextMotionDurationCommit: handleTextMotionDurationCommit,
@@ -430,15 +424,12 @@ export function buildDopesheetEditorProps({
     propertyLinks: getDirectPropertyLinks(selectedItemKeyframes ?? undefined),
     propertyExpressions: buildPropertyExpressions(selectedItemKeyframes),
     propertyLinkSourceLabels,
-    onPropertyLinkPointerDown: handlePropertyLinkPointerDown,
-    onRemovePropertyLink: handleRemovePropertyLink,
-    onSetPropertyExpression: handleSetPropertyExpression,
-    onRemovePropertyExpression: handleRemovePropertyExpression,
+    onPropertyLinkPointerDown: clip ? handlePropertyLinkPointerDown : undefined,
+    onRemovePropertyLink: clip ? handleRemovePropertyLink : undefined,
+    onSetPropertyExpression: clip ? handleSetPropertyExpression : undefined,
+    onRemovePropertyExpression: clip ? handleRemovePropertyExpression : undefined,
     onExpressionDockHeightChange,
-    hiddenPropertyRows: buildHiddenPropertyRows(
-      selectedItemForEditor,
-      hiddenVectorPropertyRows,
-    ),
+    hiddenPropertyRows: supportsVectorTransform(owner) ? hiddenVectorPropertyRows : undefined,
     compoundPropertyRows,
     compoundSecondaryProperties,
     dimensionSeparationByProperty,

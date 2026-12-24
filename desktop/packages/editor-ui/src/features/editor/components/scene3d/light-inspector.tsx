@@ -1,59 +1,23 @@
 import { useTranslation } from 'react-i18next'
-import { DraftNumberField, NameField } from '@/shared/ui/property-controls'
+import { Vec3Row } from '@/features/editor/deps/preview'
+import { DraftNumberField, NameField, UnitColorField } from '@/shared/ui/property-controls'
+import { SceneParentSelect, SceneSpanFields, type SceneParent } from './scene-object-fields'
 import {
   LIGHT3D_KINDS,
   LIGHT_FALLOFF_MODES,
   SHADOW_RESOLUTIONS,
-  hexToRgbUnit,
   normalizeLight3D,
-  rgbUnitToHex,
   type Light3DKind,
   type Light3DState,
   type LightFalloffMode,
-  type Vec3,
 } from './types'
 
 export interface LightInspectorProps {
   light: Light3DState
   /** The 3D layers that can carry the light. */
-  parents?: readonly { id: string; label: string }[]
+  parents?: readonly SceneParent[]
   onChange: (next: Light3DState) => void
   onRemove?: (lightId: string) => void
-}
-
-function Vec3InputRow({
-  label,
-  value,
-  testIdPrefix,
-  onChange,
-}: {
-  label: string
-  value: Vec3
-  testIdPrefix: string
-  onChange: (next: Vec3) => void
-}) {
-  const axes = ['X', 'Y', 'Z'] as const
-  return (
-    <div className="grid grid-cols-[96px_1fr_1fr_1fr] items-center gap-1.5">
-      <span className="text-[11px] text-muted-foreground">{label}</span>
-      {axes.map((axis, idx) => (
-        <label key={axis} className="flex items-center gap-1">
-          <span className="text-[10px] font-semibold text-muted-foreground">{axis}</span>
-          <DraftNumberField
-            step="1"
-            data-testid={`${testIdPrefix}-${axis.toLowerCase()}`}
-            value={Number(value[idx]!.toFixed(2))}
-            onCommit={(num) => {
-              const next: [number, number, number] = [value[0], value[1], value[2]]
-              next[idx] = num
-              onChange(next)
-            }}
-            className="h-6 w-full rounded border border-border bg-background px-1 text-[11px] tabular-nums"
-          />
-        </label>
-      ))}
-    </div>
-  )
 }
 
 export function LightInspector({ light, parents = [], onChange, onRemove }: LightInspectorProps) {
@@ -95,7 +59,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
         ) : null}
       </div>
 
-      <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+      <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.type')}</span>
         <select
           data-testid="light-kind-select"
@@ -111,23 +75,16 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
         </select>
       </label>
 
-      <div className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.color')}</span>
-        <div className="flex items-center gap-2">
-          <input
-            type="color"
-            data-testid="light-color-input"
-            value={rgbUnitToHex(light.color)}
-            onChange={(e) => patch({ color: hexToRgbUnit(e.target.value) })}
-            className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
-          />
-          <span className="font-mono text-[11px] text-muted-foreground">
-            {rgbUnitToHex(light.color)}
-          </span>
-        </div>
+        <UnitColorField
+          data-testid="light-color-input"
+          color={light.color}
+          onChange={(color) => patch({ color })}
+        />
       </div>
 
-      <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+      <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.intensity')}</span>
         <DraftNumberField
           min={0}
@@ -139,30 +96,19 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
         />
       </label>
 
-      {light.kind !== 'ambient' && (parents.length > 0 || light.parentId) ? (
-        <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
-          <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.parent')}</span>
-          <select
-            data-testid="light-parent-select"
-            value={light.parentId}
-            onChange={(e) => patch({ parentId: e.target.value })}
-            className="h-6 min-w-0 rounded border border-border bg-background px-1.5 text-[11px]"
-          >
-            <option value="">{t('scene3dLights.light.noParent')}</option>
-            {light.parentId && !parents.some((parent) => parent.id === light.parentId) ? (
-              <option value={light.parentId}>{light.parentId}</option>
-            ) : null}
-            {parents.map((parent) => (
-              <option key={parent.id} value={parent.id}>
-                {parent.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      <SceneSpanFields span={light} testIdPrefix="light" onChange={patch} />
+
+      {light.kind !== 'ambient' ? (
+        <SceneParentSelect
+          value={light.parentId}
+          parents={parents}
+          testId="light-parent-select"
+          onChange={(parentId) => patch({ parentId })}
+        />
       ) : null}
 
       {light.kind !== 'ambient' ? (
-        <Vec3InputRow
+        <Vec3Row
           label={t('scene3dLights.light.position')}
           value={light.position}
           testIdPrefix="light-pos"
@@ -172,13 +118,13 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
 
       {light.kind === 'spot' ? (
         <>
-          <Vec3InputRow
+          <Vec3Row
             label={t('scene3dLights.light.target')}
             value={light.target}
             testIdPrefix="light-target"
             onChange={(target) => patch({ target })}
           />
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneAngle')}</span>
             <DraftNumberField
               min={1}
@@ -190,7 +136,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneFeather')}</span>
             <DraftNumberField
               min={0}
@@ -206,7 +152,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
       ) : null}
 
       {light.kind === 'directional' ? (
-        <Vec3InputRow
+        <Vec3Row
           label={t('scene3dLights.light.direction')}
           value={light.direction}
           testIdPrefix="light-dir"
@@ -215,7 +161,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
       ) : null}
 
       {supportsFalloff ? (
-        <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+        <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
           <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.falloff')}</span>
           <select
             data-testid="light-falloff-select"
@@ -230,6 +176,37 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
             ))}
           </select>
         </label>
+      ) : null}
+
+      {supportsFalloff && light.falloff !== 'none' ? (
+        <>
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">
+              {t('scene3dLights.light.radius')}
+            </span>
+            <DraftNumberField
+              min={1}
+              step={10}
+              data-testid="light-radius"
+              value={light.radius}
+              onCommit={(radius) => patch({ radius })}
+              className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+            />
+          </label>
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">
+              {t('scene3dLights.light.falloffDistance')}
+            </span>
+            <DraftNumberField
+              min={1}
+              step={10}
+              data-testid="light-falloff-distance"
+              value={light.falloffDistance}
+              onCommit={(falloffDistance) => patch({ falloffDistance })}
+              className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
+            />
+          </label>
+        </>
       ) : null}
 
       {supportsShadows ? (
@@ -248,7 +225,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
 
           {light.castsShadows ? (
             <div className="flex flex-col gap-1.5 pl-2">
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+              <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowDarkness')}
                 </span>
@@ -262,7 +239,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+              <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowDiffusion')}
                 </span>
@@ -276,7 +253,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+              <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowBias')}
                 </span>
@@ -290,7 +267,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+              <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowResolution')}
                 </span>
@@ -310,7 +287,7 @@ export function LightInspector({ light, parents = [], onChange, onRemove }: Ligh
                   ))}
                 </select>
               </label>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+              <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.light.shadowLightSize')}
                 </span>

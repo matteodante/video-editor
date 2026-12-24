@@ -79,6 +79,9 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   rotationX: { property: 'rotationX', min: -360, max: 360, unit: '°', decimals: 1 },
   rotationY: { property: 'rotationY', min: -360, max: 360, unit: '°', decimals: 1 },
   rotationZ: { property: 'rotationZ', min: -360, max: 360, unit: '°', decimals: 1 },
+  pointOfInterestX: { property: 'pointOfInterestX', min: -5000, max: 5000, unit: 'px', decimals: 0 },
+  pointOfInterestY: { property: 'pointOfInterestY', min: -5000, max: 5000, unit: 'px', decimals: 0 },
+  pointOfInterestZ: { property: 'pointOfInterestZ', min: -5000, max: 5000, unit: 'px', decimals: 0 },
   cameraZoom: { property: 'cameraZoom', min: 1, max: 20000, unit: 'px', decimals: 0 },
   cameraFocusDistance: { property: 'cameraFocusDistance', min: 1, max: 20000, unit: 'px', decimals: 0 },
   cameraAperture: { property: 'cameraAperture', min: 0, max: 1000, unit: 'px', decimals: 1 },
@@ -268,6 +271,31 @@ export const PROPERTY_VALUE_RANGES = new Proxy<Record<string, PropertyValueRange
     },
   },
 ) as Record<AnimatableProperty, PropertyValueRange>
+
+/** Places and turns have no limit: their range is only what an empty graph shows. */
+const UNLIMITED_PROPERTIES: ReadonlySet<AnimatableProperty> = new Set<AnimatableProperty>([
+  'x',
+  'y',
+  'z',
+  'rotationX',
+  'rotationY',
+  'rotationZ',
+  'pointOfInterestX',
+  'pointOfInterestY',
+  'pointOfInterestZ',
+])
+
+/** What an edit may write, `undefined` where any number goes. */
+export function getPropertyValueLimits(
+  property: AnimatableProperty,
+): { min: number; max: number } | undefined {
+  return UNLIMITED_PROPERTIES.has(property) ? undefined : PROPERTY_VALUE_RANGES[property]
+}
+
+export function clampPropertyValue(property: AnimatableProperty, value: number): number {
+  const limits = getPropertyValueLimits(property)
+  return limits ? Math.max(limits.min, Math.min(limits.max, value)) : value
+}
 
 export function isColorAnimatableProperty(property: AnimatableProperty): boolean {
   const parsed = parseEffectAnimatableProperty(property)

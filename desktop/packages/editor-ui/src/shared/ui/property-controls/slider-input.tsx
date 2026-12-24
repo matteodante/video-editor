@@ -38,6 +38,8 @@ interface SliderInputProps {
   inputMin?: number
   inputMax?: number
   step?: number
+  /** What a typed value is rounded to. In a continuous unit that is finer than the drag. */
+  typedStep?: number
   unit?: string
   formatValue?: (value: number) => string
   formatInputValue?: (value: number) => string
@@ -230,6 +232,19 @@ function roundToStep(val: number, step: number): number {
   return parseFloat(raw.toFixed(decimalsForStep(step)))
 }
 
+/** Quantities with a value between any two others. The rest may be counts. */
+const CONTINUOUS_UNITS: ReadonlySet<string> = new Set(['px', '°', '%', 'x', 'dB'])
+
+export function defaultTypedStep(step: number, unit: string | undefined): number {
+  return unit !== undefined && CONTINUOUS_UNITS.has(unit) ? Math.min(step, 0.01) : step
+}
+
+/** The decimals of the drag, or as many of the typed ones as the value has. */
+export function formatValue(val: number, step: number, typedStep: number): string {
+  const typed = roundToStep(val, typedStep)
+  return typed === roundToStep(typed, step) ? typed.toFixed(decimalsForStep(step)) : String(typed)
+}
+
 function toFillPercent(val: number, min: number, max: number): number {
   const range = max - min
   if (range <= 0) return 0
@@ -250,6 +265,7 @@ export const SliderInput = memo(function SliderInput({
   inputMax = max,
   step = 1,
   unit,
+  typedStep = defaultTypedStep(step, unit),
   formatValue: formatValueProp,
   formatInputValue,
   parseInputValue,
@@ -332,10 +348,10 @@ export const SliderInput = memo(function SliderInput({
   const formatDisplay = useCallback(
     (v: number) => {
       if (formatValueProp) return formatValueProp(v)
-      const formatted = v.toFixed(decimalsForStep(step))
+      const formatted = formatValue(v, step, typedStep)
       return unit ? `${formatted}${unit}` : formatted
     },
-    [formatValueProp, step, unit],
+    [formatValueProp, step, typedStep, unit],
   )
 
   const displayValue = isMixed && localValue === null ? 'Mixed' : formatDisplay(displayNumericValue)
@@ -396,14 +412,14 @@ export const SliderInput = memo(function SliderInput({
       ? ''
       : formatInputValue
         ? formatInputValue(numericValue)
-        : numericValue.toFixed(decimalsForStep(step))
+        : formatValue(numericValue, step, typedStep)
     cancelEditRef.current = false
     setShowInput(true)
     showInputRef.current = true
     setInputValue(raw)
     inputValueRef.current = raw
     typedRef.current = false
-  }, [formatInputValue, isMixed, numericValue, step])
+  }, [formatInputValue, isMixed, numericValue, step, typedStep])
 
   const commitTextInputRef = useRef<() => void>(undefined)
   const typed = usePendingDraft(() => commitTextInputRef.current?.())
@@ -423,7 +439,7 @@ export const SliderInput = memo(function SliderInput({
     // The text shows a rounded value: writing it back untouched would store the rounding.
     if (typedRef.current && !Number.isNaN(parsed) && Number.isFinite(parsed)) {
       const clamped = Math.max(inputMin, Math.min(inputMax, parsed))
-      const rounded = roundToStep(clamped, step)
+      const rounded = roundToStep(clamped, typedStep)
       const nextFillPercent = toFillPercent(rounded, min, max)
       fillPercentRef.current = nextFillPercent
       localValueRef.current = rounded
@@ -441,7 +457,7 @@ export const SliderInput = memo(function SliderInput({
         inputRef.current?.blur()
       }
     })
-  }, [min, max, inputMin, inputMax, step, onChange, parseInputValue, typed])
+  }, [min, max, inputMin, inputMax, typedStep, onChange, parseInputValue, typed])
   commitTextInputRef.current = commitTextInput
 
   const handlePointerDown = useCallback(

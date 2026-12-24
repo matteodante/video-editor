@@ -6,14 +6,14 @@ import { notifyTimelineLiveScroll } from '@/shared/timeline/live-scroll-sync'
 import { getContentBoundedEdgeScrollLeft } from '../utils/timeline-layout'
 import { useSettledTimelineGeometry } from './use-settled-timeline-scroll-left'
 import type { KeyframeEditorSurface } from './keyframe-graph-panel-model'
-import type { TimelineItem } from '@/types/timeline'
+import type { KeyframeOwner } from './keyframe-owner'
 
 interface EditTimelineKeyframeGeometryParams {
   timelineScrollContainerRef: RefObject<HTMLDivElement | null> | undefined
   surface: KeyframeEditorSurface
   isOpen: boolean
   maxItemEndFrame: number
-  selectedItemForEditor: TimelineItem | null
+  owner: KeyframeOwner | null
 }
 
 export function useEditTimelineKeyframeGeometry({
@@ -21,7 +21,7 @@ export function useEditTimelineKeyframeGeometry({
   surface,
   isOpen,
   maxItemEndFrame,
-  selectedItemForEditor,
+  owner,
 }: EditTimelineKeyframeGeometryParams) {
   const editTimelineViewportWidth = useTimelineViewportStore((state) => state.viewportWidth)
   const editTimelineContentPixelsPerSecond = useZoomStore((state) => state.contentPixelsPerSecond)
@@ -36,7 +36,7 @@ export function useEditTimelineKeyframeGeometry({
   const editTimelineFrameViewport = useMemo(() => {
     if (
       surface !== 'edit' ||
-      !selectedItemForEditor ||
+      !owner ||
       editTimelineViewportWidth <= 0 ||
       editTimelinePixelsPerSecond <= 0
     ) {
@@ -48,15 +48,15 @@ export function useEditTimelineKeyframeGeometry({
       ((editTimelineScrollLeft + editTimelineViewportWidth) / editTimelinePixelsPerSecond) *
       editTimelineFps
     return {
-      startFrame: startGlobalFrame - selectedItemForEditor.from,
-      endFrame: endGlobalFrame - selectedItemForEditor.from,
+      startFrame: startGlobalFrame - owner.from,
+      endFrame: endGlobalFrame - owner.from,
     }
   }, [
     editTimelineFps,
     editTimelinePixelsPerSecond,
     editTimelineScrollLeft,
     editTimelineViewportWidth,
-    selectedItemForEditor,
+    owner,
     surface,
   ])
   const editTimelineGlobalFrameToPixels = useCallback(

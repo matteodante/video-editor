@@ -1,12 +1,11 @@
 import { useTranslation } from 'react-i18next'
-import { DraftNumberField } from '@/shared/ui/property-controls'
+import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
+import { rgbUnitToHex } from '@/shared/utils/unit-color'
 import {
   GLTF_IBL_MAX,
   GLTF_SCALE_MAX,
   GLTF_SCALE_MIN,
-  hexToRgbUnit,
   normalizeGltfModel,
-  rgbUnitToHex,
   type GltfModelState,
 } from './types'
 import { useLastSetting } from './use-last-setting'
@@ -50,7 +49,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
         />
       </div>
 
-      <label className="grid grid-cols-[118px_1fr] items-center gap-1.5">
+      <label className="grid grid-cols-[118px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">{t('scene3dLights.gltf.scale')}</span>
         <DraftNumberField
           min={GLTF_SCALE_MIN}
@@ -63,7 +62,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
         />
       </label>
 
-      <label className="grid grid-cols-[118px_1fr] items-center gap-1.5">
+      <label className="grid grid-cols-[118px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.gltf.iblIntensity')}
         </span>
@@ -78,23 +77,18 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
         />
       </label>
 
-      <div className="grid grid-cols-[118px_1fr] items-center gap-1.5">
+      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.gltf.baseColorTint')}
         </span>
-        <input
-          type="color"
+        <UnitColorField
           data-testid="gltf-tint-color"
-          value={baseHex}
-          onChange={(e) => {
-            const [r, g, b] = hexToRgbUnit(e.target.value)
-            patch({ baseColorTint: [r, g, b, model.baseColorTint[3]] })
-          }}
-          className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+          color={model.baseColorTint}
+          onChange={(rgb) => patch({ baseColorTint: [...rgb, model.baseColorTint[3]] })}
         />
       </div>
 
-      <div className="grid grid-cols-[118px_auto_1fr] items-center gap-1.5">
+      <div className="grid grid-cols-[118px_auto_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.metallic')}
         </span>
@@ -116,7 +110,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
         />
       </div>
 
-      <div className="grid grid-cols-[118px_auto_1fr] items-center gap-1.5">
+      <div className="grid grid-cols-[118px_auto_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.roughness')}
         </span>

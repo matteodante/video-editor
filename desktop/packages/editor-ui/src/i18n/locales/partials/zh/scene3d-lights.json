@@ -23,6 +23,8 @@
         "smooth": "平滑",
         "inverseSquareClamped": "平方反比限制"
       },
+      "radius": "半径",
+      "falloffDistance": "衰减距离",
       "castsShadows": "投射阴影",
       "shadowDarkness": "阴影深度",
       "shadowDiffusion": "阴影柔化",

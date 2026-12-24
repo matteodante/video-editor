@@ -12,6 +12,7 @@ import {
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
+import { compositionHas3d } from './composition-3d'
 import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
 import {
   Scene3DInspector,
@@ -228,6 +229,13 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     hasExtrusion: extrusion !== null,
   })
   const compositionIdOpt = activeCompositionId ?? undefined
+  const shownCompositionId = primary?.type === 'composition' ? primary.compositionId : undefined
+  const canCollapseFlat = useMemo(
+    () =>
+      shownCompositionId !== undefined &&
+      compositionHas3d(lastCommittedDoc?.timeline.compositions ?? [], shownCompositionId),
+    [lastCommittedDoc, shownCompositionId],
+  )
 
   const handleLayerTransformChange = useCallback(
     (next: Transform3DState) => {
@@ -356,6 +364,24 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
           rotationZProperty={rotationZProperty(itemLanes)}
           renderKeyframeToggle={renderKeyframeToggle}
         />
+
+        {/* The inspector offers the same for a 3D layer. */}
+        {!layerTransform.is3d && (canCollapseFlat || layerTransform.collapseTransformations) && (
+          <label className="flex items-center gap-1.5 px-2 text-xs">
+            <input
+              type="checkbox"
+              data-testid="clip-collapse-transformations"
+              checked={layerTransform.collapseTransformations}
+              onChange={(event) =>
+                handleLayerTransformChange({
+                  ...layerTransform,
+                  collapseTransformations: event.target.checked,
+                })
+              }
+            />
+            <span>{t('scene3d.inspector.collapseTransformations')}</span>
+          </label>
+        )}
 
         {isTextOrShape && layerTransform.is3d && (
           <ExtrusionInspector scope={primary.id} extrusion={extrusion} onChange={handleExtrusionChange} />

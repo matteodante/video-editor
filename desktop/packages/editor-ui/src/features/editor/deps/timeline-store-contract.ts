@@ -29,6 +29,7 @@ export {
   resetSpeedWithRipple,
   resolveEffectiveItemSpeed,
   setItemsSpeed,
+  trimItemEnd,
 } from '@/features/timeline/stores/actions/item-edit-actions'
 export {
   addCompositionControl,
@@ -40,6 +41,14 @@ export {
   setCompositionDuration,
   trimCompositionToActiveRegion,
 } from '@/features/timeline/stores/actions/composition-editor-actions'
+export {
+  storeTypedTransforms,
+  storeTypedValue,
+  type TypedTransform,
+} from '@/features/timeline/stores/actions/typed-value-actions'
+export { moveItemStart } from '@/features/timeline/stores/actions/item-start-actions'
+export { setTransformParents } from '@/features/timeline/stores/actions/item-parenting-actions'
+export { updateTracks } from '@/features/timeline/stores/actions/track-actions'
 export {
   setInOutPoints,
   setInOutPointsWithoutHistory,
@@ -84,12 +93,14 @@ export {
   createMotionClip,
   openComposition,
   openItemsInMotion,
+  renameCompoundClip,
 } from '@/features/timeline/stores/actions/composition-actions'
 export {
   addEffect,
   updateEffect,
   addItem,
   addItemOnNewTrack,
+  addNull3dOnNewTrack,
   addTransition,
   applyAutoKeyframeOperations,
   applyKeyedAndStored,

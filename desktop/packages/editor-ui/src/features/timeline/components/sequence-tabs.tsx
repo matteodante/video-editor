@@ -1,6 +1,8 @@
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useState } from 'react'
 import { Film, MoreVertical, Plus, X } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
+import { InlineNameField } from '@/shared/ui/property-controls'
+import { useAfterMenu } from '@/shared/ui/use-after-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,28 +41,8 @@ export const SequenceTabs = memo(function SequenceTabs() {
   const activeTabId = getActiveTabId(breadcrumbs)
 
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [draftName, setDraftName] = useState('')
-  const cancelledRef = useRef(false)
+  const { afterMenu, onCloseAutoFocus } = useAfterMenu()
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
-
-  const beginRename = useCallback((id: string, currentName: string) => {
-    cancelledRef.current = false
-    setDraftName(currentName)
-    setEditingId(id)
-  }, [])
-
-  const commitRename = useCallback(
-    (id: string) => {
-      if (cancelledRef.current) {
-        cancelledRef.current = false
-        setEditingId(null)
-        return
-      }
-      renameCompoundClip(id, draftName)
-      setEditingId(null)
-    },
-    [draftName],
-  )
 
   const tabs = topLevelSequenceIds
     .map((id) => compositionById[id])
@@ -98,29 +80,17 @@ export const SequenceTabs = memo(function SequenceTabs() {
             )}
           >
             {isEditing ? (
-              <input
-                autoFocus
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                onBlur={() => commitRename(comp.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    commitRename(comp.id)
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault()
-                    cancelledRef.current = true
-                    ;(e.target as HTMLInputElement).blur()
-                  }
-                  e.stopPropagation()
-                }}
+              <InlineNameField
+                name={comp.name}
+                onRename={(name) => renameCompoundClip(comp.id, name)}
+                onClose={() => setEditingId(null)}
                 className="w-24 bg-transparent outline-none border-b border-border"
               />
             ) : (
               <button
                 type="button"
                 onClick={() => switchToSequence(comp.id)}
-                onDoubleClick={() => beginRename(comp.id, comp.name)}
+                onDoubleClick={() => setEditingId(comp.id)}
                 className="cursor-pointer max-w-[10rem] truncate"
                 title={comp.name}
               >
@@ -138,8 +108,12 @@ export const SequenceTabs = memo(function SequenceTabs() {
                   <MoreVertical className="h-3 w-3" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="text-xs">
-                <DropdownMenuItem onSelect={() => beginRename(comp.id, comp.name)}>
+              <DropdownMenuContent
+                align="start"
+                className="text-xs"
+                onCloseAutoFocus={onCloseAutoFocus}
+              >
+                <DropdownMenuItem onSelect={() => afterMenu(() => setEditingId(comp.id))}>
                   Rename
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => closeSequenceTab(comp.id)}>

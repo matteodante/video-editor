@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
-import { useItemsStore } from '@/features/effects/deps/timeline-contract'
+import { KeyedField, useItemsStore } from '@/features/effects/deps/timeline-contract'
 import { useProjectStore } from '@/features/effects/deps/projects-contract'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { useColorMatchReferenceStore } from '@/features/effects/stores/color-match-reference-store'
@@ -186,7 +186,7 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
     const keyframeProperty = getKeyframeProperty(effect.id, key)
     return (
       <PropertyRow key={key} label={label} className={!effect.enabled ? 'opacity-50' : undefined}>
-        <div className="flex w-full min-w-0 items-center gap-1">
+        <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}
             min={param.min ?? 0}
@@ -213,7 +213,7 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
             defaultValue={defaultValue}
             onParamChange={onParamChange}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
     )
   }

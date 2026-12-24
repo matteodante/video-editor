@@ -40,6 +40,7 @@ import { useClipReadoutLabels } from './use-clip-readout-labels'
 import { useTimelineItemPointerHandlers } from './use-timeline-item-pointer-handlers'
 import { resolveTrimVisualState } from './timeline-item-view-model'
 import { ClipFloatingLayer } from './clip-floating-layer'
+import { ClipRenameField } from './clip-rename-field'
 import { useEffectDropTarget } from './use-effect-drop-target'
 import { useTransitionDropPreview } from './use-transition-drop-preview'
 import { TransitionDropZones } from './transition-drop-zones'
@@ -834,6 +835,7 @@ export const TimelineItem = memo(function TimelineItem({
           />
         </TimelineItemShell>
       </ItemContextMenu>
+      <ClipRenameField itemId={item.id} left={left} />
 
       <ClipFloatingLayer
         transformRef={transformRef}

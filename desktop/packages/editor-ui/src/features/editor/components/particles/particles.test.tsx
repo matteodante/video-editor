@@ -11,12 +11,10 @@ import {
   addSizeStop,
   applyParticlePreset,
   buildColorRampCss,
-  hexToRgba,
   normalizeParticleConfig,
   projectEmitterPoint,
   removeColorStop,
   removeSizeStop,
-  rgbaToHex,
 } from './types'
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -137,12 +135,5 @@ describe('particle config normalization & curve helpers', () => {
     expect(colors).toHaveLength(2)
     expect(buildColorRampCss(colors)).toContain('linear-gradient')
     expect(removeColorStop(colors, 1)).toHaveLength(1)
-
-    const hex = rgbaToHex([1, 0.5, 0, 0.75])
-    expect(hex).toBe('#ff8000')
-    const back = hexToRgba(hex, 0.75)
-    expect(back[0]).toBeCloseTo(1, 2)
-    expect(back[1]).toBeCloseTo(0.5, 2)
-    expect(back[3]).toBe(0.75)
   })
 })

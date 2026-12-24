@@ -1,12 +1,19 @@
-import type { LayerLayout3d } from '@editor/host-bridge'
-import { create } from 'zustand'
 import type {
-  Camera3DState,
-  CameraNavMode,
-  CameraViewPreset,
-  CustomCameraOrbit,
-  GizmoMode3D,
-  Transform3DState,
+  CameraLayout3d,
+  EditorCommand,
+  LayerLayout3d,
+  LightLayout3d,
+  Scene3dLayout,
+} from '@editor/host-bridge'
+import { create } from 'zustand'
+import {
+  isFlatView,
+  type Camera3DState,
+  type CameraViewPreset,
+  type CustomCameraOrbit,
+  type GizmoMode3D,
+  type Transform3DState,
+  type ViewTool,
 } from './math3d'
 
 export const DEFAULT_CUSTOM_ORBIT: CustomCameraOrbit = {
@@ -101,49 +108,127 @@ export function createDefaultCamera3D(id = 'camera-1', name = 'Camera 1'): Camer
   }
 }
 
+/** An edit the picture shows and the project does not have yet. */
+export interface LiveEdit {
+  readonly command: EditorCommand
+  readonly compositionId: string | null
+  /** The session revision it changes. Once the session goes on, the edit is stored or gone. */
+  readonly revision: number
+}
+
+/** What a layout was asked for. */
+export interface LayoutSource {
+  readonly compositionId: string | null
+  readonly viewPreset: CameraViewPreset
+  readonly revision: number
+  readonly edit: LiveEdit | null
+}
+
+/** Every composition remembers where each of its views is. */
+export function viewIdOf(compositionId: string | null, preset: CameraViewPreset): string {
+  return `${compositionId ?? ''}/${preset}`
+}
+
 export interface Scene3DViewportStoreState {
   viewPreset: CameraViewPreset
   gizmoMode: GizmoMode3D
-  cameraNavMode: CameraNavMode
-  customOrbit: CustomCameraOrbit
+  viewTool: ViewTool | null
+  /** Where the inspection views are, by `viewIdOf`; none until a view is opened. */
+  orbits: Readonly<Record<string, CustomCameraOrbit>>
   /** The 3D layers at the playhead, as the engine places them. */
   layoutsByItemId: Readonly<Record<string, LayerLayout3d>>
-  /** The session revision those layouts were made from. */
-  layoutsRevision: number
+  cameras: readonly CameraLayout3d[]
+  lights: readonly LightLayout3d[]
+  /** The camera that films the frame. */
+  activeCameraId: string | null
+  /** The orbit that shows the whole scene in the view of `layoutSource`. */
+  fit: CustomCameraOrbit | null
+  layoutSource: LayoutSource | null
+  liveEdit: LiveEdit | null
   layerTransformsByItemId: Record<string, Transform3DState>
   setViewPreset: (preset: CameraViewPreset) => void
   setGizmoMode: (mode: GizmoMode3D) => void
-  setCameraNavMode: (mode: CameraNavMode) => void
-  setCustomOrbit: (orbit: CustomCameraOrbit) => void
-  resetOrbit: () => void
-  setLayouts: (layouts: readonly LayerLayout3d[], revision: number) => void
+  /** The same tool again puts it away. */
+  toggleViewTool: (tool: ViewTool) => void
+  clearViewTool: () => void
+  setOrbit: (viewId: string, orbit: CustomCameraOrbit) => void
+  /** Shows the whole scene in the view of the last layout. */
+  fitView: () => void
+  forgetViews: () => void
+  setLayout: (layout: Scene3dLayout | null, source: LayoutSource) => void
+  clearLayout: () => void
+  setLiveEdit: (edit: LiveEdit | null) => void
   setLayerTransform: (itemId: string, transform: Transform3DState) => void
+  /** Back to what the engine says. */
+  forgetLayerTransform: (itemId: string) => void
 }
+
+const NO_LAYOUT = {
+  layoutsByItemId: {},
+  cameras: [],
+  lights: [],
+  activeCameraId: null,
+  fit: null,
+  layoutSource: null,
+} satisfies Partial<Scene3DViewportStoreState>
 
 export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) => ({
   viewPreset: 'activeCamera',
   gizmoMode: 'translate',
-  cameraNavMode: 'orbit',
-  customOrbit: DEFAULT_CUSTOM_ORBIT,
-  layoutsByItemId: {},
-  layoutsRevision: 0,
+  viewTool: null,
+  orbits: {},
+  ...NO_LAYOUT,
+  liveEdit: null,
   layerTransformsByItemId: {},
 
-  setViewPreset: (viewPreset) => set({ viewPreset }),
-  setGizmoMode: (gizmoMode) => set({ gizmoMode }),
-  setCameraNavMode: (cameraNavMode) => set({ cameraNavMode }),
-  setCustomOrbit: (customOrbit) => set({ customOrbit }),
-  resetOrbit: () => set({ customOrbit: DEFAULT_CUSTOM_ORBIT }),
-  setLayouts: (layouts, layoutsRevision) =>
-    set({
-      layoutsByItemId: Object.fromEntries(layouts.map((layout) => [layout.id, layout])),
-      layoutsRevision,
+  setViewPreset: (viewPreset) =>
+    set((state) => ({
+      viewPreset,
+      viewTool: state.viewTool === 'orbit' && isFlatView(viewPreset) ? null : state.viewTool,
+    })),
+  setGizmoMode: (gizmoMode) => set({ gizmoMode, viewTool: null }),
+  toggleViewTool: (tool) => set((state) => ({ viewTool: state.viewTool === tool ? null : tool })),
+  clearViewTool: () => set({ viewTool: null }),
+  setOrbit: (viewId, orbit) =>
+    set((state) => ({ orbits: { ...state.orbits, [viewId]: orbit } })),
+  fitView: () =>
+    set(({ fit, layoutSource, orbits }) =>
+      fit && layoutSource
+        ? {
+            orbits: {
+              ...orbits,
+              [viewIdOf(layoutSource.compositionId, layoutSource.viewPreset)]: fit,
+            },
+          }
+        : {},
+    ),
+  forgetViews: () => set({ orbits: {} }),
+  setLayout: (layout, source) =>
+    set((state) => {
+      const viewId = viewIdOf(source.compositionId, source.viewPreset)
+      const fit = layout?.fit ?? null
+      return {
+        layoutsByItemId: Object.fromEntries(layout?.layers.map((layer) => [layer.id, layer]) ?? []),
+        cameras: layout?.cameras ?? [],
+        lights: layout?.lights ?? [],
+        activeCameraId: layout?.activeCameraId ?? null,
+        fit,
+        layoutSource: source,
+        // A view that opens for the first time shows everything.
+        orbits: fit && !state.orbits[viewId] ? { ...state.orbits, [viewId]: fit } : state.orbits,
+      }
     }),
+  clearLayout: () => set(NO_LAYOUT),
+  setLiveEdit: (liveEdit) => set({ liveEdit }),
   setLayerTransform: (itemId, transform) =>
     set((state) => ({
       layerTransformsByItemId: {
         ...state.layerTransformsByItemId,
         [itemId]: transform,
       },
+    })),
+  forgetLayerTransform: (itemId) =>
+    set(({ layerTransformsByItemId: { [itemId]: _, ...others } }) => ({
+      layerTransformsByItemId: others,
     })),
 }))

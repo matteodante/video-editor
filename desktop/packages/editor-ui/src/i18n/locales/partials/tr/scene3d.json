@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "Yörünge",
       "pan": "Kaydır",
-      "dolly": "Yakınlaştır",
-      "reset": "Sıfırla"
+      "dolly": "Yakınlaştır"
+    },
+    "viewport": {
+      "fit": "Tüm sahneyi göster",
+      "aim": "Kamerayı seçili katmana çevir",
+      "frame": "Görüntüyü seçili katmanla doldur",
+      "focus": "Seçili katmana odaklan",
+      "orbitShortcut": "Alt + sürükle",
+      "panShortcut": "orta düğmeyle sürükle",
+      "dollyShortcut": "fare tekerleği",
+      "targetOf": "{{name}} hedefi",
+      "pathKey": "{{name}}, {{frame}}. karedeki anahtar kare",
+      "noCamera": "bu kareyi çeken kamera yok",
+      "cameraLocked": "kameranın izi kilitli",
+      "flatView": "düz görünüm dönmez",
+      "cameraHasNoSize": "kameranın boyutu yoktur",
+      "lightOnlyMoves": "ışık yalnızca taşınabilir"
     },
     "inspector": {
       "layerTitle": "3B Katman",
       "cameraTitle": "3B Kamera",
+      "nullTitle": "3B Boş nesne",
+      "nullHint": "Işıkların ve katmanların izleyebileceği görünmez bir nesne",
       "enable3d": "3B Katman",
       "collapseTransformations": "Dönüşümleri Daralt",
       "position": "Konum",
@@ -37,18 +54,15 @@
       "orientation": "Yönelim",
       "sceneTitle": "3B Sahne",
       "cameraName": "Kamera Adı",
-      "removeCamera": "Kamerayı Kaldır",
-      "keyframeTime": "Anahtar Kare Zamanı",
-      "keyframeEasing": "Anahtar Kare Yumuşatma",
-      "keyframeCurve": "Eğriyi düzenle",
-      "keyframeLane": "Anahtar kareler",
-      "allKeyframeLanes": "Tüm kamera değerleri"
+      "removeCamera": "Kamerayı Kaldır"
     },
     "camera": {
+      "enabled": "Kamera açık",
       "oneNode": "Tek Düğümlü Kamera",
       "twoNode": "Çift Düğümlü Kamera",
       "pointOfInterest": "İlgi Noktası",
       "focalLength": "Odak Uzaklığı (mm)",
+      "filmSize": "Sensör genişliği (mm)",
       "nearPlane": "Yakın düzlem",
       "farPlane": "Uzak düzlem"
     },

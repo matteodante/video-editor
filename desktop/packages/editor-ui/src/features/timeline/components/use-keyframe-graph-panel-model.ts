@@ -8,13 +8,9 @@ import {
   resolveAnimatedTransform,
   useSessionEvaluatedItem,
 } from '@/features/timeline/deps/keyframes'
-import {
-  getKeyframeEditorProperties,
-  type ProceduralPreviewInput,
-} from '@/features/timeline/deps/keyframe-editors'
+import type { ProceduralPreviewInput } from '@/features/timeline/deps/keyframe-editors'
 import { hasEnabledProceduralMotion } from '@/shared/timeline/procedural-motion'
 import { resolveTransform, getSourceDimensions } from '@/features/timeline/deps/composition-runtime'
-import { useSelectionStore } from '@/shared/state/selection'
 import { useItemsStore } from '../stores/items-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useTransitionsStore } from '../stores/transitions-store'
@@ -31,6 +27,7 @@ import {
   type KeyframeEditorSurface,
   type VectorEditorRow,
 } from './keyframe-graph-panel-model'
+import { clipOf, getOwnerProperties, useKeyframeOwners } from './keyframe-owner'
 import { useKeyframeEditorPlaybackFrame } from './use-keyframe-editor-playback-frame'
 import type {
   AnimatableProperty,
@@ -55,28 +52,14 @@ export function useKeyframeGraphPanelModel({
   t,
   keyframeEditorScrubbingRef,
 }: UseKeyframeGraphPanelModelParams) {
-  const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
-
-  const selectedItemForEditor = useItemsStore(
-    useCallback(
-      (s) => {
-        for (const itemId of selectedItemIds) {
-          const item = s.itemById[itemId]
-          if (item) {
-            return item
-          }
-        }
-
-        return null
-      },
-      [selectedItemIds],
-    ),
-  )
+  const owners = useKeyframeOwners(canvas)
+  const owner = owners[0] ?? null
+  const clip = clipOf(owner)
   const selectedItemKeyframes = useKeyframesStore(
     useCallback(
       (s) =>
-        selectedItemForEditor ? (s.keyframesByItemId[selectedItemForEditor.id] ?? null) : null,
-      [selectedItemForEditor],
+        owner ? (s.keyframesByItemId[owner.id] ?? null) : null,
+      [owner],
     ),
   )
   const allItemsById = useItemsStore((s) => s.itemById)
@@ -87,15 +70,15 @@ export function useKeyframeGraphPanelModel({
     useShallow(
       useCallback(
         (s) => {
-          if (!selectedItemForEditor) return []
+          if (!owner) return []
 
           return s.transitions.filter(
             (transition) =>
-              transition.leftClipId === selectedItemForEditor.id ||
-              transition.rightClipId === selectedItemForEditor.id,
+              transition.leftClipId === owner.id ||
+              transition.rightClipId === owner.id,
           )
         },
-        [selectedItemForEditor],
+        [owner],
       ),
     ),
   )
@@ -103,53 +86,44 @@ export function useKeyframeGraphPanelModel({
   const selectedKeyframes = useKeyframeSelectionStore((s) => s.selectedKeyframes)
 
   const currentFrame = useKeyframeEditorPlaybackFrame(
-    selectedItemForEditor?.id ?? null,
+    owner?.id ?? null,
     keyframeEditorScrubbingRef,
   )
 
   const allAvailableProperties = useMemo(() => {
-    if (!selectedItemForEditor) return []
-    return getKeyframeEditorProperties(
-      selectedItemForEditor,
-      allKeyframesByItemId[selectedItemForEditor.id],
-    )
-  }, [allKeyframesByItemId, selectedItemForEditor])
+    if (!owner) return []
+    return getOwnerProperties(owner, allKeyframesByItemId[owner.id])
+  }, [allKeyframesByItemId, owner])
 
   const availableProperties = useMemo(
     () =>
-      surface !== 'edit' && supportsVectorTransform(selectedItemForEditor)
+      surface !== 'edit' && supportsVectorTransform(owner)
         ? allAvailableProperties.filter((property) => property !== 'y' && property !== 'height')
         : allAvailableProperties,
-    [allAvailableProperties, selectedItemForEditor, surface],
+    [allAvailableProperties, owner, surface],
   )
 
   const proceduralPreview = useMemo<ProceduralPreviewInput | undefined>(() => {
-    if (!selectedItemForEditor) return undefined
+    if (!clip) return undefined
     const modifiers =
-      selectedItemForEditor.motionModifiers?.filter(
-        (modifier) => modifier.enabled && modifier.amplitude > 0,
-      ) ?? []
-    const layers = selectedItemForEditor.motionLayers?.filter((layer) => layer.enabled) ?? []
+      clip.motionModifiers?.filter((modifier) => modifier.enabled && modifier.amplitude > 0) ?? []
+    const layers = clip.motionLayers?.filter((layer) => layer.enabled) ?? []
     if (modifiers.length === 0 && layers.length === 0) return undefined
     return {
-      base: resolveTransform(
-        selectedItemForEditor,
-        canvas,
-        getSourceDimensions(selectedItemForEditor),
-      ),
-      keyframes: allKeyframesByItemId[selectedItemForEditor.id],
+      base: resolveTransform(clip, canvas, getSourceDimensions(clip)),
+      keyframes: allKeyframesByItemId[clip.id],
       modifiers,
       layers,
       frameWidth: canvas.width,
       frameHeight: canvas.height,
     }
-  }, [selectedItemForEditor, canvas, allKeyframesByItemId])
+  }, [clip, canvas, allKeyframesByItemId])
 
-  const canBakeProceduralMotion =
-    !!selectedItemForEditor && hasEnabledProceduralMotion(selectedItemForEditor)
+  const canBakeProceduralMotion = clip !== null && hasEnabledProceduralMotion(clip)
 
+  const hasVectorRows = supportsVectorTransform(owner)
   const effectiveSelectedProperty = useMemo(() => {
-    if (surface === 'edit') {
+    if (surface === 'edit' || !hasVectorRows) {
       return selectedProperty && availableProperties.includes(selectedProperty)
         ? selectedProperty
         : null
@@ -163,31 +137,31 @@ export function useKeyframeGraphPanelModel({
             ? 'anchorX'
             : selectedProperty
     return compoundPrimary && availableProperties.includes(compoundPrimary) ? compoundPrimary : null
-  }, [availableProperties, selectedProperty, surface])
+  }, [availableProperties, hasVectorRows, selectedProperty, surface])
 
   const keyframesByProperty = useMemo(
     () =>
       buildEditorKeyframesByProperty({
         properties: allAvailableProperties,
-        item: selectedItemForEditor,
+        owner,
         itemKeyframes: selectedItemKeyframes,
         canvas,
         trimToItemBounds: surface === 'edit',
       }),
-    [allAvailableProperties, canvas, selectedItemForEditor, selectedItemKeyframes, surface],
+    [allAvailableProperties, canvas, owner, selectedItemKeyframes, surface],
   )
 
   const trimmedKeyframeCount = useMemo(
     () =>
-      selectedItemForEditor
-        ? countTrimmedKeyframes(selectedItemKeyframes, selectedItemForEditor.durationInFrames)
+      owner
+        ? countTrimmedKeyframes(selectedItemKeyframes, owner.durationInFrames)
         : 0,
-    [selectedItemForEditor, selectedItemKeyframes],
+    [owner, selectedItemKeyframes],
   )
 
   const handleTrimAnimation = useCallback(() => {
-    if (!selectedItemForEditor) return
-    const itemId = selectedItemForEditor.id
+    if (!owner) return
+    const itemId = owner.id
     const removedCount = timelineActions.trimAnimationToItemBounds(itemId)
     if (removedCount === 0) return
     toast.success(
@@ -210,26 +184,32 @@ export function useKeyframeGraphPanelModel({
         },
       },
     )
-  }, [selectedItemForEditor, t])
+  }, [owner, t])
 
   const selectedKeyframeIds = useMemo(() => {
-    if (!selectedItemForEditor) return new Set<string>()
+    if (!owner) return new Set<string>()
 
     const ids = new Set<string>()
     for (const ref of selectedKeyframes) {
-      if (ref.itemId === selectedItemForEditor.id) {
+      if (ref.itemId === owner.id) {
         ids.add(ref.keyframeId)
       }
     }
     return ids
-  }, [selectedKeyframes, selectedItemForEditor])
+  }, [selectedKeyframes, owner])
+
+  /** The selected keys, those a paste has put on the other selected clips included. */
+  const actionRefs = useMemo(() => {
+    const ownerIds = new Set(owners.map(({ id }) => id))
+    return selectedKeyframes.filter((ref) => ownerIds.has(ref.itemId))
+  }, [owners, selectedKeyframes])
 
   const selectedEditorKeyframes = useMemo(() => {
-    if (!selectedItemForEditor) return []
+    if (!owner) return []
 
     const entries: Array<{ ref: KeyframeRef; keyframe: Keyframe }> = []
     for (const ref of selectedKeyframes) {
-      if (ref.itemId !== selectedItemForEditor.id) continue
+      if (ref.itemId !== owner.id) continue
 
       const keyframe = keyframesByProperty[ref.property]?.find(
         (candidate) => candidate.id === ref.keyframeId,
@@ -241,7 +221,7 @@ export function useKeyframeGraphPanelModel({
     }
 
     return entries
-  }, [keyframesByProperty, selectedItemForEditor, selectedKeyframes])
+  }, [keyframesByProperty, owner, selectedKeyframes])
 
   const selectedEditorEasing = useMemo(() => {
     if (selectedEditorKeyframes.length === 0) return undefined
@@ -255,40 +235,34 @@ export function useKeyframeGraphPanelModel({
   }, [selectedEditorKeyframes])
 
   const relativeFrame = useMemo(() => {
-    if (!selectedItemForEditor) return 0
-    return Math.max(0, currentFrame - selectedItemForEditor.from)
-  }, [currentFrame, selectedItemForEditor])
+    if (!owner) return 0
+    return Math.max(0, currentFrame - owner.from)
+  }, [currentFrame, owner])
 
   const transitionBlockedRanges = useMemo(() => {
-    if (!selectedItemForEditor) return []
+    if (!owner) return []
     return getTransitionBlockedRanges(
-      selectedItemForEditor.id,
-      selectedItemForEditor,
+      owner.id,
+      owner,
       selectedItemTransitions,
     )
-  }, [selectedItemForEditor, selectedItemTransitions])
+  }, [owner, selectedItemTransitions])
 
   const vectorBaseTransform = useMemo(() => {
-    if (!supportsVectorTransform(selectedItemForEditor)) return null
-    return resolveTransform(
-      selectedItemForEditor,
-      canvas,
-      getSourceDimensions(selectedItemForEditor),
-    )
-  }, [canvas, selectedItemForEditor])
+    if (!supportsVectorTransform(owner)) return null
+    return resolveTransform(owner, canvas, getSourceDimensions(owner))
+  }, [canvas, owner])
 
   // The values below read the engine's answer, which comes after the edit: it must redraw them.
-  const evaluatedFrame = selectedItemForEditor
-    ? selectedItemForEditor.from + relativeFrame
-    : currentFrame
+  const evaluatedFrame = owner ? owner.from + relativeFrame : currentFrame
   const evaluated = useSessionEvaluatedItem(
-    selectedItemForEditor?.id,
+    owner?.id,
     evaluatedFrame,
     allAvailableProperties,
   )
 
   const vectorResolvedTransform = useMemo(() => {
-    if (!selectedItemForEditor || !vectorBaseTransform) return null
+    if (!owner || !vectorBaseTransform) return null
     return resolveAnimatedTransform(
       vectorBaseTransform,
       selectedItemKeyframes ?? undefined,
@@ -308,12 +282,12 @@ export function useKeyframeGraphPanelModel({
     canvas,
     evaluatedFrame,
     relativeFrame,
-    selectedItemForEditor,
+    owner,
     selectedItemKeyframes,
     vectorBaseTransform,
   ])
   const vectorPreExpressionTransform = useMemo(() => {
-    if (!selectedItemForEditor || !vectorBaseTransform) return null
+    if (!owner || !vectorBaseTransform) return null
     const keyframesWithoutExpressions = selectedItemKeyframes
       ? {
           ...selectedItemKeyframes,
@@ -340,7 +314,7 @@ export function useKeyframeGraphPanelModel({
     canvas,
     evaluatedFrame,
     relativeFrame,
-    selectedItemForEditor,
+    owner,
     selectedItemKeyframes,
     vectorBaseTransform,
   ])
@@ -371,7 +345,7 @@ export function useKeyframeGraphPanelModel({
     vectorPreExpressionTransform,
     vectorResolvedTransform,
   ])
-  const scaleAxesConstrained = selectedItemForEditor?.transform?.aspectRatioLocked !== false
+  const scaleAxesConstrained = clip?.transform?.aspectRatioLocked !== false
   const getNextVectorAxisValue = useCallback(
     (
       property: VectorAnimatableProperty,
@@ -391,7 +365,9 @@ export function useKeyframeGraphPanelModel({
   )
 
   return {
-    selectedItemForEditor,
+    owners,
+    owner,
+    actionRefs,
     selectedItemKeyframes,
     allItemsById,
     maxItemEndFrame,

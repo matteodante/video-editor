@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
-import { useItemsStore } from '@/features/effects/deps/timeline-contract'
+import { KeyedField, useItemsStore } from '@/features/effects/deps/timeline-contract'
 import { ColorPicker, PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import {
   getEffectDefinitionName,
@@ -298,32 +298,34 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
                   label={paramLabel}
                   className={!paramEnabled ? 'opacity-50' : undefined}
                 >
-                  <SliderInput
-                    value={currentValue as number}
-                    onChange={(v) => onParamChange(effect.id, key, v)}
-                    onLiveChange={(v) => onParamLiveChange(effect.id, key, v)}
-                    min={param.min ?? 0}
-                    max={param.max ?? 1}
-                    step={param.step ?? 0.01}
-                    disabled={!paramEnabled}
-                    className="flex-1 min-w-0"
-                  />
-                  {keyframeProperty ? (
-                    <KeyframeToggle
-                      itemIds={itemIds}
-                      property={keyframeProperty}
-                      currentValue={currentValue as number}
+                  <KeyedField itemIds={itemIds} property={keyframeProperty}>
+                    <SliderInput
+                      value={currentValue as number}
+                      onChange={(v) => onParamChange(effect.id, key, v)}
+                      onLiveChange={(v) => onParamLiveChange(effect.id, key, v)}
+                      min={param.min ?? 0}
+                      max={param.max ?? 1}
+                      step={param.step ?? 0.01}
                       disabled={!paramEnabled}
+                      className="flex-1 min-w-0"
                     />
-                  ) : null}
-                  <ParamResetButton
-                    effectId={effect.id}
-                    paramKey={key}
-                    label={paramLabel}
-                    value={currentValue as number}
-                    defaultValue={param.default}
-                    onParamChange={onParamChange}
-                  />
+                    {keyframeProperty ? (
+                      <KeyframeToggle
+                        itemIds={itemIds}
+                        property={keyframeProperty}
+                        currentValue={currentValue as number}
+                        disabled={!paramEnabled}
+                      />
+                    ) : null}
+                    <ParamResetButton
+                      effectId={effect.id}
+                      paramKey={key}
+                      label={paramLabel}
+                      value={currentValue as number}
+                      defaultValue={param.default}
+                      onParamChange={onParamChange}
+                    />
+                  </KeyedField>
                 </PropertyRow>
               )
             }
@@ -403,30 +405,32 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
                   label={paramLabel}
                   className={!paramEnabled ? 'opacity-50' : undefined}
                 >
-                  <ColorPicker
-                    color={currentValue as string}
-                    onChange={(v) => onParamChange(effect.id, key, v)}
-                    onLiveChange={(v) => onParamLiveChange(effect.id, key, v)}
-                    onLiveCancel={clearPreview}
-                    allowAlpha={allowAlpha}
-                    disabled={!paramEnabled}
-                  />
-                  {keyframeProperty && keyframeValue !== null ? (
-                    <KeyframeToggle
-                      itemIds={itemIds}
-                      property={keyframeProperty}
-                      currentValue={keyframeValue}
+                  <KeyedField itemIds={itemIds} property={keyframeProperty}>
+                    <ColorPicker
+                      color={currentValue as string}
+                      onChange={(v) => onParamChange(effect.id, key, v)}
+                      onLiveChange={(v) => onParamLiveChange(effect.id, key, v)}
+                      onLiveCancel={clearPreview}
+                      allowAlpha={allowAlpha}
                       disabled={!paramEnabled}
                     />
-                  ) : null}
-                  <ParamResetButton
-                    effectId={effect.id}
-                    paramKey={key}
-                    label={paramLabel}
-                    value={currentValue as string}
-                    defaultValue={param.default}
-                    onParamChange={onParamChange}
-                  />
+                    {keyframeProperty && keyframeValue !== null ? (
+                      <KeyframeToggle
+                        itemIds={itemIds}
+                        property={keyframeProperty}
+                        currentValue={keyframeValue}
+                        disabled={!paramEnabled}
+                      />
+                    ) : null}
+                    <ParamResetButton
+                      effectId={effect.id}
+                      paramKey={key}
+                      label={paramLabel}
+                      value={currentValue as string}
+                      defaultValue={param.default}
+                      onParamChange={onParamChange}
+                    />
+                  </KeyedField>
                 </PropertyRow>
               )
             }

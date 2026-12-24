@@ -8,6 +8,18 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useTransitionsStore } from '../transitions-store'
 import { serializeTracksForSession, submitTyped } from './shared'
 
+/** Changes the same fields of several tracks in one undo step. */
+export function updateTracks(
+  trackIds: ReadonlySet<string>,
+  updates: Partial<TimelineTrack>,
+): void {
+  setTracks(
+    useItemsStore
+      .getState()
+      .tracks.map((track) => (trackIds.has(track.id) ? { ...track, ...updates } : track)),
+  )
+}
+
 export function setTracks(requested: TimelineTrack[]): void {
   const tracks = pruneEmptyLayerGroups(requested)
   const nextIds = new Set(tracks.map(track => track.id))

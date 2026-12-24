@@ -23,6 +23,8 @@
         "smooth": "Yumuşak",
         "inverseSquareClamped": "Sınırlı Ters Kare"
       },
+      "radius": "Yarıçap",
+      "falloffDistance": "Azalma mesafesi",
       "castsShadows": "Gölge Düşür",
       "shadowDarkness": "Gölge Koyuluğu",
       "shadowDiffusion": "Gölge Yayılımı",

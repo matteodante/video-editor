@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Keyframe, VectorKeyframe } from '@/types/keyframe'
+import { clampPropertyValue } from '../property-value-ranges'
 import {
   copyScalarEase,
   copyVectorEase,
@@ -10,6 +11,7 @@ import {
   updateCoupledBezierHandle,
   updateTemporalEaseHandle,
 } from './graph-editor-model'
+import { widenRangeToKeyframes } from './value-graph-editor/value-range-utils'
 
 function makeScalarKf(id: string, frame: number, value: number, easing: Keyframe['easing'] = 'linear'): Keyframe {
   return { id, frame, value, easing }
@@ -24,6 +26,22 @@ function makeVectorKf(
 ): VectorKeyframe {
   return { id, frame, value: { x, y }, easing: 'linear', temporalEase }
 }
+
+describe('values beyond the usual range', () => {
+  it('keeps places and turns as typed, and limits what has a limit', () => {
+    expect(clampPropertyValue('x', 5457)).toBe(5457)
+    expect(clampPropertyValue('rotationY', -720)).toBe(-720)
+    expect(clampPropertyValue('opacity', 3)).toBe(1)
+  })
+
+  it('draws the graph as tall as its keyframes', () => {
+    const range = { min: -1000, max: 2000 }
+    const inside = [makeScalarKf('a', 0, 10)]
+    expect(widenRangeToKeyframes(range, inside)).toBe(range)
+    const outside = [makeScalarKf('a', 0, -2541), makeScalarKf('b', 9, 5457)]
+    expect(widenRangeToKeyframes(range, outside)).toEqual({ min: -2541, max: 5457 })
+  })
+})
 
 describe('graph-editor-model', () => {
   it('copies scalar ease curve metadata and pastes across selected keyframes on any property', () => {

@@ -1,10 +1,11 @@
 {
   "shapes": {
     "autoOrient": {
-      "title": "Yol boyunca otomatik yönlendir",
-      "description": "Döndürmeyi hareket yolunun teğetine otomatik olarak hizalar",
+      "title": "Otomatik yönlendirme",
       "off": "Kapalı",
-      "alongPath": "Yol boyunca"
+      "alongPath": "Yol boyunca",
+      "towardsCamera": "Kameraya doğru",
+      "towardsPointOfInterest": "Kameranın hedefine doğru"
     },
     "modifiers": {
       "title": "Şekil Operatörleri",

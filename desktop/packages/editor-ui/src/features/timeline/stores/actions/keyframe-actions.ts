@@ -1,6 +1,7 @@
 import type { EditorCommand } from '@editor/host-bridge'
 import type {
   AnimatableProperty,
+  EasingConfig,
   EasingType,
   ItemKeyframes,
   Keyframe,
@@ -32,10 +33,9 @@ import {
   serializeItemKeyframesForSession,
   submitTyped,
 } from './shared'
-import {
-  buildEasingConfig, cleanupTrimmedKeyframes, findStoredVectorKeyframe,
-  getStoredVectorKeyframeId, getVectorPropertyProxy,
-} from '@/features/timeline/deps/keyframes'
+import { cleanupTrimmedKeyframes } from '@/features/timeline/deps/keyframes'
+import { getOpenSceneCamera } from '../scene-cameras'
+import { easeStoredKeyframes, removeStoredKeyframes } from '../stored-keyframes'
 import {
   hasTransformParentDependency,
   isTransformParentInheritedProperty,
@@ -701,14 +701,14 @@ export function trimAnimationToItemBounds(itemId: string): number {
     'TRIM_ANIMATION_TO_BOUNDS',
     [itemId],
     () => {
-      const item = useItemsStore.getState().itemById[itemId]
+      const owner = useItemsStore.getState().itemById[itemId] ?? getOpenSceneCamera(itemId)
       const store = useKeyframesStore.getState()
       const itemKeyframes = store.getKeyframesForItem(itemId)
-      if (!item || !itemKeyframes) return 0
+      if (!owner?.durationInFrames || !itemKeyframes) return 0
 
       const result = cleanupTrimmedKeyframes(
         itemKeyframes,
-        item.durationInFrames,
+        owner.durationInFrames,
         useTimelineSettingsStore.getState().fps,
       )
       if (result.removedCount === 0) return 0
@@ -730,71 +730,26 @@ export function removeKeyframes(refs: KeyframeRef[]): void {
   submitKeyframesMutation(
     'REMOVE_KEYFRAMES',
     refs.map((r) => r.itemId),
-    () => {
-      useKeyframesStore.getState()._removeKeyframes(refs)
-    },
+    () => removeStoredKeyframes(refs),
     { count: refs.length },
   )
 }
 
 export function applyEasyEaseToKeyframes(refs: readonly KeyframeRef[]): number {
+  return easeKeyframes(refs, 'ease-in-out')
+}
+
+/** The keys may belong to several clips: they change in one undo step. */
+export function easeKeyframes(
+  refs: readonly KeyframeRef[],
+  easing: EasingType,
+  easingConfig?: EasingConfig,
+): number {
   if (refs.length === 0) return 0
-
   return submitKeyframesMutation(
-    'EASY_EASE_KEYFRAMES',
-    refs.map((r) => r.itemId),
-    () => {
-      const keyframesStore = useKeyframesStore.getState()
-      const scalarUpdates: KeyframeUpdatePayload[] = []
-      const updatedVectorKeys = new Set<string>()
-      let updatedCount = 0
-
-      for (const ref of refs) {
-        const itemKeyframes = keyframesStore.getKeyframesForItem(ref.itemId)
-        if (!itemKeyframes) continue
-
-        const scalarKeyframe = itemKeyframes.properties
-          .find((candidate) => candidate.property === ref.property)
-          ?.keyframes.find((candidate) => candidate.id === ref.keyframeId)
-
-        if (scalarKeyframe) {
-          scalarUpdates.push({
-            itemId: ref.itemId,
-            property: ref.property,
-            keyframeId: ref.keyframeId,
-            updates: {
-              easing: 'ease-in-out',
-              easingConfig: buildEasingConfig('ease-in-out', scalarKeyframe.easingConfig),
-            },
-          })
-          updatedCount += 1
-          continue
-        }
-
-        const vectorMapping = getVectorPropertyProxy(ref.property)
-        if (!vectorMapping) continue
-
-        const storedId = getStoredVectorKeyframeId(ref.keyframeId, vectorMapping.axis)
-        const vectorKeyframe = findStoredVectorKeyframe(itemKeyframes, vectorMapping.property, storedId)
-
-        if (!vectorKeyframe) continue
-        const vectorKey = `${ref.itemId}:${vectorMapping.property}:${storedId}`
-        if (updatedVectorKeys.has(vectorKey)) continue
-        updatedVectorKeys.add(vectorKey)
-
-        keyframesStore._updateVectorKeyframe(ref.itemId, vectorMapping.property, storedId, {
-          easing: 'ease-in-out',
-          easingConfig: buildEasingConfig('ease-in-out', vectorKeyframe.easingConfig),
-        })
-        updatedCount += 1
-      }
-
-      if (scalarUpdates.length > 0) {
-        keyframesStore._updateKeyframes(scalarUpdates)
-      }
-
-      return updatedCount
-    },
+    'EASE_KEYFRAMES',
+    refs.map((ref) => ref.itemId),
+    () => easeStoredKeyframes(refs, easing, easingConfig),
     { count: refs.length },
   )
 }

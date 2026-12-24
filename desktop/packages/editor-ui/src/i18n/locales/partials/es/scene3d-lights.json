@@ -23,6 +23,8 @@
         "smooth": "Suave",
         "inverseSquareClamped": "Cuadrática inversa limitada"
       },
+      "radius": "Radio",
+      "falloffDistance": "Distancia de atenuación",
       "castsShadows": "Proyecta sombras",
       "shadowDarkness": "Oscuridad de sombra",
       "shadowDiffusion": "Difusión de sombra",

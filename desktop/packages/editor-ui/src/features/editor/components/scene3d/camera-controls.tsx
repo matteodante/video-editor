@@ -1,33 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Spline, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Scene3DInspector, type Camera3DState } from '@/features/editor/deps/preview'
-import { KeyframeToggle, useSessionEvaluatedItem } from '@/features/editor/deps/keyframes'
-import { useProjectStore } from '@/features/editor/deps/projects'
-import { useCompositionsStore, useSessionStore } from '@/features/editor/deps/timeline-store'
-import { usePlaybackStore } from '@/shared/state/playback'
-import type { AnimatableProperty } from '@/types/keyframe'
+import { Scene3DInspector } from '@/features/editor/deps/preview'
 import {
-  CAMERA_PROPERTIES,
-  cameraAtFrame,
-  cameraAtPlayhead,
-  commitCamera,
+  CAMERA_ANIMATABLE_PROPERTIES,
+  KeyframeToggle,
   focalToZoom,
-} from './camera-edit'
-import { CameraKeyframeStrip } from './camera-keyframe-strip'
+  useSessionEvaluatedItem,
+} from '@/features/editor/deps/keyframes'
+import { useKeyframesStore, useSessionStore } from '@/features/editor/deps/timeline-store'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
+import type { AnimatableProperty } from '@/types/keyframe'
+import { useOpenCanvas } from '../properties-sidebar/clip-panel/use-open-canvas'
+import { cameraAtFrame, cameraAtPlayhead, cameraEditCommands, frameInCamera } from './camera-edit'
+import type { SceneCamera } from './hydrate-scene'
+import { SceneParentSelect, SceneSpanFields, type SceneParent } from './scene-object-fields'
 
 interface CameraControlsProps {
-  cameras: readonly Camera3DState[]
+  cameras: readonly SceneCamera[]
+  /** The 3D layers that can carry the camera. */
+  parents: readonly SceneParent[]
   compositionId: string | null
 }
 
-export function CameraControls({ cameras, compositionId }: CameraControlsProps) {
+export function CameraControls({ cameras, parents, compositionId }: CameraControlsProps) {
   const { t } = useTranslation()
-  const [chosenId, setChosenId] = useState<string | null>(null)
+  const selectedId = useSelectionStore((s) =>
+    s.selectedSceneObject?.kind === 'camera' ? s.selectedSceneObject.id : null,
+  )
   const frame = usePlaybackStore((s) => (s.isPlaying ? null : s.currentFrame))
   const camera =
-    cameras.find((entry) => entry.id === chosenId) ??
+    cameras.find((entry) => entry.id === selectedId) ??
     (frame === null ? undefined : cameraAtFrame(cameras, frame)) ??
     cameras[0] ??
     null
@@ -41,7 +46,7 @@ export function CameraControls({ cameras, compositionId }: CameraControlsProps) 
             aria-label={t('scene3d.inspector.cameraTitle')}
             data-testid="scene3d-camera-select"
             value={camera.id}
-            onChange={(event) => setChosenId(event.target.value)}
+            onChange={(event) => selectCamera(event.target.value)}
             className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
           >
             {cameras.map((entry) => (
@@ -55,6 +60,7 @@ export function CameraControls({ cameras, compositionId }: CameraControlsProps) 
             {t('scene3d.inspector.cameraTitle')}
           </h3>
         )}
+        <CameraKeyButtons camera={camera} />
         <Button
           type="button"
           size="icon"
@@ -77,37 +83,127 @@ export function CameraControls({ cameras, compositionId }: CameraControlsProps) 
           <Trash2 className="h-3 w-3" />
         </Button>
       </div>
-      <CameraFields key={camera.id} stored={camera} compositionId={compositionId} />
+      <CameraFields
+        key={camera.id}
+        stored={camera}
+        parents={parents}
+        compositionId={compositionId}
+      />
     </section>
+  )
+}
+
+function selectCamera(id: string): void {
+  useSelectionStore.getState().selectSceneObject({ kind: 'camera', id })
+}
+
+/** Goes from key to key, and opens the timeline's keyframe panel on this camera. */
+function CameraKeyButtons({ camera }: { camera: SceneCamera }) {
+  const { t } = useTranslation()
+  const { id, from } = camera
+  const lanes = useKeyframesStore((s) => s.keyframesByItemId[id]?.properties)
+  const frame = usePlaybackStore((s) => (s.isPlaying ? null : s.currentFrame))
+  const isShown = useSelectionStore(
+    (s) =>
+      s.editKeyframePanelOpen &&
+      s.selectedSceneObject?.kind === 'camera' &&
+      s.selectedSceneObject.id === id,
+  )
+  const frames = useMemo(
+    () =>
+      (lanes ?? [])
+        .flatMap((lane) => lane.keyframes.map((keyframe) => from + keyframe.frame))
+        .toSorted((a, b) => a - b),
+    [from, lanes],
+  )
+  const previous = frame === null ? undefined : frames.findLast((at) => at < frame)
+  const next = frame === null ? undefined : frames.find((at) => at > frame)
+  const seek = (at: number | undefined) => {
+    if (at !== undefined) usePlaybackStore.getState().setCurrentFrame(at)
+  }
+
+  return (
+    <div className="flex shrink-0 items-center">
+      {frames.length > 0 && (
+        <>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-6 w-5"
+            data-testid="scene3d-camera-previous-key"
+            disabled={previous === undefined}
+            aria-label={t('timeline.keyframeEditor.editLane.previous')}
+            title={t('timeline.keyframeEditor.editLane.previous')}
+            onClick={() => seek(previous)}
+          >
+            <ChevronLeft className="h-3 w-3" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-6 w-5"
+            data-testid="scene3d-camera-next-key"
+            disabled={next === undefined}
+            aria-label={t('timeline.keyframeEditor.editLane.next')}
+            title={t('timeline.keyframeEditor.editLane.next')}
+            onClick={() => seek(next)}
+          >
+            <ChevronRight className="h-3 w-3" />
+          </Button>
+        </>
+      )}
+      <Button
+        type="button"
+        size="icon"
+        variant={isShown ? 'secondary' : 'ghost'}
+        className="h-6 w-6"
+        data-testid="scene3d-camera-show-keyframes"
+        aria-pressed={isShown}
+        aria-label={t('timeline.keyframeEditor.editLane.show')}
+        title={t('timeline.keyframeEditor.editLane.show')}
+        onClick={() => {
+          if (!isShown) selectCamera(id)
+          useSelectionStore.getState().setEditKeyframePanelOpen(!isShown)
+        }}
+      >
+        <Spline className="h-3 w-3" />
+      </Button>
+    </div>
   )
 }
 
 function CameraFields({
   stored,
+  parents,
   compositionId,
 }: {
-  stored: Camera3DState
+  stored: SceneCamera
+  parents: readonly SceneParent[]
   compositionId: string | null
 }) {
-  const projectWidth = useProjectStore((s) => s.currentProject?.metadata.width)
-  const compositionWidth = useCompositionsStore((s) =>
-    compositionId ? s.compositionById[compositionId]?.width : undefined,
-  )
-  const canvasWidth = compositionWidth ?? projectWidth ?? 1920
+  const { width: canvasWidth } = useOpenCanvas()
   const frame = usePlaybackStore((s) => s.currentFrame)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
-  const evaluated = useSessionEvaluatedItem(isPlaying ? null : stored.id, frame, CAMERA_PROPERTIES)
-  const atPlayhead = useMemo(
-    () => cameraAtPlayhead(stored, evaluated, canvasWidth),
-    [canvasWidth, evaluated, stored],
+  const keyframes = useKeyframesStore((s) => s.keyframesByItemId[stored.id])
+  const shownFrame = frameInCamera(stored, frame)
+  const evaluated = useSessionEvaluatedItem(
+    isPlaying ? null : stored.id,
+    shownFrame,
+    CAMERA_ANIMATABLE_PROPERTIES,
   )
-  // The edit shows at once and gives way to the engine's answer. While the keyframed values of a
-  // new revision are on their way the stored ones are not what the picture shows.
+  const atPlayhead = useMemo(
+    () =>
+      cameraAtPlayhead({ camera: stored, frame: shownFrame, evaluated, keyframes, canvasWidth }),
+    [canvasWidth, evaluated, keyframes, shownFrame, stored],
+  )
+  // The edit shows at once and gives way to the engine's answer.
   const revision = useSessionStore((s) => s.revision)
   const [pending, setPending] = useState<{
     frame: number
     revision: number
-    camera: Camera3DState
+    camera: SceneCamera
   } | null>(null)
   const answered = evaluated !== null || isPlaying
   useEffect(() => {
@@ -117,19 +213,22 @@ function CameraFields({
   const shown = pending?.frame === frame ? pending.camera : atPlayhead
 
   const handleChange = useCallback(
-    (next: Camera3DState) => {
+    (changed: Partial<SceneCamera>) => {
       const at = usePlaybackStore.getState().currentFrame
-      const { revision: before, flush } = useSessionStore.getState()
+      const { revision: before, flush, submitTypedCommand } = useSessionStore.getState()
+      const next = { ...shown, ...changed }
+      const commands = cameraEditCommands({ shown, next, frame: at, canvasWidth, compositionId })
+      if (commands.length === 0) return
       const edit = { frame: at, revision: before, camera: next }
       setPending(edit)
-      commitCamera({ stored, shown, next, frame: at, canvasWidth, compositionId })
+      submitTypedCommand(commands, { type: 'UPDATE_CAMERA' })
       // A refused edit leaves the revision where it was, and no answer comes to replace it.
       void flush().then(() => {
         if (useSessionStore.getState().revision !== before) return
         setPending((current) => (current === edit ? null : current))
       })
     },
-    [canvasWidth, compositionId, shown, stored],
+    [canvasWidth, compositionId, shown],
   )
   const { id, from, durationInFrames, filmSizeMm } = stored
   const renderKeyframeToggle = useCallback(
@@ -154,7 +253,15 @@ function CameraFields({
         onCameraChange={handleChange}
         renderKeyframeToggle={renderKeyframeToggle}
       />
-      <CameraKeyframeStrip camera={stored} />
+      <div className="flex flex-col gap-2 px-2 pb-1 text-xs">
+        <SceneSpanFields span={shown} testIdPrefix="scene3d-cam" onChange={handleChange} />
+        <SceneParentSelect
+          value={shown.parentId}
+          parents={parents}
+          testId="scene3d-cam-parent-select"
+          onChange={(parentId) => handleChange({ parentId })}
+        />
+      </div>
     </>
   )
 }

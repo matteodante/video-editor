@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DraftNumberField } from '@/shared/ui/property-controls'
+import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import {
   FOG3D_MODES,
   SKY3D_KINDS,
@@ -11,8 +11,6 @@ import {
   createDefaultFog3D,
   createDefaultMotionBlur3D,
   createDefaultSky3D,
-  hexToRgbUnit,
-  rgbUnitToHex,
   type Fog3DMode,
   type Fog3DState,
   type MotionBlur3DState,
@@ -136,7 +134,7 @@ export function Scene3DEnvironmentPanel({
 
         {environment.sky ? (
           <div className="flex flex-col gap-1.5 pl-1">
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.skyKind')}
               </span>
@@ -156,7 +154,7 @@ export function Scene3DEnvironmentPanel({
 
             {showImageSkyControls ? (
               <>
-                <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                <div className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.scene.skyImage')}
                   </span>
@@ -202,7 +200,7 @@ export function Scene3DEnvironmentPanel({
                   </div>
                 </div>
 
-                <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.scene.skyRotation')}
                   </span>
@@ -225,50 +223,44 @@ export function Scene3DEnvironmentPanel({
             ) : null}
 
             {!showImageSkyControls ? (
-              <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+              <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.scene.skyColor')}
                 </span>
-                <input
-                  type="color"
+                <UnitColorField
                   data-testid="scene3d-sky-color"
-                  value={rgbUnitToHex(environment.sky.color)}
-                  onChange={(e) => patchSky({ color: hexToRgbUnit(e.target.value) })}
-                  className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                  color={environment.sky.color}
+                  onChange={(color) => patchSky({ color })}
                 />
               </div>
             ) : null}
 
             {displayedSkyKind === 'gradient' ? (
               <>
-                <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.scene.skyTopColor')}
                   </span>
-                  <input
-                    type="color"
+                  <UnitColorField
                     data-testid="scene3d-sky-top-color"
-                    value={rgbUnitToHex(environment.sky.topColor)}
-                    onChange={(e) => patchSky({ topColor: hexToRgbUnit(e.target.value) })}
-                    className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                    color={environment.sky.topColor}
+                    onChange={(topColor) => patchSky({ topColor })}
                   />
                 </div>
-                <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+                <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.scene.skyBottomColor')}
                   </span>
-                  <input
-                    type="color"
+                  <UnitColorField
                     data-testid="scene3d-sky-bottom-color"
-                    value={rgbUnitToHex(environment.sky.bottomColor)}
-                    onChange={(e) => patchSky({ bottomColor: hexToRgbUnit(e.target.value) })}
-                    className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                    color={environment.sky.bottomColor}
+                    onChange={(bottomColor) => patchSky({ bottomColor })}
                   />
                 </div>
               </>
             ) : null}
 
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.skyIntensity')}
               </span>
@@ -301,7 +293,7 @@ export function Scene3DEnvironmentPanel({
 
         {environment.fog ? (
           <div className="flex flex-col gap-1.5 pl-1">
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.fogMode')}
               </span>
@@ -319,20 +311,18 @@ export function Scene3DEnvironmentPanel({
               </select>
             </label>
 
-            <div className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.fogColor')}
               </span>
-              <input
-                type="color"
+              <UnitColorField
                 data-testid="scene3d-fog-color"
-                value={rgbUnitToHex(environment.fog.color)}
-                onChange={(e) => patchFog({ color: hexToRgbUnit(e.target.value) })}
-                className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+                color={environment.fog.color}
+                onChange={(color) => patchFog({ color })}
               />
             </div>
 
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.fogStart')}
               </span>
@@ -346,7 +336,7 @@ export function Scene3DEnvironmentPanel({
               />
             </label>
 
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.fogEnd')}
               </span>
@@ -381,7 +371,7 @@ export function Scene3DEnvironmentPanel({
 
         {environment.motionBlur ? (
           <div className="flex flex-col gap-1.5 pl-1">
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.shutterDegrees')}
               </span>
@@ -396,7 +386,7 @@ export function Scene3DEnvironmentPanel({
               />
             </label>
 
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.shutterPhase')}
               </span>
@@ -411,7 +401,7 @@ export function Scene3DEnvironmentPanel({
               />
             </label>
 
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.exportSamples')}
               </span>
@@ -426,7 +416,7 @@ export function Scene3DEnvironmentPanel({
               />
             </label>
 
-            <label className="grid grid-cols-[100px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.scene.previewSamples')}
               </span>

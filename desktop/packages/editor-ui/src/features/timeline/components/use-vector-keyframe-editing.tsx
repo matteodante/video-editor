@@ -36,6 +36,7 @@ import {
   type KeyframeEditorSurface,
   type VectorEditorRow,
 } from './keyframe-graph-panel-model'
+import type { KeyframeOwner } from './keyframe-owner'
 import type {
   AnimatableProperty,
   ItemKeyframes,
@@ -46,10 +47,9 @@ import type {
   VectorKeyframe,
 } from '@/types/keyframe'
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
-import type { TimelineItem } from '@/types/timeline'
 
 interface UseVectorKeyframeEditingParams {
-  selectedItemForEditor: TimelineItem | null
+  owner: KeyframeOwner | null
   selectedItemKeyframes: ItemKeyframes | null
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
   vectorBaseTransform: ResolvedTransform | null
@@ -78,7 +78,7 @@ interface UseVectorKeyframeEditingParams {
 }
 
 export function useVectorKeyframeEditing({
-  selectedItemForEditor,
+  owner,
   selectedItemKeyframes,
   keyframesByProperty,
   vectorBaseTransform,
@@ -112,7 +112,7 @@ export function useVectorKeyframeEditing({
       override?: { axis: 'x' | 'y'; value: number },
       frame = relativeFrame,
     ) => {
-      if (!selectedItemForEditor || !vectorBaseTransform || isVectorFrameBlocked(frame)) {
+      if (!owner || !vectorBaseTransform || isVectorFrameBlocked(frame)) {
         if (isVectorFrameBlocked(frame)) {
           toast.error(t('timeline.keyframeEditor.transitionBlocked'))
         }
@@ -143,7 +143,7 @@ export function useVectorKeyframeEditing({
         }
       }
       timelineActions.promoteTransformToVector(
-        selectedItemForEditor.id,
+        owner.id,
         plan.vectorProperty,
         plan.removeScalarProperties,
       )
@@ -152,7 +152,7 @@ export function useVectorKeyframeEditing({
       isVectorFrameBlocked,
       getNextVectorAxisValue,
       relativeFrame,
-      selectedItemForEditor,
+      owner,
       selectedItemKeyframes,
       t,
       vectorBaseTransform,
@@ -167,7 +167,7 @@ export function useVectorKeyframeEditing({
       axis: 'x' | 'y'
       keyframe: VectorKeyframe
     } | null => {
-      if (!selectedItemForEditor || !vectorBaseTransform) return null
+      if (!owner || !vectorBaseTransform) return null
       const proxy = getEditableVectorProxy(ref.property, selectedItemKeyframes)
       if (!proxy) return null
 
@@ -175,7 +175,7 @@ export function useVectorKeyframeEditing({
       const mappedId = promotedVectorDragIdsRef.current.get(dragKey)
       const storedId = mappedId ?? getStoredVectorKeyframeId(ref.keyframeId, proxy.axis)
       const currentKeyframe = findStoredVectorKeyframe(
-        useKeyframesStore.getState().keyframesByItemId[selectedItemForEditor.id],
+        useKeyframesStore.getState().keyframesByItemId[owner.id],
         proxy.property,
         storedId,
       )
@@ -194,7 +194,7 @@ export function useVectorKeyframeEditing({
       if (!promotion) return null
 
       const identityRemap = remapLegacyVectorPromotionIdentities({
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         property: proxy.property,
         vectorKeyframes: promotion.plan.vectorProperty.keyframes,
         keyframesByProperty,
@@ -205,14 +205,14 @@ export function useVectorKeyframeEditing({
       useKeyframesStore
         .getState()
         ._replaceScalarPropertiesWithVectorProperty(
-          selectedItemForEditor.id,
+          owner.id,
           promotion.plan.vectorProperty,
           promotion.plan.removeScalarProperties,
         )
       promotedVectorDragIdsRef.current.set(dragKey, promotion.keyframe.id)
       selectPromotedVectorKeyframe({
         identityRemap,
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         ref,
         proxy,
         promotedKeyframe: promotion.keyframe,
@@ -227,20 +227,20 @@ export function useVectorKeyframeEditing({
       selectKeyframe,
       selectKeyframes,
       selectedItemKeyframes,
-      selectedItemForEditor,
+      owner,
       vectorBaseTransform,
     ],
   )
 
   const applyVectorKeyframeUpdates = useCallback(
     (ref: KeyframeRef, updates: Partial<Omit<VectorKeyframe, 'id'>>, commit: boolean): boolean => {
-      if (!selectedItemForEditor || !vectorBaseTransform) return false
+      if (!owner || !vectorBaseTransform) return false
       const proxy = getEditableVectorProxy(ref.property, selectedItemKeyframes)
       if (!proxy) return false
 
       const storedId = getStoredVectorKeyframeId(ref.keyframeId, proxy.axis)
       const storedKeyframe = findStoredVectorKeyframe(
-        useKeyframesStore.getState().keyframesByItemId[selectedItemForEditor.id],
+        useKeyframesStore.getState().keyframesByItemId[owner.id],
         proxy.property,
         storedId,
       )
@@ -272,9 +272,9 @@ export function useVectorKeyframeEditing({
           keyframe.id === promotion.keyframe.id ? { ...keyframe, ...updates } : keyframe,
         ),
       }
-      applyVectorPromotion({ itemId: selectedItemForEditor.id, plan: promotion.plan, commit })
+      applyVectorPromotion({ itemId: owner.id, plan: promotion.plan, commit })
       selectKeyframe({
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         property: ref.property,
         keyframeId: getEditorVectorKeyframeId(promotion.keyframe.id, proxy.axis),
       })
@@ -283,7 +283,7 @@ export function useVectorKeyframeEditing({
     [
       keyframesByProperty,
       selectKeyframe,
-      selectedItemForEditor,
+      owner,
       selectedItemKeyframes,
       vectorBaseTransform,
     ],
@@ -296,7 +296,7 @@ export function useVectorKeyframeEditing({
       value: number,
       options: { allowCreate: boolean },
     ) => {
-      if (!selectedItemForEditor) return
+      if (!owner) return
       const row = vectorControlRows.find((candidate) => candidate.property === property)
       if (!row) return
       const lane = selectedItemKeyframes?.vectorProperties?.find(
@@ -311,7 +311,7 @@ export function useVectorKeyframeEditing({
       const currentKeyframe = lane.keyframes.find((keyframe) => keyframe.frame === relativeFrame)
       if (currentKeyframe) {
         timelineActions.updateVectorKeyframe(
-          selectedItemForEditor.id,
+          owner.id,
           property,
           currentKeyframe.id,
           { value: nextValue },
@@ -319,7 +319,7 @@ export function useVectorKeyframeEditing({
         return
       }
       if (!options.allowCreate) return
-      timelineActions.upsertVectorKeyframe(selectedItemForEditor.id, property, {
+      timelineActions.upsertVectorKeyframe(owner.id, property, {
         frame: relativeFrame,
         value: nextValue,
       })
@@ -328,7 +328,7 @@ export function useVectorKeyframeEditing({
       promoteVectorProperty,
       getNextVectorAxisValue,
       relativeFrame,
-      selectedItemForEditor,
+      owner,
       selectedItemKeyframes,
       vectorControlRows,
     ],
@@ -340,10 +340,10 @@ export function useVectorKeyframeEditing({
       keyframeId: string,
       temporalEase: TemporalEase | undefined,
     ) => {
-      if (!selectedItemForEditor) return
+      if (!owner) return
       applyVectorKeyframeUpdates(
         {
-          itemId: selectedItemForEditor.id,
+          itemId: owner.id,
           property: VECTOR_COMPOUND_PRIMARY[property],
           keyframeId,
         },
@@ -351,7 +351,7 @@ export function useVectorKeyframeEditing({
         true,
       )
     },
-    [applyVectorKeyframeUpdates, selectedItemForEditor],
+    [applyVectorKeyframeUpdates, owner],
   )
 
   const compoundPropertyRows = useMemo(
@@ -388,8 +388,8 @@ export function useVectorKeyframeEditing({
 
   const handlePositionDimensionModeChange = useCallback(
     (separated: boolean) => {
-      if (!selectedItemForEditor || !vectorBaseTransform) return
-      const itemKeyframes = useKeyframesStore.getState().keyframesByItemId[selectedItemForEditor.id]
+      if (!owner || !vectorBaseTransform) return
+      const itemKeyframes = useKeyframesStore.getState().keyframesByItemId[owner.id]
       if (hasPositionDimensionAuthoringConflict(itemKeyframes, separated)) {
         toast.error(
           separated
@@ -409,7 +409,7 @@ export function useVectorKeyframeEditing({
           return
         }
         clearKeyframeSelection()
-        timelineActions.setVectorDimensionsSeparated(selectedItemForEditor.id, 'position', true, {
+        timelineActions.setVectorDimensionsSeparated(owner.id, 'position', true, {
           scalarProperties,
         })
         return
@@ -421,15 +421,15 @@ export function useVectorKeyframeEditing({
         baseTransform: vectorBaseTransform,
       })
       clearKeyframeSelection()
-      timelineActions.setVectorDimensionsSeparated(selectedItemForEditor.id, 'position', false, {
+      timelineActions.setVectorDimensionsSeparated(owner.id, 'position', false, {
         vectorProperty: plan.vectorProperty.keyframes.length > 0 ? plan.vectorProperty : undefined,
       })
     },
-    [clearKeyframeSelection, selectedItemForEditor, vectorBaseTransform],
+    [clearKeyframeSelection, owner, vectorBaseTransform],
   )
   const dimensionSeparationByProperty = useMemo(
     () =>
-      surface === 'edit' && supportsVectorTransform(selectedItemForEditor)
+      surface === 'edit' && supportsVectorTransform(owner)
         ? {
             x: {
               label: t('editor.layoutSection.position', { defaultValue: 'Position' }),
@@ -441,14 +441,14 @@ export function useVectorKeyframeEditing({
     [
       handlePositionDimensionModeChange,
       positionDimensionsSeparated,
-      selectedItemForEditor,
+      owner,
       surface,
       t,
     ],
   )
   const classicAxisConstraints = useMemo(
     () =>
-      selectedItemForEditor
+      supportsVectorTransform(owner)
         ? {
             x: {
               label: t('editor.layoutSection.position', { defaultValue: 'Position' }),
@@ -459,7 +459,7 @@ export function useVectorKeyframeEditing({
               label: t('editor.textProperties.scale', { defaultValue: 'Scale' }),
               constrained: scaleAxesConstrained,
               onChange: (constrained: boolean) =>
-                timelineActions.updateItemTransform(selectedItemForEditor.id, {
+                timelineActions.updateItemTransform(owner.id, {
                   aspectRatioLocked: constrained,
                 }),
             },
@@ -469,7 +469,7 @@ export function useVectorKeyframeEditing({
       handlePositionDimensionModeChange,
       positionDimensionsSeparated,
       scaleAxesConstrained,
-      selectedItemForEditor,
+      owner,
       t,
     ],
   )
@@ -503,13 +503,13 @@ export function useVectorKeyframeEditing({
         handleVectorTemporalEaseCommit(activeVectorRow.property, keyframeId, temporalEase)
       }
       onSelectKeyframe={(keyframe) => {
-        if (!selectedItemForEditor) return
+        if (!owner) return
         selectKeyframe({
-          itemId: selectedItemForEditor.id,
+          itemId: owner.id,
           property: activeVectorRow.proxyProperty,
           keyframeId: keyframe.id,
         })
-        usePlaybackStore.getState().setCurrentFrame(selectedItemForEditor.from + keyframe.frame)
+        usePlaybackStore.getState().setCurrentFrame(owner.from + keyframe.frame)
       }}
     />
   ) : undefined

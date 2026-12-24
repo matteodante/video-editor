@@ -17,6 +17,8 @@ import {
   getKeyframePropertyShortLabel,
 } from '@/features/keyframes/utils/property-i18n'
 import {
+  clampPropertyValue,
+  getPropertyValueLimits,
   isColorAnimatableProperty,
   PROPERTY_VALUE_RANGES,
 } from '@/features/keyframes/property-value-ranges'
@@ -30,11 +32,11 @@ export function resolveNumericInputRange(property: AnimatableProperty): {
 } {
   if (isColorAnimatableProperty(property))
     return { step: undefined, min: undefined, max: undefined }
-  const range = PROPERTY_VALUE_RANGES[property]
+  const limits = getPropertyValueLimits(property)
   return {
-    step: (range?.decimals ?? 2) === 0 ? 1 : 0.1,
-    min: range?.min,
-    max: range?.max,
+    step: (PROPERTY_VALUE_RANGES[property]?.decimals ?? 2) === 0 ? 1 : 0.1,
+    min: limits?.min,
+    max: limits?.max,
   }
 }
 
@@ -140,9 +142,7 @@ export function resolvePropertyDraftValue(
     ? colorStringToKeyframeValue(draft ?? '')
     : Number(draft)
   if (parsed === null || !Number.isFinite(parsed)) return null
-  const range = PROPERTY_VALUE_RANGES[property]
-  if (!range) return parsed
-  return Math.max(range.min, Math.min(range.max, parsed))
+  return clampPropertyValue(property, parsed)
 }
 
 export function resolvePropertyRowLinkable(

@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import type { AnimatableProperty } from '@/types/keyframe'
 import { SliderInput } from './slider-input'
 
@@ -29,7 +30,7 @@ export function PropertySliderControl({
   ...sliderProps
 }: PropertySliderControlProps) {
   return (
-    <div className="flex w-full items-center gap-1">
+    <KeyedField itemIds={keyframe?.itemIds ?? []} property={keyframe?.property}>
       <SliderInput {...sliderProps} className={`min-w-0 flex-1 ${className ?? ''}`} />
       {keyframe && (
         <KeyframeToggle
@@ -53,6 +54,6 @@ export function PropertySliderControl({
           <RotateCcw className="h-3.5 w-3.5" />
         </Button>
       )}
-    </div>
+    </KeyedField>
   )
 }

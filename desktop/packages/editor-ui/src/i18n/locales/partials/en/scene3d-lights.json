@@ -23,6 +23,8 @@
         "smooth": "Smooth",
         "inverseSquareClamped": "Inverse Square Clamped"
       },
+      "radius": "Radius",
+      "falloffDistance": "Falloff distance",
       "castsShadows": "Casts Shadows",
       "shadowDarkness": "Shadow Darkness",
       "shadowDiffusion": "Shadow Diffusion",

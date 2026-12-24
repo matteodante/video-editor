@@ -13,6 +13,9 @@ import { KEYFRAME_DIAMOND_SIDE_PX, KEYFRAME_EDGE_INSET } from './layout'
 import { SegmentEasingPopover, type SegmentEasingChange } from './segment-easing-popover'
 import { buildSegmentSpans } from './segment-spans'
 
+/** A key on the first frame shows whole: half of it lies over the edge of the property column. */
+const CELL = 'relative h-full border-l border-border/60 overflow-clip [overflow-clip-margin:6px]'
+
 type FrameGroup = DopesheetPropertyGroupStructure['frameGroups'][number]
 type StructureRow = { property: AnimatableProperty; keyframes: Keyframe[] }
 
@@ -173,7 +176,7 @@ export const GroupTimelineCell = memo(function GroupTimelineCell({
 
   return (
     <div
-      className="relative h-full border-l border-border/60 bg-muted/20 overflow-hidden"
+      className={cn(CELL, 'bg-muted/20')}
       onPointerDown={onBackgroundPointerDown}
     >
       <div
@@ -367,7 +370,7 @@ export const PropertyTimelineCell = memo(function PropertyTimelineCell({
 
   return (
     <div
-      className="relative h-full border-l border-border/60 overflow-hidden"
+      className={CELL}
       onPointerDown={(event) => onRowPointerDown(property, event)}
     >
       <div

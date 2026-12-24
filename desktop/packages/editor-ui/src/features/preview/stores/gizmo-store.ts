@@ -161,7 +161,6 @@ interface GizmoStoreState {
   snappingEnabled: boolean
   otherItemBounds: BoundingBox[]
   preview: Record<string, ItemPreview> | null
-  canvasBackgroundPreview: string | null
   colorGradeBypassed: boolean
   colorGradeComparisonMode: ColorGradeComparisonMode
   colorGradeSplitPosition: number
@@ -242,10 +241,6 @@ interface GizmoStoreActions {
   clearPreview: () => void
 
   clearPreviewForItems: (itemIds: string[]) => void
-
-  setCanvasBackgroundPreview: (color: string) => void
-
-  clearCanvasBackgroundPreview: () => void
 }
 
 export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, get) => ({
@@ -258,7 +253,6 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
   snappingEnabled: true,
   otherItemBounds: [],
   preview: null,
-  canvasBackgroundPreview: null,
   colorGradeBypassed: false,
   colorGradeComparisonMode: 'off',
   colorGradeSplitPosition: DEFAULT_COLOR_GRADE_SPLIT_POSITION,
@@ -631,8 +625,4 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
     }
     set({ preview: Object.keys(updated).length > 0 ? updated : null })
   },
-
-  setCanvasBackgroundPreview: (color) => set({ canvasBackgroundPreview: color }),
-
-  clearCanvasBackgroundPreview: () => set({ canvasBackgroundPreview: null }),
 }))

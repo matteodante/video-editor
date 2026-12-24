@@ -15,7 +15,7 @@ import {
   KeyframeToggle,
   getScalarPropertyDisplayValue,
 } from '@/features/effects/deps/keyframes-contract'
-import { removeLayerStyle, updateLayerStyle } from '@/features/effects/deps/timeline-contract'
+import { KeyedField, removeLayerStyle, updateLayerStyle } from '@/features/effects/deps/timeline-contract'
 import { commitLayerStyleNumber } from '../../utils/layer-style-edits'
 import type { ItemKeyframes } from '@/types/keyframe'
 import {
@@ -41,11 +41,11 @@ const HEADER_CLASS =
 function ignoreLiveChange(): void {}
 
 function formatPercent(value: number): string {
-  return `${Math.round(value * 100)}%`
+  return `${formatPercentInput(value)}%`
 }
 
 function formatPercentInput(value: number): string {
-  return String(Math.round(value * 100))
+  return String(Number((value * 100).toFixed(2)))
 }
 
 function parsePercentInput(raw: string): number {
@@ -169,20 +169,23 @@ export const LayerStylePanel = memo(function LayerStylePanel({
             const percent = range.displayScale === 100
             return (
               <PropertyRow key={field.labelKey} label={label} className={rowClass}>
-                <SliderInput
-                  value={value}
-                  onChange={(next) => handleNumberChange(field.param, next)}
-                  onLiveChange={ignoreLiveChange}
-                  min={range.min}
-                  max={range.max}
-                  step={range.step}
-                  unit={percent ? undefined : range.unit}
-                  formatValue={percent ? formatPercent : undefined}
-                  formatInputValue={percent ? formatPercentInput : undefined}
-                  parseInputValue={percent ? parsePercentInput : undefined}
-                  className="flex-1 min-w-0"
-                />
-                <KeyframeToggle itemIds={itemIds} property={property} currentValue={value} />
+                <KeyedField itemIds={itemIds} property={property}>
+                  <SliderInput
+                    value={value}
+                    onChange={(next) => handleNumberChange(field.param, next)}
+                    onLiveChange={ignoreLiveChange}
+                    min={range.min}
+                    max={range.max}
+                    step={range.step}
+                    typedStep={range.step / 100}
+                    unit={percent ? undefined : range.unit}
+                    formatValue={percent ? formatPercent : undefined}
+                    formatInputValue={percent ? formatPercentInput : undefined}
+                    parseInputValue={percent ? parsePercentInput : undefined}
+                    className="flex-1 min-w-0"
+                  />
+                  <KeyframeToggle itemIds={itemIds} property={property} currentValue={value} />
+                </KeyedField>
               </PropertyRow>
             )
           })}

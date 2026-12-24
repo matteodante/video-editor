@@ -31,6 +31,7 @@ import {
   useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { clearCropPreview, useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import {
@@ -605,7 +606,7 @@ export function VideoSection({ items }: VideoSectionProps) {
       {cropItems.length > 0 && (
       <PropertySection title={t('editor.videoSection.cropping')} icon={Crop} defaultOpen={true}>
         <PropertyRow label={t('editor.videoSection.cropLeft')}>
-          <div className="flex items-center gap-1 w-full">
+          <KeyedField itemIds={cropItemIds} property="cropLeft">
             <SliderInput
               value={cropLeft}
               onChange={(value) => commitCropEdge('left', value)}
@@ -633,11 +634,11 @@ export function VideoSection({ items }: VideoSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
 
         <PropertyRow label={t('editor.videoSection.cropRight')}>
-          <div className="flex items-center gap-1 w-full">
+          <KeyedField itemIds={cropItemIds} property="cropRight">
             <SliderInput
               value={cropRight}
               onChange={(value) => commitCropEdge('right', value)}
@@ -665,11 +666,11 @@ export function VideoSection({ items }: VideoSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
 
         <PropertyRow label={t('editor.videoSection.cropTop')}>
-          <div className="flex items-center gap-1 w-full">
+          <KeyedField itemIds={cropItemIds} property="cropTop">
             <SliderInput
               value={cropTop}
               onChange={(value) => commitCropEdge('top', value)}
@@ -697,11 +698,11 @@ export function VideoSection({ items }: VideoSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
 
         <PropertyRow label={t('editor.videoSection.cropBottom')}>
-          <div className="flex items-center gap-1 w-full">
+          <KeyedField itemIds={cropItemIds} property="cropBottom">
             <SliderInput
               value={cropBottom}
               onChange={(value) => commitCropEdge('bottom', value)}
@@ -729,11 +730,11 @@ export function VideoSection({ items }: VideoSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
 
         <PropertyRow label={t('editor.videoSection.softness')}>
-          <div className="flex items-center gap-1 w-full">
+          <KeyedField itemIds={cropItemIds} property="cropSoftness">
             <SliderInput
               value={cropSoftness}
               onChange={(value) => commitCropEdge('softness', value)}
@@ -761,7 +762,7 @@ export function VideoSection({ items }: VideoSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
       </PropertySection>
       )}

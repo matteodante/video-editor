@@ -10,6 +10,7 @@ import {
   createScanner,
 } from 'typescript/unstable/ast'
 import { API } from 'typescript/unstable/sync'
+import { agentParityProblems, agentParityProblemsIn } from './agent-parity.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -20,7 +21,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 71
+export const LARGE_TS_FILE_CAPS_CAP = 69
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -114,8 +115,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 845],
   ['packages/editor-ui/src/features/settings/components/hotkey-editor.tsx', 1599],
   ['packages/editor-ui/src/features/timeline/components/filler-removal-dialog.tsx', 986],
-  ['packages/editor-ui/src/features/timeline/components/keyframe-graph-panel-model.ts', 976],
-  ['packages/editor-ui/src/features/timeline/components/keyframe-graph-panel.tsx', 977],
   ['packages/editor-ui/src/features/timeline/components/silence-removal-dialog.tsx', 841],
   ['packages/editor-ui/src/features/timeline/components/timeline-content.tsx', 2077],
   ['packages/editor-ui/src/features/timeline/components/timeline-header.tsx', 867],
@@ -894,6 +893,7 @@ function checkTypeScriptAstGraph(knip) {
     const snapshot = api.updateSnapshot({ openProject: path.join(root, 'tsconfig.ui.json') })
     const prog = snapshot.getProjects()[0]?.program
     if (!prog) return ['check-boundaries: failed to open tsconfig.ui.json program']
+    problems.push(...agentParityProblemsIn(prog, root))
     const entries = prog
       .getSourceFileNames()
       .map((orig) => ({ orig, norm: orig.replace(/\\/g, '/'), relFromUi: relWithin(uiSrc, orig) }))
@@ -1290,6 +1290,20 @@ function selfTest() {
     new Set(['react']),
   )
   check(knipGood.length === 0, `knip validator expected 0 problems, got ${knipGood.length}`)
+
+  const contract = { ops: new Set(['addThing']), fields: new Set(['ThingPatch.size']) }
+  const noWords = { literals: new Set(), written: new Set() }
+  const allWords = { literals: new Set(['addThing']), written: new Set(['size']) }
+  const openEntries = { addThing: 'no control yet', 'ThingPatch.size': 'no control yet' }
+  const parity = (words, table, cap) => agentParityProblems(contract, words, table, cap).length
+  check(parity(allWords, {}, 0) === 0, 'an op and a field the UI writes should pass')
+  check(parity(noWords, {}, 0) === 2, 'an op and a field missing from UI and table should fail')
+  check(parity({ literals: new Set(), written: new Set(['addThing', 'size']) }, {}, 0) === 1, 'an op needs a string literal')
+  check(parity(noWords, openEntries, 2) === 0, 'explained entries at the cap should pass')
+  check(parity(noWords, openEntries, 1) === 1, 'more open entries than the cap should fail')
+  check(parity(allWords, openEntries, 2) === 2, 'entries the UI no longer needs should fail')
+  check(parity(allWords, { gone: 'covered by addThing' }, 0) === 1, 'an entry for a removed op should fail')
+  check(parity(noWords, { addThing: 'later', 'ThingPatch.size': 'covered by addThing' }, 0) === 1, 'a free-form reason should fail')
 
   const totalCases = cases.length + isolationCases.length + extraChecks
   if (failed) {

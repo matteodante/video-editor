@@ -23,6 +23,8 @@
         "smooth": "Douce",
         "inverseSquareClamped": "Carré inverse limité"
       },
+      "radius": "Rayon",
+      "falloffDistance": "Distance d’atténuation",
       "castsShadows": "Projette des ombres",
       "shadowDarkness": "Obscurité de l'ombre",
       "shadowDiffusion": "Diffusion de l'ombre",

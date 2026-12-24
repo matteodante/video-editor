@@ -28,7 +28,7 @@ export function TextAlignControls({
 
   return (
     <PropertyRow label={t('editor.textSection.align')}>
-      <div className="flex gap-1">
+      <div className="flex">
         <Button
           variant={textAlign === 'left' ? 'secondary' : 'ghost'}
           size="icon"

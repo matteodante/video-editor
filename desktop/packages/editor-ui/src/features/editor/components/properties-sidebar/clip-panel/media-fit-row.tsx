@@ -14,6 +14,7 @@ import {
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import { PropertyRow } from '../components'
+import { isLayer3d } from './composition-3d'
 
 interface MediaFitRowProps {
   items: TimelineItem[]
@@ -100,9 +101,7 @@ function isPlain3dImageFastPath(
   scope: ScopeTimeline | null,
   hasColorManagement: boolean,
 ): boolean {
-  const t3d = docRecord?.transform3d
-  const is3d = isRecord(t3d) && t3d.is3d === true
-  if (!is3d || hasColorManagement) return false
+  if (!isLayer3d(docRecord) || hasColorManagement) return false
   if ((item.effects ?? []).some((e) => e.enabled)) return false
   if ((item.transform?.cornerRadius ?? 0) > 0) return false
   if (item.cornerPin) return false

@@ -1,8 +1,7 @@
 import {
   memo,
-  type Dispatch,
+  useMemo,
   type PointerEvent as ReactPointerEvent,
-  type SetStateAction,
 } from 'react'
 import type { TFunction } from 'i18next'
 import type { LucideIcon } from 'lucide-react'
@@ -15,13 +14,11 @@ import {
   Lock,
   Unlock,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import { isNullLayer } from '@/shared/timeline/null-layer'
 import { cn } from '@/shared/ui/cn'
-import { usePlaybackStore } from '@/shared/state/playback'
+import { InlineNameField } from '@/shared/ui/property-controls'
 import type { BlendMode } from '@/types/blend-modes'
 import { BLEND_MODE_GROUPS, BLEND_MODE_LABELS } from '@/types/blend-modes'
-import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { CanvasSettings } from '@/types/transform'
 import {
@@ -31,19 +28,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { PickWhipIcon, setTransformParents } from '@/features/editor/deps/timeline-motion'
-import {
-  getTransformParentRejection,
-  getTransformParentRejectionMessage,
-} from './transform-parent-validation'
-import type { LayerEntry, LayerParentCandidate } from './motion-layer-row-model'
+import { PickWhipIcon } from '@/features/editor/deps/timeline-motion'
+import type { TransformParentCandidate } from '../transform-parent/transform-parent-candidates'
+import { TransformParentSelect } from '../transform-parent/transform-parent-select'
+import type { LayerEntry } from './motion-layer-row-model'
 import type { MotionLayerSelectionCommands } from './motion-layer-selection'
 import type { MotionRowReorderCommands } from './motion-row-reorder'
 import {
   LAYER_MODE_COLUMN_WIDTH,
   LAYER_PARENT_COLUMN_WIDTH,
   LAYER_TIMING_COLUMN_WIDTH,
-  NO_TRANSFORM_PARENT,
+  MOTION_ROW_NAME_FIELD_CLASS,
   type RenameTarget,
 } from './motion-timeline-primitives'
 
@@ -96,85 +91,6 @@ const LayerFrameInput = memo(function LayerFrameInput({
     </label>
   )
 })
-
-interface LayerRenameInputProps {
-  value: string
-  ariaLabel: string
-  bold?: boolean
-  onDraftChange: Dispatch<SetStateAction<string>>
-  onCommit: () => void
-  onCancel: () => void
-}
-
-export function LayerRenameInput({
-  value,
-  ariaLabel,
-  bold = false,
-  onDraftChange,
-  onCommit,
-  onCancel,
-}: LayerRenameInputProps) {
-  return (
-    <input
-      autoFocus
-      value={value}
-      onChange={(event) => onDraftChange(event.target.value)}
-      onFocus={(event) => event.currentTarget.select()}
-      onBlur={onCommit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur()
-        if (event.key === 'Escape') onCancel()
-      }}
-      aria-label={ariaLabel}
-      className={cn(
-        'h-5 min-w-24 flex-1 rounded border border-primary/50 bg-background px-1.5 text-[11px] outline-none',
-        bold ? 'font-semibold' : 'font-medium',
-      )}
-    />
-  )
-}
-
-interface TransformParentMenuSelection {
-  value: string
-  currentParentItemId: string | undefined
-  childItemId: string
-  itemById: Record<string, TimelineItem>
-  keyframesByItemId: Record<string, ItemKeyframes>
-  canvas: CanvasSettings
-  t: TFunction
-}
-
-function applyTransformParentMenuSelection({
-  value,
-  currentParentItemId,
-  childItemId,
-  itemById,
-  keyframesByItemId,
-  canvas,
-  t,
-}: TransformParentMenuSelection): void {
-  const nextParentItemId = value === NO_TRANSFORM_PARENT ? undefined : value
-  if (nextParentItemId === currentParentItemId) return
-  const rejection = nextParentItemId
-    ? getTransformParentRejection({
-        childItemId,
-        parentItemId: nextParentItemId,
-        itemById,
-        keyframesByItemId,
-      })
-    : null
-  if (rejection) {
-    toast.error(getTransformParentRejectionMessage(t, rejection))
-    return
-  }
-  const playback = usePlaybackStore.getState()
-  setTransformParents({
-    childItemIds: [childItemId],
-    parentItemId: nextParentItemId,
-    frame: playback.previewFrame ?? playback.currentFrame,
-    canvas,
-  })
-}
 
 interface MotionLayerVisibilityToggleProps {
   item: TimelineItem
@@ -309,12 +225,9 @@ interface LayerNameLabelProps {
   LayerTypeIcon: LucideIcon
   nullObjectNonRenderingLabel: string | undefined
   renameTarget: RenameTarget | null
-  renameDraft: string
   selectLayer: MotionLayerSelectionCommands['selectLayer']
-  beginRename: (target: RenameTarget, name: string) => void
-  commitRename: () => void
-  setRenameDraft: Dispatch<SetStateAction<string>>
-  setRenameTarget: Dispatch<SetStateAction<RenameTarget | null>>
+  setRenameTarget: (target: RenameTarget | null) => void
+  rename: (target: RenameTarget, name: string) => void
 }
 
 function LayerNameLabel({
@@ -323,21 +236,19 @@ function LayerNameLabel({
   LayerTypeIcon,
   nullObjectNonRenderingLabel,
   renameTarget,
-  renameDraft,
   selectLayer,
-  beginRename,
-  commitRename,
-  setRenameDraft,
   setRenameTarget,
+  rename,
 }: LayerNameLabelProps) {
+  const target: RenameTarget = { kind: 'layer', id: item.id }
   if (renameTarget?.kind === 'layer' && renameTarget.id === item.id) {
     return (
-      <LayerRenameInput
-        value={renameDraft}
-        ariaLabel="Layer name"
-        onDraftChange={setRenameDraft}
-        onCommit={commitRename}
-        onCancel={() => setRenameTarget(null)}
+      <InlineNameField
+        name={item.label || item.type}
+        onRename={(name) => rename(target, name)}
+        onClose={() => setRenameTarget(null)}
+        aria-label="Layer name"
+        className={cn(MOTION_ROW_NAME_FIELD_CLASS, 'font-medium')}
       />
     )
   }
@@ -350,7 +261,7 @@ function LayerNameLabel({
           range: event.shiftKey,
         })
       }
-      onDoubleClick={() => beginRename({ kind: 'layer', id: item.id }, item.label || item.type)}
+      onDoubleClick={() => setRenameTarget(target)}
       className="min-w-0 flex-1 truncate px-0 text-left text-[11px] font-medium text-foreground"
       title={nullObjectNonRenderingLabel ?? (item.label || item.type)}
       aria-label={
@@ -385,7 +296,6 @@ export interface MotionLayerNameCellProps {
   isParentLayerGroupLocked: boolean
   nullObjectNonRenderingLabel: string | undefined
   renameTarget: RenameTarget | null
-  renameDraft: string
   t: TFunction
   rowReorder: MotionRowReorderCommands
   layerSelection: MotionLayerSelectionCommands
@@ -397,10 +307,8 @@ export interface MotionLayerNameCellProps {
     itemIds: Iterable<string>,
     expanded: boolean,
   ) => void
-  beginRename: (target: RenameTarget, name: string) => void
-  commitRename: () => void
-  setRenameDraft: Dispatch<SetStateAction<string>>
-  setRenameTarget: Dispatch<SetStateAction<RenameTarget | null>>
+  setRenameTarget: (target: RenameTarget | null) => void
+  rename: (target: RenameTarget, name: string) => void
 }
 
 export function MotionLayerNameCell({
@@ -417,7 +325,6 @@ export function MotionLayerNameCell({
   isParentLayerGroupLocked,
   nullObjectNonRenderingLabel,
   renameTarget,
-  renameDraft,
   t,
   rowReorder,
   layerSelection,
@@ -425,10 +332,8 @@ export function MotionLayerNameCell({
   setAllTracksLocked,
   toggleLayerExpanded,
   setAllLayersExpanded,
-  beginRename,
-  commitRename,
-  setRenameDraft,
   setRenameTarget,
+  rename,
 }: MotionLayerNameCellProps) {
   return (
     <div
@@ -506,12 +411,9 @@ export function MotionLayerNameCell({
         LayerTypeIcon={LayerTypeIcon}
         nullObjectNonRenderingLabel={nullObjectNonRenderingLabel}
         renameTarget={renameTarget}
-        renameDraft={renameDraft}
         selectLayer={layerSelection.selectLayer}
-        beginRename={beginRename}
-        commitRename={commitRename}
-        setRenameDraft={setRenameDraft}
         setRenameTarget={setRenameTarget}
+        rename={rename}
       />
     </div>
   )
@@ -520,10 +422,8 @@ export function MotionLayerNameCell({
 export interface MotionLayerParentCellProps {
   item: TimelineItem
   parentItemId: string | undefined
-  parentCandidates: readonly LayerParentCandidate[]
+  parentCandidates: readonly TransformParentCandidate[]
   isLayerLocked: boolean
-  itemById: Record<string, TimelineItem>
-  keyframesByItemId: Record<string, ItemKeyframes>
   canvas: CanvasSettings
   t: TFunction
   beginTransformParentDrag: (
@@ -533,25 +433,16 @@ export interface MotionLayerParentCellProps {
   ) => void
 }
 
-function getParentCandidateLabel(candidate: TimelineItem, t: TFunction): string {
-  if (!isNullLayer(candidate)) return candidate.label || candidate.type
-  return t('editor.transformHierarchy.controllerOption', {
-    defaultValue: 'Null: {{name}}',
-    name: candidate.label,
-  })
-}
-
 export function MotionLayerParentCell({
   item,
   parentItemId,
   parentCandidates,
   isLayerLocked,
-  itemById,
-  keyframesByItemId,
   canvas,
   t,
   beginTransformParentDrag,
 }: MotionLayerParentCellProps) {
+  const childItemIds = useMemo(() => [item.id], [item.id])
   return (
     <div
       data-testid={`motion-parent-cell-${item.id}`}
@@ -580,42 +471,19 @@ export function MotionLayerParentCell({
       >
         <PickWhipIcon className="h-3.5 w-3.5" />
       </button>
-      <Select
+      <TransformParentSelect
+        childItemIds={childItemIds}
+        parentItemId={parentItemId}
+        candidates={parentCandidates}
+        canvas={canvas}
         disabled={isLayerLocked}
-        value={parentItemId ?? NO_TRANSFORM_PARENT}
-        onValueChange={(value) =>
-          applyTransformParentMenuSelection({
-            value,
-            currentParentItemId: parentItemId,
-            childItemId: item.id,
-            itemById,
-            keyframesByItemId,
-            canvas,
-            t,
-          })
-        }
-      >
-        <SelectTrigger
-          aria-label={t('editor.compose.parentForLayer', {
-            defaultValue: 'Parent for {{name}}',
-            name: item.label || item.type,
-          })}
-          className="h-6 min-w-0 flex-1 gap-1 border-transparent bg-transparent px-1.5 py-0 text-[9px] shadow-none hover:border-input hover:bg-background data-[state=open]:border-primary/50 data-[state=open]:bg-background [&>svg]:h-3 [&>svg]:w-3"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NO_TRANSFORM_PARENT} className="text-[10px]">
-            {t('editor.transformHierarchy.none', { defaultValue: 'None' })}
-          </SelectItem>
-          {parentCandidates.map(({ item: candidate, layerNumber }) => (
-            <SelectItem key={candidate.id} value={candidate.id} className="text-[10px]">
-              <span className="mr-1 text-muted-foreground">{layerNumber}.</span>
-              {getParentCandidateLabel(candidate, t)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        ariaLabel={t('editor.compose.parentForLayer', {
+          defaultValue: 'Parent for {{name}}',
+          name: item.label || item.type,
+        })}
+        className="h-6 min-w-0 flex-1 gap-1 border-transparent bg-transparent px-1.5 py-0 text-[9px] shadow-none hover:border-input hover:bg-background data-[state=open]:border-primary/50 data-[state=open]:bg-background [&>svg]:h-3 [&>svg]:w-3"
+        itemClassName="text-[10px]"
+      />
     </div>
   )
 }

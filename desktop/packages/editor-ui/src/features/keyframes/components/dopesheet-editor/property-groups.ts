@@ -100,13 +100,36 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
   },
 ]
 
+const CAMERA_GROUP_DEFINITIONS: typeof PROPERTY_GROUP_DEFINITIONS = [
+  { id: 'cameraPosition', label: 'Camera Position', properties: ['x', 'y', 'z'] },
+  {
+    id: 'cameraTarget',
+    label: 'Point of Interest',
+    properties: ['pointOfInterestX', 'pointOfInterestY', 'pointOfInterestZ'],
+  },
+  {
+    id: 'cameraRotation',
+    label: 'Camera Rotation',
+    properties: ['rotationX', 'rotationY', 'rotationZ'],
+  },
+  {
+    id: 'cameraLens',
+    label: 'Lens and Focus',
+    properties: ['cameraZoom', 'cameraFocusDistance', 'cameraAperture', 'cameraBlurLevel'],
+  },
+]
+
 export function getPropertyAccordionGroups(
   properties: readonly AnimatableProperty[],
 ): PropertyAccordionGroup[] {
   const remaining = new Set(properties)
   const groups: PropertyAccordionGroup[] = []
 
-  for (const definition of PROPERTY_GROUP_DEFINITIONS) {
+  // Only a camera has a zoom: its x, y and rotations are not those of a layer.
+  const definitions = remaining.has('cameraZoom')
+    ? CAMERA_GROUP_DEFINITIONS
+    : PROPERTY_GROUP_DEFINITIONS
+  for (const definition of definitions) {
     const groupedProperties = definition.properties.filter((property) => remaining.has(property))
     if (groupedProperties.length === 0) continue
 

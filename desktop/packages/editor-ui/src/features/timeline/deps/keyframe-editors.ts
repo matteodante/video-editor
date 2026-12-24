@@ -1,5 +1,8 @@
 export {
+  DopesheetClipboardActions,
   DopesheetEditor,
+  DopesheetInterpolationButtons,
+  SegmentEasingPopover,
   PickWhipIcon,
   PropertyLinkPickWhipOverlay,
   CompactNavigator,
@@ -24,4 +27,8 @@ export {
   buildBakeMotionPlan,
   cloneMotionAnimationLayer,
 } from './keyframes-contract'
-export type { PresetIncompatibilityReason, ProceduralPreviewInput } from './keyframes-contract'
+export type {
+  PresetIncompatibilityReason,
+  ProceduralPreviewInput,
+  SegmentEasingChange,
+} from './keyframes-contract'

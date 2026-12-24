@@ -16,18 +16,11 @@ import type { BlendMode } from '@/types/blend-modes'
 import { BLEND_MODE_GROUPS, BLEND_MODE_LABELS } from '@/types/blend-modes'
 import type { TransformProperties, CanvasSettings } from '@/types/transform'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
-import {
-  updateItems,
-} from '@/features/editor/deps/timeline-store'
+import { storeTypedValue, updateItems } from '@/features/editor/deps/timeline-store'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { resolveTransform, getSourceDimensions } from '@/features/editor/deps/composition-runtime'
-import {
-  getAutoKeyframeOperation,
-  type AutoKeyframeOperation,
-  resolveAnimatedTransform,
-  KeyframeToggle,
-} from '@/features/editor/deps/keyframes'
+import { resolveAnimatedTransform, KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { PropertySection, PropertyRow, NumberInput, SliderInput } from '../components'
-import { applyAutoKeyframedTransformChange } from './auto-keyframe-transform'
 import { useKeyframesByItemId } from './use-keyframes-by-item-id'
 import { demixValue } from '../utils'
 
@@ -52,7 +45,6 @@ export const FillSection = memo(function FillSection({
     [items],
   )
   const roundableIds = useMemo(() => roundableItems.map((item) => item.id), [roundableItems])
-  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
 
   const currentFrame = useThrottledFrame()
 
@@ -100,28 +92,6 @@ export const FillSection = memo(function FillSection({
 
   const opacity = opacityRaw === 'mixed' ? 'mixed' : Math.round(opacityRaw * 100)
 
-  const autoKeyframeOpacity = useCallback(
-    (itemId: string, value: number): AutoKeyframeOperation | null => {
-      const item = itemsById.get(itemId)
-      if (!item) return null
-
-      const itemKeyframes = keyframesByItemId.get(itemId) ?? undefined
-      return getAutoKeyframeOperation(item, itemKeyframes, 'opacity', value, currentFrame)
-    },
-    [currentFrame, itemsById, keyframesByItemId],
-  )
-
-  const autoKeyframeCornerRadius = useCallback(
-    (itemId: string, value: number): AutoKeyframeOperation | null => {
-      const item = itemsById.get(itemId)
-      if (!item) return null
-
-      const itemKeyframes = keyframesByItemId.get(itemId) ?? undefined
-      return getAutoKeyframeOperation(item, itemKeyframes, 'cornerRadius', value, currentFrame)
-    },
-    [currentFrame, itemsById, keyframesByItemId],
-  )
-
   const handleOpacityLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { opacity: number }> = {}
@@ -133,19 +103,18 @@ export const FillSection = memo(function FillSection({
     [items, setTransformPreview],
   )
 
+  const storeOpacity = useCallback(
+    (value: number) =>
+      storeTypedValue(itemIds, 'opacity', value, (ids) => onTransformChange(ids, { opacity: value })),
+    [itemIds, onTransformChange],
+  )
+
   const handleOpacityChange = useCallback(
     (value: number) => {
-      const opacityValue = value / 100
-
-      applyAutoKeyframedTransformChange({
-        itemIds,
-        updates: { opacity: opacityValue },
-        getOperation: (itemId) => autoKeyframeOpacity(itemId, opacityValue),
-        onTransformChange,
-      })
+      storeOpacity(value / 100)
       queueMicrotask(() => clearPreview())
     },
-    [itemIds, onTransformChange, clearPreview, autoKeyframeOpacity],
+    [clearPreview, storeOpacity],
   )
 
   const handleCornerRadiusLiveChange = useCallback(
@@ -159,22 +128,20 @@ export const FillSection = memo(function FillSection({
     [roundableItems, setTransformPreview],
   )
 
+  const storeCornerRadius = useCallback(
+    (value: number) =>
+      storeTypedValue(roundableIds, 'cornerRadius', value, (ids) =>
+        onTransformChange(ids, { cornerRadius: value }),
+      ),
+    [onTransformChange, roundableIds],
+  )
+
   const handleCornerRadiusChange = useCallback(
     (value: number) => {
-      applyAutoKeyframedTransformChange({
-        itemIds: roundableIds,
-        updates: { cornerRadius: value },
-        getOperation: (itemId) => autoKeyframeCornerRadius(itemId, value),
-        onTransformChange,
-      })
+      storeCornerRadius(value)
       queueMicrotask(() => clearPreview())
     },
-    [
-      roundableIds,
-      onTransformChange,
-      clearPreview,
-      autoKeyframeCornerRadius,
-    ],
+    [clearPreview, storeCornerRadius],
   )
 
   const blendMode = useMemo(() => {
@@ -199,35 +166,19 @@ export const FillSection = memo(function FillSection({
     [items],
   )
 
-  const handleResetOpacity = useCallback(() => {
-    const tolerance = 0.01
-    const needsUpdate = items.some((item) => {
-      const sourceDimensions = getSourceDimensions(item)
-      const resolved = resolveTransform(item, canvas, sourceDimensions)
-      return Math.abs(resolved.opacity - 1) > tolerance
-    })
-    if (needsUpdate) {
-      onTransformChange(itemIds, { opacity: 1 })
-    }
-  }, [items, itemIds, onTransformChange, canvas])
+  const handleResetOpacity = () => {
+    if (opacityRaw !== 1) storeOpacity(1)
+  }
 
-  const handleResetCornerRadius = useCallback(() => {
-    const tolerance = 0.5
-    const needsUpdate = roundableItems.some((item) => {
-      const sourceDimensions = getSourceDimensions(item)
-      const resolved = resolveTransform(item, canvas, sourceDimensions)
-      return resolved.cornerRadius > tolerance
-    })
-    if (needsUpdate) {
-      onTransformChange(roundableIds, { cornerRadius: 0 })
-    }
-  }, [roundableItems, roundableIds, onTransformChange, canvas])
+  const handleResetCornerRadius = () => {
+    if (cornerRadius !== 0) storeCornerRadius(0)
+  }
 
   return (
     <PropertySection title={t('editor.fillSection.composite')} icon={Droplet} defaultOpen={true}>
       {/* Opacity */}
       <PropertyRow label={t('editor.fillSection.opacity')}>
-        <div className="flex items-center gap-1 w-full">
+        <KeyedField itemIds={itemIds} property="opacity">
           <SliderInput
             value={opacity}
             onChange={handleOpacityChange}
@@ -252,7 +203,7 @@ export const FillSection = memo(function FillSection({
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </Button>
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       {/* Blend Mode */}
@@ -291,7 +242,7 @@ export const FillSection = memo(function FillSection({
       {/* Corner Radius */}
       {roundableItems.length > 0 && (
       <PropertyRow label={t('editor.fillSection.radius')}>
-        <div className="flex items-center gap-1 w-full">
+        <KeyedField itemIds={roundableIds} property="cornerRadius">
           <NumberInput
             value={cornerRadius}
             onChange={handleCornerRadiusChange}
@@ -316,7 +267,7 @@ export const FillSection = memo(function FillSection({
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </Button>
-        </div>
+        </KeyedField>
       </PropertyRow>
       )}
     </PropertySection>

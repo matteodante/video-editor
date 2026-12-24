@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "Orbita",
       "pan": "Panoramica",
-      "dolly": "Carrellata",
-      "reset": "Ripristina"
+      "dolly": "Carrellata"
+    },
+    "viewport": {
+      "fit": "Inquadra tutta la scena",
+      "aim": "Punta la videocamera sul livello selezionato",
+      "frame": "Riempi l'immagine con il livello selezionato",
+      "focus": "Metti a fuoco il livello selezionato",
+      "orbitShortcut": "Alt + trascina",
+      "panShortcut": "trascina con il tasto centrale",
+      "dollyShortcut": "rotellina del mouse",
+      "targetOf": "Bersaglio di {{name}}",
+      "pathKey": "{{name}}, fotogramma chiave al fotogramma {{frame}}",
+      "noCamera": "nessuna videocamera riprende questo fotogramma",
+      "cameraLocked": "la traccia della videocamera è bloccata",
+      "flatView": "una vista piana non ruota",
+      "cameraHasNoSize": "una videocamera non ha dimensioni",
+      "lightOnlyMoves": "una luce si può solo spostare"
     },
     "inspector": {
       "layerTitle": "Livello 3D",
       "cameraTitle": "Videocamera 3D",
+      "nullTitle": "Nullo 3D",
+      "nullHint": "Un oggetto invisibile che luci e livelli possono seguire",
       "enable3d": "Livello 3D",
       "collapseTransformations": "Comprimi trasformazioni",
       "position": "Posizione",
@@ -37,18 +54,15 @@
       "orientation": "Orientamento",
       "sceneTitle": "Scena 3D",
       "cameraName": "Nome videocamera",
-      "removeCamera": "Rimuovi videocamera",
-      "keyframeTime": "Tempo del keyframe",
-      "keyframeEasing": "Interpolazione del keyframe",
-      "keyframeCurve": "Modifica curva",
-      "keyframeLane": "Keyframe di",
-      "allKeyframeLanes": "Tutti i valori della camera"
+      "removeCamera": "Rimuovi videocamera"
     },
     "camera": {
+      "enabled": "Videocamera attiva",
       "oneNode": "Videocamera a 1 nodo",
       "twoNode": "Videocamera a 2 nodi",
       "pointOfInterest": "Punto di interesse",
       "focalLength": "Lunghezza focale (mm)",
+      "filmSize": "Larghezza del sensore (mm)",
       "nearPlane": "Piano vicino",
       "farPlane": "Piano lontano"
     },

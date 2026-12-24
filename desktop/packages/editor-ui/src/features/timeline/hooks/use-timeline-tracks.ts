@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import type { TimelineTrack } from '@/types/timeline'
 import { useItemsStore } from '../stores/items-store'
-import { setTracks } from '../stores/actions'
+import { setTracks, updateTracks } from '../stores/actions'
 import { getTrackKind } from '@/features/timeline/utils/classic-tracks'
 import { isTrackSyncLockActive } from '../utils/track-sync-lock'
 import { getRemovableTrackIds } from '../utils/track-removal'
@@ -75,10 +75,7 @@ export function useTimelineTracks() {
   )
 
   const updateTrack = useCallback(
-    (id: string, updates: Partial<TimelineTrack>) => {
-      const currentTracks = useItemsStore.getState().tracks
-      setTracks(currentTracks.map((track) => (track.id === id ? { ...track, ...updates } : track)))
-    },
+    (id: string, updates: Partial<TimelineTrack>) => updateTracks(new Set([id]), updates),
     []
   )
 

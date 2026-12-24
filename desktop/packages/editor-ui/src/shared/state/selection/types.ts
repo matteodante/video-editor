@@ -20,6 +20,12 @@ export type SelectionDragState = {
   isAltDrag?: boolean
 } | null
 
+/** A camera or a light of the open timeline, which has no clip to click. */
+export interface SelectedSceneObject {
+  readonly kind: 'camera' | 'light'
+  readonly id: string
+}
+
 export interface SelectionState {
   selectedItemIds: string[]
   selectedItemIdSet: Set<string>
@@ -28,6 +34,8 @@ export interface SelectionState {
   selectedTrackId: string | null
   selectedTrackIds: string[]
   activeTrackId: string | null
+  /** Never set together with items, tracks, a marker or a transition. */
+  selectedSceneObject: SelectedSceneObject | null
   selectionType: 'item' | 'track' | 'marker' | 'transition' | null
   activeTool: 'select' | 'trim-edit' | 'razor' | 'rate-stretch' | 'slip' | 'slide'
   activeSnapTarget: SelectionSnapTarget
@@ -41,6 +49,7 @@ export interface SelectionActions {
   selectItems: (ids: string[]) => void
   selectMarker: (id: string | null) => void
   selectTransition: (id: string | null) => void
+  selectSceneObject: (object: SelectedSceneObject | null) => void
   selectTrack: (id: string | null) => void
   selectTracks: (ids: string[], append?: boolean) => void
   setActiveTrack: (id: string | null) => void

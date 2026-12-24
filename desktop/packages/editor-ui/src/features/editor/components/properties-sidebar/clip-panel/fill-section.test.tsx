@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
+import { useItemsStore } from '@/features/editor/deps/timeline-store'
 import { makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 import type { TextItem, TimelineItem } from '@/types/timeline'
 import type { NumberInput } from '../components'
@@ -28,6 +29,7 @@ const text = {
 } as unknown as TextItem
 
 function open(items: TimelineItem[]) {
+  useItemsStore.getState().setItems(items)
   const onTransformChange = vi.fn()
   renderToStaticMarkup(
     <TooltipProvider>

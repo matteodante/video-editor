@@ -62,7 +62,7 @@ export {
   updateVectorKeyframe,
   upsertVectorKeyframe,
 } from '@/features/timeline/stores/actions/keyframe-actions'
-export { setTracks } from '@/features/timeline/stores/actions/track-actions'
+export { setTracks, updateTracks } from '@/features/timeline/stores/actions/track-actions'
 export {
   createCompositeComposition,
   insertCompositionIntoMain,

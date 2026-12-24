@@ -89,6 +89,12 @@ function speedClipOf(item: TimelineItem): TimelineItem {
   return delegate?.videoItem ?? item
 }
 
+/** The constant speed a clip plays at, or null with a speed curve. */
+export function getClipSpeed(item: TimelineItem): number | null {
+  const { speed, speedCurve } = speedClipOf(item)
+  return speedCurve ? null : (speed ?? 1)
+}
+
 function hasSpeedCurve(id: string): boolean {
   const item = useItemsStore.getState().itemById[id]
   return item !== undefined && speedClipOf(item).speedCurve != null

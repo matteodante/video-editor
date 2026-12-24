@@ -21,13 +21,30 @@
     },
     "cameraNav": {
       "orbit": "궤도",
-      "pan": "이동",
-      "dolly": "돌리",
-      "reset": "초기화"
+      "pan": "화면 이동",
+      "dolly": "돌리"
+    },
+    "viewport": {
+      "fit": "장면 전체 보기",
+      "aim": "선택한 레이어로 카메라 향하기",
+      "frame": "선택한 레이어로 화면 채우기",
+      "focus": "선택한 레이어에 초점 맞추기",
+      "orbitShortcut": "Alt + 드래그",
+      "panShortcut": "가운데 버튼으로 드래그",
+      "dollyShortcut": "마우스 휠",
+      "targetOf": "{{name}}의 대상",
+      "pathKey": "{{name}}, {{frame}} 프레임의 키프레임",
+      "noCamera": "이 프레임을 찍는 카메라가 없습니다",
+      "cameraLocked": "카메라 트랙이 잠겨 있습니다",
+      "flatView": "평면 뷰는 회전하지 않습니다",
+      "cameraHasNoSize": "카메라에는 크기가 없습니다",
+      "lightOnlyMoves": "조명은 이동만 할 수 있습니다"
     },
     "inspector": {
       "layerTitle": "3D 레이어",
       "cameraTitle": "3D 카메라",
+      "nullTitle": "3D 널",
+      "nullHint": "라이트와 레이어가 따라갈 수 있는 보이지 않는 오브젝트",
       "enable3d": "3D 레이어",
       "collapseTransformations": "변형 축소",
       "position": "위치",
@@ -37,18 +54,15 @@
       "orientation": "방향",
       "sceneTitle": "3D 장면",
       "cameraName": "카메라 이름",
-      "removeCamera": "카메라 제거",
-      "keyframeTime": "키프레임 시간",
-      "keyframeEasing": "키프레임 이징",
-      "keyframeCurve": "곡선 편집",
-      "keyframeLane": "키프레임 대상",
-      "allKeyframeLanes": "카메라의 모든 값"
+      "removeCamera": "카메라 제거"
     },
     "camera": {
+      "enabled": "카메라 켜기",
       "oneNode": "1노드 카메라",
       "twoNode": "2노드 카메라",
       "pointOfInterest": "목표 지점",
       "focalLength": "초점 거리 (mm)",
+      "filmSize": "센서 너비 (mm)",
       "nearPlane": "근평면",
       "farPlane": "원평면"
     },

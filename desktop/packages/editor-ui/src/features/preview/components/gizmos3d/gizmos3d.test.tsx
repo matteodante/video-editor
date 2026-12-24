@@ -3,22 +3,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTranslator } from '@/i18n/test-locale-trees'
+import { CameraViewSwitcher, type CameraViewSwitcherProps } from './camera-view-switcher'
 import {
-  applyCameraDollyDrag,
-  applyCameraOrbitDrag,
-  applyCameraPanDrag,
-  CameraViewSwitcher,
   computeGizmoAxisDelta,
   createDefaultTransform3D,
-  DEFAULT_CUSTOM_ORBIT,
   hydrateTransform3DFromRecord,
+  movePointInPicture,
   projectPointToViewport,
   projectRotationRingPoints,
   Scene3DInspector,
-  ViewportGizmo3D,
   type Camera3DState,
   type Transform3DState,
 } from './index'
+import { ViewportGizmo3D } from './viewport-gizmo-3d'
 
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
@@ -88,19 +85,6 @@ describe('gizmos3d math & projection', () => {
     expect(at(0, 0, -1001)).toBeNull()
   })
 
-  it('updates orbit, pan, and dolly controls predictably within safe bounds', () => {
-    const orbited = applyCameraOrbitDrag(DEFAULT_CUSTOM_ORBIT, 100, 400)
-    expect(orbited.pitchDeg).toBeLessThanOrEqual(85)
-    expect(orbited.yawDeg).not.toBe(DEFAULT_CUSTOM_ORBIT.yawDeg)
-
-    const panned = applyCameraPanDrag(DEFAULT_CUSTOM_ORBIT, 50, -30)
-    expect(panned.target[1]).toBeGreaterThan(DEFAULT_CUSTOM_ORBIT.target[1])
-
-    const zoomedIn = applyCameraDollyDrag(DEFAULT_CUSTOM_ORBIT, -200)
-    expect(zoomedIn.distance).toBeLessThan(DEFAULT_CUSTOM_ORBIT.distance)
-    expect(zoomedIn.distance).toBeGreaterThanOrEqual(50)
-  })
-
   it('projects rotation rings and axis drag deltas accurately', () => {
     const ring = projectRotationRingPoints(FRONT_VIEW, [0, 0, 0], 'y', 120, [1000, 500], 24)
     expect(ring.length).toBe(25)
@@ -108,19 +92,56 @@ describe('gizmos3d math & projection', () => {
     const dxWorld = computeGizmoAxisDelta(FRONT_VIEW, [0, 0, 0], 'x', [100, 0], [1000, 500], 100)
     expect(dxWorld).toBeCloseTo(100, 0)
   })
+
+  it('moves along an axis that points at the person with a drag up', () => {
+    const push = computeGizmoAxisDelta(FRONT_VIEW, [0, 0, 0], 'z', [0, -40], [1000, 500], 100)
+    expect(push).toBeCloseTo(40)
+  })
+
+  it('takes a point where the pointer goes, as deep as it was', () => {
+    const from = [30, -20, 500] as const
+    const size = [1000, 500] as const
+    const before = projectPointToViewport(FRONT_VIEW, from, size)!
+    const moved = movePointInPicture(FRONT_VIEW, from, [70, 35], size)
+    const after = projectPointToViewport(FRONT_VIEW, moved, size)!
+    expect(after.x - before.x).toBeCloseTo(70)
+    expect(after.y - before.y).toBeCloseTo(35)
+    expect(moved[2]).toBeCloseTo(500)
+  })
 })
+
+const NO_DRAG = () => ({ move: () => {}, finish: () => {}, cancel: () => {} })
+
+const bar = (props: Partial<CameraViewSwitcherProps>) =>
+  renderToStaticMarkup(
+    <CameraViewSwitcher
+      viewPreset="activeCamera"
+      gizmoMode="translate"
+      viewTool={null}
+      selected="layer"
+      camera="ready"
+      onViewPresetChange={() => {}}
+      onGizmoModeChange={() => {}}
+      onViewToolToggle={() => {}}
+      onFit={() => {}}
+      onLayerMove={() => {}}
+      {...props}
+    />,
+  )
+/** The opening tag of one button of the bar. */
+const button = (html: string, testId: string) =>
+  html.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`))?.[0]
 
 describe('gizmos3d React components', () => {
   it('renders translate, rotate, and scale 3D gizmos', () => {
     const htmlTranslate = renderToStaticMarkup(
       <ViewportGizmo3D
         viewportSize={[1000, 500]}
-        canvasSize={[1000, 500]}
         viewProj={FRONT_VIEW}
         viewPreset="customView1"
         gizmoMode="translate"
-        transform={SAMPLE_TRANSFORM}
-        onTransformChange={() => {}}
+        pose={SAMPLE_TRANSFORM}
+        beginDrag={NO_DRAG}
       />,
     )
     expect(htmlTranslate).toContain('data-testid="viewport-gizmo-3d"')
@@ -133,12 +154,11 @@ describe('gizmos3d React components', () => {
     const htmlRotate = renderToStaticMarkup(
       <ViewportGizmo3D
         viewportSize={[1000, 500]}
-        canvasSize={[1000, 500]}
         viewProj={FRONT_VIEW}
         viewPreset="customView1"
         gizmoMode="rotate"
-        transform={SAMPLE_TRANSFORM}
-        onTransformChange={() => {}}
+        pose={SAMPLE_TRANSFORM}
+        beginDrag={NO_DRAG}
       />,
     )
     expect(htmlRotate).toContain('data-testid="gizmo3d-rotate-x"')
@@ -148,12 +168,11 @@ describe('gizmos3d React components', () => {
     const htmlScale = renderToStaticMarkup(
       <ViewportGizmo3D
         viewportSize={[1000, 500]}
-        canvasSize={[1000, 500]}
         viewProj={FRONT_VIEW}
         viewPreset="customView1"
         gizmoMode="scale"
-        transform={SAMPLE_TRANSFORM}
-        onTransformChange={() => {}}
+        pose={SAMPLE_TRANSFORM}
+        beginDrag={NO_DRAG}
       />,
     )
     expect(htmlScale).toContain('data-testid="gizmo3d-scale-x"')
@@ -161,12 +180,11 @@ describe('gizmos3d React components', () => {
     const htmlOffset = renderToStaticMarkup(
       <ViewportGizmo3D
         viewportSize={[1000, 500]}
-        canvasSize={[1000, 500]}
         viewProj={FRONT_VIEW}
         viewPreset="activeCamera"
         gizmoMode="translate"
-        transform={{ ...SAMPLE_TRANSFORM, position: [120, -60, 0] }}
-        onTransformChange={() => {}}
+        pose={{ ...SAMPLE_TRANSFORM, position: [120, -60, 0] }}
+        beginDrag={NO_DRAG}
       />,
     )
     expect(htmlOffset).toContain('cx="620"')
@@ -185,24 +203,35 @@ describe('gizmos3d React components', () => {
     expect(hydrated.scale).toEqual([100, 100, 100])
   })
 
-  it('renders CameraViewSwitcher with view presets and orbit/pan/dolly controls', () => {
-    const html = renderToStaticMarkup(
-      <CameraViewSwitcher
-        viewPreset="activeCamera"
-        gizmoMode="translate"
-        cameraNavMode="orbit"
-        onViewPresetChange={() => {}}
-        onGizmoModeChange={() => {}}
-        onCameraNavModeChange={() => {}}
-        onResetOrbit={() => {}}
-      />,
-    )
+  it('offers the views, and what the camera can do with the selected layer', () => {
+    const html = bar({})
     expect(html).toContain('data-testid="camera-view-switcher"')
-    expect(html).toContain('aria-pressed="true"')
-    expect(html).toContain('scene3d.views.activeCamera')
-    expect(html).toContain('scene3d.views.top')
-    expect(html).toContain('scene3d.views.front')
-    expect(html).toContain('scene3d.views.customView1')
+    for (const view of ['activeCamera', 'top', 'front', 'customView1']) {
+      expect(html).toContain(`scene3d.views.${view}`)
+    }
+    for (const move of ['scene3d-aim', 'scene3d-frame', 'scene3d-focus-layer']) {
+      expect(button(html, move)).toBeDefined()
+      expect(button(bar({ selected: null }), move)).toBeUndefined()
+      expect(button(bar({ viewPreset: 'top' }), move)).toBeUndefined()
+    }
+    expect(button(html, 'scene3d-fit')).toBeUndefined()
+    expect(button(bar({ viewPreset: 'top' }), 'scene3d-fit')).toBeDefined()
+  })
+
+  it('shows either a tool or a gizmo mode as the one in use', () => {
+    const withTool = bar({ viewTool: 'orbit' })
+    expect(button(withTool, 'scene3d-nav-orbit')).toContain('aria-pressed="true"')
+    expect(button(withTool, 'scene3d-gizmo-translate')).toContain('aria-pressed="false"')
+    expect(button(bar({}), 'scene3d-gizmo-translate')).toContain('aria-pressed="true"')
+  })
+
+  it('says why a button does nothing', () => {
+    expect(button(bar({ camera: 'none' }), 'scene3d-nav-pan')).toContain('viewport.noCamera')
+    expect(button(bar({ camera: 'locked' }), 'scene3d-nav-pan')).toContain('viewport.cameraLocked')
+    expect(button(bar({ viewPreset: 'top' }), 'scene3d-nav-orbit')).toContain('viewport.flatView')
+    expect(button(bar({ viewPreset: 'top' }), 'scene3d-nav-pan')).not.toContain('aria-disabled')
+    expect(button(bar({ selected: 'light' }), 'scene3d-gizmo-rotate')).toContain('lightOnlyMoves')
+    expect(button(bar({ selected: 'camera' }), 'scene3d-gizmo-rotate')).not.toContain('aria-disabled')
   })
 
   it('renders Scene3DInspector with 3D layer, Collapse Transformations, 2-node camera, and DoF controls', () => {
@@ -244,7 +273,20 @@ describe('scene3d i18n coverage across all 10 locales', () => {
     'scene3d.cameraNav.orbit',
     'scene3d.cameraNav.pan',
     'scene3d.cameraNav.dolly',
-    'scene3d.cameraNav.reset',
+    'scene3d.viewport.fit',
+    'scene3d.viewport.aim',
+    'scene3d.viewport.frame',
+    'scene3d.viewport.focus',
+    'scene3d.viewport.orbitShortcut',
+    'scene3d.viewport.panShortcut',
+    'scene3d.viewport.dollyShortcut',
+    'scene3d.viewport.targetOf',
+    'scene3d.viewport.pathKey',
+    'scene3d.viewport.noCamera',
+    'scene3d.viewport.cameraLocked',
+    'scene3d.viewport.flatView',
+    'scene3d.viewport.cameraHasNoSize',
+    'scene3d.viewport.lightOnlyMoves',
     'scene3d.inspector.layerTitle',
     'scene3d.inspector.cameraTitle',
     'scene3d.inspector.enable3d',
@@ -257,8 +299,6 @@ describe('scene3d i18n coverage across all 10 locales', () => {
     'scene3d.inspector.sceneTitle',
     'scene3d.inspector.cameraName',
     'scene3d.inspector.removeCamera',
-    'scene3d.inspector.keyframeTime',
-    'scene3d.inspector.keyframeEasing',
     'scene3d.camera.oneNode',
     'scene3d.camera.twoNode',
     'scene3d.camera.pointOfInterest',

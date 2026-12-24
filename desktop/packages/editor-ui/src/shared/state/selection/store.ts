@@ -35,6 +35,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
   selectedTrackId: null,
   selectedTrackIds: [],
   activeTrackId: null,
+  selectedSceneObject: null,
   selectionType: null,
   activeTool: 'select',
   activeSnapTarget: null,
@@ -51,6 +52,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
         areStringListsEqual(state.selectedItemIds, ids) &&
         state.selectedMarkerId === null &&
         state.selectedTransitionId === null &&
+        state.selectedSceneObject === null &&
         state.selectionType === nextSelectionType
       ) {
         return state
@@ -66,6 +68,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
           : state.expandedKeyframeLanes,
         selectedMarkerId: null,
         selectedTransitionId: null,
+        selectedSceneObject: null,
         selectionType: nextSelectionType,
       }
     }),
@@ -76,7 +79,20 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
+      selectedSceneObject: null,
       selectionType: id ? 'marker' : null,
+    }),
+  selectSceneObject: (selectedSceneObject) =>
+    set({
+      selectedSceneObject,
+      selectedItemIds: [],
+      selectedItemIdSet: new Set<string>(),
+      expandedKeyframeLanes: new Set<string>(),
+      selectedMarkerId: null,
+      selectedTransitionId: null,
+      selectedTrackId: null,
+      selectedTrackIds: [],
+      selectionType: null,
     }),
   selectTransition: (id) =>
     set({
@@ -85,6 +101,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
+      selectedSceneObject: null,
       selectionType: id ? 'transition' : null,
     }),
   selectTrack: (id) =>
@@ -97,6 +114,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
       selectedMarkerId: null,
+      selectedSceneObject: null,
       selectionType: id ? 'track' : null,
     }),
   selectTracks: (ids, append = false) =>
@@ -111,6 +129,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
         selectedItemIdSet: new Set<string>(),
         expandedKeyframeLanes: new Set<string>(),
         selectedMarkerId: null,
+        selectedSceneObject: null,
         selectionType: newSelectedIds.length > 0 ? 'track' : null,
       }
     }),
@@ -124,6 +143,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
       selectedMarkerId: null,
+      selectedSceneObject: null,
       selectionType: id ? 'track' : null,
     }),
   toggleTrackSelection: (id) =>
@@ -142,6 +162,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
         selectedItemIdSet: new Set<string>(),
         expandedKeyframeLanes: new Set<string>(),
         selectedMarkerId: null,
+        selectedSceneObject: null,
         selectionType: newSelectedIds.length > 0 ? 'track' : null,
       }
     }),
@@ -155,6 +176,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedTrackId: null,
       selectedTrackIds: [],
       activeTrackId: null,
+      selectedSceneObject: null,
       selectionType: null,
     }),
   clearItemSelection: () =>
@@ -162,6 +184,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
+      selectedSceneObject: null,
       selectionType: state.selectedTrackIds.length > 0 ? 'track' : null,
     })),
   setDragState: (dragState) =>
@@ -201,6 +224,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
         selectedItemIdSet: new Set([itemId]),
         selectedMarkerId: null,
         selectedTransitionId: null,
+        selectedSceneObject: null,
         selectionType: 'item',
         editKeyframePanelOpen: !isOpen,
         expandedKeyframeLanes: isOpen ? new Set<string>() : new Set([itemId]),

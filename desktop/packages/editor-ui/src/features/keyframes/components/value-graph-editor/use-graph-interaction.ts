@@ -4,7 +4,7 @@ import { useGraphViewport } from './use-graph-viewport'
 import { useGraphWheel } from './use-graph-wheel'
 import { useMarquee } from './use-marquee'
 import type { GraphBezierHandle, GraphDragState, GraphKeyframePoint } from './types'
-import { PROPERTY_VALUE_RANGES } from './types'
+import { getPropertyValueLimits } from '@/features/keyframes/property-value-ranges'
 import type { BezierControlPoints } from '@/types/keyframe'
 import { getBezierPresetForEasing } from '../../utils/easing-presets'
 import { updateBezierFromHandle } from './bezier-utils'
@@ -177,14 +177,14 @@ export function useGraphInteraction({
         pointsForDrag.map((dragPoint) => [
           dragPoint.keyframe.id,
           (() => {
-            const range = PROPERTY_VALUE_RANGES[dragPoint.property]
+            const limits = getPropertyValueLimits(dragPoint.property)
             return {
               itemId: dragPoint.itemId,
               property: dragPoint.property,
               frame: dragPoint.keyframe.frame,
               value: dragPoint.keyframe.value,
-              minValue: range?.min ?? Number.NEGATIVE_INFINITY,
-              maxValue: range?.max ?? Number.POSITIVE_INFINITY,
+              minValue: limits?.min ?? Number.NEGATIVE_INFINITY,
+              maxValue: limits?.max ?? Number.POSITIVE_INFINITY,
             }
           })(),
         ]),

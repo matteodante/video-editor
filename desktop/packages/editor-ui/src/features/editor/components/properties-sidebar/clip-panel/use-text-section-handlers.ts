@@ -2,12 +2,18 @@ import { useCallback } from 'react'
 import type { CanvasSettings } from '@/types/transform'
 import type { TextItem, TextSpan } from '@/types/timeline'
 import type { ItemPropertiesPreview } from '@/features/editor/deps/preview'
-import { updateItems } from '@/features/editor/deps/timeline-store'
+import type { AnimatableProperty } from '@/types/keyframe'
+import {
+  storeTypedValue,
+  updateItems,
+  useKeyframesStore,
+} from '@/features/editor/deps/timeline-store'
 import {
   applyTextStylePresetToItem,
   buildTextStylePresetTemplate,
   type TextStylePresetId,
 } from './text-style-presets'
+import { isTitleSize } from './text-lines'
 import { TEXT_EFFECT_PRESETS } from './text-section-constants'
 import type { TextSharedValues } from './text-section-shared-values'
 import {
@@ -20,9 +26,8 @@ import {
   normalizeTextShadow,
   normalizeTextStroke,
 } from './text-section-utils'
-import { buildTextItemLabelFromText } from '@/shared/utils/text-item-spans'
+import { buildTextItemLabelFromText, getTextItemSpans } from '@/shared/utils/text-item-spans'
 import {
-  buildEditableBaseSpans,
   buildTextSingleLayoutDraft,
   cloneTextLayoutDrafts,
   getTextItemLayoutMode,
@@ -73,12 +78,23 @@ export function useTextSectionHandlers({
     queueMicrotask(() => clearPreview())
   }, [clearPreview])
 
+  const storeNumber = useCallback(
+    (property: AnimatableProperty, value: number, updates: Partial<TextItem>) => {
+      storeTypedValue(itemIds, property, value, (ids) =>
+        updateItems(ids.map((id) => ({ id, updates }))),
+      )
+      finalizePreviewChange()
+    },
+    [finalizePreviewChange, itemIds],
+  )
+
   // Every selected title keeps its own lines: an edit changes one field of the line at `index` in each.
   const previewLine = useCallback(
     (index: number, patch: Partial<TextSpan>) => {
+      const { keyframesByItemId } = useKeyframesStore.getState()
       const previews: Record<string, ItemPropertiesPreview> = {}
       for (const item of textItems) {
-        const changed = editTextLine(item, index, patch)
+        const changed = editTextLine(item, index, patch, keyframesByItemId[item.id])
         if (changed) previews[item.id] = changed
       }
       setPropertiesPreviewNew(previews)
@@ -88,14 +104,28 @@ export function useTextSectionHandlers({
 
   const storeLine = useCallback(
     (index: number, patch: Partial<TextSpan>) => {
-      const entries = textItems.flatMap((item) => {
-        const updates = editTextLine(item, index, patch)
-        return updates ? [{ id: item.id, updates }] : []
-      })
-      if (entries.length > 0) updateItems(entries)
+      const store = (ids: readonly string[]) => {
+        const { keyframesByItemId } = useKeyframesStore.getState()
+        const entries = textItems.flatMap((item) => {
+          if (!ids.includes(item.id)) return []
+          const updates = editTextLine(item, index, patch, keyframesByItemId[item.id])
+          return updates ? [{ id: item.id, updates }] : []
+        })
+        if (entries.length > 0) updateItems(entries)
+      }
+      if (patch.fontSize === undefined) store(itemIds)
+      else {
+        storeTypedValue(
+          itemIds,
+          'fontSize',
+          patch.fontSize,
+          store,
+          (item, lanes) => item.type === 'text' && isTitleSize(item, lanes),
+        )
+      }
       finalizePreviewChange()
     },
-    [finalizePreviewChange, textItems],
+    [finalizePreviewChange, itemIds, textItems],
   )
 
   const handleTextChange = useCallback(
@@ -115,8 +145,9 @@ export function useTextSectionHandlers({
 
   const handleApplySpanLayout = useCallback(
     (layout: 'single' | 'two' | 'three') => {
-      const entries = textItems.map((item) => {
+      const entries = textItems.flatMap((item) => {
         const currentLayout = getTextItemLayoutMode(item)
+        if (layout !== 'single' && layout === currentLayout) return []
         const nextDrafts = cloneTextLayoutDrafts(item.textLayoutDrafts) ?? {}
 
         if (currentLayout === 'single') {
@@ -140,12 +171,12 @@ export function useTextSectionHandlers({
             letterSpacing: singleDraft.letterSpacing,
             textLayoutDrafts: nextDrafts,
           }
-          return { id: item.id, updates }
+          return [{ id: item.id, updates }]
         }
 
         const draftKey = getLayoutDraftKey(layout)
         const nextSpans = buildSpanLayout(
-          nextDrafts[draftKey] ?? buildEditableBaseSpans(item),
+          nextDrafts[draftKey] ?? getTextItemSpans(item),
           item,
           layout === 'two' ? 2 : 3,
         )
@@ -156,9 +187,9 @@ export function useTextSectionHandlers({
           label: buildTextItemLabelFromText(text),
           textLayoutDrafts: nextDrafts,
         }
-        return { id: item.id, updates }
+        return [{ id: item.id, updates }]
       })
-      updateItems(entries)
+      if (entries.length > 0) updateItems(entries)
     },
     [textItems],
   )
@@ -186,11 +217,8 @@ export function useTextSectionHandlers({
   )
 
   const handleFontSizeChange = useCallback(
-    (value: number) => {
-      updateTextItems({ fontSize: value })
-      finalizePreviewChange()
-    },
-    [finalizePreviewChange, updateTextItems],
+    (value: number) => storeNumber('fontSize', value, { fontSize: value }),
+    [storeNumber],
   )
 
   const handleFontFamilyChange = useCallback(
@@ -272,11 +300,8 @@ export function useTextSectionHandlers({
   )
 
   const handleBackgroundRadiusChange = useCallback(
-    (value: number) => {
-      updateTextItems({ backgroundRadius: value })
-      finalizePreviewChange()
-    },
-    [finalizePreviewChange, updateTextItems],
+    (value: number) => storeNumber('backgroundRadius', value, { backgroundRadius: value }),
+    [storeNumber],
   )
 
   const handleTextAlignChange = useCallback(
@@ -316,11 +341,8 @@ export function useTextSectionHandlers({
   )
 
   const handleLineHeightChange = useCallback(
-    (value: number) => {
-      updateTextItems({ lineHeight: value })
-      finalizePreviewChange()
-    },
-    [finalizePreviewChange, updateTextItems],
+    (value: number) => storeNumber('lineHeight', value, { lineHeight: value }),
+    [storeNumber],
   )
 
   const handleTextPaddingLiveChange = useCallback(
@@ -331,11 +353,8 @@ export function useTextSectionHandlers({
   )
 
   const handleTextPaddingChange = useCallback(
-    (value: number) => {
-      updateTextItems({ textPadding: value })
-      finalizePreviewChange()
-    },
-    [finalizePreviewChange, updateTextItems],
+    (value: number) => storeNumber('textPadding', value, { textPadding: value }),
+    [storeNumber],
   )
 
   const handleShadowColorLiveChange = useCallback(
@@ -376,16 +395,11 @@ export function useTextSectionHandlers({
   )
 
   const handleShadowOffsetXChange = useCallback(
-    (value: number) => {
-      updateTextItems({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          offsetX: value,
-        }),
-      })
-      finalizePreviewChange()
-    },
-    [baseShadow, finalizePreviewChange, updateTextItems],
+    (value: number) =>
+      storeNumber('textShadowOffsetX', value, {
+        textShadow: normalizeTextShadow({ ...baseShadow, offsetX: value }),
+      }),
+    [baseShadow, storeNumber],
   )
 
   const handleShadowOffsetYLiveChange = useCallback(
@@ -401,16 +415,11 @@ export function useTextSectionHandlers({
   )
 
   const handleShadowOffsetYChange = useCallback(
-    (value: number) => {
-      updateTextItems({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          offsetY: value,
-        }),
-      })
-      finalizePreviewChange()
-    },
-    [baseShadow, finalizePreviewChange, updateTextItems],
+    (value: number) =>
+      storeNumber('textShadowOffsetY', value, {
+        textShadow: normalizeTextShadow({ ...baseShadow, offsetY: value }),
+      }),
+    [baseShadow, storeNumber],
   )
 
   const handleShadowBlurLiveChange = useCallback(
@@ -426,16 +435,11 @@ export function useTextSectionHandlers({
   )
 
   const handleShadowBlurChange = useCallback(
-    (value: number) => {
-      updateTextItems({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          blur: value,
-        }),
-      })
-      finalizePreviewChange()
-    },
-    [baseShadow, finalizePreviewChange, updateTextItems],
+    (value: number) =>
+      storeNumber('textShadowBlur', value, {
+        textShadow: normalizeTextShadow({ ...baseShadow, blur: value }),
+      }),
+    [baseShadow, storeNumber],
   )
 
   const handleStrokeWidthLiveChange = useCallback(
@@ -451,16 +455,11 @@ export function useTextSectionHandlers({
   )
 
   const handleStrokeWidthChange = useCallback(
-    (value: number) => {
-      updateTextItems({
-        stroke: normalizeTextStroke({
-          ...baseStroke,
-          width: value,
-        }),
-      })
-      finalizePreviewChange()
-    },
-    [baseStroke, finalizePreviewChange, updateTextItems],
+    (value: number) =>
+      storeNumber('strokeWidth', value, {
+        stroke: normalizeTextStroke({ ...baseStroke, width: value }),
+      }),
+    [baseStroke, storeNumber],
   )
 
   const handleStrokeColorLiveChange = useCallback(
@@ -517,11 +516,15 @@ export function useTextSectionHandlers({
 
   const handleTextStyleScaleChange = useCallback(
     (value: number) => {
-      updateItems(
-        textItems.flatMap((item) =>
-          item.textStylePresetId
-            ? [{ id: item.id, updates: applyTextStylePresetToItem(item, item.textStylePresetId, canvas, value) }]
-            : [],
+      const styled = textItems.filter((item) => item.textStylePresetId)
+      const styledIds = styled.map((item) => item.id)
+      storeTypedValue(styledIds, 'textStyleScale', value, (ids) =>
+        updateItems(
+          styled.flatMap((item) =>
+            item.textStylePresetId && ids.includes(item.id)
+              ? [{ id: item.id, updates: applyTextStylePresetToItem(item, item.textStylePresetId, canvas, value) }]
+              : [],
+          ),
         ),
       )
       finalizePreviewChange()

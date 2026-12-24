@@ -17,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import {
   RANGE_SHAPES,
   RANGE_UNITS,
@@ -25,6 +24,8 @@ import {
   SELECTOR_MODES,
   textSelectorParamKey,
 } from './text-animator-model'
+import { AnimatedSliderRow } from './animated-slider-row'
+
 interface SelectorCardProps {
   animatorId: string
   selector: TextSelector
@@ -197,23 +198,18 @@ function RangeSelectorFields({
           ['easeLow', -100, 100, 1, '%'],
         ] as const
       ).map(([param, min, max, step, unit]) => (
-        <div key={param} className="flex items-center gap-1">
-          <SliderInput
-            label={t(`textAnimator.selector.${param}`)}
-            value={selector[param]}
-            min={min}
-            max={max}
-            step={step}
-            unit={unit}
-            onChange={(v) => onChange({ ...selector, [param]: v })}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property={textSelectorParamKey(animatorId, selector.id, param)}
-            currentValue={selector[param]}
-          />
-        </div>
+        <AnimatedSliderRow
+          key={param}
+          itemIds={itemIds}
+          property={textSelectorParamKey(animatorId, selector.id, param)}
+          label={t(`textAnimator.selector.${param}`)}
+          value={selector[param]}
+          min={min}
+          max={max}
+          step={step}
+          unit={unit}
+          onChange={(v) => onChange({ ...selector, [param]: v })}
+        />
       ))}
 
       <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -267,23 +263,18 @@ function WigglySelectorFields({
           ['spatialPhase', -360, 360, 1, '°'],
         ] as const
       ).map(([param, min, max, step, unit]) => (
-        <div key={param} className="flex items-center gap-1">
-          <SliderInput
-            label={t(`textAnimator.selector.${param}`)}
-            value={selector[param]}
-            min={min}
-            max={max}
-            step={step}
-            unit={unit}
-            onChange={(v) => onChange({ ...selector, [param]: v })}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property={textSelectorParamKey(animatorId, selector.id, param)}
-            currentValue={selector[param]}
-          />
-        </div>
+        <AnimatedSliderRow
+          key={param}
+          itemIds={itemIds}
+          property={textSelectorParamKey(animatorId, selector.id, param)}
+          label={t(`textAnimator.selector.${param}`)}
+          value={selector[param]}
+          min={min}
+          max={max}
+          step={step}
+          unit={unit}
+          onChange={(v) => onChange({ ...selector, [param]: v })}
+        />
       ))}
 
       <div className="flex items-center justify-between gap-2 pt-0.5">

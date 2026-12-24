@@ -1,10 +1,11 @@
 {
   "shapes": {
     "autoOrient": {
-      "title": "Orientation automatique sur la trajectoire",
-      "description": "Aligne automatiquement la rotation sur la tangente de la trajectoire",
+      "title": "Orientation automatique",
       "off": "Désactivé",
-      "alongPath": "Sur la trajectoire"
+      "alongPath": "Sur la trajectoire",
+      "towardsCamera": "Vers la caméra",
+      "towardsPointOfInterest": "Vers le point visé par la caméra"
     },
     "modifiers": {
       "title": "Opérateurs de forme",

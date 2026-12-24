@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { GRADIENT_MAP_PRESETS } from '@/infrastructure/gpu-effects/effects/color'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import { useGizmoStore } from '@/features/effects/deps/preview-contract'
 import { ColorPicker, PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import {
@@ -225,34 +226,36 @@ export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
             label={getEffectParamLabel(t, definition, 'mix')}
             className={!enabled ? 'opacity-50' : undefined}
           >
-            <SliderInput
-              value={mix}
-              onChange={(v) => onParamChange(effect.id, 'mix', v)}
-              onLiveChange={(v) => onParamLiveChange(effect.id, 'mix', v)}
-              min={0}
-              max={1}
-              step={0.01}
-              disabled={!enabled}
-              className="flex-1 min-w-0"
-            />
-            {mixKeyframe ? (
-              <KeyframeToggle
-                itemIds={itemIds}
-                property={mixKeyframe}
-                currentValue={mix}
-                disabled={!enabled}
-              />
-            ) : null}
-            {mixParam ? (
-              <ParamResetButton
-                effectId={effect.id}
-                paramKey="mix"
-                label={getEffectParamLabel(t, definition, 'mix')}
+            <KeyedField itemIds={itemIds} property={mixKeyframe}>
+              <SliderInput
                 value={mix}
-                defaultValue={mixParam.default}
-                onParamChange={onParamChange}
+                onChange={(v) => onParamChange(effect.id, 'mix', v)}
+                onLiveChange={(v) => onParamLiveChange(effect.id, 'mix', v)}
+                min={0}
+                max={1}
+                step={0.01}
+                disabled={!enabled}
+                className="flex-1 min-w-0"
               />
-            ) : null}
+              {mixKeyframe ? (
+                <KeyframeToggle
+                  itemIds={itemIds}
+                  property={mixKeyframe}
+                  currentValue={mix}
+                  disabled={!enabled}
+                />
+              ) : null}
+              {mixParam ? (
+                <ParamResetButton
+                  effectId={effect.id}
+                  paramKey="mix"
+                  label={getEffectParamLabel(t, definition, 'mix')}
+                  value={mix}
+                  defaultValue={mixParam.default}
+                  onParamChange={onParamChange}
+                />
+              ) : null}
+            </KeyedField>
           </PropertyRow>
         </div>
       )}

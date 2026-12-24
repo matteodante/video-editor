@@ -45,6 +45,19 @@ export function getEditorVectorKeyframeId(keyframeId: string, axis: VectorAxis):
   return axis === 'y' ? `${keyframeId}:y` : keyframeId
 }
 
+/** The id of a key that a row draws for plain lanes, as `x` and `y`, with no vector lane yet. */
+export function getLegacyVectorKeyframeId(property: VectorAnimatableProperty, frame: number): string {
+  return `legacy-${property}-${frame}`
+}
+
+export function getLegacyVectorKeyframeFrame(
+  property: VectorAnimatableProperty,
+  keyframeId: string,
+): number | null {
+  const prefix = `legacy-${property}-`
+  return keyframeId.startsWith(prefix) ? Number(keyframeId.slice(prefix.length)) : null
+}
+
 export function findStoredVectorKeyframe(
   itemKeyframes: ItemKeyframes | undefined,
   property: VectorAnimatableProperty,

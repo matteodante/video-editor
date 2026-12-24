@@ -23,6 +23,7 @@ export {
 } from './edit/split-actions'
 export { joinItems } from './edit/join-actions'
 export {
+  getClipSpeed,
   rateStretchItems,
   rateStretchItem,
   resetSpeedWithRipple,

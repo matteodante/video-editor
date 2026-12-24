@@ -5,6 +5,7 @@ import { Pipette, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import { AppEyedropperOverlay, PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { cn } from '@/shared/ui/cn'
 import { getEffectDefinitionName, getEffectParamLabel } from '@/features/effects/utils/effect-i18n'
@@ -1077,8 +1078,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     )
   }
 
-  const tonalRowClass = '[&>span]:w-[84px] [&>span]:min-w-[84px]'
-
   const renderParamRows = (keys: readonly string[]) =>
     keys.map((key) => {
       const param = definition.params[key]
@@ -1087,8 +1086,8 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       const keyframeProperty = getKeyframeProperty(effect.id, key)
       const label = getEffectParamLabel(t, definition, key)
       return (
-        <PropertyRow key={key} label={label} className={tonalRowClass}>
-          <div className="flex items-center gap-1 min-w-0 w-full">
+        <PropertyRow key={key} label={label} className="[&>span]:w-[84px] [&>span]:min-w-[84px]">
+          <KeyedField itemIds={itemIds} property={keyframeProperty}>
             <SliderInput
               value={value}
               onChange={(v) => emitCommitParam(key, v)}
@@ -1115,7 +1114,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
               defaultValue={param.default}
               onParamChange={onParamChange}
             />
-          </div>
+          </KeyedField>
         </PropertyRow>
       )
     })

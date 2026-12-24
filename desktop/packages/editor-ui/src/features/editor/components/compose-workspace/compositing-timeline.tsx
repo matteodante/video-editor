@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { toast } from 'sonner'
 import { Check, ChevronDown, ClipboardPaste, Blend, Copy, Crop, CopyPlus, Crosshair, Group, Maximize2, Plus, Pencil, Spline, Square, Type, Trash2, Ungroup } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
+import { useAfterMenu } from '@/shared/ui/use-after-menu'
 import { useRafDeferredValue } from '@/shared/hooks/use-raf-deferred-value'
 import { PlayheadMarks } from '@/shared/ui/playhead-marks'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -18,7 +19,7 @@ import { useClipboardStore } from '@/shared/state/clipboard'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { formatProjectFps } from '@/features/editor/deps/projects'
-import { addItemOnNewTrack, addItemsOnNewTracks, buildSetItemKeyframesCommands, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, getActiveSessionCompositionId, PropertyLinkPickWhipOverlay, getKeyframeEditorProperties, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, serializeItemKeyframesForSession, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
+import { addItemOnNewTrack, addItemsOnNewTracks, buildSetItemKeyframesCommands, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, getActiveSessionCompositionId, PropertyLinkPickWhipOverlay, getKeyframeEditorProperties, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, serializeItemKeyframesForSession, setPropertyExpression, removePropertyExpression, setTracks, updateItem, updateTracks, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
 import { clearSpanDragVisuals, clearSpanTrimVisuals, createMotionSpanDragCommands, createMotionSpanTrimCommands, type SpanDragState, type SpanTrimState } from './motion-span-interactions'
 import { createMotionRowReorderCommands, type RowReorderDragState } from './motion-row-reorder'
 import { advanceMotionScrubPan, createMotionTimeViewportController, formatFrameTime, normalizeMotionTimeViewport, resolveMotionFrameFromClientX, resolveMotionScrubFramePaint, resolveMotionScrubRelease, resolveMotionScrubReleaseBounds, type MotionTimeViewport, type MotionTimeViewportController } from './motion-time-viewport-controller'
@@ -307,11 +308,12 @@ const MotionRowContextMenu = memo(function MotionRowContextMenu({
   deleteLabel = 'Delete',
 }: MotionRowContextMenuProps) {
   const { t } = useTranslation()
+  const { afterMenu, onCloseAutoFocus } = useAfterMenu()
   return (
     <ContextMenu onOpenChange={(open) => open && onOpen()}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="min-w-48 text-xs">
-        <ContextMenuItem onClick={onRename}>
+      <ContextMenuContent className="min-w-48 text-xs" onCloseAutoFocus={onCloseAutoFocus}>
+        <ContextMenuItem onClick={() => afterMenu(onRename)}>
           <Pencil className="mr-2 h-3.5 w-3.5" />
           Rename
         </ContextMenuItem>
@@ -374,7 +376,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const [propertyFilter, setPropertyFilter] = useState<'all' | 'keyframed'>('all')
   const [inlineCurve, setInlineCurve] = useState<InlineCurveState | null>(null)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
-  const [renameDraft, setRenameDraft] = useState('')
   const spanDragRef = useRef<SpanDragState | null>(null)
   const spanDragAnimationFrameRef = useRef<number | null>(null)
   const spanDragVisualsRef = useRef<HTMLElement[]>([])
@@ -919,11 +920,9 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
         const companion = getLinkedAudioCompanion(items, item)
         if (companion) targetTrackIds.add(companion.trackId)
       }
-      setTracks(
-        tracks.map((track) => (targetTrackIds.has(track.id) ? { ...track, ...updates } : track)),
-      )
+      updateTracks(targetTrackIds, updates)
     },
-    [items, tracks],
+    [items],
   )
 
   const setAllTracksLocked = useCallback(
@@ -956,26 +955,18 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const createGroupFromSelection = layerSelection.createGroupFromSelection
   const ungroupTracks = layerSelection.ungroupTracks
 
-  const beginRename = useCallback((target: RenameTarget, name: string) => {
-    setRenameTarget(target)
-    setRenameDraft(name)
-  }, [])
-
-  const commitRename = useCallback(() => {
-    if (!renameTarget) return
-    const name = renameDraft.trim()
-    if (name) {
-      if (renameTarget.kind === 'layer') {
-        updateItem(renameTarget.id, { label: name })
-        const item = items.find((candidate) => candidate.id === renameTarget.id)
-        if (item) updateLayerTrack(item.trackId, { name })
-      } else {
-        updateLayerTrack(renameTarget.id, { name })
-      }
-    }
-    setRenameTarget(null)
-    setRenameDraft('')
-  }, [items, renameDraft, renameTarget, updateLayerTrack])
+  const rename = useCallback(
+    (target: RenameTarget, name: string) => {
+      const item =
+        target.kind === 'layer' ? items.find((candidate) => candidate.id === target.id) : undefined
+      if (!item) return updateLayerTrack(target.id, { name })
+      useSessionStore.getState().runInTransaction('rename-layer', { type: 'UPDATE_ITEM' }, () => {
+        updateItem(item.id, { label: name })
+        updateLayerTrack(item.trackId, { name })
+      })
+    },
+    [items, updateLayerTrack],
+  )
 
   const layerClipboard = useMemo(
     () =>
@@ -1528,7 +1519,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
         <MotionRowContextMenu
           canPaste={canPasteLayers}
           onOpen={() => prepareGroupContextMenu(groupItemIds)}
-          onRename={() => beginRename({ kind: 'group', id: row.track.id }, row.track.name)}
+          onRename={() => setRenameTarget({ kind: 'group', id: row.track.id })}
           onUngroup={() => ungroupTracks(row.track.id)}
           onDuplicate={() => duplicateLayers(groupItemIds, row.track)}
           onCopy={() => copyLayers(groupItemIds)}
@@ -1549,17 +1540,14 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
               layers={row.items}
               groupItemIds={groupItemIds}
               renameTarget={renameTarget}
-              renameDraft={renameDraft}
               t={t}
               rowReorder={rowReorder}
               updateLayerTrack={updateLayerTrack}
               setAllTracksLocked={setAllTracksLocked}
               selectGroupItems={selectItems}
               ungroup={ungroupTracks}
-              beginRename={beginRename}
-              commitRename={commitRename}
-              setRenameDraft={setRenameDraft}
               setRenameTarget={setRenameTarget}
+              rename={rename}
             />
             <MotionGroupLaneCell
               track={row.track}
@@ -1922,9 +1910,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                       canGroup={canGroupSelectedLayers}
                       canPaste={canPasteLayers}
                       onOpen={() => prepareLayerContextMenu(item.id)}
-                      onRename={() =>
-                        beginRename({ kind: 'layer', id: item.id }, item.label || item.type)
-                      }
+                      onRename={() => setRenameTarget({ kind: 'layer', id: item.id })}
                       onGroup={createGroupFromSelection}
                       onDuplicate={() => duplicateLayers([item.id])}
                       onCopy={() => copyLayers([item.id])}
@@ -1956,7 +1942,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                             isParentLayerGroupLocked={isParentLayerGroupLocked}
                             nullObjectNonRenderingLabel={nullObjectNonRenderingLabel}
                             renameTarget={renameTarget}
-                            renameDraft={renameDraft}
                             t={t}
                             rowReorder={rowReorder}
                             layerSelection={layerSelection}
@@ -1964,18 +1949,14 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                             setAllTracksLocked={setAllTracksLocked}
                             toggleLayerExpanded={toggleLayerExpanded}
                             setAllLayersExpanded={setAllLayersExpanded}
-                            beginRename={beginRename}
-                            commitRename={commitRename}
-                            setRenameDraft={setRenameDraft}
                             setRenameTarget={setRenameTarget}
+                            rename={rename}
                           />
                           <MotionLayerParentCell
                             item={item}
                             parentItemId={parentItemId}
                             parentCandidates={parentCandidates}
                             isLayerLocked={isLayerLocked}
-                            itemById={itemById}
-                            keyframesByItemId={keyframesByItemId}
                             canvas={transformParentCanvas}
                             t={t}
                             beginTransformParentDrag={beginTransformParentDrag}

@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import {
   SliderInput,
   computeScrubValue,
+  defaultTypedStep,
   evaluateMathExpression,
+  formatValue,
   getScrubMultiplier,
 } from './slider-input'
 import {
@@ -12,6 +14,22 @@ import {
   filterEffectsCatalogue,
 } from '@/features/editor/utils/effects-catalogue'
 import { EFFECT_PRESETS } from '@/types/effects'
+
+describe('formatValue', () => {
+  it('shows a stored value that is finer than the drag, and the drag as before', () => {
+    expect(formatValue(6.96, 1, 0.01)).toBe('6.96')
+    expect(formatValue(7, 1, 0.01)).toBe('7')
+    expect(formatValue(1.5, 0.05, 0.05)).toBe('1.50')
+    expect(formatValue(6.96, 1, 1)).toBe('7')
+  })
+
+  it('takes finer values than the drag in a continuous unit, and whole ones for a count', () => {
+    expect(defaultTypedStep(1, '°')).toBe(0.01)
+    expect(defaultTypedStep(0.001, 'px')).toBe(0.001)
+    expect(defaultTypedStep(1, undefined)).toBe(1)
+    expect(defaultTypedStep(1, 's')).toBe(1)
+  })
+})
 
 describe('evaluateMathExpression', () => {
   it('evaluates basic arithmetic and operator precedence', () => {

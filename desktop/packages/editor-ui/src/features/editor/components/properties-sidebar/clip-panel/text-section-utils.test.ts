@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { ItemKeyframes } from '@/types/keyframe'
 import type { TextItem } from '@/types/timeline'
 import { editTextLine, fillPresetWithOwnText, getSharedTextLine } from './text-section-utils'
 
@@ -32,6 +33,17 @@ describe('editing one line of several titles', () => {
     expect(updates?.fontSize).toBe(90)
     expect(updates?.textSpans?.[0]?.fontSize).toBeUndefined()
     expect(editTextLine(title('ONE\nTWO'), 1, { fontSize: 90 })?.textSpans?.[1]?.fontSize).toBe(90)
+  })
+
+  it('leaves the size on the only line when it hides the animated size of the title', () => {
+    const animated = {
+      itemId: 'SMOOTH.',
+      properties: [{ property: 'fontSize', keyframes: [{ id: 'k', frame: 0, value: 40 }] }],
+    } as unknown as ItemKeyframes
+    const sized = title('SMOOTH.', { textSpans: [{ text: 'SMOOTH.', fontSize: 30 }] })
+    const updates = editTextLine(sized, 0, { fontSize: 90 }, animated)
+    expect(updates?.textSpans?.[0]?.fontSize).toBe(90)
+    expect(updates).not.toHaveProperty('fontSize')
   })
 
   it('changes nothing in a title without that line or that already looks like that', () => {

@@ -3,7 +3,7 @@ import { useSessionStore } from '@/features/preview/deps/timeline-store'
 type Axes = readonly number[]
 
 interface Owner {
-  readonly kind: 'layer' | 'camera'
+  readonly kind: 'layer'
   readonly id: string
   readonly compositionId: string | null | undefined
 }

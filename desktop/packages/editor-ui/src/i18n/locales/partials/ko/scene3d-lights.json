@@ -23,6 +23,8 @@
         "smooth": "부드럽게",
         "inverseSquareClamped": "역제곱 제한"
       },
+      "radius": "반경",
+      "falloffDistance": "감쇠 거리",
       "castsShadows": "그림자 생성",
       "shadowDarkness": "그림자 농도",
       "shadowDiffusion": "그림자 확산",

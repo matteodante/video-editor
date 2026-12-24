@@ -4,7 +4,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import type { EditorCommand, HostBridge } from '@editor/host-bridge'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTranslator, localeTree } from '@/i18n/test-locale-trees'
-import type { ShapeItem, TextItem, VideoItem } from '@/types/timeline'
+import type { ShapeItem, TimelineItem, TextItem, VideoItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
@@ -19,6 +19,7 @@ import { OfxEffectsHost } from '@/features/effects/components/ofx-effects-host'
 import { createPreviewTransportController } from '@/features/preview/components/video-preview'
 import { TextStyleSection } from './properties-sidebar/clip-panel/text-section'
 import { ShapeModifiersSection } from './properties-sidebar/clip-panel/shape-modifiers-section'
+import { AutoOrientSection } from './properties-sidebar/clip-panel/auto-orient-section'
 import { Scene3DSection } from './properties-sidebar/clip-panel/scene3d-section'
 import { ParticlesSection } from './properties-sidebar/clip-panel/particles-section'
 import { VfxTrackingWarpSection } from './properties-sidebar/clip-panel/vfx-tracking-warp-section'
@@ -147,7 +148,11 @@ describe('UX-01 / ARCH-01: mounted 2.1.0 inspector sections render cleanly', () 
   it('mounts ShapeModifiersSection, Scene3DSection, ParticlesSection, VfxTrackingWarpSection, RotoKeyerSection, and OfxEffectsHost', () => {
     const shapesHtml = renderToStaticMarkup(<ShapeModifiersSection items={[SAMPLE_SHAPE_ITEM]} />)
     expect(shapesHtml).toContain('data-testid="clip-shape-modifiers-section"')
-    expect(shapesHtml).toContain('Auto-Orient')
+    const orientHtml = renderToStaticMarkup(
+      <AutoOrientSection item={{ ...SAMPLE_SHAPE_ITEM, autoOrient: 'towardsCamera' } as TimelineItem} />,
+    )
+    expect(orientHtml).toContain('Auto-Orient')
+    expect(orientHtml).toContain('data-testid="clip-auto-orient-select"')
 
     const videoShapeClosedHtml = renderToStaticMarkup(
       <ShapeModifiersSection items={[SAMPLE_VIDEO_ITEM]} />,

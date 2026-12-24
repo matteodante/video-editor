@@ -14,6 +14,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** The camera as the inspector edits it. */
+export interface SceneCamera extends Camera3DState {
+  /** The 3D layer that carries the camera, `''` for none. */
+  parentId: string
+}
+
 function asVec3(raw: unknown, fallback: Vec3): [number, number, number] {
   if (
     Array.isArray(raw) &&
@@ -34,7 +40,7 @@ function asFiniteNumber(raw: unknown, fallback: number): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback
 }
 
-export function hydrateCamera3D(raw: unknown): Camera3DState | null {
+export function hydrateCamera3D(raw: unknown): SceneCamera | null {
   if (!isRecord(raw) || typeof raw.id !== 'string') return null
   const name = typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : 'Camera'
   const base = createDefaultCamera3D(raw.id, name)
@@ -63,6 +69,7 @@ export function hydrateCamera3D(raw: unknown): Camera3DState | null {
       blurLevel: dofRaw ? asFiniteNumber(dofRaw.blurLevel, base.dof.blurLevel) : base.dof.blurLevel,
       fStop: dofRaw ? asFiniteNumber(dofRaw.fStop, base.dof.fStop) : base.dof.fStop,
     },
+    parentId: typeof raw.parentId === 'string' ? raw.parentId : '',
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
   }
 }
@@ -79,6 +86,8 @@ export function hydrateLight3D(raw: unknown): Light3DState | null {
   return normalizeLight3D({
     id: raw.id,
     name: typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : base.name,
+    from: asFiniteNumber(raw.from, 0),
+    durationInFrames: asFiniteNumber(raw.durationInFrames, 1),
     kind,
     color: asVec3(raw.color, base.color),
     intensity: asFiniteNumber(raw.intensity, base.intensity),

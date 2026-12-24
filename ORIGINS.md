@@ -24,6 +24,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-cli/tests/scenes.rs` | `v2` | `editor scenes` end to end on a synthetic clip, its refusals and its option checks |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
 | `crates/editor-core/src/scene3d_layout.rs` | `v2` | where each 3D layer lands in the picture for a camera view: view-projection matrix, outline, depth and the values at the frame |
+| `crates/editor-core/src/scene3d_camera.rs` | `v2` | 3D camera values at a frame, the matrices they give, and the inspection views |
+| `crates/editor-core/src/scene3d_steer.rs` | `v2` | orbit, pan, dolly, look, aim and frame as a change of a 3D camera's values |
+| `crates/editor-core/src/scene3d_handles.rs`, `crates/editor-core/src/scene3d_handles_tests.rs` | `v2` | where cameras, their paths and lights land in the picture, and the orbit that shows the whole scene |
+| `crates/editor-core/src/commands/scene3d_steer.rs`, `crates/editor-core/src/commands/scene3d_steer_tests.rs` | `v2` | `steerCamera`: writes a camera move as keyframes or stored values, with undo |
 | `crates/editor-core/src/scene3d_property.rs` | `v2` | stored value of a 3D transform or camera property, under a keyframe lane |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
@@ -112,6 +116,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/reverse_audio.rs` | `v2` | reverse J/K/L audio scrub: forward-mixed chunks with pre-roll, reversed and crossfaded, on their own output stream and reverse clock |
 | `crates/editor-engine/src/viewer.rs` | `v2` | keyed media viewer: a one-layer project for one media file on its own native playback and memory budget |
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
+| `crates/editor-bridge/src/preview_command.rs`, `crates/editor-bridge/src/preview_command_tests.rs` | `v2` | draws a command before it is stored: the committed project with it applied, in the live playback |
 | `crates/editor-bridge/src/captions.rs` | `v2` | SRT, WebVTT and ASS read and written for the desktop shell, and project transcripts mapped onto the cut timeline as captions |
 | `crates/editor-bridge/src/transcribe.rs` | `v2` | engine-process calls for local transcription and the model store (`transcribeMedia`, `visionModels`, `visionInstallPart`, `visionRemoveModel`) |
 | `crates/editor-engine/src/beats.rs` | `v2` | beats and bars of a media file, the one analysis of the app, the CLI and the MCP tools: native 22.05 kHz mono decode, the beat model of `editor-vision` and the grid |
@@ -225,6 +230,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |
 | `desktop/packages/electron-main/test/frames.test.ts` | `v2` | shared texture import vs per-consumer delivery error separation and second-monitor refcount release tests |
 | `desktop/packages/host-bridge/src/session-commands.generated.ts` | `v2` | Rust-to-TS generated `EditorCommand`, `EDITOR_COMMAND_OPS`, and command payload types from `editor-core` |
+| `desktop/packages/host-bridge/src/scene3d.ts` | `v2` | camera views and the 3D layout the preview draws its handles from |
 | `desktop/packages/host-bridge/src/session-errors.ts` | `v2` | typed `SessionError` subclasses, IPC prefix stripping, and error classification helpers |
 | `desktop/packages/electron-main/src/preload-ai.ts`, `desktop/packages/host-bridge/src/ai.ts` | `v2` | the window's side and the types of the engine's local models (transcription, beats) |
 | `desktop/packages/electron-main/src/engine-host-env.ts` | `v2` | Windows DLL and plugin worker binary environment resolution plus `EngineHost` types and constants |
@@ -233,6 +239,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/engine-host-bridge-rpc.ts` | `v2` | `EngineHost` RPC methods for render queue, color match, audio/OFX/WASM plugins, interchange, multicam, tracking, and roto |
 | `desktop/packages/electron-main/src/engine-host-viewers.ts` | `v2` | `EngineHost` keyed media viewer lifecycle, frame routing, transport commands, and crash recovery reopen |
 | `desktop/packages/electron-main/src/engine-host-frames.ts` | `v2` | main-process `SurfaceTable` registry, program and scope frame delivery, GPU slot release, and diagnostics builder |
+| `desktop/packages/electron-main/src/document-ipc.ts` | `v2` | the document channels between the window and `EngineHost`: snapshot, patch and command previews |
+| `desktop/packages/electron-main/test/preview-command.test.ts` | `v2` | command previews: only the newest is drawn, and none after a commit or a clear |
 | `desktop/packages/electron-main/src/engine-host-transport.ts` | `v2` | `EngineHost` playback transport, RAM cache, scopes, audio monitor/mixer live overrides, snapshot/patch queuing, and extra viewports |
 | `desktop/packages/electron-main/src/engine-worker-types.ts` | `v2` | native addon N-API interfaces and per-worker mutable state container for `engine-worker` |
 | `desktop/packages/electron-main/src/engine-worker-playback.ts` | `v2` | `engine-worker` message handlers for program playback, cache polling, scopes, viewports, media viewers, and diagnostics |
@@ -242,7 +250,11 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only tool table served as an MCP stdio server (`index.mjs`) and as a command line (`cli.mjs`); `library.mjs` reads and writes the app's project library |
 | `desktop/apps/standalone/scripts/bin/` | `v2` | `video-editor` command installed inside the packaged app (macOS/Linux shell and Windows `.cmd`) |
+| `desktop/scripts/agent-parity.mjs` | `v2` | part of `check-boundaries`: every engine command and command field is written by the interface, or is explained in a table that can only shrink |
 | `desktop/scripts/e2e-agent-project.mjs` | `v2` | CDP live check that a person can take over an agent-made project: camera keys, 3D layers, nested compositions and titles edited with mouse and keyboard, each one undo step, then save and reopen |
+| `desktop/scripts/e2e-rebuild-by-hand.mjs` | `v2` | CDP live check that a person can make again by hand a 3D scene an agent made: same values, same pictures |
+| `desktop/scripts/e2e-rebuild-reference.mjs` | `v2` | the scene of that check, taken from the shipped example film, and its terms of comparison |
+| `desktop/scripts/e2e-rebuild-steps.mjs` | `v2` | the gestures of that check, one function per part of the scene |
 | `desktop/scripts/e2e-person.mjs` | `v2` | Mouse, keyboard and document readers shared by the live scripts that act as a person |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/hidden-window.cjs` | `v2` | Electron preload that keeps every window of a live suite hidden and off the focus (`EDITOR_E2E_VISIBLE=1` shows them) |
@@ -296,6 +308,11 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-mutation-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-link-reverse-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-move-delete-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-start-actions.ts` | `v2` | start of a clip set by number, with the overlap rule of a drag |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-start-actions.test.ts` | `v2` | Vitest specs for the start of a clip set by number |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/typed-value-actions.ts` | `v2` | a typed value stored as a key or as the base value, and where neither would be seen |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/typed-value-actions.test.ts` | `v2` | Vitest specs for typed values of animated clips |
+| `desktop/packages/editor-ui/src/features/timeline/components/keyed-field.tsx` | `v2` | controls of an animated value, disabled with a reason off the clip |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-duplicate-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/motion-clipboard.test.ts` | `v2` | Motion layer clipboard, shared tracks and animation history regressions |
 | `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-entry.ts` | `v2` | which composition the Motion workspace opens |
@@ -319,6 +336,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/edit-preview-drag.ts` | `v2` | transient slip/slide drag preview state |
 | `desktop/packages/editor-ui/src/features/timeline/stores/edit-preview-drag.test.ts` | `v2` | slip/slide drag preview state |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-dispatch.test.ts` | `v2` | typed command dispatch, seeding and rejected-edit rollback |
+| `desktop/packages/editor-ui/src/features/timeline/stores/composition-settings-session.test.ts` | `v2` | composition length and canvas edits as one command and one undo step |
 | `desktop/packages/editor-ui/src/features/timeline/stores/layer-style-session.test.ts` | `v2` | Vitest specs for layer style and time remap session commands and projection round trips |
 | `desktop/packages/editor-ui/src/infrastructure/gpu-effects/effects/cross-layer.ts` | `v2` | Displacement Map, Set Matte, Compound Blur, and Calculations definitions whose catalog tiles stand a procedural map in for the `layer` input |
 | `desktop/packages/editor-ui/src/infrastructure/gpu-effects/effects/cross-layer.test.ts` | `v2` | Vitest specs for the cross-layer effect defaults, options, and uniform packing |
@@ -357,16 +375,27 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/pending-drafts.ts` | `v2` | typed text not stored yet, stored before undo, navigation, another selection or the end of the page |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/pending-drafts.test.ts` | `v2` | Vitest specs for storing and forgetting typed text |
 | `desktop/packages/editor-ui/src/features/timeline/hooks/shortcuts/timeline-clipboard.ts` | `freecut` | cut, copy, paste and duplicate of clips, for the shortcuts and the clip menu |
-| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-edit-menu-items.tsx` | `v2` | the clip menu's cut, copy, paste, duplicate and split |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-edit-menu-items.tsx` | `v2` | the clip menu's cut, copy, paste, duplicate, split, rename, speed and export entries |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-rename-field.tsx` | `v2` | name of a clip changed on the timeline |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-rename-field.test.ts` | `v2` | Vitest specs for renaming a clip |
 | `desktop/packages/editor-ui/src/features/editor/components/auto-save-controller.tsx` | `v2` | auto save and typed text of the open project, in every workspace |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/use-typed-text.ts` | `v2` | the text typed in a number or name field until it is stored |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/name-field.tsx` | `v2` | the name of a camera, light or animator, stored as one undo step |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/inline-name-field.tsx` | `v2` | name field that takes the place of a label: tracks, clips, sequence tabs and Motion rows |
+| `desktop/packages/editor-ui/src/shared/ui/use-after-menu.ts` | `v2` | runs what a menu entry starts once the menu has given the focus back |
 | `desktop/packages/editor-ui/src/features/timeline/hooks/use-follow-playhead.ts` | `v2` | scrolls the timeline to a playhead that left the view |
 | `desktop/packages/editor-ui/src/features/timeline/hooks/use-follow-playhead.test.ts` | `v2` | Vitest specs for following the playhead |
 | `desktop/packages/editor-ui/src/features/editor/hooks/use-store-pending-drafts.ts` | `v2` | stores typed text when the selection changes or the page ends |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/keyed-and-stored.ts` | `v2` | keys for the animated part of an edit and stored values for the rest, as one undo step |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/unit-color-field.tsx` | `v2` | the shared colour picker for colours stored as channels from 0 to 1 |
+| `desktop/packages/editor-ui/src/shared/utils/unit-color.ts` | `v2` | hex codes to and from channels from 0 to 1 |
+| `desktop/packages/editor-ui/src/shared/utils/unit-color.test.ts` | `v2` | Vitest specs for the hex conversion |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/text-section-utils.test.ts` | `v2` | Vitest specs for editing one line of several titles and for presets that keep the words |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/text-lines.ts` | `v2` | add, remove and move the lines of titles, and how a line stands to an animated title size |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/text-lines.test.ts` | `v2` | Vitest specs for the lines of titles |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/text-line-controls.tsx` | `v2` | buttons of a text line and the note about its size |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/driven-property.ts` | `v2` | whether keyframes, a link or an expression decide a value |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/draft-textarea.tsx` | `v2` | text field that shows typing at once and stores it as one undo step |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.tsx` | `v2` | Time Remap switch and nested-time field with keyframe toggle for a composition clip |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.test.tsx` | `v2` | Vitest render specs for the Time Remap section |
@@ -392,9 +421,16 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.ts` | `v2` | adding a key without changing the curve it lands on |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.test.ts` | `v2` | Vitest specs for cut easing curves |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.test.ts` | `v2` | stored values under text lanes |
-| `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | camera edits as patches and keyframes |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | Vitest specs for the commands of a camera edit and the values shown at the playhead |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |
 | `desktop/packages/editor-ui/src/features/preview/components/overlap-menu.tsx` | `v2` | menu of the layers under the pointer |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-commands.ts` | `v2` | commands that steer a camera and move a light from the picture |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-edit.ts` | `v2` | a drag or a run of the wheel that shows an edit live and stores it once |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-gestures.test.ts` | `v2` | view moves, scene commands, live edits and the wheel |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-layout.ts` | `v2` | the layout of the 3D scene kept up to date from the engine |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-objects.tsx` | `v2` | cameras, lights and camera paths as handles in the inspection views |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene3d-viewport.tsx` | `v2` | everything the preview shows over a 3D scene |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/steer-surface.tsx` | `v2` | orbit, pan and dolly of a view or of the camera |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/sent-axes.ts` | `v2` | 3D vectors sent to the engine and not yet confirmed |
 | `desktop/packages/editor-ui/src/shared/timeline/null-layer.ts` | `v2` | a null layer by both of its type names |
 | `desktop/packages/editor-ui/src/features/preview/utils/preview-scrub.ts` | `v2` | timeline seek coalescing and immediate release |
@@ -403,6 +439,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/preview/components/grade-comparison-frame.test.ts` | `v2` | isolation, bypass and cancellation tests for grade comparisons |
 | `desktop/packages/editor-ui/src/features/preview/components/crop-gizmo.test.tsx` | `v2` | mirrored crop handles and transient preview ownership during mouse gestures |
 | `desktop/packages/editor-ui/src/shared/utils/transform-anchor.ts` | `v2` | animated axis detection and pivot compensation matching the render graph during resize |
+| `desktop/packages/editor-ui/src/shared/utils/time-utils.test.ts` | `v2` | Vitest specs for reading a typed time |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/video-section.test.tsx` | `v2` | crop inspector live values and undo for animated and selected clips |
 | `desktop/packages/editor-ui/src/features/effects/utils/grade-presets.test.ts` | `v2` | grade replacement and spatial effect order tests |
 | `desktop/packages/editor-ui/src/features/effects/components/color-grade-section.test.tsx` | `v2` | grade selection actions, clipboard order and session undo/redo |
@@ -437,6 +474,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-store-contract.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-ui.ts` | `v2` | timeline's dependency on the automation lane overlay and toggle and the "Map channels…" menu item |
 | `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-ui-contract.ts` | `v2` | |
+| `desktop/packages/editor-ui/src/features/timeline/deps/auto-keyframe.ts` | `v2` | timeline's dependency on the rule that turns an edit into a key |
+| `desktop/packages/editor-ui/src/features/timeline/deps/auto-keyframe-contract.ts` | `v2` |  |
 | `desktop/packages/editor-ui/src/features/editor/deps/audio-mixer.ts` | `v2` | editor's dependency on the lazy audio mixer host and its store |
 | `desktop/packages/editor-ui/src/features/editor/deps/audio-mixer-contract.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-buses.test.ts` | `v2` | Vitest spec: audio buses survive session projection, snapshots, rollback, save, and project load |
@@ -472,6 +511,21 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/deps/templates.ts` | `v2` | editor's dependency on the template browser panel |
 | `desktop/packages/editor-ui/src/features/editor/deps/templates-contract.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/composition-control-labels.tsx` | `v2` | kind icons and property names of promoted template controls |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/composition-settings-section.tsx` | `v2` | name, size, background and length of a composition, for the open one and for a selected composition clip |
+| `desktop/packages/editor-ui/src/features/editor/components/transform-parent/transform-parent-candidates.ts` | `v2` | which clips a clip can follow, without cycles, for Motion and the clip inspector |
+| `desktop/packages/editor-ui/src/features/editor/components/transform-parent/transform-parent-candidates.test.ts` | `v2` | Vitest specs for the clips a clip can follow |
+| `desktop/packages/editor-ui/src/features/editor/components/transform-parent/transform-parent-select.tsx` | `v2` | select of the clip to follow, shared by the Motion rows and the clip inspector |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/follow-section.tsx` | `v2` | Follows row of the Transform tab |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/use-shown-items.ts` | `v2` | clips with their animated values under the playhead |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/clip-timing-section.tsx` | `v2` | Start and Duration rows of the clip inspector |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/clip-locks.ts` | `v2` | locked tracks and groups that hold the selected clips |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/clip-locks.test.ts` | `v2` | Vitest specs for the locks of the selected clips |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/composition-3d.ts` | `v2` | whether a composition draws something in 3D, for the collapse switch of a flat clip |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/composition-3d.test.ts` | `v2` | Vitest specs for finding 3D content in a composition |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/clip-lock-note.tsx` | `v2` | note with the Unlock button for clips on a locked track |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/use-open-canvas.ts` | `v2` | canvas of the open composition or of the project, for the clip inspector |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/components/resize-canvas.ts` | `v2` | canvas size after one side is typed, with the proportions kept or not |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/components/resize-canvas.test.ts` | `v2` | Vitest specs for typed canvas sizes |
 | `desktop/packages/editor-ui/src/features/timeline/stores/composition-controls-session.test.ts` | `v2` | Vitest specs for template promotion, instance overrides and package import through the session |
 | `desktop/packages/editor-ui/src/shared/utils/composition-controls.test.ts` | `v2` | Vitest specs for template control schema parity with the Rust session and the template commands |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/templates.json` | `v2` | template browser and template control strings |
@@ -554,6 +608,14 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/expression-diagnostics.ts` | `v2` | diagnostic range slicing, reported value formatting, and which diagnostic the expression editor shows |
 | `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/expression-diagnostics.test.tsx` | `v2` | Vitest specs for diagnostic ranges, value formatting, and the expression editor's diagnostic and Apply states |
 | `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/use-expression-session.ts` | `v2` | debounced `checkExpression` and playhead `expressionReport` queries to the Rust `Session` |
+| `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/dopesheet-header-frame-inputs.test.tsx` | `v2` | Vitest spec: the frame fields store on Enter or blur |
+| `desktop/packages/editor-ui/src/features/timeline/components/keyframe-owner.ts` | `v2` | what the keyframe panel edits: a clip or a 3D camera |
+| `desktop/packages/editor-ui/src/features/timeline/components/keyframe-owner.test.ts` | `v2` | Vitest specs for a camera in the keyframe panel and for keyframes of several clips |
+| `desktop/packages/editor-ui/src/features/timeline/components/paste-keyframes.ts` | `v2` | pastes copied keyframes on every selected clip in one command |
+| `desktop/packages/editor-ui/src/features/timeline/components/graph-ease-toolbar.tsx` | `v2` | value and speed switch, handle link, and ease copy of the keyframe graph |
+| `desktop/packages/editor-ui/src/features/timeline/components/keyframe-key-actions.tsx` | `v2` | ease, curve, clipboard, and delete actions for the selected keyframes, as buttons and as a menu |
+| `desktop/packages/editor-ui/src/features/timeline/stores/scene-cameras.ts` | `v2` | the stored 3D cameras of the open timeline |
+| `desktop/packages/editor-ui/src/features/timeline/stores/stored-keyframes.ts` | `v2` | the stored keyframes behind the ones the editor shows, to ease or remove them |
 | `desktop/packages/editor-ui/src/features/keyframes/components/expression-controls/` | `v2` | Expression Controls inspector (per-kind value editors, rename, remove, add) and its `setExpressionControl` / `removeExpressionControl` commands |
 | `desktop/packages/editor-ui/src/features/keyframes/deps/active-composition.ts` | `v2` | keyframes' dependency on the active composition id |
 | `desktop/packages/editor-ui/src/features/keyframes/deps/active-composition-contract.ts` | `v2` |  |
@@ -767,6 +829,16 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/clip-editing.json` | `v2` | clip, composition, text line and track editing strings |
 | `desktop/packages/electron-main/src/bridge-ipc.ts` | `v2` | Electron main IPC registrations for native bridge handlers |
 | `desktop/packages/electron-main/src/bridge-ipc.test.ts` | `v2` | Vitest specs for Electron main bridge IPC handlers |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/item-patch.ts` | `v2` | typed item-patch helper for clip inspector sections |
@@ -776,6 +848,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section.tsx` | `v2` | clip inspector section for AI Roto and keyer matte controls |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/scene3d-section.tsx` | `v2` | clip inspector section for 3D layers, lights, extrusion, and materials |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/shape-modifiers-section.tsx` | `v2` | clip inspector section for procedural shape modifier stacks |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/auto-orient-section.tsx` | `v2` | clip inspector row that turns a layer along its motion path |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/vfx-tracking-warp-section.tsx` | `v2` | clip inspector section for 2D/3D tracking and warp overlays |
 | `desktop/packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx` | `v2` | toolbar host wiring feature dialogs (workspaces, plugins, interchange, multicam, collect) |
 | `desktop/packages/editor-ui/src/features/docs/pages/28-scene3d-particles-tracking.ts` | `v2` | in-app documentation page for 2.1.0 3D compositor, GPU particles, tracking, and warps |

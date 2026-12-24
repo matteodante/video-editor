@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "オービット",
       "pan": "パン",
-      "dolly": "ドリー",
-      "reset": "リセット"
+      "dolly": "ドリー"
+    },
+    "viewport": {
+      "fit": "シーン全体を表示",
+      "aim": "選択したレイヤーにカメラを向ける",
+      "frame": "選択したレイヤーを画面いっぱいに映す",
+      "focus": "選択したレイヤーにピントを合わせる",
+      "orbitShortcut": "Alt + ドラッグ",
+      "panShortcut": "中ボタンでドラッグ",
+      "dollyShortcut": "マウスホイール",
+      "targetOf": "{{name}} のターゲット",
+      "pathKey": "{{name}}、フレーム {{frame}} のキーフレーム",
+      "noCamera": "このフレームを映すカメラがありません",
+      "cameraLocked": "カメラのトラックがロックされています",
+      "flatView": "平面ビューは回転しません",
+      "cameraHasNoSize": "カメラにはサイズがありません",
+      "lightOnlyMoves": "ライトは移動だけできます"
     },
     "inspector": {
       "layerTitle": "3Dレイヤー",
       "cameraTitle": "3Dカメラ",
+      "nullTitle": "3Dヌル",
+      "nullHint": "ライトやレイヤーを追従させられる見えないオブジェクト",
       "enable3d": "3Dレイヤー",
       "collapseTransformations": "トランスフォームを折りたたむ",
       "position": "位置",
@@ -37,18 +54,15 @@
       "orientation": "方向",
       "sceneTitle": "3Dシーン",
       "cameraName": "カメラ名",
-      "removeCamera": "カメラを削除",
-      "keyframeTime": "キーフレームの時間",
-      "keyframeEasing": "キーフレームのイージング",
-      "keyframeCurve": "カーブを編集",
-      "keyframeLane": "キーフレームの対象",
-      "allKeyframeLanes": "カメラのすべての値"
+      "removeCamera": "カメラを削除"
     },
     "camera": {
+      "enabled": "カメラを有効にする",
       "oneNode": "1ノードカメラ",
       "twoNode": "2ノードカメラ",
       "pointOfInterest": "目標点",
       "focalLength": "焦点距離 (mm)",
+      "filmSize": "センサー幅 (mm)",
       "nearPlane": "ニアクリップ面",
       "farPlane": "ファークリップ面"
     },

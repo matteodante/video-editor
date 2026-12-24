@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "Name",
+      "backgroundHint": "Seen when the composition is open or exported on its own. As a clip its empty areas stay transparent.",
+      "contentDurationHint": "It ends with its last clip. Open it in Motion to give it a length of its own."
+    },
+    "transformHierarchy": {
+      "follows": "Follows",
+      "followsHint": "The clip moves, turns and scales with the one it follows.",
+      "none": "Nothing",
+      "mixed": "Mixed",
+      "controllerOption": "Null: {{name}}"
+    },
+    "textLines": {
+      "count": "{{count}} Lines",
+      "add": "Add line",
+      "newLine": "New line",
+      "moveUp": "Move up: {{name}}",
+      "moveDown": "Move down: {{name}}",
+      "remove": "Remove: {{name}}",
+      "sizeFollows": "The size of the title is animated. A size typed here stops the animation on this line.",
+      "sizeFixed": "This line has a size of its own, so the animated size of the title does not reach it.",
+      "followTitle": "Follow the title"
+    },
+    "clipTiming": {
+      "start": "Start",
+      "duration": "Duration",
+      "hint": "A time, such as 00:02.15, or a frame number"
+    },
+    "clipLock": {
+      "note": "Locked: {{tracks}}. Unlock to change this clip.",
+      "unlock": "Unlock"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "Rename track",
+      "trackName": "Track name"
+    },
+    "keyedField": {
+      "outside": "Animated: put the playhead on the clip to change this value."
+    },
+    "contextMenu": {
+      "rename": "Rename",
+      "clipName": "Clip name",
+      "speed": "Speed",
+      "leaveOutOfExport": "Leave Out of the Export"
+    }
+  }
+}

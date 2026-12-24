@@ -2,7 +2,6 @@ import { useCallback, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
 import {
-  getAnimatablePropertyBaseValue,
   resolveKeyframedScalarValue,
   resolveAnimatedTransform,
 } from '@/features/timeline/deps/keyframes'
@@ -14,6 +13,7 @@ import {
   duplicateVectorKeyframeEntry,
   getEditableVectorProxy,
 } from './keyframe-graph-panel-model'
+import { getOwnerBaseValue, type KeyframeOwner } from './keyframe-owner'
 import type {
   AnimatableProperty,
   ItemKeyframes,
@@ -25,7 +25,7 @@ import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
 import type { TimelineItem } from '@/types/timeline'
 
 interface UseKeyframeScrubAddParams {
-  selectedItemForEditor: TimelineItem | null
+  owner: KeyframeOwner | null
   selectedItemKeyframes: ItemKeyframes | null
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
   vectorBaseTransform: ResolvedTransform | null
@@ -44,7 +44,7 @@ interface UseKeyframeScrubAddParams {
 }
 
 export function useKeyframeScrubAdd({
-  selectedItemForEditor,
+  owner,
   selectedItemKeyframes,
   keyframesByProperty,
   vectorBaseTransform,
@@ -59,13 +59,13 @@ export function useKeyframeScrubAdd({
 }: UseKeyframeScrubAddParams) {
   const handleScrub = useCallback(
     (clipRelativeFrame: number) => {
-      if (!selectedItemForEditor) return
+      if (!owner) return
 
-      const absoluteFrame = selectedItemForEditor.from + clipRelativeFrame
+      const absoluteFrame = owner.from + clipRelativeFrame
 
-      usePlaybackStore.getState().setScrubFrame(absoluteFrame, selectedItemForEditor.id)
+      usePlaybackStore.getState().setScrubFrame(absoluteFrame, owner.id)
     },
-    [selectedItemForEditor],
+    [owner],
   )
   const handleSkim = useCallback(
     (clipRelativeFrame: number | null) => {
@@ -74,13 +74,13 @@ export function useKeyframeScrubAdd({
         if (!keyframeEditorScrubbingRef.current) playback.setPreviewFrame(null)
         return
       }
-      if (!selectedItemForEditor || playback.isPlaying || keyframeEditorScrubbingRef.current) return
+      if (!owner || playback.isPlaying || keyframeEditorScrubbingRef.current) return
       playback.setPreviewFrame(
-        selectedItemForEditor.from + clipRelativeFrame,
-        selectedItemForEditor.id,
+        owner.from + clipRelativeFrame,
+        owner.id,
       )
     },
-    [keyframeEditorScrubbingRef, selectedItemForEditor],
+    [keyframeEditorScrubbingRef, owner],
   )
   const handleScrubStart = useCallback(() => {
     keyframeEditorScrubbingRef.current = true
@@ -95,10 +95,10 @@ export function useKeyframeScrubAdd({
   const addVectorKeyframe = useCallback(
     (property: AnimatableProperty, frame: number): boolean => {
       const proxy = getEditableVectorProxy(property, selectedItemKeyframes)
-      if (!proxy || !selectedItemForEditor || !vectorBaseTransform) return false
+      if (!proxy || !owner || !vectorBaseTransform) return false
       const lane = useKeyframesStore
         .getState()
-        .keyframesByItemId[selectedItemForEditor.id]?.vectorProperties?.find(
+        .keyframesByItemId[owner.id]?.vectorProperties?.find(
           (candidate) => candidate.property === proxy.property,
         )
       if (!lane || lane.keyframes.length === 0) {
@@ -112,10 +112,10 @@ export function useKeyframeScrubAdd({
 
       const resolved = resolveAnimatedTransform(
         vectorBaseTransform,
-        useKeyframesStore.getState().keyframesByItemId[selectedItemForEditor.id],
+        useKeyframesStore.getState().keyframesByItemId[owner.id],
         frame,
         {
-          globalFrame: selectedItemForEditor.from + frame,
+          globalFrame: owner.from + frame,
           canvas,
           getItem: (itemId) => allItemsById[itemId],
           getKeyframes: (itemId) => allKeyframesByItemId[itemId],
@@ -130,7 +130,7 @@ export function useKeyframeScrubAdd({
                 y: toVectorScalePercent(resolved.height, vectorBaseTransform.height),
               }
             : { x: resolved.anchorX, y: resolved.anchorY }
-      timelineActions.upsertVectorKeyframe(selectedItemForEditor.id, proxy.property, {
+      timelineActions.upsertVectorKeyframe(owner.id, proxy.property, {
         frame,
         value,
       })
@@ -143,7 +143,7 @@ export function useKeyframeScrubAdd({
       isVectorFrameBlocked,
       promoteVectorProperty,
       selectedItemKeyframes,
-      selectedItemForEditor,
+      owner,
       t,
       vectorBaseTransform,
     ],
@@ -151,24 +151,24 @@ export function useKeyframeScrubAdd({
 
   const handleAddKeyframe = useCallback(
     (property: AnimatableProperty, frame: number) => {
-      if (!selectedItemForEditor) return
+      if (!owner) return
       if (addVectorKeyframe(property, frame)) return
 
       const propKeyframes = keyframesByProperty[property] ?? []
-      const baseValue = getAnimatablePropertyBaseValue(selectedItemForEditor, property, canvas)
+      const baseValue = getOwnerBaseValue(owner, property, canvas)
       const value = resolveKeyframedScalarValue(propKeyframes, frame, baseValue, {
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         property,
-        globalFrame: selectedItemForEditor.from + frame,
+        globalFrame: owner.from + frame,
       })
 
-      timelineActions.addKeyframe(selectedItemForEditor.id, property, frame, value)
+      timelineActions.addKeyframe(owner.id, property, frame, value)
     },
-    [addVectorKeyframe, canvas, keyframesByProperty, selectedItemForEditor],
+    [addVectorKeyframe, canvas, keyframesByProperty, owner],
   )
   const handleDuplicateKeyframes = useCallback(
     (entries: Array<{ ref: KeyframeRef; frame: number; value: number }>) => {
-      if (!selectedItemForEditor || entries.length === 0) return
+      if (!owner || entries.length === 0) return
 
       const insertedVectorRefs: KeyframeRef[] = []
       const duplicatedVectorKeys = new Set<string>()
@@ -180,7 +180,7 @@ export function useKeyframeScrubAdd({
             frame,
             value,
             proxy,
-            itemId: selectedItemForEditor.id,
+            itemId: owner.id,
             itemKeyframes: selectedItemKeyframes ?? undefined,
             baseTransform: vectorBaseTransform,
             duplicatedKeys: duplicatedVectorKeys,
@@ -198,7 +198,7 @@ export function useKeyframeScrubAdd({
 
         return [
           {
-            itemId: selectedItemForEditor.id,
+            itemId: owner.id,
             property: ref.property,
             frame,
             value,
@@ -210,7 +210,7 @@ export function useKeyframeScrubAdd({
 
       const insertedIds = payloads.length > 0 ? timelineActions.addKeyframes(payloads) : []
       const insertedRefs = insertedIds.map((keyframeId, index) => ({
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         property: payloads[index]!.property,
         keyframeId,
       }))
@@ -223,7 +223,7 @@ export function useKeyframeScrubAdd({
     [
       keyframesByProperty,
       selectKeyframes,
-      selectedItemForEditor,
+      owner,
       selectedItemKeyframes,
       vectorBaseTransform,
     ],

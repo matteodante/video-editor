@@ -1,18 +1,16 @@
 import type { TFunction } from 'i18next'
 import {
   buildVectorPromotionPlan,
-  getAnimatablePropertyBaseValue,
   resolveKeyframedScalarValue,
   remapLegacyVectorPromotionIdentities,
-  resolveAnimatedTransform,
   type getTransitionBlockedRanges,
 } from '@/features/timeline/deps/keyframes'
 import {
   findStoredVectorKeyframe,
   getEditorVectorKeyframeId,
+  getLegacyVectorKeyframeId,
   getStoredVectorKeyframeId,
   getVectorPropertyProxy,
-  VECTOR_PROPERTY_PAIRS,
   toVectorScalePercent,
   type VectorPropertyProxy,
 } from '@/features/timeline/deps/keyframes-contract'
@@ -28,7 +26,6 @@ import type {
   EasingType,
   ItemKeyframes,
   Keyframe,
-  KeyframeClipboard,
   KeyframeRef,
   PropertyKeyframes,
   VectorAnimatableProperty,
@@ -39,6 +36,7 @@ import type { TimelineItem } from '@/types/timeline'
 import * as timelineActions from '../stores/actions'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { isVectorPropertySeparated, resolveEditorScalarLane } from './edit-keyframe-panel-model'
+import { getOwnerBaseValue, type KeyframeOwner } from './keyframe-owner'
 
 export function getEditableVectorProxy(
   property: AnimatableProperty,
@@ -135,192 +133,10 @@ export function duplicateVectorKeyframeEntry(params: {
   }
 }
 
-type ClipboardKey = KeyframeClipboard['keyframes'][number]
-type ScalarPastePayload = ClipboardKey & { itemId: string }
-type VectorPastePayload = ClipboardKey & {
-  vectorProperty: VectorAnimatableProperty
-  axis: 'x' | 'y'
-}
-
 export const VECTOR_COMPOUND_PRIMARY: Record<VectorAnimatableProperty, 'x' | 'width' | 'anchorX'> = {
   position: 'x',
   scale: 'width',
   anchor: 'anchorX',
-}
-
-function isPastePropertySupported(
-  availableProperties: AnimatableProperty[],
-  property: AnimatableProperty,
-  vector: VectorPropertyProxy | null,
-): boolean {
-  if (availableProperties.includes(property)) return true
-  if (!vector) return false
-  return availableProperties.includes(VECTOR_COMPOUND_PRIMARY[vector.property])
-}
-
-export function buildKeyframePastePlan(params: {
-  clipboard: KeyframeClipboard
-  item: TimelineItem
-  anchorFrame: number
-  availableProperties: AnimatableProperty[]
-  blockedRanges: ReturnType<typeof getTransitionBlockedRanges>
-  supportsVectors: boolean
-  baseTransform?: Pick<ResolvedTransform, 'width' | 'height'> | null
-  itemKeyframes?: ItemKeyframes | null
-}): {
-  scalarPayloads: ScalarPastePayload[]
-  vectorPayloads: VectorPastePayload[]
-  skippedUnsupported: number
-  skippedBlocked: number
-  skippedCollision: number
-  skippedOutside: number
-} {
-  const scalarPayloads: ScalarPastePayload[] = []
-  const vectorPayloads: VectorPastePayload[] = []
-  let skippedUnsupported = 0
-  let skippedBlocked = 0
-  let skippedCollision = 0
-  let skippedOutside = 0
-  const targets = new Set<string>()
-  for (const keyframe of params.clipboard.keyframes) {
-    const proxy = getVectorPropertyProxy(keyframe.property)
-    const vector = params.supportsVectors && proxy && !isVectorPropertySeparated(params.itemKeyframes, proxy.property)
-      ? proxy : null
-    const axes = keyframe.vector && proxy
-      ? VECTOR_PROPERTY_PAIRS.find((pair) => pair.property === proxy.property)
-      : undefined
-    // A separated lane must accept both components or the whole diamond is skipped.
-    const canSplit = axes && params.availableProperties.includes(axes.primary) &&
-      params.availableProperties.includes(axes.secondary) &&
-      (axes.property !== 'scale' || params.baseTransform)
-    if (!isPastePropertySupported(params.availableProperties, keyframe.property, vector) ||
-        (keyframe.vector && !vector && !canSplit)) {
-      skippedUnsupported += 1
-      continue
-    }
-    const frame = params.anchorFrame + keyframe.frame
-    if (frame < 0 || frame >= params.item.durationInFrames) {
-      skippedOutside += 1
-      continue
-    }
-    if (params.blockedRanges.some((r) => frame >= r.start && frame < r.end)) {
-      skippedBlocked += 1
-      continue
-    }
-    const destinations = (axes ? [axes.primary, axes.secondary] : [keyframe.property])
-      .map((property) => `${property}:${frame}`)
-    if (destinations.some((target) => targets.has(target))) {
-      skippedCollision += 1
-      continue
-    }
-    for (const target of destinations) targets.add(target)
-    if (vector) {
-      vectorPayloads.push({ ...keyframe, frame, vectorProperty: vector.property, axis: vector.axis })
-    } else if (keyframe.vector && axes) {
-      const { x, y } = keyframe.vector.value
-      const { easing, easingConfig } = keyframe
-      const base = axes.property === 'scale' ? params.baseTransform : null
-      const common = { itemId: params.item.id, frame, easing, easingConfig }
-      scalarPayloads.push(
-        { ...common, property: axes.primary, value: base ? base.width * (x / 100) : x },
-        { ...common, property: axes.secondary, value: base ? base.height * (y / 100) : y },
-      )
-    } else {
-      scalarPayloads.push({ ...keyframe, frame, itemId: params.item.id })
-    }
-  }
-  return { scalarPayloads, vectorPayloads, skippedUnsupported, skippedBlocked, skippedCollision, skippedOutside }
-}
-
-// Mutates the draft inside the single paste command. A vector key is one diamond,
-// even when the editor selected it through only one axis.
-export function pasteVectorKeyframePayload(params: {
-  payload: VectorPastePayload
-  item: TimelineItem
-  baseTransform: ReturnType<typeof resolveTransform>
-  canvas: CanvasSettings
-  getItem: (itemId: string) => TimelineItem | undefined
-  getKeyframes: (itemId: string) => ItemKeyframes | undefined
-}): KeyframeRef | null {
-  const itemKeyframes = params.getKeyframes(params.item.id)
-  const { vector, axis, vectorProperty, frame, easing, easingConfig } = params.payload
-  const axisValue = vectorProperty === 'scale'
-    ? toVectorScalePercent(params.payload.value, axis === 'x' ? params.baseTransform.width : params.baseTransform.height)
-    : params.payload.value
-  const lane = itemKeyframes?.vectorProperties?.find(
-    (candidate) => candidate.property === vectorProperty,
-  )
-  if (!lane?.keyframes.length) {
-    const plan = buildVectorPromotionPlan({
-      property: vectorProperty,
-      itemKeyframes,
-      baseTransform: params.baseTransform,
-      includeFrame: frame,
-    })
-    const target = plan.vectorProperty.keyframes.find((keyframe) => keyframe.frame === frame)
-    if (!target) return null
-    target.value = vector?.value ?? { ...target.value, [axis]: axisValue }
-    target.spatial = vector?.spatial
-    target.temporalEase = vector?.temporalEase
-    target.easing = easing
-    target.easingConfig = easingConfig
-    applyVectorPromotion({ itemId: params.item.id, plan, commit: false })
-    return {
-      itemId: params.item.id,
-      property: params.payload.property,
-      keyframeId: getEditorVectorKeyframeId(target.id, axis),
-    }
-  }
-
-  let value = vector?.value
-  if (!value) {
-    const existing = lane.keyframes.find((key) => key.frame === frame)
-    const resolved = resolveAnimatedTransform(params.baseTransform, itemKeyframes, frame, {
-      globalFrame: params.item.from + frame, canvas: params.canvas,
-      getItem: params.getItem, getKeyframes: params.getKeyframes,
-    })
-    const fallback = vectorProperty === 'position'
-      ? { x: resolved.x, y: resolved.y }
-      : vectorProperty === 'anchor'
-        ? { x: resolved.anchorX, y: resolved.anchorY }
-        : {
-            x: toVectorScalePercent(resolved.width, params.baseTransform.width),
-            y: toVectorScalePercent(resolved.height, params.baseTransform.height),
-          }
-    value = { ...(existing?.value ?? fallback), [axis]: axisValue }
-  }
-  const keyframeId = useKeyframesStore.getState()._upsertVectorKeyframe(params.item.id, vectorProperty, {
-    frame, value, easing, easingConfig,
-    temporalEase: vector?.temporalEase, spatial: vector?.spatial,
-  })
-  return {
-    itemId: params.item.id,
-    property: params.payload.property,
-    keyframeId: getEditorVectorKeyframeId(keyframeId, axis),
-  }
-}
-
-export function buildPasteSkipReasons(
-  t: TFunction,
-  skippedUnsupported: number,
-  skippedBlocked: number,
-  skippedOutside: number,
-  skippedCollision: number,
-): string[] {
-  const reasons: string[] = []
-  if (skippedUnsupported > 0) {
-    reasons.push(t('timeline.keyframeEditor.reasonUnsupported', { count: skippedUnsupported }))
-  }
-  if (skippedBlocked > 0) {
-    reasons.push(t('timeline.keyframeEditor.transitionBlocked'))
-  }
-  if (skippedCollision > 0) {
-    reasons.push(t('timeline.keyframeEditor.reasonBlocked', { count: skippedCollision }))
-  }
-  if (skippedOutside > 0) {
-    reasons.push(t('timeline.keyframeEditor.trimmedKeyframesDetail', { count: skippedOutside }))
-  }
-  return reasons
 }
 
 export function recordPromotedVectorDragIds(
@@ -390,7 +206,7 @@ export function promoteLegacyVectorEntryForMove(params: {
   return identityRemap
 }
 
-function applyScalarKeyframeMove(
+export function applyScalarKeyframeMove(
   entry: KeyframeMoveEntry,
   itemKeyframes: ItemKeyframes | undefined,
   blockedRanges: ReturnType<typeof getTransitionBlockedRanges>,
@@ -502,8 +318,10 @@ export function clampFrameToBlockedRanges(
 
 export type KeyframeEditorSurface = 'default' | 'edit' | 'motion'
 
-export function supportsVectorTransform(item: TimelineItem | null): item is TimelineItem {
-  return Boolean(item && item.type !== 'audio' && item.type !== 'adjustment')
+export function supportsVectorTransform(owner: KeyframeOwner | null): owner is TimelineItem {
+  return Boolean(
+    owner && owner.type !== 'camera' && owner.type !== 'audio' && owner.type !== 'adjustment',
+  )
 }
 
 export function getBezierEditorEasing(_easing: EasingType | undefined): EasingType {
@@ -571,7 +389,7 @@ function getVectorEditorLane(
       property,
       itemKeyframes: itemKeyframes ?? undefined,
       baseTransform,
-      createId: (frame) => `legacy-${property}-${frame}`,
+      createId: (frame) => getLegacyVectorKeyframeId(property, frame),
     }).vectorProperty
   )
 }
@@ -648,12 +466,12 @@ function trimEditorKeyframesToDuration(
 
 export function buildEditorKeyframesByProperty(params: {
   properties: AnimatableProperty[]
-  item: TimelineItem | null
+  owner: KeyframeOwner | null
   itemKeyframes: ItemKeyframes | null | undefined
   canvas: CanvasSettings
   trimToItemBounds: boolean
 }): Partial<Record<AnimatableProperty, Keyframe[]>> {
-  if (!params.item) return {}
+  if (!params.owner) return {}
   const stored = new Map(
     (params.itemKeyframes?.properties ?? []).map((property) => [
       property.property,
@@ -663,15 +481,15 @@ export function buildEditorKeyframesByProperty(params: {
   const result = Object.fromEntries(
     params.properties.map((property) => [property, stored.get(property) ?? []]),
   ) as Partial<Record<AnimatableProperty, Keyframe[]>>
-  if (supportsVectorTransform(params.item)) {
+  if (supportsVectorTransform(params.owner)) {
     addVectorProxyKeyframes(
       result,
       params.itemKeyframes,
-      resolveTransform(params.item, params.canvas, getSourceDimensions(params.item)),
+      resolveTransform(params.owner, params.canvas, getSourceDimensions(params.owner)),
       params.canvas.fps,
     )
   }
-  if (params.trimToItemBounds) trimEditorKeyframesToDuration(result, params.item.durationInFrames)
+  if (params.trimToItemBounds) trimEditorKeyframesToDuration(result, params.owner.durationInFrames)
   return result
 }
 
@@ -775,54 +593,6 @@ export function updateStoredVectorKeyframe(params: {
   useKeyframesStore
     .getState()
     ._updateVectorKeyframe(params.itemId, params.property, params.keyframeId, params.updates)
-}
-
-export function removeStoredVectorRef(params: {
-  ref: KeyframeRef
-  proxy: { property: VectorAnimatableProperty; axis: 'x' | 'y' }
-  itemKeyframes: ItemKeyframes | undefined
-  removedKeys: Set<string>
-}): boolean {
-  const storedId = getStoredVectorKeyframeId(params.ref.keyframeId, params.proxy.axis)
-  const keyframe = findStoredVectorKeyframe(params.itemKeyframes, params.proxy.property, storedId)
-  if (!keyframe) return false
-  const key = `${params.proxy.property}:${storedId}`
-  if (params.removedKeys.has(key)) return true
-  timelineActions.removeVectorKeyframe(params.ref.itemId, params.proxy.property, storedId)
-  params.removedKeys.add(key)
-  return true
-}
-
-export function promoteAndRemoveLegacyVectorRef(params: {
-  ref: KeyframeRef
-  proxy: { property: VectorAnimatableProperty; axis: 'x' | 'y' }
-  keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
-  itemKeyframes: ItemKeyframes | undefined
-  baseTransform: ResolvedTransform
-  removedKeys: Set<string>
-}): boolean {
-  const previewKeyframe = params.keyframesByProperty[params.ref.property]?.find(
-    (keyframe) => keyframe.id === params.ref.keyframeId,
-  )
-  if (!previewKeyframe) return false
-  const key = `${params.proxy.property}:frame:${previewKeyframe.frame}`
-  if (params.removedKeys.has(key)) return true
-  const promotion = buildLegacyVectorPromotionAtFrame({
-    property: params.proxy.property,
-    itemKeyframes: params.itemKeyframes,
-    baseTransform: params.baseTransform,
-    frame: previewKeyframe.frame,
-  })
-  if (!promotion) return false
-  promotion.plan.vectorProperty = {
-    ...promotion.plan.vectorProperty,
-    keyframes: promotion.plan.vectorProperty.keyframes.filter(
-      (keyframe) => keyframe.frame !== previewKeyframe.frame,
-    ),
-  }
-  applyVectorPromotion({ itemId: params.ref.itemId, plan: promotion.plan, commit: true })
-  params.removedKeys.add(key)
-  return true
 }
 
 export function selectPromotedVectorKeyframe(params: {
@@ -942,7 +712,7 @@ function findSelectedPropertyValue(selectedKeyframes: SelectedEditorKeyframe[], 
 }
 
 export function buildCurrentPropertyValues(params: {
-  item: TimelineItem
+  owner: KeyframeOwner
   properties: AnimatableProperty[]
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
   selectedKeyframes: SelectedEditorKeyframe[]
@@ -963,8 +733,8 @@ export function buildCurrentPropertyValues(params: {
       resolveKeyframedScalarValue(
         params.keyframesByProperty[property] ?? [],
         params.relativeFrame,
-        getAnimatablePropertyBaseValue(params.item, property, params.canvas),
-        { itemId: params.item.id, property, globalFrame: params.item.from + params.relativeFrame },
+        getOwnerBaseValue(params.owner, property, params.canvas),
+        { itemId: params.owner.id, property, globalFrame: params.owner.from + params.relativeFrame },
       )
   }
   return values

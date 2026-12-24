@@ -9,23 +9,22 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import {
-  applyKeyedAndStored,
+  storeTypedTransforms,
   updateItemsTransformMap,
   useItemsStore,
   useKeyframesStore,
+  type TypedTransform,
 } from '@/features/editor/deps/timeline-store'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { resolveTransform, getSourceDimensions } from '@/features/editor/deps/composition-runtime'
 import type { EvaluatedItemAtFrame } from '@editor/host-bridge'
 import {
-  getAutoKeyframeOperation as getAutoKeyframeOp,
-  type AutoKeyframeOperation,
   resolveAnimatedTransform,
   KeyframeToggle,
   useSessionEvaluatedItems,
 } from '@/features/editor/deps/keyframes'
 import { PropertySection, PropertyRow, NumberInput, SliderInput } from '../components'
 import { MediaFitRow } from './media-fit-row'
-import { applyAutoKeyframedTransformChange } from './auto-keyframe-transform'
 import { useKeyframesByItemId } from './use-keyframes-by-item-id'
 import { demixValue } from '../utils'
 
@@ -50,6 +49,8 @@ type TransformValues = {
   anchorY: number
   rotation: number
 }
+
+const RESET_TOLERANCE = 0.5
 
 const MemoizedKeyframeToggle = memo(KeyframeToggle)
 
@@ -190,7 +191,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
   const displayedValue = liveValue ?? canonicalValue
 
   return (
-    <div className="flex flex-1 items-center gap-0.5">
+    <div className="flex min-w-0 grow basis-32 items-center gap-0.5">
       <NumberInput
         value={displayedValue}
         onChange={onChange}
@@ -198,7 +199,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
         label={axis.toUpperCase()}
         unit="px"
         step={1}
-        className="flex-1"
+        className="flex-1 min-w-0"
       />
       <MemoizedKeyframeToggle
         itemIds={itemIds}
@@ -357,19 +358,55 @@ export const LayoutSection = memo(function LayoutSection({
     return height > 0 ? width / height : 1
   }, [width, height])
 
-  const getAutoKeyframeOperation = useCallback(
+  const storeTransforms = useCallback(
     (
-      itemId: string,
-      property: 'x' | 'y' | 'width' | 'height' | 'anchorX' | 'anchorY' | 'rotation' | 'opacity',
-      value: number,
-    ): AutoKeyframeOperation | null => {
-      const item = itemsById.get(itemId)
-      if (!item) return null
-
-      const itemKeyframes = keyframesByItemId.get(itemId) ?? undefined
-      return getAutoKeyframeOp(item, itemKeyframes, property, value, currentFrame)
+      valuesById: ReadonlyMap<string, Partial<TransformValues>>,
+      storeRest: (rest: Map<string, Partial<TransformProperties>>) => void = updateItemsTransformMap,
+    ) => {
+      const typed = new Map<string, TypedTransform>()
+      for (const [id, values] of valuesById) {
+        const item = itemsById.get(id)
+        if (!item) continue
+        typed.set(id, {
+          values,
+          shown: resolvedTransformsByItem.get(id) ?? {},
+          base: resolveTransform(item, canvas, getSourceDimensions(item)),
+        })
+      }
+      storeTypedTransforms(typed, storeRest)
     },
-    [currentFrame, itemsById, keyframesByItemId],
+    [canvas, itemsById, resolvedTransformsByItem],
+  )
+
+  const changeTransform = useCallback(
+    (ids: readonly string[], values: Partial<TransformValues>) => {
+      storeTransforms(new Map(ids.map((id) => [id, values])))
+      queueMicrotask(() => clearPreview())
+    },
+    [clearPreview, storeTransforms],
+  )
+
+  const resetTransform = useCallback(
+    (
+      targets: readonly TimelineItem[],
+      getDefaults: (item: TimelineItem, shown: TransformValues) => Partial<TransformValues>,
+      storeRest?: (rest: Map<string, Partial<TransformProperties>>) => void,
+    ) => {
+      const changed = new Map<string, Partial<TransformValues>>()
+      for (const item of targets) {
+        const shown = resolvedTransformsByItem.get(item.id)
+        if (!shown) continue
+        const values = Object.fromEntries(
+          Object.entries(getDefaults(item, shown)).filter(
+            ([key, value]) => Math.abs(shown[key as keyof TransformValues] - value) > RESET_TOLERANCE,
+          ),
+        )
+        if (Object.keys(values).length > 0) changed.set(item.id, values)
+      }
+      storeTransforms(changed, storeRest)
+      queueMicrotask(clearTransformUiState)
+    },
+    [clearTransformUiState, resolvedTransformsByItem, storeTransforms],
   )
 
   const handleXLiveChange = useCallback(
@@ -384,21 +421,8 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleXChange = useCallback(
-    (value: number) => {
-      applyAutoKeyframedTransformChange({
-        itemIds,
-        updates: { x: value },
-        getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'x', value),
-        onTransformChange,
-      })
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      itemIds,
-      onTransformChange,
-      clearPreview,
-      getAutoKeyframeOperation,
-    ],
+    (value: number) => changeTransform(itemIds, { x: value }),
+    [changeTransform, itemIds],
   )
 
   const handleYLiveChange = useCallback(
@@ -413,21 +437,8 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleYChange = useCallback(
-    (value: number) => {
-      applyAutoKeyframedTransformChange({
-        itemIds,
-        updates: { y: value },
-        getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'y', value),
-        onTransformChange,
-      })
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      itemIds,
-      onTransformChange,
-      clearPreview,
-      getAutoKeyframeOperation,
-    ],
+    (value: number) => changeTransform(itemIds, { y: value }),
+    [changeTransform, itemIds],
   )
 
   const handleWidthLiveChange = useCallback(
@@ -447,44 +458,12 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleWidthChange = useCallback(
-    (value: number) => {
-      const newHeight =
-        aspectLocked && height !== 'mixed' ? Math.round(value / currentAspectRatio) : null
-      const autoOps: AutoKeyframeOperation[] = []
-      const fallbackUpdates = new Map<string, Partial<TransformProperties>>()
-      for (const itemId of itemIds) {
-        const widthOperation = getAutoKeyframeOperation(itemId, 'width', value)
-        const heightOperation =
-          newHeight !== null ? getAutoKeyframeOperation(itemId, 'height', newHeight) : null
-        if (widthOperation) autoOps.push(widthOperation)
-        if (heightOperation) autoOps.push(heightOperation)
-        const updates: Partial<TransformProperties> = {}
-        if (!widthOperation) {
-          updates.width = value
-        }
-        if (newHeight !== null && !heightOperation) {
-          updates.height = newHeight
-        }
-        if (Object.keys(updates).length > 0) {
-          fallbackUpdates.set(itemId, updates)
-        }
-      }
-      applyKeyedAndStored(
-        autoOps,
-        fallbackUpdates.size > 0
-          ? () => updateItemsTransformMap(fallbackUpdates, { operation: 'resize' })
-          : null,
-      )
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      itemIds,
-      clearPreview,
-      aspectLocked,
-      height,
-      currentAspectRatio,
-      getAutoKeyframeOperation,
-    ],
+    (value: number) =>
+      changeTransform(itemIds, {
+        width: value,
+        ...(aspectLocked && height !== 'mixed' && { height: Math.round(value / currentAspectRatio) }),
+      }),
+    [aspectLocked, changeTransform, currentAspectRatio, height, itemIds],
   )
 
   const handleHeightLiveChange = useCallback(
@@ -504,44 +483,12 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleHeightChange = useCallback(
-    (value: number) => {
-      const newWidth =
-        aspectLocked && width !== 'mixed' ? Math.round(value * currentAspectRatio) : null
-      const autoOps: AutoKeyframeOperation[] = []
-      const fallbackUpdates = new Map<string, Partial<TransformProperties>>()
-      for (const itemId of itemIds) {
-        const heightOperation = getAutoKeyframeOperation(itemId, 'height', value)
-        const widthOperation =
-          newWidth !== null ? getAutoKeyframeOperation(itemId, 'width', newWidth) : null
-        if (heightOperation) autoOps.push(heightOperation)
-        if (widthOperation) autoOps.push(widthOperation)
-        const updates: Partial<TransformProperties> = {}
-        if (!heightOperation) {
-          updates.height = value
-        }
-        if (newWidth !== null && !widthOperation) {
-          updates.width = newWidth
-        }
-        if (Object.keys(updates).length > 0) {
-          fallbackUpdates.set(itemId, updates)
-        }
-      }
-      applyKeyedAndStored(
-        autoOps,
-        fallbackUpdates.size > 0
-          ? () => updateItemsTransformMap(fallbackUpdates, { operation: 'resize' })
-          : null,
-      )
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      itemIds,
-      clearPreview,
-      aspectLocked,
-      width,
-      currentAspectRatio,
-      getAutoKeyframeOperation,
-    ],
+    (value: number) =>
+      changeTransform(itemIds, {
+        height: value,
+        ...(aspectLocked && width !== 'mixed' && { width: Math.round(value * currentAspectRatio) }),
+      }),
+    [aspectLocked, changeTransform, currentAspectRatio, itemIds, width],
   )
 
   const handleRotationLiveChange = useCallback(
@@ -556,21 +503,8 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleRotationChange = useCallback(
-    (value: number) => {
-      applyAutoKeyframedTransformChange({
-        itemIds,
-        updates: { rotation: value },
-        getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'rotation', value),
-        onTransformChange,
-      })
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      itemIds,
-      onTransformChange,
-      clearPreview,
-      getAutoKeyframeOperation,
-    ],
+    (value: number) => changeTransform(itemIds, { rotation: value }),
+    [changeTransform, itemIds],
   )
 
   const handleAnchorXLiveChange = useCallback(
@@ -586,22 +520,8 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleAnchorXChange = useCallback(
-    (value: number) => {
-      if (mediaTransformItemIds.length === 0) return
-      applyAutoKeyframedTransformChange({
-        itemIds: mediaTransformItemIds,
-        updates: { anchorX: value },
-        getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'anchorX', value),
-        onTransformChange,
-      })
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      clearPreview,
-      getAutoKeyframeOperation,
-      mediaTransformItemIds,
-      onTransformChange,
-    ],
+    (value: number) => changeTransform(mediaTransformItemIds, { anchorX: value }),
+    [changeTransform, mediaTransformItemIds],
   )
 
   const handleAnchorYLiveChange = useCallback(
@@ -617,103 +537,37 @@ export const LayoutSection = memo(function LayoutSection({
   )
 
   const handleAnchorYChange = useCallback(
-    (value: number) => {
-      if (mediaTransformItemIds.length === 0) return
-      applyAutoKeyframedTransformChange({
-        itemIds: mediaTransformItemIds,
-        updates: { anchorY: value },
-        getOperation: (itemId) => getAutoKeyframeOperation(itemId, 'anchorY', value),
-        onTransformChange,
-      })
-      queueMicrotask(() => clearPreview())
-    },
-    [
-      clearPreview,
-      getAutoKeyframeOperation,
-      mediaTransformItemIds,
-      onTransformChange,
-    ],
+    (value: number) => changeTransform(mediaTransformItemIds, { anchorY: value }),
+    [changeTransform, mediaTransformItemIds],
   )
 
   const mediaById = useMediaLibraryStore((s) => s.mediaById)
 
-  const handleResetScale = useCallback(() => {
-    const tolerance = 0.5
-
-    items.forEach((item) => {
-      const sourceDimensions = getSourceDimensions(item)
-      const resolved = resolveTransform(item, canvas, sourceDimensions)
-
-      if (item.type === 'shape' || item.type === 'text') {
-        const size = Math.min(resolved.width, resolved.height)
-        const updates: Partial<TransformProperties> = {}
-
-        if (Math.abs(resolved.width - size) > tolerance) {
-          updates.width = size
+  const handleResetScale = useCallback(
+    () =>
+      resetTransform(items, (item) => {
+        const source = getSourceDimensions(item)
+        if (item.type === 'shape' || item.type === 'text') {
+          const base = resolveTransform(item, canvas, source)
+          const size = Math.min(base.width, base.height)
+          return { width: size, height: size }
         }
-        if (Math.abs(resolved.height - size) > tolerance) {
-          updates.height = size
-        }
+        const media = item.mediaId ? mediaById[item.mediaId] : undefined
+        const { width: w, height: h } = source ?? media ?? {}
+        return w && h ? { width: w, height: h } : {}
+      }),
+    [canvas, items, mediaById, resetTransform],
+  )
 
-        if (Object.keys(updates).length > 0) {
-          onTransformChange([item.id], updates)
-        }
-        return
-      }
+  const handleResetPosition = useCallback(
+    () => resetTransform(items, () => ({ x: 0, y: 0 })),
+    [items, resetTransform],
+  )
 
-      let source = getSourceDimensions(item)
-
-      if (!source && item.mediaId) {
-        const media = mediaById[item.mediaId]
-        if (media && media.width && media.height) {
-          source = { width: media.width, height: media.height }
-        }
-      }
-
-      if (!source) return
-
-      const updates: Partial<TransformProperties> = {}
-      if (Math.abs(resolved.width - source.width) > tolerance) {
-        updates.width = source.width
-      }
-      if (Math.abs(resolved.height - source.height) > tolerance) {
-        updates.height = source.height
-      }
-
-      if (Object.keys(updates).length === 0) return
-
-      onTransformChange([item.id], updates)
-    })
-    queueMicrotask(clearTransformUiState)
-  }, [items, onTransformChange, mediaById, canvas, clearTransformUiState])
-
-  const handleResetPosition = useCallback(() => {
-    const tolerance = 0.5
-    items.forEach((item) => {
-      const sourceDimensions = getSourceDimensions(item)
-      const resolved = resolveTransform(item, canvas, sourceDimensions)
-
-      const updates: Partial<TransformProperties> = {}
-      if (Math.abs(resolved.x) > tolerance) updates.x = 0
-      if (Math.abs(resolved.y) > tolerance) updates.y = 0
-
-      if (Object.keys(updates).length === 0) return
-      onTransformChange([item.id], updates)
-    })
-    queueMicrotask(clearTransformUiState)
-  }, [items, onTransformChange, canvas, clearTransformUiState])
-
-  const handleResetRotation = useCallback(() => {
-    const tolerance = 0.5
-    items.forEach((item) => {
-      const sourceDimensions = getSourceDimensions(item)
-      const resolved = resolveTransform(item, canvas, sourceDimensions)
-
-      if (Math.abs(resolved.rotation) <= tolerance) return
-      onTransformChange([item.id], { rotation: 0 })
-    })
-    queueMicrotask(clearTransformUiState)
-  }, [items, onTransformChange, canvas, clearTransformUiState])
+  const handleResetRotation = useCallback(
+    () => resetTransform(items, () => ({ rotation: 0 })),
+    [items, resetTransform],
+  )
 
   const handleFlipHorizontalChange = useCallback(
     (checked: boolean) => {
@@ -731,25 +585,34 @@ export const LayoutSection = memo(function LayoutSection({
     [mediaTransformItemIds, onTransformChange],
   )
 
-  const handleResetAnchor = useCallback(() => {
-    if (mediaTransformItems.length === 0) return
-    const needsReset = mediaTransformItems.some(
-      (item) => item.transform?.anchorX !== undefined || item.transform?.anchorY !== undefined,
-    )
-    if (needsReset) {
-      onTransformChange(mediaTransformItemIds, {
-        anchorX: undefined,
-        anchorY: undefined,
-      })
-    }
-    queueMicrotask(clearTransformUiState)
-  }, [clearTransformUiState, mediaTransformItemIds, mediaTransformItems, onTransformChange])
+  const handleResetAnchor = useCallback(
+    () =>
+      resetTransform(
+        mediaTransformItems,
+        (_, shown) => ({ anchorX: shown.width / 2, anchorY: shown.height / 2 }),
+        // Without a value of its own the anchor stays in the middle when the size changes.
+        (rest) =>
+          updateItemsTransformMap(
+            new Map(
+              Array.from(rest, ([id, values]) => [
+                id,
+                Object.fromEntries(Object.keys(values).map((key) => [key, undefined])),
+              ]),
+            ),
+          ),
+      ),
+    [mediaTransformItems, resetTransform],
+  )
 
   return (
     <PropertySection title={t('editor.layoutSection.transform')} icon={Move} defaultOpen={true}>
       {/* Position */}
       <PropertyRow label={t('editor.layoutSection.position')}>
-        <div className="flex items-start gap-1 w-full">
+        <KeyedField
+          itemIds={itemIds}
+          property={['x', 'y']}
+          className="flex items-start gap-1 w-full"
+        >
           <div className="flex flex-1 min-w-0 flex-wrap gap-1">
             <PositionAxisControl
               axis="x"
@@ -775,78 +638,86 @@ export const LayoutSection = memo(function LayoutSection({
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </Button>
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       {/* Dimensions */}
       <PropertyRow label={t('editor.layoutSection.size')}>
-        <div className="flex flex-wrap items-center gap-1 w-full">
-          <NumberInput
-            value={width}
-            onChange={handleWidthChange}
-            onLiveChange={handleWidthLiveChange}
-            label="W"
-            unit="px"
-            min={1}
-            max={7680}
-            step={1}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property="width"
-            currentValue={demixValue(width, 100)}
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            className={`h-7 w-7 flex-shrink-0 ${aspectLocked ? 'text-primary' : ''}`}
-            onClick={onAspectLockToggle}
-            title={
-              aspectLocked
-                ? t('editor.layoutSection.unlockAspect')
-                : t('editor.layoutSection.lockAspect')
-            }
-          >
-            {aspectLocked ? (
-              <Link2 className="w-3.5 h-3.5" />
-            ) : (
-              <Link2Off className="w-3.5 h-3.5" />
-            )}
-          </Button>
-          <NumberInput
-            value={height}
-            onChange={handleHeightChange}
-            onLiveChange={handleHeightLiveChange}
-            label="H"
-            unit="px"
-            min={1}
-            max={7680}
-            step={1}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property="height"
-            currentValue={demixValue(height, 100)}
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 flex-shrink-0"
-            onClick={handleResetScale}
-            title={t('editor.layoutSection.resetSize')}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </Button>
-        </div>
+        <KeyedField
+          itemIds={itemIds}
+          property={['width', 'height']}
+          className="flex flex-wrap gap-1 w-full"
+        >
+          <div className="flex min-w-0 grow basis-40 items-center gap-1">
+            <NumberInput
+              value={width}
+              onChange={handleWidthChange}
+              onLiveChange={handleWidthLiveChange}
+              label="W"
+              unit="px"
+              min={1}
+              max={7680}
+              step={1}
+              className="flex-1 min-w-0"
+            />
+            <KeyframeToggle
+              itemIds={itemIds}
+              property="width"
+              currentValue={demixValue(width, 100)}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className={`h-7 w-7 flex-shrink-0 ${aspectLocked ? 'text-primary' : ''}`}
+              onClick={onAspectLockToggle}
+              title={
+                aspectLocked
+                  ? t('editor.layoutSection.unlockAspect')
+                  : t('editor.layoutSection.lockAspect')
+              }
+            >
+              {aspectLocked ? (
+                <Link2 className="w-3.5 h-3.5" />
+              ) : (
+                <Link2Off className="w-3.5 h-3.5" />
+              )}
+            </Button>
+          </div>
+          <div className="flex min-w-0 grow basis-40 items-center gap-1">
+            <NumberInput
+              value={height}
+              onChange={handleHeightChange}
+              onLiveChange={handleHeightLiveChange}
+              label="H"
+              unit="px"
+              min={1}
+              max={7680}
+              step={1}
+              className="flex-1 min-w-0"
+            />
+            <KeyframeToggle
+              itemIds={itemIds}
+              property="height"
+              currentValue={demixValue(height, 100)}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 flex-shrink-0"
+              onClick={handleResetScale}
+              title={t('editor.layoutSection.resetSize')}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        </KeyedField>
       </PropertyRow>
 
       <MediaFitRow items={items} />
 
       {/* Rotation */}
       <PropertyRow label={t('editor.layoutSection.rotation')}>
-        <div className="flex items-center gap-1 w-full">
+        <KeyedField itemIds={itemIds} property="rotation">
           <SliderInput
             value={rotation}
             onChange={handleRotationChange}
@@ -868,43 +739,49 @@ export const LayoutSection = memo(function LayoutSection({
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </Button>
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       {mediaTransformItems.length > 0 && (
         <PropertyRow label={t('editor.layoutSection.anchor')}>
-          <div className="flex flex-wrap items-center gap-1 w-full">
-            <div className="flex items-center gap-0.5 flex-1">
-              <NumberInput
-                value={mediaAnchorX}
-                onChange={handleAnchorXChange}
-                onLiveChange={handleAnchorXLiveChange}
-                label="X"
-                unit="px"
-                step={1}
-                className="flex-1 min-w-0"
-              />
-              <KeyframeToggle
-                itemIds={mediaTransformItemIds}
-                property="anchorX"
-                currentValue={demixValue(mediaAnchorX, 0)}
-              />
-            </div>
-            <div className="flex items-center gap-0.5 flex-1">
-              <NumberInput
-                value={mediaAnchorY}
-                onChange={handleAnchorYChange}
-                onLiveChange={handleAnchorYLiveChange}
-                label="Y"
-                unit="px"
-                step={1}
-                className="flex-1 min-w-0"
-              />
-              <KeyframeToggle
-                itemIds={mediaTransformItemIds}
-                property="anchorY"
-                currentValue={demixValue(mediaAnchorY, 0)}
-              />
+          <KeyedField
+            itemIds={mediaTransformItemIds}
+            property={['anchorX', 'anchorY']}
+            className="flex items-start gap-1 w-full"
+          >
+            <div className="flex flex-1 min-w-0 flex-wrap gap-1">
+              <div className="flex min-w-0 grow basis-32 items-center gap-0.5">
+                <NumberInput
+                  value={mediaAnchorX}
+                  onChange={handleAnchorXChange}
+                  onLiveChange={handleAnchorXLiveChange}
+                  label="X"
+                  unit="px"
+                  step={1}
+                  className="flex-1 min-w-0"
+                />
+                <KeyframeToggle
+                  itemIds={mediaTransformItemIds}
+                  property="anchorX"
+                  currentValue={demixValue(mediaAnchorX, 0)}
+                />
+              </div>
+              <div className="flex min-w-0 grow basis-32 items-center gap-0.5">
+                <NumberInput
+                  value={mediaAnchorY}
+                  onChange={handleAnchorYChange}
+                  onLiveChange={handleAnchorYLiveChange}
+                  label="Y"
+                  unit="px"
+                  step={1}
+                  className="flex-1 min-w-0"
+                />
+                <KeyframeToggle
+                  itemIds={mediaTransformItemIds}
+                  property="anchorY"
+                  currentValue={demixValue(mediaAnchorY, 0)}
+                />
+              </div>
             </div>
             <Button
               variant="ghost"
@@ -915,7 +792,7 @@ export const LayoutSection = memo(function LayoutSection({
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
       )}
 

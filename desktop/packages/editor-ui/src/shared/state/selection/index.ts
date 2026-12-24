@@ -1,2 +1,2 @@
 export { useSelectionStore } from './store'
-export type { SelectionState, SelectionActions } from './types'
+export type { SelectedSceneObject, SelectionState, SelectionActions } from './types'

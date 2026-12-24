@@ -1,30 +1,44 @@
 import { useTranslation } from 'react-i18next'
 import {
+  Focus,
+  Frame,
   Hand,
+  LocateFixed,
   Maximize2,
   Move,
   Orbit,
   Rotate3d,
-  RotateCcw,
+  ScanSearch,
   ZoomIn,
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   CAMERA_VIEW_PRESETS,
-  type CameraNavMode,
+  isFlatView,
   type CameraViewPreset,
   type GizmoMode3D,
+  type ViewTool,
 } from './math3d'
+
+/** What the bar can do with the camera one looks through. */
+export type SteeredCamera = 'ready' | 'none' | 'locked'
+
+/** Moves that take the selected layer as their aim. */
+export type LayerMove = 'aim' | 'frame' | 'focus'
 
 export interface CameraViewSwitcherProps {
   viewPreset: CameraViewPreset
   gizmoMode: GizmoMode3D
-  cameraNavMode: CameraNavMode
+  viewTool: ViewTool | null
+  /** What the handles are on. */
+  selected: 'layer' | 'camera' | 'light' | null
+  camera: SteeredCamera
   onViewPresetChange: (preset: CameraViewPreset) => void
   onGizmoModeChange: (mode: GizmoMode3D) => void
-  onCameraNavModeChange: (mode: CameraNavMode) => void
-  onResetOrbit?: () => void
+  onViewToolToggle: (tool: ViewTool) => void
+  onFit: () => void
+  onLayerMove: (move: LayerMove) => void
 }
 
 const VIEW_LABEL_KEYS: Record<CameraViewPreset, string> = {
@@ -46,22 +60,118 @@ const GIZMO_MODES: readonly { id: GizmoMode3D; labelKey: string; Icon: LucideIco
   { id: 'scale', labelKey: 'scene3d.gizmos.scale', Icon: Maximize2 },
 ]
 
-const NAV_MODES: readonly { id: CameraNavMode; labelKey: string; Icon: LucideIcon }[] = [
-  { id: 'orbit', labelKey: 'scene3d.cameraNav.orbit', Icon: Orbit },
-  { id: 'pan', labelKey: 'scene3d.cameraNav.pan', Icon: Hand },
-  { id: 'dolly', labelKey: 'scene3d.cameraNav.dolly', Icon: ZoomIn },
+const VIEW_TOOLS: readonly {
+  id: ViewTool
+  labelKey: string
+  /** What does the same in an inspection view without the tool. */
+  shortcutKey: string
+  Icon: LucideIcon
+}[] = [
+  {
+    id: 'orbit',
+    labelKey: 'scene3d.cameraNav.orbit',
+    shortcutKey: 'scene3d.viewport.orbitShortcut',
+    Icon: Orbit,
+  },
+  {
+    id: 'pan',
+    labelKey: 'scene3d.cameraNav.pan',
+    shortcutKey: 'scene3d.viewport.panShortcut',
+    Icon: Hand,
+  },
+  {
+    id: 'dolly',
+    labelKey: 'scene3d.cameraNav.dolly',
+    shortcutKey: 'scene3d.viewport.dollyShortcut',
+    Icon: ZoomIn,
+  },
 ]
+
+const LAYER_MOVES: readonly {
+  id: LayerMove
+  labelKey: string
+  testId: string
+  Icon: LucideIcon
+}[] = [
+  { id: 'aim', labelKey: 'scene3d.viewport.aim', testId: 'scene3d-aim', Icon: LocateFixed },
+  { id: 'frame', labelKey: 'scene3d.viewport.frame', testId: 'scene3d-frame', Icon: Frame },
+  { id: 'focus', labelKey: 'scene3d.viewport.focus', testId: 'scene3d-focus-layer', Icon: Focus },
+]
+
+interface BarButtonProps {
+  testId: string
+  label: string
+  Icon: LucideIcon
+  pressed?: boolean
+  shortcut?: string | null
+  /** Why it does nothing now. The button stays reachable, so that it can say so. */
+  problem?: string | null
+  onClick: () => void
+}
+
+function BarButton({
+  testId,
+  label,
+  Icon,
+  pressed,
+  shortcut,
+  problem,
+  onClick,
+}: BarButtonProps) {
+  const name = problem ? `${label}: ${problem}` : label
+  const hint = shortcut && !problem ? `${label} (${shortcut})` : name
+  return (
+    <Button
+      variant={pressed ? 'secondary' : 'ghost'}
+      size="icon"
+      data-testid={testId}
+      aria-pressed={pressed}
+      aria-disabled={problem ? true : undefined}
+      aria-label={name}
+      title={hint}
+      data-tooltip={hint}
+      onClick={() => {
+        if (!problem) onClick()
+      }}
+      className={`h-6 w-6 shrink-0 ${problem ? 'cursor-not-allowed opacity-40' : ''}`}
+    >
+      <Icon className="h-3.5 w-3.5" />
+    </Button>
+  )
+}
+
+const Divider = () => <span className="h-3.5 w-px shrink-0 bg-border/60" aria-hidden="true" />
 
 export function CameraViewSwitcher({
   viewPreset,
   gizmoMode,
-  cameraNavMode,
+  viewTool,
+  selected,
+  camera,
   onViewPresetChange,
   onGizmoModeChange,
-  onCameraNavModeChange,
-  onResetOrbit,
+  onViewToolToggle,
+  onFit,
+  onLayerMove,
 }: CameraViewSwitcherProps) {
   const { t } = useTranslation()
+  const isCameraView = viewPreset === 'activeCamera'
+
+  const gizmoProblem = (mode: GizmoMode3D): string | null => {
+    if (selected === 'camera' && mode === 'scale') return t('scene3d.viewport.cameraHasNoSize')
+    if (selected === 'light' && mode !== 'translate') return t('scene3d.viewport.lightOnlyMoves')
+    return null
+  }
+  // Cameras and lights that cannot be turned or scaled have the arrows.
+  const shownMode = gizmoProblem(gizmoMode) ? 'translate' : gizmoMode
+  const toolProblem = (tool: ViewTool): string | null => {
+    if (isCameraView && camera !== 'ready') {
+      return t(
+        camera === 'locked' ? 'scene3d.viewport.cameraLocked' : 'scene3d.viewport.noCamera',
+      )
+    }
+    return tool === 'orbit' && isFlatView(viewPreset) ? t('scene3d.viewport.flatView') : null
+  }
 
   return (
     <div
@@ -69,66 +179,65 @@ export function CameraViewSwitcher({
       className="flex flex-nowrap items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-xs shadow-md backdrop-blur-md"
     >
       <div className="flex shrink-0 items-center gap-0.5">
-        {GIZMO_MODES.map(({ id, labelKey, Icon }) => {
-          const label = t(labelKey)
-          return (
-            <Button
-              key={id}
-              variant={gizmoMode === id ? 'secondary' : 'ghost'}
-              size="icon"
-              data-testid={`scene3d-gizmo-${id}`}
-              aria-pressed={gizmoMode === id}
-              aria-label={label}
-              title={label}
-              data-tooltip={label}
-              onClick={() => onGizmoModeChange(id)}
-              className="h-6 w-6 shrink-0"
-            >
-              <Icon className="h-3.5 w-3.5" />
-            </Button>
-          )
-        })}
+        {GIZMO_MODES.map(({ id, labelKey, Icon }) => (
+          <BarButton
+            key={id}
+            testId={`scene3d-gizmo-${id}`}
+            label={t(labelKey)}
+            Icon={Icon}
+            pressed={shownMode === id && !viewTool}
+            problem={gizmoProblem(id)}
+            onClick={() => onGizmoModeChange(id)}
+          />
+        ))}
       </div>
 
-      <span className="h-3.5 w-px shrink-0 bg-border/60" aria-hidden="true" />
+      <Divider />
 
       <div className="flex shrink-0 items-center gap-0.5">
-        {NAV_MODES.map(({ id, labelKey, Icon }) => {
-          const label = t(labelKey)
+        {VIEW_TOOLS.map(({ id, labelKey, shortcutKey, Icon }) => {
+          const problem = toolProblem(id)
           return (
-            <Button
+            <BarButton
               key={id}
-              variant={cameraNavMode === id ? 'secondary' : 'ghost'}
-              size="icon"
-              data-testid={`scene3d-nav-${id}`}
-              aria-pressed={cameraNavMode === id}
-              aria-label={label}
-              title={label}
-              data-tooltip={label}
-              onClick={() => onCameraNavModeChange(id)}
-              className="h-6 w-6 shrink-0"
-            >
-              <Icon className="h-3.5 w-3.5" />
-            </Button>
+              testId={`scene3d-nav-${id}`}
+              label={t(labelKey)}
+              Icon={Icon}
+              pressed={viewTool === id && !problem}
+              shortcut={isCameraView ? null : t(shortcutKey)}
+              problem={problem}
+              onClick={() => onViewToolToggle(id)}
+            />
           )
         })}
-        {onResetOrbit ? (
-          <Button
-            variant="ghost"
-            size="icon"
-            data-testid="scene3d-reset-orbit"
-            aria-label={t('scene3d.cameraNav.reset')}
-            title={t('scene3d.cameraNav.reset')}
-            data-tooltip={t('scene3d.cameraNav.reset')}
-            onClick={onResetOrbit}
-            className="h-6 w-6 shrink-0"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </Button>
-        ) : null}
+        {!isCameraView && (
+          <BarButton
+            testId="scene3d-fit"
+            label={t('scene3d.viewport.fit')}
+            Icon={ScanSearch}
+            onClick={onFit}
+          />
+        )}
       </div>
 
-      <span className="h-3.5 w-px shrink-0 bg-border/60" aria-hidden="true" />
+      {isCameraView && camera === 'ready' && selected === 'layer' && (
+        <>
+          <Divider />
+          <div className="flex shrink-0 items-center gap-0.5">
+            {LAYER_MOVES.map(({ id, labelKey, testId, Icon }) => (
+              <BarButton
+                key={id}
+                testId={testId}
+                label={t(labelKey)}
+                Icon={Icon}
+                onClick={() => onLayerMove(id)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      <Divider />
 
       <label className="sr-only" htmlFor="scene3d-view-select">
         {t('scene3d.views.label')}

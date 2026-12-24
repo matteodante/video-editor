@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, Diamond, RotateCw } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
+import { UnitColorField } from '@/shared/ui/property-controls'
 import { defaultOfxParamValue, ofxParamPropertyKey } from './ofx-commands'
 import type { OfxEffectInstanceView, OfxParamDescriptor, OfxParamValue } from './types'
 
@@ -11,25 +12,6 @@ export interface OfxParamInspectorProps {
   readonly onToggleKeyframe?: (propertyKey: string, paramName: string) => void
   readonly onToggleEnabled?: (enabled: boolean) => void
   readonly onReload?: () => void
-}
-
-function clampByte(v: number): number {
-  return Math.max(0, Math.min(255, Math.round(v * 255)))
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  const hex = (n: number) => clampByte(n).toString(16).padStart(2, '0')
-  return `#${hex(r)}${hex(g)}${hex(b)}`
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace(/^#/, '')
-  if (clean.length !== 6) return [1, 1, 1]
-  const r = Number.parseInt(clean.slice(0, 2), 16)
-  const g = Number.parseInt(clean.slice(2, 4), 16)
-  const b = Number.parseInt(clean.slice(4, 6), 16)
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return [1, 1, 1]
-  return [r / 255, g / 255, b / 255]
 }
 
 interface ParamRowProps {
@@ -145,16 +127,11 @@ const ParamRow = memo(function ParamRow({
 
       {effective.kind === 'rgba' && (
         <div className="flex items-center gap-1.5">
-          <input
-            type="color"
+          <UnitColorField
             disabled={disabled}
-            value={rgbToHex(effective.value[0], effective.value[1], effective.value[2])}
+            color={effective.value}
             aria-label={param.label}
-            onChange={(e) => {
-              const [r, g, b] = hexToRgb(e.currentTarget.value)
-              onChange({ kind: 'rgba', value: [r, g, b, effective.value[3]] })
-            }}
-            className="h-6 w-8 cursor-pointer rounded border border-input bg-transparent p-0.5"
+            onChange={(rgb) => onChange({ kind: 'rgba', value: [...rgb, effective.value[3]] })}
           />
           <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <span>{t('plugins.inspector.alphaLabel')}</span>
@@ -183,22 +160,12 @@ const ParamRow = memo(function ParamRow({
       )}
 
       {effective.kind === 'rgb' && (
-        <div className="flex items-center gap-1.5">
-          <input
-            type="color"
-            disabled={disabled}
-            value={rgbToHex(effective.value[0], effective.value[1], effective.value[2])}
-            aria-label={param.label}
-            onChange={(e) => {
-              const [r, g, b] = hexToRgb(e.currentTarget.value)
-              onChange({ kind: 'rgb', value: [r, g, b] })
-            }}
-            className="h-6 w-8 cursor-pointer rounded border border-input bg-transparent p-0.5"
-          />
-          <span className="font-mono tabular-nums text-[10px] text-muted-foreground">
-            {rgbToHex(effective.value[0], effective.value[1], effective.value[2])}
-          </span>
-        </div>
+        <UnitColorField
+          disabled={disabled}
+          color={effective.value}
+          aria-label={param.label}
+          onChange={(value) => onChange({ kind: 'rgb', value })}
+        />
       )}
 
       {effective.kind === 'double2d' && (

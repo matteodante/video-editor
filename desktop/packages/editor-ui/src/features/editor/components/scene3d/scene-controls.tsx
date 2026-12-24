@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Camera, Plus, Sun } from 'lucide-react'
+import { Axis3d, Camera, Plus, Sun } from 'lucide-react'
 import type { EditorCommand } from '@editor/host-bridge'
 import { Button } from '@/components/ui/button'
 import {
+  addNull3dOnNewTrack,
   useCompositionNavigationStore,
   useCompositionsStore,
   useItemsStore,
@@ -13,7 +14,10 @@ import {
 } from '@/features/editor/deps/timeline-store'
 import { getCachedSessionEvaluatedScalar } from '@/features/editor/deps/keyframes'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
+import { createOverlayLayerTrack } from '@/features/editor/deps/timeline-utils'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { isNullLayer } from '@/shared/timeline/null-layer'
+import { useSelectionStore } from '@/shared/state/selection'
 import { CameraControls } from './camera-controls'
 import { cameraAtFrame } from './camera-edit'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
@@ -125,7 +129,7 @@ export const SceneControls = memo(function SceneControls({
   )
 
   const items = useItemsStore((s) => s.items)
-  const lightParents = useMemo(
+  const parents = useMemo(
     () =>
       items
         .filter((item) => isRecord((item as { transform3d?: unknown }).transform3d))
@@ -178,6 +182,19 @@ export const SceneControls = memo(function SceneControls({
     void useSessionStore.getState().dispatchCommand(cmd, { type: 'ADD_CAMERA' })
   }, [cameras, duration, scope])
 
+  const handleAddNull = useCallback(() => {
+    const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()
+    const { tracks } = useItemsStore.getState()
+    const track = createOverlayLayerTrack({ tracks, activeTrackId })
+    if (!track) return
+    const id = uniqueSceneId('null', new Set(items.map((item) => item.id)))
+    const nulls = items.filter(isNullLayer).length
+    const name = t('scene3d.inspector.nullTitle') + (nulls > 0 ? ` ${nulls + 1}` : '')
+    addNull3dOnNewTrack({ id, name, ...track, durationInFrames: duration })
+    setActiveTrack(track.trackId)
+    selectItems([id])
+  }, [duration, items, t])
+
   const sendLights = useCallback(
     (value: Light3DState[], cmd: EditorCommand, type: string) => {
       void dispatchOptimistic({ revision, compId: compositionId, value }, setPendingLights, () =>
@@ -199,6 +216,7 @@ export const SceneControls = memo(function SceneControls({
         pointOfInterest: camera.pointOfInterest,
       },
     )
+    light.durationInFrames = duration
     if (lights.length > 0) light.name += ` ${lights.length + 1}`
     sendLights(
       [...lights, light],
@@ -264,7 +282,7 @@ export const SceneControls = memo(function SceneControls({
 
   return (
     <div className="space-y-2.5" data-testid="scene3d-controls">
-      <CameraControls cameras={cameras} compositionId={compositionId} />
+      <CameraControls cameras={cameras} parents={parents} compositionId={compositionId} />
       <div className="flex flex-wrap gap-1.5">
         <Button
           type="button"
@@ -290,6 +308,19 @@ export const SceneControls = memo(function SceneControls({
           <Plus className="h-2.5 w-2.5" />
           {t('scene3dLights.light.title')}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 gap-1 px-2 text-[11px]"
+          data-testid="scene3d-add-null-btn"
+          title={t('scene3d.inspector.nullHint')}
+          onClick={handleAddNull}
+        >
+          <Axis3d className="h-3 w-3" />
+          <Plus className="h-2.5 w-2.5" />
+          {t('scene3d.inspector.nullTitle')}
+        </Button>
       </div>
       {(!collapsible || scene.hasScene) && (
         <Scene3DEnvironmentPanel
@@ -303,7 +334,7 @@ export const SceneControls = memo(function SceneControls({
         <LightInspector
           key={light.id}
           light={light}
-          parents={lightParents}
+          parents={parents}
           onChange={handleLightChange}
           onRemove={handleRemoveLight}
         />

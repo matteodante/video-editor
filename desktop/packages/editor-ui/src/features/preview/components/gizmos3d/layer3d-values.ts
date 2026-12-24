@@ -1,69 +1,26 @@
-import { useEffect } from 'react'
 import type { EditorCommand, LayerLayout3d } from '@editor/host-bridge'
-import { getHostBridge } from '@/studio/desktop/bridge'
 import {
   getAutoKeyframeOperation,
   getVectorAutoKeyframeOperation,
+  insertKeyframe,
   type AutoKeyframeOperation,
 } from '@/features/preview/deps/keyframes'
 import {
   applyAutoKeyframeOperations,
+  serializeItemKeyframesForSession,
   serializeItemPatchesForSession,
   useKeyframesStore,
-  useSessionStore,
 } from '@/features/preview/deps/timeline-store'
-import type { AnimatableProperty } from '@/types/keyframe'
+import {
+  ANIMATION_CORE_VERSION,
+  type AnimatableProperty,
+  type ItemKeyframes,
+} from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
-import type { CameraViewPreset, CustomCameraOrbit, Transform3DState, Vec3 } from './math3d'
+import type { Transform3DState, Vec3 } from './math3d'
+import type { SceneEdit } from './scene-edit'
 import { hydrateTransform3DFromRecord, useScene3DViewportStore } from './scene3d-viewport-store'
 import { latestAxes, rememberSentAxes } from './sent-axes'
-
-/** Keeps the store on the engine's layout of the frame the paused preview shows. */
-export function useScene3dLayouts(options: {
-  enabled: boolean
-  paused: boolean
-  frame: number
-  compositionId: string | null
-  viewPreset: CameraViewPreset
-  customOrbit: CustomCameraOrbit
-}): void {
-  const { enabled, paused, frame, compositionId, viewPreset, customOrbit } = options
-  const revision = useSessionStore((s) => s.revision)
-  // An orbit only moves the custom views.
-  const orbit = viewPreset.startsWith('customView') ? customOrbit : undefined
-
-  useEffect(() => {
-    const { setLayouts, layoutsByItemId } = useScene3DViewportStore.getState()
-    const query = getHostBridge()?.session?.scene3dLayout
-    if (!enabled || !query) {
-      if (Object.keys(layoutsByItemId).length > 0) setLayouts([], revision)
-      return
-    }
-    if (!paused) return
-    let current = true
-    query(frame, { viewPreset, customOrbit: orbit }, compositionId).then(
-      (layouts) => current && setLayouts(layouts, revision),
-      () => current && setLayouts([], revision),
-    )
-    return () => {
-      current = false
-    }
-  }, [compositionId, enabled, frame, orbit, paused, revision, viewPreset])
-
-  // Without a preview nobody keeps the layouts up to date.
-  useEffect(() => () => useScene3DViewportStore.getState().setLayouts([], 0), [])
-}
-
-/**
- * True from an edit of the layer until the engine has placed it again: its layout still has the
- * values from before the edit, and showing them would make the edit jump back for a moment.
- */
-export function useIsLayoutOutdated(itemId: string | null): boolean {
-  const revision = useSessionStore((s) => s.revision)
-  return useScene3DViewportStore(
-    (s) => itemId !== null && s.layoutsByItemId[itemId] !== undefined && s.layoutsRevision !== revision,
-  )
-}
 
 /** The engine answers in single precision: 0.1 comes back as 0.10000000149. */
 function rounded(value: Vec3): Vec3 {
@@ -124,26 +81,33 @@ interface CommitTransform3dInput {
   compositionId: string | undefined
 }
 
+interface Transform3dPlan {
+  readonly commands: readonly EditorCommand[]
+  readonly operations: AutoKeyframeOperation[]
+  /** The stored vectors among the commands, for the next edit to build on. */
+  readonly sent: readonly (readonly [Group, readonly number[]])[]
+}
+
 /**
- * Writes an edit of the 3D transform as one undo step: an axis with keyframes takes one at the
- * playhead, the others change the stored value. Axes nobody touched keep what they had.
+ * What an edit of the 3D transform writes: an axis with keyframes takes one at the playhead, the
+ * others change the stored value. Axes nobody touched keep what they had.
  */
-export function commitTransform3d({
+function planTransform3d({
   item,
   record,
   shown,
   next,
   frame,
   compositionId,
-}: CommitTransform3dInput): void {
+}: CommitTransform3dInput): Transform3dPlan {
   const stored = hydrateTransform3DFromRecord(record)
   const scope = compositionId ? { composition_id: compositionId } : {}
   if (next.is3d !== stored.is3d) {
-    applyAutoKeyframeOperations(
-      [],
-      [{ op: 'setLayer3d', ...scope, item_id: item.id, is_3d: next.is3d }],
-    )
-    return
+    return {
+      commands: [{ op: 'setLayer3d', ...scope, item_id: item.id, is_3d: next.is3d }],
+      operations: [],
+      sent: [],
+    }
   }
 
   const itemKeyframes = useKeyframesStore.getState().keyframesByItemId[item.id]
@@ -228,6 +192,88 @@ export function commitTransform3d({
   if (Object.keys(patch).length > 0) {
     commands.push({ op: 'setTransform3d', ...scope, item_id: item.id, patch })
   }
-  applyAutoKeyframeOperations(operations, commands)
-  for (const [group, values] of sent) rememberSentAxes(owner, group, values)
+  return { commands, operations, sent }
+}
+
+function store({ item, compositionId }: CommitTransform3dInput, plan: Transform3dPlan): void {
+  applyAutoKeyframeOperations(plan.operations, plan.commands)
+  const owner = { kind: 'layer', id: item.id, compositionId } as const
+  for (const [group, values] of plan.sent) rememberSentAxes(owner, group, values)
+}
+
+/** Writes an edit of the 3D transform as one undo step. */
+export function commitTransform3d(input: CommitTransform3dInput): void {
+  store(input, planTransform3d(input))
+}
+
+/** The keyframes of a layer once `operations` are stored. */
+function withOperations(
+  itemId: string,
+  before: ItemKeyframes | undefined,
+  operations: readonly AutoKeyframeOperation[],
+): ItemKeyframes {
+  const next: ItemKeyframes = { ...before, itemId, properties: before?.properties ?? [] }
+  for (const operation of operations) {
+    if (operation.type !== 'update') next.animationVersion = ANIMATION_CORE_VERSION
+    switch (operation.type) {
+      case 'update':
+      case 'vector-update': {
+        const updated = <K extends { id: string }>(key: K): K =>
+          key.id === operation.keyframeId ? { ...key, ...operation.updates } : key
+        const { property } = operation
+        next.properties = next.properties.map((lane) =>
+          lane.property === property ? { ...lane, keyframes: lane.keyframes.map(updated) } : lane,
+        )
+        next.vectorProperties = next.vectorProperties?.map((lane) =>
+          lane.property === property ? { ...lane, keyframes: lane.keyframes.map(updated) } : lane,
+        )
+        break
+      }
+      case 'add': {
+        const { property, frame, value } = operation
+        const added = { id: 'preview', frame, value, easing: 'linear' as const }
+        const lane = next.properties.find((candidate) => candidate.property === property)
+        next.properties = lane
+          ? next.properties.map((candidate) =>
+              candidate === lane
+                ? { ...lane, keyframes: insertKeyframe(lane.keyframes, added, false) }
+                : candidate,
+            )
+          : [...next.properties, { property, keyframes: [added] }]
+        break
+      }
+      case 'vector-add': {
+        // Only a layer that has this lane gets a vector key here.
+        const { property, frame, value } = operation
+        const added = { id: 'preview', frame, value, easing: 'linear' as const }
+        next.vectorProperties = next.vectorProperties?.map((lane) =>
+          lane.property === property
+            ? { ...lane, keyframes: insertKeyframe(lane.keyframes, added, false) }
+            : lane,
+        )
+      }
+    }
+  }
+  return next
+}
+
+/** The same edit as `commitTransform3d`, to be shown first. */
+export function transform3dEdit(input: CommitTransform3dInput): SceneEdit {
+  const plan = planTransform3d(input)
+  const { item, compositionId } = input
+  const before = useKeyframesStore.getState().keyframesByItemId[item.id]
+  const keyframes: EditorCommand[] =
+    plan.operations.length > 0
+      ? [
+          {
+            op: 'setItemKeyframes',
+            composition_id: compositionId,
+            item_id: item.id,
+            keyframes_json: serializeItemKeyframesForSession(
+              withOperations(item.id, before, plan.operations),
+            ),
+          },
+        ]
+      : []
+  return { commands: [...plan.commands, ...keyframes], store: () => store(input, plan) }
 }

@@ -1,6 +1,6 @@
 /**
- * Gizmo geometry and interactive camera orbit/pan/dolly math over the matrices the engine
- * returns (`session.scene3dLayout`), in Rust `editor-core::scene3d` conventions:
+ * Gizmo geometry over the matrices the engine returns (`session.scene3dLayout`), and the moves of
+ * an inspection view, in Rust `editor-core::scene3d` conventions:
  * - Composition-centered world: +X right, +Y down, +Z into screen
  * - wgpu NDC: X in [-1, 1], Y in [-1, 1] (top = +1), Z in [0, 1]
  */
@@ -24,12 +24,12 @@ export type CameraViewPreset =
   | 'customView2'
   | 'customView3'
 
-
 export type GizmoMode3D = 'translate' | 'rotate' | 'scale'
 
 export type GizmoAxis3D = 'x' | 'y' | 'z'
 
-export type CameraNavMode = 'orbit' | 'pan' | 'dolly'
+/** What a drag in the picture does to the view, or to the camera when the view is the camera. */
+export type ViewTool = 'orbit' | 'pan' | 'dolly'
 
 export interface Transform3DState {
   is3d: boolean
@@ -159,6 +159,46 @@ export function projectRotationRingPoints(
   return pts
 }
 
+/** Player pixels for one unit at `origin`, straight across the picture. */
+export function pixelsPerUnit(viewProj: Mat4, origin: Vec3, viewportWidth: number): number {
+  const w =
+    viewProj[3]! * origin[0] +
+    viewProj[7]! * origin[1] +
+    viewProj[11]! * origin[2] +
+    viewProj[15]!
+  return (Math.hypot(viewProj[0]!, viewProj[4]!, viewProj[8]!) * viewportWidth) / (2 * Math.abs(w))
+}
+
+/** Where `point` goes when it follows the pointer as deep in the picture as it is. */
+export function movePointInPicture(
+  viewProj: Mat4,
+  point: Vec3,
+  pointerDelta: readonly [number, number],
+  viewport: readonly [number, number],
+): Vec3 {
+  const row = (i: number): Vec3 => [viewProj[i]!, viewProj[i + 4]!, viewProj[i + 8]!]
+  const cross = (a: Vec3, b: Vec3): Vec3 => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
+  const [across, up, deep] = [row(0), row(1), row(2)]
+  const upDeep = cross(up, deep)
+  const volume = across[0] * upDeep[0] + across[1] * upDeep[1] + across[2] * upDeep[2]
+  if (volume === 0) return point
+  const w =
+    viewProj[3]! * point[0] + viewProj[7]! * point[1] + viewProj[11]! * point[2] + viewProj[15]!
+  const x = ((pointerDelta[0] / viewport[0]) * 2 * w) / volume
+  const y = ((-pointerDelta[1] / viewport[1]) * 2 * w) / volume
+  return vec3Add(
+    point,
+    vec3Add(vec3Scale(upDeep, x), vec3Scale(cross(deep, across), y)),
+  )
+}
+
+/** An axis this short on the screen points at the person: a drag up moves along it instead. */
+export const END_ON_PX = 10
+
 /** Converts a 2D viewport pointer delta `(dx, dy)` along a projected 3D axis into world units. */
 export function computeGizmoAxisDelta(
   viewProj: Mat4,
@@ -175,54 +215,107 @@ export function computeGizmoAxisDelta(
   const ax = p1.x - p0.x
   const ay = p1.y - p0.y
   const lenSq = ax * ax + ay * ay
-  if (lenSq < 1e-4) return 0
+  if (lenSq < END_ON_PX * END_ON_PX) {
+    return -pointerDelta[1] / pixelsPerUnit(viewProj, origin, viewport[0])
+  }
   const projPx = (pointerDelta[0] * ax + pointerDelta[1] * ay) / lenSq
   return projPx * handleLength
 }
 
-/** Interactive orbit drag: updates yaw and pitch (clamped to [-85, 85] deg). */
-export function applyCameraOrbitDrag(
-  orbit: CustomCameraOrbit,
-  dx: number,
-  dy: number,
-  sensitivityDegPerPx = 0.35,
-): CustomCameraOrbit {
-  const nextYaw = ((orbit.yawDeg + dx * sensitivityDegPerPx) % 360 + 540) % 360 - 180
-  const nextPitch = Math.min(Math.max(orbit.pitchDeg + dy * sensitivityDegPerPx, -85), 85)
-  return {
-    ...orbit,
-    yawDeg: nextYaw,
-    pitchDeg: nextPitch,
+const ORBIT_DEG_PER_PX = 0.35
+const STEEPEST_DEG = 85
+const DOLLY_PER_PX = 0.004
+const NEAREST_VIEW = 10
+const FARTHEST_VIEW = 80_000
+
+/** How far a drag turns around the scene, which follows the pointer. */
+export function orbitDragDegrees(dx: number, dy: number): { yawDeg: number; pitchDeg: number } {
+  return { yawDeg: -dx * ORBIT_DEG_PER_PX, pitchDeg: dy * ORBIT_DEG_PER_PX }
+}
+
+/** What a drag down, or a turn of the wheel toward the person, multiplies the distance by. */
+export function dollyFactor(dy: number): number {
+  return Math.exp(dy * DOLLY_PER_PX)
+}
+
+/** A flat view has no perspective and keeps its direction. */
+export function isFlatView(preset: CameraViewPreset): boolean {
+  return preset !== 'activeCamera' && !preset.startsWith('customView')
+}
+
+/** Where the right and the bottom of the picture are in the scene. */
+function pictureAxes(preset: CameraViewPreset, orbit: CustomCameraOrbit): { right: Vec3; down: Vec3 } {
+  switch (preset) {
+    case 'top':
+      return { right: [1, 0, 0], down: [0, 0, -1] }
+    case 'bottom':
+      return { right: [1, 0, 0], down: [0, 0, 1] }
+    case 'front':
+      return { right: [1, 0, 0], down: [0, 1, 0] }
+    case 'back':
+      return { right: [-1, 0, 0], down: [0, 1, 0] }
+    case 'left':
+      return { right: [0, 0, -1], down: [0, 1, 0] }
+    case 'right':
+      return { right: [0, 0, 1], down: [0, 1, 0] }
+    default: {
+      const yaw = (orbit.yawDeg * Math.PI) / 180
+      const pitch = (orbit.pitchDeg * Math.PI) / 180
+      return {
+        right: [Math.cos(yaw), 0, Math.sin(yaw)],
+        down: [
+          Math.sin(pitch) * Math.sin(yaw),
+          Math.cos(pitch),
+          -Math.sin(pitch) * Math.cos(yaw),
+        ],
+      }
+    }
   }
 }
 
-/** Interactive pan drag: translates camera orbit target perpendicular to view direction. */
-export function applyCameraPanDrag(
-  orbit: CustomCameraOrbit,
-  dx: number,
-  dy: number,
-  panScale = 1.0,
-): CustomCameraOrbit {
-  const yaw = (orbit.yawDeg * Math.PI) / 180
-  const right: Vec3 = [Math.cos(yaw), 0, -Math.sin(yaw)]
-  const down: Vec3 = [0, 1, 0]
-  const shift = vec3Add(vec3Scale(right, -dx * panScale), vec3Scale(down, -dy * panScale))
+/** Scene pixels under one canvas pixel at the target: every view has a 50 mm lens. */
+function sceneScale(orbit: CustomCameraOrbit, canvasWidth: number): number {
+  return orbit.distance / ((canvasWidth * 50) / 36)
+}
+
+export function orbitView(orbit: CustomCameraOrbit, dx: number, dy: number): CustomCameraOrbit {
+  const { yawDeg, pitchDeg } = orbitDragDegrees(dx, dy)
   return {
     ...orbit,
-    target: vec3Add(orbit.target, shift),
+    yawDeg: ((((orbit.yawDeg + yawDeg) % 360) + 540) % 360) - 180,
+    pitchDeg: Math.min(Math.max(orbit.pitchDeg + pitchDeg, -STEEPEST_DEG), STEEPEST_DEG),
   }
 }
 
-/** Interactive dolly drag / wheel zoom: scales camera orbit distance safely within [50, 20000]. */
-export function applyCameraDollyDrag(
+/** Moves the view so that the scene follows the pointer by `x`, `y` canvas pixels. */
+export function panView(
+  preset: CameraViewPreset,
   orbit: CustomCameraOrbit,
-  deltaY: number,
-  dollyFactor = 0.004,
+  x: number,
+  y: number,
+  canvasWidth: number,
 ): CustomCameraOrbit {
-  const mult = Math.exp(deltaY * dollyFactor)
-  const nextDist = Math.min(Math.max(orbit.distance * mult, 50), 20_000)
+  const { right, down } = pictureAxes(preset, orbit)
+  const scale = sceneScale(orbit, canvasWidth)
+  const shift = vec3Add(vec3Scale(right, -x * scale), vec3Scale(down, -y * scale))
+  return { ...orbit, target: vec3Add(orbit.target, shift) }
+}
+
+/**
+ * Multiplies the distance. What is at `from`, in canvas pixels from the middle of the picture,
+ * stays there.
+ */
+export function dollyView(
+  preset: CameraViewPreset,
+  orbit: CustomCameraOrbit,
+  factor: number,
+  canvasWidth: number,
+  from: readonly [number, number] = [0, 0],
+): CustomCameraOrbit {
+  const distance = Math.min(Math.max(orbit.distance * factor, NEAREST_VIEW), FARTHEST_VIEW)
+  const left = distance / orbit.distance - 1
   return {
-    ...orbit,
-    distance: nextDist,
+    ...panView(preset, orbit, from[0] * left, from[1] * left, canvasWidth),
+    distance,
   }
 }

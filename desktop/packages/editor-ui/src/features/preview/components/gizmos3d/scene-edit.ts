@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useRef } from 'react'
+import type { EditorCommand } from '@editor/host-bridge'
+import { getHostBridge } from '@/studio/desktop/bridge'
+import { packTypedCommand, useSessionStore } from '@/features/preview/deps/timeline-store'
+import {
+  suppressPendingReleaseClick,
+  suppressReleaseClick,
+} from '../../utils/gizmo-transform-interaction'
+import { useScene3DViewportStore } from './scene3d-viewport-store'
+
+/** A change of the scene: the picture shows its commands while the person holds it. */
+export interface SceneEdit {
+  readonly commands: readonly EditorCommand[]
+  /** Stores the same commands as one undo step. */
+  readonly store: () => void
+}
+
+/** `type` names the undo step. */
+export function commandEdit(type: string, command: EditorCommand): SceneEdit {
+  return {
+    commands: [command],
+    store: () => useSessionStore.getState().submitTypedCommand(command, { type }),
+  }
+}
+
+/** Shows an edit without storing it. Each one replaces the one before, so pass the whole gesture. */
+export function showEdit({ commands }: SceneEdit, compositionId: string | null): void {
+  const show = getHostBridge()?.document?.previewCommand
+  if (!show || commands.length === 0) return
+  const command = packTypedCommand(commands, compositionId ?? undefined, false)
+  show(command, compositionId ?? undefined)
+  const { revision } = useSessionStore.getState()
+  useScene3DViewportStore.getState().setLiveEdit({ command, compositionId, revision })
+}
+
+/** Takes back what `showEdit` shows. */
+export function dropEdit(): void {
+  const { liveEdit, setLiveEdit } = useScene3DViewportStore.getState()
+  if (!liveEdit) return
+  setLiveEdit(null)
+  getHostBridge()?.document?.clearPreviewPatch?.(liveEdit.compositionId ?? undefined)
+}
+
+/** Stores an edit. The picture keeps showing it until the engine has it, or refuses it. */
+export function storeEdit(edit: SceneEdit): void {
+  const { liveEdit } = useScene3DViewportStore.getState()
+  edit.store()
+  if (!liveEdit) return
+  const settled = () => {
+    if (useScene3DViewportStore.getState().liveEdit !== liveEdit) return
+    // The commit that moved the session on has ended the preview already.
+    if (useSessionStore.getState().revision === liveEdit.revision) dropEdit()
+    else useScene3DViewportStore.getState().setLiveEdit(null)
+  }
+  void useSessionStore.getState().flush().then(settled, settled)
+}
+
+/** What a drag does. Distances are in player pixels from the press. */
+export interface Gesture {
+  move: (dx: number, dy: number) => void
+  /** `moved` is false when the drag was only a click. */
+  finish: (moved: boolean) => void
+  cancel: () => void
+}
+
+/** A drag that shows an edit and stores it at the end. */
+export function editGesture(
+  edit: (dx: number, dy: number) => SceneEdit,
+  compositionId: string | null,
+): Gesture {
+  let last: SceneEdit | null = null
+  return {
+    move: (dx, dy) => {
+      last = edit(dx, dy)
+      showEdit(last, compositionId)
+    },
+    finish: () => {
+      if (last) storeEdit(last)
+    },
+    cancel: dropEdit,
+  }
+}
+
+/** A hand that clicks trembles by less than this. */
+const CLICK_SLOP_PX = 3
+
+export type Press = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY' | 'target'>
+
+let cancelRunning: (() => void) | null = null
+
+export function isGestureRunning(): boolean {
+  return cancelRunning !== null
+}
+
+/**
+ * Follows a press until the pointer comes up. The returned function gives the gesture up. There is
+ * one gesture at a time: a new one gives up the last.
+ */
+export function startGesture(press: Press, gesture: Gesture): () => void {
+  cancelRunning?.()
+  let moved = false
+  let over = false
+  const isOther = (event: PointerEvent) => event.pointerId !== press.pointerId
+
+  const end = () => {
+    over = true
+    cancelRunning = null
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onPointerCancel)
+    window.removeEventListener('keydown', onKeyDown, true)
+  }
+  const cancel = () => {
+    if (over) return
+    end()
+    gesture.cancel()
+    suppressPendingReleaseClick()
+  }
+  const onMove = (event: PointerEvent) => {
+    if (isOther(event)) return
+    const dx = event.clientX - press.clientX
+    const dy = event.clientY - press.clientY
+    if (!moved && Math.hypot(dx, dy) < CLICK_SLOP_PX) return
+    moved = true
+    gesture.move(dx, dy)
+  }
+  const onUp = (event: PointerEvent) => {
+    if (isOther(event)) return
+    end()
+    suppressReleaseClick()
+    gesture.finish(moved)
+  }
+  const onPointerCancel = (event: PointerEvent) => {
+    if (!isOther(event)) cancel()
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    cancel()
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onPointerCancel)
+  window.addEventListener('keydown', onKeyDown, true)
+  // The cursor of what was pressed stays while the pointer is elsewhere.
+  const pressed = press.target as Partial<Element> | null
+  cancelRunning = cancel
+  pressed?.setPointerCapture?.(press.pointerId)
+  return cancel
+}
+
+/**
+ * Turns of the wheel make one gesture, a drag straight down or up, which ends when the wheel
+ * rests.
+ */
+export function createWheelRun(restMs = 300) {
+  let gesture: Gesture | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let dy = 0
+  const end = (): Gesture | null => {
+    clearTimeout(timer)
+    const ended = gesture
+    gesture = null
+    return ended
+  }
+  const finish = () => end()?.finish(true)
+  return {
+    /** `begin` makes the gesture at the first turn. */
+    turn: (px: number, begin: () => Gesture) => {
+      if (!gesture) {
+        gesture = begin()
+        dy = 0
+      }
+      dy += px
+      gesture.move(0, dy)
+      clearTimeout(timer)
+      timer = setTimeout(finish, restMs)
+    },
+    finish,
+    /** False when the wheel was at rest. */
+    cancel: (): boolean => {
+      const ended = end()
+      ended?.cancel()
+      return ended !== null
+    },
+  }
+}
+
+/** Starts gestures, and gives up the last one when the component goes away. */
+export function useSceneGesture(): (press: Press, gesture: Gesture) => void {
+  const cancelRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelRef.current?.(), [])
+  return useCallback((press, gesture) => {
+    cancelRef.current = startGesture(press, gesture)
+  }, [])
+}

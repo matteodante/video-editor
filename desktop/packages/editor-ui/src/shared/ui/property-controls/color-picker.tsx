@@ -10,6 +10,7 @@ import {
 import { Pipette, RotateCcw } from 'lucide-react'
 import { HexAlphaColorPicker, HexColorPicker } from 'react-colorful'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { AppEyedropperOverlay } from './app-eyedropper'
 import { PropertyRow } from './property-row'
 
@@ -160,7 +161,6 @@ export const ColorPicker = memo(function ColorPicker({
   const [localColor, setLocalColor] = useState(color)
   const [isOpen, setIsOpen] = useState(false)
   const [picking, setPicking] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
   const touchedRef = useRef(false)
   const colorBeforeRef = useRef(color)
   const [chosen, setChosen] = useState(false)
@@ -246,41 +246,71 @@ export const ColorPicker = memo(function ColorPicker({
     [commitColor, allowAlpha, localColor],
   )
 
-  useEffect(() => {
-    if (!isOpen) return
-
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        handleClose()
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [isOpen, handleClose])
-
   const pickerContent = (
-    <div ref={containerRef} className="relative flex items-center gap-1 w-full">
-      <button
-        type="button"
-        onClick={() => {
-          if (disabled) return
-          if (isOpen) handleClose()
-          else setIsOpen(true)
-        }}
-        className={`flex-shrink-0 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-        disabled={disabled}
-        title="Open color picker"
+    <div className="flex items-center gap-1 w-full">
+      <Popover
+        open={isOpen && !disabled}
+        onOpenChange={(open) => (open ? setIsOpen(true) : handleClose())}
       >
-        <div
-          className="w-6 h-6 rounded border border-border"
-          style={{
-            background: showsMixed
-              ? 'linear-gradient(135deg, #808080 50%, #d0d0d0 50%)'
-              : localColor,
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={`flex-shrink-0 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+            disabled={disabled}
+            title="Open color picker"
+          >
+            <div
+              className="w-6 h-6 rounded border border-border"
+              style={{
+                background: showsMixed
+                  ? 'linear-gradient(135deg, #808080 50%, #d0d0d0 50%)'
+                  : localColor,
+              }}
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          className="p-2"
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => {
+            // A code being typed takes back its own draft and leaves the picker open.
+            if (event.target instanceof HTMLInputElement) event.preventDefault()
+            else cancelHex()
           }}
-        />
-      </button>
+        >
+          {/* Preset color swatches */}
+          {presets && presets.length > 0 && (
+            <div className="flex gap-1 mb-2">
+              {presets.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => handlePresetClick(preset)}
+                  className="w-6 h-6 rounded border border-border hover:ring-1 hover:ring-ring transition-[transform,box-shadow] duration-150 active:scale-90"
+                  style={{ backgroundColor: preset }}
+                  title={preset}
+                />
+              ))}
+            </div>
+          )}
+          {/* Full color picker */}
+          <PickerSurface color={localColor} onChange={handleColorChange} />
+          {/* Editable hex field */}
+          <label className="mt-2 flex items-center gap-0.5 bg-input border border-border rounded px-2 py-1 text-xs font-mono uppercase focus-within:ring-1 focus-within:ring-ring">
+            <span className="text-muted-foreground select-none">#</span>
+            <HexInput
+              color={showsMixed ? '' : localColor}
+              onLiveChange={handleColorChange}
+              onCommit={commitHex}
+              onCancel={cancelHex}
+              allowAlpha={allowAlpha}
+              className="min-w-0 flex-1 bg-transparent uppercase text-foreground outline-none"
+            />
+          </label>
+        </PopoverContent>
+      </Popover>
       <Button
         type="button"
         variant="ghost"
@@ -320,40 +350,6 @@ export const ColorPicker = memo(function ColorPicker({
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </Button>
-      )}
-
-      {isOpen && !disabled && (
-        <div className="absolute top-8 left-0 z-50 p-2 bg-popover border border-border rounded-lg shadow-lg">
-          {/* Preset color swatches */}
-          {presets && presets.length > 0 && (
-            <div className="flex gap-1 mb-2">
-              {presets.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => handlePresetClick(preset)}
-                  className="w-6 h-6 rounded border border-border hover:ring-1 hover:ring-ring transition-[transform,box-shadow] duration-150 active:scale-90"
-                  style={{ backgroundColor: preset }}
-                  title={preset}
-                />
-              ))}
-            </div>
-          )}
-          {/* Full color picker */}
-          <PickerSurface color={localColor} onChange={handleColorChange} />
-          {/* Editable hex field */}
-          <label className="mt-2 flex items-center gap-0.5 bg-input border border-border rounded px-2 py-1 text-xs font-mono uppercase focus-within:ring-1 focus-within:ring-ring">
-            <span className="text-muted-foreground select-none">#</span>
-            <HexInput
-              color={showsMixed ? '' : localColor}
-              onLiveChange={handleColorChange}
-              onCommit={commitHex}
-              onCancel={cancelHex}
-              allowAlpha={allowAlpha}
-              className="min-w-0 flex-1 bg-transparent uppercase text-foreground outline-none"
-            />
-          </label>
-        </div>
       )}
 
       {picking && <AppEyedropperOverlay onResolve={handlePicked} />}

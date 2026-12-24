@@ -23,6 +23,8 @@
         "smooth": "スムーズ",
         "inverseSquareClamped": "逆二乗クランプ"
       },
+      "radius": "半径",
+      "falloffDistance": "減衰距離",
       "castsShadows": "シャドウを落とす",
       "shadowDarkness": "シャドウの濃さ",
       "shadowDiffusion": "シャドウの拡散",

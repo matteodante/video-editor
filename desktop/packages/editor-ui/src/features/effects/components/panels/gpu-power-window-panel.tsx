@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Circle, Eye, EyeOff, Scan, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import {
   useGizmoStore,
   usePowerWindowEditorStore,
@@ -104,7 +105,7 @@ export const GpuPowerWindowPanel = memo(function GpuPowerWindowPanel({
     const previewValue = (nextValue: number) => onParamLiveChange(effect.id, key, nextValue)
     return (
       <PropertyRow key={key} label={label} className={!enabled ? 'opacity-50' : undefined}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}
             min={min}
@@ -131,7 +132,7 @@ export const GpuPowerWindowPanel = memo(function GpuPowerWindowPanel({
             defaultValue={param.default}
             onParamChange={onParamChange}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
     )
   }

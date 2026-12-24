@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "Nome",
+      "backgroundHint": "Si vede quando la composizione è aperta o esportata da sola. Come clip le sue zone vuote restano trasparenti.",
+      "contentDurationHint": "Finisce con la sua ultima clip. Aprila in Motion per darle una durata propria."
+    },
+    "transformHierarchy": {
+      "follows": "Segue",
+      "followsHint": "La clip si sposta, ruota e cambia dimensione con quella che segue.",
+      "none": "Niente",
+      "mixed": "Misto",
+      "controllerOption": "Nullo: {{name}}"
+    },
+    "textLines": {
+      "count": "{{count}} righe",
+      "add": "Aggiungi riga",
+      "newLine": "Nuova riga",
+      "moveUp": "Sposta su: {{name}}",
+      "moveDown": "Sposta giù: {{name}}",
+      "remove": "Rimuovi: {{name}}",
+      "sizeFollows": "La dimensione del titolo è animata. Una dimensione scritta qui ferma l’animazione su questa riga.",
+      "sizeFixed": "Questa riga ha una dimensione propria, quindi quella animata del titolo non la raggiunge.",
+      "followTitle": "Segui il titolo"
+    },
+    "clipTiming": {
+      "start": "Inizio",
+      "duration": "Durata",
+      "hint": "Un tempo, come 00:02.15, o un numero di fotogramma"
+    },
+    "clipLock": {
+      "note": "Bloccata: {{tracks}}. Sbloccala per modificare questa clip.",
+      "unlock": "Sblocca"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "Rinomina traccia",
+      "trackName": "Nome della traccia"
+    },
+    "keyedField": {
+      "outside": "Animato: metti la testina sulla clip per cambiare questo valore."
+    },
+    "contextMenu": {
+      "rename": "Rinomina",
+      "clipName": "Nome della clip",
+      "speed": "Velocità",
+      "leaveOutOfExport": "Escludi dall'esportazione"
+    }
+  }
+}

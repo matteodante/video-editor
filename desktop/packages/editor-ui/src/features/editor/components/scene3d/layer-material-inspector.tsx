@@ -75,7 +75,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
           </label>
 
           {material.receivesShadows ? (
-            <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+            <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t('scene3dLights.material.shadowStrength')}
               </span>
@@ -91,7 +91,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
             </label>
           ) : null}
 
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.material.metallic')}
             </span>
@@ -106,7 +106,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
             />
           </label>
 
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.material.roughness')}
             </span>
@@ -121,7 +121,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
             />
           </label>
 
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.material.reflection')}
             </span>

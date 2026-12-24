@@ -21,9 +21,6 @@ type OffsetLineJoin = (typeof OFFSET_LINE_JOINS)[number]
 export const MERGE_PATHS_MODES = ['merge', 'add', 'subtract', 'intersect', 'exclude'] as const
 type MergePathsMode = (typeof MERGE_PATHS_MODES)[number]
 
-const AUTO_ORIENT_MODES = ['off', 'alongPath'] as const
-export type AutoOrientMode = (typeof AUTO_ORIENT_MODES)[number]
-
 interface RepeaterModifierEntry {
   readonly id: string
   readonly kind: 'repeater'

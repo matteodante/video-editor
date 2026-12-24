@@ -32,6 +32,7 @@ import {
   useMediaLibraryStore,
 } from '@/features/timeline/deps/media-library'
 import { i18n } from '@/i18n'
+import { useAfterMenu } from '@/shared/ui/use-after-menu'
 import { ClipEditMenuItems } from './clip-edit-menu-items'
 import { MapChannelsMenuItem } from '@/features/timeline/deps/audio-mixer-ui'
 
@@ -138,6 +139,7 @@ type LayoutActionsConfig = {
 
 export interface ItemContextMenuProps {
   children: ReactNode
+  itemId: string
   trackLocked: boolean
   /** Asked when the menu opens: the playhead moves without drawing the clip again. */
   isPlayheadInside: () => boolean
@@ -155,17 +157,7 @@ export interface ItemContextMenuProps {
 
 export const ItemContextMenu = memo(function ItemContextMenu({
   children,
-  trackLocked,
-  isPlayheadInside,
-  joinActions,
-  destructiveActions,
-  linkActions,
-  keyframeActions,
-  layoutActions,
-  mediaActions,
-  captionActions,
-  compositionActions,
-  channelMapItemId,
+  ...menu
 }: ItemContextMenuProps) {
   const [hasActivated, setHasActivated] = useState(false)
   const [pendingActivation, setPendingActivation] = useState<LazyContextMenuEventInit | null>(null)
@@ -173,7 +165,7 @@ export const ItemContextMenu = memo(function ItemContextMenu({
   if (!hasActivated) {
     return (
       <ItemContextMenuTriggerOnly
-        trackLocked={trackLocked}
+        trackLocked={menu.trackLocked}
         onActivate={(eventInit) => {
           setPendingActivation(eventInit)
           setHasActivated(true)
@@ -186,17 +178,7 @@ export const ItemContextMenu = memo(function ItemContextMenu({
 
   return (
     <ItemContextMenuFull
-      trackLocked={trackLocked}
-      isPlayheadInside={isPlayheadInside}
-      joinActions={joinActions}
-      destructiveActions={destructiveActions}
-      linkActions={linkActions}
-      keyframeActions={keyframeActions}
-      layoutActions={layoutActions}
-      mediaActions={mediaActions}
-      captionActions={captionActions}
-      compositionActions={compositionActions}
-      channelMapItemId={channelMapItemId}
+      {...menu}
       pendingActivation={pendingActivation}
       onPendingActivationHandled={() => setPendingActivation(null)}
     >
@@ -232,6 +214,7 @@ const ItemContextMenuTriggerOnly = memo(function ItemContextMenuTriggerOnly({
 
 const ItemContextMenuFull = memo(function ItemContextMenuFull({
   children,
+  itemId,
   trackLocked,
   isPlayheadInside,
   joinActions,
@@ -252,6 +235,7 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
 }) {
   const { t } = useTranslation()
   const triggerRef = useRef<HTMLSpanElement | null>(null)
+  const { afterMenu, onCloseAutoFocus } = useAfterMenu()
   const hotkeys = useResolvedHotkeys()
   const selectedCount = useSelectionStore((s) => s.selectedItemIds.length)
   const propertiesWithKeyframes = useMemo(() => {
@@ -275,8 +259,12 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
           {children}
         </span>
       </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ClipEditMenuItems isPlayheadInside={isPlayheadInside} />
+      <ContextMenuContent onCloseAutoFocus={onCloseAutoFocus}>
+        <ClipEditMenuItems
+          itemId={itemId}
+          isPlayheadInside={isPlayheadInside}
+          afterMenu={afterMenu}
+        />
         <JoinActions t={t} hotkeys={hotkeys} {...joinActions} />
         {linkActions && <LinkActions t={t} hotkeys={hotkeys} {...linkActions} />}
         <KeyframeActions

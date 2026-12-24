@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -6,7 +7,9 @@ import type { KeyframeEditorMode } from './use-keyframe-graph-panel-view-state'
 
 export interface KeyframeGraphPanelHeaderProps {
   surface: 'default' | 'edit' | 'motion'
-  selectedItemForEditor: { label?: string | null; type: string; id: string } | null
+  owner: { label?: string | null; type: string } | null
+  /** Selected clips the panel does not show. */
+  otherClipCount: number
   effectiveEditorMode: KeyframeEditorMode
   splitView: boolean
   setEditorMode: (mode: KeyframeEditorMode) => void
@@ -14,11 +17,14 @@ export interface KeyframeGraphPanelHeaderProps {
   onFocusModeChange?: (isFocusMode: boolean) => void
   showCloseButton: boolean
   onClose: () => void
+  /** Buttons for the selected keys. */
+  children?: ReactNode
 }
 
 export function KeyframeGraphPanelHeader({
   surface,
-  selectedItemForEditor,
+  owner,
+  otherClipCount,
   effectiveEditorMode,
   splitView,
   setEditorMode,
@@ -26,41 +32,53 @@ export function KeyframeGraphPanelHeader({
   onFocusModeChange,
   showCloseButton,
   onClose,
+  children,
 }: KeyframeGraphPanelHeaderProps) {
   const { t } = useTranslation()
+  const hasModes = surface !== 'motion'
 
-  if (surface === 'edit') return null
   return (
-    <div className="h-8 flex items-center justify-between px-3 bg-secondary/30 border-b border-border">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
+    <div className="h-8 flex items-center justify-between gap-2 px-3 bg-secondary/30 border-b border-border">
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          data-testid="keyframe-panel-owner"
+          className="truncate text-xs font-medium text-muted-foreground"
+        >
           {surface === 'motion'
             ? t('editor.compose.motionCurves')
             : t('timeline.keyframeEditor.title')}
-          {selectedItemForEditor && (
+          {owner && (
             <span className="ml-2 text-foreground">
-              - {selectedItemForEditor.label || selectedItemForEditor.type}
-              <span className="ml-1 text-muted-foreground">
-                ({selectedItemForEditor.id.slice(0, 8)})
-              </span>
+              - {owner.label || owner.type}
             </span>
           )}
         </span>
+        {otherClipCount > 0 && (
+          <span
+            data-testid="keyframe-panel-other-clips"
+            className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-foreground"
+            title={t('timeline.keyframeEditor.otherClipsHint')}
+          >
+            +{otherClipCount}
+          </span>
+        )}
       </div>
+
+      {children}
 
       <div
         className={cn(
-          'flex items-center gap-0.5',
-          surface === 'default' && 'rounded-md border border-border/60 bg-background/50 p-0.5',
+          'flex shrink-0 items-center gap-0.5',
+          hasModes && 'rounded-md border border-border/60 bg-background/50 p-0.5',
         )}
-        role={surface === 'default' ? 'tablist' : undefined}
+        role={hasModes ? 'tablist' : undefined}
         aria-label={
           surface === 'motion'
             ? t('editor.compose.motionCurves')
             : t('timeline.keyframeEditor.title')
         }
       >
-        {surface === 'default' && (
+        {hasModes && (
           <>
             <Button
               variant={effectiveEditorMode === 'dopesheet' ? 'secondary' : 'ghost'}

@@ -7,6 +7,7 @@ import {
   useCompositionsStore,
   useKeyframesStore,
 } from '@/features/editor/deps/timeline-store'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { useThrottledFrame } from '@/features/editor/deps/preview'
 import {
   KeyframeToggle,
@@ -80,17 +81,19 @@ export function TimeRemapSection({ items }: { items: TimelineItem[] }) {
       </PropertyRow>
       {!enabled ? null : (
         <PropertyRow label={t('timeRemap.time')}>
-          <SliderInput
-            value={displayed}
-            onChange={handleTimeChange}
-            onLiveChange={ignoreLiveChange}
-            min={0}
-            max={getNestedDurationSeconds(composition)}
-            step={0.01}
-            unit="s"
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle itemIds={itemIds} property="timeRemap" currentValue={displayed} />
+          <KeyedField itemIds={itemIds} property="timeRemap">
+            <SliderInput
+              value={displayed}
+              onChange={handleTimeChange}
+              onLiveChange={ignoreLiveChange}
+              min={0}
+              max={getNestedDurationSeconds(composition)}
+              step={0.01}
+              unit="s"
+              className="flex-1 min-w-0"
+            />
+            <KeyframeToggle itemIds={itemIds} property="timeRemap" currentValue={displayed} />
+          </KeyedField>
         </PropertyRow>
       )}
     </PropertySection>

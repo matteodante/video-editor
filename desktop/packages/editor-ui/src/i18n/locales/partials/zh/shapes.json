@@ -1,10 +1,11 @@
 {
   "shapes": {
     "autoOrient": {
-      "title": "沿路径自动定向",
-      "description": "根据运动路径切线方向自动对齐旋转角度",
+      "title": "自动定向",
       "off": "关闭",
-      "alongPath": "沿路径"
+      "alongPath": "沿路径",
+      "towardsCamera": "朝向摄像机",
+      "towardsPointOfInterest": "朝向摄像机目标点"
     },
     "modifiers": {
       "title": "形状运算符",

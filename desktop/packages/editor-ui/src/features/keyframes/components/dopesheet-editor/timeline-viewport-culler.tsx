@@ -30,7 +30,7 @@ export const TimelineViewportCuller = memo(function TimelineViewportCuller({
   }, [])
 
   return (
-    <div ref={rootRef} className="min-w-0 overflow-hidden">
+    <div ref={rootRef} className="min-w-0">
       {isNearViewport ? children : null}
     </div>
   )

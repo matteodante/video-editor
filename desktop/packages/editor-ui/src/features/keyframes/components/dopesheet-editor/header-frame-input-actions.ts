@@ -43,6 +43,12 @@ export interface HeaderFrameCommitValues {
   globalInputValue: string | null
 }
 
+/** An emptied field is no frame, not the first one. */
+function parseFrame(text: string): number | null {
+  const frame = text.trim() === '' ? Number.NaN : Math.round(Number(text))
+  return Number.isFinite(frame) ? frame : null
+}
+
 export function planLocalHeaderFrameCommit({
   inputValue,
   selectedFrameSummary,
@@ -53,8 +59,8 @@ export function planLocalHeaderFrameCommit({
     return null
   }
 
-  const parsed = Math.round(Number(inputValue))
-  if (!Number.isFinite(parsed)) {
+  const parsed = parseFrame(inputValue)
+  if (parsed === null) {
     return null
   }
 
@@ -92,8 +98,8 @@ export function planGlobalHeaderFrameCommit({
     return null
   }
 
-  const parsed = Math.round(Number(inputValue))
-  if (!Number.isFinite(parsed)) {
+  const parsed = parseFrame(inputValue)
+  if (parsed === null) {
     return null
   }
 

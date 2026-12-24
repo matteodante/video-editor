@@ -15,7 +15,7 @@ import type { AnimatableProperty } from '@/types/keyframe'
 import type { TextItem } from '@/types/timeline'
 import type { TextAnimator, TextAnimatorPropertyKey, TextPath } from '@/types/text-animator'
 import { cn } from '@/shared/ui/cn'
-import { NameField, PropertyGroupHeader, SliderInput } from '@/shared/ui/property-controls'
+import { ColorPicker, NameField, PropertyGroupHeader } from '@/shared/ui/property-controls'
 import {
   Select,
   SelectContent,
@@ -23,7 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { removeKeyframesForProperty } from '@/features/editor/deps/timeline-store'
 import { updateClipsTogether } from '@/studio/presets/batch-update'
 import { editInOneStep } from '@/features/editor/components/masks/edit-in-one-step'
@@ -42,6 +41,7 @@ import {
   textAnimatorPropertyKey,
   updateSelectorInAnimator,
 } from './text-animator-model'
+import { AnimatedSliderRow } from './animated-slider-row'
 import { SelectorCard } from './text-selector-card'
 
 interface TextAnimatorPanelProps {
@@ -258,41 +258,29 @@ export const TextAnimatorPanel = memo(function TextAnimatorPanel({
               ))}
             </div>
 
-            <div className="flex items-center gap-1">
-              <SliderInput
-                label={t('textAnimator.path.firstMargin')}
-                value={textPath.firstMargin}
-                min={-400}
-                max={800}
-                step={1}
-                unit="px"
-                onChange={(v) => changeTextPaths((own) => ({ ...own, firstMargin: v }))}
-                className="flex-1 min-w-0"
-              />
-              <KeyframeToggle
-                itemIds={pathItemIds}
-                property="textPathFirstMargin"
-                currentValue={textPath.firstMargin}
-              />
-            </div>
+            <AnimatedSliderRow
+              itemIds={pathItemIds}
+              property="textPathFirstMargin"
+              label={t('textAnimator.path.firstMargin')}
+              value={textPath.firstMargin}
+              min={-400}
+              max={800}
+              step={1}
+              unit="px"
+              onChange={(v) => changeTextPaths((own) => ({ ...own, firstMargin: v }))}
+            />
 
-            <div className="flex items-center gap-1">
-              <SliderInput
-                label={t('textAnimator.path.lastMargin')}
-                value={textPath.lastMargin}
-                min={-400}
-                max={800}
-                step={1}
-                unit="px"
-                onChange={(v) => changeTextPaths((own) => ({ ...own, lastMargin: v }))}
-                className="flex-1 min-w-0"
-              />
-              <KeyframeToggle
-                itemIds={pathItemIds}
-                property="textPathLastMargin"
-                currentValue={textPath.lastMargin}
-              />
-            </div>
+            <AnimatedSliderRow
+              itemIds={pathItemIds}
+              property="textPathLastMargin"
+              label={t('textAnimator.path.lastMargin')}
+              value={textPath.lastMargin}
+              min={-400}
+              max={800}
+              step={1}
+              unit="px"
+              onChange={(v) => changeTextPaths((own) => ({ ...own, lastMargin: v }))}
+            />
           </div>
         )}
       </div>
@@ -529,41 +517,30 @@ function AnimatorPropertyControl({
     const [px, py] = props.position
     return (
       <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-1">
-          <SliderInput
-            label={t('textAnimator.properties.positionX')}
-            value={px}
-            min={-400}
-            max={400}
-            step={1}
-            unit="px"
-            onChange={(v) => setProp('position', [v, py])}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property={textAnimatorPropertyKey(animator.id, 'positionX')}
-            currentValue={px}
-          />
+        <AnimatedSliderRow
+          itemIds={itemIds}
+          property={textAnimatorPropertyKey(animator.id, 'positionX')}
+          label={t('textAnimator.properties.positionX')}
+          value={px}
+          min={-400}
+          max={400}
+          step={1}
+          unit="px"
+          onChange={(v) => setProp('position', [v, py])}
+        >
           {removeButton}
-        </div>
-        <div className="flex items-center gap-1">
-          <SliderInput
-            label={t('textAnimator.properties.positionY')}
-            value={py}
-            min={-400}
-            max={400}
-            step={1}
-            unit="px"
-            onChange={(v) => setProp('position', [px, v])}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property={textAnimatorPropertyKey(animator.id, 'positionY')}
-            currentValue={py}
-          />
-        </div>
+        </AnimatedSliderRow>
+        <AnimatedSliderRow
+          itemIds={itemIds}
+          property={textAnimatorPropertyKey(animator.id, 'positionY')}
+          label={t('textAnimator.properties.positionY')}
+          value={py}
+          min={-400}
+          max={400}
+          step={1}
+          unit="px"
+          onChange={(v) => setProp('position', [px, v])}
+        />
       </div>
     )
   }
@@ -572,41 +549,30 @@ function AnimatorPropertyControl({
     const [sx, sy] = props.scale
     return (
       <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-1">
-          <SliderInput
-            label={t('textAnimator.properties.scaleX')}
-            value={sx}
-            min={0}
-            max={400}
-            step={1}
-            unit="%"
-            onChange={(v) => setProp('scale', [v, sy])}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property={textAnimatorPropertyKey(animator.id, 'scaleX')}
-            currentValue={sx}
-          />
+        <AnimatedSliderRow
+          itemIds={itemIds}
+          property={textAnimatorPropertyKey(animator.id, 'scaleX')}
+          label={t('textAnimator.properties.scaleX')}
+          value={sx}
+          min={0}
+          max={400}
+          step={1}
+          unit="%"
+          onChange={(v) => setProp('scale', [v, sy])}
+        >
           {removeButton}
-        </div>
-        <div className="flex items-center gap-1">
-          <SliderInput
-            label={t('textAnimator.properties.scaleY')}
-            value={sy}
-            min={0}
-            max={400}
-            step={1}
-            unit="%"
-            onChange={(v) => setProp('scale', [sx, v])}
-            className="flex-1 min-w-0"
-          />
-          <KeyframeToggle
-            itemIds={itemIds}
-            property={textAnimatorPropertyKey(animator.id, 'scaleY')}
-            currentValue={sy}
-          />
-        </div>
+        </AnimatedSliderRow>
+        <AnimatedSliderRow
+          itemIds={itemIds}
+          property={textAnimatorPropertyKey(animator.id, 'scaleY')}
+          label={t('textAnimator.properties.scaleY')}
+          value={sy}
+          min={0}
+          max={400}
+          step={1}
+          unit="%"
+          onChange={(v) => setProp('scale', [sx, v])}
+        />
       </div>
     )
   }
@@ -619,12 +585,7 @@ function AnimatorPropertyControl({
           {t(`textAnimator.properties.${propKey}`)}
         </span>
         <div className="flex items-center gap-1">
-          <input
-            type="color"
-            value={colorVal}
-            onChange={(e) => setProp(propKey, e.target.value)}
-            className="h-5 w-7 cursor-pointer rounded border border-border/60 bg-transparent"
-          />
+          <ColorPicker color={colorVal} onChange={(color) => setProp(propKey, color)} />
           {removeButton}
         </div>
       </div>
@@ -647,23 +608,18 @@ function AnimatorPropertyControl({
   if (!cfg || typeof rawVal !== 'number') return null
 
   return (
-    <div className="flex items-center gap-1">
-      <SliderInput
-        label={t(`textAnimator.properties.${propKey}`)}
-        value={rawVal}
-        min={cfg.min}
-        max={cfg.max}
-        step={cfg.step}
-        unit={cfg.unit}
-        onChange={(v) => setProp(propKey as 'rotation', v)}
-        className="flex-1 min-w-0"
-      />
-      <KeyframeToggle
-        itemIds={itemIds}
-        property={textAnimatorPropertyKey(animator.id, propKey)}
-        currentValue={rawVal}
-      />
+    <AnimatedSliderRow
+      itemIds={itemIds}
+      property={textAnimatorPropertyKey(animator.id, propKey)}
+      label={t(`textAnimator.properties.${propKey}`)}
+      value={rawVal}
+      min={cfg.min}
+      max={cfg.max}
+      step={cfg.step}
+      unit={cfg.unit}
+      onChange={(v) => setProp(propKey as 'rotation', v)}
+    >
       {removeButton}
-    </div>
+    </AnimatedSliderRow>
   )
 }

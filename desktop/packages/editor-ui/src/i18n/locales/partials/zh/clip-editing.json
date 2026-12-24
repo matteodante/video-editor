@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "名称",
+      "backgroundHint": "在打开合成或单独导出合成时可见。作为片段使用时，空白区域保持透明。",
+      "contentDurationHint": "以最后一个片段结束。在 Motion 中打开可为其设置独立时长。"
+    },
+    "transformHierarchy": {
+      "follows": "跟随",
+      "followsHint": "该片段会随所跟随的片段一起移动、旋转和缩放。",
+      "none": "无",
+      "mixed": "混合",
+      "controllerOption": "空对象：{{name}}"
+    },
+    "textLines": {
+      "count": "{{count}} 行",
+      "add": "添加一行",
+      "newLine": "新的一行",
+      "moveUp": "上移：{{name}}",
+      "moveDown": "下移：{{name}}",
+      "remove": "移除：{{name}}",
+      "sizeFollows": "标题大小带有动画。在此输入大小会停止该行的动画。",
+      "sizeFixed": "该行有自己的大小，因此标题的动画大小不会作用于它。",
+      "followTitle": "跟随标题"
+    },
+    "clipTiming": {
+      "start": "开始",
+      "duration": "时长",
+      "hint": "时间（如 00:02.15）或帧编号"
+    },
+    "clipLock": {
+      "note": "已锁定：{{tracks}}。解锁后才能更改此片段。",
+      "unlock": "解锁"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "重命名轨道",
+      "trackName": "轨道名称"
+    },
+    "keyedField": {
+      "outside": "已设动画：请将播放头放在片段上再更改此值。"
+    },
+    "contextMenu": {
+      "rename": "重命名",
+      "clipName": "片段名称",
+      "speed": "速度",
+      "leaveOutOfExport": "不包含在导出中"
+    }
+  }
+}

@@ -16,6 +16,7 @@ import {
 } from '@/features/editor/deps/timeline-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { PreviewArea } from '../preview-area'
+import { KeyframeGraphPanel } from '@/features/editor/deps/timeline-keyframe-ui'
 import { CompositingTimeline } from './compositing-timeline'
 import { NewCompositionDialog } from './new-composition-dialog'
 import { useComposeUiStore } from './compose-ui-store'
@@ -212,6 +213,10 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
   )
   const lastOpenedCompositionId = useComposeUiStore((state) => state.lastOpenedCompositionId)
   const setLastOpenedCompositionId = useComposeUiStore((state) => state.setLastOpenedCompositionId)
+  // The layers have their keyframes in the Motion timeline; a camera has no layer there.
+  const isCameraPanelOpen = useSelectionStore(
+    (state) => state.editKeyframePanelOpen && state.selectedSceneObject?.kind === 'camera',
+  )
 
   useLayoutEffect(() => {
     useComposeUiStore.getState().captureMotionReturnTab(getMotionReturnTabAtMount())
@@ -277,7 +282,15 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
 
   return (
     <ErrorBoundary level="feature">
-      <CompositingTimeline className="h-full" defaults={project} />
+      <div className="flex h-full flex-col">
+        <CompositingTimeline className="min-h-0 flex-1" defaults={project} />
+        {isCameraPanelOpen && (
+          <KeyframeGraphPanel
+            isOpen
+            onClose={() => useSelectionStore.getState().setEditKeyframePanelOpen(false)}
+          />
+        )}
+      </div>
     </ErrorBoundary>
   )
 })

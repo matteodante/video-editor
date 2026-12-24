@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "名前",
+      "backgroundHint": "コンポジションを開いているとき、または単独で書き出すときに表示されます。クリップとしては空の部分が透明のままです。",
+      "contentDurationHint": "最後のクリップで終わります。独自の長さを設定するには Motion で開いてください。"
+    },
+    "transformHierarchy": {
+      "follows": "追従先",
+      "followsHint": "クリップは追従先のクリップと一緒に移動、回転、拡大縮小します。",
+      "none": "なし",
+      "mixed": "混在",
+      "controllerOption": "ヌル: {{name}}"
+    },
+    "textLines": {
+      "count": "{{count}}行",
+      "add": "行を追加",
+      "newLine": "新しい行",
+      "moveUp": "上へ移動: {{name}}",
+      "moveDown": "下へ移動: {{name}}",
+      "remove": "削除: {{name}}",
+      "sizeFollows": "タイトルのサイズはアニメーションしています。ここにサイズを入力すると、この行のアニメーションが止まります。",
+      "sizeFixed": "この行には独自のサイズがあるため、タイトルのアニメーションするサイズは適用されません。",
+      "followTitle": "タイトルに従う"
+    },
+    "clipTiming": {
+      "start": "開始",
+      "duration": "長さ",
+      "hint": "00:02.15 のような時間、またはフレーム番号"
+    },
+    "clipLock": {
+      "note": "ロック中: {{tracks}}。このクリップを変更するにはロックを解除してください。",
+      "unlock": "ロック解除"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "トラック名を変更",
+      "trackName": "トラック名"
+    },
+    "keyedField": {
+      "outside": "アニメーション中: この値を変更するには再生ヘッドをクリップの上に置いてください。"
+    },
+    "contextMenu": {
+      "rename": "名前を変更",
+      "clipName": "クリップ名",
+      "speed": "速度",
+      "leaveOutOfExport": "書き出しに含めない"
+    }
+  }
+}

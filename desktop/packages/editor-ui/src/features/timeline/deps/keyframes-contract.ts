@@ -32,6 +32,12 @@ export {
   isFrameInTransitionRegion,
 } from '@/features/keyframes/utils/transition-region'
 export { DopesheetEditor } from '@/features/keyframes/components/dopesheet-editor'
+export { DopesheetClipboardActions } from '@/features/keyframes/components/dopesheet-editor/dopesheet-clipboard-actions'
+export { DopesheetInterpolationButtons } from '@/features/keyframes/components/dopesheet-editor/dopesheet-interpolation-buttons'
+export {
+  SegmentEasingPopover,
+  type SegmentEasingChange,
+} from '@/features/keyframes/components/dopesheet-editor/segment-easing-popover'
 export { PickWhipIcon } from '@/features/keyframes/components/dopesheet-editor/pick-whip-icon'
 export { PropertyLinkPickWhipOverlay } from '@/features/keyframes/components/property-link-pick-whip-overlay'
 export {
@@ -54,6 +60,8 @@ export { getAnimatablePropertiesForItem, getKeyframeEditorProperties } from '@/f
 export {
   findStoredVectorKeyframe,
   getEditorVectorKeyframeId,
+  getLegacyVectorKeyframeFrame,
+  getLegacyVectorKeyframeId,
   getStoredVectorKeyframeId,
   getVectorPropertyProxy,
   VECTOR_PROPERTY_PAIRS,
@@ -61,6 +69,11 @@ export {
   type VectorPropertyProxy,
 } from '@/features/keyframes/utils/vector-proxy'
 export { getAnimatablePropertyBaseValue } from '@/features/keyframes/utils/animatable-property-base-value'
+export {
+  getCameraAnimatableProperties,
+  getCameraPropertyBaseValues,
+  type StoredCamera,
+} from '@/features/keyframes/utils/scene3d-animatable-properties'
 export {
   getProceduralBands,
   type ProceduralPreviewInput,

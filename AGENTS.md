@@ -1,6 +1,6 @@
 # Video Editor (`AGENTS.md`)
 
-Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`CLAUDE.md` imports this via `@AGENTS.md`). Commands below run from this repository root. Full crate details live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`CLAUDE.md` imports this via `@AGENTS.md`). Commands run from this root. Crates: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Layout
 
@@ -11,7 +11,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
 - `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), beat model (`fetch-beat-model.sh`), `fetch-dxc.sh`, verification scripts, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
-- `.agents/skills/verify-editor/SKILL.md`: End-to-end verification (`doctor`, `drive-render`, `drive-mcp`, `cleanup`)
+- `.agents/skills/verify-editor/SKILL.md`: End-to-end verification
 - `skills/video-editor/SKILL.md`: External user-facing MCP skill
 
 ## Non-negotiable invariants
@@ -27,16 +27,15 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **Rust <-> TS parity**: Keep `crates/editor-core/src/project/io` aligned with `desktop/packages/editor-ui/src/types/timeline.ts`. Rust `editor-core/src/keyframes.rs` is the sole authoritative keyframe evaluator; UI holds only projection and bezier handles. Keep affine mask transforms aligned across Rust and TS.
 - **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside `video-editor/`. Register every new source file or directory in `ORIGINS.md` (including files split out of `v2` modules under `desktop/packages/editor-ui/src/`, which otherwise inherit `freecut` by longest prefix). Never recreate `_legacy/` (`LEGACY_FILE_CAP = 0`).
 - **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey in `config/hotkeys.ts`, `hotkey-editor-sections.ts`, and all 10 `partials/*/projects.json` files.
+- **One engine, two hands**: whatever an agent does with a `Command`, a person does comfortably in the interface through the same `Command`. Edit rules (what gets a key, how a camera orbits) live once, in Rust, and live previews send the command that will be stored (`document.previewCommand`). A new `Command` or field ships with its control: `desktop/scripts/agent-parity.mjs` checks it (its `no control yet` list only shrinks).
 - **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
 - **Typed engine & platform isolation** (`check-boundaries`): `serde_json::Value` stays inside `JSON_VALUE_BOUNDARIES` and `interchange` modules. Workspace clippy denies non-test `unwrap_used`, `expect_used`, and `panic`. OS-specific decode, encode, proxy, and interop code lives in strict per-OS modules (`*_macos.rs`/`*_windows.rs`/`*_other.rs`), and system font discovery stays behind `FontProvider` (`DesktopFontProvider` only).
-- **Deterministic debugging**: Reproduce visual/timing bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl`, and `addon.engineCounts()` before testing on 4K clips.
-- **Doc discipline**: Keep `AGENTS.md` and `docs/ARCHITECTURE.md` short, single-source-of-truth, and updated in the same commit that changes crates, boundaries, MCP tools, or commands (enforced by `xtask`).
+- **Deterministic debugging**: Reproduce bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl`, and `addon.engineCounts()` before testing on 4K clips.
+- **Doc discipline**: Update `AGENTS.md` and `docs/ARCHITECTURE.md` in the commit that changes crates, boundaries, MCP tools, or commands; `xtask` caps their size.
 
 ## Engineering directions
 
-Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these principles:
-
-- **Rust single source of truth & codegen**: Route timeline, editorial, and persisted UI-metadata (`SessionUiMeta`) edits through typed Rust `Session` commands; new mutators must end with `validate_timeline` + rollback. Run `cargo xtask gen-types` after changing Rust `Command`s (never hand-edit `session-commands.generated.ts`).
+- **Rust single source of truth & codegen**: Route timeline, editorial, and persisted UI-metadata (`SessionUiMeta`) edits through typed Rust `Session` commands; new mutators end with `validate_timeline` + rollback. Never hand-edit `session-commands.generated.ts`.
 - **Thin UI projection & clear state ownership**: Keep UI derived from Rust snapshots/deltas. Persisted non-undoable extension metadata uses `setItemExtensionOverlay`; runtime-only data stays in `runtime-media-overlay.ts`. Keep direct store mutators (`_updateItem` etc.) frozen inside `DIRECT_MUTATOR_UI_ALLOWLIST` and media caches on `WorkspaceFs` (never OPFS/IndexedDB).
 - **Round-trip tests & lean code**: Test command -> save -> `Project::parse` reloads and `baseRevision` rejections (`test-helpers.ts`), stay under file-line ratchets (900 Rust / 800 TS), and delete dead code (`check:knip` + unused crates via `cargo-machete`) instead of adding ignores or `#[allow(dead_code)]`.
 
@@ -44,7 +43,7 @@ Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these p
 
 - **Project / clip JSON schema**: `crates/editor-core/src/{project/io,ui_meta.rs,commands/}` + `host-bridge/src/session-commands.generated.ts` + `desktop/packages/editor-ui/src/types/timeline.ts` + `features/timeline/stores/{session-patch,session-projection,runtime-media-overlay,session-store}.ts`
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `infrastructure/gpu-effects/` + `features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
-- **New MCP tool or `SessionCommand`**: `crates/editor-core/src/commands/` + `cargo xtask gen-types` (`host-bridge/src/session-commands.generated.ts`) + `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/{src/tools.mjs,test/cli.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
+- **New MCP tool or `SessionCommand`**: `crates/editor-core/src/commands/` + its control in `editor-ui` + `cargo xtask gen-types` (`host-bridge/src/session-commands.generated.ts`) + `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/{src/tools.mjs,test/cli.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `config/hotkeys.ts` + `features/settings/components/hotkey-editor-sections.ts` + all 10 `i18n/locales/partials/<lang>/*.json`
 - **Audio mixer**: `crates/editor-core/src/{audio/mixer.rs,commands/audio.rs,loudness.rs}` + `crates/editor-engine/src/{audio_mixer.rs,audio_out.rs}` + `features/audio-mixer/`. Track routing/automation, `audioChannelMap`, and `audioBuses` are engine-owned (`keep_engine_owned`). Never allocate, lock, or do I/O in the `cpal` callback (`assert_no_alloc`).
 - **Expressions & templates**: `crates/editor-core/src/{expression.rs,expression/,graph.rs,template.rs,commands/templates.rs}` + `features/{keyframes,templates}/`. Expressions run only in Rust; Expression Controls are engine-owned; renderers expand instances via `Project::for_render`.
@@ -72,9 +71,9 @@ npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integ
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node
 ```
 
-Live CDP scripts live under `desktop/scripts/` (`run-e2e.mjs` runs its whole `SUITES` list; plus `live-transcript.mjs`, `media-viewer-perf.mjs`) and `scripts/check-transcript-cuts.mjs`.
+More live CDP scripts: `desktop/scripts/{live-transcript,media-viewer-perf}.mjs`, `scripts/check-transcript-cuts.mjs`.
 
-Vendored build prerequisites (`vendor/` in this checkout, else in the parent workspace; `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` override):
+Vendored build prerequisites (`vendor/` here or in the parent workspace; `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` override):
 - `sh scripts/build-ffmpeg-shared.sh` (`*-win.sh` + `fetch-dxc.sh` on Windows)
 - `sh scripts/build-ocio-static.sh` (`*-win.sh` inside MSVC x64 developer shell on Windows)
 - `sh scripts/fetch-onnxruntime.sh` and `sh scripts/fetch-beat-model.sh`

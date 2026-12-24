@@ -5,6 +5,7 @@ import type { TextItem, TimelineItem } from '@/types/timeline'
 import type { CanvasSettings } from '@/types/transform'
 import { useGizmoStore } from '@/features/editor/deps/preview'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { TextMotionSlotRows } from '../../text-motion/text-motion-slot-rows'
 import { TextAnimatorPanel } from '../../text-animator/text-animator-panel'
 import { PropertySection, PropertyRow, SliderInput } from '../components'
@@ -12,6 +13,7 @@ import { getTextItemPlainText } from '@/shared/utils/text-item-spans'
 import { useTextSectionSelection } from './use-text-section-selection'
 import { useTextSectionHandlers } from './use-text-section-handlers'
 import { TextTypographyControls } from './text-typography-controls'
+import { AddTextLineButton } from './text-line-controls'
 import { TextLayoutControls, TextPlainEditor, TextSpanEditors } from './text-content-controls'
 import { TextAlignControls } from './text-align-controls'
 import { TextColorControls } from './text-color-controls'
@@ -55,10 +57,12 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
     baseStroke,
     activeEditorSpans,
     firstTextItem,
+    shownItems,
     hasStructuredSpanEditor,
     supportedFontWeightOptions,
-  } = useTextSectionSelection(items)
+  } = useTextSectionSelection(items, canvas)
 
+  const firstShownItem = shownItems[0]
   const previousFontFamilyRef = useRef<string | undefined>(sharedValues?.fontFamily)
   const sharedFontWeightRef = useRef<TextItem['fontWeight'] | undefined>(sharedValues?.fontWeight)
   sharedFontWeightRef.current = sharedValues?.fontWeight
@@ -187,7 +191,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             {firstTextItem?.textSpans?.length ? (
               <TextSpanEditors
                 key={itemIds.join()}
-                items={textItems}
+                items={shownItems}
+                itemIds={itemIds}
                 spans={activeEditorSpans}
                 onChange={storeLine}
                 onLiveChange={previewLine}
@@ -203,10 +208,11 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
                 onLiveChange={handleTextLiveChange}
               />
             )}
+            <AddTextLineButton itemIds={itemIds} />
           </div>
           {sharedValues.textStylePresetId && (
             <PropertyRow label={t('editor.textSection.scale')}>
-              <div className="flex items-center gap-1 min-w-0 w-full">
+              <KeyedField itemIds={itemIds} property="textStyleScale">
                 <SliderInput
                   value={sharedValues.textStyleScale}
                   onChange={handleTextStyleScaleChange}
@@ -220,9 +226,9 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
                 <KeyframeToggle
                   itemIds={itemIds}
                   property="textStyleScale"
-                  currentValue={firstTextItem?.textStyleScale ?? 1}
+                  currentValue={firstShownItem?.textStyleScale ?? 1}
                 />
-              </div>
+              </KeyedField>
             </PropertyRow>
           )}
 
@@ -236,7 +242,7 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             fontPreviewText={fontPreviewText}
             supportedFontWeightOptions={supportedFontWeightOptions}
             itemIds={itemIds}
-            fontSizeCurrentValue={firstTextItem?.fontSize ?? 60}
+            fontSizeCurrentValue={firstShownItem?.fontSize ?? 60}
             onFontFamilyChange={handleFontFamilyChange}
             onFontSizeChange={handleFontSizeChange}
             onFontSizeLiveChange={handleFontSizeLiveChange}
@@ -273,9 +279,9 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             textPadding={textPadding}
             backgroundRadius={backgroundRadius}
             itemIds={itemIds}
-            lineHeightCurrentValue={firstTextItem?.lineHeight ?? 1.2}
-            textPaddingCurrentValue={firstTextItem?.textPadding ?? 16}
-            backgroundRadiusCurrentValue={firstTextItem?.backgroundRadius ?? 0}
+            lineHeightCurrentValue={firstShownItem?.lineHeight ?? 1.2}
+            textPaddingCurrentValue={firstShownItem?.textPadding ?? 16}
+            backgroundRadiusCurrentValue={firstShownItem?.backgroundRadius ?? 0}
             onLineHeightChange={handleLineHeightChange}
             onLineHeightLiveChange={handleLineHeightLiveChange}
             onTextPaddingChange={handleTextPaddingChange}
@@ -296,10 +302,10 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             shadowBlur={shadowBlur}
             strokeWidth={strokeWidth}
             strokeColor={sharedValues.strokeColor}
-            shadowOffsetXCurrentValue={firstTextItem?.textShadow?.offsetX ?? 0}
-            shadowOffsetYCurrentValue={firstTextItem?.textShadow?.offsetY ?? 0}
-            shadowBlurCurrentValue={firstTextItem?.textShadow?.blur ?? 0}
-            strokeWidthCurrentValue={firstTextItem?.stroke?.width ?? 0}
+            shadowOffsetXCurrentValue={firstShownItem?.textShadow?.offsetX ?? 0}
+            shadowOffsetYCurrentValue={firstShownItem?.textShadow?.offsetY ?? 0}
+            shadowBlurCurrentValue={firstShownItem?.textShadow?.blur ?? 0}
+            strokeWidthCurrentValue={firstShownItem?.stroke?.width ?? 0}
             onApplyPreset={handleApplyTextEffectPreset}
             onShadowColorChange={handleShadowColorChange}
             onShadowColorLiveChange={handleShadowColorLiveChange}

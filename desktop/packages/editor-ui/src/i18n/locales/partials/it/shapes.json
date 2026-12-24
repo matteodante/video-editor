@@ -1,10 +1,11 @@
 {
   "shapes": {
     "autoOrient": {
-      "title": "Auto-orientamento lungo il tracciato",
-      "description": "Allinea automaticamente la rotazione alla tangente del tracciato di movimento",
+      "title": "Auto-orientamento",
       "off": "Disattivato",
-      "alongPath": "Lungo il tracciato"
+      "alongPath": "Lungo il tracciato",
+      "towardsCamera": "Verso la camera",
+      "towardsPointOfInterest": "Verso il punto inquadrato"
     },
     "modifiers": {
       "title": "Operatori forma",

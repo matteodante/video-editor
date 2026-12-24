@@ -1,4 +1,4 @@
-import { type Dispatch, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react'
+import { type PointerEvent as ReactPointerEvent } from 'react'
 import type { TFunction } from 'i18next'
 import {
   ChevronDown,
@@ -11,12 +11,14 @@ import {
   Ungroup,
 } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
+import { InlineNameField } from '@/shared/ui/property-controls'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
-import { AUDIBLE_LAYER_TYPES, LayerRenameInput } from './motion-layer-row-cells'
+import { AUDIBLE_LAYER_TYPES } from './motion-layer-row-cells'
 import type { MotionRowReorderCommands } from './motion-row-reorder'
 import type { MotionSpanDragCommands } from './motion-span-interactions'
 import {
   LAYER_COLUMN_WIDTH,
+  MOTION_ROW_NAME_FIELD_CLASS,
   RULER_DIVISIONS,
   type InlineCurveState,
   type RenameTarget,
@@ -140,17 +142,14 @@ export interface MotionGroupNameCellProps {
   layers: readonly TimelineItem[]
   groupItemIds: string[]
   renameTarget: RenameTarget | null
-  renameDraft: string
   t: TFunction
   rowReorder: MotionRowReorderCommands
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
   setAllTracksLocked: (locked: boolean) => void
   selectGroupItems: (itemIds: string[]) => void
   ungroup: (trackId: string) => void
-  beginRename: (target: RenameTarget, name: string) => void
-  commitRename: () => void
-  setRenameDraft: Dispatch<SetStateAction<string>>
-  setRenameTarget: Dispatch<SetStateAction<RenameTarget | null>>
+  setRenameTarget: (target: RenameTarget | null) => void
+  rename: (target: RenameTarget, name: string) => void
 }
 
 export function MotionGroupNameCell({
@@ -158,18 +157,16 @@ export function MotionGroupNameCell({
   layers,
   groupItemIds,
   renameTarget,
-  renameDraft,
   t,
   rowReorder,
   updateLayerTrack,
   setAllTracksLocked,
   selectGroupItems,
   ungroup,
-  beginRename,
-  commitRename,
-  setRenameDraft,
   setRenameTarget,
+  rename,
 }: MotionGroupNameCellProps) {
+  const target: RenameTarget = { kind: 'group', id: track.id }
   return (
     <div
       className="flex shrink-0 items-center gap-1 border-r border-border px-1.5"
@@ -200,19 +197,18 @@ export function MotionGroupNameCell({
         <MotionGroupSoloToggle track={track} t={t} updateLayerTrack={updateLayerTrack} />
       ) : null}
       {renameTarget?.kind === 'group' && renameTarget.id === track.id ? (
-        <LayerRenameInput
-          value={renameDraft}
-          ariaLabel={t('editor.compose.layerGroupName')}
-          bold
-          onDraftChange={setRenameDraft}
-          onCommit={commitRename}
-          onCancel={() => setRenameTarget(null)}
+        <InlineNameField
+          name={track.name}
+          onRename={(name) => rename(target, name)}
+          onClose={() => setRenameTarget(null)}
+          aria-label={t('editor.compose.layerGroupName')}
+          className={cn(MOTION_ROW_NAME_FIELD_CLASS, 'font-semibold')}
         />
       ) : (
         <button
           type="button"
           onClick={() => selectGroupItems(groupItemIds)}
-          onDoubleClick={() => beginRename({ kind: 'group', id: track.id }, track.name)}
+          onDoubleClick={() => setRenameTarget(target)}
           className="min-w-0 flex-1 truncate px-1 text-left text-[11px] font-semibold text-foreground"
           title={track.name}
         >

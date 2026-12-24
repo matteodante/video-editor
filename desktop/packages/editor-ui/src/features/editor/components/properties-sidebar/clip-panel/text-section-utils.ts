@@ -1,11 +1,12 @@
 import type { TFunction } from 'i18next'
+import type { ItemKeyframes } from '@/types/keyframe'
 import type { TextItem, TextSpan } from '@/types/timeline'
 import {
   buildTextItemLabelFromText,
-  getTextItemPrimaryText,
   getTextItemSpans,
 } from '@/shared/utils/text-item-spans'
 import type { TextLayoutMode } from '@/shared/utils/text-layout-drafts'
+import { isTitleSize } from './text-lines'
 
 export function normalizeTextShadow(
   shadow: NonNullable<TextItem['textShadow']>,
@@ -47,13 +48,13 @@ export function editTextLine(
   item: TextItem,
   index: number,
   patch: Partial<TextSpan>,
+  itemKeyframes?: ItemKeyframes,
 ): Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label' | 'fontSize'> | null {
   const lines = getTextItemSpans(item)
   const line = lines[index]
   if (!line) return null
-  // The size of a title with one line is the size of the title, which can be animated.
   const { fontSize, ...rest } = patch
-  const titleSize = lines.length === 1 ? fontSize : undefined
+  const titleSize = isTitleSize(item, itemKeyframes) ? fontSize : undefined
   const shown = titleSize === undefined ? line : { ...line, fontSize: line.fontSize ?? item.fontSize }
   const isSame = Object.entries(patch).every(([key, value]) => shown[key as keyof TextSpan] === value)
   if (isSame) return null
@@ -208,20 +209,14 @@ function defaultSpan(template: SpanTemplate, baseSize: number): TextSpan {
   }
 }
 
-export function buildSpanLayout(baseSpans: TextSpan[], item: TextItem, count: 2 | 3): TextSpan[] {
-  const existing = cloneTextSpans(baseSpans)
-  const hasStructuredSpans = Array.isArray(item.textSpans) && item.textSpans.length > 0
-  const primaryText = getTextItemPrimaryText(item)
-  const baseSize = item.fontSize ?? 60
-
-  return SPAN_TEMPLATES[count].map((template, index) => {
-    const current = existing[index]
-    const seededText = hasStructuredSpans ? current?.text : undefined
-    const text =
-      seededText || (template.usesPrimaryText ? primaryText : undefined) || template.fallbackText
-
-    return { ...defaultSpan(template, baseSize), text, ...(current ?? {}) }
-  })
+/** The lines of a title laid out in two, or in three and more. A single line is the headline. */
+export function buildSpanLayout(lines: readonly TextSpan[], item: TextItem, count: 2 | 3): TextSpan[] {
+  const headline = lines.length === 1 ? lines[0] : undefined
+  const laidOut = SPAN_TEMPLATES[count].map((template, index) => ({
+    ...defaultSpan(template, item.fontSize ?? 60),
+    ...(headline ? template.usesPrimaryText && headline : lines[index]),
+  }))
+  return count === 3 ? [...laidOut, ...cloneTextSpans(lines.slice(3))] : laidOut
 }
 
 export interface SpanEditorConfig {
@@ -232,7 +227,16 @@ export interface SpanEditorConfig {
 }
 
 export function getSpanEditorConfigs(spanCount: number, t: TFunction): SpanEditorConfig[] {
-  if (spanCount >= 3) {
+  if (spanCount > 3) {
+    return Array.from({ length: spanCount }, (_, index) => ({
+      label: t('editor.textSection.span', { count: index + 1 }),
+      placeholder: t('editor.textSection.spanText', { count: index + 1 }),
+      rows: 2,
+      allowItalic: true,
+    }))
+  }
+
+  if (spanCount === 3) {
     return [
       {
         label: t('editor.textSection.eyebrow'),

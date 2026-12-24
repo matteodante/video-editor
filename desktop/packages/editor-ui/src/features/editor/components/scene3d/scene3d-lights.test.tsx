@@ -22,13 +22,11 @@ import {
   createDefaultMotionBlur3D,
   createDefaultSky3D,
   dispatchSceneEnvironment,
-  hexToRgbUnit,
   hydrateScene3DEnvironment,
   normalizeExtrusion,
   normalizeGltfModel,
   normalizeLayerMaterial3D,
   normalizeLight3D,
-  rgbUnitToHex,
   supportsLayerMaterial3D,
 } from './index'
 
@@ -39,13 +37,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 })
 
 describe('scene3d lights, extrusion, and glTF UI', () => {
-  it('normalizes light, extrusion, glTF, and hex color helpers safely', () => {
-    expect(rgbUnitToHex([1, 0.5, 0])).toBe('#ff8000')
-    const [r, g, b] = hexToRgbUnit('#336699')
-    expect(r).toBeCloseTo(0.2, 2)
-    expect(g).toBeCloseTo(0.4, 2)
-    expect(b).toBeCloseTo(0.6, 2)
-
+  it('normalizes light, extrusion and glTF safely', () => {
     const clampedLight = normalizeLight3D({
       ...createDefaultLight3D('l1', 'spot'),
       intensity: -5,

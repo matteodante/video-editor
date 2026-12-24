@@ -23,6 +23,8 @@
         "smooth": "Weich",
         "inverseSquareClamped": "Invers quadratisch begrenzt"
       },
+      "radius": "Radius",
+      "falloffDistance": "Abnahmedistanz",
       "castsShadows": "Wirft Schatten",
       "shadowDarkness": "Schattendunkelheit",
       "shadowDiffusion": "Schattendiffusion",

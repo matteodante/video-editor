@@ -23,6 +23,8 @@
         "smooth": "Morbida",
         "inverseSquareClamped": "Quadratica inversa limitata"
       },
+      "radius": "Raggio",
+      "falloffDistance": "Distanza di attenuazione",
       "castsShadows": "Proietta ombre",
       "shadowDarkness": "Oscurità ombra",
       "shadowDiffusion": "Diffusione ombra",

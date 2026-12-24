@@ -15,7 +15,6 @@ export const LAYER_ROW_HEIGHT = 34
 
 export const RULER_DIVISIONS = 10
 
-export const NO_TRANSFORM_PARENT = '__none__'
 
 export interface MotionViewportPreviewElement {
   element: HTMLElement
@@ -83,6 +82,9 @@ export interface InlineCurveState {
   itemId: string
   property: AnimatableProperty
 }
+
+export const MOTION_ROW_NAME_FIELD_CLASS =
+  'h-5 min-w-24 flex-1 rounded border border-primary/50 bg-background px-1.5 text-[11px] outline-none'
 
 export interface RenameTarget {
   kind: 'layer' | 'group'

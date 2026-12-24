@@ -22,12 +22,11 @@ export { useThrottledFrame } from '@/features/preview/hooks/use-throttled-frame'
 export { useItemsStore } from '@/features/preview/deps/timeline-store'
 export {
   Scene3DInspector,
+  Vec3Row,
   commitTransform3d,
   createDefaultCamera3D,
   createDefaultTransform3D,
   hydrateTransform3DFromRecord,
-  latestAxes,
-  rememberSentAxes,
   rotationZProperty,
   transform3dAtPlayhead,
   useIsLayoutOutdated,

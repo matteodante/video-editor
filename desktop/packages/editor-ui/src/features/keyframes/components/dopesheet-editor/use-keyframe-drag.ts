@@ -13,7 +13,6 @@ import {
   collectInitialFrames,
   getMovableGroupEntries,
   getPointerSelectionModifier,
-  isGroupPointerDownIgnored,
   resolveClickSelection,
   resolveGroupClickSelection,
   resolveGroupModifierSelection,
@@ -159,6 +158,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
         onSelectionChange?.(baseSelection)
       }
       selectionAnchorByPropertyRef.current.set(property, keyframeId)
+      if (event.button !== 0) return
 
       beginKeyframeDrag(
         dragStateRef,
@@ -192,7 +192,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       frameGroup: DopesheetPropertyGroup['frameGroups'][number],
       event: React.PointerEvent<HTMLButtonElement>,
     ) => {
-      if (isGroupPointerDownIgnored(disabled, event)) return
+      if (disabled) return
 
       const movableEntries = getMovableGroupEntries(frameGroup.keyframes, isPropertyLocked)
       const anchorEntry = movableEntries[0]
@@ -221,6 +221,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       }
       onActivePropertyChange?.(anchorEntry.property)
       syncSelectionAnchors(selectionAnchorByPropertyRef, movableEntries)
+      if (event.button !== 0) return
 
       beginKeyframeDrag(
         dragStateRef,

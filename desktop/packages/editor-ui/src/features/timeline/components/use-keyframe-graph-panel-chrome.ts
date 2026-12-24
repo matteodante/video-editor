@@ -41,12 +41,10 @@ export function useKeyframeGraphPanelChrome({
   const panelRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(0)
   const [parentHeight, setParentHeight] = useState(0)
-  const hasInitialSized = useRef(false)
+  // Null until a person drags the edge: the panel takes its share of the space there is.
+  const [resizedHeight, setResizedHeight] = useState<number | null>(null)
 
-  const [contentHeight, setContentHeight] = useState(MIN_CONTENT_HEIGHT)
-
-  const panelHeaderHeight = surface === 'edit' ? 0 : GRAPH_PANEL_HEADER_HEIGHT
-  const chrome = panelHeaderHeight + RESIZE_HANDLE_HEIGHT
+  const chrome = GRAPH_PANEL_HEADER_HEIGHT + RESIZE_HANDLE_HEIGHT
   const maxParentRatio = surface === 'edit' ? 0.65 : MAX_PARENT_RATIO
   const defaultParentRatio = surface === 'edit' ? 0.38 : DEFAULT_PARENT_RATIO
   const maxContentHeight =
@@ -54,13 +52,9 @@ export function useKeyframeGraphPanelChrome({
       ? Math.max(MIN_CONTENT_HEIGHT, Math.floor(parentHeight * maxParentRatio) - chrome)
       : MAX_CONTENT_HEIGHT_FALLBACK
 
-  useEffect(() => {
-    if (parentHeight > 0 && !hasInitialSized.current) {
-      hasInitialSized.current = true
-      const defaultHeight = Math.floor(parentHeight * defaultParentRatio) - chrome
-      setContentHeight(Math.max(MIN_CONTENT_HEIGHT, Math.min(maxContentHeight, defaultHeight)))
-    }
-  }, [parentHeight, chrome, defaultParentRatio, maxContentHeight])
+  const contentHeight = resizedHeight ?? Math.floor(parentHeight * defaultParentRatio) - chrome
+  const effectiveMinHeight = Math.max(MIN_CONTENT_HEIGHT, minContentHeightOverride)
+  const clampedContentHeight = Math.min(maxContentHeight, Math.max(contentHeight, effectiveMinHeight))
 
   const [isResizing, setIsResizing] = useState(false)
   const resizeStartY = useRef(0)
@@ -102,9 +96,9 @@ export function useKeyframeGraphPanelChrome({
       e.stopPropagation()
       setIsResizing(true)
       resizeStartY.current = e.clientY
-      resizeStartHeight.current = contentHeight
+      resizeStartHeight.current = clampedContentHeight
     },
-    [contentHeight],
+    [clampedContentHeight],
   )
 
   useEffect(() => {
@@ -117,7 +111,7 @@ export function useKeyframeGraphPanelChrome({
         maxContentHeight,
         Math.max(MIN_CONTENT_HEIGHT, resizeStartHeight.current + deltaY),
       )
-      setContentHeight(newHeight)
+      setResizedHeight(newHeight)
     }
 
     const handleMouseUp = () => {
@@ -133,16 +127,13 @@ export function useKeyframeGraphPanelChrome({
     }
   }, [isResizing, placement, maxContentHeight])
 
-  const effectiveMinHeight = Math.max(MIN_CONTENT_HEIGHT, minContentHeightOverride)
-  const clampedContentHeight = Math.min(maxContentHeight, Math.max(contentHeight, effectiveMinHeight))
-
   return {
     containerRef,
     panelRef,
     containerWidth,
     clampedContentHeight,
     parentHeight,
-    panelHeaderHeight,
+    panelHeaderHeight: GRAPH_PANEL_HEADER_HEIGHT,
     isResizing,
     handleResizeStart,
   }

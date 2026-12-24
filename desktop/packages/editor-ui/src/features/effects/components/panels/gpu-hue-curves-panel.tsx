@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Pipette, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import {
   AppEyedropperOverlay,
   PropertyRow,
@@ -684,7 +685,7 @@ export const GpuHueCurvesPanel = memo(function GpuHueCurvesPanel({
 
           {/* Strength slider */}
           <PropertyRow label={strengthLabel}>
-            <div className="flex w-full min-w-0 items-center gap-1">
+            <KeyedField itemIds={itemIds} property={strengthKeyframe}>
               <SliderInput
                 value={strengthValue}
                 min={0}
@@ -711,7 +712,7 @@ export const GpuHueCurvesPanel = memo(function GpuHueCurvesPanel({
                 defaultValue={strengthDefault}
                 onParamChange={onParamChange}
               />
-            </div>
+            </KeyedField>
           </PropertyRow>
         </div>
       )}

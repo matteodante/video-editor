@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import { getEffectDefinitionName, getEffectParamLabel } from '@/features/effects/utils/effect-i18n'
 import { readNumberParam as getNumberParam } from '@/features/effects/utils/secondary-color-definitions'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
@@ -271,7 +272,7 @@ export const GpuSecondaryQualifierPanel = memo(function GpuSecondaryQualifierPan
     const previewValue = (nextValue: number) => onParamLiveChange(effect.id, key, nextValue)
     return (
       <PropertyRow key={key} label={label} className={!enabled ? 'opacity-50' : undefined}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}
             min={min}
@@ -298,7 +299,7 @@ export const GpuSecondaryQualifierPanel = memo(function GpuSecondaryQualifierPan
             defaultValue={param.default}
             onParamChange={onParamChange}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
     )
   }

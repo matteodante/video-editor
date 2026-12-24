@@ -246,6 +246,38 @@ export function addItemOnNewTrack(item: TimelineItem, tracks: TimelineTrack[]): 
   )
 }
 
+/** A 3D null: nothing to see, and a place in the scene for lights and layers to follow. */
+export function addNull3dOnNewTrack(params: {
+  id: string
+  name: string
+  trackId: string
+  tracks: TimelineTrack[]
+  durationInFrames: number
+}): void {
+  const composition_id = getActiveSessionCompositionId()
+  submitTyped(
+    'ADD_NULL_3D',
+    [
+      {
+        op: 'setTracks',
+        composition_id,
+        tracks_json: serializeTracksForSession(params.tracks),
+        prune_orphans: false,
+      },
+      {
+        op: 'addNull3d',
+        composition_id,
+        id: params.id,
+        name: params.name,
+        track_id: params.trackId,
+        from: 0,
+        duration_in_frames: params.durationInFrames,
+      },
+    ],
+    { payload: { itemId: params.id, trackId: params.trackId } },
+  )
+}
+
 export function addItemsOnNewTracks(items: TimelineItem[], tracks: TimelineTrack[]): void {
   if (items.length === 0) return
   const normalized = items.map((item) => normalizeFrameFields(item))

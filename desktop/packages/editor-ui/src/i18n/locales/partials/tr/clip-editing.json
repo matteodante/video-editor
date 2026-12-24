@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "Ad",
+      "backgroundHint": "Kompozisyon açıkken veya tek başına dışa aktarılırken görünür. Klip olarak boş alanları saydam kalır.",
+      "contentDurationHint": "Son klibiyle biter. Kendine ait bir süre vermek için Motion’da açın."
+    },
+    "transformHierarchy": {
+      "follows": "Takip eder",
+      "followsHint": "Klip, takip ettiği kliple birlikte hareket eder, döner ve ölçeklenir.",
+      "none": "Hiçbiri",
+      "mixed": "Karışık",
+      "controllerOption": "Boş Nesne: {{name}}"
+    },
+    "textLines": {
+      "count": "{{count}} satır",
+      "add": "Satır ekle",
+      "newLine": "Yeni satır",
+      "moveUp": "Yukarı taşı: {{name}}",
+      "moveDown": "Aşağı taşı: {{name}}",
+      "remove": "Kaldır: {{name}}",
+      "sizeFollows": "Başlığın boyutu animasyonlu. Buraya yazılan boyut bu satırdaki animasyonu durdurur.",
+      "sizeFixed": "Bu satırın kendi boyutu var, bu yüzden başlığın animasyonlu boyutu ona uygulanmaz.",
+      "followTitle": "Başlığı takip et"
+    },
+    "clipTiming": {
+      "start": "Başlangıç",
+      "duration": "Süre",
+      "hint": "00:02.15 gibi bir süre veya kare numarası"
+    },
+    "clipLock": {
+      "note": "Kilitli: {{tracks}}. Bu klibi değiştirmek için kilidi açın.",
+      "unlock": "Kilidi aç"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "İzi yeniden adlandır",
+      "trackName": "İz adı"
+    },
+    "keyedField": {
+      "outside": "Animasyonlu: bu değeri değiştirmek için oynatma kafasını klibin üzerine getirin."
+    },
+    "contextMenu": {
+      "rename": "Yeniden adlandır",
+      "clipName": "Klip adı",
+      "speed": "Hız",
+      "leaveOutOfExport": "Dışa aktarmaya dahil etme"
+    }
+  }
+}

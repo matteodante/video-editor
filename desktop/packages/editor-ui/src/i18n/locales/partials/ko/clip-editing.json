@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "이름",
+      "backgroundHint": "컴포지션을 열었거나 단독으로 내보낼 때 보입니다. 클립으로 쓰면 빈 영역은 투명하게 유지됩니다.",
+      "contentDurationHint": "마지막 클립에서 끝납니다. 고유한 길이를 지정하려면 Motion에서 여세요."
+    },
+    "transformHierarchy": {
+      "follows": "따라가기",
+      "followsHint": "클립이 따라가는 클립과 함께 이동하고 회전하고 크기가 바뀝니다.",
+      "none": "없음",
+      "mixed": "혼합",
+      "controllerOption": "널: {{name}}"
+    },
+    "textLines": {
+      "count": "{{count}}줄",
+      "add": "줄 추가",
+      "newLine": "새 줄",
+      "moveUp": "위로 이동: {{name}}",
+      "moveDown": "아래로 이동: {{name}}",
+      "remove": "제거: {{name}}",
+      "sizeFollows": "제목 크기에 애니메이션이 있습니다. 여기에 크기를 입력하면 이 줄의 애니메이션이 멈춥니다.",
+      "sizeFixed": "이 줄은 자체 크기가 있어 제목의 애니메이션 크기가 적용되지 않습니다.",
+      "followTitle": "제목 따라가기"
+    },
+    "clipTiming": {
+      "start": "시작",
+      "duration": "길이",
+      "hint": "00:02.15 같은 시간 또는 프레임 번호"
+    },
+    "clipLock": {
+      "note": "잠김: {{tracks}}. 이 클립을 바꾸려면 잠금을 해제하세요.",
+      "unlock": "잠금 해제"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "트랙 이름 바꾸기",
+      "trackName": "트랙 이름"
+    },
+    "keyedField": {
+      "outside": "애니메이션 값: 이 값을 바꾸려면 재생 헤드를 클립 위에 놓으세요."
+    },
+    "contextMenu": {
+      "rename": "이름 바꾸기",
+      "clipName": "클립 이름",
+      "speed": "속도",
+      "leaveOutOfExport": "내보내기에서 제외"
+    }
+  }
+}

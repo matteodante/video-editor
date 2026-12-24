@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/select'
 import type { TextItem } from '@/types/timeline'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { NumberInput, PropertyRow } from '../components'
 import { FontPicker } from './font-picker'
 import type { FontWeightOption } from './text-section-constants'
@@ -81,7 +82,7 @@ export function TextTypographyControls({
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.size')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="fontSize">
           <NumberInput
             value={fontSize}
             onChange={onFontSizeChange}
@@ -97,7 +98,7 @@ export function TextTypographyControls({
             property="fontSize"
             currentValue={fontSizeCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.weight')}>

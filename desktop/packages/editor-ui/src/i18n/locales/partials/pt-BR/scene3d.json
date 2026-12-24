@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "Orbitar",
       "pan": "Panorâmica",
-      "dolly": "Aproximar",
-      "reset": "Redefinir"
+      "dolly": "Aproximar"
+    },
+    "viewport": {
+      "fit": "Enquadrar toda a cena",
+      "aim": "Apontar a câmera para a camada selecionada",
+      "frame": "Preencher a imagem com a camada selecionada",
+      "focus": "Focar na camada selecionada",
+      "orbitShortcut": "Alt + arrastar",
+      "panShortcut": "arrastar com o botão do meio",
+      "dollyShortcut": "roda do mouse",
+      "targetOf": "Alvo de {{name}}",
+      "pathKey": "{{name}}, quadro-chave no quadro {{frame}}",
+      "noCamera": "nenhuma câmera filma este quadro",
+      "cameraLocked": "a faixa da câmera está bloqueada",
+      "flatView": "uma vista plana não gira",
+      "cameraHasNoSize": "uma câmera não tem tamanho",
+      "lightOnlyMoves": "uma luz só pode ser movida"
     },
     "inspector": {
       "layerTitle": "Camada 3D",
       "cameraTitle": "Câmera 3D",
+      "nullTitle": "Nulo 3D",
+      "nullHint": "Um objeto invisível que luzes e camadas podem seguir",
       "enable3d": "Camada 3D",
       "collapseTransformations": "Recolher transformações",
       "position": "Posição",
@@ -37,18 +54,15 @@
       "orientation": "Orientação",
       "sceneTitle": "Cena 3D",
       "cameraName": "Nome da câmera",
-      "removeCamera": "Remover câmera",
-      "keyframeTime": "Tempo do quadro-chave",
-      "keyframeEasing": "Suavização do quadro-chave",
-      "keyframeCurve": "Editar curva",
-      "keyframeLane": "Quadros-chave de",
-      "allKeyframeLanes": "Todos os valores da câmera"
+      "removeCamera": "Remover câmera"
     },
     "camera": {
+      "enabled": "Câmera ativa",
       "oneNode": "Câmera de um nó",
       "twoNode": "Câmera de dois nós",
       "pointOfInterest": "Ponto de interesse",
       "focalLength": "Distância focal (mm)",
+      "filmSize": "Largura do sensor (mm)",
       "nearPlane": "Plano próximo",
       "farPlane": "Plano distante"
     },

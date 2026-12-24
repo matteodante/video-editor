@@ -28,7 +28,7 @@ import type {
   BezierControlPoints,
 } from '@/types/keyframe'
 import type { GraphViewport, GraphKeyframePoint } from './types'
-import { DEFAULT_GRAPH_PADDING, PROPERTY_VALUE_RANGES } from './types'
+import { clampPropertyValue, DEFAULT_GRAPH_PADDING, getPropertyValueLimits, PROPERTY_VALUE_RANGES } from './types'
 import { GraphGrid } from './graph-grid'
 import { GraphKeyframes } from './graph-keyframe'
 import { GraphCurves, GraphExtensionLines, GraphPlayhead } from './graph-curve'
@@ -39,7 +39,7 @@ import { useGraphInteraction } from './use-graph-interaction'
 import { getGraphDimensions } from './use-graph-viewport'
 import { KeyframeSvgMarquee } from '../keyframe-marquee'
 import type { BlockedFrameRange } from '../../utils/transition-region'
-import { getCombinedGraphValueRange } from './value-range-utils'
+import { getCombinedGraphValueRange, widenRangeToKeyframes } from './value-range-utils'
 import {
   sampleProceduralCurve,
   type ProceduralPreviewInput,
@@ -185,7 +185,11 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [displayProperty, keyframesByProperty],
   )
 
-  const propertyRange = viewportProperty ? PROPERTY_VALUE_RANGES[viewportProperty] : null
+  const propertyRange = useMemo(() => {
+    const range = viewportProperty && PROPERTY_VALUE_RANGES[viewportProperty]
+    return range ? widenRangeToKeyframes(range, keyframes) : null
+  }, [keyframes, viewportProperty])
+  const valueLimits = displayProperty ? getPropertyValueLimits(displayProperty) : undefined
   const viewportValueRange = useMemo(
     () =>
       getCombinedGraphValueRange(
@@ -487,8 +491,8 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     points: interactivePoints,
     selectedKeyframeIds,
     maxFrame: totalFrames,
-    minValue: displayProperty ? PROPERTY_VALUE_RANGES[displayProperty]?.min : undefined,
-    maxValue: displayProperty ? PROPERTY_VALUE_RANGES[displayProperty]?.max : undefined,
+    minValue: displayProperty ? propertyRange?.min : undefined,
+    maxValue: displayProperty ? propertyRange?.max : undefined,
     onViewportChange: updateViewport,
     onSelectionChange,
     onBackgroundClick: () => onPropertyChange?.(null),
@@ -724,16 +728,8 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
   const commitValueInput = useCallback(() => {
     if (!selectedKeyframe || !displayProperty || !onKeyframeMove) return
 
-    const newValue = Number(valueInputValue)
-    if (isNaN(newValue)) {
-      setValueInputValue(formatValue(selectedKeyframe.value))
-      return
-    }
-
-    const range = PROPERTY_VALUE_RANGES[displayProperty]
-    const clampedValue = range ? Math.max(range.min, Math.min(range.max, newValue)) : newValue
-
-    if (Math.abs(clampedValue - selectedKeyframe.value) < 0.0001) {
+    const newValue = clampPropertyValue(displayProperty, Number(valueInputValue))
+    if (Number.isNaN(newValue) || Math.abs(newValue - selectedKeyframe.value) < 0.0001) {
       setValueInputValue(formatValue(selectedKeyframe.value))
       return
     }
@@ -742,7 +738,7 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     onKeyframeMove(
       { itemId, property: displayProperty, keyframeId: selectedKeyframe.id },
       selectedKeyframe.frame,
-      clampedValue,
+      newValue,
     )
     onDragEnd?.()
   }, [
@@ -1023,8 +1019,8 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
                 step={0.01}
                 placeholder="-"
                 className="w-14 h-5 text-[10px] px-1 text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                min={propertyRange?.min}
-                max={propertyRange?.max}
+                min={valueLimits?.min}
+                max={valueLimits?.max}
                 disabled={disabled || !onKeyframeMove || !selectedKeyframe}
               />
             </div>

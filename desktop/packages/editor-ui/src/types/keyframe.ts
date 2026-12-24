@@ -49,6 +49,9 @@ export type BuiltInAnimatableProperty =
   | 'rotationX'
   | 'rotationY'
   | 'rotationZ'
+  | 'pointOfInterestX'
+  | 'pointOfInterestY'
+  | 'pointOfInterestZ'
   | 'cameraZoom'
   | 'cameraFocusDistance'
   | 'cameraAperture'
@@ -483,6 +486,9 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   rotationX: 'Rotation X',
   rotationY: 'Rotation Y',
   rotationZ: 'Rotation Z',
+  pointOfInterestX: 'Point of Interest X',
+  pointOfInterestY: 'Point of Interest Y',
+  pointOfInterestZ: 'Point of Interest Z',
   cameraZoom: 'Camera Zoom',
   cameraFocusDistance: 'Focus Distance',
   cameraAperture: 'Aperture',

@@ -7,6 +7,8 @@ export {
   getVectorAutoKeyframeOperation,
   type AutoKeyframeOperation,
 } from '@/features/keyframes/utils/auto-keyframe'
+export { CAMERA_ANIMATABLE_PROPERTIES } from '@/features/keyframes/utils/scene3d-animatable-properties'
+export { insertKeyframe } from '@/features/keyframes/utils/insert-keyframe'
 export { removeMotionAnimationLayers } from '@/features/keyframes/utils/motion-layer-eval'
 export { removeMotionModifiers } from '@/features/keyframes/utils/motion-modifier-eval'
 export { isFrameInTransitionRegion } from '@/features/keyframes/utils/transition-region'

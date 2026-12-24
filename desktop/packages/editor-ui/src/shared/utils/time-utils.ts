@@ -59,6 +59,20 @@ export function formatTimecodeDotFrames(frame: number, fps: number): string {
   return hours > 0 ? `${pad(hours)}:${base}` : base
 }
 
+/**
+ * The frame of a time as the functions above write it: `1:15` and `00:01.15` are one second and 15
+ * frames. Null when the text has no `:` or is not a time.
+ */
+export function parseTimecode(text: string, fps: number): number | null {
+  const fields = text.trim().split(/[:;.]/)
+  if (!text.includes(':') || fields.length > 4 || !fields.every((field) => /^\d+$/.test(field))) {
+    return null
+  }
+  const nominal = nominalRate(fps)
+  const [frames = 0, seconds = 0, minutes = 0, hours = 0] = fields.map(Number).toReversed()
+  return ((hours * 60 + minutes) * 60 + seconds) * nominal + frames
+}
+
 export function formatSignedFrameDelta(frameDelta: number, fps: number): string {
   const parts = formatTimecode(Math.abs(frameDelta), fps).split(':')
   while (parts.length > 2 && parts[0] === '00') {

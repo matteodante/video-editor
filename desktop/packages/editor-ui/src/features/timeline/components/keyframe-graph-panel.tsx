@@ -10,17 +10,15 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHotkeys } from 'react-hotkeys-hook'
-import { ClipboardCopy, ClipboardPaste, Link2, Unlink2 } from 'lucide-react'
+import { GraphEaseToolbar } from './graph-ease-toolbar'
 import { KeyframeGraphPanelHeader } from './keyframe-graph-panel-header'
 import {
-  copyScalarEase,
-  copyVectorEase,
-  formatEaseSummary,
-  pasteEaseToScalarKeyframes,
-  pasteEaseToVectorKeyframes,
-  type HandleLinkMode,
-  type NormalizedEaseCurve,
-} from '@/features/keyframes'
+  KeyframeKeyActions,
+  KeyframeKeyMenu,
+  type KeyframeKeyCommands,
+} from './keyframe-key-actions'
+import { clipOf } from './keyframe-owner'
+import type { HandleLinkMode, NormalizedEaseCurve } from '@/features/keyframes'
 import { toast } from 'sonner'
 import { cn } from '@/shared/ui/cn'
 import { MotionBakeConfirmationDialog } from '@/shared/ui/motion-bake-confirmation-dialog'
@@ -31,12 +29,11 @@ import {
   buildBakeMotionPlan,
 } from '@/features/timeline/deps/keyframe-editors'
 import { usePropertyLinkPickWhip } from '@/features/timeline/hooks/use-property-link-pick-whip'
+import { removeKeyframes } from '../stores/actions/keyframe-actions'
 import { bakeMotionToKeyframes } from '../stores/actions/motion-modifier-actions'
-import { updateKeyframes } from '../stores/actions/keyframe-actions'
 import { resolveTransform, getSourceDimensions } from '@/features/timeline/deps/composition-runtime'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
-import { useSessionStore } from '../stores/session-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { perfMarkRender } from '@/shared/logging/perf-marks'
 import {
@@ -53,12 +50,7 @@ import { useKeyframeDragCommands } from './use-keyframe-drag-commands'
 import { useKeyframeScrubAdd } from './use-keyframe-scrub-add'
 import { useKeyframePropertyValues } from './use-keyframe-property-values'
 import { buildDopesheetEditorProps } from './build-dopesheet-editor-props'
-import type {
-  AnimatableProperty,
-  DirectLinkableProperty,
-  EasingConfig,
-  EasingType,
-} from '@/types/keyframe'
+import type { AnimatableProperty, DirectLinkableProperty, EasingType } from '@/types/keyframe'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 import { getDirectPropertyLinks } from '@/types/keyframe'
@@ -136,23 +128,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   )
   const hotkeys = useResolvedHotkeys()
   const [expressionDockHeight, setExpressionDockHeight] = useState(0)
-  const {
-    containerRef,
-    panelRef,
-    containerWidth,
-    clampedContentHeight,
-    parentHeight,
-    panelHeaderHeight,
-    isResizing,
-    handleResizeStart,
-  } = useKeyframeGraphPanelChrome({
-    isOpen,
-    placement,
-    surface,
-    minContentHeightOverride:
-      expressionDockHeight > 0 ? expressionDockHeight + MIN_CONTENT_HEIGHT : 0,
-  })
-
   const valueScrubCreatedKeyframesRef = useRef(new Map<AnimatableProperty, string>())
   const promotedVectorDragIdsRef = useRef(new Map<string, string>())
   const keyframeEditorScrubbingRef = useRef(false)
@@ -175,7 +150,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   const isKeyframeClipboardCut = useKeyframeSelectionStore((s) => s.isCut)
   const copySelectedKeyframes = useKeyframeSelectionStore((s) => s.copySelectedKeyframes)
   const cutSelectedKeyframes = useKeyframeSelectionStore((s) => s.cutSelectedKeyframes)
-  const clearKeyframeClipboard = useKeyframeSelectionStore((s) => s.clearClipboard)
 
   const {
     canvas,
@@ -186,9 +160,30 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     setVectorGraphMode,
     effectiveEditorMode,
   } = useKeyframeGraphPanelViewState({ surface, splitView })
+  // The graph has its own time axis: in Edit it is the editor of the other workspaces.
+  const editorSurface =
+    surface === 'edit' && effectiveEditorMode === 'graph' ? 'default' : surface
+  const {
+    containerRef,
+    panelRef,
+    containerWidth,
+    clampedContentHeight,
+    parentHeight,
+    panelHeaderHeight,
+    isResizing,
+    handleResizeStart,
+  } = useKeyframeGraphPanelChrome({
+    isOpen,
+    placement,
+    surface: editorSurface,
+    minContentHeightOverride:
+      expressionDockHeight > 0 ? expressionDockHeight + MIN_CONTENT_HEIGHT : 0,
+  })
 
   const {
-    selectedItemForEditor,
+    owners,
+    owner,
+    actionRefs,
     selectedItemKeyframes,
     allItemsById,
     maxItemEndFrame,
@@ -216,12 +211,14 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     proceduralPreview,
     canBakeProceduralMotion,
   } = useKeyframeGraphPanelModel({
-    surface,
+    surface: editorSurface,
     canvas,
     selectedProperty,
     t,
     keyframeEditorScrubbingRef,
   })
+
+  const clip = clipOf(owner)
 
   const {
     drag: propertyLinkDrag,
@@ -241,17 +238,17 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   )
   const handlePropertyLinkPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>, property: DirectLinkableProperty) => {
-      if (!selectedItemForEditor) return
-      beginPropertyLinkDrag(event, selectedItemForEditor.id, property)
+      if (!owner) return
+      beginPropertyLinkDrag(event, owner.id, property)
     },
-    [beginPropertyLinkDrag, selectedItemForEditor],
+    [beginPropertyLinkDrag, owner],
   )
   const handleRemovePropertyLink = useCallback(
     (property: DirectLinkableProperty) => {
-      if (!selectedItemForEditor) return
-      removePropertyLink(selectedItemForEditor.id, property)
+      if (!owner) return
+      removePropertyLink(owner.id, property)
     },
-    [removePropertyLink, selectedItemForEditor],
+    [removePropertyLink, owner],
   )
 
   useEffect(() => {
@@ -283,10 +280,10 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     handleEditTimelineEdgeScroll,
   } = useEditTimelineKeyframeGeometry({
     timelineScrollContainerRef,
-    surface,
+    surface: editorSurface,
     isOpen,
     maxItemEndFrame,
-    selectedItemForEditor,
+    owner,
   })
 
   const {
@@ -298,14 +295,14 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     handleTextMotionOffsetCommit,
     handleTextMotionOffsetCancel,
     handleTextMotionBandClick,
-  } = useKeyframeGraphTextMotion({ selectedItemForEditor, surface })
+  } = useKeyframeGraphTextMotion({ clip, surface: editorSurface })
 
   const [bakeDialogOpen, setBakeDialogOpen] = useState(false)
 
   const handleBakeProceduralMotion = useCallback(() => {
-    if (!selectedItemForEditor) return
+    if (!clip) return
     const plan = buildBakeMotionPlan({
-      items: [selectedItemForEditor],
+      items: [clip],
       keyframesByItemId: useKeyframesStore.getState().keyframesByItemId,
       fps: canvas.fps,
       frameWidth: canvas.width,
@@ -316,7 +313,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     const baked = bakeMotionToKeyframes(plan)
     setBakeDialogOpen(false)
     toast.success(t('timeline.keyframeEditor.motionBaked', { count: baked }))
-  }, [selectedItemForEditor, canvas, t])
+  }, [clip, canvas, t])
 
   const {
     isVectorFrameBlocked,
@@ -332,7 +329,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     activeVectorRow,
     vectorSpeedGraphContent,
   } = useVectorKeyframeEditing({
-    selectedItemForEditor,
+    owner,
     selectedItemKeyframes,
     keyframesByProperty,
     vectorBaseTransform,
@@ -340,7 +337,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     transitionBlockedRanges,
     canvas,
     t,
-    surface,
+    surface: editorSurface,
     vectorControlRows,
     effectiveSelectedProperty,
     selectedKeyframeIds,
@@ -369,31 +366,29 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     handleCutKeyframes,
     handleSelectedKeyframeEasingChange,
     handlePasteKeyframes,
+    handlePasteKeyframesAtOffset,
     handleRemoveKeyframes,
     handleNavigateToKeyframe,
   } = useKeyframeDragCommands({
-    selectedItemForEditor,
+    owners,
+    owner,
+    actionRefs,
     selectedItemKeyframes,
     selectedEditorKeyframes,
     keyframesByProperty,
     allAvailableProperties,
     transitionBlockedRanges,
     vectorBaseTransform,
-    relativeFrame,
+    currentFrame,
     canvas,
-    allItemsById,
-    allKeyframesByItemId,
-    keyframeClipboard,
     t,
     _updateKeyframe,
     ensureVectorKeyframeForLiveEdit,
-    applyVectorKeyframeUpdates,
     selectKeyframe,
     selectKeyframes,
     clearKeyframeSelection,
     copySelectedKeyframes,
     cutSelectedKeyframes,
-    clearKeyframeClipboard,
     setSelectedProperty,
     promotedVectorDragIdsRef,
     valueScrubCreatedKeyframesRef,
@@ -472,9 +467,9 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     },
     {
       ...HOTKEY_OPTIONS,
-      enabled: isOpen && !!selectedItemForEditor && !!keyframeClipboard,
+      enabled: isOpen && !!owner && !!keyframeClipboard,
     },
-    [handlePasteKeyframes, isOpen, keyframeClipboard, selectedItemForEditor],
+    [handlePasteKeyframes, isOpen, keyframeClipboard, owner],
   )
 
   useHotkeys(
@@ -485,9 +480,9 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     },
     {
       ...HOTKEY_OPTIONS,
-      enabled: isOpen && selectedEditorKeyframes.length > 0,
+      enabled: isOpen && actionRefs.length > 0,
     },
-    [handleSelectedKeyframeEasingChange, isOpen, selectedEditorKeyframes.length],
+    [actionRefs.length, handleSelectedKeyframeEasingChange, isOpen],
   )
 
   const {
@@ -498,7 +493,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     handleAddKeyframe,
     handleDuplicateKeyframes,
   } = useKeyframeScrubAdd({
-    selectedItemForEditor,
+    owner,
     selectedItemKeyframes,
     keyframesByProperty,
     vectorBaseTransform,
@@ -520,7 +515,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     handlePropertyValuePreview,
     handleResetPropertiesToDefault,
   } = useKeyframePropertyValues({
-    selectedItemForEditor,
+    owner,
     selectedItemKeyframes,
     evaluated,
     selectedEditorKeyframes,
@@ -531,7 +526,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     vectorBaseTransform,
     relativeFrame,
     canvas,
-    surface,
+    surface: editorSurface,
     selectedKeyframes,
     isVectorFrameBlocked,
     ensureVectorKeyframeForLiveEdit,
@@ -544,138 +539,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     _removeKeyframesForProperty,
     valueScrubCreatedKeyframesRef,
   })
-
-  const handleCopyEaseCurve = useCallback(() => {
-    if (activeVectorRow && vectorGraphMode === 'speed') {
-      const targetId =
-        [...selectedKeyframeIds].find((id) =>
-          activeVectorRow.keyframes.some((kf) => kf.id === id),
-        ) ??
-        activeVectorRow.currentKeyframeId ??
-        activeVectorRow.keyframes[0]?.id
-      if (targetId) {
-        const curve = copyVectorEase(activeVectorRow.keyframes, targetId, canvas.fps, handleLinkMode)
-        if (curve) {
-          setCopiedEaseCurve(curve)
-          toast.success(
-            t('shapes.graph.easeCopied', {
-              defaultValue: 'Ease curve copied: {{summary}}',
-              summary: formatEaseSummary(curve),
-            }),
-          )
-          return
-        }
-      }
-    }
-    const primary = selectedEditorKeyframes[0]
-    if (!primary) return
-    const curve = copyScalarEase(primary.keyframe, handleLinkMode)
-    setCopiedEaseCurve(curve)
-    toast.success(
-      t('shapes.graph.easeCopied', {
-        defaultValue: 'Ease curve copied: {{summary}}',
-        summary: formatEaseSummary(curve),
-      }),
-    )
-  }, [
-    activeVectorRow,
-    canvas.fps,
-    handleLinkMode,
-    selectedEditorKeyframes,
-    selectedKeyframeIds,
-    t,
-    vectorGraphMode,
-  ])
-
-  const handlePasteEaseCurve = useCallback(() => {
-    if (!copiedEaseCurve || !selectedItemForEditor) return
-    if (activeVectorRow && vectorGraphMode === 'speed') {
-      const targetIds = new Set(
-        selectedKeyframeIds.size > 0
-          ? [...selectedKeyframeIds]
-          : activeVectorRow.currentKeyframeId
-            ? [activeVectorRow.currentKeyframeId]
-            : [],
-      )
-      const updates = pasteEaseToVectorKeyframes(
-        activeVectorRow.keyframes,
-        targetIds,
-        copiedEaseCurve,
-        canvas.fps,
-      )
-      if (updates.length > 0) {
-        useSessionStore.getState().runInTransaction(
-          'paste-ease-curve',
-          {
-            type: 'PASTE_EASE_CURVE',
-            payload: { itemId: selectedItemForEditor.id, count: updates.length },
-          },
-          () => {
-            for (const update of updates) {
-              applyVectorKeyframeUpdates(
-                {
-                  itemId: selectedItemForEditor.id,
-                  property: activeVectorRow.proxyProperty,
-                  keyframeId: update.keyframeId,
-                },
-                { temporalEase: update.temporalEase },
-                true,
-              )
-            }
-          },
-        )
-        toast.success(
-          t('shapes.graph.easePasted', {
-            defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',
-            count: updates.length,
-          }),
-        )
-      }
-      return
-    }
-    if (selectedEditorKeyframes.length === 0) return
-    const scalarBatch: Array<{
-      itemId: string
-      property: AnimatableProperty
-      keyframeId: string
-      updates: { easing: EasingType; easingConfig?: EasingConfig }
-    }> = []
-    for (const [prop, kfs] of Object.entries(keyframesByProperty)) {
-      if (!kfs?.length) continue
-      const updates = pasteEaseToScalarKeyframes(kfs, selectedKeyframeIds, copiedEaseCurve)
-      for (const update of updates) {
-        scalarBatch.push({
-          itemId: selectedItemForEditor.id,
-          property: prop as AnimatableProperty,
-          keyframeId: update.keyframeId,
-          updates: {
-            easing: update.easing,
-            easingConfig: update.easingConfig,
-          },
-        })
-      }
-    }
-    if (scalarBatch.length > 0) {
-      updateKeyframes(scalarBatch)
-      toast.success(
-        t('shapes.graph.easePasted', {
-          defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',
-          count: scalarBatch.length,
-        }),
-      )
-    }
-  }, [
-    activeVectorRow,
-    applyVectorKeyframeUpdates,
-    canvas.fps,
-    copiedEaseCurve,
-    keyframesByProperty,
-    selectedEditorKeyframes.length,
-    selectedItemForEditor,
-    selectedKeyframeIds,
-    t,
-    vectorGraphMode,
-  ])
 
   const isSidePlacement = placement === 'side'
 
@@ -707,11 +570,22 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     </div>
   )
 
+  const keyCommands: KeyframeKeyCommands = {
+    refs: actionRefs,
+    easingOptions,
+    hasClipboard: Boolean(keyframeClipboard?.keyframes.length),
+    isClipboardCut: isKeyframeClipboardCut,
+    onEasingChange: handleSelectedKeyframeEasingChange,
+    onCopy: handleCopyKeyframes,
+    onCut: handleCutKeyframes,
+    onPaste: handlePasteKeyframes,
+  }
+
   const dopesheetEditorProps =
-    selectedItemForEditor && containerWidth > 0
+    owner && containerWidth > 0
       ? buildDopesheetEditorProps({
-          surface,
-          selectedItemForEditor,
+          surface: editorSurface,
+          owner,
           containerWidth,
           resolvedContentHeight,
           maxItemEndFrame,
@@ -823,10 +697,10 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
       }}
       onKeyDown={(event) => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
-          if (selectedEditorKeyframes.length > 0) {
+          if (actionRefs.length > 0) {
             event.preventDefault()
             event.stopPropagation()
-            handleRemoveKeyframes(selectedEditorKeyframes.map(({ ref }) => ref))
+            removeKeyframes(actionRefs)
           }
         }
       }}
@@ -846,7 +720,8 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
 
       <KeyframeGraphPanelHeader
         surface={surface}
-        selectedItemForEditor={selectedItemForEditor}
+        owner={owner}
+        otherClipCount={Math.max(0, owners.length - 1)}
         effectiveEditorMode={effectiveEditorMode}
         splitView={splitView}
         setEditorMode={setEditorMode}
@@ -854,109 +729,55 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
         onFocusModeChange={onFocusModeChange}
         showCloseButton={showCloseButton}
         onClose={onClose}
-      />
+      >
+        {editorSurface === 'edit' && owner && (
+          <KeyframeKeyActions
+            {...keyCommands}
+            onCurveChange={handleSegmentEasingChange}
+            onCurveDragStart={handleDragStart}
+            onCurveDragEnd={handleDragEnd}
+          />
+        )}
+      </KeyframeGraphPanelHeader>
 
-      {isOpen && effectiveEditorMode !== 'dopesheet' && selectedItemForEditor && (
-        <div
-          data-testid="graph-parity-toolbar"
-          className="flex h-7 items-center justify-between border-b border-border/60 bg-background/70 px-2 text-[10px]"
-        >
-          <div className="flex items-center gap-1" role="group" aria-label={t('shapes.graph.graphMode', { defaultValue: 'Graph mode' })}>
-            <button
-              type="button"
-              data-testid="graph-mode-value"
-              aria-pressed={vectorGraphMode === 'value'}
-              className={cn(
-                'rounded px-1.5 py-0.5 text-[10px] transition-colors',
-                vectorGraphMode === 'value'
-                  ? 'bg-secondary text-foreground font-medium'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-              onClick={() => setVectorGraphMode('value')}
-            >
-              {t('shapes.graph.valueGraph', { defaultValue: 'Value Graph' })}
-            </button>
-            <button
-              type="button"
-              data-testid="graph-mode-speed"
-              aria-pressed={vectorGraphMode === 'speed'}
-              disabled={!activeVectorRow}
-              className={cn(
-                'rounded px-1.5 py-0.5 text-[10px] transition-colors disabled:opacity-40',
-                vectorGraphMode === 'speed'
-                  ? 'bg-secondary text-foreground font-medium'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-              onClick={() => setVectorGraphMode('speed')}
-            >
-              {t('shapes.graph.speedGraph', { defaultValue: 'Speed Graph' })}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              data-testid="graph-handle-link-toggle"
-              aria-pressed={handleLinkMode === 'broken'}
-              className={cn(
-                'flex h-5 items-center gap-1 rounded border border-border/60 px-1.5 text-[10px] transition-colors',
-                handleLinkMode === 'broken'
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-              onClick={() => setHandleLinkMode((prev) => (prev === 'locked' ? 'broken' : 'locked'))}
-            >
-              {handleLinkMode === 'locked' ? (
-                <Link2 className="h-3 w-3" />
-              ) : (
-                <Unlink2 className="h-3 w-3" />
-              )}
-              <span>
-                {handleLinkMode === 'locked'
-                  ? t('shapes.graph.handlesLocked', { defaultValue: 'Locked' })
-                  : t('shapes.graph.handlesBroken', { defaultValue: 'Broken' })}
-              </span>
-            </button>
-            <button
-              type="button"
-              data-testid="graph-copy-ease-btn"
-              disabled={selectedEditorKeyframes.length === 0 && !activeVectorRow}
-              className="flex h-5 items-center gap-1 rounded border border-border/60 px-1.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-              onClick={handleCopyEaseCurve}
-            >
-              <ClipboardCopy className="h-3 w-3" />
-              <span>{t('shapes.graph.copyEase', { defaultValue: 'Copy Ease' })}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="graph-paste-ease-btn"
-              disabled={!copiedEaseCurve || (selectedEditorKeyframes.length === 0 && !activeVectorRow)}
-              className="flex h-5 items-center gap-1 rounded border border-border/60 px-1.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-              onClick={handlePasteEaseCurve}
-            >
-              <ClipboardPaste className="h-3 w-3" />
-              <span>{t('shapes.graph.pasteEase', { defaultValue: 'Paste Ease' })}</span>
-            </button>
-          </div>
-        </div>
+      {effectiveEditorMode !== 'dopesheet' && owner && (
+        <GraphEaseToolbar
+          ownerId={owner.id}
+          fps={canvas.fps}
+          graphMode={vectorGraphMode}
+          onGraphModeChange={setVectorGraphMode}
+          handleLinkMode={handleLinkMode}
+          onHandleLinkModeChange={setHandleLinkMode}
+          copiedCurve={copiedEaseCurve}
+          onCopyCurve={setCopiedEaseCurve}
+          activeVectorRow={activeVectorRow}
+          actionRefs={actionRefs}
+          selectedEditorKeyframes={selectedEditorKeyframes}
+          selectedKeyframeIds={selectedKeyframeIds}
+          applyVectorKeyframeUpdates={applyVectorKeyframeUpdates}
+        />
       )}
 
       {/* Keyframe editor content */}
       {isOpen && (
         <div
           ref={containerRef}
-          className={cn('min-h-0', surface === 'edit' ? 'p-0' : 'p-2', isSidePlacement && 'flex-1')}
+          className={cn(
+            'min-h-0',
+            editorSurface === 'edit' ? 'p-0' : 'p-2',
+            isSidePlacement && 'flex-1',
+          )}
           style={isSidePlacement ? undefined : { height: clampedContentHeight }}
         >
           {dopesheetEditorProps ? (
-            <>
-              <ErrorBoundary level="component">
+            <ErrorBoundary level="component">
+              <KeyframeKeyMenu {...keyCommands} onPasteAtOffset={handlePasteKeyframesAtOffset}>
                 <DopesheetEditor {...dopesheetEditorProps} />
-              </ErrorBoundary>
-            </>
+              </KeyframeKeyMenu>
+            </ErrorBoundary>
           ) : (
             <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-              {selectedItemForEditor
+              {owner
                 ? t('common.loading')
                 : t('timeline.keyframeEditor.selectItem')}
             </div>

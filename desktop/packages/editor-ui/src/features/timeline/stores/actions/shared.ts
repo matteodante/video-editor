@@ -18,6 +18,7 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useCompositionsStore, type SubComposition } from '../compositions-store'
 import { useCompositionNavigationStore } from '../composition-navigation-store'
+import { getOpenSceneCamera } from '../scene-cameras'
 import { repairTransitions } from '../../utils/transition-auto-repair'
 import { isFrameInTransitionRegion } from '@/features/timeline/deps/keyframes'
 
@@ -232,19 +233,11 @@ export function reportSessionTransitionBreakages(
   }
 }
 
-/** 3D cameras carry keyframes too, but no clip and no transition. */
-function isOpenSceneCamera(id: string): boolean {
-  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
-  const cameras = compositionId
-    ? useCompositionsStore.getState().compositionById[compositionId]?.cameras
-    : useTimelineSettingsStore.getState().rootCameras
-  return (cameras ?? []).some((camera) => (camera as { id?: unknown }).id === id)
-}
-
 export function canAddKeyframeAtFrame(itemId: string, frame: number): boolean {
   const items = useItemsStore.getState().items
   const item = items.find((i) => i.id === itemId)
-  if (!item) return isOpenSceneCamera(itemId)
+  // 3D cameras carry keyframes too, but no clip and no transition.
+  if (!item) return getOpenSceneCamera(itemId) !== undefined
 
   const transitions = useTransitionsStore.getState().transitions
   const blocked = isFrameInTransitionRegion(frame, itemId, item, transitions)

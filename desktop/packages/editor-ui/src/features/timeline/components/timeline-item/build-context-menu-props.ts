@@ -90,6 +90,7 @@ export function buildTimelineItemContextMenuProps({
   handleDelete,
 }: TimelineItemContextMenuParams): TimelineItemContextMenuProps {
   return {
+    itemId: item.id,
     trackLocked,
     isPlayheadInside: () => {
       const frame = usePlaybackStore.getState().currentFrame

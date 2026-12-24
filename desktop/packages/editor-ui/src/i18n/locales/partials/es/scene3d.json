@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "Orbitar",
       "pan": "Desplazar",
-      "dolly": "Acercar",
-      "reset": "Restablecer"
+      "dolly": "Acercar"
+    },
+    "viewport": {
+      "fit": "Encuadrar toda la escena",
+      "aim": "Apuntar la cámara a la capa seleccionada",
+      "frame": "Llenar la imagen con la capa seleccionada",
+      "focus": "Enfocar la capa seleccionada",
+      "orbitShortcut": "Alt + arrastrar",
+      "panShortcut": "arrastrar con el botón central",
+      "dollyShortcut": "rueda del ratón",
+      "targetOf": "Objetivo de {{name}}",
+      "pathKey": "{{name}}, fotograma clave en el fotograma {{frame}}",
+      "noCamera": "ninguna cámara graba este fotograma",
+      "cameraLocked": "la pista de la cámara está bloqueada",
+      "flatView": "una vista plana no gira",
+      "cameraHasNoSize": "una cámara no tiene tamaño",
+      "lightOnlyMoves": "una luz solo se puede mover"
     },
     "inspector": {
       "layerTitle": "Capa 3D",
       "cameraTitle": "Cámara 3D",
+      "nullTitle": "Nulo 3D",
+      "nullHint": "Un objeto invisible al que pueden seguir luces y capas",
       "enable3d": "Capa 3D",
       "collapseTransformations": "Contraer transformaciones",
       "position": "Posición",
@@ -37,18 +54,15 @@
       "orientation": "Orientación",
       "sceneTitle": "Escena 3D",
       "cameraName": "Nombre de la cámara",
-      "removeCamera": "Eliminar cámara",
-      "keyframeTime": "Tiempo del fotograma clave",
-      "keyframeEasing": "Suavizado del fotograma clave",
-      "keyframeCurve": "Editar curva",
-      "keyframeLane": "Fotogramas clave de",
-      "allKeyframeLanes": "Todos los valores de la cámara"
+      "removeCamera": "Eliminar cámara"
     },
     "camera": {
+      "enabled": "Cámara activada",
       "oneNode": "Cámara de un nodo",
       "twoNode": "Cámara de dos nodos",
       "pointOfInterest": "Punto de interés",
       "focalLength": "Distancia focal (mm)",
+      "filmSize": "Ancho del sensor (mm)",
       "nearPlane": "Plano cercano",
       "farPlane": "Plano lejano"
     },

@@ -1,10 +1,11 @@
 {
   "shapes": {
     "autoOrient": {
-      "title": "Automatisch entlang Pfad ausrichten",
-      "description": "Rotation automatisch an der Tangente des Bewegungspfads ausrichten",
+      "title": "Automatisch ausrichten",
       "off": "Aus",
-      "alongPath": "Entlang Pfad"
+      "alongPath": "Entlang Pfad",
+      "towardsCamera": "Zur Kamera",
+      "towardsPointOfInterest": "Zum Zielpunkt der Kamera"
     },
     "modifiers": {
       "title": "Form-Operatoren",

@@ -1,10 +1,11 @@
 {
   "shapes": {
     "autoOrient": {
-      "title": "Auto-Orient Along Path",
-      "description": "Align rotation automatically with the spatial motion path tangent",
+      "title": "Auto-Orient",
       "off": "Off",
-      "alongPath": "Along Path"
+      "alongPath": "Along Path",
+      "towardsCamera": "Towards the Camera",
+      "towardsPointOfInterest": "Towards the Camera's Target"
     },
     "modifiers": {
       "title": "Shape Operators",

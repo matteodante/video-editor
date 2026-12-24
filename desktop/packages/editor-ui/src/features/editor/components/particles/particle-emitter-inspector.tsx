@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DraftNumberField } from '@/shared/ui/property-controls'
+import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import { Plus, Shuffle, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -17,11 +17,9 @@ import {
   applyParticlePreset,
   buildColorRampCss,
   createShapeOfKind,
-  hexToRgba,
   normalizeParticleConfig,
   removeColorStop,
   removeSizeStop,
-  rgbaToHex,
   updateColorStop,
   updateSizeStop,
   type EmitterShapeKind,
@@ -771,25 +769,21 @@ export function ParticleEmitterInspector({
                 }
                 className="h-6 w-16 rounded border border-border bg-background px-1.5 text-[11px]"
               />
-              <input
-                type="color"
+              <UnitColorField
                 disabled={disabled}
-                value={rgbaToHex(rgba)}
-                onChange={(e) =>
+                color={rgba}
+                onChange={(rgb) =>
                   commit({
                     ...config,
                     visual: {
                       ...config.visual,
-                      colorOverLife: updateColorStop(
-                        config.visual.colorOverLife,
-                        index,
-                        stopT,
-                        hexToRgba(e.target.value, rgba[3]),
-                      ),
+                      colorOverLife: updateColorStop(config.visual.colorOverLife, index, stopT, [
+                        ...rgb,
+                        rgba[3],
+                      ]),
                     },
                   })
                 }
-                className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
               />
               <DraftNumberField
                 min={0}

@@ -8,6 +8,7 @@ import {
   encodeLutData,
 } from '@/infrastructure/gpu-effects/lut/cube-lut'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { KeyedField } from '@/features/effects/deps/timeline-contract'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { createLogger } from '@/shared/logging/logger'
 import { readNativeTextFile } from '@/studio/desktop/bridge'
@@ -193,34 +194,36 @@ export const GpuLutPanel = memo(function GpuLutPanel({
             label={t('effects.lut.intensity')}
             className={!effect.enabled ? 'opacity-50' : undefined}
           >
-            <SliderInput
-              value={intensity}
-              onChange={(v) => onParamChange(effect.id, 'intensity', v)}
-              onLiveChange={(v) => onParamLiveChange(effect.id, 'intensity', v)}
-              min={0}
-              max={1}
-              step={0.01}
-              disabled={!effect.enabled}
-              className="flex-1 min-w-0"
-            />
-            {keyframeProperty ? (
-              <KeyframeToggle
-                itemIds={itemIds}
-                property={keyframeProperty}
-                currentValue={intensity}
-                disabled={!effect.enabled}
-              />
-            ) : null}
-            {intensityParam ? (
-              <ParamResetButton
-                effectId={effect.id}
-                paramKey="intensity"
-                label={t('effects.lut.intensity')}
+            <KeyedField itemIds={itemIds} property={keyframeProperty}>
+              <SliderInput
                 value={intensity}
-                defaultValue={intensityParam.default}
-                onParamChange={onParamChange}
+                onChange={(v) => onParamChange(effect.id, 'intensity', v)}
+                onLiveChange={(v) => onParamLiveChange(effect.id, 'intensity', v)}
+                min={0}
+                max={1}
+                step={0.01}
+                disabled={!effect.enabled}
+                className="flex-1 min-w-0"
               />
-            ) : null}
+              {keyframeProperty ? (
+                <KeyframeToggle
+                  itemIds={itemIds}
+                  property={keyframeProperty}
+                  currentValue={intensity}
+                  disabled={!effect.enabled}
+                />
+              ) : null}
+              {intensityParam ? (
+                <ParamResetButton
+                  effectId={effect.id}
+                  paramKey="intensity"
+                  label={t('effects.lut.intensity')}
+                  value={intensity}
+                  defaultValue={intensityParam.default}
+                  onParamChange={onParamChange}
+                />
+              ) : null}
+            </KeyedField>
           </PropertyRow>
         </div>
       )}

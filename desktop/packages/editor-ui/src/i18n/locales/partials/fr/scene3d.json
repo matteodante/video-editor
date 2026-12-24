@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "Orbite",
       "pan": "Panoramique",
-      "dolly": "Travelling",
-      "reset": "Réinitialiser"
+      "dolly": "Travelling"
+    },
+    "viewport": {
+      "fit": "Cadrer toute la scène",
+      "aim": "Diriger la caméra vers le calque sélectionné",
+      "frame": "Remplir l'image avec le calque sélectionné",
+      "focus": "Faire la mise au point sur le calque sélectionné",
+      "orbitShortcut": "Alt + glisser",
+      "panShortcut": "glisser avec le bouton central",
+      "dollyShortcut": "molette de la souris",
+      "targetOf": "Cible de {{name}}",
+      "pathKey": "{{name}}, image clé à l'image {{frame}}",
+      "noCamera": "aucune caméra ne filme cette image",
+      "cameraLocked": "la piste de la caméra est verrouillée",
+      "flatView": "une vue plane ne tourne pas",
+      "cameraHasNoSize": "une caméra n'a pas de taille",
+      "lightOnlyMoves": "une lumière peut seulement être déplacée"
     },
     "inspector": {
       "layerTitle": "Calque 3D",
       "cameraTitle": "Caméra 3D",
+      "nullTitle": "Nul 3D",
+      "nullHint": "Un objet invisible que lumières et calques peuvent suivre",
       "enable3d": "Calque 3D",
       "collapseTransformations": "Réduire les transformations",
       "position": "Position",
@@ -37,18 +54,15 @@
       "orientation": "Orientation",
       "sceneTitle": "Scène 3D",
       "cameraName": "Nom de la caméra",
-      "removeCamera": "Supprimer la caméra",
-      "keyframeTime": "Temps de l’image clé",
-      "keyframeEasing": "Lissage de l’image clé",
-      "keyframeCurve": "Modifier la courbe",
-      "keyframeLane": "Images clés de",
-      "allKeyframeLanes": "Toutes les valeurs de la caméra"
+      "removeCamera": "Supprimer la caméra"
     },
     "camera": {
+      "enabled": "Caméra active",
       "oneNode": "Caméra à un nœud",
       "twoNode": "Caméra à deux nœuds",
       "pointOfInterest": "Point ciblé",
       "focalLength": "Focale (mm)",
+      "filmSize": "Largeur du capteur (mm)",
       "nearPlane": "Plan proche",
       "farPlane": "Plan éloigné"
     },

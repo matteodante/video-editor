@@ -22,12 +22,29 @@
     "cameraNav": {
       "orbit": "Umkreisen",
       "pan": "Schwenken",
-      "dolly": "Zoomen",
-      "reset": "Zurücksetzen"
+      "dolly": "Zoomen"
+    },
+    "viewport": {
+      "fit": "Ganze Szene zeigen",
+      "aim": "Kamera auf die ausgewählte Ebene richten",
+      "frame": "Bild mit der ausgewählten Ebene füllen",
+      "focus": "Auf die ausgewählte Ebene scharfstellen",
+      "orbitShortcut": "Alt + Ziehen",
+      "panShortcut": "mit der mittleren Taste ziehen",
+      "dollyShortcut": "Mausrad",
+      "targetOf": "Ziel von {{name}}",
+      "pathKey": "{{name}}, Keyframe bei Bild {{frame}}",
+      "noCamera": "keine Kamera filmt dieses Bild",
+      "cameraLocked": "die Spur der Kamera ist gesperrt",
+      "flatView": "eine flache Ansicht dreht sich nicht",
+      "cameraHasNoSize": "eine Kamera hat keine Größe",
+      "lightOnlyMoves": "ein Licht lässt sich nur verschieben"
     },
     "inspector": {
       "layerTitle": "3D-Ebene",
       "cameraTitle": "3D-Kamera",
+      "nullTitle": "3D-Null",
+      "nullHint": "Ein unsichtbares Objekt, dem Lichter und Ebenen folgen können",
       "enable3d": "3D-Ebene",
       "collapseTransformations": "Transformationen falten",
       "position": "Position",
@@ -37,18 +54,15 @@
       "orientation": "Ausrichtung",
       "sceneTitle": "3D-Szene",
       "cameraName": "Kameraname",
-      "removeCamera": "Kamera entfernen",
-      "keyframeTime": "Keyframe-Zeit",
-      "keyframeEasing": "Keyframe-Easing",
-      "keyframeCurve": "Kurve bearbeiten",
-      "keyframeLane": "Keyframes von",
-      "allKeyframeLanes": "Alle Kamerawerte"
+      "removeCamera": "Kamera entfernen"
     },
     "camera": {
+      "enabled": "Kamera an",
       "oneNode": "Ein-Knoten-Kamera",
       "twoNode": "Zwei-Knoten-Kamera",
       "pointOfInterest": "Zielpunkt",
       "focalLength": "Brennweite (mm)",
+      "filmSize": "Sensorbreite (mm)",
       "nearPlane": "Nahe Ebene",
       "farPlane": "Ferne Ebene"
     },

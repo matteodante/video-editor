@@ -1,12 +1,10 @@
 import { useTranslation } from 'react-i18next'
-import { DraftNumberField } from '@/shared/ui/property-controls'
+import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import {
   EXTRUSION_BEVEL_STYLES,
   EXTRUSION_DIRECTIONS,
   createDefaultExtrusion,
-  hexToRgbUnit,
   normalizeExtrusion,
-  rgbUnitToHex,
   type ExtrusionBevelStyle,
   type ExtrusionDirection,
   type ExtrusionMaterialState,
@@ -39,22 +37,17 @@ function MaterialEditorSection({
       className="flex flex-col gap-1.5 rounded border border-border/50 bg-background/40 p-2"
     >
       <div className="text-[11px] font-medium text-foreground">{title}</div>
-      <div className="grid grid-cols-[96px_1fr] items-center gap-1.5">
+      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.baseColor')}
         </span>
-        <input
-          type="color"
+        <UnitColorField
           data-testid={`${testIdPrefix}-color`}
-          value={rgbUnitToHex(material.baseColor)}
-          onChange={(e) => {
-            const [r, g, b] = hexToRgbUnit(e.target.value)
-            onChange({ ...material, baseColor: [r, g, b, material.baseColor[3]] })
-          }}
-          className="h-6 w-10 cursor-pointer rounded border border-border bg-background p-0.5"
+          color={material.baseColor}
+          onChange={(rgb) => onChange({ ...material, baseColor: [...rgb, material.baseColor[3]] })}
         />
       </div>
-      <label className="grid grid-cols-[96px_1fr] items-center gap-1.5">
+      <label className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.metallic')}
         </span>
@@ -68,7 +61,7 @@ function MaterialEditorSection({
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
-      <label className="grid grid-cols-[96px_1fr] items-center gap-1.5">
+      <label className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-1.5">
         <span className="text-[11px] text-muted-foreground">
           {t('scene3dLights.material.roughness')}
         </span>
@@ -116,7 +109,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
 
       {extrusion ? (
         <>
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.extrusion.depth')}
             </span>
@@ -130,7 +123,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
             />
           </label>
 
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.extrusion.direction')}
             </span>
@@ -148,7 +141,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
             </select>
           </label>
 
-          <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+          <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
               {t('scene3dLights.extrusion.bevelStyle')}
             </span>
@@ -168,7 +161,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
 
           {extrusion.bevelStyle !== 'none' ? (
             <>
-              <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+              <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground">
                   {t('scene3dLights.extrusion.bevelDepth')}
                 </span>
@@ -183,7 +176,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
               </label>
 
               {extrusion.bevelStyle === 'concave' || extrusion.bevelStyle === 'convex' ? (
-                <label className="grid grid-cols-[110px_1fr] items-center gap-1.5">
+                <label className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground">
                     {t('scene3dLights.extrusion.bevelSegments')}
                   </span>

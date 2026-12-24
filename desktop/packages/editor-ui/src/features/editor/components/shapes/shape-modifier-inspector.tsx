@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowDown, ArrowUp, Compass, Layers, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Layers, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
@@ -16,16 +16,13 @@ import {
   removeShapeModifier,
   toggleShapeModifier,
   updateShapeModifier,
-  type AutoOrientMode,
   type ShapeModifierEntry,
   type ShapeModifierKind,
 } from './types'
 
 export interface ShapeModifierInspectorProps {
   readonly modifiers: readonly ShapeModifierEntry[]
-  readonly autoOrient: AutoOrientMode
   readonly onModifiersChange: (next: ShapeModifierEntry[]) => void
-  readonly onAutoOrientChange: (mode: AutoOrientMode) => void
   readonly disabled?: boolean
 }
 
@@ -117,9 +114,7 @@ function SegmentedChoice<T extends string>({
 
 export function ShapeModifierInspector({
   modifiers,
-  autoOrient,
   onModifiersChange,
-  onAutoOrientChange,
   disabled = false,
 }: ShapeModifierInspectorProps) {
   const { t } = useTranslation()
@@ -133,31 +128,6 @@ export function ShapeModifierInspector({
 
   return (
     <div className="space-y-3" data-testid="shape-modifier-inspector">
-      {/* Auto-Orient Along Path */}
-      <div
-        className="flex items-center justify-between rounded-md border border-border/60 bg-background/60 px-2.5 py-2"
-        data-testid="auto-orient-section"
-      >
-        <div className="flex items-center gap-2">
-          <Compass className="h-3.5 w-3.5 text-sky-400" />
-          <div>
-            <Label htmlFor="shape-auto-orient-switch" className="text-xs font-medium">
-              {t('shapes.autoOrient.title')}
-            </Label>
-            <p className="text-[10px] text-muted-foreground">
-              {t('shapes.autoOrient.description')}
-            </p>
-          </div>
-        </div>
-        <Switch
-          id="shape-auto-orient-switch"
-          data-testid="auto-orient-switch"
-          checked={autoOrient === 'alongPath'}
-          disabled={disabled}
-          onCheckedChange={(checked) => onAutoOrientChange(checked ? 'alongPath' : 'off')}
-        />
-      </div>
-
       {/* Stack Header & Add Modifier Menu */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">

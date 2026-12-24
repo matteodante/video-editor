@@ -42,6 +42,8 @@ export interface UseHeaderFrameInputsReturn {
   ) => void
 }
 
+const frameText = (frame: number | null) => (frame === null ? '' : String(frame))
+
 export function useHeaderFrameInputs({
   selectedFrameSummary,
   currentFrame,
@@ -52,26 +54,22 @@ export function useHeaderFrameInputs({
   onNavigateToKeyframe,
   moveSelectedKeyframesByDelta,
 }: UseHeaderFrameInputsOptions): UseHeaderFrameInputsReturn {
-  const [localFrameInputValue, setLocalFrameInputValue] = useState('')
-  const [globalFrameInputValue, setGlobalFrameInputValue] = useState('')
+  const [localFrameInputValue, setLocalFrameInputValue] = useState(() =>
+    frameText(selectedFrameSummary.localFrame),
+  )
+  const [globalFrameInputValue, setGlobalFrameInputValue] = useState(() =>
+    frameText(selectedFrameSummary.globalFrame),
+  )
   const skipNextHeaderFrameBlurRef = useRef<'local' | 'global' | null>(null)
 
   useEffect(() => {
-    setLocalFrameInputValue(
-      selectedFrameSummary.localFrame === null ? '' : String(selectedFrameSummary.localFrame),
-    )
-    setGlobalFrameInputValue(
-      selectedFrameSummary.globalFrame === null ? '' : String(selectedFrameSummary.globalFrame),
-    )
+    setLocalFrameInputValue(frameText(selectedFrameSummary.localFrame))
+    setGlobalFrameInputValue(frameText(selectedFrameSummary.globalFrame))
   }, [selectedFrameSummary.globalFrame, selectedFrameSummary.localFrame])
 
   const resetHeaderFrameInputs = useCallback(() => {
-    setLocalFrameInputValue(
-      selectedFrameSummary.localFrame === null ? '' : String(selectedFrameSummary.localFrame),
-    )
-    setGlobalFrameInputValue(
-      selectedFrameSummary.globalFrame === null ? '' : String(selectedFrameSummary.globalFrame),
-    )
+    setLocalFrameInputValue(frameText(selectedFrameSummary.localFrame))
+    setGlobalFrameInputValue(frameText(selectedFrameSummary.globalFrame))
   }, [selectedFrameSummary.globalFrame, selectedFrameSummary.localFrame])
 
   const commitLocalFrameInput = useCallback(() => {

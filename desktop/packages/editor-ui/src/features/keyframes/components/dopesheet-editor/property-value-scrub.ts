@@ -1,5 +1,8 @@
 import type { AnimatableProperty } from '@/types/keyframe'
-import { PROPERTY_VALUE_RANGES } from '@/features/keyframes/property-value-ranges'
+import {
+  getPropertyValueLimits,
+  PROPERTY_VALUE_RANGES,
+} from '@/features/keyframes/property-value-ranges'
 
 interface PropertyValueScrubOptions {
   startValue: number
@@ -50,13 +53,13 @@ export function getPropertyScrubbedValue(
   deltaX: number,
   modifiers: { shiftKey: boolean; altKey: boolean },
 ): { value: number; display: string } {
-  const range = PROPERTY_VALUE_RANGES[property]
+  const limits = getPropertyValueLimits(property)
   return getScrubbedPropertyValue({
     startValue,
     deltaX,
-    decimals: range?.decimals ?? 2,
-    min: range?.min,
-    max: range?.max,
+    decimals: PROPERTY_VALUE_RANGES[property]?.decimals ?? 2,
+    min: limits?.min,
+    max: limits?.max,
     shiftKey: modifiers.shiftKey,
     altKey: modifiers.altKey,
   })

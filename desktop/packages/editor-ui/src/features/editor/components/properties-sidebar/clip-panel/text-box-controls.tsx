@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { NumberInput, PropertyRow } from '../components'
 import type { SharedTextValue } from './text-section-shared-values'
 
@@ -39,7 +40,7 @@ export function TextBoxControls({
   return (
     <>
       <PropertyRow label={t('editor.textSection.lineHeightShort')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="lineHeight">
           <NumberInput
             value={lineHeight}
             onChange={onLineHeightChange}
@@ -55,11 +56,11 @@ export function TextBoxControls({
             property="lineHeight"
             currentValue={lineHeightCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.padding')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="textPadding">
           <NumberInput
             value={textPadding}
             onChange={onTextPaddingChange}
@@ -75,11 +76,11 @@ export function TextBoxControls({
             property="textPadding"
             currentValue={textPaddingCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.radius')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="backgroundRadius">
           <NumberInput
             value={backgroundRadius}
             onChange={onBackgroundRadiusChange}
@@ -95,7 +96,7 @@ export function TextBoxControls({
             property="backgroundRadius"
             currentValue={backgroundRadiusCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
     </>
   )

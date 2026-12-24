@@ -12,41 +12,41 @@ import type { TextMotionSlot } from '@/types/text-motion'
 import type { TimelineItem } from '@/types/timeline'
 
 interface KeyframeGraphTextMotionParams {
-  selectedItemForEditor: TimelineItem | null
+  clip: TimelineItem | null
   surface: KeyframeEditorSurface
 }
 
 export function useKeyframeGraphTextMotion({
-  selectedItemForEditor,
+  clip,
   surface,
 }: KeyframeGraphTextMotionParams) {
   const textMotionDragSnapshotRef = useRef<ReturnType<typeof beginTextMotionEdit> | null>(null)
 
   const editTextMotionBands = useMemo(
     () =>
-      surface === 'edit' && selectedItemForEditor
-        ? getTextMotionTimelineBands(selectedItemForEditor).map((band) => ({
+      surface === 'edit' && clip
+        ? getTextMotionTimelineBands(clip).map((band) => ({
             ...band,
-            fromFrame: band.fromFrame - selectedItemForEditor.from,
-            toFrame: band.toFrame - selectedItemForEditor.from,
-            clipFromFrame: band.clipFromFrame - selectedItemForEditor.from,
-            clipToFrame: band.clipToFrame - selectedItemForEditor.from,
+            fromFrame: band.fromFrame - clip.from,
+            toFrame: band.toFrame - clip.from,
+            clipFromFrame: band.clipFromFrame - clip.from,
+            clipToFrame: band.clipToFrame - clip.from,
           }))
         : [],
-    [selectedItemForEditor, surface],
+    [clip, surface],
   )
   const handleTextMotionDurationDragStart = useCallback(() => {
     textMotionDragSnapshotRef.current = beginTextMotionEdit()
   }, [])
   const handleTextMotionDurationCommit = useCallback(
     (slot: TextMotionSlot, durationFrames: number) => {
-      if (!selectedItemForEditor) return
+      if (!clip) return
       const before = textMotionDragSnapshotRef.current ?? beginTextMotionEdit()
-      updateTextMotionLive([selectedItemForEditor.id], slot, { durationFrames })
-      commitTextMotionEdit(before, { slot, itemIds: [selectedItemForEditor.id] })
+      updateTextMotionLive([clip.id], slot, { durationFrames })
+      commitTextMotionEdit(before, { slot, itemIds: [clip.id] })
       textMotionDragSnapshotRef.current = null
     },
-    [selectedItemForEditor],
+    [clip],
   )
   const handleTextMotionDurationCancel = useCallback(() => {
     if (textMotionDragSnapshotRef.current !== null) {
@@ -59,15 +59,15 @@ export function useKeyframeGraphTextMotion({
   }, [])
   const handleTextMotionOffsetCommit = useCallback(
     (slot: TextMotionSlot, offsetFrames: number) => {
-      if (!selectedItemForEditor || slot === 'loop') return
+      if (!clip || slot === 'loop') return
       const before = textMotionDragSnapshotRef.current ?? beginTextMotionEdit()
-      updateTextMotionLive([selectedItemForEditor.id], slot, {
+      updateTextMotionLive([clip.id], slot, {
         offsetFrames: offsetFrames > 0 ? offsetFrames : undefined,
       })
-      commitTextMotionEdit(before, { slot, itemIds: [selectedItemForEditor.id] })
+      commitTextMotionEdit(before, { slot, itemIds: [clip.id] })
       textMotionDragSnapshotRef.current = null
     },
-    [selectedItemForEditor],
+    [clip],
   )
   const handleTextMotionOffsetCancel = useCallback(() => {
     if (textMotionDragSnapshotRef.current !== null) {

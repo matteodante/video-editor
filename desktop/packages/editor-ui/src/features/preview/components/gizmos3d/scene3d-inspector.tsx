@@ -28,7 +28,7 @@ function formatNumber(value: number): string {
   return String(Number(value.toFixed(2)))
 }
 
-function Vec3Row({
+export function Vec3Row({
   label,
   value,
   testIdPrefix,
@@ -212,6 +212,14 @@ export function Scene3DInspector({
       {camera && onCameraChange ? (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              data-testid="scene3d-camera-enabled"
+              aria-label={t('scene3d.camera.enabled')}
+              title={t('scene3d.camera.enabled')}
+              checked={camera.enabled}
+              onChange={(e) => onCameraChange({ ...camera, enabled: e.target.checked })}
+            />
             <NameField
               aria-label={t('scene3d.inspector.cameraName')}
               data-testid="scene3d-camera-name"
@@ -245,6 +253,8 @@ export function Scene3DInspector({
               label={t('scene3d.camera.pointOfInterest')}
               value={camera.pointOfInterest}
               testIdPrefix="scene3d-cam-poi"
+              properties={['pointOfInterestX', 'pointOfInterestY', 'pointOfInterestZ']}
+              renderKeyframeToggle={renderKeyframeToggle}
               onChange={(pointOfInterest) => onCameraChange({ ...camera, pointOfInterest })}
             />
           ) : null}
@@ -256,16 +266,30 @@ export function Scene3DInspector({
             renderKeyframeToggle={renderKeyframeToggle}
             onChange={(rotation) => onCameraChange({ ...camera, rotation })}
           />
+          <Vec3Row
+            label={t('scene3d.inspector.orientation')}
+            value={camera.orientation}
+            testIdPrefix="scene3d-cam-orient"
+            onChange={(orientation) => onCameraChange({ ...camera, orientation })}
+          />
 
           <CameraNumberRow
-                label={t('scene3d.camera.focalLength')}
-                testId="scene3d-cam-focal"
-                keyframeToggle={renderKeyframeToggle?.('cameraZoom', camera.focalLengthMm)}
-                value={camera.focalLengthMm}
-                min={1}
-                step={1}
-                onChange={(focalLengthMm) => onCameraChange({ ...camera, focalLengthMm })}
-              />
+            label={t('scene3d.camera.focalLength')}
+            testId="scene3d-cam-focal"
+            keyframeToggle={renderKeyframeToggle?.('cameraZoom', camera.focalLengthMm)}
+            value={camera.focalLengthMm}
+            min={1}
+            step={1}
+            onChange={(focalLengthMm) => onCameraChange({ ...camera, focalLengthMm })}
+          />
+          <CameraNumberRow
+            label={t('scene3d.camera.filmSize')}
+            testId="scene3d-cam-film"
+            value={camera.filmSizeMm}
+            min={1}
+            step={1}
+            onChange={(filmSizeMm) => onCameraChange({ ...camera, filmSizeMm })}
+          />
           <CameraNumberRow
             label={t('scene3d.camera.nearPlane')}
             testId="scene3d-cam-near"

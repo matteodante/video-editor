@@ -144,6 +144,8 @@ export type RgbaColor = readonly [number, number, number, number]
 export interface Light3DState {
   id: string
   name: string
+  from: number
+  durationInFrames: number
   kind: Light3DKind
   color: Vec3
   intensity: number
@@ -213,29 +215,12 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v))
 }
 
-export function rgbUnitToHex(rgb: readonly [number, number, number] | RgbaColor): string {
-  const toByte = (c: number) =>
-    Math.round(clamp(c, 0, 1) * 255)
-      .toString(16)
-      .padStart(2, '0')
-  return `#${toByte(rgb[0])}${toByte(rgb[1])}${toByte(rgb[2])}`
-}
-
-export function hexToRgbUnit(hex: string): [number, number, number] {
-  const clean = hex.trim().replace(/^#/, '')
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
-    return [1, 1, 1]
-  }
-  const r = Number.parseInt(clean.slice(0, 2), 16) / 255
-  const g = Number.parseInt(clean.slice(2, 4), 16) / 255
-  const b = Number.parseInt(clean.slice(4, 6), 16) / 255
-  return [r, g, b]
-}
-
 export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Light3DState {
   return {
     id,
     name: `${kind[0]!.toUpperCase()}${kind.slice(1)} Light`,
+    from: 0,
+    durationInFrames: 1,
     kind,
     color: [1, 1, 1],
     intensity: kind === 'ambient' ? 0.25 : 1.0,

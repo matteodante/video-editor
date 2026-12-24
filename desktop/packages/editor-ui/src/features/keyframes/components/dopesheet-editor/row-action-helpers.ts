@@ -164,13 +164,6 @@ export function resolveGroupModifierSelection(
     : toggleKeyframesInSelection(selected, keyframeIds)
 }
 
-export function isGroupPointerDownIgnored(
-  disabled: boolean,
-  event: { button: number },
-): boolean {
-  return disabled || event.button !== 0
-}
-
 export function getMovableGroupEntries<T extends { property: AnimatableProperty }>(
   entries: T[],
   isPropertyLocked: (property: AnimatableProperty) => boolean,

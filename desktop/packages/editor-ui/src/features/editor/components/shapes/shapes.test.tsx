@@ -59,31 +59,26 @@ describe('ShapeModifierInspector & stack helpers', () => {
     expect(stack.some((m) => m.id === 'id-zigZag')).toBe(false)
   })
 
-  it('renders empty state, Auto-Orient toggle, and Add Modifier buttons for all 6 operators', () => {
+  it('renders empty state and Add Modifier buttons for all 6 operators', () => {
     const html = renderToStaticMarkup(
       <ShapeModifierInspector
         modifiers={[]}
-        autoOrient="off"
         onModifiersChange={() => {}}
-        onAutoOrientChange={() => {}}
       />,
     )
     expect(html).toContain('data-testid="shape-modifier-inspector"')
-    expect(html).toContain('data-testid="auto-orient-switch"')
     expect(html).toContain('data-testid="shape-modifiers-empty"')
     for (const kind of SHAPE_MODIFIER_KINDS) {
       expect(html).toContain(`data-testid="add-modifier-${kind}"`)
     }
   })
 
-  it('renders controls for every stacked operator card and checked Auto-Orient state', () => {
+  it('renders controls for every stacked operator card', () => {
     const stack = SHAPE_MODIFIER_KINDS.map((kind) => createDefaultShapeModifier(kind, `m-${kind}`))
     const html = renderToStaticMarkup(
       <ShapeModifierInspector
         modifiers={stack}
-        autoOrient="alongPath"
         onModifiersChange={() => {}}
-        onAutoOrientChange={() => {}}
       />,
     )
     expect(html).toContain('data-testid="shape-modifiers-list"')
@@ -93,6 +88,5 @@ describe('ShapeModifierInspector & stack helpers', () => {
     expect(html).toContain('data-testid="round-corners-radius-m-roundCorners"')
     expect(html).toContain('data-testid="offset-amount-m-offsetPaths"')
     expect(html).toContain('data-testid="merge-mode-m-mergePaths-subtract"')
-    expect(html).toContain('data-state="checked"')
   })
 })

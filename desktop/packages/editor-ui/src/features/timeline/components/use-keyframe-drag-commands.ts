@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
-import { buildEasingConfig, type getTransitionBlockedRanges } from '@/features/timeline/deps/keyframes'
+import type { getTransitionBlockedRanges } from '@/features/timeline/deps/keyframes'
 import { usePlaybackStore } from '@/shared/state/playback'
 import * as timelineActions from '../stores/actions'
 import {
@@ -10,6 +9,7 @@ import {
 } from '../stores/actions/shared'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
+import { easeStoredKeyframes } from '../stores/stored-keyframes'
 import {
   getActiveSessionCompositionId,
   useSessionStore,
@@ -18,19 +18,16 @@ import {
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import {
   applyKeyframeMoveEntry,
+  applyScalarKeyframeMove,
   applyVectorBezierHandleMove,
-  buildKeyframePastePlan,
-  buildPasteSkipReasons,
   clampFrameToBlockedRanges,
   getBezierEditorEasing,
-  getEditableVectorProxy,
-  pasteVectorKeyframePayload,
-  promoteAndRemoveLegacyVectorRef,
   promoteLegacyVectorEntryForMove,
-  removeStoredVectorRef,
   type KeyframeMoveEntry,
   type PendingVectorMove,
 } from './keyframe-graph-panel-model'
+import type { KeyframeOwner } from './keyframe-owner'
+import { pasteKeyframes } from './paste-keyframes'
 import type {
   AnimatableProperty,
   BezierControlPoints,
@@ -38,29 +35,25 @@ import type {
   EasingType,
   ItemKeyframes,
   Keyframe,
-  KeyframeClipboard,
   KeyframeRef,
   VectorAnimatableProperty,
   VectorKeyframe,
 } from '@/types/keyframe'
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
-import type { TimelineItem } from '@/types/timeline'
-
-const pendingCutPastes = new WeakSet<KeyframeClipboard>()
-
 interface UseKeyframeDragCommandsParams {
-  selectedItemForEditor: TimelineItem | null
+  /** The shown owner first, then the other selected clips: a paste goes to all of them. */
+  owners: KeyframeOwner[]
+  owner: KeyframeOwner | null
+  /** The selected keys of all the owners. */
+  actionRefs: KeyframeRef[]
   selectedItemKeyframes: ItemKeyframes | null
   selectedEditorKeyframes: Array<{ ref: KeyframeRef; keyframe: Keyframe }>
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
   allAvailableProperties: AnimatableProperty[]
   transitionBlockedRanges: ReturnType<typeof getTransitionBlockedRanges>
   vectorBaseTransform: ResolvedTransform | null
-  relativeFrame: number
+  currentFrame: number
   canvas: CanvasSettings
-  allItemsById: Record<string, TimelineItem>
-  allKeyframesByItemId: Record<string, ItemKeyframes>
-  keyframeClipboard: KeyframeClipboard | null
   t: TFunction
   _updateKeyframe: (
     itemId: string,
@@ -73,110 +66,36 @@ interface UseKeyframeDragCommandsParams {
     axis: 'x' | 'y'
     keyframe: VectorKeyframe
   } | null
-  applyVectorKeyframeUpdates: (
-    ref: KeyframeRef,
-    updates: Partial<Omit<VectorKeyframe, 'id'>>,
-    commit: boolean,
-  ) => boolean
   selectKeyframe: (ref: KeyframeRef) => void
   selectKeyframes: (refs: KeyframeRef[]) => void
   clearKeyframeSelection: () => void
-  copySelectedKeyframes: () => void
-  cutSelectedKeyframes: () => void
-  clearKeyframeClipboard: () => void
+  copySelectedKeyframes: (itemId?: string) => void
+  cutSelectedKeyframes: (itemId?: string) => void
   setSelectedProperty: Dispatch<SetStateAction<AnimatableProperty | null>>
   promotedVectorDragIdsRef: RefObject<Map<string, string>>
   valueScrubCreatedKeyframesRef: RefObject<Map<AnimatableProperty, string>>
 }
 
-function insertVectorPastePayloads({
-  vectorPayloads,
-  item,
-  baseTransform,
-  canvas,
-  allItemsById,
-  allKeyframesByItemId,
-}: {
-  vectorPayloads: Parameters<typeof pasteVectorKeyframePayload>[0]['payload'][]
-  item: TimelineItem
-  baseTransform: ResolvedTransform | null
-  canvas: CanvasSettings
-  allItemsById: Record<string, TimelineItem>
-  allKeyframesByItemId: Record<string, ItemKeyframes>
-}): KeyframeRef[] {
-  if (!baseTransform) return []
-
-  const insertedRefs: KeyframeRef[] = []
-  for (const payload of vectorPayloads) {
-    const insertedRef = pasteVectorKeyframePayload({
-      payload,
-      item,
-      baseTransform,
-      canvas,
-      getItem: (itemId) => allItemsById[itemId],
-      // Each promotion updates the draft, while the React snapshot stays unchanged.
-      getKeyframes: (itemId) => itemId === item.id
-        ? useKeyframesStore.getState().keyframesByItemId[itemId]
-        : allKeyframesByItemId[itemId],
-    })
-    if (insertedRef) insertedRefs.push(insertedRef)
-  }
-  return insertedRefs
-}
-
-function reportPasteOutcome({
-  t,
-  isCut,
-  pastedCount,
-  skippedCount,
-  skipReasons,
-}: {
-  t: TFunction
-  isCut: boolean
-  pastedCount: number
-  skippedCount: number
-  skipReasons: string[]
-}): void {
-  const summaryText = isCut
-    ? t('timeline.keyframeEditor.movedKeyframes', { count: pastedCount })
-    : t('timeline.keyframeEditor.pastedKeyframes', { count: pastedCount })
-
-  if (skippedCount > 0) {
-    toast.warning(summaryText, {
-      description: t('timeline.keyframeEditor.skippedDescription', {
-        count: skippedCount,
-        reasons: skipReasons.join('. '),
-      }),
-    })
-    return
-  }
-
-  toast.success(summaryText)
-}
-
 export function useKeyframeDragCommands({
-  selectedItemForEditor,
+  owners,
+  owner,
+  actionRefs,
   selectedItemKeyframes,
   selectedEditorKeyframes,
   keyframesByProperty,
   allAvailableProperties,
   transitionBlockedRanges,
   vectorBaseTransform,
-  relativeFrame,
+  currentFrame,
   canvas,
-  allItemsById,
-  allKeyframesByItemId,
-  keyframeClipboard,
   t,
   _updateKeyframe,
   ensureVectorKeyframeForLiveEdit,
-  applyVectorKeyframeUpdates,
   selectKeyframe,
   selectKeyframes,
   clearKeyframeSelection,
   copySelectedKeyframes,
   cutSelectedKeyframes,
-  clearKeyframeClipboard,
   setSelectedProperty,
   promotedVectorDragIdsRef,
   valueScrubCreatedKeyframesRef,
@@ -296,7 +215,14 @@ export function useKeyframeDragCommands({
 
   const handleKeyframesMove = useCallback(
     (entries: KeyframeMoveEntry[]) => {
-      if (!selectedItemForEditor || !vectorBaseTransform || entries.length === 0) return
+      if (!owner || entries.length === 0) return
+      if (!vectorBaseTransform) {
+        const lanes = useKeyframesStore.getState().keyframesByItemId[owner.id]
+        for (const entry of entries) {
+          applyScalarKeyframeMove(entry, lanes, transitionBlockedRanges, _updateKeyframe)
+        }
+        return
+      }
 
       const storedIdByDragKey = new Map(promotedVectorDragIdsRef.current)
       let remappedSelection = useKeyframeSelectionStore.getState().selectedKeyframes
@@ -305,7 +231,7 @@ export function useKeyframeDragCommands({
       for (const entry of entries) {
         const identityRemap = promoteLegacyVectorEntryForMove({
           entry,
-          itemId: selectedItemForEditor.id,
+          itemId: owner.id,
           itemKeyframes: selectedItemKeyframes,
           baseTransform: vectorBaseTransform,
           keyframesByProperty,
@@ -322,7 +248,7 @@ export function useKeyframeDragCommands({
 
       const vectorUpdates = new Map<string, PendingVectorMove>()
       const currentItemKeyframes =
-        useKeyframesStore.getState().keyframesByItemId[selectedItemForEditor.id]
+        useKeyframesStore.getState().keyframesByItemId[owner.id]
 
       for (const entry of entries) {
         applyKeyframeMoveEntry({
@@ -339,7 +265,7 @@ export function useKeyframeDragCommands({
       for (const update of vectorUpdates.values()) {
         useKeyframesStore
           .getState()
-          ._updateVectorKeyframe(selectedItemForEditor.id, update.property, update.keyframeId, {
+          ._updateVectorKeyframe(owner.id, update.property, update.keyframeId, {
             frame: update.frame,
             value: update.value,
           })
@@ -351,7 +277,7 @@ export function useKeyframeDragCommands({
       promotedVectorDragIdsRef,
       selectKeyframes,
       selectedItemKeyframes,
-      selectedItemForEditor,
+      owner,
       transitionBlockedRanges,
       vectorBaseTransform,
     ],
@@ -392,40 +318,24 @@ export function useKeyframeDragCommands({
       updates: { easing: EasingType; easingConfig?: EasingConfig },
       options?: { commit?: boolean },
     ) => {
-      if (refs.length === 0) return
-
-      if (options?.commit === false) {
-        for (const ref of refs) {
-          if (applyVectorKeyframeUpdates(ref, updates, false)) continue
-          _updateKeyframe(ref.itemId, ref.property, ref.keyframeId, updates)
-        }
-        return
-      }
-
-      const scalarRefs = refs.filter((ref) => !applyVectorKeyframeUpdates(ref, updates, true))
-      if (scalarRefs.length === 0) return
-      timelineActions.updateKeyframes(
-        scalarRefs.map((ref) => ({
-          itemId: ref.itemId,
-          property: ref.property,
-          keyframeId: ref.keyframeId,
-          updates,
-        })),
-      )
+      if (options?.commit === false) easeStoredKeyframes(refs, updates.easing, updates.easingConfig)
+      else timelineActions.easeKeyframes(refs, updates.easing, updates.easingConfig)
     },
-    [_updateKeyframe, applyVectorKeyframeUpdates],
+    [],
   )
 
   const handleSelectionChange = useCallback(
-    (keyframeIds: Set<string>) => {
-      if (!selectedItemForEditor) return
+    (keyframeIds: Set<string>, options?: { preserveExternalSelection?: boolean }) => {
+      if (!owner) return
 
-      const refs: KeyframeRef[] = []
+      const refs = options?.preserveExternalSelection
+        ? actionRefs.filter((ref) => ref.itemId !== owner.id)
+        : []
       for (const id of keyframeIds) {
         for (const property of allAvailableProperties) {
           if (keyframesByProperty[property]?.some((keyframe) => keyframe.id === id)) {
             refs.push({
-              itemId: selectedItemForEditor.id,
+              itemId: owner.id,
               property,
               keyframeId: id,
             })
@@ -443,7 +353,8 @@ export function useKeyframeDragCommands({
       }
     },
     [
-      selectedItemForEditor,
+      owner,
+      actionRefs,
       allAvailableProperties,
       keyframesByProperty,
       clearKeyframeSelection,
@@ -457,186 +368,46 @@ export function useKeyframeDragCommands({
   }, [setSelectedProperty])
 
   const handleCopyKeyframes = useCallback(() => {
-    if (selectedEditorKeyframes.length === 0) return
-    copySelectedKeyframes()
-  }, [copySelectedKeyframes, selectedEditorKeyframes.length])
+    if (owner && selectedEditorKeyframes.length > 0) copySelectedKeyframes(owner.id)
+  }, [copySelectedKeyframes, owner, selectedEditorKeyframes.length])
 
   const handleCutKeyframes = useCallback(() => {
-    if (selectedEditorKeyframes.length === 0) return
-    cutSelectedKeyframes()
-  }, [cutSelectedKeyframes, selectedEditorKeyframes.length])
+    if (owner && selectedEditorKeyframes.length > 0) cutSelectedKeyframes(owner.id)
+  }, [cutSelectedKeyframes, owner, selectedEditorKeyframes.length])
 
   const handleSelectedKeyframeEasingChange = useCallback(
-    (value: string, easingConfig?: EasingConfig) => {
-      if (selectedEditorKeyframes.length === 0) return
-
-      const easing = value as EasingType
-      const scalarUpdates = selectedEditorKeyframes.flatMap(({ ref, keyframe }) => {
-        const updates = {
-          easing,
-          easingConfig: easingConfig ?? buildEasingConfig(easing, keyframe.easingConfig),
-        }
-        if (applyVectorKeyframeUpdates(ref, updates, true)) return []
-        return [
-          {
-            itemId: ref.itemId,
-            property: ref.property,
-            keyframeId: ref.keyframeId,
-            updates,
-          },
-        ]
-      })
-      if (scalarUpdates.length > 0) timelineActions.updateKeyframes(scalarUpdates)
-    },
-    [applyVectorKeyframeUpdates, selectedEditorKeyframes],
+    (value: string) => timelineActions.easeKeyframes(actionRefs, value as EasingType),
+    [actionRefs],
   )
 
-  const handlePasteKeyframes = useCallback(async () => {
-    if (!selectedItemForEditor) return
-    const pending = useKeyframeSelectionStore.getState().pendingCut
-    const clipboard = pending ?? keyframeClipboard
-    if (!clipboard?.keyframes.length) return
-    if (pending) await useSessionStore.getState().flush()
-    const selection = useKeyframeSelectionStore.getState()
-    if (clipboard !== selection.clipboard || pendingCutPastes.has(clipboard)) return
-    const { isCut } = selection
-
-    const anchorFrame = Math.max(
-      0,
-      Math.min(selectedItemForEditor.durationInFrames - 1, relativeFrame),
-    )
-    const pastePlan = buildKeyframePastePlan({
-      clipboard,
-      item: selectedItemForEditor,
-      anchorFrame,
-      availableProperties: allAvailableProperties,
-      blockedRanges: transitionBlockedRanges,
-      supportsVectors: Boolean(vectorBaseTransform),
-      baseTransform: vectorBaseTransform,
-      itemKeyframes: selectedItemKeyframes,
-    })
-    const skippedCount = pastePlan.skippedUnsupported + pastePlan.skippedBlocked +
-      pastePlan.skippedOutside + pastePlan.skippedCollision
-    const skipReasons = buildPasteSkipReasons(
-      t,
-      pastePlan.skippedUnsupported,
-      pastePlan.skippedBlocked,
-      pastePlan.skippedOutside,
-      pastePlan.skippedCollision,
-    )
-
-    if (isCut && skippedCount > 0) {
-      toast.warning(t('timeline.keyframeEditor.unableToPasteCut'), {
-        description: t('timeline.keyframeEditor.unableToPasteCutDescription', {
-          reasons: skipReasons.join('. '),
-        }),
-      })
-      return
-    }
-
-    if (pastePlan.scalarPayloads.length + pastePlan.vectorPayloads.length === 0) {
-      toast.warning(t('timeline.keyframeEditor.noKeyframesPasted'), {
-        description: skipReasons.join('. '),
-      })
-      return
-    }
-
-    if (isCut) pendingCutPastes.add(clipboard)
-    timelineActions.submitKeyframesMutation(
-      'ADD_KEYFRAMES',
-      [selectedItemForEditor.id],
-      () => {
-        const insertedVectorRefs = insertVectorPastePayloads({
-          vectorPayloads: pastePlan.vectorPayloads,
-          item: selectedItemForEditor,
-          baseTransform: vectorBaseTransform,
-          canvas,
-          allItemsById,
-          allKeyframesByItemId,
-        })
-        const ids = useKeyframesStore.getState()._addKeyframes(pastePlan.scalarPayloads)
-        const insertedRefs = ids.map((keyframeId, index) => ({
-          itemId: selectedItemForEditor.id,
-          property: pastePlan.scalarPayloads[index]!.property,
-          keyframeId,
-        }))
-        return [...insertedVectorRefs, ...insertedRefs]
-      },
-      { count: pastePlan.scalarPayloads.length + pastePlan.vectorPayloads.length },
-      (nextSelection) => {
-        if (isCut && useKeyframeSelectionStore.getState().clipboard === clipboard) {
-          clearKeyframeClipboard()
-        }
-        if (nextSelection.length > 0) selectKeyframes(nextSelection)
-        else clearKeyframeSelection()
-        reportPasteOutcome({ t, isCut, pastedCount: nextSelection.length, skippedCount, skipReasons })
-      },
-    )
-    if (isCut) void useSessionStore.getState().flush().then(() => pendingCutPastes.delete(clipboard))
-  }, [
-    allAvailableProperties,
-    allItemsById,
-    allKeyframesByItemId,
-    canvas,
-    clearKeyframeClipboard,
-    clearKeyframeSelection,
-    keyframeClipboard,
-    relativeFrame,
-    selectKeyframes,
-    selectedItemKeyframes,
-    selectedItemForEditor,
-    transitionBlockedRanges,
-    t,
-    vectorBaseTransform,
-  ])
+  const handlePasteKeyframes = useCallback(
+    () => void pasteKeyframes({ owners, anchor: 'playhead', currentFrame, canvas, t }),
+    [canvas, currentFrame, owners, t],
+  )
+  const handlePasteKeyframesAtOffset = useCallback(
+    () => void pasteKeyframes({ owners, anchor: 'offset', currentFrame, canvas, t }),
+    [canvas, currentFrame, owners, t],
+  )
 
   const handleRemoveKeyframes = useCallback(
     (refs: KeyframeRef[]) => {
-      if (!selectedItemForEditor) {
-        timelineActions.removeKeyframes(refs)
-        return
-      }
-      if (!vectorBaseTransform) {
-        timelineActions.removeKeyframes(refs)
-        return
-      }
-      const scalarRefs: KeyframeRef[] = []
-      const removedVectorKeys = new Set<string>()
-      for (const ref of refs) {
-        const proxy = getEditableVectorProxy(ref.property, selectedItemKeyframes)
-        if (!proxy) {
-          scalarRefs.push(ref)
-          continue
-        }
-        const removalContext = {
-          ref,
-          proxy,
-          itemKeyframes: selectedItemKeyframes ?? undefined,
-          removedKeys: removedVectorKeys,
-        }
-        if (removeStoredVectorRef(removalContext)) continue
-        if (
-          promoteAndRemoveLegacyVectorRef({
-            ...removalContext,
-            keyframesByProperty,
-            baseTransform: vectorBaseTransform,
-          })
-        )
-          continue
-        scalarRefs.push(ref)
-      }
-      if (scalarRefs.length > 0) timelineActions.removeKeyframes(scalarRefs)
+      // The editor knows the shown clip only: its whole selection stands for the other clips' too.
+      const ids = new Set(refs.map((ref) => ref.keyframeId))
+      const isSelection =
+        refs.length === selectedEditorKeyframes.length &&
+        selectedEditorKeyframes.every(({ ref }) => ids.has(ref.keyframeId))
+      timelineActions.removeKeyframes(isSelection ? actionRefs : refs)
     },
-    [keyframesByProperty, selectedItemForEditor, selectedItemKeyframes, vectorBaseTransform],
+    [actionRefs, selectedEditorKeyframes],
   )
 
   const handleNavigateToKeyframe = useCallback(
     (clipRelativeFrame: number) => {
-      if (!selectedItemForEditor) return
-      const absoluteFrame = selectedItemForEditor.from + clipRelativeFrame
+      if (!owner) return
+      const absoluteFrame = owner.from + clipRelativeFrame
       usePlaybackStore.getState().setCurrentFrame(absoluteFrame)
     },
-    [selectedItemForEditor],
+    [owner],
   )
 
   return {
@@ -653,6 +424,7 @@ export function useKeyframeDragCommands({
     handleCutKeyframes,
     handleSelectedKeyframeEasingChange,
     handlePasteKeyframes,
+    handlePasteKeyframesAtOffset,
     handleRemoveKeyframes,
     handleNavigateToKeyframe,
   }

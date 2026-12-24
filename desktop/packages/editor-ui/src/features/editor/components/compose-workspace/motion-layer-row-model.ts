@@ -23,6 +23,7 @@ import {
   type TextMotionTimelineBand,
 } from '@/shared/timeline/text-motion-timeline'
 import { isNullLayer } from '@/shared/timeline/null-layer'
+import type { TransformParentCandidate } from '../transform-parent/transform-parent-candidates'
 import { getVisibleMotionPathProperties } from './motion-path-property-visibility'
 import type { InlineCurveState } from './motion-timeline-primitives'
 import type { RowReorderDragState } from './motion-row-reorder'
@@ -36,20 +37,16 @@ export type MotionRow =
   | { kind: 'group'; track: TimelineTrack; items: TimelineItem[] }
   | { kind: 'layer'; item: TimelineItem; track: TimelineTrack | undefined; depth: number }
 
-export interface LayerParentCandidate extends LayerEntry {
-  layerNumber: number
-}
-
 function getLayerParentCandidates(
   layerEntries: readonly LayerEntry[],
   itemId: string,
-): LayerParentCandidate[] {
-  const candidates: LayerParentCandidate[] = []
+): TransformParentCandidate[] {
+  const candidates: TransformParentCandidate[] = []
   layerEntries.forEach((entry, layerIndex) => {
     const candidate = entry.item
     if (candidate.id === itemId) return
     if (candidate.type === 'audio' || candidate.type === 'adjustment') return
-    candidates.push({ ...entry, layerNumber: layerIndex + 1 })
+    candidates.push({ item: candidate, mark: `${layerIndex + 1}.` })
   })
   return candidates
 }
@@ -118,7 +115,7 @@ export interface MotionLayerRowModelInput {
 
 export interface MotionLayerRowModel {
   parentItemId: string | undefined
-  parentCandidates: LayerParentCandidate[]
+  parentCandidates: TransformParentCandidate[]
   expanded: boolean
   selected: boolean
   isParentLayerGroupLocked: boolean

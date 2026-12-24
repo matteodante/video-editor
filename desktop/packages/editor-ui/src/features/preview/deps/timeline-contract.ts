@@ -54,7 +54,11 @@ export {
   type CanonicalProjectDoc,
 } from '@/features/timeline/stores/session-projection'
 export { useSessionStore } from '@/features/timeline/stores/session-store'
-export { serializeItemPatchesForSession } from '@/features/timeline/stores/actions/shared'
+export { packTypedCommand } from '@/features/timeline/stores/session-store-helpers'
+export {
+  serializeItemKeyframesForSession,
+  serializeItemPatchesForSession,
+} from '@/features/timeline/stores/actions/shared'
 export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
 export { useMarkersStore } from '@/features/timeline/stores/markers-store'

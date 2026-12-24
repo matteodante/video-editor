@@ -3,7 +3,7 @@ import { i18n } from '@/i18n'
 import { toast } from 'sonner'
 import type { ShapeItem, ShapeType } from '@/types/timeline'
 import type { ItemPropertiesPreview } from '@/features/editor/deps/preview'
-import { updateItem, updateItems } from '@/features/editor/deps/timeline-store'
+import { storeTypedValue, updateItem, updateItems } from '@/features/editor/deps/timeline-store'
 import { reversePathVertices, rotateClosedPathStart } from '@/shared/graphics/shapes/bezier-path'
 import {
   DEFAULT_SHAPE_GRADIENT_ANGLE,
@@ -368,10 +368,12 @@ export function useShapeSectionHandlers({
 
   const commitStrokePathProperty = useCallback(
     (property: StrokePathProperty, value: number) => {
-      updateShapeItems({ [property]: value })
+      storeTypedValue(itemIds, property, value, (ids) =>
+        updateItems(ids.map((id) => ({ id, updates: { [property]: value } }))),
+      )
       queueMicrotask(() => clearPreview())
     },
-    [clearPreview, updateShapeItems],
+    [clearPreview, itemIds],
   )
 
   const resetNumericProperty = useCallback(
@@ -381,13 +383,6 @@ export function useShapeSectionHandlers({
         | 'strokeMiterLimit'
         | 'cornerRadius'
         | 'innerRadius'
-        | 'trimPathStart'
-        | 'trimPathEnd'
-        | 'trimPathOffset'
-        | 'taperStartWidth'
-        | 'taperEndWidth'
-        | 'taperStartLength'
-        | 'taperEndLength'
         | 'maskFeather'
         | 'maskOpacity',
       value: number,

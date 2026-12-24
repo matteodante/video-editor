@@ -16,7 +16,6 @@ import { useTranslation } from 'react-i18next'
 import {
   Activity,
   Box,
-  Compass,
   Film,
   Grid2x2,
   Move,
@@ -32,13 +31,6 @@ import { cn } from '@/shared/ui/cn'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
@@ -48,17 +40,11 @@ import {
   useKeyframesStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
-import { useProjectStore } from '@/features/editor/deps/projects'
 import {
   EffectsSection,
   LayerStylesSection,
   prewarmEffectPreviews,
 } from '@/features/editor/deps/effects-contract'
-import {
-  DEFAULT_PROJECT_FPS,
-  DEFAULT_PROJECT_HEIGHT,
-  DEFAULT_PROJECT_WIDTH,
-} from '@/shared/projects/defaults'
 import type { ClipInspectorTab } from '@/shared/state/editor'
 import type { SelectionState, SelectionActions } from '@/shared/state/selection'
 import type { TransformProperties } from '@/types/transform'
@@ -74,9 +60,16 @@ import {
   type MulticamSyncMethod,
 } from '@/features/multicam'
 
-import { PropertyRow, PropertySection } from '../components'
+import { CompositionSettingsSection } from '../composition-settings-section'
+import { AutoOrientSection, parseAutoOrientMode } from './auto-orient-section'
+import { ClipLockNote } from './clip-lock-note'
+import { getClipLocks } from './clip-locks'
+import { ClipTimingSection } from './clip-timing-section'
+import { isLayer3d } from './composition-3d'
 import { LayoutSection } from './layout-section'
+import { useOpenCanvas } from './use-open-canvas'
 import { FillSection } from './fill-section'
+import { FollowSection } from './follow-section'
 import { VideoSection } from './video-section'
 import { TimeRemapSection } from './time-remap-section'
 import { GifSection } from './gif-section'
@@ -94,12 +87,10 @@ import { CompositionControlsSection } from './composition-controls-section'
 import { MotionBlurRows } from '@/studio/motion-blur/ui/MotionBlurRows'
 import { useEditorExtensions } from '@/extensions'
 import {
-  dispatchItemFieldPatch,
   readItemFieldFromDoc,
   readItemMetadataRecord,
   resolveLatestItemRecord,
 } from './item-patch'
-import type { AutoOrientMode } from '../../shapes'
 
 const LazyAudioSection = lazy(() =>
   import('./audio-section').then((module) => ({ default: module.AudioSection })),
@@ -223,12 +214,9 @@ export function computeClipTabActiveDots(params: {
   for (const item of selectedItems) {
     const { item: docRecord } = resolveLatestItemRecord(item.id, item, activeCompositionId)
     const meta = readItemMetadataRecord(item.id, item, activeCompositionId)
-    const autoOrientRaw = readItemFieldFromDoc(item.id, 'autoOrient', item, activeCompositionId)
     const hasAutoOrient =
-      autoOrientRaw === 'along-path' ||
-      autoOrientRaw === 'alongPath' ||
-      autoOrientRaw === 'toward-camera' ||
-      autoOrientRaw === 'towardCamera'
+      parseAutoOrientMode(readItemFieldFromDoc(item.id, 'autoOrient', item, activeCompositionId)) !==
+      'off'
 
     const crop = item.crop
     const hasCrop =
@@ -284,8 +272,7 @@ export function computeClipTabActiveDots(params: {
       effects = true
     }
 
-    const transform3dRaw = docRecord?.transform3d
-    const is3dLayer = isPlainObject(transform3dRaw) && transform3dRaw.is3d === true
+    const is3dLayer = isLayer3d(docRecord)
     const hasExtrusion = isPlainObject(docRecord?.extrusion)
     const hasParticles = isPlainObject(meta.particleSystem)
     const hasExpressions =
@@ -383,7 +370,6 @@ function computeItemTypeInfo(items: TimelineItem[]) {
     isOnlyTextOrShape:
       items.length > 0 && items.every((item) => item.type === 'text' || item.type === 'shape'),
     isOnlyText: items.length > 0 && items.every((item) => item.type === 'text'),
-    isOnlyShape: items.length > 0 && items.every((item) => item.type === 'shape'),
     isOnlyController: items.length > 0 && items.every(isNullLayer),
   }
 }
@@ -658,70 +644,11 @@ const DeferredClipPanel = memo(function DeferredClipPanel({
   )
 })
 
-const CompactAutoOrientRow = memo(function CompactAutoOrientRow({
-  item,
-}: {
-  item: TimelineItem
-}) {
-  const { t } = useTranslation()
-  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
-  const lastCommittedDoc = useSessionStore((s) => s.lastCommittedDoc)
-  const revision = useSessionStore((s) => s.revision)
-
-  const hydratedMode = useMemo<AutoOrientMode>(() => {
-    const raw = readItemFieldFromDoc(item.id, 'autoOrient', item, activeCompositionId)
-    if (raw === 'along-path' || raw === 'alongPath') return 'alongPath'
-    return 'off'
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCompositionId, item, lastCommittedDoc, revision])
-
-  const [optimistic, setOptimistic] = useState<{ revision: number; mode: AutoOrientMode } | null>(
-    null,
-  )
-  useEffect(() => {
-    setOptimistic(null)
-  }, [activeCompositionId, item.id, lastCommittedDoc, revision])
-
-  const mode = optimistic && optimistic.revision === revision ? optimistic.mode : hydratedMode
-
-  const handleChange = useCallback(
-    (next: string) => {
-      if (next !== 'off' && next !== 'alongPath') return
-      setOptimistic({ revision, mode: next })
-      void dispatchItemFieldPatch(
-        item.id,
-        { autoOrient: next },
-        { type: 'SET_AUTO_ORIENT', payload: { id: item.id, mode: next } },
-        item,
-      )
-    },
-    [item, revision],
-  )
-
-  return (
-    <PropertySection
-      title={t('shapes.autoOrient.title')}
-      icon={Compass}
-      defaultOpen={mode !== 'off'}
-    >
-      <PropertyRow label={t('shapes.autoOrient.title')}>
-        <Select value={mode} onValueChange={handleChange}>
-          <SelectTrigger
-            className="h-7 text-xs"
-            data-testid="clip-auto-orient-select"
-            aria-label={t('shapes.autoOrient.title')}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="off">{t('shapes.autoOrient.off')}</SelectItem>
-            <SelectItem value="alongPath">{t('shapes.autoOrient.alongPath')}</SelectItem>
-          </SelectContent>
-        </Select>
-      </PropertyRow>
-    </PropertySection>
-  )
-})
+/** The composition the selected clips show, when they all show the same one. */
+function getSharedCompositionId(items: readonly TimelineItem[]): string | null {
+  const id = items[0]?.compositionId ?? null
+  return items.every((item) => item.compositionId === id) ? id : null
+}
 
 const ClipPanelCore = memo(function ClipPanelCore({
   selectedItems,
@@ -742,21 +669,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
   const revision = useSessionStore((s) => s.revision)
   const keyframesByItemId = useKeyframesStore((s) => s.keyframesByItemId)
   const handleEditInColor = useCallback(() => setWorkspace('color'), [setWorkspace])
-  const projectWidth = useProjectStore(
-    (s) => s.currentProject?.metadata.width ?? DEFAULT_PROJECT_WIDTH,
-  )
-  const projectHeight = useProjectStore(
-    (s) => s.currentProject?.metadata.height ?? DEFAULT_PROJECT_HEIGHT,
-  )
-  const projectFps = useProjectStore((s) => s.currentProject?.metadata.fps ?? DEFAULT_PROJECT_FPS)
-  const canvas = useMemo(
-    () => ({
-      width: projectWidth,
-      height: projectHeight,
-      fps: projectFps,
-    }),
-    [projectFps, projectHeight, projectWidth],
-  )
+  const canvas = useOpenCanvas()
 
   const itemTypeInfo = useMemo(() => computeItemTypeInfo(selectedItems), [selectedItems])
 
@@ -773,7 +686,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
     hasVirtualSubtitleItems,
     isOnlyTextOrShape,
     isOnlyText,
-    isOnlyShape,
   } = itemTypeInfo
 
   const layoutFillItems = useMemo(
@@ -798,6 +710,11 @@ const ClipPanelCore = memo(function ClipPanelCore({
       selectedItems.filter(
         (item: TimelineItem) => item.type !== 'audio' && !isNullLayer(item),
       ),
+    [selectedItems],
+  )
+  // A null has no picture, but it has a place in the 3D scene.
+  const sceneItems = useMemo(
+    () => selectedItems.filter((item) => item.type !== 'audio'),
     [selectedItems],
   )
   const paintableLayoutItems = useMemo(
@@ -841,13 +758,14 @@ const ClipPanelCore = memo(function ClipPanelCore({
     hasLottieItems ||
     hasCompositionItems
   const showEffectsTab = visualItems.length > 0
-  const showVfx3dTab = visualItems.length > 0
+  const showVfx3dTab = sceneItems.length > 0
   const showAudioTab = hasAudioItems
   const showFullMotionLibrary = workspace === 'motion' && hasVisualItems
   const showMotionTab = hasVisualItems
   const visualItemIds = useMemo(() => visualItems.map((item) => item.id), [visualItems])
   const primaryVisualItem = visualItems[0]
   const primaryItem = selectedItems[0]
+  const selectedCompositionId = getSharedCompositionId(selectedItems)
 
   const primaryMulticamSequence = useMemo(() => {
     if (!primaryItem) return null
@@ -974,6 +892,14 @@ const ClipPanelCore = memo(function ClipPanelCore({
     }
   }, [activeTab, clipInspectorTab, selectedItems.length, setClipInspectorTab])
 
+  const tracks = useItemsStore((s) => s.tracks)
+  const locks = useMemo(() => {
+    const seenItems = selectedItems.filter((item) => item.type !== 'audio')
+    const isAudioTab = activeTab === 'audio' || seenItems.length === 0
+    return getClipLocks(isAudioTab ? audioPanelItems : seenItems, tracks)
+  }, [activeTab, audioPanelItems, selectedItems, tracks])
+  const locked = locks.length > 0
+
   const handleTabChange = useCallback(
     (value: string) => {
       const nextTab = value as InspectorIconTab
@@ -1047,6 +973,9 @@ const ClipPanelCore = memo(function ClipPanelCore({
   }
 
   const motionUsesFullHeight = activeTab === 'motion' && showFullMotionLibrary
+  // At the top of the Transform tab, or of the first tab of a clip that has none.
+  const timingTab = availableTabs.find((tab) => tab !== 'content' && tab !== 'motion')
+  const timing = <ClipTimingSection items={selectedItems} fps={canvas.fps} disabled={locked} />
 
   return (
     <div className={cn(motionUsesFullHeight ? 'h-full min-h-0' : 'space-y-2')}>
@@ -1095,176 +1024,192 @@ const ClipPanelCore = memo(function ClipPanelCore({
           })}
         </TabsList>
 
-        {/* 1. Transform Tab */}
-        <TabsContent value="transform" className="mt-2">
-          {showTransformTab && (
-            <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-              {primaryMulticamSequence && (
-                <div className="pb-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="h-7 w-full gap-1.5 text-xs"
-                    data-testid="open-multicam-monitor-btn"
-                    onClick={handleOpenMulticamMonitor}
-                  >
-                    <Grid2x2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{t('multicam.monitor.title')}</span>
-                  </Button>
-                </div>
-              )}
-              <LayoutSection
-                items={layoutFillItems}
-                mediaTransformItems={mediaTransformItems}
-                canvas={canvas}
-                onTransformChange={handleTransformChange}
-                aspectLocked={aspectLocked}
-                onAspectLockToggle={handleAspectLockToggle}
-              />
-              {hasVisualItems && <VideoSection items={selectedItems} />}
-              {hasCompositionItems && <TimeRemapSection items={selectedItems} />}
-              {extraClipSections.map((ExtraSection, index) => (
-                <ExtraSection key={index} items={selectedItems} />
-              ))}
-              {paintableLayoutItems.length > 0 && (
-                <FillSection
-                  items={paintableLayoutItems}
+        {locked && <ClipLockNote locks={locks} />}
+        <fieldset
+          disabled={locked}
+          inert={locked ? true : undefined}
+          className={cn(
+            'min-w-0',
+            motionUsesFullHeight && 'flex min-h-0 flex-1 flex-col',
+            locked && 'opacity-50',
+          )}
+        >
+          {/* 1. Transform Tab */}
+          <TabsContent value="transform" className="mt-2">
+            {showTransformTab && (
+              <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+                {timingTab === 'transform' && timing}
+                {primaryMulticamSequence && (
+                  <div className="pb-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 w-full gap-1.5 text-xs"
+                      data-testid="open-multicam-monitor-btn"
+                      onClick={handleOpenMulticamMonitor}
+                    >
+                      <Grid2x2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{t('multicam.monitor.title')}</span>
+                    </Button>
+                  </div>
+                )}
+                <LayoutSection
+                  items={layoutFillItems}
+                  mediaTransformItems={mediaTransformItems}
                   canvas={canvas}
                   onTransformChange={handleTransformChange}
+                  aspectLocked={aspectLocked}
+                  onAspectLockToggle={handleAspectLockToggle}
                 />
-              )}
-              {paintableLayoutItems.length > 0 && <CornerPinSection items={paintableLayoutItems} />}
-              <TrackMatteSection items={selectedItems} />
-              {primaryVisualItem && !isOnlyShape && (
-                <CompactAutoOrientRow item={primaryVisualItem} />
-              )}
-            </div>
-          )}
-        </TabsContent>
-
-        {/* 2. Content Tab (contextual: Text, Shape, Subtitle, Gif, Lottie, Comp Controls) */}
-        <TabsContent value="content" className="mt-2">
-          {showContentTab && (
-            <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-              {hasCompositionItems && <CompositionControlsSection items={selectedItems} />}
-              {hasTextItems && (
-                <Suspense fallback={null}>
-                  <LazyTextContentSection items={selectedItems} canvas={canvas} />
-                </Suspense>
-              )}
-              {hasTextItems && (
-                <Suspense fallback={null}>
-                  {isOnlyText ? (
-                    <LazyTextStyleSection items={selectedItems} canvas={canvas} />
-                  ) : (
-                    <LazyTextEffectsSection items={selectedItems} canvas={canvas} />
-                  )}
-                </Suspense>
-              )}
-              {hasShapeItems && <ShapeSection items={selectedItems} />}
-              {hasShapeItems && <ShapeModifiersSection items={visualItems} />}
-              {(hasSubtitleItems || hasVirtualSubtitleItems) && (
-                <Suspense fallback={null}>
-                  <LazySubtitleSection items={selectedItems} canvas={canvas} />
-                </Suspense>
-              )}
-              {hasGifItems && <GifSection items={selectedItems} />}
-              {hasLottieItems && <LottieSection items={selectedItems} />}
-            </div>
-          )}
-        </TabsContent>
-
-        {/* 3. Effects Tab */}
-        <TabsContent value="effects" className="space-y-2.5 mt-2">
-          {showEffectsTab && (
-            <>
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/60">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {t('editor.clipPanel.effectControls', { defaultValue: 'Effect Controls' })}
-                </span>
-                <button
-                  type="button"
-                  data-testid="browse-effects-presets-button"
-                  onClick={handleBrowseEffects}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
-                >
-                  <Search className="h-3 w-3" />
-                  {t('editor.clipPanel.browseEffectsAndPresets', {
-                    defaultValue: 'Browse Effects & Presets',
-                  })}
-                </button>
+                <FollowSection items={layoutFillItems} canvas={canvas} />
+                {hasVisualItems && <VideoSection items={selectedItems} />}
+                {hasCompositionItems && <TimeRemapSection items={selectedItems} />}
+                {extraClipSections.map((ExtraSection, index) => (
+                  <ExtraSection key={index} items={selectedItems} />
+                ))}
+                {paintableLayoutItems.length > 0 && (
+                  <FillSection
+                    items={paintableLayoutItems}
+                    canvas={canvas}
+                    onTransformChange={handleTransformChange}
+                  />
+                )}
+                {paintableLayoutItems.length > 0 && <CornerPinSection items={paintableLayoutItems} />}
+                <TrackMatteSection items={selectedItems} />
+                {primaryVisualItem && <AutoOrientSection item={primaryVisualItem} />}
               </div>
-              {hasAdjustmentItems && (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground bg-secondary/60 rounded border border-border">
-                  {t('editor.clipPanel.adjustmentLayerHint')}
-                </div>
-              )}
-              {activeTab === 'effects' && hasActiveMotionBlurInSelection && (
-                <div
-                  className="space-y-1.5 pb-2 border-b border-border/60"
-                  data-testid="effects-tab-motion-blur"
-                >
-                  <div className="text-xs font-medium text-muted-foreground">
-                    {t('editor.clipPanel.timeAndMotionBlur', {
-                      defaultValue: 'Time & Motion Blur',
-                    })}
-                  </div>
-                  <MotionBlurRows items={visualItems} />
-                </div>
-              )}
-              <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />
-              <LayerStylesSection items={selectedItems} />
-              <RotoKeyerSection items={visualItems} />
-              {hasTextItems && !isOnlyText && <Separator />}
-            </>
-          )}
-        </TabsContent>
+            )}
+          </TabsContent>
 
-        {/* 4. 3D & VFX Tab (collapsible cards for compact <1x scroll) */}
-        <TabsContent value="vfx3d" className="mt-2">
-          {showVfx3dTab && (
-            <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-              <Scene3DSection items={visualItems} />
-              <ParticlesSection items={visualItems} />
-              <VfxTrackingWarpSection items={visualItems} canvas={canvas} />
-              <ExpressionControlsInspector items={selectedItems} />
-            </div>
-          )}
-        </TabsContent>
-
-        {/* 5. Motion Tab */}
-        <TabsContent value="motion" className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden">
-          {showMotionTab && activeTab === 'motion' ? (
-            <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1">
-                {showFullMotionLibrary ? (
-                  <Suspense fallback={<div className="h-full rounded-md bg-muted/20" />}>
-                    <LazyAnimationPresetLibrary canvas={canvas} embedded />
-                  </Suspense>
-                ) : (
-                  <Suspense fallback={<div className="h-24 rounded-md bg-muted/20" />}>
-                    <LazyAnimationPresetLibrary
-                      canvas={canvas}
-                      embedded
-                      variant="edit"
-                      itemIds={visualItemIds}
-                    />
+          {/* 2. Content Tab (contextual: Text, Shape, Subtitle, Gif, Lottie, Comp Controls) */}
+          <TabsContent value="content" className="mt-2">
+            {showContentTab && (
+              <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+                {selectedCompositionId && (
+                  <CompositionSettingsSection compositionId={selectedCompositionId} />
+                )}
+                {hasCompositionItems && <CompositionControlsSection items={selectedItems} />}
+                {hasTextItems && (
+                  <Suspense fallback={null}>
+                    <LazyTextContentSection items={selectedItems} canvas={canvas} />
                   </Suspense>
                 )}
+                {hasTextItems && (
+                  <Suspense fallback={null}>
+                    {isOnlyText ? (
+                      <LazyTextStyleSection items={selectedItems} canvas={canvas} />
+                    ) : (
+                      <LazyTextEffectsSection items={selectedItems} canvas={canvas} />
+                    )}
+                  </Suspense>
+                )}
+                {hasShapeItems && <ShapeSection items={selectedItems} />}
+                {hasShapeItems && <ShapeModifiersSection items={visualItems} />}
+                {(hasSubtitleItems || hasVirtualSubtitleItems) && (
+                  <Suspense fallback={null}>
+                    <LazySubtitleSection items={selectedItems} canvas={canvas} />
+                  </Suspense>
+                )}
+                {hasGifItems && <GifSection items={selectedItems} />}
+                {hasLottieItems && <LottieSection items={selectedItems} />}
               </div>
-            </div>
-          ) : null}
-        </TabsContent>
+            )}
+          </TabsContent>
 
-        {/* 6. Audio Tab */}
-        <TabsContent value="audio" className="space-y-2.5 mt-2">
-          {showAudioTab && activeTab === 'audio' && (
-            <Suspense fallback={null}>
-              <LazyAudioSection items={audioPanelItems} />
-            </Suspense>
-          )}
-        </TabsContent>
+          {/* 3. Effects Tab */}
+          <TabsContent value="effects" className="space-y-2.5 mt-2">
+            {showEffectsTab && (
+              <>
+                {timingTab === 'effects' && timing}
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/60">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t('editor.clipPanel.effectControls', { defaultValue: 'Effect Controls' })}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="browse-effects-presets-button"
+                    onClick={handleBrowseEffects}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
+                  >
+                    <Search className="h-3 w-3" />
+                    {t('editor.clipPanel.browseEffectsAndPresets', {
+                      defaultValue: 'Browse Effects & Presets',
+                    })}
+                  </button>
+                </div>
+                {hasAdjustmentItems && (
+                  <div className="px-2 py-1.5 text-xs text-muted-foreground bg-secondary/60 rounded border border-border">
+                    {t('editor.clipPanel.adjustmentLayerHint')}
+                  </div>
+                )}
+                {activeTab === 'effects' && hasActiveMotionBlurInSelection && (
+                  <div
+                    className="space-y-1.5 pb-2 border-b border-border/60"
+                    data-testid="effects-tab-motion-blur"
+                  >
+                    <div className="text-xs font-medium text-muted-foreground">
+                      {t('editor.clipPanel.timeAndMotionBlur', {
+                        defaultValue: 'Time & Motion Blur',
+                      })}
+                    </div>
+                    <MotionBlurRows items={visualItems} />
+                  </div>
+                )}
+                <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />
+                <LayerStylesSection items={selectedItems} />
+                <RotoKeyerSection items={visualItems} />
+                {hasTextItems && !isOnlyText && <Separator />}
+              </>
+            )}
+          </TabsContent>
+
+          {/* 4. 3D & VFX Tab (collapsible cards for compact <1x scroll) */}
+          <TabsContent value="vfx3d" className="mt-2">
+            {showVfx3dTab && (
+              <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+                <Scene3DSection items={sceneItems} />
+                <ParticlesSection items={visualItems} />
+                <VfxTrackingWarpSection items={visualItems} canvas={canvas} />
+                <ExpressionControlsInspector items={selectedItems} />
+              </div>
+            )}
+          </TabsContent>
+
+          {/* 5. Motion Tab */}
+          <TabsContent value="motion" className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden">
+            {showMotionTab && activeTab === 'motion' ? (
+              <div className="flex h-full min-h-0 flex-col">
+                <div className="min-h-0 flex-1">
+                  {showFullMotionLibrary ? (
+                    <Suspense fallback={<div className="h-full rounded-md bg-muted/20" />}>
+                      <LazyAnimationPresetLibrary canvas={canvas} embedded />
+                    </Suspense>
+                  ) : (
+                    <Suspense fallback={<div className="h-24 rounded-md bg-muted/20" />}>
+                      <LazyAnimationPresetLibrary
+                        canvas={canvas}
+                        embedded
+                        variant="edit"
+                        itemIds={visualItemIds}
+                      />
+                    </Suspense>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </TabsContent>
+
+          {/* 6. Audio Tab */}
+          <TabsContent value="audio" className="space-y-2.5 mt-2">
+            {showAudioTab && activeTab === 'audio' && (
+              <Suspense fallback={null}>
+                {timingTab === 'audio' && timing}
+                <LazyAudioSection items={audioPanelItems} />
+              </Suspense>
+            )}
+          </TabsContent>
+        </fieldset>
       </Tabs>
     </div>
   )

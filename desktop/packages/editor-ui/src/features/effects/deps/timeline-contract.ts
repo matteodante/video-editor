@@ -10,6 +10,7 @@ export {
   updateEffect,
   updateLayerStyle,
 } from '@/features/timeline/stores/actions'
+export { KeyedField } from '@/features/timeline/components/keyed-field'
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { getActiveSessionCompositionId, useSessionStore } from '@/features/timeline/stores/session-store'
 export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'

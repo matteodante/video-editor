@@ -390,26 +390,6 @@ export function removeColorStop(
   return stops.filter((_, i) => i !== index)
 }
 
-export function rgbaToHex(color: RgbaColor): string {
-  const toByte = (v: number) =>
-    Math.round(clamp(v, 0, 1) * 255)
-      .toString(16)
-      .padStart(2, '0')
-  return `#${toByte(color[0])}${toByte(color[1])}${toByte(color[2])}`
-}
-
-export function hexToRgba(hex: string, alpha: number): RgbaColor {
-  const cleaned = hex.replace(/^#/, '')
-  if (cleaned.length !== 6) return [1, 1, 1, clamp(alpha, 0, 1)]
-  const r = Number.parseInt(cleaned.slice(0, 2), 16) / 255
-  const g = Number.parseInt(cleaned.slice(2, 4), 16) / 255
-  const b = Number.parseInt(cleaned.slice(4, 6), 16) / 255
-  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
-    return [1, 1, 1, clamp(alpha, 0, 1)]
-  }
-  return [r, g, b, clamp(alpha, 0, 1)]
-}
-
 export function buildColorRampCss(stops: readonly ColorOverLifeStop[]): string {
   if (stops.length === 0) return 'linear-gradient(90deg, #ffffff 0%, transparent 100%)'
   const parts = stops.map(([t, c]) => {

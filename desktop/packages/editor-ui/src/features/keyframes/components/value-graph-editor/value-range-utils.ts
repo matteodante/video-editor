@@ -7,6 +7,19 @@ export interface GraphValueRange {
   max: number
 }
 
+/** The range of a property and whatever its keyframes hold beyond it. */
+export function widenRangeToKeyframes<T extends GraphValueRange>(
+  range: T,
+  keyframes: readonly Keyframe[],
+): T {
+  let { min, max } = range
+  for (const { value } of keyframes) {
+    min = Math.min(min, value)
+    max = Math.max(max, value)
+  }
+  return min === range.min && max === range.max ? range : { ...range, min, max }
+}
+
 function getGraphValueRange(
   propertyRange: GraphValueRange | null,
   keyframes: Keyframe[],
@@ -79,9 +92,10 @@ export function getCombinedGraphValueRange(
   const fallbackMin = Math.min(...propertyRanges.map((range) => range?.min ?? 0), 0)
   const fallbackMax = Math.max(...propertyRanges.map((range) => range?.max ?? 1), 1)
 
+  const keyframes = keyframeGroups.flat()
   return getGraphValueRange(
-    { min: fallbackMin, max: fallbackMax },
-    keyframeGroups.flat(),
+    widenRangeToKeyframes({ min: fallbackMin, max: fallbackMax }, keyframes),
+    keyframes,
     autoZoomGraphHeight,
   )
 }

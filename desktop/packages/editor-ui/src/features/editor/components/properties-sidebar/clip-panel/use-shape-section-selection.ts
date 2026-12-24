@@ -1,12 +1,13 @@
 import { useMemo } from 'react'
 import type { ShapeItem, TimelineItem } from '@/types/timeline'
 import { useKeyframesStore } from '@/features/editor/deps/timeline-store'
-import { hasPathVertexKeyframes } from '@/features/editor/deps/keyframes'
+import { hasPathVertexKeyframes, resolveAnimatedShapeItem } from '@/features/editor/deps/keyframes'
 import {
   getShapeSectionControlVisibility,
   type ShapeSectionControlVisibility,
 } from './shape-section-visibility'
 import { getSharedShapeValues, type ShapeSharedValues } from './shape-section-shared-values'
+import { useShownItems } from './use-shown-items'
 
 export interface ShapeSectionSelectionParams {
   items: TimelineItem[]
@@ -38,7 +39,8 @@ export function useShapeSectionSelection({
 
   const itemIds = useMemo(() => shapeItems.map((item) => item.id), [shapeItems])
 
-  const sharedValues = useMemo(() => getSharedShapeValues(shapeItems), [shapeItems])
+  const shownItems = useShownItems(shapeItems, itemIds, resolveAnimatedShapeItem)
+  const sharedValues = useMemo(() => getSharedShapeValues(shownItems), [shownItems])
 
   const singlePathShape =
     shapeItems.length === 1 && shapeItems[0]?.shapeType === 'path' ? shapeItems[0] : null

@@ -219,7 +219,7 @@ export function ShapeSection({ items }: ShapeSectionProps) {
         itemIds={itemIds}
         onPreviewProperty={previewStrokePathProperty}
         onCommitProperty={commitStrokePathProperty}
-        onResetProperty={resetNumericProperty}
+        onResetProperty={commitStrokePathProperty}
       />
 
       <ShapeMaskControls

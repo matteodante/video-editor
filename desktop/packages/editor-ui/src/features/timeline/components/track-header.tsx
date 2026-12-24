@@ -1,5 +1,6 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/shared/ui/cn'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -13,6 +14,9 @@ import type { TimelineTrack } from '@/types/timeline'
 import { useTrackDrag } from '../hooks/use-track-drag'
 import { TIMELINE_SIDEBAR_WIDTH } from '../constants'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
+import { InlineNameField } from '@/shared/ui/property-controls'
+import { useAfterMenu } from '@/shared/ui/use-after-menu'
+import { updateTracks } from '../stores/actions'
 import { useItemsStore } from '../stores/items-store'
 import { isTrackDisabled } from '@/features/timeline/utils/classic-tracks'
 import { isTrackSyncLockActive } from '../utils/track-sync-lock'
@@ -80,6 +84,31 @@ export const TrackHeader = memo(function TrackHeader({
         width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
         height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
       }
+
+  const [isRenaming, setIsRenaming] = useState(false)
+  const { afterMenu, onCloseAutoFocus } = useAfterMenu()
+  const trackName = (size: string) =>
+    isRenaming ? (
+      <InlineNameField
+        name={track.name}
+        onRename={(name) => updateTracks(new Set([track.id]), { name })}
+        onClose={() => setIsRenaming(false)}
+        aria-label={t('timeline.trackHeader.trackName')}
+        data-testid="track-name-input"
+        className={cn(
+          'h-4 min-w-0 flex-1 rounded border border-primary/50 bg-background px-1 font-mono font-semibold leading-none outline-none',
+          size,
+        )}
+      />
+    ) : (
+      <span
+        className={cn('min-w-0 truncate font-mono font-semibold leading-none', size)}
+        data-testid="track-name"
+        onDoubleClick={() => setIsRenaming(true)}
+      >
+        {track.name}
+      </span>
+    )
 
   const trackControlButtons = (
     <>
@@ -229,9 +258,7 @@ export const TrackHeader = memo(function TrackHeader({
                 <div className="flex h-4 w-3.5 shrink-0 items-center justify-center">
                   <GripVertical className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
                 </div>
-                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold leading-none font-mono">
-                  {track.name}
-                </span>
+                <div className="flex min-w-0 flex-1">{trackName('text-[11px]')}</div>
                 <div className="flex shrink-0 items-center gap-0.5">{trackControlButtons}</div>
               </div>
             ) : (
@@ -244,9 +271,7 @@ export const TrackHeader = memo(function TrackHeader({
                 </div>
 
                 <div className="flex min-h-0 flex-1 items-center gap-1.5 overflow-hidden px-1.5">
-                  <span className="min-w-0 truncate text-xs font-semibold leading-none font-mono">
-                    {track.name}
-                  </span>
+                  {trackName('text-xs')}
                   <span className="shrink-0 text-[10px] leading-none text-muted-foreground">
                     {itemCountLabel}
                   </span>
@@ -257,7 +282,13 @@ export const TrackHeader = memo(function TrackHeader({
         </div>
       </ContextMenuTrigger>
 
-      <ContextMenuContent className="w-52">
+      <ContextMenuContent className="w-52" onCloseAutoFocus={onCloseAutoFocus}>
+        <ContextMenuItem
+          data-testid="track-menu-rename"
+          onClick={() => afterMenu(() => setIsRenaming(true))}
+        >
+          {t('timeline.trackHeader.renameTrack')}
+        </ContextMenuItem>
         <ContextMenuItem onClick={onCloseGaps}>
           {t('timeline.trackHeader.closeAllGaps')}
         </ContextMenuItem>

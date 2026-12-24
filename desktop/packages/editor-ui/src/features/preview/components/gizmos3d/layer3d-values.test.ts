@@ -3,7 +3,7 @@ import type { EditorCommand, LayerLayout3d } from '@editor/host-bridge'
 import { useItemsStore, useKeyframesStore, useSessionStore } from '@/features/preview/deps/timeline-store'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
-import { commitTransform3d } from './layer3d-values'
+import { commitTransform3d, transform3dEdit } from './layer3d-values'
 import { createDefaultTransform3D, useScene3DViewportStore } from './scene3d-viewport-store'
 
 const real = useSessionStore.getState()
@@ -129,5 +129,46 @@ describe('commitTransform3d', () => {
     useScene3DViewportStore.setState({ layoutsByItemId: {} })
     const lane = useKeyframesStore.getState().keyframesByItemId.card!.properties[0]!
     expect(lane.keyframes[1]!.value).toBe(975)
+  })
+
+  it('shows the commands it stores, keys and stored values alike', () => {
+    const eased = {
+      easing: 'cubic-bezier' as const,
+      easingConfig: { type: 'cubic-bezier' as const, bezier: { x1: 0.4, y1: 0, x2: 0.2, y2: 1 } },
+    }
+    useKeyframesStore.getState().setKeyframes([
+      {
+        itemId: 'card',
+        properties: [
+          {
+            property: 'z',
+            keyframes: [
+              { id: 'a', frame: 0, value: 0, ...eased },
+              { id: 'b', frame: 40, value: 100, easing: 'linear' },
+            ],
+          },
+          { property: 'rotationX', keyframes: [{ id: 'c', frame: 10, value: 5, easing: 'linear' }] },
+        ],
+      } as ItemKeyframes,
+    ])
+    const edit = transform3dEdit({
+      item: card,
+      record,
+      shown,
+      next: { ...shown, position: [10, 0, 30], rotation: [20, 0, 0] },
+      frame: 10,
+      compositionId: undefined,
+    })
+    expect(sent).toEqual([])
+    edit.store()
+    // Only the id of the new key differs.
+    const plain = (commands: readonly EditorCommand[]) =>
+      commands.map((command) =>
+        command.op === 'setItemKeyframes'
+          ? JSON.parse(command.keyframes_json!, (key, value) => (key === 'id' ? undefined : value))
+          : command,
+      )
+    expect(edit.commands.map((command) => command.op)).toEqual(['setTransform3d', 'setItemKeyframes'])
+    expect(plain(edit.commands)).toEqual(plain(sent.flat()))
   })
 })

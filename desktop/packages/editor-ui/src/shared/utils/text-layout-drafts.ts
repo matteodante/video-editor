@@ -51,25 +51,6 @@ export function cloneTextLayoutDrafts(drafts?: TextLayoutDrafts): TextLayoutDraf
   }
 }
 
-export function buildEditableBaseSpans(item: SingleDraftSource): TextSpan[] {
-  if (Array.isArray(item.textSpans) && item.textSpans.length > 0) {
-    return item.textSpans.map((span) => ({ ...span }))
-  }
-
-  return [
-    {
-      text: item.text ?? '',
-      fontSize: item.fontSize,
-      fontFamily: item.fontFamily,
-      fontWeight: item.fontWeight,
-      fontStyle: item.fontStyle,
-      underline: item.underline,
-      color: item.color,
-      letterSpacing: item.letterSpacing,
-    },
-  ]
-}
-
 export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleLayoutDraft {
   if (Array.isArray(item.textSpans) && item.textSpans.length > 0) {
     const primarySpan = getPrimarySpan(item.textSpans)

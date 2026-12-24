@@ -1,0 +1,51 @@
+{
+  "editor": {
+    "compositionSettings": {
+      "name": "Name",
+      "backgroundHint": "Sichtbar, wenn die Komposition geöffnet ist oder einzeln exportiert wird. Als Clip bleiben ihre leeren Flächen transparent.",
+      "contentDurationHint": "Sie endet mit ihrem letzten Clip. Öffne sie in Motion, um ihr eine eigene Länge zu geben."
+    },
+    "transformHierarchy": {
+      "follows": "Folgt",
+      "followsHint": "Der Clip bewegt, dreht und skaliert sich mit dem Clip, dem er folgt.",
+      "none": "Nichts",
+      "mixed": "Gemischt",
+      "controllerOption": "Null: {{name}}"
+    },
+    "textLines": {
+      "count": "{{count}} Zeilen",
+      "add": "Zeile hinzufügen",
+      "newLine": "Neue Zeile",
+      "moveUp": "Nach oben: {{name}}",
+      "moveDown": "Nach unten: {{name}}",
+      "remove": "Entfernen: {{name}}",
+      "sizeFollows": "Die Größe des Titels ist animiert. Eine hier eingegebene Größe beendet die Animation in dieser Zeile.",
+      "sizeFixed": "Diese Zeile hat eine eigene Größe, daher wirkt die animierte Größe des Titels hier nicht.",
+      "followTitle": "Titel folgen"
+    },
+    "clipTiming": {
+      "start": "Start",
+      "duration": "Dauer",
+      "hint": "Eine Zeit, etwa 00:02.15, oder eine Bildnummer"
+    },
+    "clipLock": {
+      "note": "Gesperrt: {{tracks}}. Zum Ändern des Clips entsperren.",
+      "unlock": "Entsperren"
+    }
+  },
+  "timeline": {
+    "trackHeader": {
+      "renameTrack": "Spur umbenennen",
+      "trackName": "Spurname"
+    },
+    "keyedField": {
+      "outside": "Animiert: Setze den Abspielkopf auf den Clip, um diesen Wert zu ändern."
+    },
+    "contextMenu": {
+      "rename": "Umbenennen",
+      "clipName": "Clipname",
+      "speed": "Geschwindigkeit",
+      "leaveOutOfExport": "Nicht exportieren"
+    }
+  }
+}

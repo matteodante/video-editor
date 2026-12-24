@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useGizmoStore } from '@/features/editor/deps/preview'
 import { Button } from '@/components/ui/button'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { ColorPicker, NumberInput, PropertyRow } from '../components'
 import { TEXT_EFFECT_PRESETS } from './text-section-constants'
 import type { SharedTextValue } from './text-section-shared-values'
@@ -92,7 +93,7 @@ export function TextEffectsControls({
       />
 
       <PropertyRow label={t('editor.textSection.shadowX')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="textShadowOffsetX">
           <NumberInput
             value={shadowOffsetX}
             onChange={onShadowOffsetXChange}
@@ -108,11 +109,11 @@ export function TextEffectsControls({
             property="textShadowOffsetX"
             currentValue={shadowOffsetXCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.shadowY')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="textShadowOffsetY">
           <NumberInput
             value={shadowOffsetY}
             onChange={onShadowOffsetYChange}
@@ -128,11 +129,11 @@ export function TextEffectsControls({
             property="textShadowOffsetY"
             currentValue={shadowOffsetYCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.shadowBlur')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="textShadowBlur">
           <NumberInput
             value={shadowBlur}
             onChange={onShadowBlurChange}
@@ -148,11 +149,11 @@ export function TextEffectsControls({
             property="textShadowBlur"
             currentValue={shadowBlurCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       <PropertyRow label={t('editor.textSection.strokeWidth')}>
-        <div className="flex items-center gap-1 min-w-0 w-full">
+        <KeyedField itemIds={itemIds} property="strokeWidth">
           <NumberInput
             value={strokeWidth}
             onChange={onStrokeWidthChange}
@@ -168,7 +169,7 @@ export function TextEffectsControls({
             property="strokeWidth"
             currentValue={strokeWidthCurrentValue}
           />
-        </div>
+        </KeyedField>
       </PropertyRow>
 
       {(strokeWidth === 'mixed' || strokeWidth > 0) && (

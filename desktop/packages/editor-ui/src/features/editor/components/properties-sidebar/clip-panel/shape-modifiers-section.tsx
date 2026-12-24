@@ -9,11 +9,9 @@ import {
 import { PropertySection } from '../components'
 import {
   ShapeModifierInspector,
-  type AutoOrientMode,
   type ShapeModifierEntry,
 } from '../../shapes'
 import {
-  dispatchItemFieldPatch,
   dispatchItemMetadataPatch,
   readItemFieldFromDoc,
   readItemMetadataRecord,
@@ -21,11 +19,6 @@ import {
 
 interface ShapeModifiersSectionProps {
   readonly items: readonly TimelineItem[]
-}
-
-function parseAutoOrientMode(raw: unknown): AutoOrientMode {
-  if (raw === 'along-path' || raw === 'alongPath') return 'alongPath'
-  return 'off'
 }
 
 function parseShapeModifiers(raw: unknown): ShapeModifierEntry[] {
@@ -59,27 +52,14 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCompositionId, lastCommittedDoc, primary, revision])
 
-  const hydratedAutoOrient = useMemo(() => {
-    if (!primary) return 'off' as AutoOrientMode
-    const raw = readItemFieldFromDoc(primary.id, 'autoOrient', primary, activeCompositionId)
-    return parseAutoOrientMode(raw)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCompositionId, lastCommittedDoc, primary, revision])
-
   const [optimisticModifiers, setOptimisticModifiers] = useState<{
     itemId: string
     revision: number
     value: ShapeModifierEntry[]
   } | null>(null)
-  const [optimisticAutoOrient, setOptimisticAutoOrient] = useState<{
-    itemId: string
-    revision: number
-    value: AutoOrientMode
-  } | null>(null)
 
   useEffect(() => {
     setOptimisticModifiers(null)
-    setOptimisticAutoOrient(null)
   }, [activeCompositionId, itemId, lastCommittedDoc, revision])
 
   const modifiers =
@@ -88,13 +68,6 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
     optimisticModifiers.revision === revision
       ? optimisticModifiers.value
       : hydratedModifiers
-
-  const autoOrient =
-    optimisticAutoOrient &&
-    optimisticAutoOrient.itemId === itemId &&
-    optimisticAutoOrient.revision === revision
-      ? optimisticAutoOrient.value
-      : hydratedAutoOrient
 
   const handleModifiersChange = useCallback(
     (next: ShapeModifierEntry[]) => {
@@ -111,34 +84,18 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
     [primary, revision],
   )
 
-  const handleAutoOrientChange = useCallback(
-    (mode: AutoOrientMode) => {
-      if (!primary) return
-      setOptimisticAutoOrient({ itemId: primary.id, revision, value: mode })
-      void dispatchItemFieldPatch(
-        primary.id,
-        { autoOrient: mode },
-        { type: 'SET_AUTO_ORIENT', payload: { id: primary.id, mode } },
-        primary,
-      )
-    },
-    [primary, revision],
-  )
-
   if (!primary) return null
 
   return (
     <PropertySection
       title={t('shapes.modifiers.title')}
       icon={Compass}
-      defaultOpen={isShape || modifiers.length > 0 || autoOrient !== 'off'}
+      defaultOpen={isShape || modifiers.length > 0}
     >
       <div className="px-1 py-1" data-testid="clip-shape-modifiers-section">
         <ShapeModifierInspector
           modifiers={modifiers}
-          autoOrient={autoOrient}
           onModifiersChange={handleModifiersChange}
-          onAutoOrientChange={handleAutoOrientChange}
         />
       </div>
     </PropertySection>

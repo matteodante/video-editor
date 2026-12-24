@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
+import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { useGizmoStore } from '@/features/editor/deps/preview'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { Italic, Underline } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DraftTextarea } from './draft-textarea'
@@ -14,10 +16,10 @@ import type { TextItem, TextSpan } from '@/types/timeline'
 import { ColorPicker, NumberInput, PropertyGroupHeader } from '../components'
 import { FontPicker } from './font-picker'
 import { FONT_WEIGHT_OPTIONS } from './text-section-constants'
-import {
-  getSpanEditorConfigs,
-  getSharedTextLine,
-} from './text-section-utils'
+import { TextLineButtons, TextLineSizeNote } from './text-line-controls'
+import { getLineSizeState, isTitleSize } from './text-lines'
+import { useKeyframesByItemId } from './use-keyframes-by-item-id'
+import { getSpanEditorConfigs, getSharedTextLine } from './text-section-utils'
 import { TEXT_STYLE_PRESETS, type TextStylePresetId } from './text-style-presets'
 
 interface TextLayoutControlsProps {
@@ -62,7 +64,9 @@ export function TextLayoutControls({
           className="h-7 text-[11px]"
           onClick={() => onApplyLayout('three')}
         >
-          {t('editor.textSection.threeSpans')}
+          {activeSpanCount > 3
+            ? t('editor.textLines.count', { count: activeSpanCount })
+            : t('editor.textSection.threeSpans')}
         </Button>
       </div>
       <Select
@@ -91,8 +95,9 @@ export function TextLayoutControls({
 }
 
 interface TextSpanEditorsProps {
-  /** The selected titles. The lines shown are those of the first one. */
+  /** The selected titles as they are under the playhead. The lines shown are those of the first. */
   items: readonly TextItem[]
+  itemIds: string[]
   spans: TextSpan[]
   onChange: (index: number, patch: Partial<TextSpan>) => void
   onLiveChange: (index: number, patch: Partial<TextSpan>) => void
@@ -102,6 +107,7 @@ interface TextSpanEditorsProps {
 
 export function TextSpanEditors({
   items,
+  itemIds,
   spans,
   onChange,
   onLiveChange,
@@ -110,23 +116,35 @@ export function TextSpanEditors({
 }: TextSpanEditorsProps) {
   const { t } = useTranslation()
   const clearPreview = useGizmoStore((s) => s.clearPreview)
+  const keyframesByItemId = useKeyframesByItemId(itemIds)
   const spanEditorConfigs = getSpanEditorConfigs(spans.length, t)
   const mixed = t('editor.textSection.mixed')
+  const titleSizeIds = items
+    .filter((item) => isTitleSize(item, keyframesByItemId.get(item.id)))
+    .map((item) => item.id)
 
   return (
     <div className="space-y-2">
       {spans.map((span, index) => {
-        const config = spanEditorConfigs[index] ?? {
-          label: t('editor.textSection.span', { count: index + 1 }),
-          placeholder: t('editor.textSection.spanText', { count: index + 1 }),
-          rows: 2,
-          allowItalic: true,
-        }
+        const config = spanEditorConfigs[index]!
         const line = getSharedTextLine(items, index)
+        const sizeState = getLineSizeState(items, index, keyframesByItemId)
 
         return (
-          <div key={index} className="rounded-md border border-border/70 p-2">
-            <PropertyGroupHeader className="pb-2">{config.label}</PropertyGroupHeader>
+          <div
+            key={index}
+            className="rounded-md border border-border/70 p-2"
+            data-testid={`text-line-${index}`}
+          >
+            <div className="flex items-center justify-between pb-2">
+              <PropertyGroupHeader>{config.label}</PropertyGroupHeader>
+              <TextLineButtons
+                itemIds={itemIds}
+                index={index}
+                lineCount={spans.length}
+                name={config.label}
+              />
+            </div>
             <DraftTextarea
               value={line.text ?? ''}
               onChange={(text) => {
@@ -147,17 +165,27 @@ export function TextSpanEditors({
               />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <NumberInput
-                label={t('editor.textSection.size')}
-                value={line.fontSize ?? 'mixed'}
-                onChange={(value) => onChange(index, { fontSize: value })}
-                onLiveChange={(value) => onLiveChange(index, { fontSize: value })}
-                min={8}
-                max={500}
-                step={1}
-                unit="px"
-                className="min-w-0"
-              />
+              <KeyedField itemIds={titleSizeIds} property="fontSize">
+                <NumberInput
+                  label={t('editor.textSection.size')}
+                  value={line.fontSize ?? 'mixed'}
+                  onChange={(value) => onChange(index, { fontSize: value })}
+                  onLiveChange={(value) => onLiveChange(index, { fontSize: value })}
+                  min={8}
+                  max={500}
+                  step={1}
+                  unit="px"
+                  className="min-w-0 flex-1"
+                  data-testid={`text-line-size-${index}`}
+                />
+                {titleSizeIds.length === items.length && (
+                  <KeyframeToggle
+                    itemIds={titleSizeIds}
+                    property="fontSize"
+                    currentValue={line.fontSize ?? 60}
+                  />
+                )}
+              </KeyedField>
               <Select
                 value={line.fontWeight ?? ''}
                 onValueChange={(value) => onChange(index, { fontWeight: value as TextSpan['fontWeight'] })}
@@ -174,6 +202,13 @@ export function TextSpanEditors({
                 </SelectContent>
               </Select>
             </div>
+            {sizeState && (
+              <TextLineSizeNote
+                index={index}
+                state={sizeState}
+                onFollowTitle={() => onChange(index, { fontSize: undefined })}
+              />
+            )}
             <div className="mt-2">
               <NumberInput
                 label={t('editor.textSection.spacing')}

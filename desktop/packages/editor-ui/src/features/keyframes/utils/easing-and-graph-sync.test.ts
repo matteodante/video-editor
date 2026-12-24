@@ -8,8 +8,8 @@ import {
   applyVectorBezierHandleMove,
   buildEditorKeyframesByProperty,
   getBezierEditorEasing,
-  pasteVectorKeyframePayload,
 } from '@/features/timeline/components/keyframe-graph-panel-model'
+import { pasteVectorKeyframePayload } from '@/features/timeline/components/paste-keyframes'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
@@ -168,7 +168,7 @@ describe('UI-6 & KFRM-1/2 TS easing and keyframe graph editor sync', () => {
 
     const projected = buildEditorKeyframesByProperty({
       properties: ['x', 'y'],
-      item,
+      owner: item,
       itemKeyframes,
       canvas: { width: 1920, height: 1080, fps: 30 },
       trimToItemBounds: true,

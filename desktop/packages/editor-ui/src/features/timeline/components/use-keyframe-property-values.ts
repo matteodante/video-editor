@@ -22,6 +22,7 @@ import {
   type KeyframeEditorSurface,
   type VectorEditorRow,
 } from './keyframe-graph-panel-model'
+import type { KeyframeOwner } from './keyframe-owner'
 import type {
   AnimatableProperty,
   DirectLinkableProperty,
@@ -32,11 +33,10 @@ import type {
   VectorKeyframe,
 } from '@/types/keyframe'
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
-import type { TimelineItem } from '@/types/timeline'
 import type { useSessionEvaluatedItem } from '@/features/timeline/deps/keyframes'
 
 interface UseKeyframePropertyValuesParams {
-  selectedItemForEditor: TimelineItem | null
+  owner: KeyframeOwner | null
   selectedItemKeyframes: ItemKeyframes | null
   /** The engine's latest answer for the values below. */
   evaluated: ReturnType<typeof useSessionEvaluatedItem>
@@ -108,7 +108,7 @@ function buildClipPropertyResetPlan(
 }
 
 export function useKeyframePropertyValues({
-  selectedItemForEditor,
+  owner,
   selectedItemKeyframes,
   evaluated,
   selectedEditorKeyframes,
@@ -133,9 +133,9 @@ export function useKeyframePropertyValues({
   valueScrubCreatedKeyframesRef,
 }: UseKeyframePropertyValuesParams) {
   const propertyValues = useMemo(() => {
-    if (!selectedItemForEditor) return {}
+    if (!owner) return {}
     const values = buildCurrentPropertyValues({
-      item: selectedItemForEditor,
+      owner,
       properties: availableProperties,
       keyframesByProperty,
       selectedKeyframes: selectedEditorKeyframes,
@@ -158,30 +158,32 @@ export function useKeyframePropertyValues({
     keyframesByProperty,
     relativeFrame,
     selectedEditorKeyframes,
-    selectedItemForEditor,
+    owner,
     surface,
     vectorControlRows,
     vectorResolvedTransform,
   ])
   const handleSetPropertyExpression = useCallback(
     (property: DirectLinkableProperty, source: string, enabled: boolean) => {
-      if (!selectedItemForEditor) return
-      timelineActions.setPropertyExpression(selectedItemForEditor.id, property, source, enabled)
+      if (!owner) return
+      timelineActions.setPropertyExpression(owner.id, property, source, enabled)
     },
-    [selectedItemForEditor],
+    [owner],
   )
   const handleRemovePropertyExpression = useCallback(
     (property: DirectLinkableProperty) => {
-      if (!selectedItemForEditor) return
-      timelineActions.removePropertyExpression(selectedItemForEditor.id, property)
+      if (!owner) return
+      timelineActions.removePropertyExpression(owner.id, property)
     },
-    [selectedItemForEditor],
+    [owner],
   )
 
   const handlePropertyValueCommit = useCallback(
     (property: AnimatableProperty, value: number, options?: { allowCreate?: boolean }) => {
-      if (!selectedItemForEditor) return
-      const vectorProxy = getEditableVectorProxy(property, selectedItemKeyframes)
+      if (!owner) return
+      const vectorProxy = vectorBaseTransform
+        ? getEditableVectorProxy(property, selectedItemKeyframes)
+        : null
       if (surface === 'edit' && vectorProxy) {
         handleVectorValueCommit(vectorProxy.property, vectorProxy.axis, value, {
           allowCreate: options?.allowCreate !== false,
@@ -190,7 +192,7 @@ export function useKeyframePropertyValues({
       }
 
       commitScalarPropertyValue({
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         property,
         value,
         relativeFrame,
@@ -207,15 +209,16 @@ export function useKeyframePropertyValues({
       selectKeyframe,
       selectedEditorKeyframes,
       selectedItemKeyframes,
-      selectedItemForEditor,
+      owner,
       surface,
+      vectorBaseTransform,
     ],
   )
 
   const previewVectorPropertyValue = useCallback(
     (property: AnimatableProperty, value: number): boolean => {
       const proxy = getEditableVectorProxy(property, selectedItemKeyframes)
-      if (!proxy || !selectedItemForEditor || !vectorBaseTransform) return false
+      if (!proxy || !owner || !vectorBaseTransform) return false
       if (isVectorFrameBlocked(relativeFrame)) return true
 
       const editorKeyframe = keyframesByProperty[property]?.find(
@@ -223,14 +226,14 @@ export function useKeyframePropertyValues({
       )
       if (editorKeyframe) {
         const vector = ensureVectorKeyframeForLiveEdit({
-          itemId: selectedItemForEditor.id,
+          itemId: owner.id,
           property,
           keyframeId: editorKeyframe.id,
         })
         if (!vector) return true
         useKeyframesStore
           .getState()
-          ._updateVectorKeyframe(selectedItemForEditor.id, vector.property, vector.keyframe.id, {
+          ._updateVectorKeyframe(owner.id, vector.property, vector.keyframe.id, {
             value: getNextVectorAxisValue(
               vector.property,
               vector.keyframe.value,
@@ -265,12 +268,12 @@ export function useKeyframePropertyValues({
       useKeyframesStore
         .getState()
         ._replaceScalarPropertiesWithVectorProperty(
-          selectedItemForEditor.id,
+          owner.id,
           plan.vectorProperty,
           plan.removeScalarProperties,
         )
       selectKeyframe({
-        itemId: selectedItemForEditor.id,
+        itemId: owner.id,
         property,
         keyframeId: getEditorVectorKeyframeId(insertedKeyframe.id, proxy.axis),
       })
@@ -283,7 +286,7 @@ export function useKeyframePropertyValues({
       keyframesByProperty,
       relativeFrame,
       selectKeyframe,
-      selectedItemForEditor,
+      owner,
       selectedItemKeyframes,
       vectorBaseTransform,
     ],
@@ -291,7 +294,7 @@ export function useKeyframePropertyValues({
 
   const handlePropertyValuePreview = useCallback(
     (property: AnimatableProperty, value: number) => {
-      if (!selectedItemForEditor) return
+      if (!owner) return
       if (surface === 'edit' && previewVectorPropertyValue(property, value)) return
 
       const selectedRefs = selectedEditorKeyframes
@@ -309,11 +312,11 @@ export function useKeyframePropertyValues({
       )
       let keyframeId = existing?.id ?? valueScrubCreatedKeyframesRef.current.get(property)
       if (!keyframeId) {
-        keyframeId = _addKeyframe(selectedItemForEditor.id, property, relativeFrame, value)
+        keyframeId = _addKeyframe(owner.id, property, relativeFrame, value)
         valueScrubCreatedKeyframesRef.current.set(property, keyframeId)
-        selectKeyframe({ itemId: selectedItemForEditor.id, property, keyframeId })
+        selectKeyframe({ itemId: owner.id, property, keyframeId })
       } else {
-        _updateKeyframe(selectedItemForEditor.id, property, keyframeId, { value })
+        _updateKeyframe(owner.id, property, keyframeId, { value })
       }
     },
     [
@@ -324,7 +327,7 @@ export function useKeyframePropertyValues({
       relativeFrame,
       selectKeyframe,
       selectedEditorKeyframes,
-      selectedItemForEditor,
+      owner,
       surface,
       valueScrubCreatedKeyframesRef,
     ],
@@ -332,20 +335,20 @@ export function useKeyframePropertyValues({
 
   const handleResetPropertiesToDefault = useCallback(
     (properties: AnimatableProperty[]) => {
-      if (!selectedItemForEditor || properties.length === 0) return
-      const resetPlan = buildClipPropertyResetPlan(selectedItemForEditor.id, properties)
+      if (!owner || properties.length === 0) return
+      const resetPlan = buildClipPropertyResetPlan(owner.id, properties)
       if (!resetPlan) return
       const propertySet = new Set(resetPlan.resettableProperties)
 
-      const hasKeyframes = hasKeyframesForProperties(selectedItemForEditor.id, properties)
+      const hasKeyframes = hasKeyframesForProperties(owner.id, properties)
       const hasValueChanges = resetPlan.effectUpdates.length > 0
       if (!hasKeyframes && !hasValueChanges) return
 
       for (const property of resetPlan.resettableProperties) {
-        _removeKeyframesForProperty(selectedItemForEditor.id, property)
+        _removeKeyframesForProperty(owner.id, property)
       }
       for (const update of resetPlan.effectUpdates) {
-        useItemsStore.getState()._updateEffect(selectedItemForEditor.id, update.effectId, {
+        useItemsStore.getState()._updateEffect(owner.id, update.effectId, {
           effect: update.effect,
         })
       }
@@ -353,18 +356,18 @@ export function useKeyframePropertyValues({
       const compId = getActiveSessionCompositionId()
       const commands: EditorCommand[] = []
       if (hasValueChanges) {
-        const updatedItem = useItemsStore.getState().itemById[selectedItemForEditor.id]
+        const updatedItem = useItemsStore.getState().itemById[owner.id]
         if (updatedItem) {
           commands.push({
             op: 'setItemEffects',
             composition_id: compId,
-            item_id: selectedItemForEditor.id,
+            item_id: owner.id,
             effects_json: JSON.stringify(updatedItem.effects ?? []),
           })
         }
       }
       if (hasKeyframes) {
-        commands.push(...buildSetItemKeyframesCommands([selectedItemForEditor.id], compId))
+        commands.push(...buildSetItemKeyframesCommands([owner.id], compId))
       }
 
       submitTyped('RESET_EFFECT_PROPERTIES', commands, {
@@ -375,7 +378,7 @@ export function useKeyframePropertyValues({
         },
       })
     },
-    [_removeKeyframesForProperty, selectKeyframes, selectedItemForEditor, selectedKeyframes],
+    [_removeKeyframesForProperty, selectKeyframes, owner, selectedKeyframes],
   )
 
   return {

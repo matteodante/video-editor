@@ -4,14 +4,13 @@ import { Music, RotateCcw, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
 import {
-  applyKeyedAndStored,
+  storeTypedValue,
   updateItems,
   useItemsStore,
 } from '@/features/editor/deps/timeline-store'
+import { KeyedField } from '@/features/editor/deps/timeline-ui'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
 import {
-  getAutoKeyframeOperation,
-  type AutoKeyframeOperation,
   getPropertyKeyframes,
   resolveKeyframedScalarValue,
   useSessionEvaluatedItems,
@@ -49,10 +48,6 @@ export function AudioSection({ items }: AudioSectionProps) {
   const audioItems = useMemo(() => getAudioSectionItems(items), [items])
 
   const itemIds = useMemo(() => audioItems.map((item) => item.id), [audioItems])
-  const audioItemsById = useMemo(
-    () => new Map(audioItems.map((item) => [item.id, item])),
-    [audioItems],
-  )
   const keyframesByItemId = useKeyframesByItemId(itemIds)
   const sessionEvaluatedById = useSessionEvaluatedItems(itemIds, currentFrame, ['volume'])
 
@@ -91,17 +86,6 @@ export function AudioSection({ items }: AudioSectionProps) {
   const pitchSemitones = getMixedValue(audioItems, (item) => item.audioPitchSemitones ?? 0, 0)
   const pitchCents = getMixedValue(audioItems, (item) => item.audioPitchCents ?? 0, 0)
 
-  const autoKeyframeVolume = useCallback(
-    (itemId: string, value: number): AutoKeyframeOperation | null => {
-      const item = audioItemsById.get(itemId)
-      if (!item) return null
-
-      const itemKeyframes = keyframesByItemId.get(itemId) ?? undefined
-      return getAutoKeyframeOperation(item, itemKeyframes, 'volume', value, currentFrame)
-    },
-    [audioItemsById, currentFrame, keyframesByItemId],
-  )
-
   const handleVolumeLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { volume: number }> = {}
@@ -115,25 +99,12 @@ export function AudioSection({ items }: AudioSectionProps) {
 
   const handleVolumeChange = useCallback(
     (value: number) => {
-      const autoOps: AutoKeyframeOperation[] = []
-      const fallbackItemIds: string[] = []
-      for (const itemId of itemIds) {
-        const operation = autoKeyframeVolume(itemId, value)
-        if (operation) {
-          autoOps.push(operation)
-        } else {
-          fallbackItemIds.push(itemId)
-        }
-      }
-      applyKeyedAndStored(
-        autoOps,
-        fallbackItemIds.length > 0
-          ? () => updateItems(fallbackItemIds.map((id) => ({ id, updates: { volume: value } })))
-          : null,
+      storeTypedValue(itemIds, 'volume', value, (ids) =>
+        updateItems(ids.map((id) => ({ id, updates: { volume: value } }))),
       )
       queueMicrotask(() => clearPreview())
     },
-    [autoKeyframeVolume, clearPreview, itemIds],
+    [clearPreview, itemIds],
   )
 
   const handleFadeInLiveChange = useCallback(
@@ -238,16 +209,9 @@ export function AudioSection({ items }: AudioSectionProps) {
     [clearPreviewForItems, itemIds, setPropertiesPreviewNew],
   )
 
-  const handleResetVolume = useCallback(() => {
-    const tolerance = 0.1
-    const currentItems = useItemsStore.getState().items
-    const needsUpdate = currentItems.some(
-      (item) => itemIds.includes(item.id) && Math.abs(item.volume ?? 0) > tolerance,
-    )
-    if (needsUpdate) {
-      updateItems(itemIds.map((id) => ({ id, updates: { volume: 0 } })))
-    }
-  }, [itemIds])
+  const handleResetVolume = () => {
+    if (volume !== 0) handleVolumeChange(0)
+  }
 
   const handleResetFadeIn = useCallback(() => {
     const tolerance = 0.01
@@ -322,7 +286,7 @@ export function AudioSection({ items }: AudioSectionProps) {
       <PropertySection title={t('editor.audioSection.audio')} icon={Volume2} defaultOpen={true}>
         {ownSound}
         <PropertyRow label={t('editor.audioSection.gain')}>
-          <div className="flex items-center gap-1 w-full">
+          <KeyedField itemIds={itemIds} property="volume">
             <SliderInput
               value={volume}
               onChange={handleVolumeChange}
@@ -347,7 +311,7 @@ export function AudioSection({ items }: AudioSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-          </div>
+          </KeyedField>
         </PropertyRow>
 
         <PropertyRow label={t('editor.audioSection.fadeIn')}>
