@@ -109,7 +109,7 @@
         "audio-processing": "Unavailable because the audio or track mix has been changed.",
         "project-mismatch": "Project resolution or frame rate does not match the source.",
         "format-mismatch": "Selected format or codec does not match the source.",
-        "color-managed": "Unavailable because colour management renders the project through its view transform."
+        "color-managed": "Unavailable because color management renders the project through its view transform."
       },
       "subtitleMode": {
         "off": "Off",

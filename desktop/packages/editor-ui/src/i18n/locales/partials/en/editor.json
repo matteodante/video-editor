@@ -1085,7 +1085,7 @@
     "stagedClip": {
       "stage": {
         "stabilize": "stabilization",
-        "input-colour": "input colour",
+        "input-colour": "input color",
         "look": "look"
       },
       "opening": "{{clip}}: waiting for {{stage}}…",
