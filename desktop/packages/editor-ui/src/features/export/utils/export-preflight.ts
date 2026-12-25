@@ -541,6 +541,7 @@ export async function assessExportPreflight({
   const missingExtensionFiles = collectExportedMissingExtensionFiles({
     tracks,
     items,
+    keyframes: composition.keyframes,
     fps,
     fromFrame: rangeFrom,
     toFrame: rangeTo,
@@ -589,7 +590,7 @@ export async function assessExportPreflight({
       detailKey: 'export.preflight.checks.missing-extension-files-blocks-export.detail',
       detailParams: { count: missingExtensionFiles.files.length, clips },
       fixKey: 'export.preflight.checks.missing-extension-files-blocks-export.fix',
-      fixParams: { clips },
+      fixParams: { count: missingExtensionFiles.files.length, clips },
     })
   }
 

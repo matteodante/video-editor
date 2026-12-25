@@ -130,7 +130,7 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
     expect(check).toBeDefined()
     expect(check?.severity).toBe('error')
     expect(check?.detailParams).toMatchObject({ count: 1, clips: 'Alpine Shot' })
-    expect(check?.fixParams).toMatchObject({ clips: 'Alpine Shot' })
+    expect(check?.fixParams).toMatchObject({ count: 1, clips: 'Alpine Shot' })
 
     // Also catches missing extension files passed via flat `items` when `track.items` is empty (schema 2.1)
     const flatResult = await assessExportPreflight({
@@ -258,6 +258,41 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
       expect(checkKeys?.detail_one, `preflight detail_one in ${locale}`).toBeTruthy()
       expect(checkKeys?.detail_other, `preflight detail_other in ${locale}`).toBeTruthy()
       expect(checkKeys?.fix, `preflight fix in ${locale}`).toBeTruthy()
+      expect(checkKeys?.fix_one, `preflight fix_one in ${locale}`).toBeTruthy()
+      expect(checkKeys?.fix_other, `preflight fix_other in ${locale}`).toBeTruthy()
+    }
+
+    const { changeAppLanguage, i18n } = await import('@/i18n')
+    const prevLang = i18n.language
+    try {
+      await changeAppLanguage('en')
+      expect(
+        i18n.t('export.preflight.checks.missing-extension-files-blocks-export.fix', {
+          count: 1,
+          clips: 'Alpine Shot',
+        }),
+      ).toContain('the missing file before')
+      expect(
+        i18n.t('export.preflight.checks.missing-extension-files-blocks-export.fix', {
+          count: 2,
+          clips: 'Alpine Shot, Ridge Shot',
+        }),
+      ).toContain('the missing files before')
+      await changeAppLanguage('it')
+      expect(
+        i18n.t('export.preflight.checks.missing-extension-files-blocks-export.fix', {
+          count: 1,
+          clips: 'Alpine Shot',
+        }),
+      ).toContain('il file mancante')
+      expect(
+        i18n.t('export.preflight.checks.missing-extension-files-blocks-export.fix', {
+          count: 2,
+          clips: 'Alpine Shot, Ridge Shot',
+        }),
+      ).toContain('i file mancanti')
+    } finally {
+      await changeAppLanguage(prevLang)
     }
   })
 

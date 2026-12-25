@@ -398,6 +398,24 @@ interface SerializedTimelineScope {
   readonly fps?: unknown
   readonly tracks?: ReadonlyArray<{ readonly id?: unknown; readonly visible?: unknown }>
   readonly items?: readonly unknown[]
+  readonly keyframes?: readonly unknown[]
+}
+
+function hasSerializedTimeRemapKeyframes(keyframes: readonly unknown[] | undefined, itemId: unknown): boolean {
+  if (!Array.isArray(keyframes) || typeof itemId !== 'string') return false
+  for (const raw of keyframes) {
+    if (!raw || typeof raw !== 'object') continue
+    const entry = raw as { itemId?: unknown; properties?: unknown }
+    if (entry.itemId !== itemId || !Array.isArray(entry.properties)) continue
+    for (const rawProp of entry.properties) {
+      if (!rawProp || typeof rawProp !== 'object') continue
+      const prop = rawProp as { property?: unknown; keyframes?: unknown }
+      if (prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 /** Matches Rust `resolve_shadow_piece_index` (`crates/editor-engine/src/scene/shadow.rs`). */
@@ -552,7 +570,7 @@ function collectShadowPiecesInRange(
         const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
         visiting.add(item.compositionId)
         try {
-          if (item.timeRemap !== undefined) {
+          if (item.timeRemap !== undefined || hasSerializedTimeRemapKeyframes(scope.keyframes, item.id)) {
             scanScope(comp, 0, Number.POSITIVE_INFINITY, compFps)
           } else {
             const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }

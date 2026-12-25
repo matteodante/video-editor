@@ -31,7 +31,7 @@ export function safePieceRelativePath(raw: unknown): string | null {
   return normalized
 }
 
-export function collectShadowPiecePaths(items: readonly unknown[]): ShadowPieceLike[] {
+function collectShadowPiecePaths(items: readonly unknown[]): ShadowPieceLike[] {
   const out: ShadowPieceLike[] = []
   for (const raw of items) {
     if (!raw || typeof raw !== 'object') continue

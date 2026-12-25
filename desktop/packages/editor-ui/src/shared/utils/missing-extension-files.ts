@@ -14,6 +14,22 @@ export interface ExportMissingFilesScope {
   readonly fps?: number
   readonly tracks?: readonly TimelineTrack[]
   readonly items: readonly TimelineItem[]
+  readonly keyframes?: ReadonlyArray<{
+    readonly itemId: string
+    readonly properties?: ReadonlyArray<{ readonly property: string; readonly keyframes?: readonly unknown[] }>
+  }>
+}
+
+function hasTimeRemapKeyframes(
+  keyframes: ExportMissingFilesScope['keyframes'],
+  itemId: string,
+): boolean {
+  if (!keyframes || keyframes.length === 0) return false
+  const entry = keyframes.find((kf) => kf.itemId === itemId)
+  if (!entry?.properties) return false
+  return entry.properties.some(
+    (prop) => prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0,
+  )
 }
 
 export function collectMissingExtensionFiles(
@@ -46,6 +62,7 @@ export function collectMissingExtensionFiles(
 export function collectExportedMissingExtensionFiles(params: {
   readonly tracks: readonly TimelineTrack[]
   readonly items?: readonly TimelineItem[]
+  readonly keyframes?: ExportMissingFilesScope['keyframes']
   readonly fps: number
   readonly fromFrame: number
   readonly toFrame: number
@@ -55,6 +72,7 @@ export function collectExportedMissingExtensionFiles(params: {
   const {
     tracks,
     items = [],
+    keyframes,
     fps,
     fromFrame,
     toFrame,
@@ -76,6 +94,7 @@ export function collectExportedMissingExtensionFiles(params: {
   const scanScope = (
     scopeTracks: readonly TimelineTrack[],
     scopeExtraItems: readonly TimelineItem[],
+    scopeKeyframes: ExportMissingFilesScope['keyframes'],
     scopeStart: number,
     scopeEnd: number,
     scopeFps: number,
@@ -122,8 +141,8 @@ export function collectExportedMissingExtensionFiles(params: {
         const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
         visiting.add(item.compositionId)
         try {
-          if (item.timeRemap !== undefined) {
-            scanScope(comp.tracks ?? [], comp.items, 0, Number.POSITIVE_INFINITY, compFps)
+          if (item.timeRemap !== undefined || hasTimeRemapKeyframes(scopeKeyframes, item.id)) {
+            scanScope(comp.tracks ?? [], comp.items, comp.keyframes, 0, Number.POSITIVE_INFINITY, compFps)
           } else {
             const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }
             const s0 = clipSourcePosition(compTiming, firstClip, scopeFps).frame
@@ -131,6 +150,7 @@ export function collectExportedMissingExtensionFiles(params: {
             scanScope(
               comp.tracks ?? [],
               comp.items,
+              comp.keyframes,
               Math.max(0, Math.min(s0, s1)),
               Math.max(s0, s1) + 1,
               compFps,
@@ -182,7 +202,7 @@ export function collectExportedMissingExtensionFiles(params: {
     }
   }
 
-  scanScope(tracks, items, fromFrame, toFrame, rootFps)
+  scanScope(tracks, items, keyframes, fromFrame, toFrame, rootFps)
   return {
     files: Array.from(byId.values()),
     clipNames: Array.from(clipNames),
