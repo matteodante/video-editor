@@ -130,8 +130,34 @@ pub(crate) fn validate_relative_gltf_uri(uri: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks that every external relative buffer and texture referenced by a `.gltf` exists on disk,
-/// naming all missing side files in one clear error message.
+/// Resolves a relative side-file URI inside `base_dir`, rejecting path traversal and symlink
+/// escapes that resolve outside the canonicalized `base_dir`.
+pub(crate) fn resolve_contained_gltf_side_path(
+    base_dir: &Path,
+    uri: &str,
+) -> Result<PathBuf, String> {
+    validate_relative_gltf_uri(uri)?;
+    let candidate = base_dir.join(uri);
+    if !candidate.exists() {
+        return Err(format!("missing external glTF file `{uri}`"));
+    }
+    let canon_base =
+        std::fs::canonicalize(base_dir).map_err(|e| format!("cannot resolve glTF dir: {e}"))?;
+    let canon_target = std::fs::canonicalize(&candidate)
+        .map_err(|e| format!("cannot resolve external glTF file `{uri}`: {e}"))?;
+    if !canon_target.starts_with(&canon_base) {
+        return Err(format!(
+            "unsafe external glTF file `{uri}` resolves outside model directory"
+        ));
+    }
+    if !canon_target.is_file() {
+        return Err(format!("missing external glTF file `{uri}`"));
+    }
+    Ok(canon_target)
+}
+
+/// Checks that every external relative buffer and texture referenced by a `.gltf` exists on disk
+/// and stays inside the `.gltf` file's directory, naming all missing side files in one clear error.
 pub(crate) fn check_gltf_side_files_exist(
     path: &Path,
     buffer_uris: &[Option<&str>],
@@ -148,8 +174,11 @@ pub(crate) fn check_gltf_side_files_exist(
         if !seen.insert(*uri) {
             continue;
         }
-        if !base_dir.join(uri).is_file() {
+        let candidate = base_dir.join(uri);
+        if !candidate.exists() {
             missing.push((*uri).to_string());
+        } else {
+            resolve_contained_gltf_side_path(base_dir, uri)?;
         }
     }
     if !missing.is_empty() {
@@ -165,16 +194,47 @@ pub(crate) fn check_gltf_side_files_exist(
     Ok(())
 }
 
-/// Reads one relative buffer file beside a `.gltf` with safe path and size checks.
+/// Reads one relative buffer file beside a `.gltf` with safe path, containment, and size checks.
 pub(crate) fn read_gltf_relative_file(base_dir: &Path, uri: &str) -> Result<Vec<u8>, String> {
-    validate_relative_gltf_uri(uri)?;
-    let buf_path = base_dir.join(uri);
+    let buf_path = resolve_contained_gltf_side_path(base_dir, uri)?;
     let bmeta = std::fs::metadata(&buf_path)
         .map_err(|e| format!("missing external glTF file `{uri}`: {e}"))?;
     if bmeta.len() as usize > MAX_BUFFER_BYTES {
         return Err(format!("external glTF file `{uri}` exceeds size limit"));
     }
     std::fs::read(&buf_path).map_err(|e| format!("cannot read external glTF file `{uri}`: {e}"))
+}
+
+/// Allocates a destination path under `media/`, isolating `.gltf` files that reference external
+/// relative side files into their own subdirectory so independent models never collide.
+pub(crate) fn allocate_media_rel_path(
+    source_path: &Path,
+    media_id: &str,
+    used_rel_paths: &mut HashSet<String>,
+) -> Result<String, String> {
+    let is_gltf = source_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gltf"));
+    if !is_gltf || gltf_external_side_files(source_path)?.is_empty() {
+        return Ok(crate::project_collect::allocate_unique_rel_path(
+            "media",
+            source_path,
+            media_id,
+            used_rel_paths,
+        ));
+    }
+    let clean_name = crate::project_collect::sanitize_filename(source_path, media_id);
+    let (stem, _) = crate::project_collect::split_filename_stem_ext(&clean_name);
+    let mut dir_rel = format!("media/{stem}");
+    let mut idx = 2u32;
+    while !used_rel_paths.insert(dir_rel.to_ascii_lowercase()) {
+        dir_rel = format!("media/{stem}_{idx}");
+        idx = idx.saturating_add(1);
+    }
+    let file_rel = format!("{dir_rel}/{clean_name}");
+    used_rel_paths.insert(file_rel.to_ascii_lowercase());
+    Ok(file_rel)
 }
 
 /// Lists all relative external side files (buffers and textures) referenced by a `.gltf` file.
@@ -232,8 +292,8 @@ pub(crate) fn collect_gltf_side_files(
     let src_dir = source_path.parent().unwrap_or_else(|| Path::new("."));
     let dst_dir = dest_path.parent().unwrap_or(dest_root);
     for uri in side_files {
-        let src_side = src_dir.join(&uri);
-        if !src_side.is_file() {
+        let candidate = src_dir.join(&uri);
+        if !candidate.exists() {
             let name = source_path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -242,6 +302,7 @@ pub(crate) fn collect_gltf_side_files(
                 "missing external file(s) referenced by `{name}`: {uri}"
             ));
         }
+        let src_side = resolve_contained_gltf_side_path(src_dir, &uri)?;
         let dst_side = dst_dir.join(&uri);
         let rel_side = dst_side
             .strip_prefix(dest_root)
@@ -249,7 +310,9 @@ pub(crate) fn collect_gltf_side_files(
             .to_string_lossy()
             .replace('\\', "/");
         if !used_rel_paths.insert(rel_side.to_ascii_lowercase()) {
-            continue;
+            return Err(format!(
+                "collected glTF side-file path collision at `{rel_side}`"
+            ));
         }
         let (bytes, sha256) = crate::project_collect::copy_and_hash(&src_side, &dst_side)?;
         entries.push(CollectManifestEntry {
@@ -379,17 +442,117 @@ mod tests {
             },
         )
         .expect("collect gltf project");
-        assert!(out_dir.join("media/scene.gltf").is_file());
-        assert!(out_dir.join("media/mesh.bin").is_file());
-        assert!(out_dir.join("media/albedo.png").is_file());
+        assert!(out_dir.join("media/scene/scene.gltf").is_file());
+        assert!(out_dir.join("media/scene/mesh.bin").is_file());
+        assert!(out_dir.join("media/scene/albedo.png").is_file());
         assert!(
             summary
                 .manifest
                 .entries
                 .iter()
-                .any(|e| e.relative_path == "media/mesh.bin")
+                .any(|e| e.relative_path == "media/scene/mesh.bin")
         );
-        let reloaded = load_gltf_file(&out_dir.join("media/scene.gltf")).expect("collected loads");
+        let reloaded =
+            load_gltf_file(&out_dir.join("media/scene/scene.gltf")).expect("collected loads");
         assert_eq!(reloaded.triangle_count(), 1);
+    }
+
+    #[test]
+    fn collect_project_isolates_colliding_gltf_side_files_without_overwrite() {
+        let src_a = TempDir::new("col-a");
+        let src_b = TempDir::new("col-b");
+        let dst = TempDir::new("col-dst");
+        let gltf_a = write_test_gltf(src_a.path(), true, true);
+
+        // Second glTF in a different folder also references `mesh.bin` with distinct geometry (x=5).
+        let mut bin_b = Vec::new();
+        for v in [0.0f32, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 5.0, 0.0] {
+            bin_b.extend_from_slice(&v.to_le_bytes());
+        }
+        for i in [0u16, 1, 2] {
+            bin_b.extend_from_slice(&i.to_le_bytes());
+        }
+        let gltf_b = write_test_gltf(src_b.path(), true, true);
+        std::fs::write(src_b.path().join("mesh.bin"), &bin_b).expect("overwrite b mesh.bin");
+
+        let project_json = serde_json::json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "media": {
+                "m-a": gltf_a.to_string_lossy(),
+                "m-b": gltf_b.to_string_lossy()
+            },
+            "timeline": {
+                "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "order": 0, "items": [] }],
+                "items": [
+                    { "id": "g1", "type": "gltf", "trackId": "t0", "from": 0, "durationInFrames": 30, "mediaId": "m-a", "scale": 1.0, "iblIntensity": 1.0, "transform3d": { "is3d": true } },
+                    { "id": "g2", "type": "gltf", "trackId": "t0", "from": 30, "durationInFrames": 30, "mediaId": "m-b", "scale": 1.0, "iblIntensity": 1.0, "transform3d": { "is3d": true } }
+                ],
+                "transitions": [],
+                "keyframes": []
+            }
+        })
+        .to_string();
+        let mut media_map = HashMap::new();
+        media_map.insert("m-a".into(), gltf_a);
+        media_map.insert("m-b".into(), gltf_b);
+        let out_dir = dst.path().join("collected");
+        let summary = collect_project_files(
+            &project_json,
+            &media_map,
+            &CollectOptions {
+                destination_dir: out_dir.clone(),
+                mode: CollectMode::Full,
+                handle_frames: 0,
+                extra_sidecars: vec![],
+            },
+        )
+        .expect("collect colliding gltf projects");
+        let rel_a = summary
+            .manifest
+            .entries
+            .iter()
+            .find(|e| e.id == "m-a")
+            .expect("m-a entry")
+            .relative_path
+            .clone();
+        let rel_b = summary
+            .manifest
+            .entries
+            .iter()
+            .find(|e| e.id == "m-b")
+            .expect("m-b entry")
+            .relative_path
+            .clone();
+        assert_ne!(rel_a, rel_b);
+        let loaded_a = load_gltf_file(&out_dir.join(&rel_a)).expect("load collected a");
+        let loaded_b = load_gltf_file(&out_dir.join(&rel_b)).expect("load collected b");
+        assert!((loaded_a.bounds_max[0] - 1.0).abs() < 1e-4);
+        assert!((loaded_b.bounds_max[0] - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn gltf_side_file_rejects_symlink_escape_outside_base_dir() {
+        let outer = TempDir::new("outer");
+        let model_dir = outer.path().join("model");
+        std::fs::create_dir_all(&model_dir).expect("mkdir model");
+        let secret = outer.path().join("outside.bin");
+        std::fs::write(&secret, [1u8, 2, 3, 4]).expect("write outside");
+
+        let link_path = model_dir.join("escape.bin");
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&secret, &link_path).is_ok();
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&secret, &link_path).is_ok();
+        if !linked {
+            // If symlink privilege is unavailable on a host, verify traversal rejection still holds.
+            let err = resolve_contained_gltf_side_path(&model_dir, "../outside.bin")
+                .expect_err("must reject parent traversal");
+            assert!(err.contains("unsafe"), "got {err}");
+            return;
+        }
+        let err = resolve_contained_gltf_side_path(&model_dir, "escape.bin")
+            .expect_err("must reject symlink escaping model dir");
+        assert!(err.contains("outside model directory"), "got {err}");
     }
 }

@@ -217,7 +217,7 @@ fn is_windows_reserved_stem(stem: &str) -> bool {
     )
 }
 
-fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
+pub(crate) fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
     let raw = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -249,7 +249,7 @@ fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
     }
 }
 
-fn allocate_unique_rel_path(
+pub(crate) fn allocate_unique_rel_path(
     subdir: &str,
     source_path: &Path,
     fallback_stem: &str,
@@ -277,7 +277,7 @@ fn allocate_unique_rel_path(
     }
 }
 
-fn split_filename_stem_ext(name: &str) -> (&str, &str) {
+pub(crate) fn split_filename_stem_ext(name: &str) -> (&str, &str) {
     if let Some(stem) = name.strip_suffix(".transcript.json") {
         return (stem, "transcript.json");
     }
@@ -452,8 +452,11 @@ pub fn collect_project_files(
             discovered_sidecars.insert(sidecar);
         }
 
-        let rel_path =
-            allocate_unique_rel_path("media", source_path, media_id, &mut used_rel_paths);
+        let rel_path = crate::gltf_side_files::allocate_media_rel_path(
+            source_path,
+            media_id,
+            &mut used_rel_paths,
+        )?;
         let dest_path = options.destination_dir.join(&rel_path);
         if let Some(parent) = dest_path.parent() {
             fs::create_dir_all(parent)
