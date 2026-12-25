@@ -134,6 +134,12 @@
         "busy": "プレビューのレンダリングはすでに実行中です。",
         "noPreview": "プレビューをレンダリングするには、エディターでプロジェクトを開いてください。"
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "クリックして指定時間へ移動",
+      "goToTimeInput": "時間またはフレームを入力",
+      "switchToTimecode": "タイムコードに切り替え",
+      "switchToFrames": "フレーム表示に切り替え"
     }
   }
 }

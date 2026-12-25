@@ -134,6 +134,12 @@
         "busy": "Un rendu de l'aperçu est déjà en cours.",
         "noPreview": "Ouvrez le projet dans l'éditeur pour en rendre l'aperçu."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "Cliquer pour aller à un temps",
+      "goToTimeInput": "Aller au temps ou à l’image",
+      "switchToTimecode": "Passer au timecode",
+      "switchToFrames": "Passer en images"
     }
   }
 }

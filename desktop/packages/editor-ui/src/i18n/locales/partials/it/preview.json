@@ -134,6 +134,12 @@
         "busy": "Un render dell'anteprima è già in corso.",
         "noPreview": "Apri il progetto nell'editor per renderizzarne l'anteprima."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "Clicca per andare a un tempo",
+      "goToTimeInput": "Vai al tempo o fotogramma",
+      "switchToTimecode": "Passa al timecode",
+      "switchToFrames": "Passa ai fotogrammi"
     }
   }
 }

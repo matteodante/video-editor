@@ -134,6 +134,12 @@
         "busy": "미리보기 렌더링이 이미 진행 중입니다.",
         "noPreview": "미리보기를 렌더링하려면 편집기에서 프로젝트를 여세요."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "클릭하여 시간으로 이동",
+      "goToTimeInput": "시간 또는 프레임으로 이동",
+      "switchToTimecode": "타임코드로 전환",
+      "switchToFrames": "프레임으로 전환"
     }
   }
 }

@@ -134,6 +134,12 @@
         "busy": "A preview render is already running.",
         "noPreview": "Open the project in the editor to render its preview."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "Click to go to time",
+      "goToTimeInput": "Go to time or frame",
+      "switchToTimecode": "Switch to timecode",
+      "switchToFrames": "Switch to frames"
     }
   }
 }

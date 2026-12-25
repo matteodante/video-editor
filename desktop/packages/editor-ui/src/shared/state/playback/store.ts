@@ -87,6 +87,21 @@ export function subscribeNativeAudioTelemetry(
   }
 }
 
+const goToTimeListeners = new Set<() => void>()
+
+export function subscribeGoToTimeFocus(listener: () => void): () => void {
+  goToTimeListeners.add(listener)
+  return () => {
+    goToTimeListeners.delete(listener)
+  }
+}
+
+export function requestGoToTimeFocus(): void {
+  for (const listener of goToTimeListeners) {
+    listener()
+  }
+}
+
 function clearDisplayedFrame(): void {
   usePreviewBridgeStore.getState().setDisplayedFrame(null)
 }

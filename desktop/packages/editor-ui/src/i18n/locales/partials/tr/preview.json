@@ -134,6 +134,12 @@
         "busy": "Zaten bir önizleme işleniyor.",
         "noPreview": "Önizlemesini işlemek için projeyi düzenleyicide açın."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "Zamana gitmek için tıklayın",
+      "goToTimeInput": "Zaman veya kareye git",
+      "switchToTimecode": "Zaman koduna geç",
+      "switchToFrames": "Karelere geç"
     }
   }
 }

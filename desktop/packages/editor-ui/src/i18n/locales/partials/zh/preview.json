@@ -134,6 +134,12 @@
         "busy": "已有一个预览渲染在进行中。",
         "noPreview": "请在编辑器中打开项目以渲染其预览。"
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "点击跳转到时间",
+      "goToTimeInput": "跳转到时间或帧",
+      "switchToTimecode": "切换为时间码",
+      "switchToFrames": "切换为帧数"
     }
   }
 }
