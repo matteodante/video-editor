@@ -19,7 +19,7 @@ export function resolveClipStartTileTimestamp(
       ? Math.max(0, sourceDurationSeconds - 0.01)
       : safeStart
   const clamped = Math.min(safeStart, maxTs)
-  const quantized = Math.round(clamped * 20) / 20
+  const quantized = Math.ceil(clamped * 20 - 1e-9) / 20
   return Math.min(Math.max(0, quantized), maxTs)
 }
 

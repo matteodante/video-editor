@@ -5,7 +5,7 @@ import { Captions } from 'lucide-react'
 import { i18n } from '@/i18n'
 
 import { Label } from '@/components/ui/label'
-import { DraftNumberField } from '@/shared/ui/property-controls'
+import { DraftNumberField, useTypedText } from '@/shared/ui/property-controls'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { updateItem, updateItems, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -462,12 +462,11 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
   const parsed = useMemo(() => parseSubtitleCueText(text), [text])
   const flags = useMemo(() => getCueFormatFlags(parsed), [parsed])
 
-  const handlePlainTextChange = useCallback(
-    (nextPlainText: string) => {
-      onChange(cueId, { text: buildCueText(nextPlainText, flags, text) })
-    },
-    [cueId, flags, onChange, text],
-  )
+  const typedCueText = useTypedText(parsed.plainText, (nextPlainText) => {
+    if (nextPlainText === parsed.plainText) return false
+    onChange(cueId, { text: buildCueText(nextPlainText, flags, text) })
+    return true
+  })
 
   const handleToggle = useCallback(
     (format: keyof CueFormatFlags) => {
@@ -519,8 +518,16 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
       </div>
       <textarea
         dir="auto"
-        value={parsed.plainText}
-        onChange={(event) => handlePlainTextChange(event.target.value)}
+        value={typedCueText.draft ?? parsed.plainText}
+        onChange={(event) => typedCueText.type(event.target.value)}
+        onBlur={() => typedCueText.leave()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            typedCueText.drop()
+            event.currentTarget.blur()
+          }
+        }}
         rows={2}
         className="w-full resize-none rounded border border-input bg-transparent px-2 py-1 text-xs leading-snug focus:outline-none focus:ring-1 focus:ring-ring"
       />

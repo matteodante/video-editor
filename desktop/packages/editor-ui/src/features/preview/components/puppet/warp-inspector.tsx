@@ -474,20 +474,20 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
                 onChange={(e) => setLiquifySettings({ feather: Number(e.target.value) })}
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1" data-testid="liquify-distortion">
               <span className="text-muted-foreground">
                 {t('puppet.liquify.distortion')}: {Math.round(liquifySettings.distortionPct)}%
               </span>
-              <input
-                type="range"
-                data-testid="liquify-distortion"
+              <SliderInput
+                value={liquifySettings.distortionPct}
                 min={0}
                 max={200}
                 step={5}
-                value={liquifySettings.distortionPct}
-                onChange={(e) => setLiquifySettings({ distortionPct: Number(e.target.value) })}
+                unit="%"
+                onLiveChange={(distortionPct) => setLiquifySettings({ distortionPct }, { live: true })}
+                onChange={(distortionPct) => setLiquifySettings({ distortionPct })}
               />
-            </label>
+            </div>
           </div>
 
           <div className="flex items-center justify-between">

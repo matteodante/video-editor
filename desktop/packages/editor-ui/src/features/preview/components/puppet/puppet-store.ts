@@ -399,7 +399,7 @@ interface PuppetWarpStoreState {
   resetBezierWarp: () => void
 
   setLiquifyBrush: (brush: LiquifyBrushKind) => void
-  setLiquifySettings: (patch: Partial<LiquifyBrushSettings>) => void
+  setLiquifySettings: (patch: Partial<LiquifyBrushSettings>, options?: { live?: boolean }) => void
   addLiquifyStroke: (points: [number, number][]) => void
   reconstructLiquify: () => void
 }
@@ -679,7 +679,7 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
       liquifySettings: { ...state.liquifySettings, brush },
     })),
 
-  setLiquifySettings: (patch) => {
+  setLiquifySettings: (patch, options) => {
     set((state) => ({
       liquifySettings: {
         ...state.liquifySettings,
@@ -693,7 +693,7 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
         ),
       },
     }))
-    if (patch.distortionPct !== undefined) {
+    if (!options?.live && patch.distortionPct !== undefined) {
       persistWarpMode('liquify', get, set, ['distortionPct'])
     }
   },
