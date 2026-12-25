@@ -2,6 +2,23 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use super::camera_track::{GroundPlaneSpawnKind, GroundPlaneSpawnSpec, SolvedCameraKeyframe};
+pub use super::nle_trim::{
+    AttachedCaption, EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode,
+    RateStretchRippleMode, RateStretchTarget, RollPair, SplitCut, SplitGroups, TrimEdge,
+};
+pub use super::scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
+pub use super::scene3d_lights::Light3dPatch;
+pub use super::scene3d_settings::{
+    ExtrusionMaterialSpec, ExtrusionSettingsSpec, Fog3dPatch, Material3dPatch, MotionBlur3dPatch,
+    Scene3dSettingsPatch, Sky3dPatch,
+};
+pub use super::scene3d_steer::CameraMove;
+pub use super::text::{
+    AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
+};
+pub use super::track::{PointTrackBindTarget, PointTrackSource};
+pub use super::transcript::SourceRangeCutTarget;
 use super::{
     Command, audio, camera_track, multicam, nle_trim, scene3d, scene3d_lights, scene3d_settings,
     structure, track,

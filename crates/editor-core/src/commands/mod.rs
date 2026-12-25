@@ -10,12 +10,7 @@ use io::double_option_of;
 pub use io::normalize_command_json;
 pub(in crate::commands) use meta::{check_floats_finite, default_true, invalid, not_found};
 pub(crate) use meta::{parse_property_id, timeline_mut};
-pub use types::{
-    ChangeKind, CommandPropertyValue, CropPatch, DuplicateItemSpec, EffectParamValue,
-    MotionBlurPatch, MoveItemTarget, NewLayerKind, NewLayerSpec, NewTransitionSpec, SessionDelta,
-    SessionError, TrackKind, TransformPatch, TransitionBreakage, TransitionBreakageReason,
-    TransitionPropertySpec,
-};
+pub use types::*;
 pub(crate) use types::{InverseOp, InversePair, RemovedItemSnapshot, TrackSnapshot};
 
 pub mod audio;
@@ -43,24 +38,6 @@ pub mod timeline;
 pub mod track;
 pub mod transcript;
 pub(crate) mod types;
-
-pub use camera_track::{GroundPlaneSpawnKind, GroundPlaneSpawnSpec, SolvedCameraKeyframe};
-pub use nle_trim::{
-    AttachedCaption, EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode,
-    RateStretchRippleMode, RateStretchTarget, RollPair, SplitCut, SplitGroups, TrimEdge,
-};
-pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
-pub use scene3d_lights::Light3dPatch;
-pub use scene3d_settings::{
-    ExtrusionMaterialSpec, ExtrusionSettingsSpec, Fog3dPatch, Material3dPatch, MotionBlur3dPatch,
-    Scene3dSettingsPatch, Sky3dPatch,
-};
-pub use scene3d_steer::CameraMove;
-pub use text::{
-    AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
-};
-pub use track::{PointTrackBindTarget, PointTrackSource};
-pub use transcript::SourceRangeCutTarget;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]

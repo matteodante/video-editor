@@ -46,6 +46,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/tests/ui_meta_session.rs` | `v2` | `SessionUiMeta`, `SetTimelineInOut`, `SetUiMeta`, split/duplicate/delete syncing, and non-undoable `set_item_extension_overlay` tests |
 | `crates/editor-core/tests/extrusion_lifecycle.rs` | `v2` | end-to-end 3D extrusion map lifecycle across splits, editorial commands, duplication, paste, freeze frame, multicam, compose/templates, camera-track spawn, interchange, orphan load cleanup, and `validate_timeline` |
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
+| `crates/editor-core/src/session_tests.rs` | `v2` | unit tests for `Session` undo/redo error stack restoration |
 | `crates/editor-core/src/ui_meta.rs` | `v2` | typed `SessionUiMeta`, compact `UiMetaDiff`, and non-undoable `ExtensionOverlayMap` owned by `Session` |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
