@@ -39,7 +39,6 @@ const AGENT_ONLY = {
   'updateTrack.sync_locked': 'covered by setTracks (Sync lock on the track header)',
   'setProjectMetadata.working_format': 'no control yet: working pictures of 16 or 32 bits',
   'recordAutomation.guard_frames': 'covered by the default guard of the recorded fader move',
-  'normalizeStripLoudness.measured_true_peak_dbtp': 'no control yet: the loudness meter measures no true peak',
   'slideTrim.origin_ids': 'covered by the origin ids the engine keeps on its own',
   'applyPointTrack.timeline_frames': 'covered by the tracked curve, which is in the frames of the clip',
   'applyPlanarTrack.rect_origin': 'covered by the default: the box of the layer that is pinned',
@@ -58,7 +57,7 @@ const AGENT_ONLY = {
 }
 
 // Only ever goes down.
-const NO_CONTROL_CAP = 3
+const NO_CONTROL_CAP = 2
 
 const walk = (node, visit) => {
   visit(node)

@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "目標値",
         "truePeakGuard": "TP 上限",
-        "apply": "ラウドネスを正規化"
+        "apply": "ラウドネスを正規化",
+        "measured": "計測値: {{lufs}} LUFS",
+        "measureFirst": "ノーマライズする前に、まずこのトラックを再生してラウドネスを計測してください。"
       }
     }
   }

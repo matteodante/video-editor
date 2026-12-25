@@ -633,7 +633,17 @@
       "resetSemitones": "Ripristina l'intonazione in semitoni",
       "cents": "Centesimi",
       "resetCents": "Ripristina l'intonazione in centesimi",
-      "equalizer": "Equalizzatore"
+      "equalizer": "Equalizzatore",
+      "ducking": "Ducking",
+      "duckingEnable": "Abbassa automaticamente",
+      "duckingLowerUnder": "Abbassa sotto",
+      "duckingAllOtherTracks": "Tutte le altre tracce",
+      "duckingSelectedTracks": "{{count}} tracce",
+      "duckingAmount": "Riduzione",
+      "duckingThreshold": "Soglia",
+      "duckingAttack": "Attacco",
+      "duckingRelease": "Rilascio",
+      "duckingReset": "Ripristina predefiniti ducking"
     },
     "captionStyleControls": {
       "stylePreset": "Preset di stile",

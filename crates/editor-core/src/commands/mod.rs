@@ -544,8 +544,6 @@ pub enum Command {
         measured_lufs: f64,
         #[serde(default)]
         true_peak_limit_dbtp: Option<f64>,
-        #[serde(default)]
-        measured_true_peak_dbtp: Option<f64>,
     },
     AddAudioPlugin {
         strip_id: String,

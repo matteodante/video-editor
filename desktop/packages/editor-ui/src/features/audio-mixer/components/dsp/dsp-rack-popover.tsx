@@ -1,6 +1,7 @@
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Power, RotateCcw, Sliders } from 'lucide-react'
+import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Slider } from '@/components/ui/slider'
@@ -102,17 +103,7 @@ export const DspRackControl = memo(function DspRackControl({
         'NORMALIZE_STRIP_LOUDNESS',
       )
     } else {
-      patchDsp(
-        {
-          loudnessNormalizer: {
-            ...dsp.loudnessNormalizer,
-            enabled: true,
-            targetLufs,
-            truePeakLimitDbtp,
-          },
-        },
-        'UPDATE_LOUDNESS_NORMALIZER',
-      )
+      toast.info(t('audioMixer.dsp.loudnessNormalizer.measureFirst'))
     }
   }
 

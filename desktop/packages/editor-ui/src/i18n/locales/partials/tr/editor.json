@@ -633,7 +633,17 @@
       "resetSemitones": "Yarım ses perdesini sıfırla",
       "cents": "Sent",
       "resetCents": "Sent perdesini sıfırla",
-      "equalizer": "Ekolayzer"
+      "equalizer": "Ekolayzer",
+      "ducking": "Ses Kısma (Ducking)",
+      "duckingEnable": "Otomatik kısma",
+      "duckingLowerUnder": "Altında kıs",
+      "duckingAllOtherTracks": "Diğer tüm kanallar",
+      "duckingSelectedTracks": "{{count}} kanal",
+      "duckingAmount": "Azaltma",
+      "duckingThreshold": "Eşik",
+      "duckingAttack": "Atak",
+      "duckingRelease": "Bırakma",
+      "duckingReset": "Ducking ayarlarını sıfırla"
     },
     "captionStyleControls": {
       "stylePreset": "Stil ön ayarı",

@@ -379,7 +379,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "normalizeStripLoudness",
         domain: "mixer",
         description: "Enable integrated LUFS loudness normalization with true-peak guard on a track or bus strip",
-        params: "{ stripId, targetLufs, measuredLufs, truePeakLimitDbtp?, measuredTruePeakDbtp? }",
+        params: "{ stripId, targetLufs, measuredLufs, truePeakLimitDbtp? }",
         mutates_timeline: false,
     },
     CommandMeta {

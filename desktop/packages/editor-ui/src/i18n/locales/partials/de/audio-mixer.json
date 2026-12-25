@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Zielwert",
         "truePeakGuard": "TP-Limit",
-        "apply": "Lautheit normalisieren"
+        "apply": "Lautheit normalisieren",
+        "measured": "Gemessen: {{lufs}} LUFS",
+        "measureFirst": "Spiele diese Spur zuerst ab, um ihre Lautheit vor dem Normalisieren zu messen."
       }
     }
   }

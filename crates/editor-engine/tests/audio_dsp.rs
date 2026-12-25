@@ -355,7 +355,6 @@ fn loudness_normalizer_hits_target_lufs_within_0_2_lu_and_guards_true_peak() {
         target_lufs: -14.0,
         true_peak_limit_dbtp: -1.0,
         measured_lufs: Some(measured.integrated_lufs),
-        measured_true_peak_dbtp: Some(measured.true_peak_dbtp),
     });
 
     let mut processed = raw;

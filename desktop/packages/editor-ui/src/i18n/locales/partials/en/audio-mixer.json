@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Target",
         "truePeakGuard": "TP Ceiling",
-        "apply": "Normalize loudness"
+        "apply": "Normalize loudness",
+        "measured": "Measured: {{lufs}} LUFS",
+        "measureFirst": "Play this track first to measure its loudness before normalizing."
       }
     }
   }

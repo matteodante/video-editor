@@ -90,7 +90,6 @@ fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
         ("targetLufs", "target_lufs"),
         ("measuredLufs", "measured_lufs"),
         ("truePeakLimitDbtp", "true_peak_limit_dbtp"),
-        ("measuredTruePeakDbtp", "measured_true_peak_dbtp"),
         ("slotId", "slot_id"),
         ("paramId", "param_id"),
         ("animatorId", "animator_id"),

@@ -633,7 +633,17 @@
       "resetSemitones": "半音ピッチをリセット",
       "cents": "セント",
       "resetCents": "セントピッチをリセット",
-      "equalizer": "イコライザー"
+      "equalizer": "イコライザー",
+      "ducking": "ダッキング",
+      "duckingEnable": "自動ダッキング",
+      "duckingLowerUnder": "対象トラック",
+      "duckingAllOtherTracks": "他のすべてのトラック",
+      "duckingSelectedTracks": "{{count}} トラック",
+      "duckingAmount": "減衰量",
+      "duckingThreshold": "しきい値",
+      "duckingAttack": "アタック",
+      "duckingRelease": "リリース",
+      "duckingReset": "ダッキングをリセット"
     },
     "captionStyleControls": {
       "stylePreset": "スタイルプリセット",

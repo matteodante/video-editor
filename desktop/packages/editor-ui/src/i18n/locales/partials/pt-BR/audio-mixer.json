@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Alvo",
         "truePeakGuard": "Teto TP",
-        "apply": "Normalizar loudness"
+        "apply": "Normalizar loudness",
+        "measured": "Medido: {{lufs}} LUFS",
+        "measureFirst": "Reproduza esta faixa primeiro para medir o volume antes de normalizar."
       }
     }
   }

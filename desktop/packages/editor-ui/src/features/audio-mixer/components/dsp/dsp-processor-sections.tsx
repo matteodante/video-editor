@@ -503,6 +503,13 @@ export const LoudnessNormalizerControls = memo(function LoudnessNormalizerContro
           onChange={(truePeakLimitDbtp) => onChange({ ...config, truePeakLimitDbtp })}
         />
       </div>
+      <div className="text-[10px] text-muted-foreground">
+        {config.measuredLufs !== undefined
+          ? t('audioMixer.dsp.loudnessNormalizer.measured', {
+              lufs: config.measuredLufs.toFixed(1),
+            })
+          : t('audioMixer.dsp.loudnessNormalizer.measureFirst')}
+      </div>
       <button
         type="button"
         onClick={() => onNormalize(config.targetLufs, config.truePeakLimitDbtp)}

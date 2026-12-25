@@ -972,7 +972,6 @@ fn channel_strip_dsp_round_trips_and_is_preserved_as_engine_owned_with_undo_redo
                 target_lufs: -14.0,
                 measured_lufs: -21.5,
                 true_peak_limit_dbtp: Some(-1.0),
-                measured_true_peak_dbtp: Some(-3.0),
             },
             None,
         )
@@ -1020,6 +1019,25 @@ fn channel_strip_dsp_round_trips_and_is_preserved_as_engine_owned_with_undo_redo
             .loudness_normalizer
             .target_lufs,
         -14.0
+    );
+    // Legacy project files containing the retired `measuredTruePeakDbtp` field must still parse cleanly.
+    let legacy_saved = saved.replace(
+        r#""measuredLufs":-21.5"#,
+        r#""measuredLufs":-21.5,"measuredTruePeakDbtp":-3.0"#,
+    );
+    let legacy_reparsed = Project::parse(&legacy_saved).unwrap();
+    assert!(
+        legacy_reparsed.warnings.is_empty(),
+        "{:?}",
+        legacy_reparsed.warnings
+    );
+    assert_eq!(
+        legacy_reparsed.timeline.audio_buses[0]
+            .routing
+            .dsp
+            .loudness_normalizer
+            .measured_lufs,
+        Some(-21.5)
     );
     assert_eq!(
         reparsed.timeline.audio_buses[0]

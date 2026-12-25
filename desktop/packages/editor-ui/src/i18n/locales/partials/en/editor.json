@@ -633,7 +633,17 @@
       "resetSemitones": "Reset semitone pitch",
       "cents": "Cents",
       "resetCents": "Reset cent pitch",
-      "equalizer": "Equalizer"
+      "equalizer": "Equalizer",
+      "ducking": "Ducking",
+      "duckingEnable": "Auto-duck",
+      "duckingLowerUnder": "Lower under",
+      "duckingAllOtherTracks": "All other tracks",
+      "duckingSelectedTracks": "{{count}} tracks",
+      "duckingAmount": "Amount",
+      "duckingThreshold": "Threshold",
+      "duckingAttack": "Attack",
+      "duckingRelease": "Release",
+      "duckingReset": "Reset ducking defaults"
     },
     "captionStyleControls": {
       "stylePreset": "Style preset",

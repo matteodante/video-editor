@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Hedef",
         "truePeakGuard": "TP Tavanı",
-        "apply": "Ses yüksekliğini normalleştir"
+        "apply": "Ses yüksekliğini normalleştir",
+        "measured": "Ölçülen: {{lufs}} LUFS",
+        "measureFirst": "Normalleştirmeden önce ses yüksekliğini ölçmek için bu kanalı oynatın."
       }
     }
   }

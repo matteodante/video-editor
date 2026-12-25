@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Cible",
         "truePeakGuard": "Plafond TP",
-        "apply": "Normaliser la sonie"
+        "apply": "Normaliser la sonie",
+        "measured": "Mesuré : {{lufs}} LUFS",
+        "measureFirst": "Lisez cette piste d’abord pour mesurer son volume avant de normaliser."
       }
     }
   }

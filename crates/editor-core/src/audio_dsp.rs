@@ -1504,9 +1504,6 @@ pub struct LoudnessNormalizerConfig {
     /// gain compensation `(target_lufs - measured_lufs)` is applied with true-peak guarding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured_lufs: Option<f64>,
-    /// Optional offline/clip-level measured true peak (dBTP).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub measured_true_peak_dbtp: Option<f64>,
 }
 
 fn default_target_lufs() -> f64 {
@@ -1520,7 +1517,6 @@ impl Default for LoudnessNormalizerConfig {
             target_lufs: default_target_lufs(),
             true_peak_limit_dbtp: default_limiter_ceiling(),
             measured_lufs: None,
-            measured_true_peak_dbtp: None,
         }
     }
 }
@@ -1538,10 +1534,6 @@ impl LoudnessNormalizerConfig {
             .measured_lufs
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-70.0, 6.0));
-        self.measured_true_peak_dbtp = self
-            .measured_true_peak_dbtp
-            .filter(|v| v.is_finite())
-            .map(|v| v.clamp(-70.0, 24.0));
     }
 
     /// Compensation gain in dB when `measured_lufs` is known.

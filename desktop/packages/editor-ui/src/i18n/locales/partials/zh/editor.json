@@ -633,7 +633,17 @@
       "resetSemitones": "重置半音音高",
       "cents": "音分",
       "resetCents": "重置音分音高",
-      "equalizer": "均衡器"
+      "equalizer": "均衡器",
+      "ducking": "闪避",
+      "duckingEnable": "自动闪避",
+      "duckingLowerUnder": "避让对象",
+      "duckingAllOtherTracks": "所有其他轨道",
+      "duckingSelectedTracks": "{{count}} 条轨道",
+      "duckingAmount": "降低量",
+      "duckingThreshold": "阈值",
+      "duckingAttack": "启动时间",
+      "duckingRelease": "释放时间",
+      "duckingReset": "重置闪避默认值"
     },
     "captionStyleControls": {
       "stylePreset": "样式预设",

@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "目标响度",
         "truePeakGuard": "真峰值上限",
-        "apply": "标准化响度"
+        "apply": "标准化响度",
+        "measured": "已测量：{{lufs}} LUFS",
+        "measureFirst": "请先播放此轨道以测量响度，然后再进行响度标准化。"
       }
     }
   }

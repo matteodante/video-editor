@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "목표치",
         "truePeakGuard": "TP 상한",
-        "apply": "라우드니스 정규화"
+        "apply": "라우드니스 정규화",
+        "measured": "측정값: {{lufs}} LUFS",
+        "measureFirst": "노멀라이즈하기 전에 먼저 이 트랙을 재생해 라우드니스를 측정하세요."
       }
     }
   }

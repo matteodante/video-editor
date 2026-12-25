@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Objetivo",
         "truePeakGuard": "Techo TP",
-        "apply": "Normalizar sonoridad"
+        "apply": "Normalizar sonoridad",
+        "measured": "Medido: {{lufs}} LUFS",
+        "measureFirst": "Reproduce esta pista primero para medir su sonoridad antes de normalizar."
       }
     }
   }
