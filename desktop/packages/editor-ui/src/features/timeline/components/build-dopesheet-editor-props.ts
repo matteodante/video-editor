@@ -116,6 +116,7 @@ export interface DopesheetEditorPropsInput {
 
   editTimelineFps: number
   editTimelineFrameViewport: DopesheetProps['frameViewport']
+  handleEditTimelineFrameViewportChange?: DopesheetProps['onFrameViewportChange']
   editTimelineGlobalFrameToPixels: DopesheetProps['globalFrameToPixels']
   editTimelineScrollLeft: DopesheetProps['timelinePanBaseScrollLeft']
   editTimelinePixelsPerSecond: DopesheetProps['timelinePanBasePixelsPerSecond']
@@ -327,6 +328,7 @@ export function buildDopesheetEditorProps({
   handleTextMotionBandClick,
   editTimelineFps,
   editTimelineFrameViewport,
+  handleEditTimelineFrameViewportChange,
   editTimelineGlobalFrameToPixels,
   editTimelineScrollLeft,
   editTimelinePixelsPerSecond,
@@ -419,6 +421,7 @@ export function buildDopesheetEditorProps({
     onTextMotionBandClick: handleTextMotionBandClick,
     hasProceduralMotion: canBakeProceduralMotion,
     frameViewport: editTimelineFrameViewport,
+    onFrameViewportChange: surface === 'edit' ? handleEditTimelineFrameViewportChange : undefined,
     keyframesByProperty,
     propertyValues,
     propertyLinks: getDirectPropertyLinks(selectedItemKeyframes ?? undefined),

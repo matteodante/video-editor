@@ -150,7 +150,13 @@
       "updatingCaptions": "Updating Captions",
       "copyGrade": "Copy grade",
       "pasteGrade": "Paste grade",
-      "openInMotion": "Open in Motion"
+      "openInMotion": "Open in Motion",
+      "rippleTrimStartToPlayhead": "Ripple trim start to playhead",
+      "rippleTrimEndToPlayhead": "Ripple trim end to playhead",
+      "trimStartToPlayhead": "Trim start to playhead",
+      "trimEndToPlayhead": "Trim end to playhead",
+      "movePlayheadInsideClip": "Move the playhead inside the clip first",
+      "replaceMedia": "Replace media..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Adjust audio fade in",
@@ -362,7 +368,8 @@
       "springMass": "Mass",
       "positionTooLong": "This position animation is too long to convert: it would need {{count}} keyframes per lane.",
       "chooseCompatibleProperty": "Choose a compatible property",
-      "separateInMotion": "Separate the axes of this position animation in the Motion workspace."
+      "separateInMotion": "Separate the axes of this position animation in the Motion workspace.",
+      "fitView": "Fit keyframes (F)"
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "No Tracks To Remove",
@@ -451,6 +458,30 @@
     },
     "emptyTitle": "Drag media here to start editing",
     "emptyDescription": "Drop clips on tracks, then press Space to preview.",
-    "rollingNeedsNeighbor": "A rolling edit needs another clip on this edge."
+    "rollingNeedsNeighbor": "A rolling edit needs another clip on this edge.",
+    "breadcrumbs": {
+      "mainTimeline": "Main Timeline"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Replace media",
+      "tooShort": "This file is shorter than the clip",
+      "incompatibleType": "Choose a file of the same media type"
+    },
+    "freezeFrame": {
+      "videoOnly": "Freeze frame only works on a video clip.",
+      "playheadOutside": "Move the playhead inside the clip before inserting a freeze frame.",
+      "insideTransition": "Move the playhead outside the transition overlap before inserting a freeze frame.",
+      "mediaUnavailable": "The source media file for this clip is not available.",
+      "extractFailed": "Could not read a video frame from this clip.",
+      "noProject": "Open a project before inserting a freeze frame."
+    },
+    "rippleDelete": {
+      "syncLockCut_one": "Also cut 1 clip on {{track}} because sync lock is on",
+      "syncLockCut_other": "Also cut {{count}} clips on {{track}} because sync lock is on"
+    },
+    "undoElsewhere": {
+      "message": "Nothing to undo here. The last change was in {{name}}: {{label}}",
+      "openAndUndo": "Open and undo"
+    }
   }
 }

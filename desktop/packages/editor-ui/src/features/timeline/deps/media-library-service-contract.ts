@@ -2,3 +2,4 @@ export { importMediaLibraryService } from '@/features/media-library/services/med
 export { proxyService } from '@/features/media-library/services/proxy-service'
 export { useEmbeddedSubtitlePickerStore } from '@/features/media-library/stores/embedded-subtitle-picker-store'
 export { getSharedProxyKey } from '@/features/media-library/utils/proxy-key'
+export { MediaPickerDialog } from '@/features/media-library/components/media-picker-dialog'

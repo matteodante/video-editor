@@ -150,7 +150,13 @@
       "updatingCaptions": "キャプションを更新中",
       "copyGrade": "グレーディングをコピー",
       "pasteGrade": "グレーディングをペースト",
-      "openInMotion": "Motion で開く"
+      "openInMotion": "Motion で開く",
+      "rippleTrimStartToPlayhead": "再生ヘッドまで開始をリップルトリム",
+      "rippleTrimEndToPlayhead": "再生ヘッドまで終了をリップルトリム",
+      "trimStartToPlayhead": "再生ヘッドまで開始をトリム",
+      "trimEndToPlayhead": "再生ヘッドまで終了をトリム",
+      "movePlayheadInsideClip": "先に再生ヘッドをクリップ内に移動してください",
+      "replaceMedia": "メディアを置き換え..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "オーディオのフェードインを調整",
@@ -362,7 +368,8 @@
       "springMass": "質量",
       "positionTooLong": "この位置アニメーションは長すぎて変換できません。1 レーンあたり {{count}} 個のキーフレームが必要です。",
       "chooseCompatibleProperty": "互換性のあるプロパティを選択してください",
-      "separateInMotion": "この位置アニメーションの軸は Motion ワークスペースで分離してください。"
+      "separateInMotion": "この位置アニメーションの軸は Motion ワークスペースで分離してください。",
+      "fitView": "キーフレームを全体表示 (F)"
     },
     "markerName": "マーカー {{index}}",
     "noTracksToRemove": "削除するトラックがありません",
@@ -451,6 +458,30 @@
     },
     "emptyTitle": "編集を始めるにはメディアをここにドラッグ",
     "emptyDescription": "クリップをトラックにドロップし、Space キーでプレビューします。",
-    "rollingNeedsNeighbor": "ローリング編集には、この端に隣接するクリップが必要です。"
+    "rollingNeedsNeighbor": "ローリング編集には、この端に隣接するクリップが必要です。",
+    "breadcrumbs": {
+      "mainTimeline": "メインタイムライン"
+    },
+    "replaceMedia": {
+      "dialogTitle": "メディアを置き換え",
+      "tooShort": "このファイルはクリップより短いです",
+      "incompatibleType": "同じメディア種別のファイルを選択してください"
+    },
+    "freezeFrame": {
+      "videoOnly": "フリーズフレームはビデオクリップでのみ使用できます。",
+      "playheadOutside": "フリーズフレームを挿入する前に再生ヘッドをクリップ内に移動してください。",
+      "insideTransition": "フリーズフレームを挿入する前に再生ヘッドをトランジション範囲外へ移動してください。",
+      "mediaUnavailable": "このクリップのソースメディアファイルが利用できません。",
+      "extractFailed": "このクリップからビデオフレームを読み取れませんでした。",
+      "noProject": "フリーズフレームを挿入する前にプロジェクトを開いてください。"
+    },
+    "rippleDelete": {
+      "syncLockCut_one": "同期ロックが有効なため、{{track}} の1件のクリップもカットされました",
+      "syncLockCut_other": "同期ロックが有効なため、{{track}} の{{count}}件のクリップもカットされました"
+    },
+    "undoElsewhere": {
+      "message": "ここでは元に戻す操作はありません。最後の変更は {{name}} です: {{label}}",
+      "openAndUndo": "開いて元に戻す"
+    }
   }
 }

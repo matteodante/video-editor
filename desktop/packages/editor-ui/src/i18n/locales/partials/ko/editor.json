@@ -340,7 +340,12 @@
         "light": "라이트",
         "chromatic": "색수차",
         "custom": "사용자 지정"
-      }
+      },
+      "noSourceHandle": "이 컷에 전환을 넣을 원본 여유 프레임이 부족합니다",
+      "insufficientSourceHandle": "이 전환 위치와 길이에 필요한 원본 여유 프레임이 부족합니다",
+      "dropNoAdjacentClip": "이 가장자리에 인접한 클립이 없습니다",
+      "dropUseBridgeToReplace": "교체하려면 기존 전환 브리지 위에 놓으세요",
+      "dropCannotApply": "이 컷에는 전환을 적용할 수 없습니다"
     },
     "transitionPanel": {
       "sectionTitle": "트랜지션",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "프레임이 부족합니다: 가장 느린 지점에서 초당 {{fps}}, 프로젝트는 {{projectFps}}로 재생합니다. 부드러운 슬로 모션이 사이 프레임을 섞습니다.",
       "smoothEdit": "부드러운 램프 + 줌",
       "smoothEditTitle": "빠르게, 느리게, 빠르게. 부드러운 슬로 모션과 모션 블러, 클립 전체에 부드러운 줌인",
-      "lowFpsFlow": "프레임이 부족합니다: 가장 느린 지점에서 초당 {{fps}}, 프로젝트는 {{projectFps}}로 재생합니다. 옵티컬 플로우가 움직임으로 사이 프레임을 만듭니다."
+      "lowFpsFlow": "프레임이 부족합니다: 가장 느린 지점에서 초당 {{fps}}, 프로젝트는 {{projectFps}}로 재생합니다. 옵티컬 플로우가 움직임으로 사이 프레임을 만듭니다.",
+      "closeGap": "빈 공간 닫기",
+      "sourceFramesTooltip": "각 속도 키와 재생 헤드 위치의 원본 프레임"
     },
     "shadowSection": {
       "title": "클라우드 그림자",

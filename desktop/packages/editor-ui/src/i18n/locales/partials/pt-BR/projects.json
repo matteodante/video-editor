@@ -409,7 +409,12 @@
           "openSceneBrowser": "Abrir o navegador de cenas (pesquisar legendas de IA)",
           "animateWorkspace": "Mudar para o espaço de trabalho de Animação",
           "duplicateSelected": "Duplicar itens selecionados",
-          "easyEaseKeyframes": "Easy Ease nos keyframes selecionados"
+          "easyEaseKeyframes": "Easy Ease nos keyframes selecionados",
+          "goToTime": "Ir para o tempo",
+          "rippleTrimStart": "Aparar início até o cursor (ripple)",
+          "rippleTrimEnd": "Aparar fim até o cursor (ripple)",
+          "trimStartToPlayhead": "Aparar início até o cursor",
+          "trimEndToPlayhead": "Aparar fim até o cursor"
         },
         "searchPlaceholder": "Pesquisar comandos ou atalhos",
         "searchResults": "Resultados da pesquisa de atalhos",

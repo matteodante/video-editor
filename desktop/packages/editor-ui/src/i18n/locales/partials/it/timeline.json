@@ -150,7 +150,13 @@
       "updatingCaptions": "Aggiornamento delle didascalie",
       "copyGrade": "Copia correzione colore",
       "pasteGrade": "Incolla correzione colore",
-      "openInMotion": "Apri in Motion"
+      "openInMotion": "Apri in Motion",
+      "rippleTrimStartToPlayhead": "Taglia inizio al cursore (ripple)",
+      "rippleTrimEndToPlayhead": "Taglia fine al cursore (ripple)",
+      "trimStartToPlayhead": "Taglia inizio al cursore",
+      "trimEndToPlayhead": "Taglia fine al cursore",
+      "movePlayheadInsideClip": "Sposta prima il cursore dentro la clip",
+      "replaceMedia": "Sostituisci media..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Regola dissolvenza in entrata audio",
@@ -362,7 +368,8 @@
       "springMass": "Massa",
       "positionTooLong": "Questa animazione di posizione è troppo lunga da convertire: servirebbero {{count}} keyframe per ogni asse.",
       "chooseCompatibleProperty": "Scegli una proprietà compatibile",
-      "separateInMotion": "Separa gli assi di questa animazione di posizione nell'area di lavoro Motion."
+      "separateInMotion": "Separa gli assi di questa animazione di posizione nell'area di lavoro Motion.",
+      "fitView": "Adatta i keyframe (F)"
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "Nessuna traccia da rimuovere",
@@ -451,6 +458,30 @@
     },
     "emptyTitle": "Trascina qui i media per iniziare a montare",
     "emptyDescription": "Rilascia le clip sulle tracce, poi premi Spazio per vedere l'anteprima.",
-    "rollingNeedsNeighbor": "La modifica rolling richiede un'altra clip su questo bordo."
+    "rollingNeedsNeighbor": "La modifica rolling richiede un'altra clip su questo bordo.",
+    "breadcrumbs": {
+      "mainTimeline": "Timeline principale"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Sostituisci media",
+      "tooShort": "Questo file è più corto della clip",
+      "incompatibleType": "Scegli un file dello stesso tipo di media"
+    },
+    "freezeFrame": {
+      "videoOnly": "Il fermo immagine funziona solo su una clip video.",
+      "playheadOutside": "Sposta il cursore dentro la clip prima di inserire un fermo immagine.",
+      "insideTransition": "Sposta il cursore fuori dalla transizione prima di inserire un fermo immagine.",
+      "mediaUnavailable": "Il file sorgente di questa clip non è disponibile.",
+      "extractFailed": "Impossibile leggere un fotogramma video da questa clip.",
+      "noProject": "Apri un progetto prima di inserire un fermo immagine."
+    },
+    "rippleDelete": {
+      "syncLockCut_one": "Tagliata anche 1 clip su {{track}} perché il blocco sincronizzazione è attivo",
+      "syncLockCut_other": "Tagliate anche {{count}} clip su {{track}} perché il blocco sincronizzazione è attivo"
+    },
+    "undoElsewhere": {
+      "message": "Niente da annullare qui. L’ultima modifica era in {{name}}: {{label}}",
+      "openAndUndo": "Apri e annulla"
+    }
   }
 }

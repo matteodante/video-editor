@@ -90,17 +90,17 @@ function sanitizeSnapshotByItemIds<TSnapshot extends TimelineSnapshotLike>(
   }
 }
 
-function applyItemUpdates(
+function applyItemUpdatesBatch(
   items: TimelineItem[],
-  itemId: string,
-  updates: Partial<TimelineItem>,
+  updatesById: ReadonlyMap<string, Partial<TimelineItem>>,
 ): {
   items: TimelineItem[]
   changed: boolean
 } {
   let changed = false
   const nextItems = items.map((item) => {
-    if (item.id !== itemId) {
+    const updates = updatesById.get(item.id)
+    if (!updates) {
       return item
     }
 
@@ -293,46 +293,78 @@ export function removeProjectItems(itemIds: string[]): boolean {
   )
 }
 
-export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>): boolean {
-  if (!itemId) return false
+export interface ProjectItemUpdateEntry {
+  itemId: string
+  updates: Partial<TimelineItem>
+}
+
+export function updateProjectItems(
+  entries: readonly ProjectItemUpdateEntry[],
+  options?: {
+    commandType?: string
+    media?: Record<string, string>
+  },
+): boolean {
+  const updatesById = new Map<string, Partial<TimelineItem>>()
+  for (const entry of entries) {
+    if (!entry.itemId) continue
+    const prev = updatesById.get(entry.itemId)
+    updatesById.set(entry.itemId, prev ? { ...prev, ...entry.updates } : entry.updates)
+  }
+  if (updatesById.size === 0) return false
 
   const currentSnapshot = getCurrentTimelineSnapshot()
   const rootSnapshot = getRootTimelineSnapshot(currentSnapshot)
   const effectiveCompositions = getEffectiveCompositions(currentSnapshot)
-  const positionChanged =
-    'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
+  const hasPositionChange = (patches: readonly Partial<TimelineItem>[]) =>
+    patches.some((u) => 'from' in u || 'durationInFrames' in u || 'trackId' in u)
   const commands: EditorCommand[] = []
 
-  const rootTarget = rootSnapshot.items.find((item) => item.id === itemId)
-  if (rootTarget) {
+  const rootPatches: Array<Partial<TimelineItem> & { id: string }> = []
+  for (const item of rootSnapshot.items) {
+    const updates = updatesById.get(item.id)
+    if (updates) rootPatches.push({ ...updates, id: item.id })
+  }
+  if (rootPatches.length > 0) {
     commands.push({
       op: 'patchItems',
       composition_id: null,
-      patches_json: serializeItemPatchesForSession([{ ...updates, id: itemId }]),
-      repair_transitions: positionChanged,
+      patches_json: serializeItemPatchesForSession(rootPatches),
+      repair_transitions: hasPositionChange(rootPatches),
     })
   }
   for (const comp of effectiveCompositions) {
-    const compTarget = comp.items.find((item) => item.id === itemId)
-    if (compTarget) {
+    const compPatches: Array<Partial<TimelineItem> & { id: string }> = []
+    for (const item of comp.items) {
+      const updates = updatesById.get(item.id)
+      if (updates) compPatches.push({ ...updates, id: item.id })
+    }
+    if (compPatches.length > 0) {
       commands.push({
         op: 'patchItems',
         composition_id: comp.id,
-        patches_json: serializeItemPatchesForSession([{ ...updates, id: itemId }]),
-        repair_transitions: positionChanged,
+        patches_json: serializeItemPatchesForSession(compPatches),
+        repair_transitions: hasPositionChange(compPatches),
       })
     }
   }
   if (commands.length === 0) return false
 
+  const positionChanged = hasPositionChange(Array.from(updatesById.values()))
+  const updatedIds = Array.from(updatesById.keys())
+
   return submitTyped(
-    'UPDATE_PROJECT_ITEM',
+    options?.commandType ?? 'UPDATE_PROJECT_ITEM',
     commands,
     {
       crossScope: true,
-      payload: { itemId, updates },
+      ...(options?.media && Object.keys(options.media).length > 0 ? { media: options.media } : {}),
+      payload:
+        updatedIds.length === 1
+          ? { itemId: updatedIds[0], updates: updatesById.get(updatedIds[0]!) }
+          : { itemIds: updatedIds },
       optimisticApply: () => {
-        const updatedCurrent = applyItemUpdates(currentSnapshot.items, itemId, updates)
+        const updatedCurrent = applyItemUpdatesBatch(currentSnapshot.items, updatesById)
         let changed = updatedCurrent.changed
 
         if (updatedCurrent.changed) {
@@ -350,7 +382,7 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
 
           const sourceItems =
             composition.id === activeCompositionId ? updatedCurrent.items : composition.items
-          const nextItems = applyItemUpdates(sourceItems, itemId, updates)
+          const nextItems = applyItemUpdatesBatch(sourceItems, updatesById)
           if (nextItems.changed) {
             changed = true
           }
@@ -365,7 +397,7 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
 
         const latestNavState = useCompositionNavigationStore.getState()
         const nextStashStack = latestNavState.stashStack.map((stash) => {
-          const nextItems = applyItemUpdates(stash.items, itemId, updates)
+          const nextItems = applyItemUpdatesBatch(stash.items, updatesById)
           if (nextItems.changed) {
             changed = true
           }
@@ -381,7 +413,7 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
         const mainHolder = latestNavState.mainHolder
         let nextMainHolder = mainHolder
         if (mainHolder) {
-          const nextItems = applyItemUpdates(mainHolder.items, itemId, updates)
+          const nextItems = applyItemUpdatesBatch(mainHolder.items, updatesById)
           if (nextItems.changed) {
             changed = true
             nextMainHolder = { ...mainHolder, items: nextItems.items }
@@ -400,7 +432,7 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
         }))
 
         if (positionChanged && updatedCurrent.changed) {
-          applyTransitionRepairs([itemId])
+          applyTransitionRepairs(updatedIds)
         }
 
         useTimelineSettingsStore.getState().markDirty()
@@ -408,4 +440,9 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
       },
     },
   )
+}
+
+export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>): boolean {
+  if (!itemId) return false
+  return updateProjectItems([{ itemId, updates }])
 }

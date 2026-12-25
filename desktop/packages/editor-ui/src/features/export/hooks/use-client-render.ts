@@ -89,6 +89,7 @@ interface UseClientRenderReturn {
   error: string | null
   result: ClientRenderResult | null
   savedTo: string | null
+  savedPath: string | null
 
   startExport: (
     settings: ExportSettings | ExtendedExportSettings,
@@ -121,6 +122,7 @@ export function useClientRender(): UseClientRenderReturn {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ClientRenderResult | null>(null)
   const [savedTo, setSavedTo] = useState<string | null>(null)
+  const [savedPath, setSavedPath] = useState<string | null>(null)
   const resultRef = useRef<ClientRenderResult | null>(null)
 
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -192,6 +194,7 @@ export function useClientRender(): UseClientRenderReturn {
         setError(null)
         setResult(null)
         setSavedTo(null)
+        setSavedPath(null)
         setStatus('preparing')
 
         abortControllerRef.current = new AbortController()
@@ -257,6 +260,7 @@ export function useClientRender(): UseClientRenderReturn {
             const fileSize = await writeBlobToDestination(destination, copied.blob, signal)
             await destination.commit()
             setSavedTo(destination.label)
+            setSavedPath(destination.nativePath)
             copied = { ...copied, blob: new Blob([], { type: copied.mimeType }), fileSize, directOutput: true }
           }
           resultRef.current = copied
@@ -446,6 +450,7 @@ export function useClientRender(): UseClientRenderReturn {
         if (destination) {
           const savedSize = await destination.commit(sidecarCues === null ? undefined : { cues: sidecarCues })
           setSavedTo(destination.label)
+          setSavedPath(destination.nativePath)
           if (native || renderResult.directOutput) {
             finalResult = {
               ...finalResult,
@@ -553,6 +558,7 @@ export function useClientRender(): UseClientRenderReturn {
     setStatus('idle')
     setError(null)
     setSavedTo(null)
+    setSavedPath(null)
     resultRef.current = null
     setResult(null)
   }, [])
@@ -605,6 +611,7 @@ export function useClientRender(): UseClientRenderReturn {
     error,
     result,
     savedTo,
+    savedPath,
     startExport,
     cancelExport,
     downloadVideo,

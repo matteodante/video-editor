@@ -134,6 +134,12 @@
         "busy": "Ya hay un renderizado de la vista previa en curso.",
         "noPreview": "Abre el proyecto en el editor para renderizar su vista previa."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "Haz clic para ir a un tiempo",
+      "goToTimeInput": "Ir a tiempo o fotograma",
+      "switchToTimecode": "Cambiar a código de tiempo",
+      "switchToFrames": "Cambiar a fotogramas"
     }
   }
 }

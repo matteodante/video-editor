@@ -150,7 +150,13 @@
       "updatingCaptions": "正在更新字幕",
       "copyGrade": "复制调色",
       "pasteGrade": "粘贴调色",
-      "openInMotion": "在 Motion 中打开"
+      "openInMotion": "在 Motion 中打开",
+      "rippleTrimStartToPlayhead": "波纹修剪起点至播放头",
+      "rippleTrimEndToPlayhead": "波纹修剪终点至播放头",
+      "trimStartToPlayhead": "修剪起点至播放头",
+      "trimEndToPlayhead": "修剪终点至播放头",
+      "movePlayheadInsideClip": "请先将播放头移动到片段内",
+      "replaceMedia": "替换媒体..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "调整音频淡入",
@@ -362,7 +368,8 @@
       "springMass": "质量",
       "positionTooLong": "此位置动画过长，无法转换：每条轨道需要 {{count}} 个关键帧。",
       "chooseCompatibleProperty": "请选择兼容的属性",
-      "separateInMotion": "请在 Motion 工作区中分离此位置动画的轴。"
+      "separateInMotion": "请在 Motion 工作区中分离此位置动画的轴。",
+      "fitView": "适配关键帧 (F)"
     },
     "markerName": "标记 {{index}}",
     "noTracksToRemove": "没有可移除的轨道",
@@ -451,6 +458,30 @@
     },
     "emptyTitle": "将媒体拖到这里开始编辑",
     "emptyDescription": "把片段拖到轨道上，然后按空格键预览。",
-    "rollingNeedsNeighbor": "滚动编辑需要此边缘有相邻片段。"
+    "rollingNeedsNeighbor": "滚动编辑需要此边缘有相邻片段。",
+    "breadcrumbs": {
+      "mainTimeline": "主时间线"
+    },
+    "replaceMedia": {
+      "dialogTitle": "替换媒体",
+      "tooShort": "此文件比片段短",
+      "incompatibleType": "请选择相同媒体类型的文件"
+    },
+    "freezeFrame": {
+      "videoOnly": "定格帧仅适用于视频片段。",
+      "playheadOutside": "插入定格帧前，请先将播放头移至片段内。",
+      "insideTransition": "插入定格帧前，请将播放头移出转场重叠区域。",
+      "mediaUnavailable": "无法访问此片段的源媒体文件。",
+      "extractFailed": "无法从此片段读取视频帧。",
+      "noProject": "插入定格帧前请先打开项目。"
+    },
+    "rippleDelete": {
+      "syncLockCut_one": "由于启用了同步锁定，{{track}} 上的 1 个片段也被裁切",
+      "syncLockCut_other": "由于启用了同步锁定，{{track}} 上的 {{count}} 个片段也被裁切"
+    },
+    "undoElsewhere": {
+      "message": "此处没有可撤销的操作。上次修改位于 {{name}}：{{label}}",
+      "openAndUndo": "打开并撤销"
+    }
   }
 }

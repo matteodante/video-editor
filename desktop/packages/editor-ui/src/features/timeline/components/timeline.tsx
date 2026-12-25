@@ -35,7 +35,12 @@ import { resolveEffectiveTrackStates } from '../utils/group-utils'
 import { EDITOR_LAYOUT_CSS_VALUES, getEditorLayout } from '@/config/editor-layout'
 import { useTrackHeightResize } from '../hooks/use-track-height-resize'
 import { resizeTracksOfKindByDelta } from '../utils/track-resize'
-import { applyTrackSizePreset, commitTrackHeights } from '../stores/actions/track-height-actions'
+import {
+  applyTrackSizePreset,
+  commitTrackHeights,
+  refreshTrackHeights,
+} from '../stores/actions/track-height-actions'
+import { setAutoFitPaneHeights } from '../utils/track-heights'
 import { useZoomStore } from '../stores/zoom-store'
 import { computeWheelZoomStep } from '../constants'
 import {
@@ -53,6 +58,7 @@ import {
 } from '../utils/timeline-external-drag'
 import { getDefaultActiveTrackId } from '../utils/default-active-track'
 import { KeyframeGraphPanel } from './keyframe-graph-panel'
+import { ReplaceMediaDialog } from './replace-media-dialog'
 import { SpeedCurvePanel, useSpeedCurvePanelStore } from '@/studio/speed/panel'
 import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
 
@@ -209,6 +215,12 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     ],
   )
   const { clampedSectionDividerPosition, videoPaneHeight, audioPaneHeight } = trackSectionLayout
+
+  useLayoutEffect(() => {
+    if (setAutoFitPaneHeights(videoPaneHeight, audioPaneHeight)) {
+      refreshTrackHeights()
+    }
+  }, [videoPaneHeight, audioPaneHeight])
   const { handleTrackResizeStart, handleTrackResizeReset } = useTrackHeightResize()
   const videoDisplayHeight = useMemo(
     () => videoTracks.reduce((sum, track) => sum + track.height, 0),
@@ -954,6 +966,7 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
         timelineScrollContainerRef={timelineContentRef}
         onClose={closeSpeedCurvePanel}
       />
+      <ReplaceMediaDialog />
       <TransitionDragTooltip />
     </div>
   )

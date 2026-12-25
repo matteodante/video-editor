@@ -409,7 +409,12 @@
           "openSceneBrowser": "シーンブラウザを開く（AIキャプションを検索）",
           "animateWorkspace": "アニメートワークスペースに切り替え",
           "duplicateSelected": "選択項目を複製",
-          "easyEaseKeyframes": "選択キーフレームにイージーイーズを適用"
+          "easyEaseKeyframes": "選択キーフレームにイージーイーズを適用",
+          "goToTime": "指定時間へ移動",
+          "rippleTrimStart": "再生ヘッドまで開始をリップルトリム",
+          "rippleTrimEnd": "再生ヘッドまで終了をリップルトリム",
+          "trimStartToPlayhead": "再生ヘッドまで開始をトリム",
+          "trimEndToPlayhead": "再生ヘッドまで終了をトリム"
         },
         "searchPlaceholder": "コマンドまたはショートカットを検索",
         "searchResults": "ショートカット検索結果",

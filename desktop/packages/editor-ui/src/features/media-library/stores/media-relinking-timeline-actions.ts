@@ -2,6 +2,9 @@ import type { TimelineItem } from '@/types/timeline'
 
 export interface MediaRelinkingTimelineActions {
   updateProjectItem: (itemId: string, updates: Partial<TimelineItem>) => boolean
+  updateProjectItems?: (
+    entries: ReadonlyArray<{ itemId: string; updates: Partial<TimelineItem> }>,
+  ) => boolean
   removeProjectItems: (itemIds: string[]) => boolean
   getItemsState: () => {
     items: TimelineItem[]

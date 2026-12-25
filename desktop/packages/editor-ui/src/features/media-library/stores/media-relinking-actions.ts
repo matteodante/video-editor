@@ -438,9 +438,19 @@ export function createRelinkingActions(
           return false
         }
         const updates = buildOrphanedClipRelinkUpdates(newMedia, timelineActions.getFps())
-        const relinkedItemIds = targetItemIds.filter((targetItemId) =>
-          timelineActions.updateProjectItem(targetItemId, updates),
+        const existingTargetIds = targetItemIds.filter(
+          (targetItemId) => timelineActions.getItemsState().itemById[targetItemId] !== undefined,
         )
+        const relinkedItemIds =
+          existingTargetIds.length > 0 && timelineActions.updateProjectItems
+            ? timelineActions.updateProjectItems(
+                existingTargetIds.map((targetItemId) => ({ itemId: targetItemId, updates })),
+              )
+              ? existingTargetIds
+              : []
+            : targetItemIds.filter((targetItemId) =>
+                timelineActions.updateProjectItem(targetItemId, updates),
+              )
 
         if (relinkedItemIds.length === 0) {
           get().showNotification({

@@ -21,13 +21,21 @@ import {
   settlePendingItemCut,
 } from '../../hooks/shortcuts/timeline-clipboard'
 import { useSelectionStore } from '@/shared/state/selection'
-import { getClipSpeed, setItemsSpeed, splitAllItemsAtFrame } from '../../stores/actions'
+import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import {
+  getClipSpeed,
+  isReplaceableMediaItem,
+  openReplaceMediaDialog,
+  setItemsSpeed,
+  splitAllItemsAtFrame,
+  trimItemToPlayhead,
+} from '../../stores/actions'
 import { useItemsStore } from '../../stores/items-store'
 import { notifyRefusedChange } from '../../stores/session-refusal'
 import { getActiveSessionCompositionId, useSessionStore } from '../../stores/session-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
 import { resolveEffectiveTrackStates } from '../../utils/group-utils'
-import { filterUnlockedItemIds } from '../../utils/linked-items'
+import { filterUnlockedItemIds, getSynchronizedLinkedItems } from '../../utils/linked-items'
 import { beginClipRename } from './clip-rename-field'
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4]
@@ -81,33 +89,92 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
   const canPaste = useClipboardStore((s) => (s.itemsClipboard?.items.length ?? 0) > 0)
 
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
+  const items = useItemsStore((s) => s.items)
   const itemById = useItemsStore((s) => s.itemById)
+  const brokenMediaIds = useMediaLibraryStore((s) => s.brokenMediaIds)
   const selected = selectedItemIds.flatMap((id) => itemById[id] ?? [])
+  const clickedItem = itemById[itemId]
   const speedClips = selected.filter(hasSpeed)
   const speeds = new Set(speedClips.map(getClipSpeed))
   const leftOut = selected.filter((item) => item.isGuide)
   const exported = selected.filter((item) => !item.isGuide && canLeaveOut(item))
+  const playheadInside = isPlayheadInside()
+  const outsideReason = playheadInside
+    ? undefined
+    : t('timeline.contextMenu.movePlayheadInsideClip')
+
+  const isSingleLogicalClip =
+    selected.length <= 1 ||
+    (clickedItem !== undefined &&
+      (() => {
+        const linkedIds = new Set(getSynchronizedLinkedItems(items, itemId).map((i) => i.id))
+        return selected.every((i) => linkedIds.has(i.id))
+      })())
+  const canReplaceMedia =
+    isSingleLogicalClip &&
+    isReplaceableMediaItem(clickedItem) &&
+    !brokenMediaIds.includes(clickedItem.mediaId)
 
   const entries = [
-    ['cut', hotkeys.CUT, cutSelectedTimelineItems, true],
-    ['copy', hotkeys.COPY, copySelectedTimelineItems, true],
-    ['paste', hotkeys.PASTE, () => void pasteAtPlayhead(), canPaste],
-    ['duplicate', hotkeys.DUPLICATE_SELECTED, duplicateSelectedTimelineItems, true],
+    ['cut', hotkeys.CUT, cutSelectedTimelineItems, true, undefined, undefined],
+    ['copy', hotkeys.COPY, copySelectedTimelineItems, true, undefined, undefined],
+    ['paste', hotkeys.PASTE, () => void pasteAtPlayhead(), canPaste, undefined, undefined],
+    ['duplicate', hotkeys.DUPLICATE_SELECTED, duplicateSelectedTimelineItems, true, undefined, undefined],
     [
       'splitAtPlayhead',
       hotkeys.SPLIT_AT_PLAYHEAD_ALT,
       () => void splitAllItemsAtFrame(usePlaybackStore.getState().currentFrame),
-      isPlayheadInside(),
+      playheadInside,
+      outsideReason,
+      'clip-menu-split',
+    ],
+    [
+      'rippleTrimStartToPlayhead',
+      hotkeys.RIPPLE_TRIM_START,
+      () => void trimItemToPlayhead(itemId, 'start', 'ripple', usePlaybackStore.getState().currentFrame),
+      playheadInside,
+      outsideReason,
+      'clip-menu-ripple-trim-start',
+    ],
+    [
+      'rippleTrimEndToPlayhead',
+      hotkeys.RIPPLE_TRIM_END,
+      () => void trimItemToPlayhead(itemId, 'end', 'ripple', usePlaybackStore.getState().currentFrame),
+      playheadInside,
+      outsideReason,
+      'clip-menu-ripple-trim-end',
+    ],
+    [
+      'trimStartToPlayhead',
+      hotkeys.TRIM_START_TO_PLAYHEAD,
+      () => void trimItemToPlayhead(itemId, 'start', 'plain', usePlaybackStore.getState().currentFrame),
+      playheadInside,
+      outsideReason,
+      'clip-menu-trim-start',
+    ],
+    [
+      'trimEndToPlayhead',
+      hotkeys.TRIM_END_TO_PLAYHEAD,
+      () => void trimItemToPlayhead(itemId, 'end', 'plain', usePlaybackStore.getState().currentFrame),
+      playheadInside,
+      outsideReason,
+      'clip-menu-trim-end',
     ],
   ] as const
 
   return (
     <>
-      {entries.map(([name, hotkey, run, enabled]) => (
-        <ContextMenuItem key={name} disabled={!enabled} onClick={() => run()}>
-          {t(`timeline.contextMenu.${name}`)}
-          <ContextMenuShortcut>{formatHotkeyBinding(hotkey)}</ContextMenuShortcut>
-        </ContextMenuItem>
+      {entries.map(([name, hotkey, run, enabled, title, testId]) => (
+        <div key={name} title={!enabled ? title : undefined}>
+          <ContextMenuItem
+            data-testid={testId}
+            disabled={!enabled}
+            onClick={() => run()}
+          >
+            {t(`timeline.contextMenu.${name}`)}
+            <ContextMenuShortcut>{formatHotkeyBinding(hotkey)}</ContextMenuShortcut>
+          </ContextMenuItem>
+        </div>
       ))}
       <ContextMenuItem
         data-testid="clip-menu-rename"
@@ -115,6 +182,14 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
       >
         {t('timeline.contextMenu.rename')}
       </ContextMenuItem>
+      {canReplaceMedia && (
+        <ContextMenuItem
+          data-testid="clip-menu-replace-media"
+          onClick={() => afterMenu(() => openReplaceMediaDialog(itemId))}
+        >
+          {t('timeline.contextMenu.replaceMedia')}
+        </ContextMenuItem>
+      )}
       {speedClips.length > 0 && (
         <ContextMenuSub>
           <ContextMenuSubTrigger data-testid="clip-menu-speed">

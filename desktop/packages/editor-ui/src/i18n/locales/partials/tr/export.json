@@ -14,7 +14,8 @@
       "fileSizeLabel": "Boyut",
       "savedTo": "{{path}} konumuna kaydedildi",
       "timeTakenLabel": "Süre",
-      "videoSuccess": "Videonuz indirilmeye hazır."
+      "videoSuccess": "Videonuz indirilmeye hazır.",
+      "showInFolder": "Klasörde göster"
     },
     "dialog": {
       "descCancelled": "Dışa aktarma tamamlanmadan iptal edildi.",
@@ -41,7 +42,8 @@
       "framesLabel": "Kareler",
       "keepTabOpen": "Dışa aktarma tamamlanana kadar uygulamayı açık tutun.",
       "preparing": "Hazırlanıyor…",
-      "rendering": "İşleniyor…"
+      "rendering": "İşleniyor…",
+      "aboutLeft": "Yaklaşık {{time}} kaldı"
     },
     "settings": {
       "audio": "Ses",

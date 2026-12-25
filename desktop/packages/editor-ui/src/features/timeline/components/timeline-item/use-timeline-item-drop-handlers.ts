@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
+import { TRANSITION_CONFIGS } from '@/types/transition'
 import type { TimelineItem as TimelineItemType } from '@/types/timeline'
 import { getMediaDragData } from '@/features/timeline/deps/media-library-resolver'
 import {
@@ -93,7 +94,7 @@ export function useTimelineItemDropHandlers({
         transitions: useTransitionsStore.getState().transitions,
         timelineFps: useTimelineSettingsStore.getState().fps,
         alignment,
-        allowDurationClamp: false,
+        allowDurationClamp: true,
       })
 
       if (!target) {
@@ -101,7 +102,9 @@ export function useTimelineItemDropHandlers({
         dragState.setInvalidHint({
           x: e.clientX,
           y: e.clientY,
-          message: 'No adjacent clip on this edge',
+          message: i18n.t('editor.transitions.dropNoAdjacentClip', {
+            defaultValue: 'No adjacent clip on this edge',
+          }),
         })
         return
       }
@@ -111,7 +114,9 @@ export function useTimelineItemDropHandlers({
         dragState.setInvalidHint({
           x: e.clientX,
           y: e.clientY,
-          message: 'Drop on the existing transition bridge to replace it',
+          message: i18n.t('editor.transitions.dropUseBridgeToReplace', {
+            defaultValue: 'Drop on the existing transition bridge to replace it',
+          }),
         })
         return
       }
@@ -121,7 +126,11 @@ export function useTimelineItemDropHandlers({
         dragState.setInvalidHint({
           x: e.clientX,
           y: e.clientY,
-          message: target.reason ?? 'This cut cannot accept a transition',
+          message:
+            target.reason ??
+            i18n.t('editor.transitions.dropCannotApply', {
+              defaultValue: 'This cut cannot accept a transition',
+            }),
         })
         return
       }
@@ -167,18 +176,44 @@ export function useTimelineItemDropHandlers({
         transitions: useTransitionsStore.getState().transitions,
         timelineFps: useTimelineSettingsStore.getState().fps,
         alignment: resolveTransitionDropAlignment(e),
-        allowDurationClamp: false,
+        allowDurationClamp: true,
       })
-
-      if (!target || target.hasExisting || !target.canApply) {
-        useTransitionDragStore.getState().clearDrag()
-        return
-      }
 
       e.preventDefault()
       e.stopPropagation()
 
-      addTransition(
+      if (!target) {
+        toast.error(
+          i18n.t('editor.transitions.dropNoAdjacentClip', {
+            defaultValue: 'No adjacent clip on this edge',
+          }),
+        )
+        useTransitionDragStore.getState().clearDrag()
+        return
+      }
+
+      if (target.hasExisting) {
+        toast.error(
+          i18n.t('editor.transitions.dropUseBridgeToReplace', {
+            defaultValue: 'Drop on the existing transition bridge to replace it',
+          }),
+        )
+        useTransitionDragStore.getState().clearDrag()
+        return
+      }
+
+      if (!target.canApply) {
+        toast.error(
+          target.reason ??
+            i18n.t('editor.transitions.dropCannotApply', {
+              defaultValue: 'This cut cannot accept a transition',
+            }),
+        )
+        useTransitionDragStore.getState().clearDrag()
+        return
+      }
+
+      const added = addTransition(
         target.leftClipId,
         target.rightClipId,
         'crossfade',
@@ -187,6 +222,19 @@ export function useTimelineItemDropHandlers({
         dragDescriptor.direction,
         target.alignment,
       )
+      if (!added) {
+        toast.error(
+          i18n.t('editor.transitions.dropCannotApply', {
+            defaultValue: 'This cut cannot accept a transition',
+          }),
+        )
+      } else if (
+        target.suggestedDurationInFrames < TRANSITION_CONFIGS.crossfade.defaultDuration
+      ) {
+        toast.warning(
+          i18n.t('editor.transitions.shortened', { count: target.suggestedDurationInFrames }),
+        )
+      }
       useTransitionDragStore.getState().clearDrag()
     },
     [item.id, trackLocked],

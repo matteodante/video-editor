@@ -409,7 +409,12 @@
           "openSceneBrowser": "장면 브라우저 열기 (AI 자막 검색)",
           "animateWorkspace": "애니메이트 작업 영역으로 전환",
           "duplicateSelected": "선택 항목 복제",
-          "easyEaseKeyframes": "선택한 키프레임에 이지 이즈 적용"
+          "easyEaseKeyframes": "선택한 키프레임에 이지 이즈 적용",
+          "goToTime": "시간으로 이동",
+          "rippleTrimStart": "재생 헤드까지 시작 리플 트림",
+          "rippleTrimEnd": "재생 헤드까지 끝 리플 트림",
+          "trimStartToPlayhead": "재생 헤드까지 시작 트림",
+          "trimEndToPlayhead": "재생 헤드까지 끝 트림"
         },
         "searchPlaceholder": "명령 또는 단축키 검색",
         "searchResults": "단축키 검색 결과",

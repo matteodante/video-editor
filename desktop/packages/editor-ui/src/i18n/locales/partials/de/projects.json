@@ -409,7 +409,12 @@
           "openSceneBrowser": "Szenenbrowser öffnen (KI-Untertitel durchsuchen)",
           "animateWorkspace": "Zum Animations-Arbeitsbereich wechseln",
           "duplicateSelected": "Ausgewählte Elemente duplizieren",
-          "easyEaseKeyframes": "Easy Ease für ausgewählte Keyframes"
+          "easyEaseKeyframes": "Easy Ease für ausgewählte Keyframes",
+          "goToTime": "Zur Zeit springen",
+          "rippleTrimStart": "Anfang bis Abspielkopf ripple-trimmen",
+          "rippleTrimEnd": "Ende bis Abspielkopf ripple-trimmen",
+          "trimStartToPlayhead": "Anfang bis Abspielkopf trimmen",
+          "trimEndToPlayhead": "Ende bis Abspielkopf trimmen"
         },
         "searchPlaceholder": "Befehle oder Tastenkürzel suchen",
         "searchResults": "Suchergebnisse für Tastenkürzel",

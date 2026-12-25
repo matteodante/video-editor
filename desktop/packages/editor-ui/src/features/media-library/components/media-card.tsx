@@ -1,5 +1,4 @@
 import {
-  Fragment,
   memo,
   useState,
   useEffect,
@@ -14,27 +13,14 @@ import {
   FileAudio,
   FileJson,
   Image as ImageIcon,
-  Trash2,
   Loader2,
   Link2Off,
-  RefreshCw,
   Zap,
-  FileText,
   ScanSearch,
-  Wind,
-  Maximize2,
-  X,
-  Scissors,
 } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import type { MediaMetadata } from '@/types/storage'
@@ -56,12 +42,9 @@ import {
 import { setMediaDragData, clearMediaDragData } from '../utils/drag-data-cache'
 import { proxyService } from '../services/proxy-service'
 import { frameInterpolationService } from '../services/frame-interpolation-service'
-import {
-  SUPPORTED_INTERPOLATION_FACTORS,
-  type InterpolationFactor,
-} from '@/infrastructure/interpolation'
+import { type InterpolationFactor } from '@/infrastructure/interpolation'
 import { upscaleService } from '../services/upscale-service'
-import { UPSCALE_VARIANTS, type UpscaleVariant } from '@/infrastructure/upscale'
+import { type UpscaleVariant } from '@/infrastructure/upscale'
 import { mediaTranscriptionService } from '../services/media-transcription-service'
 import {
   cancelMediaTranscriptionJob,
@@ -76,9 +59,25 @@ import {
   transcriptionProgressLabel,
   transcriptionProgressPercent,
 } from '../transcription/transcription-messages'
+import { useAfterMenu } from '@/shared/ui/use-after-menu'
 import { TranscribeDialog, type TranscribeDialogValues } from './transcribe-dialog'
 import { useSubtitleScanProgressStore } from '../stores/subtitle-scan-progress-store'
 import { audioScrubPreview, getAudioScrubTime } from '../utils/audio-scrub-preview'
+import {
+  AiActions,
+  BrokenMediaActions,
+  DeleteMediaAction,
+  EmbeddedSubtitleActions,
+  InterpolationActions,
+  MediaCardTitle,
+  MediaFileActions,
+  ProxyActions,
+  revealMediaInFolder,
+  SeparatedMenuGroups,
+  SubclipActions,
+  TranscriptActions,
+  UpscaleActions,
+} from './media-card-file-actions'
 
 interface MediaCardProps {
   media: MediaMetadata
@@ -96,6 +95,9 @@ interface MediaCardInternalProps extends MediaCardProps {
 
 interface MediaCardActionMenuProps {
   isBroken: boolean
+  canShowInFolder: boolean
+  onRename: () => void
+  onShowInFolder: () => void
   showCreateSubclip: boolean
   canCreateSubclip: boolean
   onCreateSubclip: () => void
@@ -124,59 +126,6 @@ interface MediaCardActionMenuProps {
   onDeleteTranscript: (event: React.MouseEvent) => Promise<void>
   onExtractEmbeddedSubtitles: (event: React.MouseEvent) => void | Promise<void>
   onAnalyzeWithAI: (event: React.MouseEvent) => void
-  onDelete: (event: React.MouseEvent) => void
-}
-
-type MediaCardMenuGroupProps = {
-  t: ReturnType<typeof useTranslation>['t']
-}
-
-type BrokenMediaActionsProps = MediaCardMenuGroupProps & {
-  onRelink?: () => void
-}
-
-type SubclipActionsProps = MediaCardMenuGroupProps & {
-  canCreateSubclip: boolean
-  onCreateSubclip: () => void
-}
-
-type ProxyActionsProps = MediaCardMenuGroupProps & {
-  canShowGenerateProxy: boolean
-  hasProxy: boolean
-  onGenerateProxy: (event: React.MouseEvent) => void | Promise<void>
-  onDeleteProxy: (event: React.MouseEvent) => Promise<void>
-}
-
-type InterpolationActionsProps = MediaCardMenuGroupProps & {
-  isInterpolating: boolean
-  onInterpolate: (factor: InterpolationFactor) => void
-  onCancelInterpolation: () => void
-}
-
-type UpscaleActionsProps = MediaCardMenuGroupProps & {
-  isUpscaling: boolean
-  onUpscale: (variant: UpscaleVariant) => void
-  onCancelUpscale: () => void
-}
-
-type TranscriptActionsProps = MediaCardMenuGroupProps & {
-  canShowGenerateTranscript: boolean
-  canShowDeleteTranscript: boolean
-  hasTranscript: boolean
-  onGenerateTranscript: (event: React.MouseEvent) => void | Promise<void>
-  onDeleteTranscript: (event: React.MouseEvent) => Promise<void>
-}
-
-type EmbeddedSubtitleActionsProps = MediaCardMenuGroupProps & {
-  isExtractingEmbeddedSubtitles: boolean
-  onExtractEmbeddedSubtitles: (event: React.MouseEvent) => void | Promise<void>
-}
-
-type AiActionsProps = MediaCardMenuGroupProps & {
-  onAnalyzeWithAI: (event: React.MouseEvent) => void
-}
-
-type DeleteMediaActionProps = MediaCardMenuGroupProps & {
   onDelete: (event: React.MouseEvent) => void
 }
 
@@ -313,6 +262,9 @@ function resolveMenuVisibility(props: MediaCardActionMenuProps) {
 
 function MediaCardActionMenuItems(props: MediaCardActionMenuProps) {
   const {
+    canShowInFolder,
+    onRename,
+    onShowInFolder,
     onRelink,
     canCreateSubclip,
     onCreateSubclip,
@@ -349,6 +301,15 @@ function MediaCardActionMenuItems(props: MediaCardActionMenuProps) {
   } = resolveMenuVisibility(props)
 
   const groups: ReactNode[] = []
+
+  groups.push(
+    <MediaFileActions
+      key="file"
+      canShowInFolder={canShowInFolder}
+      onRename={onRename}
+      onShowInFolder={onShowInFolder}
+    />,
+  )
 
   if (showBrokenGroup) {
     groups.push(<BrokenMediaActions key="broken" t={t} onRelink={onRelink} />)
@@ -434,244 +395,6 @@ function MediaCardActionMenuItems(props: MediaCardActionMenuProps) {
   groups.push(<DeleteMediaAction key="destructive" t={t} onDelete={onDelete} />)
 
   return <SeparatedMenuGroups groups={groups} />
-}
-
-function SeparatedMenuGroups({ groups }: { groups: ReactNode[] }) {
-  return (
-    <>
-      {groups.map((group, index) => (
-        <Fragment key={index}>
-          {index > 0 && <ContextMenuSeparator />}
-          {group}
-        </Fragment>
-      ))}
-    </>
-  )
-}
-
-function BrokenMediaActions({ t, onRelink }: BrokenMediaActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuFile')}</ContextMenuLabel>
-      <ContextMenuItem
-        onClick={(event) => {
-          event.stopPropagation()
-          onRelink?.()
-        }}
-        className="text-primary focus:text-primary"
-      >
-        <RefreshCw className="w-3 h-3 mr-2" />
-        {t('media.card.relinkFile')}
-      </ContextMenuItem>
-    </>
-  )
-}
-
-function SubclipActions({ t, canCreateSubclip, onCreateSubclip }: SubclipActionsProps) {
-  return (
-    <div
-      title={
-        canCreateSubclip
-          ? undefined
-          : t('media.card.createSubclipDisabled', {
-              defaultValue: 'Mark an in or out point in the source monitor first',
-            })
-      }
-    >
-      <ContextMenuItem disabled={!canCreateSubclip} onClick={onCreateSubclip}>
-        <Scissors className="w-3 h-3 mr-2" />
-        {t('media.card.createSubclip', { defaultValue: 'Create subclip' })}
-      </ContextMenuItem>
-    </div>
-  )
-}
-
-function InterpolationActions({
-  t,
-  isInterpolating,
-  onInterpolate,
-  onCancelInterpolation,
-}: InterpolationActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuInterpolation')}</ContextMenuLabel>
-      {isInterpolating ? (
-        <ContextMenuItem
-          onClick={(event) => {
-            event.stopPropagation()
-            onCancelInterpolation()
-          }}
-          className="text-destructive focus:text-destructive"
-        >
-          <X className="w-3 h-3 mr-2" />
-          {t('media.card.cancelInterpolation')}
-        </ContextMenuItem>
-      ) : (
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <Wind className="w-3 h-3 mr-2" />
-            {t('media.card.interpolateFrames')}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            {SUPPORTED_INTERPOLATION_FACTORS.map((factor) => (
-              <ContextMenuItem
-                key={factor}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onInterpolate(factor)
-                }}
-              >
-                {t('media.card.interpolateFactor', { factor })}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-      )}
-    </>
-  )
-}
-
-function UpscaleActions({ t, isUpscaling, onUpscale, onCancelUpscale }: UpscaleActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuUpscale')}</ContextMenuLabel>
-      {isUpscaling ? (
-        <ContextMenuItem
-          onClick={(event) => {
-            event.stopPropagation()
-            onCancelUpscale()
-          }}
-          className="text-destructive focus:text-destructive"
-        >
-          <X className="w-3 h-3 mr-2" />
-          {t('media.card.cancelUpscale')}
-        </ContextMenuItem>
-      ) : (
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <Maximize2 className="w-3 h-3 mr-2" />
-            {t('media.card.upscaleVideo')}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            {UPSCALE_VARIANTS.map((variant) => (
-              <ContextMenuItem
-                key={variant}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onUpscale(variant)
-                }}
-              >
-                {t(`media.card.upscaleVariant.${variant}`)}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-      )}
-    </>
-  )
-}
-
-function ProxyActions({
-  t,
-  canShowGenerateProxy,
-  hasProxy,
-  onGenerateProxy,
-  onDeleteProxy,
-}: ProxyActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuProxy')}</ContextMenuLabel>
-      {canShowGenerateProxy && (
-        <ContextMenuItem onClick={onGenerateProxy}>
-          <Zap className="w-3 h-3 mr-2" />
-          {t('media.card.generateProxy')}
-        </ContextMenuItem>
-      )}
-      {hasProxy && (
-        <ContextMenuItem
-          onClick={onDeleteProxy}
-          className="text-destructive focus:text-destructive"
-        >
-          <Trash2 className="w-3 h-3 mr-2" />
-          {t('media.card.deleteProxy')}
-        </ContextMenuItem>
-      )}
-    </>
-  )
-}
-
-function TranscriptActions({
-  t,
-  canShowGenerateTranscript,
-  canShowDeleteTranscript,
-  hasTranscript,
-  onGenerateTranscript,
-  onDeleteTranscript,
-}: TranscriptActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuTranscript')}</ContextMenuLabel>
-      {canShowGenerateTranscript && (
-        <ContextMenuItem data-testid="media-transcribe-action" onClick={onGenerateTranscript}>
-          <FileText className="w-3 h-3 mr-2" />
-          {hasTranscript ? t('media.card.refreshTranscript') : t('media.card.generateTranscript')}
-        </ContextMenuItem>
-      )}
-      {canShowDeleteTranscript && (
-        <ContextMenuItem
-          onClick={onDeleteTranscript}
-          className="text-destructive focus:text-destructive"
-        >
-          <Trash2 className="w-3 h-3 mr-2" />
-          {t('media.card.deleteTranscript')}
-        </ContextMenuItem>
-      )}
-    </>
-  )
-}
-
-function EmbeddedSubtitleActions({
-  t,
-  isExtractingEmbeddedSubtitles,
-  onExtractEmbeddedSubtitles,
-}: EmbeddedSubtitleActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuCaptions')}</ContextMenuLabel>
-      <ContextMenuItem
-        onClick={onExtractEmbeddedSubtitles}
-        disabled={isExtractingEmbeddedSubtitles}
-      >
-        {isExtractingEmbeddedSubtitles ? (
-          <Loader2 className="w-3 h-3 mr-2 animate-spin" />
-        ) : (
-          <FileText className="w-3 h-3 mr-2" />
-        )}
-        {t('media.card.extractEmbeddedSubtitles')}
-      </ContextMenuItem>
-    </>
-  )
-}
-
-function AiActions({ t, onAnalyzeWithAI }: AiActionsProps) {
-  return (
-    <>
-      <ContextMenuLabel>{t('media.card.menuAi')}</ContextMenuLabel>
-      <ContextMenuItem onClick={onAnalyzeWithAI}>
-        <ScanSearch className="w-3 h-3 mr-2" />
-        {t('media.card.analyzeWithAI')}
-      </ContextMenuItem>
-    </>
-  )
-}
-
-function DeleteMediaAction({ t, onDelete }: DeleteMediaActionProps) {
-  return (
-    <ContextMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-      <Trash2 className="w-3 h-3 mr-2" />
-      {t('common.delete')}
-    </ContextMenuItem>
-  )
 }
 
 export const GridMediaCard = memo(function GridMediaCard(props: MediaCardProps) {
@@ -760,6 +483,13 @@ const MediaCardInternal = memo(function MediaCardInternal({
   const [transcribeDialogOpen, setTranscribeDialogOpen] = useState(false)
   const [transcribeErrorMessage, setTranscribeErrorMessage] = useState<string | null>(null)
   const [isExtractingEmbeddedSubtitles, setIsExtractingEmbeddedSubtitles] = useState(false)
+  const [isRenaming, setIsRenaming] = useState(false)
+  const { afterMenu, onCloseAutoFocus } = useAfterMenu()
+  const canShowInFolder = Boolean(
+    typeof window !== 'undefined' &&
+      window.editorHost?.files?.showItemInFolder &&
+      (media.filePath || media.storageType === 'workspace'),
+  )
 
   useEffect(() => {
     let mounted = true
@@ -1556,6 +1286,9 @@ const MediaCardInternal = memo(function MediaCardInternal({
   const actionMenuItems = (
     <MediaCardActionMenuItems
       isBroken={isBroken}
+      canShowInFolder={canShowInFolder}
+      onRename={() => afterMenu(() => setIsRenaming(true))}
+      onShowInFolder={() => void revealMediaInFolder(media)}
       onRelink={onRelink}
       showCreateSubclip={mediaType === 'video'}
       canCreateSubclip={canCreateSubclip}
@@ -1738,9 +1471,12 @@ const MediaCardInternal = memo(function MediaCardInternal({
                       {mediaType === 'image' && <ImageIcon className="w-2.5 h-2.5" />}
                       {mediaType === 'lottie' && <FileJson className="w-2.5 h-2.5" />}
                     </div>
-                    <h3 className="text-xs font-medium text-foreground truncate">
-                      {media.fileName}
-                    </h3>
+                    <MediaCardTitle
+                      media={media}
+                      isRenaming={isRenaming}
+                      onCloseRename={() => setIsRenaming(false)}
+                      className="text-xs font-medium text-foreground truncate"
+                    />
                     {(mediaType === 'video' || mediaType === 'audio') && media.duration > 0 && (
                       <span className="text-[10px] text-muted-foreground flex-shrink-0">
                         {formatDuration(media.duration)}
@@ -1762,7 +1498,10 @@ const MediaCardInternal = memo(function MediaCardInternal({
               )}
             </div>
           </ContextMenuTrigger>
-          <ContextMenuContent onClick={(e) => e.stopPropagation()}>
+          <ContextMenuContent
+            onCloseAutoFocus={onCloseAutoFocus}
+            onClick={(e) => e.stopPropagation()}
+          >
             {actionMenuItems}
           </ContextMenuContent>
         </ContextMenu>
@@ -1947,9 +1686,12 @@ const MediaCardInternal = memo(function MediaCardInternal({
             <div className="px-1.5 py-1 bg-panel-bg/50 flex-shrink-0">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-[10px] font-medium text-foreground truncate group-hover:text-primary transition-colors">
-                    {media.fileName}
-                  </h3>
+                  <MediaCardTitle
+                    media={media}
+                    isRenaming={isRenaming}
+                    onCloseRename={() => setIsRenaming(false)}
+                    className="text-[10px] font-medium text-foreground truncate group-hover:text-primary transition-colors"
+                  />
                 </div>
               </div>
             </div>
@@ -1959,7 +1701,10 @@ const MediaCardInternal = memo(function MediaCardInternal({
             <div className="absolute right-0 top-0 bottom-0 w-[2px] bg-gradient-to-b from-border via-muted to-border opacity-50" />
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent onClick={(e) => e.stopPropagation()}>
+        <ContextMenuContent
+          onCloseAutoFocus={onCloseAutoFocus}
+          onClick={(e) => e.stopPropagation()}
+        >
           {actionMenuItems}
         </ContextMenuContent>
       </ContextMenu>

@@ -367,6 +367,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       ipcMain,
       dialog,
       workspaceFs,
+      shell,
       getWindow: () => (win.isDestroyed() ? null : win),
       getHost: () => host,
       onWatchError: (projectId, error) => {

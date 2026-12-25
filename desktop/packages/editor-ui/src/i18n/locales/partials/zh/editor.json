@@ -340,7 +340,12 @@
         "light": "光",
         "chromatic": "色差",
         "custom": "自定义"
-      }
+      },
+      "noSourceHandle": "此剪辑点没有足够的源素材余量用于转场",
+      "insufficientSourceHandle": "源素材余量不足，无法应用此位置和时长的转场",
+      "dropNoAdjacentClip": "此边缘没有相邻片段",
+      "dropUseBridgeToReplace": "拖放到现有转场桥上以替换它",
+      "dropCannotApply": "此剪辑点无法添加转场"
     },
     "transitionPanel": {
       "sectionTitle": "转场",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "帧数不足：最慢处每秒 {{fps}} 帧，项目以 {{projectFps}} 帧播放。平滑慢动作会混合中间的帧。",
       "smoothEdit": "平滑变速 + 缩放",
       "smoothEditTitle": "快、慢、快，带平滑慢动作和运动模糊，并在整个片段上缓慢推近",
-      "lowFpsFlow": "帧数不足：最慢处每秒 {{fps}} 帧，项目以 {{projectFps}} 帧播放。光流会根据运动生成中间的帧。"
+      "lowFpsFlow": "帧数不足：最慢处每秒 {{fps}} 帧，项目以 {{projectFps}} 帧播放。光流会根据运动生成中间的帧。",
+      "closeGap": "关闭间隙",
+      "sourceFramesTooltip": "各变速关键点及播放头处的源帧号"
     },
     "shadowSection": {
       "title": "云端阴影",

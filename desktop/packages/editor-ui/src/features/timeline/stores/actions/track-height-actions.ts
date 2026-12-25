@@ -8,7 +8,7 @@ import {
   setTrackHeightOverride,
 } from '../../utils/track-heights'
 
-function refreshTrackHeights(): void {
+export function refreshTrackHeights(): void {
   useItemsStore.getState().setTracks(useItemsStore.getState().tracks)
 }
 

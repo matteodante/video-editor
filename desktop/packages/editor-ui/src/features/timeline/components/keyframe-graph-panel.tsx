@@ -270,16 +270,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     [setKeyframeEditorShortcutScopeActive],
   )
 
-  const {
-    editTimelineViewportWidth,
-    editTimelineFps,
-    editTimelineScrollLeft,
-    editTimelinePixelsPerSecond,
-    editTimelineFrameViewport,
-    editTimelineGlobalFrameToPixels,
-    getEditTimelineLivePixelsPerSecond,
-    handleEditTimelineEdgeScroll,
-  } = useEditTimelineKeyframeGeometry({
+  const editTimelineGeometry = useEditTimelineKeyframeGeometry({
     timelineScrollContainerRef,
     surface: editorSurface,
     isOpen,
@@ -629,14 +620,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
           handleTextMotionOffsetCommit,
           handleTextMotionOffsetCancel,
           handleTextMotionBandClick,
-          editTimelineFps,
-          editTimelineFrameViewport,
-          editTimelineGlobalFrameToPixels,
-          editTimelineScrollLeft,
-          editTimelinePixelsPerSecond,
-          editTimelineViewportWidth,
-          getEditTimelineLivePixelsPerSecond,
-          handleEditTimelineEdgeScroll,
+          ...editTimelineGeometry,
           timelineScrollContainerRef,
           handleTrimAnimation,
           handleKeyframeMove,

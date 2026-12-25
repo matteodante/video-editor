@@ -14,7 +14,8 @@
       "fileSizeLabel": "Größe",
       "savedTo": "Gespeichert unter {{path}}",
       "timeTakenLabel": "Dauer",
-      "videoSuccess": "Dein Video kann heruntergeladen werden."
+      "videoSuccess": "Dein Video kann heruntergeladen werden.",
+      "showInFolder": "Im Ordner anzeigen"
     },
     "dialog": {
       "descCancelled": "Der Export wurde vor dem Abschluss abgebrochen.",
@@ -41,7 +42,8 @@
       "framesLabel": "Bilder",
       "keepTabOpen": "Lass die App geöffnet, bis der Export abgeschlossen ist.",
       "preparing": "Vorbereiten…",
-      "rendering": "Rendern…"
+      "rendering": "Rendern…",
+      "aboutLeft": "Noch etwa {{time}}"
     },
     "settings": {
       "audio": "Audio",

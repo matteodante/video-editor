@@ -409,7 +409,12 @@
           "openSceneBrowser": "打开场景浏览器（搜索 AI 字幕）",
           "animateWorkspace": "切换到动画工作区",
           "duplicateSelected": "复制所选项目",
-          "easyEaseKeyframes": "对所选关键帧应用缓动"
+          "easyEaseKeyframes": "对所选关键帧应用缓动",
+          "goToTime": "跳转到时间",
+          "rippleTrimStart": "波纹修剪起点至播放头",
+          "rippleTrimEnd": "波纹修剪终点至播放头",
+          "trimStartToPlayhead": "修剪起点至播放头",
+          "trimEndToPlayhead": "修剪终点至播放头"
         },
         "searchPlaceholder": "搜索命令或快捷键",
         "searchResults": "快捷键搜索结果",

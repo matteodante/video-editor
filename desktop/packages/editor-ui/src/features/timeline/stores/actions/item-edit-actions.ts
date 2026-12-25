@@ -11,6 +11,8 @@ export {
   trimItemStart,
   trimItemEnd,
   trimItemBreakingTransition,
+  trimItemToPlayhead,
+  resolveTrimToPlayheadTarget,
   rippleTrimItem,
   rollingTrimItems,
   slipItem,

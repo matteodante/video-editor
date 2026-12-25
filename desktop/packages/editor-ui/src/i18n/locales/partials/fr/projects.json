@@ -409,7 +409,12 @@
           "openSceneBrowser": "Ouvrir l'explorateur de scènes (rechercher les sous-titres IA)",
           "animateWorkspace": "Passer à l’espace de travail Animation",
           "duplicateSelected": "Dupliquer les éléments sélectionnés",
-          "easyEaseKeyframes": "Lissage de vitesse des images clés sélectionnées"
+          "easyEaseKeyframes": "Lissage de vitesse des images clés sélectionnées",
+          "goToTime": "Aller au temps",
+          "rippleTrimStart": "Raccorder le début à la tête de lecture",
+          "rippleTrimEnd": "Raccorder la fin à la tête de lecture",
+          "trimStartToPlayhead": "Couper le début à la tête de lecture",
+          "trimEndToPlayhead": "Couper la fin à la tête de lecture"
         },
         "searchPlaceholder": "Rechercher des commandes ou raccourcis",
         "searchResults": "Résultats de recherche de raccourcis",

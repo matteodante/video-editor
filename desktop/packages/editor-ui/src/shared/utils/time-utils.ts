@@ -73,6 +73,36 @@ export function parseTimecode(text: string, fps: number): number | null {
   return ((hours * 60 + minutes) * 60 + seconds) * nominal + frames
 }
 
+/**
+ * Parses user input for "Go to time": accepts a raw non-negative frame number (`42`),
+ * `mm:ss:ff`, `hh:mm:ss:ff`, `mm:ss.ff`, or `ss.ff`, and clamps the result to `[0, maxFrame]`.
+ */
+export function parseGoToTimeInput(text: string, fps: number, maxFrame: number): number | null {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  const upperBound = Math.max(0, Math.floor(maxFrame))
+
+  if (/^\d+$/.test(trimmed)) {
+    const frame = Number(trimmed)
+    return Number.isSafeInteger(frame) ? Math.min(upperBound, Math.max(0, frame)) : null
+  }
+
+  const parsedTimecode = parseTimecode(trimmed, fps)
+  if (parsedTimecode !== null) {
+    return Math.min(upperBound, Math.max(0, parsedTimecode))
+  }
+
+  const fields = trimmed.split(/[:;.]/)
+  if (fields.length >= 2 && fields.length <= 4 && fields.every((field) => /^\d+$/.test(field))) {
+    const nominal = nominalRate(fps)
+    const [frames = 0, seconds = 0, minutes = 0, hours = 0] = fields.map(Number).toReversed()
+    const total = ((hours * 60 + minutes) * 60 + seconds) * nominal + frames
+    return Math.min(upperBound, Math.max(0, total))
+  }
+
+  return null
+}
+
 export function formatSignedFrameDelta(frameDelta: number, fps: number): string {
   const parts = formatTimecode(Math.abs(frameDelta), fps).split(':')
   while (parts.length > 2 && parts[0] === '00') {

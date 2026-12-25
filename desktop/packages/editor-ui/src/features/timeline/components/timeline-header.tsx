@@ -51,7 +51,13 @@ import {
   toggleSnap,
 } from '../stores/actions'
 import { useInOutPoints } from '../hooks/use-in-out-points'
+import { useCompositionsStore } from '../stores/compositions-store'
 import { useSessionStore } from '../stores/session-store'
+import {
+  findLatestUndoElsewhere,
+  formatUndoButtonCopy,
+  undoFromUi,
+} from '../stores/session-undo-elsewhere'
 import { useZoomStore } from '../stores/zoom-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useEditorStore } from '@/shared/state/editor'
@@ -468,6 +474,12 @@ export const TimelineHeader = memo(function TimelineHeader({
   const canRedo = useSessionStore((s) => s.canRedo)
   const undoLabel = useSessionStore((s) => s.undoLabel)
   const redoLabel = useSessionStore((s) => s.redoLabel)
+  const activeContextKey = useSessionStore((s) => s.activeContextKey)
+  const historyByContext = useSessionStore((s) => s.historyByContext)
+  const compositionById = useCompositionsStore((s) => s.compositionById)
+  const undoElsewhere = canUndo ? null : findLatestUndoElsewhere({ activeContextKey, historyByContext }, compositionById)
+  const canClickUndo = canUndo || undoElsewhere !== null
+  const undoCopy = formatUndoButtonCopy(t, undoLabel, undoElsewhere)
   const SlipSlideFlyoutIcon = activeTool === 'slide' ? BetweenHorizontalEnd : ArrowRightLeft
 
   const headerStyle = {
@@ -475,7 +487,7 @@ export const TimelineHeader = memo(function TimelineHeader({
     '--editor-toolbar-button-size': '24px',
   } as CSSProperties
 
-  const handleUndo = () => void useSessionStore.getState().undo().catch(notifyRefusedChange)
+  const handleUndo = () => void undoFromUi()
   const handleRedo = () => void useSessionStore.getState().redo().catch(notifyRefusedChange)
 
   return (
@@ -632,18 +644,9 @@ export const TimelineHeader = memo(function TimelineHeader({
               size="icon"
               className="h-6 w-6"
               onClick={handleUndo}
-              disabled={!canUndo}
-              aria-label={
-                undoLabel
-                  ? t('timeline.header.undoWithLabel', { label: undoLabel })
-                  : t('timeline.header.undo')
-              }
-              data-tooltip={withHotkeyTooltip(
-                undoLabel
-                  ? t('timeline.header.undoWithLabelTooltip', { label: undoLabel })
-                  : t('timeline.header.undoTooltip'),
-                hotkeys.UNDO,
-              )}
+              disabled={!canClickUndo}
+              aria-label={undoCopy.ariaLabel}
+              data-tooltip={withHotkeyTooltip(undoCopy.tooltip, hotkeys.UNDO)}
             >
               <Undo2 className="w-3.5 h-3.5" />
             </Button>

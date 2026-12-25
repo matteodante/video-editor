@@ -977,10 +977,10 @@ export const DopesheetEditor = memo(function DopesheetEditor({
         onTrimAnimation={onTrimAnimation}
         headerFrameInputs={headerFrameInputs}
         viewportInteractionEnabled={viewportInteractionEnabled}
+        classicZoomControls={onFrameViewportChange ? { value: horizontalZoomValue, disabled: horizontalZoomRatioBase <= 1, onChange: setHorizontalZoomValue, onReset: resetViewport, onFit: fitKeyframesInView } : undefined}
         handleWheel={handleWheel}
         affectedFrameRangeOverlayElement={affectedFrameRangeOverlayElement}
-        effectiveTimelineWidth={effectiveTimelineWidth}
-        columnWidth={columnWidth}
+        effectiveTimelineWidth={effectiveTimelineWidth} columnWidth={columnWidth}
         skimPlayheadOverlayElement={skimPlayheadOverlayElement}
         playheadOverlayElement={playheadOverlayElement}
         rulerHeaderElement={rulerHeaderElement}

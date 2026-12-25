@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, Clock, Download, HardDrive } from 'lucide-react'
+import { CheckCircle2, Clock, Download, FolderOpen, HardDrive } from 'lucide-react'
+import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import type { ExportMode } from '@/types/export'
@@ -12,6 +13,7 @@ export interface ExportCompleteViewProps {
   isVideoResult: boolean
   fileSize: number | undefined
   savedTo?: string | null
+  savedPath?: string | null
   elapsedSeconds: number
   onClose: () => void
   onDownload: () => void
@@ -23,11 +25,28 @@ export function ExportCompleteView({
   isVideoResult,
   fileSize,
   savedTo,
+  savedPath,
   elapsedSeconds,
   onClose,
   onDownload,
 }: ExportCompleteViewProps) {
   const { t } = useTranslation()
+  const showItemInFolder =
+    typeof window !== 'undefined' ? window.editorHost?.files?.showItemInFolder : undefined
+  const canShowInFolder = Boolean(savedPath && showItemInFolder)
+
+  const handleShowInFolder = () => {
+    if (!savedPath || !showItemInFolder) return
+    void showItemInFolder(savedPath)
+      .then((res) => {
+        if (!res.ok) {
+          toast.error(t('media.card.fileMissingOnDisk'))
+        }
+      })
+      .catch(() => {
+        toast.error(t('media.card.fileMissingOnDisk'))
+      })
+  }
 
   return (
     <div className="space-y-4 py-4">
@@ -65,6 +84,12 @@ export function ExportCompleteView({
         <Button variant="outline" onClick={onClose}>
           {t('common.close')}
         </Button>
+        {canShowInFolder && (
+          <Button data-testid="export-show-in-folder" onClick={handleShowInFolder}>
+            <FolderOpen className="mr-2 h-4 w-4" />
+            {t('export.complete.showInFolder')}
+          </Button>
+        )}
         {!savedTo && (
           <Button onClick={onDownload}>
             <Download className="mr-2 h-4 w-4" />

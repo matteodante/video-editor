@@ -9,6 +9,9 @@ import { getActiveSessionCompositionId, useSessionStore } from '../../session-st
 import { notifyRefusedChange, refuseSessionEdit } from '../../session-refusal'
 import { useMediaLibraryStore } from '../../../deps/media-library-store'
 import { reportSessionTransitionBreakages } from '../shared'
+import { useSelectionStore } from '@/shared/state/selection'
+import { getEditLockedTrackIds } from '../../../utils/linked-items'
+import type { TimelineItem } from '@/types/timeline'
 import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
 import {
   buildEdgeTrimCommand,
@@ -193,4 +196,67 @@ export function slideItem(id: string, slideDelta: number): Promise<void> {
     id,
     slideDelta,
   })
+}
+
+export function resolveTrimToPlayheadTarget(
+  itemId: string | null,
+  playheadFrame: number,
+): TimelineItem | null {
+  const frame = Math.round(playheadFrame)
+  const { items, tracks, itemById } = useItemsStore.getState()
+  const locked = new Set(getEditLockedTrackIds(tracks))
+  const isEligible = (item: TimelineItem | undefined): item is TimelineItem =>
+    item !== undefined &&
+    !locked.has(item.trackId) &&
+    frame > item.from &&
+    frame < item.from + item.durationInFrames
+
+  if (itemId !== null) {
+    return isEligible(itemById[itemId]) ? itemById[itemId]! : null
+  }
+
+  const { selectedItemIds, activeTrackId } = useSelectionStore.getState()
+  if (selectedItemIds.length > 0) {
+    const eligibleSelected = selectedItemIds
+      .map((id) => itemById[id])
+      .filter(isEligible)
+    if (eligibleSelected.length === 0) return null
+    return eligibleSelected.find((item) => item.type !== 'audio') ?? eligibleSelected[0]!
+  }
+
+  const eligibleAll = items.filter(isEligible)
+  if (eligibleAll.length === 0) return null
+  if (activeTrackId) {
+    const onActive = eligibleAll.find((item) => item.trackId === activeTrackId)
+    if (onActive) return onActive
+  }
+  const trackOrder = new Map(tracks.map((track, idx) => [track.id, track.order ?? idx]))
+  const sorted = [...eligibleAll].sort(
+    (a, b) => (trackOrder.get(a.trackId) ?? 0) - (trackOrder.get(b.trackId) ?? 0),
+  )
+  return sorted.find((item) => item.type !== 'audio') ?? sorted[0]!
+}
+
+export async function trimItemToPlayhead(
+  itemId: string | null,
+  edge: 'start' | 'end',
+  mode: 'ripple' | 'plain',
+  playheadFrame: number,
+): Promise<boolean> {
+  const target = resolveTrimToPlayheadTarget(itemId, playheadFrame)
+  if (!target) return false
+
+  const frame = Math.round(playheadFrame)
+  const delta =
+    edge === 'start' ? frame - target.from : frame - (target.from + target.durationInFrames)
+  if (delta === 0) return false
+
+  if (mode === 'ripple') {
+    await rippleTrimItem(target.id, edge, delta)
+  } else if (edge === 'start') {
+    await trimItemStart(target.id, delta)
+  } else {
+    await trimItemEnd(target.id, delta)
+  }
+  return true
 }

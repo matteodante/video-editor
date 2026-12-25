@@ -54,6 +54,7 @@ import {
 import { createSessionLifecycleActions } from './session-store-lifecycle'
 import { createSessionHistoryActions } from './session-store-history'
 import { createSessionTransactionActions } from './session-store-transactions'
+import { capturePlayheadShorteningBaseline, clampPlayheadAfterShortening } from './playhead-clamp'
 
 export {
   ROOT_HISTORY_CONTEXT,
@@ -308,7 +309,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
       }
 
       const beforeUi = captureMarkerInOutSnapshot()
+      const playheadBaseline = capturePlayheadShorteningBaseline()
       const result = (options?.optimisticApply ? options.optimisticApply() : undefined) as T
+      clampPlayheadAfterShortening(playheadBaseline)
       const afterUi = captureMarkerInOutSnapshot()
       const uiChanged = !sameMarkerInOut(beforeUi, afterUi)
 
@@ -348,7 +351,6 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
           const snap = buildCanonicalProjectSnapshot()
           return snap?.media && Object.keys(snap.media).length > 0 ? snap.media : undefined
         })()
-
       const afterCommitUi =
         options?.afterCommitUi || trackUiCompanion
           ? () => {
@@ -356,7 +358,6 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
               options?.afterCommitUi?.()
             }
           : undefined
-
       const handleRefusal = (err: unknown) => {
         if (
           !isTransportSessionError(err) &&
@@ -681,7 +682,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
           }
           try {
             const currentMeta = get().displayMeta
+            const preProjBaseline = capturePlayheadShorteningBaseline()
             const projected = projectSessionOrThrow(json, currentMeta)
+            clampPlayheadAfterShortening(preProjBaseline)
             if (afterCommitUi || uiCompanionUndoRedo) {
               const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
               afterCommitUi?.()

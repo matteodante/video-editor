@@ -17,16 +17,19 @@ const LEGACY_SIDEBAR_DEFAULT_WIDTH = 320
 const WORKSPACE_STORAGE_KEY = 'editor:workspace'
 const TRACK_SIZE_PRESET_STORAGE_KEY = 'editor:trackSizePreset'
 
-function loadTrackSizePreset(): TrackSizePreset {
+function loadTrackSizePresetState(): {
+  trackSizePreset: TrackSizePreset
+  hasExplicitTrackSizePreset: boolean
+} {
   try {
     const stored = localStorage.getItem(TRACK_SIZE_PRESET_STORAGE_KEY)
     if (stored === 'compact' || stored === 'medium' || stored === 'large') {
-      return stored
+      return { trackSizePreset: stored, hasExplicitTrackSizePreset: true }
     }
   } catch {
     /* noop */
   }
-  return 'medium'
+  return { trackSizePreset: 'medium', hasExplicitTrackSizePreset: false }
 }
 
 function workspaceLayoutStorageKey(workspace: EditorWorkspaceId): string {
@@ -159,7 +162,7 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
       return true
     }
   })(),
-  trackSizePreset: loadTrackSizePreset(),
+  ...loadTrackSizePresetState(),
 
   setActivePanel: (panel) => set({ activePanel: panel }),
   setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
@@ -384,6 +387,6 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
     } catch {
       /* noop */
     }
-    set({ trackSizePreset: preset })
+    set({ trackSizePreset: preset, hasExplicitTrackSizePreset: true })
   },
 }))

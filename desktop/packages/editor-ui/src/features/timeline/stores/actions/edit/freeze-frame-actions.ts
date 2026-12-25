@@ -1,4 +1,6 @@
 import { isTransportSessionError } from '@editor/host-bridge'
+import { i18n } from '@/i18n'
+import { clipSourcePosition, mappedSpeedCurve } from '@/studio/speed'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
@@ -20,18 +22,36 @@ import { getLogger, reportSessionTransitionBreakages } from '../shared'
 import { timelineToSourceFrames } from '../../../utils/source-calculations'
 import { isInTransitionOverlap, requestPostEditWarmForItems } from './shared'
 
+function failFreezeFrame(reasonKey: string, fallback: string): false {
+  notifyRefusedChange(new Error(i18n.t(reasonKey, { defaultValue: fallback })))
+  return false
+}
+
 export async function insertFreezeFrame(itemId: string, playheadFrame: number): Promise<boolean> {
   const items = useItemsStore.getState().items
   const item = items.find((i) => i.id === itemId)
-  if (!item || item.type !== 'video') return false
+  if (!item || item.type !== 'video') {
+    return failFreezeFrame(
+      'timeline.freezeFrame.videoOnly',
+      'Freeze frame only works on a video clip.',
+    )
+  }
 
   const frame = Math.round(playheadFrame)
   const itemStart = item.from
   const itemEnd = item.from + item.durationInFrames
-  if (frame <= itemStart || frame >= itemEnd) return false
+  if (frame <= itemStart || frame >= itemEnd) {
+    return failFreezeFrame(
+      'timeline.freezeFrame.playheadOutside',
+      'Move the playhead inside the clip before inserting a freeze frame.',
+    )
+  }
 
   if (isInTransitionOverlap(itemId, frame - itemStart, item.durationInFrames)) {
-    return false
+    return failFreezeFrame(
+      'timeline.freezeFrame.insideTransition',
+      'Move the playhead outside the transition overlap before inserting a freeze frame.',
+    )
   }
 
   const fps = useTimelineSettingsStore.getState().fps
@@ -40,12 +60,18 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
   const sourceFps = item.sourceFps ?? fps
 
   const timelineOffset = frame - itemStart
-  const sourceFrame = sourceStart + timelineToSourceFrames(timelineOffset, speed, fps, sourceFps)
+  const sourceFrame =
+    mappedSpeedCurve(item) !== undefined
+      ? clipSourcePosition(item, timelineOffset, fps).frame
+      : sourceStart + timelineToSourceFrames(timelineOffset, speed, fps, sourceFps)
 
   const media = item.mediaId ? useMediaLibraryStore.getState().mediaById[item.mediaId] : undefined
   if (!media) {
     getLogger().error('[insertFreezeFrame] Media not found for item:', item.mediaId)
-    return false
+    return failFreezeFrame(
+      'timeline.freezeFrame.mediaUnavailable',
+      'The source media file for this clip is not available.',
+    )
   }
 
   const mediaFps = media.fps || 30
@@ -57,7 +83,10 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
     const blob = await mediaLibraryService.getMediaFile(media.id)
     if (!blob) {
       getLogger().error('[insertFreezeFrame] Could not access media file')
-      return false
+      return failFreezeFrame(
+        'timeline.freezeFrame.mediaUnavailable',
+        'The source media file for this clip is not available.',
+      )
     }
 
     const { Input, BlobSource, CanvasSink, ALL_FORMATS } = await import('mediabunny')
@@ -70,7 +99,10 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
     if (!videoTrack) {
       input.dispose()
       getLogger().error('[insertFreezeFrame] No video track found')
-      return false
+      return failFreezeFrame(
+        'timeline.freezeFrame.extractFailed',
+        'Could not read a video frame from this clip.',
+      )
     }
 
     const frameWidth = videoTrack.displayWidth
@@ -87,7 +119,10 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
       ;(sink as unknown as { dispose?: () => void }).dispose?.()
       input.dispose()
       getLogger().error('[insertFreezeFrame] Failed to extract frame')
-      return false
+      return failFreezeFrame(
+        'timeline.freezeFrame.extractFailed',
+        'Could not read a video frame from this clip.',
+      )
     }
 
     const canvas = wrapped.canvas as OffscreenCanvas | HTMLCanvasElement
@@ -109,7 +144,10 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
     const currentProjectId = useMediaLibraryStore.getState().currentProjectId
     if (!currentProjectId) {
       getLogger().error('[insertFreezeFrame] No project context')
-      return false
+      return failFreezeFrame(
+        'timeline.freezeFrame.noProject',
+        'Open a project before inserting a freeze frame.',
+      )
     }
 
     const fileName = `freeze-frame-${item.label || 'video'}-${Math.round(timestampSeconds * 100) / 100}s.png`
@@ -226,6 +264,15 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
     return true
   } catch (error) {
     getLogger().error('[insertFreezeFrame] Failed:', error)
+    notifyRefusedChange(
+      error instanceof Error
+        ? error
+        : new Error(
+            i18n.t('timeline.freezeFrame.extractFailed', {
+              defaultValue: 'Could not read a video frame from this clip.',
+            }),
+          ),
+    )
     return false
   }
 }

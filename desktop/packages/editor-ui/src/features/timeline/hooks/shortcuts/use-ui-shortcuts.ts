@@ -2,10 +2,11 @@ import { useHotkeys } from 'react-hotkeys-hook'
 import { useItemsStore } from '../../stores/items-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
 import { useSessionStore } from '../../stores/session-store'
+import { undoFromUi } from '../../stores/session-undo-elsewhere'
 import { notifyRefusedChange } from '../../stores/session-refusal'
 import { toggleSnap } from '../../stores/actions'
 import { useZoomStore, getZoomTo100Handler } from '../../stores/zoom-store'
-import { usePlaybackStore } from '@/shared/state/playback'
+import { requestGoToTimeFocus, usePlaybackStore } from '@/shared/state/playback'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import type { TimelineShortcutCallbacks } from '../use-timeline-shortcuts'
 import { useResolvedHotkeys, useSettingsStore } from '@/features/timeline/deps/settings'
@@ -19,7 +20,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.UNDO,
     (event) => {
       event.preventDefault()
-      void useSessionStore.getState().undo().catch(notifyRefusedChange)
+      void undoFromUi()
       if (callbacks.onUndo) {
         callbacks.onUndo()
       }
@@ -45,6 +46,16 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
       enableOnFormTags: true,
     },
     [callbacks],
+  )
+
+  useHotkeys(
+    hotkeys.GO_TO_TIME,
+    (event) => {
+      event.preventDefault()
+      requestGoToTimeFocus()
+    },
+    HOTKEY_OPTIONS,
+    [],
   )
 
   useHotkeys(

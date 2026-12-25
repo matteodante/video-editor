@@ -150,7 +150,13 @@
       "updatingCaptions": "Atualizando legendas",
       "copyGrade": "Copiar correção de cor",
       "pasteGrade": "Colar correção de cor",
-      "openInMotion": "Abrir no Motion"
+      "openInMotion": "Abrir no Motion",
+      "rippleTrimStartToPlayhead": "Aparar início até o cursor (ripple)",
+      "rippleTrimEndToPlayhead": "Aparar fim até o cursor (ripple)",
+      "trimStartToPlayhead": "Aparar início até o cursor",
+      "trimEndToPlayhead": "Aparar fim até o cursor",
+      "movePlayheadInsideClip": "Mova o cursor para dentro do clipe primeiro",
+      "replaceMedia": "Substituir mídia..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fade de entrada do áudio",
@@ -362,7 +368,8 @@
       "springMass": "Massa",
       "positionTooLong": "Esta animação de posição é longa demais para converter: seriam necessários {{count}} quadros-chave por faixa.",
       "chooseCompatibleProperty": "Escolha uma propriedade compatível",
-      "separateInMotion": "Separe os eixos desta animação de posição no espaço de trabalho Motion."
+      "separateInMotion": "Separe os eixos desta animação de posição no espaço de trabalho Motion.",
+      "fitView": "Ajustar quadros-chave (F)"
     },
     "markerName": "Marcador {{index}}",
     "noTracksToRemove": "Nenhuma faixa para remover",
@@ -451,6 +458,30 @@
     },
     "emptyTitle": "Arraste mídia aqui para começar a editar",
     "emptyDescription": "Solte clipes nas faixas e pressione Espaço para visualizar.",
-    "rollingNeedsNeighbor": "A edição rolling precisa de outro clipe nesta borda."
+    "rollingNeedsNeighbor": "A edição rolling precisa de outro clipe nesta borda.",
+    "breadcrumbs": {
+      "mainTimeline": "Linha do tempo principal"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Substituir mídia",
+      "tooShort": "Este arquivo é mais curto que o clipe",
+      "incompatibleType": "Escolha um arquivo do mesmo tipo de mídia"
+    },
+    "freezeFrame": {
+      "videoOnly": "Congelar quadro funciona apenas em um clipe de vídeo.",
+      "playheadOutside": "Mova o cursor para dentro do clipe antes de inserir um quadro congelado.",
+      "insideTransition": "Mova o cursor para fora da transição antes de inserir um quadro congelado.",
+      "mediaUnavailable": "O arquivo de origem deste clipe não está disponível.",
+      "extractFailed": "Não foi possível ler um quadro de vídeo deste clipe.",
+      "noProject": "Abra um projeto antes de inserir um quadro congelado."
+    },
+    "rippleDelete": {
+      "syncLockCut_one": "Também foi cortado 1 clipe em {{track}} porque o bloqueio de sincronização está ativado",
+      "syncLockCut_other": "Também foram cortados {{count}} clipes em {{track}} porque o bloqueio de sincronização está ativado"
+    },
+    "undoElsewhere": {
+      "message": "Nada para desfazer aqui. A última alteração foi em {{name}}: {{label}}",
+      "openAndUndo": "Abrir e desfazer"
+    }
   }
 }

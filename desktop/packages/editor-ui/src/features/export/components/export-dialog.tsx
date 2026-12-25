@@ -901,6 +901,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
             isVideoResult={isVideoResult}
             fileSize={fileSize}
             savedTo={clientRender.savedTo}
+            savedPath={clientRender.savedPath}
             elapsedSeconds={elapsedSeconds}
             onClose={handleClose}
             onDownload={downloadVideo}

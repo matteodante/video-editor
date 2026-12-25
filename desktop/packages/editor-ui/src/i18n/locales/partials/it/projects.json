@@ -409,7 +409,12 @@
           "openSceneBrowser": "Apri il browser delle scene (cerca nelle didascalie IA)",
           "animateWorkspace": "Passa all'area di lavoro Animazione",
           "duplicateSelected": "Duplica elementi selezionati",
-          "easyEaseKeyframes": "Easy Ease sui fotogrammi chiave selezionati"
+          "easyEaseKeyframes": "Easy Ease sui fotogrammi chiave selezionati",
+          "goToTime": "Vai al tempo",
+          "rippleTrimStart": "Taglia inizio al cursore (ripple)",
+          "rippleTrimEnd": "Taglia fine al cursore (ripple)",
+          "trimStartToPlayhead": "Taglia inizio al cursore",
+          "trimEndToPlayhead": "Taglia fine al cursore"
         },
         "searchPlaceholder": "Cerca comandi o scorciatoie",
         "searchResults": "Risultati della ricerca delle scorciatoie",

@@ -32,7 +32,7 @@ export { sourceRemainderValue } from './remainder'
 
 export type { ClipTiming } from './position'
 
-export { clipSourcePosition } from './position'
+export { clipSourcePosition, mappedSpeedCurve } from './position'
 
 export { clipSourceOffsetSeconds } from './position'
 

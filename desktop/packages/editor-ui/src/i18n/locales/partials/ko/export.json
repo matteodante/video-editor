@@ -14,7 +14,8 @@
       "fileSizeLabel": "크기",
       "savedTo": "{{path}}에 저장했습니다",
       "timeTakenLabel": "소요 시간",
-      "videoSuccess": "동영상을 다운로드할 준비가 되었습니다."
+      "videoSuccess": "동영상을 다운로드할 준비가 되었습니다.",
+      "showInFolder": "폴더에서 보기"
     },
     "dialog": {
       "descCancelled": "내보내기가 완료되기 전에 취소되었습니다.",
@@ -41,7 +42,8 @@
       "framesLabel": "프레임",
       "keepTabOpen": "내보내기가 완료될 때까지 앱을 열어 두세요.",
       "preparing": "준비 중…",
-      "rendering": "렌더링 중…"
+      "rendering": "렌더링 중…",
+      "aboutLeft": "약 {{time}} 남음"
     },
     "settings": {
       "audio": "오디오",

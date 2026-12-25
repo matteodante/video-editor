@@ -150,7 +150,13 @@
       "updatingCaptions": "자막 업데이트 중",
       "copyGrade": "색 보정 복사",
       "pasteGrade": "색 보정 붙여넣기",
-      "openInMotion": "Motion에서 열기"
+      "openInMotion": "Motion에서 열기",
+      "rippleTrimStartToPlayhead": "재생 헤드까지 시작 리플 트림",
+      "rippleTrimEndToPlayhead": "재생 헤드까지 끝 리플 트림",
+      "trimStartToPlayhead": "재생 헤드까지 시작 트림",
+      "trimEndToPlayhead": "재생 헤드까지 끝 트림",
+      "movePlayheadInsideClip": "먼저 재생 헤드를 클립 안으로 옮기세요",
+      "replaceMedia": "미디어 교체..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "오디오 페이드 인 조정",
@@ -362,7 +368,8 @@
       "springMass": "질량",
       "positionTooLong": "이 위치 애니메이션은 너무 길어서 변환할 수 없습니다. 레인당 키프레임 {{count}}개가 필요합니다.",
       "chooseCompatibleProperty": "호환되는 속성을 선택하세요",
-      "separateInMotion": "이 위치 애니메이션의 축은 Motion 작업 공간에서 분리하세요."
+      "separateInMotion": "이 위치 애니메이션의 축은 Motion 작업 공간에서 분리하세요.",
+      "fitView": "키프레임 맞추기 (F)"
     },
     "markerName": "마커 {{index}}",
     "noTracksToRemove": "제거할 트랙 없음",
@@ -451,6 +458,30 @@
     },
     "emptyTitle": "편집을 시작하려면 여기에 미디어를 드래그하세요",
     "emptyDescription": "클립을 트랙에 놓은 다음 Space를 눌러 미리 봅니다.",
-    "rollingNeedsNeighbor": "롤링 편집에는 이 가장자리에 다른 클립이 필요합니다."
+    "rollingNeedsNeighbor": "롤링 편집에는 이 가장자리에 다른 클립이 필요합니다.",
+    "breadcrumbs": {
+      "mainTimeline": "메인 타임라인"
+    },
+    "replaceMedia": {
+      "dialogTitle": "미디어 교체",
+      "tooShort": "이 파일은 클립보다 짧습니다",
+      "incompatibleType": "같은 미디어 형식의 파일을 선택하세요"
+    },
+    "freezeFrame": {
+      "videoOnly": "정지 프레임은 비디오 클립에서만 사용할 수 있습니다.",
+      "playheadOutside": "정지 프레임을 삽입하기 전에 재생 헤드를 클립 안으로 옮기세요.",
+      "insideTransition": "정지 프레임을 삽입하기 전에 재생 헤드를 전환 구간 밖으로 옮기세요.",
+      "mediaUnavailable": "이 클립의 원본 미디어 파일을 사용할 수 없습니다.",
+      "extractFailed": "이 클립에서 비디오 프레임을 읽을 수 없습니다.",
+      "noProject": "정지 프레임을 삽입하기 전에 프로젝트를 여세요."
+    },
+    "rippleDelete": {
+      "syncLockCut_one": "동기화 잠금이 켜져 있어 {{track}}의 클립 1개도 함께 잘렸습니다",
+      "syncLockCut_other": "동기화 잠금이 켜져 있어 {{track}}의 클립 {{count}}개도 함께 잘렸습니다"
+    },
+    "undoElsewhere": {
+      "message": "여기서는 실행 취소할 항목이 없습니다. 마지막 변경은 {{name}}에 있습니다: {{label}}",
+      "openAndUndo": "열고 실행 취소"
+    }
   }
 }

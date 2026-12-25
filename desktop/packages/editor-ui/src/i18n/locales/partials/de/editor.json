@@ -340,7 +340,12 @@
         "light": "Licht",
         "chromatic": "Chromatisch",
         "custom": "Benutzerdefiniert"
-      }
+      },
+      "noSourceHandle": "Nicht genug Quellen-Reserve für einen Übergang an diesem Schnitt",
+      "insufficientSourceHandle": "Nicht genug Quellen-Reserve für diese Übergangsposition und -dauer",
+      "dropNoAdjacentClip": "Kein angrenzender Clip an dieser Kante",
+      "dropUseBridgeToReplace": "Zum Ersetzen auf die vorhandene Übergangsbrücke ziehen",
+      "dropCannotApply": "Dieser Schnitt kann keinen Übergang aufnehmen"
     },
     "transitionPanel": {
       "sectionTitle": "Übergang",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "Zu wenige Bilder: {{fps}} pro Sekunde an der langsamsten Stelle, das Projekt spielt {{projectFps}}. Weiche Zeitlupe überblendet die Bilder dazwischen.",
       "smoothEdit": "Weiche Rampe + Zoom",
       "smoothEditTitle": "Schnell, langsam, schnell mit weicher Zeitlupe und Bewegungsunschärfe, dazu ein sanfter Zoom über den Clip",
-      "lowFpsFlow": "Zu wenige Bilder: {{fps}} pro Sekunde an der langsamsten Stelle, das Projekt spielt {{projectFps}}. Der optische Fluss errechnet die Bilder dazwischen aus der Bewegung."
+      "lowFpsFlow": "Zu wenige Bilder: {{fps}} pro Sekunde an der langsamsten Stelle, das Projekt spielt {{projectFps}}. Der optische Fluss errechnet die Bilder dazwischen aus der Bewegung.",
+      "closeGap": "Lücke schließen",
+      "sourceFramesTooltip": "Quell-Frame an jedem Geschwindigkeits-Key und am Abspielkopf"
     },
     "shadowSection": {
       "title": "Cloud-Schatten",

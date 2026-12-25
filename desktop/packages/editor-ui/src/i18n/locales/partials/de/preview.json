@@ -134,6 +134,12 @@
         "busy": "Es wird bereits eine Vorschau gerendert.",
         "noPreview": "Öffne das Projekt im Editor, um seine Vorschau zu rendern."
       }
+    },
+    "timecode": {
+      "goToTimeTooltip": "Klicken, um zur Zeit zu springen",
+      "goToTimeInput": "Zur Zeit oder zum Frame springen",
+      "switchToTimecode": "Zu Timecode wechseln",
+      "switchToFrames": "Zu Frames wechseln"
     }
   }
 }

@@ -1,4 +1,6 @@
 import type { SpeedKeyCommand } from '@editor/host-bridge'
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
@@ -9,6 +11,7 @@ import {
 } from '@/features/timeline/stores/session-store'
 import { notifyRefusedChange } from '@/features/timeline/stores/session-refusal'
 import { reportSessionTransitionBreakages } from '@/features/timeline/stores/actions/shared'
+import { closeGapAtPosition } from '@/features/timeline/stores/actions/item-move-delete-actions'
 import { getSynchronizedLinkedItemsForEdit } from '@/features/timeline/stores/actions/linked-edit'
 import {
   isLinkedSelectionEnabled,
@@ -49,6 +52,8 @@ export async function setSpeedCurve(
     .map((candidate) => candidate.id)
   const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
   const transitionsBefore = useTransitionsStore.getState().transitions
+  const durationBefore = item.durationInFrames
+  const fps = useTimelineSettingsStore.getState().fps
 
   try {
     const delta = await useSessionStore.getState().dispatchCommand(
@@ -66,6 +71,35 @@ export async function setSpeedCurve(
     useTimelineSettingsStore.getState().markDirty()
     requestPostEditWarmForItems(delta.affectedItemIds)
     reportSessionTransitionBreakages(delta, transitionsBefore)
+
+    if (useSessionStore.getState().transactionDepth === 0) {
+      const latest = useItemsStore.getState()
+      const afterItem = latest.itemById[itemId]
+      const shorterBy = afterItem ? durationBefore - afterItem.durationInFrames : 0
+      if (afterItem && shorterBy > 0) {
+        const gapFrame = afterItem.from + afterItem.durationInFrames
+        const hasFollowingClip = latest.items.some(
+          (candidate) =>
+            candidate.id !== afterItem.id &&
+            candidate.trackId === afterItem.trackId &&
+            candidate.from >= gapFrame,
+        )
+        const message = i18n.t('editor.speedCurve.shortened', {
+          seconds: Number((shorterBy / Math.max(1, fps)).toFixed(2)),
+        })
+        toast.info(
+          message,
+          hasFollowingClip
+            ? {
+                action: {
+                  label: i18n.t('editor.speedCurve.closeGap', { defaultValue: 'Close gap' }),
+                  onClick: () => void closeGapAtPosition(afterItem.trackId, gapFrame),
+                },
+              }
+            : undefined,
+        )
+      }
+    }
   } catch (error) {
     if (options?.throwOnRefusal) throw error
     notifyRefusedChange(error)

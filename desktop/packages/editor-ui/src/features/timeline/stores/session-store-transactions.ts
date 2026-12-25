@@ -14,6 +14,10 @@ import {
 } from './session-projection'
 import { notifyRefusedChange } from './session-refusal'
 import {
+  capturePlayheadShorteningBaseline,
+  clampPlayheadAfterShortening,
+} from './playhead-clamp'
+import {
   isPostCommitSessionError,
   resetRuntimeTransactionBuffers,
   type SessionActionContext,
@@ -89,6 +93,7 @@ export function createSessionTransactionActions(
     command: TimelineCommand,
   ): { committed: boolean; commands: TimelineCommand[] } => {
     const beforeUi = runtime.transactionStartUi ?? undefined
+    const startPlayhead = runtime.transactionStartPlayhead
     const commands = [...runtime.transactionRecordedCommands]
     const typedCommands = [...runtime.transactionTypedCommands]
     const crossScope = runtime.transactionTypedCrossScope
@@ -108,12 +113,14 @@ export function createSessionTransactionActions(
         Object.keys(seed.itemsById ?? {}).length > 0
       const hasMedia = Object.keys(media).length > 0
       const combinedAfterUi =
-        afterUis.length > 0 || uiChanged
+        afterUis.length > 0 || uiChanged || startPlayhead !== null
           ? () => {
               if (uiChanged) applyMarkerInOutSnapshot(afterUi)
               for (const fn of afterUis) fn()
+              clampPlayheadAfterShortening(startPlayhead)
             }
           : undefined
+      clampPlayheadAfterShortening(startPlayhead)
       const mergedMeta = mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta())
       const optimisticDoc = buildCanonicalProjectSnapshot()
       set({
@@ -344,6 +351,7 @@ export function createSessionTransactionActions(
       runtime.transactionStartDoc = get().lastCommittedDoc ?? buildCanonicalProjectSnapshot()
       runtime.transactionStartMeta = captureUiDisplayMeta()
       runtime.transactionStartUi = captureMarkerInOutSnapshot()
+      runtime.transactionStartPlayhead = capturePlayheadShorteningBaseline()
     }
 
     const id = runtime.nextTransactionId++

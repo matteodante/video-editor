@@ -35,6 +35,7 @@ export interface EditorState {
   propertiesFullColumn: boolean
   mediaFullColumn: boolean
   trackSizePreset: TrackSizePreset
+  hasExplicitTrackSizePreset: boolean
 }
 
 export interface EditorActions {

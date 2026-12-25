@@ -28,6 +28,7 @@ const SUITES = [
   { name: 'hdr', script: 'live-hdr.mjs' },
   { name: 'analysis', script: 'live-analysis.mjs' },
   { name: 'cli-library-beats', script: 'e2e-cli-library-beats.mjs' },
+  { name: 'timeline-ux', script: 'e2e-timeline-ux.mjs' },
 ]
 
 function parseArgs(argv) {

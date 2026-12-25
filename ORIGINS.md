@@ -901,6 +901,16 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `desktop/packages/editor-ui/src/features/keyframes/components/keyframe-toggle.test.tsx` | `v2` | Vitest regression specs for post-split KeyframeToggle playhead bounds and locale-neutral selectors |
 | `desktop/packages/editor-ui/src/features/preview/hooks/use-throttled-frame.test.ts` | `v2` | Vitest regression specs for paused seek delivery and trailing scrub updates in `useThrottledFrame` |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/replace-media-actions.ts` | `v2` | atomic clip media replacement across frame rates and linked A/V pairs with short-media refusal |
+| `desktop/packages/editor-ui/src/features/timeline/components/replace-media-dialog.tsx` | `v2` | timeline media-replacement picker dialog host |
+| `desktop/packages/editor-ui/src/features/media-library/utils/media-display-name.ts` | `v2` | library display-name rename (preserving disk `fileName`) and native folder reveal helpers |
+| `desktop/packages/editor-ui/src/features/media-library/components/media-card-file-actions.tsx` | `v2` | media card context-menu groups, rename title field, and folder-reveal actions split from `media-card.tsx` |
+| `desktop/packages/editor-ui/src/features/export/utils/export-eta.ts` | `v2` | EMA-smoothed remaining-time estimator for export progress |
+| `desktop/packages/editor-ui/src/features/timeline/stores/playhead-clamp.ts` | `v2` | post-edit playhead clamping when a committed edit shortens the active timeline |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-undo-elsewhere.ts` | `v2` | cross-timeline undo target resolver, notice toast, and open-and-undo action |
+| `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux.test.tsx` | `v2` | Vitest unit and component specs for Slice 2B timeline, media, and export human UX features |
+| `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux-regressions.test.tsx` | `v2` | Vitest regression specs for linked-audio replace media, speed graph layout, sync-lock notice, ETA dedup, and cross-timeline undo |
+| `desktop/scripts/e2e-timeline-ux.mjs` | `v2` | hidden Electron CDP E2E suite for track auto-fit, go-to-time, Q/W trims, cross-timeline undo, export reveal, keyframe zoom, and speed panel UX |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-beat-model.sh` | `v2` | fetches the pinned "Beat This!" small ONNX model and its licence into `vendor/models/beat-this-small/`, checking each SHA-256 |

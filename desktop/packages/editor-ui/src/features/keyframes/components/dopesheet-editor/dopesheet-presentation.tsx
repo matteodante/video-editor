@@ -5,11 +5,12 @@ import {
   type RefObject,
 } from 'react'
 import type { TFunction } from 'i18next'
-import { Scissors } from 'lucide-react'
+import { Maximize2, MoveHorizontal, Scissors } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
 import { Button } from '@/components/ui/button'
 import { PickWhipOverlay } from '@/shared/ui/pick-whip-overlay'
 import { DopesheetHeaderFrameInputs } from './dopesheet-header-frame-inputs'
+import { MiniZoomControl } from './mini-zoom-control'
 import { RULER_HEIGHT } from './dopesheet-constants'
 import type { UseDopesheetNavigationReturn } from './use-dopesheet-navigation'
 import type { PropertyExpressionEditorApi } from './use-property-expression-editor'
@@ -133,6 +134,13 @@ export interface DopesheetClassicPresentationProps
   onTrimAnimation?: () => void
   headerFrameInputs: DopesheetHeaderFrameInputsProps
   viewportInteractionEnabled: boolean
+  classicZoomControls?: {
+    value: number
+    disabled: boolean
+    onChange: (value: number) => void
+    onReset: () => void
+    onFit: () => void
+  }
   affectedFrameRangeOverlayElement: ReactNode
   effectiveTimelineWidth: number
   columnWidth: number
@@ -150,6 +158,7 @@ export function DopesheetClassicPresentation({
   onTrimAnimation,
   headerFrameInputs,
   viewportInteractionEnabled,
+  classicZoomControls,
   handleWheel,
   affectedFrameRangeOverlayElement,
   effectiveTimelineWidth,
@@ -194,6 +203,34 @@ export function DopesheetClassicPresentation({
           ) : null}
           <DopesheetHeaderFrameInputs {...headerFrameInputs} />
         </div>
+        {classicZoomControls && (
+          <div
+            className="flex shrink-0 items-center gap-1"
+            data-testid="dopesheet-classic-zoom-controls"
+          >
+            <MiniZoomControl
+              icon={<MoveHorizontal className="h-3 w-3" />}
+              label={t('timeline.keyframeEditor.horizontalZoom')}
+              value={classicZoomControls.value}
+              disabled={disabled || classicZoomControls.disabled}
+              onValueChange={classicZoomControls.onChange}
+              onReset={classicZoomControls.onReset}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-5 w-5 p-0 text-muted-foreground hover:text-foreground"
+              disabled={disabled}
+              onClick={classicZoomControls.onFit}
+              data-testid="dopesheet-fit-btn"
+              title={t('timeline.keyframeEditor.fitView', { defaultValue: 'Fit keyframes (F)' })}
+              aria-label={t('timeline.keyframeEditor.fitView', { defaultValue: 'Fit keyframes (F)' })}
+            >
+              <Maximize2 className="h-3 w-3" />
+            </Button>
+          </div>
+        )}
       </div>
 
       <div
