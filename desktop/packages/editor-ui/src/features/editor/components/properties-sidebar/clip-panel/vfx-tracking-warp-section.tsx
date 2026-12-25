@@ -14,6 +14,7 @@ import type { CanvasSettings } from '@/types/transform'
 import { Button } from '@/components/ui/button'
 import { PropertySection } from '../components'
 import { getHostBridge } from '@/studio/desktop/bridge'
+import { clipSourcePosition, mappedSpeedCurve, type ClipTiming } from '@/studio/speed/position'
 import { getGpuEffect } from '@/infrastructure/gpu-effects'
 import { getSpatialPointEffectConfig } from '@/infrastructure/gpu-effects/spatial-point-editor'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -22,10 +23,7 @@ import {
   useCompositionNavigationStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
-import {
-  sourceToTimelineFrames,
-  timelineToSourceFrames,
-} from '@/features/editor/deps/timeline-utils'
+import { sourceToTimelineFrames } from '@/features/editor/deps/timeline-utils'
 import {
   CameraTrackerPanel,
   TrackerControls,
@@ -95,10 +93,10 @@ export function timelineFrameToSourceFrame(
   item: TimelineItem,
   timelineFps: number,
 ): number {
-  const { sourceStart, sourceMaxFrame, sourceFps, speed } = readClipTimingParams(item, timelineFps)
-  const localTimelineOffset = Math.max(0, timelineFrame - item.from)
-  const srcOffset = timelineToSourceFrames(localTimelineOffset, speed, timelineFps, sourceFps)
-  const raw = Math.max(0, Math.round(sourceStart + srcOffset))
+  const { sourceMaxFrame, sourceFps } = readClipTimingParams(item, timelineFps)
+  const localTimelineOffset = Math.max(0, Math.round(timelineFrame - item.from))
+  const timing: ClipTiming = { ...(item as ClipTiming), sourceFps }
+  const raw = Math.max(0, clipSourcePosition(timing, localTimelineOffset, timelineFps).frame)
   if (sourceMaxFrame !== null) {
     return Math.min(sourceMaxFrame, raw)
   }
@@ -111,6 +109,28 @@ export function sourceFrameToTimelineFrame(
   timelineFps: number,
 ): number {
   const { sourceStart, sourceFps, speed } = readClipTimingParams(item, timelineFps)
+  const timing: ClipTiming = { ...(item as ClipTiming), sourceFps }
+  if (mappedSpeedCurve(timing) !== undefined) {
+    const maxLocal = Math.max(0, Math.round(item.durationInFrames))
+    let lo = 0
+    let hi = maxLocal
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (clipSourcePosition(timing, mid, timelineFps).frame < sourceFrame) {
+        lo = mid + 1
+      } else {
+        hi = mid
+      }
+    }
+    if (lo > 0) {
+      const prevFrame = clipSourcePosition(timing, lo - 1, timelineFps).frame
+      const currFrame = clipSourcePosition(timing, lo, timelineFps).frame
+      if (Math.abs(sourceFrame - prevFrame) < Math.abs(currFrame - sourceFrame)) {
+        return item.from + lo - 1
+      }
+    }
+    return item.from + lo
+  }
   const srcDelta = sourceFrame - sourceStart
   const tlDelta = sourceToTimelineFrames(srcDelta, speed, sourceFps, timelineFps)
   return Math.max(item.from, Math.round(item.from + tlDelta))

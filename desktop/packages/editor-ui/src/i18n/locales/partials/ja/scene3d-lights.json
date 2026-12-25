@@ -34,7 +34,13 @@
       "shadowFitCamera": "カメラ範囲に合わせる",
       "parent": "親レイヤー",
       "noParent": "なし",
-      "name": "ライト名"
+      "name": "ライト名",
+      "defaultNames": {
+        "point": "ポイントライト",
+        "spot": "スポットライト",
+        "directional": "ディレクショナルライト",
+        "ambient": "アンビエントライト"
+      }
     },
     "extrusion": {
       "title": "3D押し出し",

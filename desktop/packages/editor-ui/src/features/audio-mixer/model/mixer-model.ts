@@ -1,7 +1,62 @@
 import type { AudioStripTelemetry, AudioTelemetry } from '@editor/host-bridge'
 import type { AudioBus, AudioRouting } from '@/types/audio'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { clamp } from '@/shared/utils/math'
 import { hasActiveDsp, resolveStripDsp, type ChannelStripDsp } from './dsp-model'
+
+export { clamp }
+
+/** A press this soon (ms) and this close (px) after the previous one is the second press of a double-click. */
+const SLIDER_DOUBLE_PRESS_MS = 400
+const SLIDER_DOUBLE_PRESS_PX = 4
+
+export interface SliderLastPress {
+  at: number
+  x: number
+  y: number
+}
+
+/**
+ * Returns true when a mixer slider should ignore `pointerdown`: non-primary buttons (such as
+ * right-click) or the second press of a double-click, leaving the value to `onDoubleClick` reset.
+ */
+export function shouldIgnoreSliderPointerDown(
+  event: { button: number; timeStamp: number; clientX: number; clientY: number },
+  lastPressRef: { current: SliderLastPress },
+): boolean {
+  if (event.button !== 0) return true
+  const last = lastPressRef.current
+  lastPressRef.current = { at: event.timeStamp, x: event.clientX, y: event.clientY }
+  return (
+    event.timeStamp - last.at < SLIDER_DOUBLE_PRESS_MS &&
+    Math.hypot(event.clientX - last.x, event.clientY - last.y) <= SLIDER_DOUBLE_PRESS_PX
+  )
+}
+
+/** Computes the next value for slider keyboard navigation (arrows, Home, End, 0/Backspace reset). */
+export function resolveSliderKeyValue(
+  event: { key: string; shiftKey: boolean },
+  current: number,
+  options: {
+    min: number
+    max: number
+    step: number
+    shiftMultiplier?: number
+    resetValue: number
+  },
+): number | null {
+  const mult = event.shiftKey ? (options.shiftMultiplier ?? 1) : 1
+  if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
+    return clamp(current + options.step * mult, options.min, options.max)
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
+    return clamp(current - options.step * mult, options.min, options.max)
+  }
+  if (event.key === 'Home') return options.min
+  if (event.key === 'End') return options.max
+  if (event.key === '0' || event.key === 'Backspace') return options.resetValue
+  return null
+}
 
 /** Fader and send travel, the same as `editor-core` `audio/mixer.rs`. */
 export const FADER_MIN_DB = -60
@@ -36,10 +91,6 @@ export interface MixerStripView {
   hasVolumeLane: boolean
   hasPanLane: boolean
   dsp: ChannelStripDsp
-}
-
-export function clamp(value: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, value))
 }
 
 export function hasLane(routing: AudioRouting, lane: AutomationLane): boolean {

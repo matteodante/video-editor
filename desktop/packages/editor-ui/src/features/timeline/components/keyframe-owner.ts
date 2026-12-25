@@ -31,8 +31,6 @@ export interface SceneObjectKeyframeOwner {
   readonly baseValues: Partial<Record<AnimatableProperty, number>>
 }
 
-export type CameraKeyframeOwner = SceneObjectKeyframeOwner
-
 /** What the keyframe panel edits. */
 export type KeyframeOwner = TimelineItem | SceneObjectKeyframeOwner
 

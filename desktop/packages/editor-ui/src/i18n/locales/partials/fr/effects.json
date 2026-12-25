@@ -20,7 +20,9 @@
     "moveUp": "Monter l'effet",
     "moveDown": "Descendre l'effet",
     "editInColor": "Modifier dans Color",
-    "editInWarp": "Modifier dans Suivi et Déformation"
+    "editInWarp": "Modifier dans Suivi et Déformation",
+    "modifiedFromDefaults": "Modifié par rapport aux valeurs par défaut",
+    "resetParameterToDefault": "Réinitialiser {{parameter}} par défaut"
   },
   "section": {
     "addEffect": "Ajouter un effet",
@@ -42,7 +44,9 @@
     "channelRed": "Rouge",
     "channelGreen": "Vert",
     "channelBlue": "Bleu",
-    "multiPointHint": "Cliquez sur la courbe {{channel}} pour ajouter un point. Double-cliquez sur un point pour le supprimer."
+    "multiPointHint": "Cliquez sur la courbe {{channel}} pour ajouter un point. Double-cliquez sur un point pour le supprimer.",
+    "editorAriaLabel": "Éditeur de courbe {{channel}}",
+    "pointAriaLabel": "Point {{index}} de la courbe {{channel}}"
   },
   "wheels": {
     "adjustWheel": "Ajuster la roue {{name}}",
@@ -200,7 +204,8 @@
     "lumaSoftness": "Douceur de luma",
     "invertMask": "Inverser le masque",
     "showMask": "Afficher le masque",
-    "threshold": "Seuil"
+    "threshold": "Seuil",
+    "brightness": "Luminosité"
   },
   "options": {
     "fire": "Feu",

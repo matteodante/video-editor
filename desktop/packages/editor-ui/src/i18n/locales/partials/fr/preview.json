@@ -65,14 +65,7 @@
       "volume": "Volume"
     },
     "stage": {
-      "loadingMedia": "Chargement des médias…",
       "videoPreview": "Prévisualisation vidéo",
-      "emptyTitle": "Rien sur la timeline pour l’instant",
-      "emptyDescription": "Importez des médias, faites glisser un clip sur la timeline, puis appuyez sur Espace pour prévisualiser.",
-      "gradeComparisonSplit": "Comparaison d’étalonnage partagée",
-      "gradeComparisonBefore": "Avant",
-      "gradeComparisonAfter": "Après",
-      "gradeComparisonWipe": "Ajuster la comparaison partagée",
       "selectLayer": "Sélectionner un calque"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Déposer sur la timeline",
       "compoundClipsTimeline": "Les clips composés se placent toujours mieux sur la timeline.",
-      "presetsTimeline": "Les préréglages de texte et de forme se placent toujours mieux sur la timeline.",
       "adjustmentLayersTimeline": "Les calques de réglage s'appliquent à toute l'image — placez-les sur la timeline.",
       "placeLayerDescription": "Placez ce calque à la position de dépôt.",
       "dropOneItem": "Déposer un élément",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Rendu de l'aperçu",
-        "renderInOut": "Rendu de l'entrée à la sortie",
-        "renderTimeline": "Rendu de toute la timeline",
         "clear": "Supprimer l'aperçu rendu",
         "shortcut": "Rendu de l'aperçu (de l'entrée à la sortie, ou toute la timeline)",
         "rendering": "Rendu de l'aperçu {{percent}} %",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Aller au temps ou à l’image",
       "switchToTimecode": "Passer au timecode",
       "switchToFrames": "Passer en images"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "le calque source",
+      "positionLinkedGuidance": "La position est liée à {{source}}. Sélectionnez {{source}} dans Calques pour la déplacer ou utilisez le contrôle de lien de Position pour la dissocier."
     }
   }
 }

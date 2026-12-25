@@ -16,7 +16,7 @@ const RESULT_CARD_CLASS = {
   pending: 'border-border bg-secondary/20',
 } as const
 
-const MiniAudioPlayer = memo(function MiniAudioPlayer({ src }: { src: string }) {
+export const MiniAudioPlayer = memo(function MiniAudioPlayer({ src }: { src: string }) {
   const audioRef = useRef<HTMLAudioElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)

@@ -243,6 +243,13 @@ interface InpaintProviderExtension {
   readonly cancelJob?: (jobId: string) => Promise<void>
 }
 
+export interface ReplacedClipMediaInfo {
+  readonly id: string
+  readonly mimeType: string
+  readonly width?: number
+  readonly height?: number
+}
+
 export interface EditorExtensions {
   readonly brand?: Partial<BrandExtension>
   readonly i18nOverrides?: Readonly<Record<string, Record<string, unknown>>>
@@ -251,6 +258,16 @@ export interface EditorExtensions {
   readonly clipInspectorTabs?: readonly ClipInspectorTabExtension[]
   readonly clipSourceMarks?: (item: unknown) => readonly ClipSourceMark[]
   readonly missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
+  readonly clearMediaBoundItemFields?: (
+    item: Record<string, unknown>,
+    nextMedia: ReplacedClipMediaInfo,
+  ) => Record<string, unknown> | void
+  readonly onClipMediaReplaced?: (
+    replaced: readonly {
+      readonly item: Record<string, unknown>
+      readonly nextMedia: ReplacedClipMediaInfo
+    }[],
+  ) => void
   readonly mediaLifecycle?: MediaLifecycleExtension
   readonly animatableProperties?: AnimatablePropertiesExtension
   readonly colorProfiles?: ColorProfilesExtension

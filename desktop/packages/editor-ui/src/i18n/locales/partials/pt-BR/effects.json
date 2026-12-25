@@ -20,7 +20,9 @@
     "moveUp": "Mover efeito para cima",
     "moveDown": "Mover efeito para baixo",
     "editInColor": "Editar em Color",
-    "editInWarp": "Editar em Rastreamento e Distorção"
+    "editInWarp": "Editar em Rastreamento e Distorção",
+    "modifiedFromDefaults": "Modificado em relação aos padrões",
+    "resetParameterToDefault": "Redefinir {{parameter}} para o padrão"
   },
   "section": {
     "addEffect": "Adicionar efeito",
@@ -42,7 +44,9 @@
     "channelRed": "Vermelho",
     "channelGreen": "Verde",
     "channelBlue": "Azul",
-    "multiPointHint": "Clique na curva {{channel}} para adicionar um ponto. Clique duas vezes em um ponto para removê-lo."
+    "multiPointHint": "Clique na curva {{channel}} para adicionar um ponto. Clique duas vezes em um ponto para removê-lo.",
+    "editorAriaLabel": "Editor de curva {{channel}}",
+    "pointAriaLabel": "Ponto {{index}} da curva {{channel}}"
   },
   "wheels": {
     "adjustWheel": "Ajustar roda de {{name}}",
@@ -200,7 +204,8 @@
     "lumaSoftness": "Suavidade do luma",
     "invertMask": "Inverter máscara",
     "showMask": "Mostrar máscara",
-    "threshold": "Limiar"
+    "threshold": "Limiar",
+    "brightness": "Brilho"
   },
   "options": {
     "fire": "Fogo",

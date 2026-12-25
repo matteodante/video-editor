@@ -6,7 +6,7 @@ export const MAX_SPEED = 16
 const DEFAULT_SPEED = 1
 const DEFAULT_TIMELINE_FPS = 30
 
-function normalizeFps(fps: number | undefined, fallback: number): number {
+export function normalizeFps(fps: number | undefined, fallback: number): number {
   if (fps === undefined || !Number.isFinite(fps) || fps <= 0) return fallback
   return fps
 }

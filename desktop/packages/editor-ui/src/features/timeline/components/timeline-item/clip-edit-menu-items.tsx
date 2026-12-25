@@ -24,13 +24,16 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import {
   getClipSpeed,
+  getPlayheadEditFrame,
   isReplaceableMediaItem,
   openReplaceMediaDialog,
+  resolveEnabledToggleTargetIds,
   setItemsSpeed,
   splitAllItemsAtFrame,
   toggleItemsEnabled,
   trimItemToPlayhead,
 } from '../../stores/actions'
+import { isItemEnabled } from '@/shared/utils/media-utils'
 import { useItemsStore } from '../../stores/items-store'
 import { notifyRefusedChange } from '../../stores/session-refusal'
 import { getActiveSessionCompositionId, useSessionStore } from '../../stores/session-store'
@@ -99,19 +102,13 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
   const speeds = new Set(speedClips.map(getClipSpeed))
   const leftOut = selected.filter((item) => item.isGuide)
   const exported = selected.filter((item) => !item.isGuide && canLeaveOut(item))
-  const tracks = useItemsStore((s) => s.tracks)
-  const effectiveTracks = resolveEffectiveTrackStates(tracks)
   const toggleSeedIds = selected.length > 0 ? selected.map((i) => i.id) : [itemId]
-  const toggleExpandedIds = Array.from(
-    new Set(
-      toggleSeedIds.flatMap((id) => [id, ...getSynchronizedLinkedItems(items, id).map((i) => i.id)]),
-    ),
-  )
-  const toggleUnlockedIds = filterUnlockedItemIds(items, effectiveTracks, toggleExpandedIds)
+  const { allTargetIds: toggleExpandedIds, unlockedIds: toggleUnlockedIds } =
+    resolveEnabledToggleTargetIds(toggleSeedIds)
   const canToggleEnabled = toggleUnlockedIds.length > 0
   const allTargetsDisabled =
     (canToggleEnabled ? toggleUnlockedIds : toggleExpandedIds).every(
-      (id) => itemById[id]?.enabled === false,
+      (id) => !isItemEnabled(itemById[id]),
     )
   const playheadInside = isPlayheadInside()
   const outsideReason = playheadInside
@@ -138,7 +135,7 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
     [
       'splitAtPlayhead',
       hotkeys.SPLIT_AT_PLAYHEAD_ALT,
-      () => void splitAllItemsAtFrame(usePlaybackStore.getState().currentFrame),
+      () => void splitAllItemsAtFrame(getPlayheadEditFrame()),
       playheadInside,
       outsideReason,
       'clip-menu-split',
@@ -146,7 +143,7 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
     [
       'rippleTrimStartToPlayhead',
       hotkeys.RIPPLE_TRIM_START,
-      () => void trimItemToPlayhead(itemId, 'start', 'ripple', usePlaybackStore.getState().currentFrame),
+      () => void trimItemToPlayhead(itemId, 'start', 'ripple', getPlayheadEditFrame()),
       playheadInside,
       outsideReason,
       'clip-menu-ripple-trim-start',
@@ -154,7 +151,7 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
     [
       'rippleTrimEndToPlayhead',
       hotkeys.RIPPLE_TRIM_END,
-      () => void trimItemToPlayhead(itemId, 'end', 'ripple', usePlaybackStore.getState().currentFrame),
+      () => void trimItemToPlayhead(itemId, 'end', 'ripple', getPlayheadEditFrame()),
       playheadInside,
       outsideReason,
       'clip-menu-ripple-trim-end',
@@ -162,7 +159,7 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
     [
       'trimStartToPlayhead',
       hotkeys.TRIM_START_TO_PLAYHEAD,
-      () => void trimItemToPlayhead(itemId, 'start', 'plain', usePlaybackStore.getState().currentFrame),
+      () => void trimItemToPlayhead(itemId, 'start', 'plain', getPlayheadEditFrame()),
       playheadInside,
       outsideReason,
       'clip-menu-trim-start',
@@ -170,7 +167,7 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
     [
       'trimEndToPlayhead',
       hotkeys.TRIM_END_TO_PLAYHEAD,
-      () => void trimItemToPlayhead(itemId, 'end', 'plain', usePlaybackStore.getState().currentFrame),
+      () => void trimItemToPlayhead(itemId, 'end', 'plain', getPlayheadEditFrame()),
       playheadInside,
       outsideReason,
       'clip-menu-trim-end',

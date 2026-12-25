@@ -8,7 +8,6 @@
     "undo": "Rückgängig",
     "showDetails": "Details anzeigen",
     "hideDetails": "Details ausblenden",
-    "viewOnGitHub": "Auf GitHub ansehen",
     "docs": "Dokumentation",
     "newProject": "Neues Projekt",
     "importProject": "Projekt importieren",
@@ -42,7 +41,6 @@
       "heightInteger": "Die Höhe muss eine Ganzzahl sein",
       "heightMin": "Die Höhe muss mindestens 240px betragen",
       "heightMax": "Die Höhe darf höchstens 4320px (8K) betragen",
-      "fpsInteger": "Die FPS müssen eine Ganzzahl sein",
       "fpsMin": "Die FPS müssen mindestens 1 betragen",
       "fpsMax": "Die FPS dürfen höchstens 240 betragen",
       "fpsUnsupported": "Die FPS sollten eine unterstützte Bildrate sein",
@@ -61,7 +59,6 @@
       "canUndo": "Du kannst dies für die nächsten Sekunden rückgängig machen."
     },
     "card": {
-      "doubleClickToOpen": "Zum Öffnen doppelklicken",
       "openInEditor": "Im Editor öffnen",
       "editSettings": "Einstellungen bearbeiten",
       "duplicate": "Duplizieren",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "Dies löscht dauerhaft {{count}} Projekt(e) und alle Medien, die ausschließlich von ihnen referenziert werden. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteForeverConfirmDescription": "Dies löscht dauerhaft „{{name}}\" und alle Medien, die ausschließlich davon referenziert werden. Diese Aktion kann nicht rückgängig gemacht werden."
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "Erneuter Versuch erfolgreich – alle Elemente migriert.",
-      "retryStillFailing_one": "Erneuter Versuch abgeschlossen, {{count}} Element schlägt weiterhin fehl.",
-      "retryStillFailing_other": "Erneuter Versuch abgeschlossen, {{count}} Elemente schlagen weiterhin fehl.",
-      "retryFailed": "Erneuter Versuch fehlgeschlagen",
-      "retrying": "Migration wird wiederholt...",
-      "failedCount_one": "{{count}} Element konnte nicht migriert werden",
-      "failedCount_other": "{{count}} Elemente konnten nicht migriert werden",
-      "retryHint": "Versuche es erneut, um alles zu kopieren, was noch in der alten Datenbank fehlt."
-    },
     "workspaceGate": {
       "pickTitle": "Wähle deinen Arbeitsbereich-Ordner",
       "pickDescription": "Video Editor speichert alle deine Projekte, Medien und Caches als einfache Dateien in einem Ordner, den du kontrollierst. Wähle einen beliebigen Ordner auf der Festplatte – deine Projekte werden dort gespeichert.",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "Die Berechtigung wurde nicht erteilt. Wähle einen Ordner und erlaube Lese-/Schreibzugriff, um fortzufahren.",
       "folderPickFailed": "Video Editor konnte diesen Ordner nicht öffnen. Versuche es mit einem normalen bearbeitbaren Ordner und erlaube Lese-/Schreibzugriff.",
       "temporaryFolder": "Dieser Ordner ist ein temporärer Systemordner: Das System kann ihn löschen, und Ihre Projekte mit ihm. Wählen Sie einen anderen Ordner.",
-      "unreachableFolder": "Der Arbeitsordner „{{name}}“ konnte nicht geöffnet werden: Er wurde verschoben, umbenannt oder gelöscht, oder er ist schreibgeschützt. Wähle einen Ordner."
+      "unreachableFolder": "Der Arbeitsordner „{{name}}“ konnte nicht geöffnet werden: Er wurde verschoben, umbenannt oder gelöscht, oder er ist schreibgeschützt. Wähle einen Ordner.",
+      "workspacesHeading": "Arbeitsbereiche"
     },
     "workspaceOwner": {
-      "title": "Dieser Ordner ist in einem anderen Video Editor Fenster geöffnet",
-      "heldSince": "{{holder}} hat diesen Ordner seit {{time}} geöffnet.",
       "holderDesktop": "Die Video Editor App auf diesem Mac",
       "stale": "Seit über einer Minute kein Lebenszeichen mehr – es läuft nicht mehr. Du kannst übernehmen.",
       "takeOver": "Übernehmen",

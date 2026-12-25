@@ -17,7 +17,6 @@
       "noParameters": "No hay parámetros automatizables expuestos.",
       "reloadSlot": "Recargar plugin",
       "crashedBadge": "Fallo (omitido)",
-      "bypassedBadge": "Omitido",
       "openScanner": "Escáner de plugins…"
     },
     "pdc": {

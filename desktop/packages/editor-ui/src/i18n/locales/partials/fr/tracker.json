@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Verrouillage {{percent}}%",
-      "occluded": "Occulté",
       "tracking": "Suivi de l'image {{frame}}"
     }
   }

@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "잠금 {{percent}}%",
-      "occluded": "가려짐",
       "tracking": "프레임 {{frame}} 트래킹 중"
     }
   }

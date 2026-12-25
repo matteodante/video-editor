@@ -28,7 +28,9 @@ export function resetRuntimeMediaOverlay(): void {
   runtimeMediaOverlay.fallbackPendingByItemId.clear()
 }
 
-export const resetShadowRuntimeMeta = resetRuntimeMediaOverlay
+export function clearRuntimeMediaOverlayForItem(itemId: string): void {
+  runtimeMediaOverlay.fallbackPendingByItemId.delete(itemId)
+}
 
 function syncRuntimeMediaProject(projectId: string | null): boolean {
   if (

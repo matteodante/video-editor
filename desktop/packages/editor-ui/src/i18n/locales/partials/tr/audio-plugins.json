@@ -17,7 +17,6 @@
       "noParameters": "Otomasyon yapılabilir parametre yok.",
       "reloadSlot": "Eklentiyi yeniden yükle",
       "crashedBadge": "Çöktü (atlandı)",
-      "bypassedBadge": "Atlandı",
       "openScanner": "Eklenti Tarayıcı…"
     },
     "pdc": {

@@ -1,6 +1,5 @@
 import { useCallback } from 'react'
 import { useHotkeys } from 'react-hotkeys-hook'
-import { usePlaybackStore } from '@/shared/state/playback'
 import { useEditorStore } from '@/shared/state/editor'
 import { useItemsStore } from '../../stores/items-store'
 import { useKeyframesStore } from '../../stores/keyframes-store'
@@ -17,6 +16,7 @@ import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { canJoinMultipleItems } from '@/features/timeline/utils/clip-utils'
 import { canLinkSelection, getEditLockedTrackIds, hasLinkedItems } from '@/features/timeline/utils/linked-items'
 import {
+  getPlayheadEditFrame,
   insertFreezeFrame,
   linkItems,
   splitAllItemsAtFrame,
@@ -342,9 +342,7 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
 
   const splitAtPlayhead = useCallback((event: KeyboardEvent) => {
     event.preventDefault()
-    const { previewFrame, currentFrame } = usePlaybackStore.getState()
-    const splitFrame = previewFrame ?? currentFrame
-    void splitAllItemsAtFrame(splitFrame)
+    void splitAllItemsAtFrame(getPlayheadEditFrame())
   }, [])
 
   useHotkeys(
@@ -356,10 +354,8 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
 
   const runTrimToPlayhead = useCallback(
     (edge: 'start' | 'end', mode: 'ripple' | 'plain') => (event: KeyboardEvent) => {
-      const { previewFrame, currentFrame } = usePlaybackStore.getState()
-      const frame = previewFrame ?? currentFrame
       event.preventDefault()
-      void trimItemToPlayhead(null, edge, mode, frame)
+      void trimItemToPlayhead(null, edge, mode, getPlayheadEditFrame())
     },
     [],
   )
@@ -400,7 +396,7 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
       if (!selectedItem) return
 
       event.preventDefault()
-      void insertFreezeFrame(selectedItem.id, usePlaybackStore.getState().currentFrame)
+      void insertFreezeFrame(selectedItem.id, getPlayheadEditFrame())
     },
     HOTKEY_OPTIONS,
     [selectedItemIds, items],

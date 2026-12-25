@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { Pipette, RotateCcw } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { HexAlphaColorPicker, HexColorPicker } from 'react-colorful'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -160,6 +161,7 @@ export const ColorPicker = memo(function ColorPicker({
   allowAlpha,
   mixed = false,
 }: ColorPickerProps) {
+  const { t } = useTranslation()
   const [localColor, setLocalColor] = useState(color)
   const [isOpen, setIsOpen] = useState(false)
   const [picking, setPicking] = useState(false)
@@ -259,7 +261,7 @@ export const ColorPicker = memo(function ColorPicker({
             type="button"
             className={`flex-shrink-0 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
             disabled={disabled}
-            title="Open color picker"
+            title={t('common.openColorPicker')}
           >
             <div
               className="w-6 h-6 rounded border border-border"
@@ -320,7 +322,7 @@ export const ColorPicker = memo(function ColorPicker({
         className="h-6 w-6 flex-shrink-0"
         onClick={handleEyeDropper}
         disabled={disabled}
-        title="Pick a color from anywhere in the app"
+        title={t('common.pickColorFromApp')}
       >
         <Pipette className="w-3.5 h-3.5" />
       </Button>
@@ -348,7 +350,7 @@ export const ColorPicker = memo(function ColorPicker({
             touchedRef.current = false
             onReset()
           }}
-          title="Reset"
+          title={t('common.reset')}
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </Button>

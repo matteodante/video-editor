@@ -1,6 +1,8 @@
 import type { AudioItem, CompositionItem, TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { getAudioClipFadeMultiplier, getAudioFadeMultiplier } from '@/shared/utils/audio-fade-curve'
+import { clamp } from '@/shared/utils/math'
+import { isItemEnabled } from '@/shared/utils/media-utils'
 import {
   getManagedLinkedAudioTransitions,
   hasLinkedAudioCompanion,
@@ -145,10 +147,6 @@ export function clearLiveBusVolumeOverride(): void {
 
 export function getLiveBusVolumeOverride(): number | null {
   return liveBusVolumeOverrideDb
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }
 
 function toLinearGain(volumeDb: number): number {
@@ -407,6 +405,8 @@ function appendCompoundSegmentSources(params: {
   })
 }
 
+const resolveEnabledEffectiveTracks = (tracks: TimelineTrack[]): TimelineTrack[] =>
+  resolveEffectiveTrackStates(tracks).map((t) => ({ ...t, items: t.items.filter(isItemEnabled) }))
 function appendAudioMeterSources(params: {
   tracks: TimelineTrack[]
   transitions: Transition[]
@@ -434,7 +434,7 @@ function appendAudioMeterSources(params: {
     return
   }
 
-  const effectiveTracks = resolveEffectiveTrackStates(tracks)
+  const effectiveTracks = resolveEnabledEffectiveTracks(tracks)
   const items = effectiveTracks.flatMap((track) => track.items)
   const renderPlan = resolveCompositionRenderPlan({ tracks: effectiveTracks, transitions })
   const audioItems = renderPlan.audioItems
@@ -629,7 +629,7 @@ function buildAudioMeterGraphNode(params: {
   fps: number
 }): AudioMeterGraphNode {
   const { transitions, fps } = params
-  const tracks = resolveEffectiveTrackStates(params.tracks)
+  const tracks = resolveEnabledEffectiveTracks(params.tracks)
   const items = tracks.flatMap((track) => track.items)
   const renderPlan = resolveCompositionRenderPlan({ tracks, transitions })
   const audioItems = renderPlan.audioItems

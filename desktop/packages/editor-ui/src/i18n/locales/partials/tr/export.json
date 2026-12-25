@@ -258,6 +258,14 @@
           "title": "Yerel Motor hazır",
           "detail": "Yerel motor bu kompozisyonu doğrudan diske işleyip kodlamaya hazır."
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "Yerel dışa aktarıcı yalnızca ses dışa aktarmayı desteklemez. Bunun yerine bir video dışa aktarma biçimi seçin.",
+        "deliveryCodecUnsupported": "Seçilen teslimat kodeği ({{codec}}) yerel dışa aktarıcı tarafından desteklenmiyor.",
+        "invalidResolution": "Geçersiz çözünürlük",
+        "invalidFps": "Geçersiz kare hızı (1-120 arasında olmalıdır)",
+        "containerUnsupported": "Seçilen {{container}} biçimi yerel dışa aktarıcı tarafından desteklenmiyor. Farklı bir biçim veya kodek deneyin.",
+        "noSupportedVideoCodecs": "Yerel dışa aktarıcıda desteklenen video kodeği bulunamadı"
       }
     }
   }

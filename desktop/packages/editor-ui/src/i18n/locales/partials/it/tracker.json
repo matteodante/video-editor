@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Aggancio {{percent}}%",
-      "occluded": "Occluso",
       "tracking": "Tracciamento fotogramma {{frame}}"
     }
   }

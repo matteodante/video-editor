@@ -17,8 +17,6 @@
     "loading": "文字起こしを読み込み中…",
     "wordsSelected_one": "{{count}} 語を選択中",
     "wordsSelected_other": "{{count}} 語を選択中",
-    "selectHint": "単語をクリックするとその位置へ移動し、ドラッグで選択します。",
-    "deleteSelection": "削除",
     "toastRemoved": "削除したマーク済み箇所: {{count}}",
     "toastNothingRemoved": "削除されたものはありません",
     "toastRemoveFailed": "選択した単語を削除できませんでした",

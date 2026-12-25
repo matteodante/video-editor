@@ -71,40 +71,6 @@ export function buildSubCompositionInput(composition: SubComposition): Compositi
   )
 }
 
-export function collectSubCompositionMediaIds(
-  compositionId: string,
-  compositionById: Record<string, SubComposition | undefined>,
-): string[] {
-  const mediaIds = new Set<string>()
-  const visited = new Set<string>()
-
-  const visit = (currentCompositionId: string) => {
-    if (visited.has(currentCompositionId)) {
-      return
-    }
-
-    visited.add(currentCompositionId)
-
-    const composition = compositionById[currentCompositionId]
-    if (!composition) {
-      return
-    }
-
-    for (const item of composition.items) {
-      if (item.mediaId) {
-        mediaIds.add(item.mediaId)
-      }
-
-      if (item.type === 'composition' && item.compositionId) {
-        visit(item.compositionId)
-      }
-    }
-  }
-
-  visit(compositionId)
-  return [...mediaIds]
-}
-
 export function buildSubCompositionPreviewSignature(
   compositionId: string,
   compositionById: Record<string, SubComposition | undefined>,

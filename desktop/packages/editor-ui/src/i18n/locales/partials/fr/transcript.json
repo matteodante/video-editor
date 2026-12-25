@@ -17,8 +17,6 @@
     "loading": "Chargement de la transcription…",
     "wordsSelected_one": "{{count}} mot sélectionné",
     "wordsSelected_other": "{{count}} mots sélectionnés",
-    "selectHint": "Cliquez sur un mot pour y accéder ; faites glisser pour sélectionner.",
-    "deleteSelection": "Supprimer",
     "toastRemoved": "Passages marqués supprimés : {{count}}",
     "toastNothingRemoved": "Rien n’a été supprimé",
     "toastRemoveFailed": "Impossible de supprimer les mots sélectionnés",

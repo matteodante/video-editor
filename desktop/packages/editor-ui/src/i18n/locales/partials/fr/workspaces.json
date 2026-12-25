@@ -10,8 +10,6 @@
     "manageWorkspaces": "Gérer les espaces de travail et les panneaux",
     "dockLayoutTitle": "Disposition des panneaux",
     "resetPreset": "Réinitialiser",
-    "dragHint": "Glissez les panneaux entre les zones d’ancrage pour personnaliser cet espace.",
-    "emptyZone": "Déposer un panneau ici",
     "zones": {
       "left": "Dock gauche",
       "center": "Centre",

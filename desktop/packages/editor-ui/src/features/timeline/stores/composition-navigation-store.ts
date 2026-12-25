@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { hasActiveTimeRemap } from '@/shared/utils/media-utils'
 import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timeline'
 import type { AudioEqSettings } from '@/types/audio'
 import type { Transition } from '@/types/transition'
@@ -243,18 +244,6 @@ function findSyncedCompositeWrapper(
       (item) => referenceFrame >= item.from && referenceFrame < item.from + item.durationInFrames,
     ) ??
     candidates[0]!
-  )
-}
-
-function hasActiveTimeRemap(
-  wrapper: TimelineItem,
-  keyframesByItemId: Record<string, ItemKeyframes | undefined>,
-): boolean {
-  if (wrapper.type !== 'composition') return false
-  if (wrapper.timeRemap !== undefined) return true
-  const entry = keyframesByItemId[wrapper.id]
-  return Boolean(
-    entry?.properties.some((prop) => prop.property === 'timeRemap' && prop.keyframes.length > 0),
   )
 }
 

@@ -20,7 +20,9 @@
     "moveUp": "上移效果",
     "moveDown": "下移效果",
     "editInColor": "在调色中编辑",
-    "editInWarp": "在跟踪与变形中编辑"
+    "editInWarp": "在跟踪与变形中编辑",
+    "modifiedFromDefaults": "已修改默认值",
+    "resetParameterToDefault": "将 {{parameter}} 重置为默认值"
   },
   "section": {
     "addEffect": "添加效果",
@@ -42,7 +44,9 @@
     "channelRed": "红",
     "channelGreen": "绿",
     "channelBlue": "蓝",
-    "multiPointHint": "点击 {{channel}} 曲线以添加控制点。双击控制点可将其删除。"
+    "multiPointHint": "点击 {{channel}} 曲线以添加控制点。双击控制点可将其删除。",
+    "editorAriaLabel": "{{channel}} 曲线编辑器",
+    "pointAriaLabel": "{{channel}} 曲线控制点 {{index}}"
   },
   "wheels": {
     "adjustWheel": "调整{{name}}色轮",

@@ -20,7 +20,9 @@
     "moveUp": "Subir efecto",
     "moveDown": "Bajar efecto",
     "editInColor": "Editar en Color",
-    "editInWarp": "Editar en Seguimiento y Deformación"
+    "editInWarp": "Editar en Seguimiento y Deformación",
+    "modifiedFromDefaults": "Modificado respecto a los valores predeterminados",
+    "resetParameterToDefault": "Restablecer {{parameter}} al valor predeterminado"
   },
   "section": {
     "addEffect": "Agregar efecto",
@@ -42,7 +44,9 @@
     "channelRed": "Rojo",
     "channelGreen": "Verde",
     "channelBlue": "Azul",
-    "multiPointHint": "Haz clic en la curva {{channel}} para añadir un punto. Haz doble clic en un punto para eliminarlo."
+    "multiPointHint": "Haz clic en la curva {{channel}} para añadir un punto. Haz doble clic en un punto para eliminarlo.",
+    "editorAriaLabel": "Editor de curva {{channel}}",
+    "pointAriaLabel": "Punto {{index}} de la curva {{channel}}"
   },
   "wheels": {
     "adjustWheel": "Ajustar rueda de {{name}}",

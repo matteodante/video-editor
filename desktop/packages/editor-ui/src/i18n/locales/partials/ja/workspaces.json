@@ -10,8 +10,6 @@
     "manageWorkspaces": "ワークスペースとパネルドックを管理",
     "dockLayoutTitle": "ドックレイアウト",
     "resetPreset": "リセット",
-    "dragHint": "パネルをドック領域間でドラッグしてワークスペースをカスタマイズできます。",
-    "emptyZone": "ここにパネルをドロップ",
     "zones": {
       "left": "左ドック",
       "center": "中央",

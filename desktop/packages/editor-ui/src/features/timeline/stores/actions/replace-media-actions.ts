@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
+import type { ReplacedClipMediaInfo } from '@editor/host-bridge'
+import { getEditorExtensions } from '@/extensions'
 import type { MediaMetadata } from '@/types/storage'
 import type { TimelineItem } from '@/types/timeline'
 import { i18n } from '@/i18n'
@@ -96,6 +98,22 @@ export function computeReplacedClipMediaUpdates(
     reverseConformPreviewFps: undefined,
     reverseConformStatus: undefined,
     reverseConformLocalStart: undefined,
+  }
+
+  const nextMediaInfo: ReplacedClipMediaInfo = {
+    id: newMedia.id,
+    mimeType: newMedia.mimeType,
+    ...(newMedia.width > 0 ? { width: newMedia.width } : {}),
+    ...(newMedia.height > 0 ? { height: newMedia.height } : {}),
+  }
+  const extensionPatch = getEditorExtensions().clearMediaBoundItemFields?.(
+    item as unknown as Record<string, unknown>,
+    nextMediaInfo,
+  )
+  if (extensionPatch) {
+    for (const [key, value] of Object.entries(extensionPatch)) {
+      updates[key] = value === null ? undefined : value
+    }
   }
 
   const shouldUpdateLabel =
@@ -196,6 +214,16 @@ export function replaceClipMedia(itemId: string, newMediaId: string): boolean {
   const timelineFps = useTimelineSettingsStore.getState().fps
   const oldMedia = mediaState.mediaById[anchor.mediaId]
   const entries: ProjectItemUpdateEntry[] = []
+  const replacedTargets: Array<{
+    item: Record<string, unknown>
+    nextMedia: ReplacedClipMediaInfo
+  }> = []
+  const nextMediaInfo: ReplacedClipMediaInfo = {
+    id: newMedia.id,
+    mimeType: newMedia.mimeType,
+    ...(newMedia.width > 0 ? { width: newMedia.width } : {}),
+    ...(newMedia.height > 0 ? { height: newMedia.height } : {}),
+  }
   const replacedSet = new Set(unlockedIds)
 
   // If replacing only a compatible subset causes mediaId to diverge from remaining linked partners
@@ -225,6 +253,10 @@ export function replaceClipMedia(itemId: string, newMediaId: string): boolean {
       ? { ...result.updates, linkedGroupId: undefined }
       : result.updates
     entries.push({ itemId: targetId, updates: nextUpdates })
+    replacedTargets.push({
+      item: targetItem as unknown as Record<string, unknown>,
+      nextMedia: nextMediaInfo,
+    })
   }
 
   if (shouldUnlinkReplaced && unreplacedLinkedPartners.length === 1) {
@@ -248,6 +280,7 @@ export function replaceClipMedia(itemId: string, newMediaId: string): boolean {
     ...(Object.keys(mediaMap).length > 0 ? { media: mediaMap } : {}),
   })
   if (applied) {
+    getEditorExtensions().onClipMediaReplaced?.(replacedTargets)
     requestPostEditWarmForItems(unlockedIds)
   }
   return applied

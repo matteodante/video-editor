@@ -34,7 +34,13 @@
       "shadowFitCamera": "Fit Camera Region",
       "parent": "Parent layer",
       "noParent": "None",
-      "name": "Light Name"
+      "name": "Light Name",
+      "defaultNames": {
+        "point": "Point Light",
+        "spot": "Spot Light",
+        "directional": "Directional Light",
+        "ambient": "Ambient Light"
+      }
     },
     "extrusion": {
       "title": "3D Extrusion",

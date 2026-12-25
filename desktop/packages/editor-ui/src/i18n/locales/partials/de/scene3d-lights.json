@@ -34,7 +34,13 @@
       "shadowFitCamera": "An Kamerabereich anpassen",
       "parent": "Übergeordnete Ebene",
       "noParent": "Keine",
-      "name": "Name des Lichts"
+      "name": "Name des Lichts",
+      "defaultNames": {
+        "point": "Punktlicht",
+        "spot": "Spotlicht",
+        "directional": "Gerichtetes Licht",
+        "ambient": "Umgebungslicht"
+      }
     },
     "extrusion": {
       "title": "3D-Extrusion",

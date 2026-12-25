@@ -10,8 +10,6 @@
     "manageWorkspaces": "Gerenciar espaços de trabalho e painéis",
     "dockLayoutTitle": "Layout dos painéis",
     "resetPreset": "Redefinir",
-    "dragHint": "Arraste os painéis entre zonas de encaixe para personalizar este espaço.",
-    "emptyZone": "Solte um painel aqui",
     "zones": {
       "left": "Dock esquerdo",
       "center": "Centro",

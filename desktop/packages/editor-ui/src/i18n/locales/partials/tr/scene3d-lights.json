@@ -34,7 +34,13 @@
       "shadowFitCamera": "Kamera Bölgesine Uydur",
       "parent": "Üst katman",
       "noParent": "Yok",
-      "name": "Işık adı"
+      "name": "Işık adı",
+      "defaultNames": {
+        "point": "Nokta Işığı",
+        "spot": "Spot Işığı",
+        "directional": "Yönlü Işık",
+        "ambient": "Ortam Işığı"
+      }
     },
     "extrusion": {
       "title": "3B Ekstrüzyon",

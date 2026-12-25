@@ -6,6 +6,5 @@ export {
   buildSubCompositionInput,
   buildSubCompositionPreviewSignature,
   buildSubCompositionThumbnailProjectJson,
-  collectSubCompositionMediaIds,
   getSubCompositionThumbnailFrame,
 } from '../utils/sub-composition-preview'

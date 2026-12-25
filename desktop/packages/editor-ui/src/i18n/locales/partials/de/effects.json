@@ -20,7 +20,9 @@
     "moveUp": "Effekt nach oben verschieben",
     "moveDown": "Effekt nach unten verschieben",
     "editInColor": "In Color bearbeiten",
-    "editInWarp": "In Tracking & Verkrümmen bearbeiten"
+    "editInWarp": "In Tracking & Verkrümmen bearbeiten",
+    "modifiedFromDefaults": "Von Standardwerten geändert",
+    "resetParameterToDefault": "{{parameter}} auf Standard zurücksetzen"
   },
   "section": {
     "addEffect": "Effekt hinzufügen",
@@ -42,7 +44,9 @@
     "channelRed": "Rot",
     "channelGreen": "Grün",
     "channelBlue": "Blau",
-    "multiPointHint": "Klicke auf die {{channel}}-Kurve, um einen Punkt hinzuzufügen. Doppelklicke auf einen Punkt, um ihn zu entfernen."
+    "multiPointHint": "Klicke auf die {{channel}}-Kurve, um einen Punkt hinzuzufügen. Doppelklicke auf einen Punkt, um ihn zu entfernen.",
+    "editorAriaLabel": "{{channel}}-Kurveneditor",
+    "pointAriaLabel": "{{channel}}-Kurvenpunkt {{index}}"
   },
   "wheels": {
     "adjustWheel": "{{name}}-Rad anpassen",
@@ -200,7 +204,8 @@
     "lumaSoftness": "Luma-Weichheit",
     "invertMask": "Maske umkehren",
     "showMask": "Maske anzeigen",
-    "threshold": "Schwelle"
+    "threshold": "Schwellenwert",
+    "brightness": "Helligkeit"
   },
   "options": {
     "fire": "Feuer",

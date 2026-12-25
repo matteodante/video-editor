@@ -18,8 +18,6 @@ import {
   Info,
   ListPlus,
   Loader2,
-  Pause,
-  Play,
   Trash2,
   X,
 } from 'lucide-react'
@@ -34,10 +32,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Slider } from '@/components/ui/slider'
 import { Textarea } from '@/components/ui/textarea'
 import { getMusicgenModelDefinition } from '@/shared/utils/musicgen-models'
-import { useMediaPlaybackControls } from '@/shared/media/use-media-playback-controls'
 import {
   getStoredTtsEngine,
   setStoredTtsEngine,
@@ -84,6 +80,7 @@ import {
 } from '../services/musicgen-service'
 import { insertGeneratedAudioOnNewTrack } from '../utils/insert-generated-audio'
 import { getLanguageDisplayName, insertTextAtCursor } from '../utils/tts-ui-helpers'
+import { MiniAudioPlayer } from './tts-result-preview'
 
 const MUSIC_PROMPT_PRESETS = [
   {
@@ -284,88 +281,6 @@ function formatBytes(bytes: number): string {
   if (kb < 1024) return `${kb.toFixed(1)} KB`
   return `${(kb / 1024).toFixed(1)} MB`
 }
-
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
-const MiniAudioPlayer = memo(function MiniAudioPlayer({ src }: { src: string }) {
-  const audioRef = useRef<HTMLAudioElement>(null)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
-  const [isSeeking, setIsSeeking] = useState(false)
-  const isSeekingRef = useRef(false)
-  isSeekingRef.current = isSeeking
-
-  useEffect(() => {
-    const el = audioRef.current
-    if (!el) return
-
-    const onPlay = () => setIsPlaying(true)
-    const onPause = () => setIsPlaying(false)
-    const onTimeUpdate = () => {
-      if (!isSeekingRef.current) setCurrentTime(el.currentTime)
-    }
-    const onLoaded = () => setDuration(el.duration)
-    const onEnded = () => {
-      setIsPlaying(false)
-      setCurrentTime(0)
-    }
-
-    el.addEventListener('play', onPlay)
-    el.addEventListener('pause', onPause)
-    el.addEventListener('timeupdate', onTimeUpdate)
-    el.addEventListener('loadedmetadata', onLoaded)
-    el.addEventListener('ended', onEnded)
-
-    return () => {
-      el.pause()
-      el.removeEventListener('play', onPlay)
-      el.removeEventListener('pause', onPause)
-      el.removeEventListener('timeupdate', onTimeUpdate)
-      el.removeEventListener('loadedmetadata', onLoaded)
-      el.removeEventListener('ended', onEnded)
-    }
-  }, [])
-
-  const { togglePlay, seekToPercent } = useMediaPlaybackControls(audioRef, duration, setCurrentTime)
-
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0
-
-  return (
-    <div className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/30 px-1.5 py-1">
-      <audio ref={audioRef} src={src} preload="metadata" />
-      <button
-        type="button"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-        onClick={togglePlay}
-        aria-label={isPlaying ? i18n.t('preview.player.pause') : i18n.t('preview.player.play')}
-      >
-        {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3 ml-px" />}
-      </button>
-      <Slider
-        value={[progressPercent]}
-        onValueChange={(values) => {
-          setIsSeeking(true)
-          seekToPercent(values)
-        }}
-        onValueCommit={() => setIsSeeking(false)}
-        max={100}
-        step={0.1}
-        className="min-w-0 flex-1"
-        aria-label={i18n.t('editor.tts.seek')}
-      />
-      <span className="shrink-0 select-none font-mono text-[10px] tabular-nums text-muted-foreground">
-        {formatTime(currentTime)}
-        <span className="text-muted-foreground/40"> / </span>
-        {formatTime(duration)}
-      </span>
-    </div>
-  )
-})
 
 export const AiPanel = memo(function AiPanel() {
   const { t } = useTranslation()

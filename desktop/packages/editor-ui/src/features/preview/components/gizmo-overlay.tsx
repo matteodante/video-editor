@@ -2,6 +2,7 @@ import { useMemo, useCallback, useRef, useEffect, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useSettingsStore } from '@/features/preview/deps/settings'
@@ -378,16 +379,17 @@ export function GizmoOverlay({
       ),
     ),
   )
+  const { t } = useTranslation()
   const keyframesByItemId = useKeyframesStore((s) => s.keyframesByItemId)
   const itemLabelById = useMemo(
     () =>
       new Map(
         itemsSnapshot.map((item) => [
           item.id,
-          item.label || item.type || 'the source layer',
+          item.label || item.type || t('preview.gizmo.sourceLayerFallback'),
         ]),
       ),
-    [itemsSnapshot],
+    [itemsSnapshot, t],
   )
   const positionLinkByItemId = useMemo(() => {
     const links = new Map<string, ReturnType<typeof getPositionLinkOwner>>()
@@ -401,12 +403,12 @@ export function GizmoOverlay({
     (itemId: string) => {
       const link = positionLinkByItemId.get(itemId)
       if (!link) return null
-      const sourceLabel = itemLabelById.get(link.sourceItemId) ?? 'the source layer'
+      const sourceLabel = itemLabelById.get(link.sourceItemId) ?? t('preview.gizmo.sourceLayerFallback')
       return {
-        label: `Position is linked to ${sourceLabel}. Select ${sourceLabel} in Layers to move it, or use Position's link control to unlink.`,
+        label: t('preview.gizmo.positionLinkedGuidance', { source: sourceLabel }),
       }
     },
-    [itemLabelById, positionLinkByItemId],
+    [itemLabelById, positionLinkByItemId, t],
   )
   const showPositionLinkFeedback = useCallback(
     (itemId: string) => {

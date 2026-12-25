@@ -1,3 +1,4 @@
+export { getKeyframePropertyLabel } from '@/features/keyframes/utils/property-i18n'
 export type { AutoKeyframeOperation } from '@/features/keyframes/utils/auto-keyframe'
 export {
   invalidateSessionEvaluations,

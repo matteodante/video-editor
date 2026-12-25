@@ -10,8 +10,6 @@
     "manageWorkspaces": "管理工作区与面板停靠",
     "dockLayoutTitle": "停靠布局",
     "resetPreset": "重置",
-    "dragHint": "在停靠区域之间拖动面板以自定义当前工作区。",
-    "emptyZone": "将面板拖放到此处",
     "zones": {
       "left": "左侧停靠区",
       "center": "中央区域",

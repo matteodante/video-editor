@@ -21,8 +21,8 @@ import {
   itemHasColorGrade,
   pasteGradeWithFeedback,
 } from '../../utils/grade-clipboard-ops'
-import { PROPERTY_LABELS, type AnimatableProperty } from '@/types/keyframe'
-import type { PropertyKeyframes } from '@/types/keyframe'
+import type { AnimatableProperty, PropertyKeyframes } from '@/types/keyframe'
+import { getKeyframePropertyLabel } from '@/features/timeline/deps/keyframes'
 import { formatHotkeyBinding } from '@/config/hotkeys'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 import {
@@ -338,6 +338,7 @@ function GradeActions({ t }: { t: ReturnType<typeof useTranslation>['t'] }) {
 
 function JoinActions({
   t,
+  hotkeys,
   canJoinSelected,
   hasJoinableLeft,
   hasJoinableRight,
@@ -352,24 +353,26 @@ function JoinActions({
 
   if (!hasJoinOption) return null
 
+  const joinShortcut = formatHotkeyBinding(hotkeys.JOIN_ITEMS)
+
   return (
     <>
       {showJoinLeft && (
         <ContextMenuItem onClick={onJoinLeft}>
           {t('timeline.contextMenu.joinWithPrevious')}
-          <ContextMenuShortcut>J</ContextMenuShortcut>
+          <ContextMenuShortcut>{joinShortcut}</ContextMenuShortcut>
         </ContextMenuItem>
       )}
       {showJoinRight && (
         <ContextMenuItem onClick={onJoinRight}>
           {t('timeline.contextMenu.joinWithNext')}
-          <ContextMenuShortcut>J</ContextMenuShortcut>
+          <ContextMenuShortcut>{joinShortcut}</ContextMenuShortcut>
         </ContextMenuItem>
       )}
       {canJoinSelected && (
         <ContextMenuItem onClick={onJoinSelected}>
           {t('timeline.contextMenu.joinSelected')}
-          <ContextMenuShortcut>J</ContextMenuShortcut>
+          <ContextMenuShortcut>{joinShortcut}</ContextMenuShortcut>
         </ContextMenuItem>
       )}
       <ContextMenuSeparator />
@@ -431,7 +434,7 @@ function KeyframeActions({
           <ContextMenuSeparator />
           {propertiesWithKeyframes.map(({ property }) => (
             <ContextMenuItem key={property} onClick={() => onClearPropertyKeyframes?.(property)}>
-              {PROPERTY_LABELS[property]}
+              {getKeyframePropertyLabel(t, property)}
             </ContextMenuItem>
           ))}
         </ContextMenuSubContent>
@@ -770,7 +773,7 @@ function CompositionActions({
   )
 }
 
-function DestructiveActions({ t, isSelected, onRippleDelete, onDelete }: DestructiveActionsProps) {
+function DestructiveActions({ t, hotkeys, isSelected, onRippleDelete, onDelete }: DestructiveActionsProps) {
   return (
     <>
       <ContextMenuItem
@@ -779,7 +782,7 @@ function DestructiveActions({ t, isSelected, onRippleDelete, onDelete }: Destruc
         className="text-destructive focus:text-destructive"
       >
         {t('timeline.contextMenu.rippleDelete')}
-        <ContextMenuShortcut>Ctrl+Del</ContextMenuShortcut>
+        <ContextMenuShortcut>{formatHotkeyBinding(hotkeys.RIPPLE_DELETE)}</ContextMenuShortcut>
       </ContextMenuItem>
       <ContextMenuItem
         onClick={onDelete}
@@ -787,7 +790,7 @@ function DestructiveActions({ t, isSelected, onRippleDelete, onDelete }: Destruc
         className="text-destructive focus:text-destructive"
       >
         {t('common.delete')}
-        <ContextMenuShortcut>Del</ContextMenuShortcut>
+        <ContextMenuShortcut>{formatHotkeyBinding(hotkeys.DELETE_SELECTED)}</ContextMenuShortcut>
       </ContextMenuItem>
     </>
   )

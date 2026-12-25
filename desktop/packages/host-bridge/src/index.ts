@@ -142,6 +142,7 @@ export type {
   MediaLifecycleExtension,
   MissingExtensionFile,
   PreviewOverlayProps,
+  ReplacedClipMediaInfo,
   SdkExtension,
   TelemetryExtension,
 } from './extensions'

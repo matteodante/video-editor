@@ -8,7 +8,6 @@
     "undo": "撤销",
     "showDetails": "显示详情",
     "hideDetails": "隐藏详情",
-    "viewOnGitHub": "在 GitHub 上查看",
     "docs": "文档",
     "newProject": "新建项目",
     "importProject": "导入项目",
@@ -42,7 +41,6 @@
       "heightInteger": "高度必须是整数",
       "heightMin": "高度至少为 240px",
       "heightMax": "高度最多为 4320px（8K）",
-      "fpsInteger": "帧率必须是整数",
       "fpsMin": "帧率至少为 1",
       "fpsMax": "帧率最多为 240",
       "fpsUnsupported": "帧率应为受支持的帧率",
@@ -61,7 +59,6 @@
       "canUndo": "你可以在接下来的几秒内撤销此操作。"
     },
     "card": {
-      "doubleClickToOpen": "双击打开",
       "openInEditor": "在编辑器中打开",
       "editSettings": "编辑设置",
       "duplicate": "复制",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "这将永久删除 {{count}} 个项目以及仅由它们引用的所有媒体。此操作无法撤销。",
       "deleteForeverConfirmDescription": "这将永久删除\"{{name}}\"以及仅由它引用的所有媒体。此操作无法撤销。"
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "重试成功——所有项目均已迁移。",
-      "retryStillFailing_one": "重试已完成，但仍有 {{count}} 个项目失败。",
-      "retryStillFailing_other": "重试已完成，但仍有 {{count}} 个项目失败。",
-      "retryFailed": "重试失败",
-      "retrying": "正在重试迁移...",
-      "failedCount_one": "{{count}} 个项目无法迁移",
-      "failedCount_other": "{{count}} 个项目无法迁移",
-      "retryHint": "重试以复制旧数据库中仍缺失的内容。"
-    },
     "workspaceGate": {
       "pickTitle": "选择你的工作区文件夹",
       "pickDescription": "Video Editor 将你的所有项目、媒体和缓存作为普通文件存储在你控制的文件夹中。选择磁盘上的任意文件夹——你的项目将存放在那里。",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "未授予权限。请选择一个文件夹并允许读写访问后继续。",
       "folderPickFailed": "Video Editor 无法打开该文件夹。请尝试选择一个可编辑的普通文件夹，并授予读写访问权限。",
       "temporaryFolder": "此文件夹是系统临时文件夹：系统可能会将其删除，您的项目也会随之丢失。请选择其他文件夹。",
-      "unreachableFolder": "无法打开工作区文件夹“{{name}}”：它已被移动、重命名或删除，或无法写入。请选择一个文件夹。"
+      "unreachableFolder": "无法打开工作区文件夹“{{name}}”：它已被移动、重命名或删除，或无法写入。请选择一个文件夹。",
+      "workspacesHeading": "工作区"
     },
     "workspaceOwner": {
-      "title": "此文件夹已在另一个 Video Editor 窗口中打开",
-      "heldSince": "{{holder}}从 {{time}} 起一直打开着此文件夹。",
       "holderDesktop": "这台 Mac 上的 Video Editor 应用",
       "stale": "它已超过一分钟没有发出信号，因此不再运行。你可以接管。",
       "takeOver": "接管",

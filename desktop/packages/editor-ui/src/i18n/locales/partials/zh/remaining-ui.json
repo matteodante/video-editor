@@ -18,10 +18,6 @@
     }
   },
   "projects": {
-    "legacyMigrationErrors": {
-      "retryStillFailing": "重试仍有 {{count}} 个错误。",
-      "failedCount": "{{count}} 个迁移错误"
-    },
     "list": {
       "movedToTrashCount": "已将 {{count}} 个项目移至回收站。",
       "selectedCount": "已选择 {{count}} 个",

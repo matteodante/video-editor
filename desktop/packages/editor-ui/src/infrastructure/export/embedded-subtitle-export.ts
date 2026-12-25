@@ -1,6 +1,7 @@
 import type { CompositionInputProps } from '@/types/export'
 import type { SubtitleCue } from '@editor/host-bridge'
 import type { SubtitleSegmentItem, TextItem, TimelineItem } from '@/types/timeline'
+import { isItemEnabled } from '@/shared/utils/media-utils'
 import { coalesceSplitSubtitleCues, type SubtitleCueFragment } from '@/shared/utils/subtitles'
 
 function isSubtitleItem(item: TimelineItem): item is SubtitleSegmentItem {
@@ -26,6 +27,7 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
     if (track.visible === false) continue
 
     for (const item of track.items ?? []) {
+      if (!isItemEnabled(item)) continue
       const itemStartSeconds = item.from / fps
       const itemEndSeconds = (item.from + item.durationInFrames) / fps
 

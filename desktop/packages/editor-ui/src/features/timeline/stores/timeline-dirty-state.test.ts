@@ -40,7 +40,7 @@ import {
 } from './timeline-persistence'
 import { moveItem } from './actions/item-actions'
 import { addMarker, setInPoint, setOutPoint } from './actions/marker-actions'
-import { applySpeedCurve } from '@/studio/speed/actions'
+import { setSpeedCurve } from '@/studio/speed/actions'
 
 function makeTrack(): TimelineTrack {
   return {
@@ -120,8 +120,8 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
   })
 
-  it('marks dirty when clearing a speed curve via applySpeedCurve(id, null)', async () => {
-    await applySpeedCurve('vid-1', {
+  it('marks dirty when clearing a speed curve via setSpeedCurve(id, null)', async () => {
+    await setSpeedCurve('vid-1', {
       keys: [
         { frame: 0, speed: 0.5 },
         { frame: 60, speed: 1.5 },
@@ -130,7 +130,7 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     useTimelineSettingsStore.getState().markClean()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
 
-    await applySpeedCurve('vid-1', null)
+    await setSpeedCurve('vid-1', null)
     expect(useItemsStore.getState().itemById['vid-1']?.speedCurve).toBeUndefined()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
   })

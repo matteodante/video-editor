@@ -302,5 +302,44 @@ describe('smart copy of a timeline with subtitle items', () => {
       eligible: false,
       reason: 'visual-processing',
     })
+
+    const disabledVideo = { ...clip, enabled: false } as unknown as TimelineItem
+    expect(assessSmartCopyEligibility({ ...baseCtx(), items: [disabledVideo] })).toMatchObject({
+      eligible: false,
+      reason: 'timeline-layout',
+    })
+
+    const linkedVideo = { ...clip, linkedGroupId: 'grp-1' } as unknown as TimelineItem
+    const disabledLinkedAudio = {
+      id: 'aud-1',
+      type: 'audio',
+      trackId: 't-a',
+      mediaId: 'm1',
+      from: 0,
+      durationInFrames: 180,
+      sourceStart: 0,
+      sourceEnd: 180,
+      linkedGroupId: 'grp-1',
+      enabled: false,
+    } as unknown as TimelineItem
+    const audioTrack = {
+      id: 't-a',
+      name: 'A1',
+      kind: 'audio',
+      visible: true,
+      muted: false,
+      solo: false,
+      items: [disabledLinkedAudio],
+    } as unknown as TimelineTrack
+    expect(
+      assessSmartCopyEligibility({
+        ...baseCtx(),
+        items: [linkedVideo, disabledLinkedAudio],
+        tracks: [track, audioTrack],
+      }),
+    ).toMatchObject({
+      eligible: false,
+      reason: 'timeline-layout',
+    })
   })
 })

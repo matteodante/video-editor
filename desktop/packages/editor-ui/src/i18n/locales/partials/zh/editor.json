@@ -113,16 +113,17 @@
       "animateSelectedClip": "在 Motion 中为“{{name}}”制作动画",
       "animateSelectedClips": "在 Motion 中为 {{count}} 个片段制作动画",
       "newEmptyComposition": "新建空合成",
-      "emptyWithClipDescription": "将 Main 时间线中选中的片段转为 Motion 合成，或从空白画布开始。"
+      "emptyWithClipDescription": "将 Main 时间线中选中的片段转为 Motion 合成，或从空白画布开始。",
+      "layerName": "图层名称",
+      "nullObjectNonRendering": "空对象（不渲染）",
+      "parentForLayer": "{{name}} 的父级",
+      "parentPickWhipForLayer": "{{name}} 的父级关联绳",
+      "parentPickWhipHelp": "拖动到父级图层。Shift：对齐位置。Alt：使用局部姿态。Ctrl/Cmd+点击：解除关联。",
+      "shiftToggleAllLayers": "按住 Shift 点击以展开或折叠所有图层"
     },
     "miniTimeline": {
       "inPoint": "入点",
       "outPoint": "出点"
-    },
-    "animateTimeline": {
-      "label": "动画时间线",
-      "noClip": "没有可动画的片段",
-      "animatedClip": "有动画"
     },
     "colorTimeline": {
       "label": "调色时间线",
@@ -294,14 +295,6 @@
       "descriptionProperty": "从所选 {{count}} 个项目清除 {{property}} 关键帧吗？",
       "descriptionAll": "从所选 {{count}} 个项目清除所有关键帧吗？"
     },
-    "projectUpgradeDialog": {
-      "title": "打开前升级项目",
-      "versionMismatch": "<strong>{{projectName}}</strong> 使用项目架构 v{{storedSchemaVersion}} 保存，但此版本需要 v{{currentSchemaVersion}}。",
-      "explanation": "Video Editor 可以在加载编辑器之前为你升级它。会先创建升级前的备份，以便在出现问题时恢复旧数据。",
-      "backupCopy": "备份副本：<strong>{{backupName}}</strong>",
-      "creatingBackup": "正在创建备份...",
-      "confirm": "创建备份并升级"
-    },
     "autoSave": {
       "failed": "自动保存失败",
       "finishCurrentEdit": "请先完成当前编辑，再保存或导出。",
@@ -392,7 +385,9 @@
       "dockToPreview": "停靠到预览",
       "expandFullColumn": "展开为整列",
       "showPanel": "显示属性面板",
-      "clipsSelected": "已选择 {{count}} 个剪辑"
+      "clipsSelected": "已选择 {{count}} 个剪辑",
+      "composition": "合成",
+      "layer": "图层"
     },
     "markerPanel": {
       "notFound": "未找到标记",
@@ -417,7 +412,6 @@
       "canvas": "画布",
       "swap": "交换",
       "background": "背景",
-      "resetToBlack": "重置为黑色",
       "duration": "时长",
       "compositionDuration": "合成时长",
       "switchToSeconds": "切换为秒",
@@ -426,23 +420,21 @@
       "frameRate": "帧率",
       "totalFrames": "总帧数",
       "composition": "合成",
-      "matchProject": "匹配项目",
-      "matchProjectBackground": "匹配项目背景"
+      "matchProject": "匹配项目"
     },
     "clipPanel": {
-      "tabVideo": "视频",
       "tabAudio": "音频",
       "tabEffects": "效果",
       "adjustmentLayerHint": "调整图层上的效果会应用到下方所有轨道的项目。",
       "tabText": "文本",
       "tabAnimation": "动画",
       "tabShape": "形状",
-      "tabProperties": "属性",
-      "tabController": "空对象",
       "tabAnimate": "动画",
       "effectControls": "效果控件",
       "browseEffectsAndPresets": "浏览效果和预设",
-      "timeAndMotionBlur": "时间与动态模糊"
+      "timeAndMotionBlur": "时间与动态模糊",
+      "content": "内容",
+      "tabSubtitles": "字幕"
     },
     "gifSection": {
       "animation": "动画",
@@ -600,7 +592,6 @@
       "maskTypeClip": "裁剪（硬边）",
       "maskTypeAlpha": "Alpha（柔边）",
       "feather": "羽化",
-      "resetFeather": "重置为 10px",
       "resetToDefault": "重置为默认值",
       "invert": "反转",
       "pathLocked": "更改此路径的点之前，请先移除路径关键帧。",
@@ -860,8 +851,6 @@
       "collapsePanel": "收起面板",
       "expandPanel": "展开面板",
       "keyframeEditor": "关键帧编辑器",
-      "hideKeyframeEditor": "隐藏关键帧编辑器",
-      "showKeyframeEditor": "显示关键帧编辑器",
       "templates": "模板",
       "textGroupSingle": "单段",
       "textGroupTwoSpans": "2 段",
@@ -1005,7 +994,6 @@
         "savedNoTrack": "已保存\"{{fileName}}\"，但没有可用的音频轨道。"
       },
       "supertonicUnsupported": "此系统不支持本地 Supertonic TTS 运行时。",
-      "supertonicDescription": "在 WebGPU 或 WASM 上运行的 31 种语言本地 ONNX 语音。",
       "supertonicOption": "Supertonic 3（31 种语言，本地 ONNX）",
       "language": "语言",
       "autoDetectLanguage": "自动检测",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "调色工作区",
-      "dockTitle": "调色",
       "emptyState": "选择要调色的剪辑",
       "adjustmentLayerLabel": "调色"
     },
@@ -1190,6 +1177,9 @@
         "color": "颜色",
         "luminosity": "明度"
       }
+    },
+    "textProperties": {
+      "scale": "缩放"
     }
   },
   "audioEq": {

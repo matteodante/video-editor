@@ -17,7 +17,6 @@
       "noParameters": "オートメーション可能なパラメーターはありません。",
       "reloadSlot": "プラグインを再読み込み",
       "crashedBadge": "クラッシュ（バイパス中）",
-      "bypassedBadge": "バイパス中",
       "openScanner": "プラグインスキャナー…"
     },
     "pdc": {

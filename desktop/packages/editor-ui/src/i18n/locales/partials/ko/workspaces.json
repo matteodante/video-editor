@@ -10,8 +10,6 @@
     "manageWorkspaces": "작업 영역 및 패널 도크 관리",
     "dockLayoutTitle": "도크 레이아웃",
     "resetPreset": "초기화",
-    "dragHint": "패널을 도크 영역 간에 드래그하여 이 작업 영역을 사용자 지정하세요.",
-    "emptyZone": "여기에 패널 놓기",
     "zones": {
       "left": "왼쪽 도크",
       "center": "중앙",

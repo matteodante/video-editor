@@ -1,4 +1,5 @@
 import type { MissingExtensionFile } from '@editor/host-bridge'
+import { hasActiveTimeRemap } from '@/shared/utils/media-utils'
 import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 
@@ -17,19 +18,8 @@ export interface ExportMissingFilesScope {
   readonly keyframes?: ReadonlyArray<{
     readonly itemId: string
     readonly properties?: ReadonlyArray<{ readonly property: string; readonly keyframes?: readonly unknown[] }>
+    readonly lanes?: ReadonlyArray<{ readonly property: string; readonly keyframes?: readonly unknown[] }>
   }>
-}
-
-function hasTimeRemapKeyframes(
-  keyframes: ExportMissingFilesScope['keyframes'],
-  itemId: string,
-): boolean {
-  if (!keyframes || keyframes.length === 0) return false
-  const entry = keyframes.find((kf) => kf.itemId === itemId)
-  if (!entry?.properties) return false
-  return entry.properties.some(
-    (prop) => prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0,
-  )
 }
 
 export function collectMissingExtensionFiles(
@@ -148,7 +138,7 @@ export function collectExportedMissingExtensionFiles(params: {
         const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
         visiting.add(item.compositionId)
         try {
-          if (item.timeRemap !== undefined || hasTimeRemapKeyframes(scopeKeyframes, item.id)) {
+          if (hasActiveTimeRemap(item, scopeKeyframes)) {
             scanScope(comp.tracks ?? [], comp.items, comp.keyframes, 0, Number.POSITIVE_INFINITY, compFps)
           } else {
             const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }

@@ -8,7 +8,6 @@
     "undo": "元に戻す",
     "showDetails": "詳細を表示",
     "hideDetails": "詳細を非表示",
-    "viewOnGitHub": "GitHubで見る",
     "docs": "ドキュメント",
     "newProject": "新規プロジェクト",
     "importProject": "プロジェクトをインポート",
@@ -42,7 +41,6 @@
       "heightInteger": "高さは整数にしてください",
       "heightMin": "高さは240px以上にしてください",
       "heightMax": "高さは4320px（8K）以下にしてください",
-      "fpsInteger": "FPSは整数にしてください",
       "fpsMin": "FPSは1以上にしてください",
       "fpsMax": "FPSは240以下にしてください",
       "fpsUnsupported": "FPSはサポートされているフレームレートにしてください",
@@ -61,7 +59,6 @@
       "canUndo": "数秒間はこの操作を元に戻せます。"
     },
     "card": {
-      "doubleClickToOpen": "ダブルクリックで開く",
       "openInEditor": "エディターで開く",
       "editSettings": "設定を編集",
       "duplicate": "複製",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "{{count}}件のプロジェクトと、それらのみが参照しているメディアが完全に削除されます。この操作は元に戻せません。",
       "deleteForeverConfirmDescription": "「{{name}}」と、それのみが参照しているメディアが完全に削除されます。この操作は元に戻せません。"
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "再試行に成功しました — すべてのアイテムを移行しました。",
-      "retryStillFailing_one": "再試行が完了しましたが、{{count}}件のアイテムがまだ失敗しています。",
-      "retryStillFailing_other": "再試行が完了しましたが、{{count}}件のアイテムがまだ失敗しています。",
-      "retryFailed": "再試行に失敗しました",
-      "retrying": "移行を再試行しています...",
-      "failedCount_one": "{{count}}件のアイテムを移行できませんでした",
-      "failedCount_other": "{{count}}件のアイテムを移行できませんでした",
-      "retryHint": "再試行して、旧データベースから不足しているものをコピーします。"
-    },
     "workspaceGate": {
       "pickTitle": "ワークスペースフォルダを選択",
       "pickDescription": "Video Editorは、すべてのプロジェクト、メディア、キャッシュを、あなたが管理するフォルダ内のプレーンファイルとして保存します。ディスク上の任意のフォルダを選んでください。プロジェクトはそこに保存されます。",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "権限が付与されませんでした。続行するにはフォルダーを選択し、読み書きアクセスを許可してください。",
       "folderPickFailed": "Video Editor はそのフォルダーを開けませんでした。編集できる通常のフォルダーを選び、読み書きアクセスを許可してください。",
       "temporaryFolder": "このフォルダーはシステムの一時フォルダーです。システムに削除されることがあり、プロジェクトも一緒に失われます。別のフォルダーを選んでください。",
-      "unreachableFolder": "ワークスペースフォルダ「{{name}}」を開けませんでした。移動、名前の変更、削除されたか、書き込みできません。フォルダを選んでください。"
+      "unreachableFolder": "ワークスペースフォルダ「{{name}}」を開けませんでした。移動、名前の変更、削除されたか、書き込みできません。フォルダを選んでください。",
+      "workspacesHeading": "ワークスペース"
     },
     "workspaceOwner": {
-      "title": "このフォルダーは別の Video Editor ウィンドウで開かれています",
-      "heldSince": "{{holder}}が{{time}}からこのフォルダーを開いています。",
       "holderDesktop": "この Mac 上の Video Editor アプリ",
       "stale": "1 分以上応答がないため、実行されていません。引き継げます。",
       "takeOver": "引き継ぐ",

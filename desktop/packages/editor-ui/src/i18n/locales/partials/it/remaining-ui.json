@@ -18,10 +18,6 @@
     }
   },
   "projects": {
-    "legacyMigrationErrors": {
-      "retryStillFailing": "Il nuovo tentativo ha ancora {{count}} errori.",
-      "failedCount": "{{count}} errori di migrazione"
-    },
     "list": {
       "movedToTrashCount": "{{count}} progetti spostati nel cestino.",
       "selectedCount": "{{count}} selezionati",

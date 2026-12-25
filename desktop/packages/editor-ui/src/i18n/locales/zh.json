@@ -1,8 +1,5 @@
 {
   "appShell": {
-    "newVersionAvailable": "有新版本可用。请保存你的工作并重新加载。",
-    "saveAndReload": "保存并重新加载",
-    "reloadWithoutSaving": "不保存直接重新加载",
     "dockPanel": "停靠面板"
   },
   "common": {
@@ -19,7 +16,11 @@
     "clearing": "清除中...",
     "queueing": "正在排队...",
     "partial": "部分",
-    "untitledProject": "未命名项目"
+    "untitledProject": "未命名项目",
+    "mixed": "混合",
+    "remove": "移除",
+    "openColorPicker": "打开颜色选择器",
+    "pickColorFromApp": "从应用任意位置吸取颜色"
   },
   "presets": {
     "profile": {
@@ -83,8 +84,6 @@
     "settings": "设置",
     "keyboardShortcuts": "键盘快捷键",
     "keyboardShortcutsAria": "键盘快捷键",
-    "viewOnGitHub": "在 GitHub 上查看",
-    "joinDiscord": "加入 Discord",
     "debugPanel": "调试面板",
     "debugPanelAria": "调试面板",
     "save": "保存",

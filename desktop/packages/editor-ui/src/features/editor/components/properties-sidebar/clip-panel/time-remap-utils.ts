@@ -1,7 +1,8 @@
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { CompositionItem } from '@/types/timeline'
 import { applyAutoKeyframeOperations, setTimeRemap } from '@/features/editor/deps/timeline-store'
-import { getAutoKeyframeOperation, getPropertyKeyframes } from '@/features/editor/deps/keyframes'
+import { getAutoKeyframeOperation } from '@/features/editor/deps/keyframes'
+import { hasActiveTimeRemap } from '@/shared/utils/media-utils'
 
 interface NestedTimeline {
   fps: number
@@ -28,7 +29,7 @@ export function isTimeRemapEnabled(
   item: CompositionItem,
   itemKeyframes: ItemKeyframes | undefined,
 ): boolean {
-  return item.timeRemap !== undefined || getPropertyKeyframes(itemKeyframes, 'timeRemap').length > 0
+  return hasActiveTimeRemap(item, itemKeyframes)
 }
 
 /**

@@ -17,8 +17,6 @@
     "loading": "Carregando transcrição…",
     "wordsSelected_one": "{{count}} palavra selecionada",
     "wordsSelected_other": "{{count}} palavras selecionadas",
-    "selectHint": "Clique em uma palavra para ir até ela; arraste para selecionar.",
-    "deleteSelection": "Excluir",
     "toastRemoved": "Trechos marcados excluídos: {{count}}",
     "toastNothingRemoved": "Nada foi removido",
     "toastRemoveFailed": "Não foi possível remover as palavras selecionadas",

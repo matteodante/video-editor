@@ -8,7 +8,6 @@
     "undo": "Geri al",
     "showDetails": "Ayrıntıları göster",
     "hideDetails": "Ayrıntıları gizle",
-    "viewOnGitHub": "GitHub'da Görüntüle",
     "docs": "Belgeler",
     "newProject": "Yeni Proje",
     "importProject": "Projeyi İçe Aktar",
@@ -42,7 +41,6 @@
       "heightInteger": "Yükseklik tam sayı olmalı",
       "heightMin": "Yükseklik en az 240px olmalı",
       "heightMax": "Yükseklik en fazla 4320px (8K) olmalı",
-      "fpsInteger": "FPS tam sayı olmalı",
       "fpsMin": "FPS en az 1 olmalı",
       "fpsMax": "FPS en fazla 240 olmalı",
       "fpsUnsupported": "FPS desteklenen bir kare hızı olmalı",
@@ -61,7 +59,6 @@
       "canUndo": "Bunu birkaç saniye içinde geri alabilirsiniz."
     },
     "card": {
-      "doubleClickToOpen": "Açmak için çift tıklayın",
       "openInEditor": "Editörde Aç",
       "editSettings": "Ayarları Düzenle",
       "duplicate": "Çoğalt",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "Bu işlem {{count}} projeyi ve yalnızca onların referans verdiği medyaları kalıcı olarak siler. Bu işlem geri alınamaz.",
       "deleteForeverConfirmDescription": "Bu işlem \"{{name}}\" projesini ve yalnızca onun referans verdiği medyaları kalıcı olarak siler. Bu işlem geri alınamaz."
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "Yeniden deneme başarılı; tüm öğeler taşındı.",
-      "retryStillFailing_one": "Yeniden deneme tamamlandı, {{count}} öğe hâlâ başarısız.",
-      "retryStillFailing_other": "Yeniden deneme tamamlandı, {{count}} öğe hâlâ başarısız.",
-      "retryFailed": "Yeniden deneme başarısız",
-      "retrying": "Taşıma yeniden deneniyor...",
-      "failedCount_one": "{{count}} öğe taşınamadı",
-      "failedCount_other": "{{count}} öğe taşınamadı",
-      "retryHint": "Eski veritabanında hâlâ eksik kalanları kopyalamak için yeniden deneyin."
-    },
     "workspaceGate": {
       "pickTitle": "Çalışma alanı klasörünüzü seçin",
       "pickDescription": "Video Editor tüm projelerinizi, medyanızı ve önbelleklerinizi kontrol ettiğiniz bir klasörde düz dosyalar olarak saklar. Diskte herhangi bir klasör seçin; projeleriniz orada yaşar.",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "İzin verilmedi. Devam etmek için bir klasör seçin ve okuma/yazma erişimine izin verin.",
       "folderPickFailed": "Video Editor bu klasörü açamadı. Düzenleyebileceğiniz normal bir klasör deneyin ve okuma/yazma erişimine izin verin.",
       "temporaryFolder": "Bu klasör geçici bir sistem klasörü: sistem onu silebilir ve projeleriniz de onunla birlikte gider. Başka bir klasör seçin.",
-      "unreachableFolder": "“{{name}}” çalışma klasörü açılamadı: taşınmış, yeniden adlandırılmış ya da silinmiş veya yazılamıyor. Bir klasör seçin."
+      "unreachableFolder": "“{{name}}” çalışma klasörü açılamadı: taşınmış, yeniden adlandırılmış ya da silinmiş veya yazılamıyor. Bir klasör seçin.",
+      "workspacesHeading": "Çalışma alanları"
     },
     "workspaceOwner": {
-      "title": "Bu klasör başka bir Video Editor penceresinde açık",
-      "heldSince": "{{holder}} bu klasörü {{time}} tarihinden beri açık tutuyor.",
       "holderDesktop": "Bu Mac’teki Video Editor uygulaması",
       "stale": "Bir dakikadan uzun süredir sinyal vermiyor, yani artık çalışmıyor. Devralabilirsiniz.",
       "takeOver": "Devral",

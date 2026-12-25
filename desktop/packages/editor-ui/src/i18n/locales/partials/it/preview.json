@@ -65,14 +65,7 @@
       "volume": "Volume"
     },
     "stage": {
-      "loadingMedia": "Caricamento media",
       "videoPreview": "Anteprima video",
-      "emptyTitle": "Ancora niente sulla timeline",
-      "emptyDescription": "Importa dei media, trascina una clip sulla timeline, poi premi Spazio per vedere l'anteprima.",
-      "gradeComparisonSplit": "Confronto colore a schermo diviso",
-      "gradeComparisonBefore": "Prima",
-      "gradeComparisonAfter": "Dopo",
-      "gradeComparisonWipe": "Regola il confronto a schermo diviso",
       "selectLayer": "Seleziona livello"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Rilascia sulla timeline",
       "compoundClipsTimeline": "Le clip composte si posizionano meglio sulla timeline.",
-      "presetsTimeline": "I preset di testo e forme si posizionano meglio sulla timeline.",
       "adjustmentLayersTimeline": "I livelli di regolazione si applicano a tutto il fotogramma: posizionali sulla timeline.",
       "placeLayerDescription": "Posiziona questo livello nel punto di rilascio.",
       "dropOneItem": "Rilascia un solo elemento",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Render dell'anteprima",
-        "renderInOut": "Renderizza da In a Out",
-        "renderTimeline": "Renderizza tutta la timeline",
         "clear": "Elimina l'anteprima renderizzata",
         "shortcut": "Render dell'anteprima (da In a Out, o tutta la timeline)",
         "rendering": "Render dell'anteprima {{percent}}%",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Vai al tempo o fotogramma",
       "switchToTimecode": "Passa al timecode",
       "switchToFrames": "Passa ai fotogrammi"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "il livello sorgente",
+      "positionLinkedGuidance": "La posizione è collegata a {{source}}. Seleziona {{source}} in Livelli per spostarla o usa il controllo di collegamento di Posizione per scollegarla."
     }
   }
 }

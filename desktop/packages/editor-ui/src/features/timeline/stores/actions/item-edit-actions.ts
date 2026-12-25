@@ -33,3 +33,4 @@ export {
 } from './edit/rate-stretch-actions'
 export { resolveEffectiveItemSpeed } from './edit/motion-speed-sync'
 export { insertFreezeFrame } from './edit/freeze-frame-actions'
+export { getPlayheadEditFrame } from './edit/shared'

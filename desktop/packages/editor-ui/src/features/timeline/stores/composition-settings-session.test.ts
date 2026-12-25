@@ -5,8 +5,11 @@ import {
   makeTimelineTrack,
   resetTimelineCompositionTestState,
 } from '../test-helpers'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useSessionStore } from './session-store'
+import { useTimelineSettingsStore } from './timeline-settings-store'
 import { setCompositionCanvasSettings, setCompositionDuration } from './actions/composition-editor-actions'
 
 const intro: SubComposition = {
@@ -75,5 +78,24 @@ describe('composition settings edited from the main timeline', () => {
     expect(sent).toEqual([{ op: 'updateComposition', id: 'intro', fps: 60 }])
     expect(composition()?.fps).toBe(60)
     expect(useSessionStore.getState().undoDepth).toBe(depth + 1)
+  })
+
+  it('rescales the active playhead proportionally when active composition FPS changes and on Undo/Redo', async () => {
+    useCompositionNavigationStore.getState().enterComposition('intro', 'Intro')
+    useTimelineSettingsStore.getState().setFps(30)
+    usePlaybackStore.getState().setCurrentFrame(60) // 2.0s at 30fps
+
+    setCompositionCanvasSettings('intro', { fps: 60 })
+    await useSessionStore.getState().flush()
+    expect(useTimelineSettingsStore.getState().fps).toBe(60)
+    expect(usePlaybackStore.getState().currentFrame).toBe(120) // still 2.0s at 60fps
+
+    await useSessionStore.getState().undo()
+    expect(useTimelineSettingsStore.getState().fps).toBe(30)
+    expect(usePlaybackStore.getState().currentFrame).toBe(60)
+
+    await useSessionStore.getState().redo()
+    expect(useTimelineSettingsStore.getState().fps).toBe(60)
+    expect(usePlaybackStore.getState().currentFrame).toBe(120)
   })
 })

@@ -14,6 +14,14 @@ const partialRawLocales = import.meta.glob<string>('./locales/partials/*/*.json'
   query: '?raw',
   import: 'default',
 })
+const uiSourceFiles = import.meta.glob<string>(
+  ['../**/*.ts', '../**/*.tsx', '!../**/*.test.*', '!../**/*.spec.*', '!../**/*.d.ts'],
+  {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  },
+)
 
 function isPlainObject(value: unknown): value is LocaleTree {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -59,6 +67,65 @@ describe('i18n locale deduplication guard (ARCH2-05)', () => {
       }
     }
     expect(collisions).toEqual([])
+  })
+
+  it('keeps identical leaf key sets across all 10 locales', () => {
+    const keysByLang = new Map<string, Set<string>>()
+    for (const lang of SUPPORTED_LANGUAGE_CODES) {
+      const merged = new Set<string>()
+      const baseSlice = JSON.parse(baseRawLocales[`./locales/${lang}.json`] ?? '{}') as LocaleTree
+      for (const key of collectLeafKeys(baseSlice)) merged.add(key)
+      const prefix = `./locales/partials/${lang}/`
+      for (const [rel, rawText] of Object.entries(partialRawLocales)) {
+        if (!rel.startsWith(prefix)) continue
+        const raw = JSON.parse(rawText) as LocaleTree
+        const normalized =
+          rel.endsWith('/effects.json') && !isPlainObject(raw.effects) ? { effects: raw } : raw
+        for (const key of collectLeafKeys(normalized)) merged.add(key)
+      }
+      keysByLang.set(lang, merged)
+    }
+    const enKeys = keysByLang.get('en') ?? new Set<string>()
+    const mismatches: string[] = []
+    for (const lang of SUPPORTED_LANGUAGE_CODES) {
+      if (lang === 'en') continue
+      const langKeys = keysByLang.get(lang) ?? new Set<string>()
+      for (const key of enKeys) {
+        if (!langKeys.has(key)) mismatches.push(`[${lang}] missing ${key}`)
+      }
+      for (const key of langKeys) {
+        if (!enKeys.has(key)) mismatches.push(`[${lang}] extra ${key}`)
+      }
+    }
+    expect(mismatches).toEqual([])
+  })
+
+  it('defines every static t() / i18n.t() key referenced in editor-ui inside en', () => {
+    const enKeys = new Set<string>()
+    const baseSlice = JSON.parse(baseRawLocales['./locales/en.json'] ?? '{}') as LocaleTree
+    for (const key of collectLeafKeys(baseSlice)) enKeys.add(key)
+    for (const [rel, rawText] of Object.entries(partialRawLocales)) {
+      if (!rel.startsWith('./locales/partials/en/')) continue
+      const raw = JSON.parse(rawText) as LocaleTree
+      const normalized =
+        rel.endsWith('/effects.json') && !isPlainObject(raw.effects) ? { effects: raw } : raw
+      for (const key of collectLeafKeys(normalized)) enKeys.add(key)
+    }
+
+    const missing: string[] = []
+    const staticKeyRe = /(?:\bi18n\.t|\bt)\(\s*(['"])([A-Za-z0-9_.-]+)\1/g
+    for (const [rel, source] of Object.entries(uiSourceFiles)) {
+      staticKeyRe.lastIndex = 0
+      let match: RegExpExecArray | null
+      while ((match = staticKeyRe.exec(source)) !== null) {
+        const key = match[2]!
+        if (!key.includes('.')) continue
+        if (!enKeys.has(key) && !enKeys.has(`${key}_one`) && !enKeys.has(`${key}_other`)) {
+          missing.push(`${rel}: ${key}`)
+        }
+      }
+    }
+    expect(missing).toEqual([])
   })
 })
 

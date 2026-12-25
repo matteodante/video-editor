@@ -37,6 +37,8 @@ export function DraftNumberField({ value: stored, onCommit, ...props }: DraftNum
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
         typed.drop()
         event.currentTarget.blur()
       }}

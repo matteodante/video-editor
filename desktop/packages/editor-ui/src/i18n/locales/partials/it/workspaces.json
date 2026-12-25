@@ -10,8 +10,6 @@
     "manageWorkspaces": "Gestisci spazi di lavoro e pannelli",
     "dockLayoutTitle": "Layout pannelli",
     "resetPreset": "Ripristina",
-    "dragHint": "Trascina i pannelli tra le aree dock per personalizzare questo spazio di lavoro.",
-    "emptyZone": "Rilascia qui un pannello",
     "zones": {
       "left": "Dock sinistro",
       "center": "Centro",

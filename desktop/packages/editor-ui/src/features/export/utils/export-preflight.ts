@@ -1,9 +1,10 @@
 import type { ExportCapabilities, MissingExtensionFile } from '@editor/host-bridge'
 import { getEditorExtensions } from '@/extensions'
+import { i18n } from '@/i18n'
 import type { CompositionInputProps, ExtendedExportSettings } from '@/types/export'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { framesToSeconds } from '@/shared/utils/time-utils'
-import { isGifUrl, isWebpUrl } from '@/shared/utils/media-utils'
+import { isGifUrl, isItemEnabled, isWebpUrl } from '@/shared/utils/media-utils'
 import {
   collectExportedMissingExtensionFiles,
   type ExportMissingFilesScope,
@@ -68,7 +69,7 @@ export interface ExportPreflightResult {
 function hasAnimatedImage(tracks: TimelineTrack[]): boolean {
   for (const track of tracks) {
     for (const item of track.items ?? []) {
-      if (item.type !== 'image') continue
+      if (!isItemEnabled(item) || item.type !== 'image') continue
       const label = item.label.toLowerCase()
       if (
         isGifUrl(item.src) ||
@@ -87,6 +88,7 @@ function hasAudibleItem(tracks: TimelineTrack[]): boolean {
   for (const track of tracks) {
     if (track.muted) continue
     for (const item of track.items ?? []) {
+      if (!isItemEnabled(item)) continue
       if (
         (item.type === 'audio' || item.type === 'video') &&
         (!('muted' in item) || item.muted !== true)
@@ -106,7 +108,7 @@ function collectReachableItems(
   const seenItemIds = new Set<string>()
   const rootItems: TimelineItem[] = []
   for (const item of [...tracks.flatMap((track) => track.items ?? []), ...extraItems]) {
-    if (seenItemIds.has(item.id)) continue
+    if (!isItemEnabled(item) || seenItemIds.has(item.id)) continue
     seenItemIds.add(item.id)
     rootItems.push(item)
   }
@@ -116,6 +118,7 @@ function collectReachableItems(
   const visited = new Set<string>()
   const walk = (items: readonly TimelineItem[]) => {
     for (const item of items) {
+      if (!isItemEnabled(item)) continue
       collected.push(item)
       if (item.type === 'composition' && item.compositionId && !visited.has(item.compositionId)) {
         visited.add(item.compositionId)
@@ -174,8 +177,7 @@ async function resolveSettingsForPreflight(
   const exportMode = settings.mode
   if (exportMode === 'audio') {
     return {
-      error:
-        'Audio-only export is not supported by the native exporter. Choose a video export format instead.',
+      error: i18n.t('export.preflight.errors.audioOnlyUnsupported'),
     }
   }
 
@@ -190,14 +192,14 @@ async function resolveSettingsForPreflight(
       !nativeCapabilities.codecs.some((c) => c.trim().toLowerCase() === normalized)
     ) {
       return {
-        error: `The selected delivery codec (${deliveryCodec}) is not supported by the native exporter.`,
+        error: i18n.t('export.preflight.errors.deliveryCodecUnsupported', { codec: deliveryCodec }),
       }
     }
     if (clientSettings.resolution.width <= 0 || clientSettings.resolution.height <= 0) {
-      return { error: 'Invalid resolution' }
+      return { error: i18n.t('export.preflight.errors.invalidResolution') }
     }
     if (clientSettings.fps <= 0 || clientSettings.fps > 120) {
-      return { error: 'Invalid frame rate (must be 1-120)' }
+      return { error: i18n.t('export.preflight.errors.invalidFps') }
     }
     return { clientSettings }
   }
@@ -238,7 +240,9 @@ async function resolveSettingsForPreflight(
 
   if (settings.videoContainer) {
     return {
-      error: `The selected ${settings.videoContainer.toUpperCase()} format is not supported by the native exporter. Try a different format or codec.`,
+      error: i18n.t('export.preflight.errors.containerUnsupported', {
+        container: settings.videoContainer.toUpperCase(),
+      }),
       supportedVideoCodecs: codecs,
     }
   }
@@ -246,7 +250,7 @@ async function resolveSettingsForPreflight(
   const fallbackCodec = selectFallbackVideoCodec(codecs)
   if (!fallbackCodec) {
     return {
-      error: 'No supported video codecs are available in the native exporter',
+      error: i18n.t('export.preflight.errors.noSupportedVideoCodecs'),
       supportedVideoCodecs: codecs,
     }
   }

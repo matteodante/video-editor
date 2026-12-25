@@ -258,6 +258,14 @@
           "title": "原生引擎已就绪",
           "detail": "原生引擎已就绪，可将此合成直接渲染并编码到磁盘。"
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "原生导出器不支持仅导出音频。请改选视频导出格式。",
+        "deliveryCodecUnsupported": "原生导出器不支持所选的交付编解码器（{{codec}}）。",
+        "invalidResolution": "分辨率无效",
+        "invalidFps": "帧率无效（必须在 1 到 120 之间）",
+        "containerUnsupported": "原生导出器不支持所选的 {{container}} 格式。请尝试其他格式或编解码器。",
+        "noSupportedVideoCodecs": "原生导出器中没有可用的受支持视频编解码器"
       }
     }
   }

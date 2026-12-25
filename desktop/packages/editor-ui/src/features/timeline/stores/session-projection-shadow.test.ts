@@ -27,7 +27,7 @@ import {
   recordShadowPendingDrop,
   recordShadowPendingKeep,
   recordShadowPieceSource,
-  resetShadowRuntimeMeta,
+  resetRuntimeMediaOverlay,
 } from './session-projection'
 import { useSessionStore } from './session-store'
 import { buildTimelineFromStores, hydrateTimelineStoresFromProject } from './timeline-persistence'
@@ -94,7 +94,7 @@ function makeDocJson(items: VideoItem[], projectId = 'proj-shadow', compositions
 
 describe('shadowRemoval runtime metadata across session projection', () => {
   beforeEach(() => {
-    resetShadowRuntimeMeta()
+    resetRuntimeMediaOverlay()
     useSessionStore.getState().resetSession()
     useCompositionNavigationStore.getState().resetToRoot()
     useCompositionsStore.getState().setCompositions([])

@@ -466,7 +466,21 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
         | Record<string, unknown>
         | undefined
       if (comp) {
-        if (cmd.fps != null) comp.fps = cmd.fps
+        if (cmd.fps != null) {
+          const prevCompFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : undefined
+          if (
+            cmd.duration_in_frames == null &&
+            prevCompFps !== undefined &&
+            typeof comp.durationInFrames === 'number' &&
+            Math.abs(cmd.fps - prevCompFps) > 1e-6
+          ) {
+            comp.durationInFrames = Math.max(
+              1,
+              Math.round((comp.durationInFrames * cmd.fps) / prevCompFps),
+            )
+          }
+          comp.fps = cmd.fps
+        }
         if (cmd.duration_in_frames != null) comp.durationInFrames = cmd.duration_in_frames
         if (cmd.width != null) comp.width = cmd.width
         if (cmd.height != null) comp.height = cmd.height

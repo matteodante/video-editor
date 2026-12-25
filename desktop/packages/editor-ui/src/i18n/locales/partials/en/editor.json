@@ -113,16 +113,17 @@
       "animateSelectedClip": "Animate “{{name}}” in Motion",
       "animateSelectedClips": "Animate {{count}} clips in Motion",
       "newEmptyComposition": "New empty comp",
-      "emptyWithClipDescription": "Turn your selected Main timeline clip into a Motion composition, or start with an empty canvas."
+      "emptyWithClipDescription": "Turn your selected Main timeline clip into a Motion composition, or start with an empty canvas.",
+      "layerName": "Layer name",
+      "nullObjectNonRendering": "Null Object (does not render)",
+      "parentForLayer": "Parent for {{name}}",
+      "parentPickWhipForLayer": "Parent pick whip for {{name}}",
+      "parentPickWhipHelp": "Drag to a parent layer. Shift: snap position. Alt: use local pose. Ctrl/Cmd-click: detach.",
+      "shiftToggleAllLayers": "Shift-click to expand or collapse all layers"
     },
     "miniTimeline": {
       "inPoint": "In point",
       "outPoint": "Out point"
-    },
-    "animateTimeline": {
-      "label": "Animate timeline",
-      "noClip": "No clips to animate",
-      "animatedClip": "Animated"
     },
     "colorTimeline": {
       "label": "Color timeline",
@@ -294,14 +295,6 @@
       "descriptionProperty": "Clear {{property}} keyframes from {{count}} selected item(s)?",
       "descriptionAll": "Clear all keyframes from {{count}} selected item(s)?"
     },
-    "projectUpgradeDialog": {
-      "title": "Upgrade Project Before Opening",
-      "versionMismatch": "<strong>{{projectName}}</strong> was saved with project schema v{{storedSchemaVersion}}, but this build expects v{{currentSchemaVersion}}.",
-      "explanation": "Video Editor can upgrade it for you before loading the editor. A backup of the pre-upgrade project will be created first so you can restore the old data if anything looks off.",
-      "backupCopy": "Backup copy: <strong>{{backupName}}</strong>",
-      "creatingBackup": "Creating Backup...",
-      "confirm": "Create Backup & Upgrade"
-    },
     "autoSave": {
       "failed": "Auto-save failed",
       "finishCurrentEdit": "Finish the current edit before saving or exporting.",
@@ -392,7 +385,9 @@
       "dockToPreview": "Dock to preview",
       "expandFullColumn": "Expand full column",
       "showPanel": "Show Properties Panel",
-      "clipsSelected": "{{count}} clips selected"
+      "clipsSelected": "{{count}} clips selected",
+      "composition": "Composition",
+      "layer": "Layer"
     },
     "markerPanel": {
       "notFound": "Marker not found",
@@ -417,7 +412,6 @@
       "canvas": "Canvas",
       "swap": "Swap",
       "background": "Background",
-      "resetToBlack": "Reset to black",
       "duration": "Duration",
       "compositionDuration": "Comp Duration",
       "switchToSeconds": "Switch to seconds",
@@ -426,23 +420,21 @@
       "frameRate": "Frame Rate",
       "totalFrames": "Total Frames",
       "composition": "Composition",
-      "matchProject": "Match Project",
-      "matchProjectBackground": "Match project background"
+      "matchProject": "Match Project"
     },
     "clipPanel": {
-      "tabVideo": "Video",
       "tabAudio": "Audio",
       "tabEffects": "Effects",
       "adjustmentLayerHint": "Effects on adjustment layers apply to all items on tracks below.",
       "tabText": "Text",
       "tabAnimation": "Animation",
       "tabShape": "Shape",
-      "tabProperties": "Properties",
-      "tabController": "Null Object",
       "tabAnimate": "Animate",
       "effectControls": "Effect Controls",
       "browseEffectsAndPresets": "Browse Effects & Presets",
-      "timeAndMotionBlur": "Time & Motion Blur"
+      "timeAndMotionBlur": "Time & Motion Blur",
+      "content": "Content",
+      "tabSubtitles": "Subtitles"
     },
     "gifSection": {
       "animation": "Animation",
@@ -600,7 +592,6 @@
       "maskTypeClip": "Clip (Hard edges)",
       "maskTypeAlpha": "Alpha (Soft edges)",
       "feather": "Feather",
-      "resetFeather": "Reset to 10px",
       "resetToDefault": "Reset to default",
       "invert": "Invert",
       "pathLocked": "Remove the Path keyframes before changing the points of this path.",
@@ -860,8 +851,6 @@
       "collapsePanel": "Collapse panel",
       "expandPanel": "Expand panel",
       "keyframeEditor": "Keyframe editor",
-      "hideKeyframeEditor": "Hide keyframe editor",
-      "showKeyframeEditor": "Show keyframe editor",
       "templates": "Templates",
       "textGroupSingle": "Single",
       "textGroupTwoSpans": "2 spans",
@@ -978,7 +967,6 @@
       "engine": "Engine",
       "engineSupportDetails": "TTS engine support details",
       "kokoroDescription": "English voices on WebGPU.",
-      "supertonicDescription": "31-language local ONNX voices on WebGPU or WASM.",
       "supportedLanguages": "Supported languages: {{languages}}.",
       "kokoroOption": "Kokoro (English, WebGPU)",
       "mossOption": "MOSS Nano (20 languages, CPU)",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "Color grading workspace",
-      "dockTitle": "Color",
       "emptyState": "Select a clip to grade",
       "adjustmentLayerLabel": "Grade"
     },
@@ -1190,6 +1177,9 @@
         "color": "Color",
         "luminosity": "Luminosity"
       }
+    },
+    "textProperties": {
+      "scale": "Scale"
     }
   },
   "audioEq": {

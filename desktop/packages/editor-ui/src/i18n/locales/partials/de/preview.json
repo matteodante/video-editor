@@ -65,14 +65,7 @@
       "volume": "Lautstärke"
     },
     "stage": {
-      "loadingMedia": "Medien werden geladen…",
       "videoPreview": "Videovorschau",
-      "emptyTitle": "Noch nichts in der Timeline",
-      "emptyDescription": "Importiere Medien, ziehe einen Clip in die Timeline und drücke die Leertaste für die Vorschau.",
-      "gradeComparisonSplit": "Geteilter Farbkorrektur-Vergleich",
-      "gradeComparisonBefore": "Vorher",
-      "gradeComparisonAfter": "Nachher",
-      "gradeComparisonWipe": "Geteilten Vergleich anpassen",
       "selectLayer": "Ebene auswählen"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Auf Timeline ablegen",
       "compoundClipsTimeline": "Compound-Clips werden weiterhin am besten auf der Timeline platziert.",
-      "presetsTimeline": "Text- und Formvorgaben werden weiterhin am besten auf der Timeline platziert.",
       "adjustmentLayersTimeline": "Anpassungsebenen wirken auf das gesamte Bild — platziere sie in der Timeline.",
       "placeLayerDescription": "Platziere diese Ebene an der Ablageposition.",
       "dropOneItem": "Ein Element ablegen",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Vorschau rendern",
-        "renderInOut": "Von In bis Out rendern",
-        "renderTimeline": "Gesamte Timeline rendern",
         "clear": "Gerenderte Vorschau löschen",
         "shortcut": "Vorschau rendern (von In bis Out oder die gesamte Timeline)",
         "rendering": "Vorschau wird gerendert: {{percent}} %",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Zur Zeit oder zum Frame springen",
       "switchToTimecode": "Zu Timecode wechseln",
       "switchToFrames": "Zu Frames wechseln"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "die Quellebene",
+      "positionLinkedGuidance": "Die Position ist mit {{source}} verknüpft. Wähle {{source}} unter „Ebenen“ aus, um sie zu bewegen, oder löse die Verknüpfung über die Positionsverknüpfung."
     }
   }
 }

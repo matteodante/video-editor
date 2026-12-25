@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "ロック {{percent}}%",
-      "occluded": "オクルージョン",
       "tracking": "フレーム {{frame}} をトラッキング中"
     }
   }

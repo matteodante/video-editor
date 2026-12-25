@@ -258,6 +258,14 @@
           "title": "Native Engine bereit",
           "detail": "Die native Engine ist bereit, diese Komposition direkt auf die Festplatte zu rendern und zu codieren."
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "Reiner Audio-Export wird vom nativen Exporter nicht unterstützt. Wähle stattdessen ein Video-Exportformat.",
+        "deliveryCodecUnsupported": "Der ausgewählte Auslieferungs-Codec ({{codec}}) wird vom nativen Exporter nicht unterstützt.",
+        "invalidResolution": "Ungültige Auflösung",
+        "invalidFps": "Ungültige Bildrate (muss zwischen 1 und 120 liegen)",
+        "containerUnsupported": "Das ausgewählte {{container}}-Format wird vom nativen Exporter nicht unterstützt. Probiere ein anderes Format oder einen anderen Codec.",
+        "noSupportedVideoCodecs": "Im nativen Exporter sind keine unterstützten Video-Codecs verfügbar"
       }
     }
   }

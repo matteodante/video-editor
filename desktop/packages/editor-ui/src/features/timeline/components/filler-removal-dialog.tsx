@@ -26,6 +26,7 @@ import {
 import { scoreFillerRangesWithClap } from '../utils/filler-audio-confidence'
 import { getItemSourceSpanSeconds, sourceSecondsToTimelineFrame } from '../utils/media-item-frames'
 import { hasCachedModelEntries, TRANSFORMERS_CACHE_NAME } from '@/shared/utils/local-model-cache'
+import { formatCompactSeconds as formatSeconds } from '@/shared/utils/time-utils'
 import { createLogger } from '@/shared/logging/logger'
 
 const FILLER_REMOVAL_PANEL_STORAGE_KEY = 'timeline:fillerRemovalPanelBounds'
@@ -38,12 +39,6 @@ const CONFIDENCE_LABELS: Record<FillerAudioConfidenceLevel, string> = {
   medium: 'Medium',
   low: 'Low',
   unknown: 'Unknown',
-}
-
-function formatSeconds(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0.0s'
-  if (seconds < 10) return `${seconds.toFixed(1)}s`
-  return `${Math.round(seconds)}s`
 }
 
 function formatTimestamp(seconds: number): string {

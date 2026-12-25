@@ -34,7 +34,13 @@
       "shadowFitCamera": "카메라 영역에 맞춤",
       "parent": "상위 레이어",
       "noParent": "없음",
-      "name": "조명 이름"
+      "name": "조명 이름",
+      "defaultNames": {
+        "point": "포인트 라이트",
+        "spot": "스포트 라이트",
+        "directional": "방향성 라이트",
+        "ambient": "주변광"
+      }
     },
     "extrusion": {
       "title": "3D 돌출",

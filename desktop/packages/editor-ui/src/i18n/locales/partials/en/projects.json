@@ -8,7 +8,6 @@
     "undo": "Undo",
     "showDetails": "Show details",
     "hideDetails": "Hide details",
-    "viewOnGitHub": "View on GitHub",
     "docs": "Docs",
     "newProject": "New Project",
     "importProject": "Import Project",
@@ -42,7 +41,6 @@
       "heightInteger": "Height must be an integer",
       "heightMin": "Height must be at least 240px",
       "heightMax": "Height must be at most 4320px (8K)",
-      "fpsInteger": "FPS must be an integer",
       "fpsMin": "FPS must be at least 1",
       "fpsMax": "FPS must be at most 240",
       "fpsUnsupported": "FPS should be a supported frame rate",
@@ -61,7 +59,6 @@
       "canUndo": "You can undo this for the next few seconds."
     },
     "card": {
-      "doubleClickToOpen": "Double-click to open",
       "openInEditor": "Open in Editor",
       "editSettings": "Edit Settings",
       "duplicate": "Duplicate",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "This will permanently delete {{count}} project(s) and any media they exclusively reference. This action cannot be undone.",
       "deleteForeverConfirmDescription": "This will permanently delete \"{{name}}\" and any media it exclusively references. This action cannot be undone."
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "Retry succeeded — all items migrated.",
-      "retryStillFailing_one": "Retry completed with {{count}} item still failing.",
-      "retryStillFailing_other": "Retry completed with {{count}} items still failing.",
-      "retryFailed": "Retry failed",
-      "retrying": "Retrying migration...",
-      "failedCount_one": "{{count}} item failed to migrate",
-      "failedCount_other": "{{count}} items failed to migrate",
-      "retryHint": "Retry to copy anything still missing from the legacy database."
-    },
     "workspaceGate": {
       "pickTitle": "Pick your workspace folder",
       "pickDescription": "Video Editor stores all your projects, media, and caches as plain files in a folder you control. Pick any folder on disk — your projects will live there.",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "Permission was not granted. Choose a folder and allow read/write access to continue.",
       "folderPickFailed": "Video Editor could not open that folder. Try a normal folder you can edit, then grant read/write access.",
       "temporaryFolder": "This folder is a temporary system folder: the system may delete it, and your projects with it. Choose another folder.",
-      "unreachableFolder": "The workspace folder “{{name}}” could not be opened: it was moved, renamed or deleted, or it cannot be written. Choose a folder."
+      "unreachableFolder": "The workspace folder “{{name}}” could not be opened: it was moved, renamed or deleted, or it cannot be written. Choose a folder.",
+      "workspacesHeading": "Workspaces"
     },
     "workspaceOwner": {
-      "title": "This folder is open in another Video Editor window",
-      "heldSince": "{{holder}} has had this folder open since {{time}}.",
       "holderDesktop": "The Video Editor app on this Mac",
       "stale": "It stopped signalling more than a minute ago, so it is no longer running. You can take over.",
       "takeOver": "Take over",

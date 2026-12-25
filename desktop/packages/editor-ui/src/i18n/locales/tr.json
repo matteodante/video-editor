@@ -1,8 +1,5 @@
 {
   "appShell": {
-    "newVersionAvailable": "Yeni bir sürüm mevcut. Çalışmanızı kaydedip yeniden yükleyin.",
-    "saveAndReload": "Kaydet ve Yeniden Yükle",
-    "reloadWithoutSaving": "Kaydetmeden Yeniden Yükle",
     "dockPanel": "Paneli sabitle"
   },
   "common": {
@@ -19,7 +16,11 @@
     "clearing": "Temizleniyor...",
     "queueing": "Sıraya alınıyor...",
     "partial": "Kısmi",
-    "untitledProject": "Adsız Proje"
+    "untitledProject": "Adsız Proje",
+    "mixed": "Karışık",
+    "remove": "Kaldır",
+    "openColorPicker": "Renk seçiciyi aç",
+    "pickColorFromApp": "Uygulamanın herhangi bir yerinden renk seç"
   },
   "presets": {
     "profile": {
@@ -83,8 +84,6 @@
     "settings": "Ayarlar",
     "keyboardShortcuts": "Klavye Kısayolları",
     "keyboardShortcutsAria": "Klavye kısayolları",
-    "viewOnGitHub": "GitHub'da Görüntüle",
-    "joinDiscord": "Discord'a Katıl",
     "debugPanel": "Hata Ayıklama Paneli",
     "debugPanelAria": "Hata ayıklama paneli",
     "save": "Kaydet",
