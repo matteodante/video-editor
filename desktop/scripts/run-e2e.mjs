@@ -29,6 +29,7 @@ const SUITES = [
   { name: 'analysis', script: 'live-analysis.mjs' },
   { name: 'cli-library-beats', script: 'e2e-cli-library-beats.mjs' },
   { name: 'timeline-ux', script: 'e2e-timeline-ux.mjs' },
+  { name: 'ui-polish', script: 'e2e-ui-polish.mjs' },
 ]
 
 function parseArgs(argv) {
