@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -35,15 +36,6 @@ const FIXTURE = path.resolve(
 )
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
 const ALT_MOD = 1
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-workspaces-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 function buildFortyTrackProject(fixtureCopy, now) {
   const tracks = []
@@ -503,7 +495,7 @@ async function getSessionSummary(cdp) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-workspaces')
   assertBuiltArtifacts()
   const editorCli = findEditorCli()
   if (!editorCli) {

@@ -126,7 +126,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-bridge/src/captions.rs` | `v2` | SRT, WebVTT and ASS read and written for the desktop shell, and project transcripts mapped onto the cut timeline as captions |
 | `crates/editor-bridge/src/transcribe.rs` | `v2` | engine-process calls for local transcription and the model store (`transcribeMedia`, `visionModels`, `visionInstallPart`, `visionRemoveModel`) |
 | `crates/editor-engine/src/beats.rs` | `v2` | beats and bars of a media file, the one analysis of the app, the CLI and the MCP tools: native 22.05 kHz mono decode, the beat model of `editor-vision` and the grid |
-| `crates/editor-engine/src/beats/grid.rs` (and `grid/tests.rs`) | `v2` | steady beat and bar grid fitted to the beats the model heard and to the onsets of the sound |
+| `crates/editor-engine/src/beats/grid.rs`, `crates/editor-engine/src/beats/grid/tests.rs` | `v2` | steady beat and bar grid fitted to the beats the model heard and to the onsets of the sound |
 | `crates/editor-engine/src/transcript.rs` | `v2` | local transcription of a media file: native 16 kHz decode, the `MemoryBudget` inference ceiling, Whisper from `editor-vision`, returned in source seconds |
 | `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
 | `crates/editor-engine/examples/transcribe_stages.rs` | `v2` | memory diagnosis: physical footprint and peak after the encoder, the first decoder pass and the greedy loop of one 30 s window |
@@ -274,6 +274,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/e2e-track-sync.mjs` | `v2` | mouse-driven track history, save coherence and frame parity on ruler and playhead release |
 | `desktop/scripts/e2e-clip-geometry.mjs` | `v2` | animated crop and resize during drag, after release, undo, reload and export |
 | `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
+| `desktop/scripts/e2e-cdp-utils.mjs` | `v2` | shared CLI arg parsing, free-port, synthetic fixture, CDP input/UI readers, and sRGB math utilities for Electron E2E scripts |
 | `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |
 | `desktop/scripts/e2e-ui-sync-and-presets.mjs` | `v2` | CDP live E2E check of built-in effect/text presets, keyframe UI scrub & auto-keyframe edits, and cross-panel Edit/Motion/Color/Audio sync |
 | `desktop/scripts/e2e-weird-paths.mjs` | `v2` | CDP live E2E check of mid-playback quality switches, aspect swaps, workspace chaos, 3-level nested comps, J/K/L shuttle, and track visibility |
@@ -368,7 +369,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/transcription/use-transcription-models.ts` | `v2` | the engine's transcription models as React state |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/engine-source.ts` | `v2` | the absolute path the engine opens a media file at, for transcription, beats and scene cuts |
-| `desktop/packages/editor-ui/src/studio/{beats/mark,smooth-edit/plan}.test.ts` | `v2` | Vitest specs for beat markers and for shots cut on the bars of a song |
+| `desktop/packages/editor-ui/src/studio/beats/mark.test.ts`, `desktop/packages/editor-ui/src/studio/smooth-edit/plan.test.ts` | `v2` | Vitest specs for beat markers and for shots cut on the bars of a song |
 | `desktop/packages/editor-ui/src/studio/looks/clip-look.test.ts` | `v2` | Vitest specs for hydrating LUT tables onto clips that carry only a look id |
 | `desktop/packages/editor-ui/src/studio/export/export-profiles.json`, `desktop/packages/editor-ui/src/studio/export/presets.test.ts` | `v2` | shared UI/CLI export profile table and preset resolution parity tests |
 | `desktop/packages/editor-ui/src/studio/ask-engine.ts` | `v2` | the one way a media file is handed to the native engine for an analysis (beats, scene cuts) |

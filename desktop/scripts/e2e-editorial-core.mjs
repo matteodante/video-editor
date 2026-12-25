@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeVideoItem, parseArgs } from './e2e-cdp-utils.mjs'
 import {
   captureDirectPreviewPng,
   cleanupScratchDir,
@@ -38,53 +39,6 @@ const FIXTURE = path.resolve(
 const PROJECT_ID = 'e2e-editorial-core'
 const SAME = 0.001
 const CHANGED = 0.03
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-editorial-core-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
-
-function makeVideoItem({
-  id,
-  trackId,
-  from,
-  durationInFrames,
-  label,
-  sourceStart = 0,
-  sourceEnd = Math.min(90, durationInFrames),
-}) {
-  return {
-    id,
-    type: 'video',
-    trackId,
-    from,
-    durationInFrames,
-    label,
-    mediaId: 'clip0',
-    sourceWidth: 256,
-    sourceHeight: 144,
-    sourceFps: 30,
-    sourceStart,
-    sourceEnd,
-    sourceDuration: 90,
-    embeddedAudioMuted: true,
-    volume: -60,
-    effects: [],
-    transform: {
-      x: 0,
-      y: 0,
-      width: 640,
-      height: 360,
-      rotation: 0,
-      opacity: 1,
-      aspectRatioLocked: true,
-    },
-  }
-}
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
@@ -599,7 +553,7 @@ async function runReloadInCompAndAutoLabelScenario(cdp, me, projectFile, compOld
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-editorial-core')
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
 

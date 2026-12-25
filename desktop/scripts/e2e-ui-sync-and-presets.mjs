@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseArgs, readDopesheetInput as readDopesheetInputInShell } from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -45,15 +46,6 @@ async function readPreviewGrid(cdp, previous) {
     if (previous && compareSampleGrids(values, previous).meanAbsDiff === 0) return null
     return values
   })
-}
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-ui-sync-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
 }
 
 function buildProject() {
@@ -274,24 +266,11 @@ async function readPropertyRowNumberInput(cdp, rowLabelPattern, inputIndex = 0) 
   )
 }
 
-async function readDopesheetInput(cdp, property) {
-  return waitFor(`dopesheet input ${property}`, () =>
-    cdp.evalValue(`(() => {
-      const shell = document.querySelector('[data-testid="motion-dopesheet-shell-comp-v0"]');
-      const el = shell?.querySelector('input[data-dopesheet-property="${property.toLowerCase()}"]:enabled');
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return null;
-      return {
-        x: r.left + r.width / 2,
-        y: r.top + r.height / 2,
-        value: el.value,
-        num: Number(String(el.value).replace(/[^0-9.+-]/g, '')),
-        label: el.getAttribute('aria-label'),
-      };
-    })()`),
-  )
+function readDopesheetInput(cdp, property) {
+  return readDopesheetInputInShell(cdp, {
+    shellTestId: 'motion-dopesheet-shell-comp-v0',
+    property,
+  })
 }
 
 async function setDopesheetInput(cdp, property, textValue) {
@@ -359,7 +338,7 @@ function approx(actual, expected, tol = 2.5) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-ui-sync')
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const editorCli = findEditorCli()

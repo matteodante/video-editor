@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import { cleanupScratchDir, expandMotionLayer } from './e2e-parity-helpers.mjs'
 import {
   assertBuiltArtifacts,
@@ -21,15 +22,6 @@ const FIXTURE = path.resolve(
   '../../crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
 )
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-live-compose-kf-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 function seedComposeWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
@@ -228,7 +220,7 @@ async function findDopesheetInput(cdp, labelPattern) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-live-compose-kf')
   assertBuiltArtifacts()
 
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-live-compose-kf-'))

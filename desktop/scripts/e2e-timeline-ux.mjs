@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeVideoItem, parseArgs } from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   openProjectFromDashboard,
@@ -36,54 +37,6 @@ const PROJECT_AUTOFIT = 'e2e-ux-autofit-15'
 const PROJECT_MAIN = 'e2e-ux-timeline-main'
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
 const SHIFT_MOD = 8
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-timeline-ux-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
-
-function makeVideoItem({
-  id,
-  trackId,
-  from,
-  durationInFrames,
-  label,
-  sourceStart = 0,
-  sourceEnd = Math.min(90, durationInFrames),
-  effects = [],
-}) {
-  return {
-    id,
-    type: 'video',
-    trackId,
-    from,
-    durationInFrames,
-    label,
-    mediaId: 'clip0',
-    sourceWidth: 256,
-    sourceHeight: 144,
-    sourceFps: 30,
-    sourceStart,
-    sourceEnd,
-    sourceDuration: 90,
-    embeddedAudioMuted: true,
-    volume: -60,
-    effects,
-    transform: {
-      x: 0,
-      y: 0,
-      width: 640,
-      height: 360,
-      rotation: 0,
-      opacity: 1,
-      aspectRatioLocked: true,
-    },
-  }
-}
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
@@ -402,7 +355,7 @@ function assert(cond, msg) {
 
 async function run() {
   assertBuiltArtifacts()
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-timeline-ux')
   fs.mkdirSync(outDir, { recursive: true })
 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-e2e-timeline-ux-'))

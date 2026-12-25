@@ -6,6 +6,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  blendSrgb,
+  invertSrgb,
+  parseArgs,
+  readDopesheetInput,
+  readPropertyInput,
+  readPropertySlider,
+} from './e2e-cdp-utils.mjs'
+import {
   assertBuiltArtifacts,
   findEditorCli,
   measurePreviewViewport,
@@ -21,7 +29,7 @@ import {
   EXPORT_PARITY_LIMITS,
   LIVE_PARITY_LIMITS,
   assertColorExpectations,
-  assertFullFrameParity,
+  assertFullFrameParity as assertFullFrameClose,
   assertWorkspaceTab,
   expandMotionLayer,
   captureDirectPreviewPng,
@@ -55,23 +63,6 @@ const CYAN_RGB = [0x20 / 255, 0xd0 / 255, 0xe0 / 255]
 const BG_BLUE_RGB = [0, 0, 0x80 / 255]
 const PURE_RED = [1, 0, 0]
 const COMP_GREEN = [0, 0x80 / 255, 0]
-
-function blendSrgb(fg, bg, alpha) {
-  return [0, 1, 2].map((i) => fg[i] * alpha + bg[i] * (1 - alpha))
-}
-
-function invertSrgb(rgb) {
-  return rgb.map((c) => Math.max(0, 1 - c))
-}
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-oracle-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 function generateSyntheticVideos(scratchDir) {
   const ffmpeg = findFfmpeg()
@@ -299,28 +290,6 @@ function buildOracleProject(quadPath, cyanPath) {
   }
 }
 
-async function readPropertySlider(cdp, rowLabelPattern) {
-  return waitFor(`PropertyRow slider ${rowLabelPattern}`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(rowLabelPattern)}, 'i');
-      for (const span of document.querySelectorAll('span')) {
-        if (!re.test((span.textContent || '').trim())) continue;
-        const row = span.parentElement;
-        const slider = row?.querySelector('[role="slider"]');
-        if (!slider) continue;
-        slider.scrollIntoView({ block: 'center', inline: 'center' });
-        const r = slider.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const ariaNow = slider.getAttribute('aria-valuenow');
-        const txt = (slider.textContent || '').trim();
-        const num = ariaNow !== null ? Number(ariaNow) : Number(txt.replace(/[^0-9.+-]/g, ''));
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2, num: Number.isFinite(num) ? num : null };
-      }
-      return null;
-    })()`),
-  )
-}
-
 async function setPropertySlider(cdp, rowLabelPattern, textValue) {
   const sl = await readPropertySlider(cdp, rowLabelPattern)
   await cdp.click(sl.x, sl.y, 1)
@@ -343,46 +312,6 @@ async function setPropertySlider(cdp, rowLabelPattern, textValue) {
   await sleep(60)
   await cdp.keyChord({ key: 'Enter', code: 'Enter', keyCode: 13 })
   await sleep(200)
-}
-
-async function readPropertyInput(cdp, rowLabelPattern, index = 0) {
-  return waitFor(`PropertyRow input ${rowLabelPattern}[${index}]`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(rowLabelPattern)}, 'i');
-      for (const span of document.querySelectorAll('span')) {
-        if (!re.test((span.textContent || '').trim())) continue;
-        const row = span.parentElement;
-        if (!row) continue;
-        const inputs = Array.from(row.querySelectorAll('input')).filter((i) => {
-          const r = i.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        });
-        const inp = inputs[${index}];
-        if (!inp) continue;
-        return { value: inp.value, num: Number(String(inp.value).replace(/[^0-9.+-]/g, '')) };
-      }
-      return null;
-    })()`),
-  )
-}
-
-async function readDopesheetInput(cdp, ariaLabelPattern) {
-  return waitFor(`dopesheet input ${ariaLabelPattern}`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(ariaLabelPattern)}, 'i');
-      const el = Array.from(document.querySelectorAll('[data-testid="motion-dopesheet-shell-co-center"] input[aria-label]')).find(
-        (i) => !i.disabled && re.test(i.getAttribute('aria-label') || ''),
-      );
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return null;
-      return { value: el.value, num: Number(String(el.value).replace(/[^0-9.+-]/g, '')) };
-    })()`),
-  )
-}
-
-function assertFullFrameClose(metrics, label, limits = DIRECT_PARITY_LIMITS) {
-  return assertFullFrameParity(metrics, label, limits)
 }
 
 async function assertLiveAndDirectRegions(cdp, expectations, label) {
@@ -429,7 +358,7 @@ const QUAD_REGIONS = [
 ]
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-oracle')
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const editorCli = findEditorCli()
@@ -762,7 +691,12 @@ async function main() {
         await expandMotionLayer(cdp, 'co-center')
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(260)
-        const motionDopeOp = (await readDopesheetInput(cdp, 'Opacity')).num
+        const motionDopeOp = (
+          await readDopesheetInput(cdp, {
+            shellTestId: 'motion-dopesheet-shell-co-center',
+            ariaLabelPattern: 'Opacity',
+          })
+        ).num
         const motionPropsOp = (await readPropertySlider(cdp, '^Opacity$')).num
         if (Math.abs(motionDopeOp - 0.5) > 0.03 || Math.abs(motionPropsOp - 50) > 1.5) {
           throw new Error(`Motion UI sync mismatch at f20: dopesheet=${motionDopeOp} props=${motionPropsOp}`)

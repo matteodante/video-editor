@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import { KEYED, RUN, STAGE, TITLES, handPreviewProject } from './e2e-hand-preview-project.mjs'
 import { cleanupScratchDir, clickTimelineItem, dispatchOrThrow } from './e2e-parity-helpers.mjs'
 import { assert, person, testId } from './e2e-person.mjs'
@@ -25,16 +26,6 @@ const PROJECT_ID = 'seen-by-hand'
 // Mean absolute difference, 0 to 1, of two pictures of the same state.
 const SAME = 0.0005
 const CHANGED = 0.002
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-hand-preview-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  const only = argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length).split(',')
-  return { outDir, wants: (part) => !only || only.includes(part) }
-}
 
 function seed(workspace) {
   const project = handPreviewProject(PROJECT_ID)
@@ -367,7 +358,10 @@ async function runnerPlace(cdp, file) {
 }
 
 async function main() {
-  const { outDir, wants } = parseArgs(process.argv.slice(2))
+  const { outDir, wants } = parseArgs(process.argv.slice(2), {
+    defaultPrefix: 'editor-hand-preview',
+    withOnly: true,
+  })
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-hand-preview-'))

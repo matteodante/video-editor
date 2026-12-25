@@ -12,7 +12,8 @@
     "rcedit",
     "react",
     "react-dom",
-    "tailwindcss"
+    "tailwindcss",
+    "vitest"
   ],
   "workspaces": {
     ".": {
