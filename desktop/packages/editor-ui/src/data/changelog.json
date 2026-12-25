@@ -2,6 +2,22 @@
   "current": null,
   "releases": [
     {
+      "version": "2.2.1",
+      "date": "2026-12-25",
+      "groups": {
+        "added": [
+          {
+            "title": "Move a project to the trash and restore it from the command line or an AI agent (trash_project and restore_project). Projects open in the app are refused, and nothing is deleted for good."
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Fixed smeared texture, seams and hard-edged rectangles near the frame borders in Optical Flow slow motion and motion blur, most visible at 4K on fast ground close to the camera."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-25",
       "groups": {
