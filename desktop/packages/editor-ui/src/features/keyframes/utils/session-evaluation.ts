@@ -278,6 +278,38 @@ function createLatestEvalRunner(): (job: () => Promise<void>) => void {
 }
 
 /**
+ * Serializes live preview evaluation IPCs (one in flight, keeping only the newest waiting) and
+ * delivers every reply that completes while a preview is still active for the same scope — never
+ * discarding intermediate replies just because a newer drag move arrived during IPC.
+ */
+export function createLivePreviewEvaluator(
+  onValue: (key: string, value: EvaluatedItemAtFrame) => void,
+) {
+  const run = createLatestEvalRunner()
+  let active = false
+  let activeScope: string | null = null
+
+  return {
+    sync(isActive: boolean, scope: string | null): void {
+      active = isActive
+      activeScope = scope
+    },
+    enqueue(
+      key: string,
+      scope: string,
+      evaluate: () => Promise<EvaluatedItemAtFrame | null>,
+    ): void {
+      run(async () => {
+        const evaluated = await evaluate().catch(() => null)
+        if (!evaluated) return
+        if (!active || activeScope !== scope) return
+        onValue(key, evaluated)
+      })
+    },
+  }
+}
+
+/**
  * Queries the Rust Session for the authoritative evaluated transforms and properties of `itemId`
  * at composition `frame`. Updates automatically when the playhead, active composition, session
  * revision, or live `preview` command changes; returns `null` when no Rust Session bridge is attached.
@@ -295,15 +327,17 @@ export function useSessionEvaluatedItem(
   const key = itemId ? cacheKey(compositionId, itemId, frame) : null
   const cached = useSessionEvaluationStore((s) => (key ? s.byKey[key] ?? null : null))
   const propListKey = properties ? properties.join('\u0000') : ''
+  const scope = key ? `${key}\u0001${propListKey}` : null
 
   const [previewState, setPreviewState] = useState<{
     readonly key: string
     readonly value: EvaluatedItemAtFrame
   } | null>(null)
-  const runRef = useRef<ReturnType<typeof createLatestEvalRunner> | null>(null)
-  runRef.current ??= createLatestEvalRunner()
-  const activePreviewRef = useRef<EditorCommand | null>(null)
-  activePreviewRef.current = preview ?? null
+  const evaluatorRef = useRef<ReturnType<typeof createLivePreviewEvaluator> | null>(null)
+  evaluatorRef.current ??= createLivePreviewEvaluator((replyKey, value) => {
+    setPreviewState({ key: replyKey, value })
+  })
+  evaluatorRef.current.sync(Boolean(preview), scope)
 
   useEffect(() => {
     ensureSessionRevisionSubscription()
@@ -316,18 +350,13 @@ export function useSessionEvaluatedItem(
   }, [canEvaluate, compositionId, frame, generation, itemId, propListKey, session])
 
   useEffect(() => {
-    if (!canEvaluate || !itemId || !key || !preview || !session?.evaluateItemAtFrame) return
+    if (!canEvaluate || !itemId || !key || !scope || !preview || !session?.evaluateItemAtFrame) return
     const evaluate = session.evaluateItemAtFrame
     const props = propListKey ? propListKey.split('\u0000') : undefined
-    runRef.current!(async () => {
-      const evaluated = await evaluate(itemId, frame, props, compositionId, preview).catch(
-        () => null,
-      )
-      if (!evaluated) return
-      if (activePreviewRef.current !== preview) return
-      setPreviewState({ key, value: evaluated })
-    })
-  }, [canEvaluate, compositionId, frame, itemId, key, preview, propListKey, session])
+    evaluatorRef.current!.enqueue(key, scope, () =>
+      evaluate(itemId, frame, props, compositionId, preview),
+    )
+  }, [canEvaluate, compositionId, frame, itemId, key, preview, propListKey, scope, session])
 
   useEffect(() => {
     if (!preview && previewState && (cached !== null || previewState.key !== key)) {
