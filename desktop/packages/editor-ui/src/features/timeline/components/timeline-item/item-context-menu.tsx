@@ -456,6 +456,7 @@ function LayoutActions({ t, selectedCount, onBentoLayout }: LayoutActionsProps) 
 
 function MediaActions({
   t,
+  hotkeys,
   canReverse,
   isReversed,
   reverseRefused,
@@ -501,7 +502,7 @@ function MediaActions({
         <>
           <ContextMenuItem onClick={onFreezeFrame}>
             {t('timeline.contextMenu.insertFreezeFrame')}
-            <ContextMenuShortcut>Shift+F</ContextMenuShortcut>
+            <ContextMenuShortcut>{formatHotkeyBinding(hotkeys.FREEZE_FRAME)}</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuSeparator />
         </>

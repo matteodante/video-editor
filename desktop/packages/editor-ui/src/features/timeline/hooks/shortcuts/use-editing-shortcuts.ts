@@ -20,6 +20,7 @@ import {
   insertFreezeFrame,
   linkItems,
   splitAllItemsAtFrame,
+  trimItemToPlayhead,
   unlinkItems,
 } from '../../stores/actions/item-actions'
 import type { TransformProperties } from '@/types/transform'
@@ -350,6 +351,44 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     splitAtPlayhead,
     { ...HOTKEY_OPTIONS, eventListenerOptions: { capture: true } },
     [splitAtPlayhead],
+  )
+
+  const runTrimToPlayhead = useCallback(
+    (edge: 'start' | 'end', mode: 'ripple' | 'plain') => (event: KeyboardEvent) => {
+      const { previewFrame, currentFrame } = usePlaybackStore.getState()
+      const frame = previewFrame ?? currentFrame
+      event.preventDefault()
+      void trimItemToPlayhead(null, edge, mode, frame)
+    },
+    [],
+  )
+
+  useHotkeys(
+    hotkeys.RIPPLE_TRIM_START,
+    runTrimToPlayhead('start', 'ripple'),
+    HOTKEY_OPTIONS,
+    [runTrimToPlayhead],
+  )
+
+  useHotkeys(
+    hotkeys.RIPPLE_TRIM_END,
+    runTrimToPlayhead('end', 'ripple'),
+    HOTKEY_OPTIONS,
+    [runTrimToPlayhead],
+  )
+
+  useHotkeys(
+    hotkeys.TRIM_START_TO_PLAYHEAD,
+    runTrimToPlayhead('start', 'plain'),
+    HOTKEY_OPTIONS,
+    [runTrimToPlayhead],
+  )
+
+  useHotkeys(
+    hotkeys.TRIM_END_TO_PLAYHEAD,
+    runTrimToPlayhead('end', 'plain'),
+    HOTKEY_OPTIONS,
+    [runTrimToPlayhead],
   )
 
   useHotkeys(

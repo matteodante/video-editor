@@ -23,6 +23,7 @@ import {
   setTracks,
   updateItem,
   updateProjectItem,
+  updateProjectItems,
 } from '@/features/timeline/stores/actions'
 import { getActiveSessionCompositionId, useSessionStore } from '@/features/timeline/stores/session-store'
 import { submitTyped } from '@/features/timeline/stores/actions/shared'
@@ -30,6 +31,7 @@ import { submitTyped } from '@/features/timeline/stores/actions/shared'
 const unregisterMediaRelinkingTimelineActions = registerMediaRelinkingTimelineActions({
   removeProjectItems,
   updateProjectItem,
+  updateProjectItems,
   getItemsState: () => {
     const { items, itemById } = useItemsStore.getState()
     return { items, itemById }

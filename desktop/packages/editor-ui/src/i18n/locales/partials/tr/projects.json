@@ -409,7 +409,12 @@
           "openSceneBrowser": "Sahne Tarayıcısını aç (YZ altyazılarında ara)",
           "animateWorkspace": "Animasyon çalışma alanına geç",
           "duplicateSelected": "Seçili öğeleri çoğalt",
-          "easyEaseKeyframes": "Seçili ana karelere Easy Ease uygula"
+          "easyEaseKeyframes": "Seçili ana karelere Easy Ease uygula",
+          "goToTime": "Zamana git",
+          "rippleTrimStart": "Başlangıcı oynatma kafasına kaydırarak kırp",
+          "rippleTrimEnd": "Bitişi oynatma kafasına kaydırarak kırp",
+          "trimStartToPlayhead": "Başlangıcı oynatma kafasına kırp",
+          "trimEndToPlayhead": "Bitişi oynatma kafasına kırp"
         },
         "searchPlaceholder": "Komutları veya kısayolları ara",
         "searchResults": "Kısayol arama sonuçları",

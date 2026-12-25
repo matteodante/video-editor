@@ -102,6 +102,10 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
         keys: ["GO_TO_END"],
       },
       {
+        labelKey: "projects.settings.hotkeys.items.goToTime",
+        keys: ["GO_TO_TIME"],
+      },
+      {
         labelKey: "projects.settings.hotkeys.items.previousSnapPoint",
         keys: ["PREVIOUS_SNAP_POINT"],
       },
@@ -122,6 +126,22 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
       {
         labelKey: "projects.settings.hotkeys.items.splitAtPlayhead",
         keys: ["SPLIT_AT_PLAYHEAD_ALT"],
+      },
+      {
+        labelKey: "projects.settings.hotkeys.items.rippleTrimStart",
+        keys: ["RIPPLE_TRIM_START"],
+      },
+      {
+        labelKey: "projects.settings.hotkeys.items.rippleTrimEnd",
+        keys: ["RIPPLE_TRIM_END"],
+      },
+      {
+        labelKey: "projects.settings.hotkeys.items.trimStartToPlayhead",
+        keys: ["TRIM_START_TO_PLAYHEAD"],
+      },
+      {
+        labelKey: "projects.settings.hotkeys.items.trimEndToPlayhead",
+        keys: ["TRIM_END_TO_PLAYHEAD"],
       },
       {
         labelKey: "projects.settings.hotkeys.items.joinSelectedClips",
