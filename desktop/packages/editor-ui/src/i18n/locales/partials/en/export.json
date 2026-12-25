@@ -29,7 +29,9 @@
       "titleSettings": "Export"
     },
     "errors": {
-      "verifyCodec": "Couldn't verify codec support for the current settings."
+      "verifyCodec": "Couldn't verify codec support for the current settings.",
+      "missingShadowPiecePath": "A shadow-removed piece is missing from disk; restore it before exporting.",
+      "missingShadowPieceFile": "A shadow-removed piece file is missing or empty; restore or re-download it before exporting."
     },
     "progress": {
       "cancelExport": "Cancel",
@@ -109,7 +111,7 @@
         "audio-processing": "Unavailable because the audio or track mix has been changed.",
         "project-mismatch": "Project resolution or frame rate does not match the source.",
         "format-mismatch": "Selected format or codec does not match the source.",
-        "color-managed": "Unavailable because colour management renders the project through its view transform."
+        "color-managed": "Unavailable because color management renders the project through its view transform."
       },
       "subtitleMode": {
         "off": "Off",
@@ -230,6 +232,15 @@
           "detail_one": "{{count}} referenced media file is missing or needs permission.",
           "detail_other": "{{count}} referenced media files are missing or need permission.",
           "fix": "Relink missing media from the Media Library before exporting."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "Missing processed files block export",
+          "detail": "{{count}} processed clip file is missing ({{clips}}).",
+          "detail_one": "{{count}} processed clip file is missing ({{clips}}).",
+          "detail_other": "{{count}} processed clip files are missing ({{clips}}).",
+          "fix": "Open {{clips}} in the clip inspector to restore or download the missing files before exporting.",
+          "fix_one": "Open {{clips}} in the clip inspector to restore or download the missing file before exporting.",
+          "fix_other": "Open {{clips}} in the clip inspector to restore or download the missing files before exporting."
         },
         "large-file-risk": {
           "title": "Large export file expected",

@@ -29,7 +29,9 @@
       "titleSettings": "내보내기"
     },
     "errors": {
-      "verifyCodec": "현재 설정에 대한 코덱 지원 여부를 확인할 수 없습니다."
+      "verifyCodec": "현재 설정에 대한 코덱 지원 여부를 확인할 수 없습니다.",
+      "missingShadowPiecePath": "그림자 제거된 조각이 디스크에 없습니다. 내보내기 전에 복원해 주세요.",
+      "missingShadowPieceFile": "그림자 제거된 조각 파일이 없거나 비어 있습니다. 내보내기 전에 복원하거나 다시 다운로드해 주세요."
     },
     "progress": {
       "cancelExport": "취소",
@@ -230,6 +232,15 @@
           "detail_one": "참조된 미디어 파일 {{count}}개가 없거나 권한이 필요합니다.",
           "detail_other": "참조된 미디어 파일 {{count}}개가 없거나 권한이 필요합니다.",
           "fix": "내보내기 전에 미디어 라이브러리에서 누락된 미디어를 다시 연결하세요."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "누락된 처리 파일이 내보내기를 막고 있습니다",
+          "detail": "처리된 클립 파일 {{count}}개가 누락되었습니다({{clips}}).",
+          "detail_one": "처리된 클립 파일 {{count}}개가 누락되었습니다({{clips}}).",
+          "detail_other": "처리된 클립 파일 {{count}}개가 누락되었습니다({{clips}}).",
+          "fix": "내보내기 전에 클립 인스펙터에서 {{clips}}을(를) 열어 누락된 파일을 복원하거나 다시 다운로드하세요.",
+          "fix_one": "내보내기 전에 클립 인스펙터에서 {{clips}}을(를) 열어 누락된 파일을 복원하거나 다시 다운로드하세요.",
+          "fix_other": "내보내기 전에 클립 인스펙터에서 {{clips}}을(를) 열어 누락된 파일을 복원하거나 다시 다운로드하세요."
         },
         "large-file-risk": {
           "title": "큰 내보내기 파일이 예상됩니다",

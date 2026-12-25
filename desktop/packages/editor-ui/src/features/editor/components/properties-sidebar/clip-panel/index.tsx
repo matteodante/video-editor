@@ -10,6 +10,7 @@ import {
   memo,
   lazy,
   Suspense,
+  type ComponentType,
 } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -25,7 +26,6 @@ import {
   Volume2,
   Type,
   Shapes,
-  type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
@@ -85,7 +85,22 @@ import { TrackMatteSection } from '../../masks'
 import { ExpressionControlsInspector } from '@/features/editor/deps/keyframes'
 import { CompositionControlsSection } from './composition-controls-section'
 import { MotionBlurRows } from '@/studio/motion-blur/ui/MotionBlurRows'
+import { LooksSection } from '@/studio/looks/LooksSection'
 import { useEditorExtensions } from '@/extensions'
+import {
+  insertExtensionTabs,
+  isExtensionTab,
+  mapIconTabToStoreTab,
+  mapStoreTabToIconTab,
+  resolveActiveClipTab,
+  resolveTimingTab,
+  shouldSyncStoreTab,
+  tabTestIdSuffix,
+  toExtensionTabValue,
+  visibleExtensionTabs,
+  type BuiltinInspectorIconTab,
+  type InspectorIconTab,
+} from './extension-tabs'
 import {
   readItemFieldFromDoc,
   readItemMetadataRecord,
@@ -112,8 +127,6 @@ const LazyAnimationPresetLibrary = lazy(() =>
     default: module.AnimationPresetLibrary,
   })),
 )
-
-type InspectorIconTab = 'transform' | 'content' | 'effects' | 'vfx3d' | 'motion' | 'audio'
 
 export interface ClipTabActiveDots {
   readonly transform: boolean
@@ -229,10 +242,9 @@ export function computeClipTabActiveDots(params: {
       (item.speed !== undefined && Math.abs(item.speed - 1) > 1e-4) ||
       item.speedCurve !== undefined ||
       (item.type === 'composition' && item.timeRemap !== undefined)
-    const hasStab = item.type === 'video' && Boolean(item.stabilization?.enabled)
     const hasMulticam = parseMulticamSequenceFromMetadata(meta.multicam) !== null
     const hasTrackMatte = 'trackMatte' in item && Boolean(item.trackMatte)
-    if (hasCrop || hasSpeed || item.cornerPin || hasTrackMatte || hasStab || hasAutoOrient || hasMulticam) {
+    if (hasCrop || hasSpeed || item.cornerPin || hasTrackMatte || hasAutoOrient || hasMulticam) {
       transform = true
     }
 
@@ -268,7 +280,8 @@ export function computeClipTabActiveDots(params: {
       item.type === 'video' &&
       item.motionBlur !== undefined &&
       (item.motionBlur.shutterDegrees > 0 || item.motionBlur.smoothSlowMotion !== undefined)
-    if (hasNonWarpEffects || hasMotionBlur || (item.layerStyles?.length ?? 0) > 0) {
+    const hasLook = item.type === 'video' && Boolean(item.look?.id)
+    if (hasNonWarpEffects || hasMotionBlur || hasLook || (item.layerStyles?.length ?? 0) > 0) {
       effects = true
     }
 
@@ -302,34 +315,6 @@ export function computeClipTabActiveDots(params: {
   }
 
   return { transform, content, effects, vfx3d, motion, audio }
-}
-
-function mapStoreTabToIconTab(storeTab: ClipInspectorTab): InspectorIconTab {
-  switch (storeTab) {
-    case 'video':
-      return 'transform'
-    case 'effects':
-      return 'effects'
-    case 'motion':
-      return 'motion'
-    case 'audio':
-      return 'audio'
-  }
-}
-
-function mapIconTabToStoreTab(iconTab: InspectorIconTab): ClipInspectorTab {
-  switch (iconTab) {
-    case 'transform':
-    case 'content':
-      return 'video'
-    case 'effects':
-    case 'vfx3d':
-      return 'effects'
-    case 'motion':
-      return 'motion'
-    case 'audio':
-      return 'audio'
-  }
 }
 
 function isGifItem(item: TimelineItem): boolean {
@@ -712,6 +697,10 @@ const ClipPanelCore = memo(function ClipPanelCore({
       ),
     [selectedItems],
   )
+  const videoItems = useMemo(
+    () => visualItems.filter((item): item is VideoItem => item.type === 'video'),
+    [visualItems],
+  )
   // A null has no picture, but it has a place in the 3D scene.
   const sceneItems = useMemo(
     () => selectedItems.filter((item) => item.type !== 'audio'),
@@ -838,22 +827,32 @@ const ClipPanelCore = memo(function ClipPanelCore({
     }
   }, [])
 
+  const extensionTabs = useMemo(
+    () => visibleExtensionTabs(extensions.clipInspectorTabs, selectedItems),
+    [extensions.clipInspectorTabs, selectedItems],
+  )
+  const extensionTabByValue = useMemo(
+    () => new Map(extensionTabs.map((tab) => [toExtensionTabValue(tab.id), tab])),
+    [extensionTabs],
+  )
+
   const availableTabs = useMemo<InspectorIconTab[]>(() => {
-    const tabs: InspectorIconTab[] = []
-    if (showTransformTab) tabs.push('transform')
-    if (showContentTab) tabs.push('content')
+    const builtinTabs: BuiltinInspectorIconTab[] = []
+    if (showTransformTab) builtinTabs.push('transform')
+    if (showContentTab) builtinTabs.push('content')
     if (workspace === 'motion') {
-      if (showMotionTab) tabs.push('motion')
-      if (showEffectsTab) tabs.push('effects')
-      if (showVfx3dTab) tabs.push('vfx3d')
+      if (showMotionTab) builtinTabs.push('motion')
+      if (showEffectsTab) builtinTabs.push('effects')
+      if (showVfx3dTab) builtinTabs.push('vfx3d')
     } else {
-      if (showEffectsTab) tabs.push('effects')
-      if (showVfx3dTab) tabs.push('vfx3d')
-      if (showMotionTab) tabs.push('motion')
+      if (showEffectsTab) builtinTabs.push('effects')
+      if (showVfx3dTab) builtinTabs.push('vfx3d')
+      if (showMotionTab) builtinTabs.push('motion')
     }
-    if (showAudioTab) tabs.push('audio')
-    return tabs
+    if (showAudioTab) builtinTabs.push('audio')
+    return insertExtensionTabs(builtinTabs, extensionTabs)
   }, [
+    extensionTabs,
     showAudioTab,
     showContentTab,
     showEffectsTab,
@@ -878,19 +877,15 @@ const ClipPanelCore = memo(function ClipPanelCore({
     }
   }, [clipInspectorTab])
 
-  const fallbackTab: InspectorIconTab = availableTabs[0] ?? 'transform'
-  const activeTab: InspectorIconTab = availableTabs.includes(selectedIconTab)
-    ? selectedIconTab
-    : fallbackTab
+  const activeTab: InspectorIconTab = resolveActiveClipTab(selectedIconTab, availableTabs)
 
   useEffect(() => {
     if (selectedItems.length === 0) return
+    if (!shouldSyncStoreTab(clipInspectorTab, activeTab, selectedIconTab, availableTabs)) return
     const expectedStoreTab = mapIconTabToStoreTab(activeTab)
-    if (clipInspectorTab !== expectedStoreTab) {
-      prevStoreTabRef.current = expectedStoreTab
-      setClipInspectorTab(expectedStoreTab)
-    }
-  }, [activeTab, clipInspectorTab, selectedItems.length, setClipInspectorTab])
+    prevStoreTabRef.current = expectedStoreTab
+    setClipInspectorTab(expectedStoreTab)
+  }, [activeTab, availableTabs, clipInspectorTab, selectedIconTab, selectedItems.length, setClipInspectorTab])
 
   const tracks = useItemsStore((s) => s.tracks)
   const locks = useMemo(() => {
@@ -918,7 +913,22 @@ const ClipPanelCore = memo(function ClipPanelCore({
     useMulticamStore.getState().openMonitor(primaryItem.id, primaryMulticamSequence)
   }, [primaryItem, primaryMulticamSequence])
 
-  const getTabMeta = (value: InspectorIconTab): { label: string; icon: LucideIcon } => {
+  const getTabMeta = (
+    value: InspectorIconTab,
+  ): { label: string; icon: ComponentType<{ className?: string }> } => {
+    if (isExtensionTab(value)) {
+      const extTab = extensionTabByValue.get(value)
+      if (extTab) {
+        return {
+          label: t(extTab.labelKey, { defaultValue: extTab.id }),
+          icon: extTab.icon,
+        }
+      }
+      return {
+        label: t('editor.layoutSection.transform', { defaultValue: 'Transform' }),
+        icon: Move,
+      }
+    }
     switch (value) {
       case 'transform':
         return {
@@ -974,7 +984,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
 
   const motionUsesFullHeight = activeTab === 'motion' && showFullMotionLibrary
   // At the top of the Transform tab, or of the first tab of a clip that has none.
-  const timingTab = availableTabs.find((tab) => tab !== 'content' && tab !== 'motion')
+  const timingTab = resolveTimingTab(availableTabs)
   const timing = <ClipTimingSection items={selectedItems} fps={canvas.fps} disabled={locked} />
 
   return (
@@ -992,12 +1002,15 @@ const ClipPanelCore = memo(function ClipPanelCore({
         >
           {availableTabs.map((value) => {
             const { label, icon: Icon } = getTabMeta(value)
-            const hasDot = activeDots[value]
+            const testIdSuffix = tabTestIdSuffix(value)
+            const hasDot = isExtensionTab(value)
+              ? Boolean(extensionTabByValue.get(value)?.isActive?.(selectedItems))
+              : activeDots[value]
             return (
               <TabsTrigger
                 key={value}
                 value={value}
-                data-testid={`clip-tab-${value}`}
+                data-testid={`clip-tab-${testIdSuffix}`}
                 aria-label={label}
                 data-tooltip={label}
                 data-tooltip-side="bottom"
@@ -1014,7 +1027,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 )}
                 {hasDot && (
                   <span
-                    data-testid={`clip-tab-dot-${value}`}
+                    data-testid={`clip-tab-dot-${testIdSuffix}`}
                     aria-hidden="true"
                     className="absolute right-1 top-1 h-1 w-1 rounded-full bg-primary"
                   />
@@ -1157,6 +1170,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                   </div>
                 )}
                 <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />
+                <LooksSection items={videoItems} />
                 <LayerStylesSection items={selectedItems} />
                 <RotoKeyerSection items={visualItems} />
                 {hasTextItems && !isOnlyText && <Separator />}
@@ -1175,6 +1189,17 @@ const ClipPanelCore = memo(function ClipPanelCore({
               </div>
             )}
           </TabsContent>
+
+          {/* Extension Tabs (after 3D & VFX) */}
+          {extensionTabs.map((extTab) => (
+            <TabsContent key={extTab.id} value={toExtensionTabValue(extTab.id)} className="mt-2">
+              <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+                {extTab.sections.map((Section, index) => (
+                  <Section key={index} items={selectedItems} />
+                ))}
+              </div>
+            </TabsContent>
+          ))}
 
           {/* 5. Motion Tab */}
           <TabsContent value="motion" className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden">

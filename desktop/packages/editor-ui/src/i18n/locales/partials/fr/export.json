@@ -29,7 +29,9 @@
       "titleSettings": "Exporter"
     },
     "errors": {
-      "verifyCodec": "Impossible de vérifier la prise en charge du codec pour ces paramètres."
+      "verifyCodec": "Impossible de vérifier la prise en charge du codec pour ces paramètres.",
+      "missingShadowPiecePath": "Un extrait dont l'ombre a été supprimée manque sur le disque ; restaurez-le avant d'exporter.",
+      "missingShadowPieceFile": "Un fichier d'extrait nettoyé est manquant ou vide ; restaurez-le ou téléchargez-le à nouveau avant d'exporter."
     },
     "progress": {
       "cancelExport": "Annuler",
@@ -230,6 +232,15 @@
           "detail_one": "{{count}} fichier média référencé est manquant ou nécessite une autorisation.",
           "detail_other": "{{count}} fichiers média référencés sont manquants ou nécessitent une autorisation.",
           "fix": "Reliez les médias manquants depuis la médiathèque avant d’exporter."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "Des fichiers traités manquants bloquent l’exportation",
+          "detail": "{{count}} fichier de clip traité est manquant ({{clips}}).",
+          "detail_one": "{{count}} fichier de clip traité est manquant ({{clips}}).",
+          "detail_other": "{{count}} fichiers de clip traités sont manquants ({{clips}}).",
+          "fix": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau les fichiers manquants avant d’exporter.",
+          "fix_one": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau le fichier manquant avant d’exporter.",
+          "fix_other": "Ouvrez {{clips}} dans l’inspecteur de clip pour restaurer ou télécharger à nouveau les fichiers manquants avant d’exporter."
         },
         "large-file-risk": {
           "title": "Fichier d’export volumineux attendu",

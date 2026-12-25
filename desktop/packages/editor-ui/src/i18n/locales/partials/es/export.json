@@ -29,7 +29,9 @@
       "titleSettings": "Exportar"
     },
     "errors": {
-      "verifyCodec": "No se pudo verificar la compatibilidad del códec con la configuración actual."
+      "verifyCodec": "No se pudo verificar la compatibilidad del códec con la configuración actual.",
+      "missingShadowPiecePath": "Falta en disco un fragmento con sombra eliminada; restáuralo antes de exportar.",
+      "missingShadowPieceFile": "Falta o está vacío el archivo de un fragmento con sombra eliminada; restáuralo o vuelve a descargarlo antes de exportar."
     },
     "progress": {
       "cancelExport": "Cancelar",
@@ -230,6 +232,15 @@
           "detail_one": "{{count}} archivo multimedia referenciado falta o necesita permiso.",
           "detail_other": "{{count}} archivos multimedia referenciados faltan o necesitan permiso.",
           "fix": "Vuelve a vincular los medios faltantes desde la biblioteca antes de exportar."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "Los archivos procesados faltantes bloquean la exportación",
+          "detail": "Falta {{count}} archivo de clip procesado ({{clips}}).",
+          "detail_one": "Falta {{count}} archivo de clip procesado ({{clips}}).",
+          "detail_other": "Faltan {{count}} archivos de clip procesados ({{clips}}).",
+          "fix": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar los archivos faltantes antes de exportar.",
+          "fix_one": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar el archivo faltante antes de exportar.",
+          "fix_other": "Abre {{clips}} en el inspector de clip para restaurar o volver a descargar los archivos faltantes antes de exportar."
         },
         "large-file-risk": {
           "title": "Se espera un archivo de exportación grande",

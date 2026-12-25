@@ -20,6 +20,7 @@ import {
 import { useRenderQueueStore, type RenderJob } from '../stores/render-queue-store'
 import {
   getActiveExportSequenceId,
+  getEffectiveCompositionsForExport,
   getExportableSequence,
   listExportableSequences,
   type ExportableSequence,
@@ -300,11 +301,17 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       durationInFrames: exportRange.duration,
       width: projectWidth,
       height: projectHeight,
-      tracks,
+      tracks: tracks.map((track) => ({
+        ...track,
+        items:
+          track.items && track.items.length > 0
+            ? track.items
+            : items.filter((item) => item.trackId === track.id),
+      })),
       transitions,
       keyframes,
     }),
-    [exportRange.duration, fps, keyframes, projectHeight, projectWidth, tracks, transitions],
+    [exportRange.duration, fps, items, keyframes, projectHeight, projectWidth, tracks, transitions],
   )
 
   const resolutionOptions = useMemo(() => {
@@ -720,9 +727,12 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       settings: settingsForPreflight,
       fps,
       composition: preflightComposition,
+      items,
       durationFrames: exportRange.duration,
+      exportRange: { fromFrame: exportRange.start, toFrame: exportRange.end },
       supportedVideoCodecs: supportedVideoCodecs ?? [],
       brokenMediaIds,
+      compositions: getEffectiveCompositionsForExport(),
       smartCopyAssessment,
       ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
     }).then((result) => {
@@ -738,8 +748,11 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     effectiveSubtitleMode,
     exportMode,
     exportRange.duration,
+    exportRange.end,
+    exportRange.start,
     fps,
     hasTranscriptSubtitles,
+    items,
     open,
     preflightComposition,
     renderWholeProject,

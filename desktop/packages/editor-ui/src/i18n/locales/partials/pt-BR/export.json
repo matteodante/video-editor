@@ -29,7 +29,9 @@
       "titleSettings": "Exportar"
     },
     "errors": {
-      "verifyCodec": "Não foi possível verificar a compatibilidade do codec para estas configurações."
+      "verifyCodec": "Não foi possível verificar a compatibilidade do codec para estas configurações.",
+      "missingShadowPiecePath": "Um trecho com sombra removida está ausente no disco; restaure-o antes de exportar.",
+      "missingShadowPieceFile": "O arquivo de um trecho com sombra removida está ausente ou vazio; restaure ou baixe novamente antes de exportar."
     },
     "progress": {
       "cancelExport": "Cancelar exportação",
@@ -230,6 +232,15 @@
           "detail_one": "{{count}} arquivo de mídia referenciado está ausente ou precisa de permissão.",
           "detail_other": "{{count}} arquivos de mídia referenciados estão ausentes ou precisam de permissão.",
           "fix": "Revincule a mídia ausente na biblioteca antes de exportar."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "Arquivos processados ausentes bloqueiam a exportação",
+          "detail": "{{count}} arquivo processado de clipe está ausente ({{clips}}).",
+          "detail_one": "{{count}} arquivo processado de clipe está ausente ({{clips}}).",
+          "detail_other": "{{count}} arquivos processados de clipe estão ausentes ({{clips}}).",
+          "fix": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente os arquivos ausentes antes de exportar.",
+          "fix_one": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente o arquivo ausente antes de exportar.",
+          "fix_other": "Abra {{clips}} no inspetor de clipe para restaurar ou baixar novamente os arquivos ausentes antes de exportar."
         },
         "large-file-risk": {
           "title": "Arquivo de exportação grande esperado",

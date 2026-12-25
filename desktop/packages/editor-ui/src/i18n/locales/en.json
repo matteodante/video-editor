@@ -23,13 +23,13 @@
   },
   "presets": {
     "profile": {
-      "label": "Colour profile",
+      "label": "Color profile",
       "unset": "Not set",
       "suggested": "Suggested: {{profile}}?",
       "apply": "Apply",
-      "uncheckedDrone": "D-Log M was fitted on Avata 2 footage; its colour has not been checked on this drone.",
+      "uncheckedDrone": "D-Log M was fitted on Avata 2 footage; its color has not been checked on this drone.",
       "askTitle": "Were these DJI clips shot in D-Log M?",
-      "askBody": "The file does not say. Yes sets the D-Log M colour profile on them; you can change it on any clip.",
+      "askBody": "The file does not say. Yes sets the D-Log M color profile on them; you can change it on any clip.",
       "askYes": "Yes, D-Log M",
       "askNo": "No, normal"
     },

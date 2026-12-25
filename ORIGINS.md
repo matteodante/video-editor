@@ -385,6 +385,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-edit-menu-items.tsx` | `v2` | the clip menu's cut, copy, paste, duplicate, split, rename, speed and export entries |
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-rename-field.tsx` | `v2` | name of a clip changed on the timeline |
 | `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-rename-field.test.ts` | `v2` | Vitest specs for renaming a clip |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-source-marks.tsx` | `v2` | extension source-frame range strips projected onto timeline clips through trim, speed, and reverse |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/clip-source-marks.test.tsx` | `v2` | Vitest specs for timeline clip source-range mark projection and rendering |
 | `desktop/packages/editor-ui/src/features/editor/components/auto-save-controller.tsx` | `v2` | auto save and typed text of the open project, in every workspace |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/use-typed-text.ts` | `v2` | the text typed in a number or name field until it is stored |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/name-field.tsx` | `v2` | the name of a camera, light or animator, stored as one undo step |
@@ -534,6 +536,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/composition-3d.test.ts` | `v2` | Vitest specs for finding 3D content in a composition |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/clip-lock-note.tsx` | `v2` | note with the Unlock button for clips on a locked track |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/use-open-canvas.ts` | `v2` | canvas of the open composition or of the project, for the clip inspector |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/extension-tabs.ts` | `v2` | ordering, persistence, and fallback helpers for extension clip inspector tabs |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/extension-tabs.test.tsx` | `v2` | Vitest specs for extension clip inspector tabs and core LooksSection mount |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/components/resize-canvas.ts` | `v2` | canvas size after one side is typed, with the proportions kept or not |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/components/resize-canvas.test.ts` | `v2` | Vitest specs for typed canvas sizes |
 | `desktop/packages/editor-ui/src/features/timeline/stores/composition-controls-session.test.ts` | `v2` | Vitest specs for template promotion, instance overrides and package import through the session |
@@ -892,6 +896,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/utils/text-field.ts` | `v2` | whether a key pressed on an element edits text |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.ts` | `v2` | pure `data:` URL to `Blob` decoder avoiding raw `fetch` |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.test.ts` | `v2` | Vitest specs for `dataUrlToBlob` |
+| `desktop/packages/editor-ui/src/shared/utils/missing-extension-files.ts` | `v2` | collects deduplicated missing extension-managed files across root and nested compositions |
+| `desktop/packages/editor-ui/src/shared/utils/missing-extension-files.test.ts` | `v2` | Vitest specs for missing extension files in toolbar, export preflight, and range-checked native export |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `desktop/packages/editor-ui/src/features/keyframes/components/keyframe-toggle.test.tsx` | `v2` | Vitest regression specs for post-split KeyframeToggle playhead bounds and locale-neutral selectors |
 | `desktop/packages/editor-ui/src/features/preview/hooks/use-throttled-frame.test.ts` | `v2` | Vitest regression specs for paused seek delivery and trailing scrub updates in `useThrottledFrame` |

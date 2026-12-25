@@ -29,7 +29,9 @@
       "titleSettings": "Exportieren"
     },
     "errors": {
-      "verifyCodec": "Codec-Unterstützung konnte für diese Einstellungen nicht überprüft werden."
+      "verifyCodec": "Codec-Unterstützung konnte für diese Einstellungen nicht überprüft werden.",
+      "missingShadowPiecePath": "Ein bereinigter Schatten-Ausschnitt fehlt auf dem Datenträger; stelle ihn vor dem Export wieder her.",
+      "missingShadowPieceFile": "Eine Datei eines bereinigten Schatten-Ausschnitts fehlt oder ist leer; stelle sie vor dem Export wieder her oder lade sie erneut herunter."
     },
     "progress": {
       "cancelExport": "Abbrechen",
@@ -230,6 +232,15 @@
           "detail_one": "{{count}} referenzierte Mediendatei fehlt oder benötigt Berechtigung.",
           "detail_other": "{{count}} referenzierte Mediendateien fehlen oder benötigen Berechtigung.",
           "fix": "Verknüpfe fehlende Medien vor dem Export erneut in der Medienbibliothek."
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "Fehlende verarbeitete Dateien blockieren den Export",
+          "detail": "{{count}} verarbeitete Clip-Datei fehlt ({{clips}}).",
+          "detail_one": "{{count}} verarbeitete Clip-Datei fehlt ({{clips}}).",
+          "detail_other": "{{count}} verarbeitete Clip-Dateien fehlen ({{clips}}).",
+          "fix": "Öffne {{clips}} im Clip-Inspektor, um fehlende Dateien vor dem Export wiederherzustellen oder erneut herunterzuladen.",
+          "fix_one": "Öffne {{clips}} im Clip-Inspektor, um die fehlende Datei vor dem Export wiederherzustellen oder erneut herunterzuladen.",
+          "fix_other": "Öffne {{clips}} im Clip-Inspektor, um die fehlenden Dateien vor dem Export wiederherzustellen oder erneut herunterzuladen."
         },
         "large-file-risk": {
           "title": "Große Exportdatei erwartet",

@@ -19,6 +19,7 @@ import { TrimHandles } from './trim-handles'
 import { StretchHandles } from './stretch-handles'
 import { ZoomGatedJoinIndicators } from './join-indicators'
 import { SegmentStatusOverlays } from './segment-status-overlays'
+import { ClipSourceMarks } from './clip-source-marks'
 import { getTimelineItemGestureMode } from './drag-visual-mode'
 import { useDragVisualState } from './use-drag-visual-state'
 import { useTimelineItemActions } from './use-timeline-item-actions'
@@ -705,6 +706,7 @@ export const TimelineItem = memo(function TimelineItem({
               linkedSyncOffsetFrames={linkedSyncOffsetFrames}
               isDetailEligible={isDetailEligible}
             />
+            <ClipSourceMarks item={item} fps={fps} />
 
             {/* Status indicators */}
             <DetailOnlyLayers isCompactShell={useCompactClipShell}>

@@ -10,7 +10,11 @@ export type EditorSidebarTab =
   | 'templates'
   | 'transcript'
   | 'ai'
-export type EditorClipInspectorTab = 'video' | 'motion' | 'audio' | 'effects'
+export type EditorClipInspectorTab = 'video' | 'motion' | 'audio' | 'effects' | `ext:${string}`
+
+export function isExtensionClipInspectorTab(value: string): value is `ext:${string}` {
+  return value.startsWith('ext:') && value.length > 4
+}
 
 export interface EditorWorkspaceLayout {
   colorScopesOpen: boolean
@@ -73,19 +77,17 @@ const SIDEBAR_TABS: readonly EditorSidebarTab[] = [
   'transcript',
   'ai',
 ]
-const CLIP_INSPECTOR_TABS: readonly EditorClipInspectorTab[] = [
-  'video',
-  'motion',
-  'audio',
-  'effects',
-]
+const CLIP_INSPECTOR_TABS = ['video', 'motion', 'audio', 'effects'] as const
 
 function isSidebarTab(value: unknown): value is EditorSidebarTab {
   return SIDEBAR_TABS.includes(value as EditorSidebarTab)
 }
 
 function isClipInspectorTab(value: unknown): value is EditorClipInspectorTab {
-  return CLIP_INSPECTOR_TABS.includes(value as EditorClipInspectorTab)
+  return (
+    CLIP_INSPECTOR_TABS.includes(value as (typeof CLIP_INSPECTOR_TABS)[number]) ||
+    (typeof value === 'string' && isExtensionClipInspectorTab(value))
+  )
 }
 
 export function normalizeEditorWorkspaceLayout(

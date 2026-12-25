@@ -27,6 +27,34 @@ export interface ClipPropertySectionProps {
   readonly items: readonly unknown[]
 }
 
+export interface ClipSourceMark {
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly label: string
+}
+
+export interface MissingExtensionFile {
+  readonly id: string
+  readonly label: string
+  readonly clipName: string
+  /** Optional source-frame range `[startFrame, endFrame)` covered by this file. */
+  readonly startFrame?: number
+  readonly endFrame?: number
+}
+
+export interface ClipInspectorTabIconProps {
+  readonly className?: string
+}
+
+export interface ClipInspectorTabExtension {
+  readonly id: string
+  readonly labelKey: string
+  readonly icon: ComponentType<ClipInspectorTabIconProps>
+  readonly sections: readonly ComponentType<ClipPropertySectionProps>[]
+  readonly isShown: (items: readonly unknown[]) => boolean
+  readonly isActive?: (items: readonly unknown[]) => boolean
+}
+
 export interface MediaLifecycleExtension {
   readonly useDeletionWarningCount?: (mediaIds: readonly string[]) => number | null
   readonly DeletionWarningNotice?: ComponentType<{ readonly count: number | null }>
@@ -220,6 +248,9 @@ export interface EditorExtensions {
   readonly i18nOverrides?: Readonly<Record<string, Record<string, unknown>>>
   readonly previewOverlays?: readonly ComponentType<PreviewOverlayProps>[]
   readonly clipPropertySections?: readonly ComponentType<ClipPropertySectionProps>[]
+  readonly clipInspectorTabs?: readonly ClipInspectorTabExtension[]
+  readonly clipSourceMarks?: (item: unknown) => readonly ClipSourceMark[]
+  readonly missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
   readonly mediaLifecycle?: MediaLifecycleExtension
   readonly animatableProperties?: AnimatablePropertiesExtension
   readonly colorProfiles?: ColorProfilesExtension

@@ -116,7 +116,10 @@ export async function prepareNativeQueueSpecs(
       outPoint: job.outPoint,
       omitSubtitles: subtitles.omitFromVideo,
     })
-    await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles)
+    await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles, {
+      fromFrame: payload.fromFrame,
+      toFrame: payload.toFrame,
+    })
 
     const codec = resolveNativeQueueCodec(job)
     const isSeq = isImageSequenceCodec(codec)

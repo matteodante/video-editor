@@ -47,7 +47,11 @@ import { LanguageSwitcher } from '@/shared/ui/language-switcher'
 import { formatProjectFps } from '@/features/editor/deps/projects'
 import { useResolvedHotkeys } from '@/features/editor/deps/settings'
 import { useDebugStore } from '@/features/editor/stores/debug-store'
+import { useEditorExtensions } from '@/extensions'
+import { collectProjectMissingExtensionFiles } from '@/shared/utils/missing-extension-files'
 import {
+  useCompositionNavigationStore,
+  useCompositionsStore,
   useItemsStore,
   useMediaDependencyStore,
   useTimelineSettingsStore,
@@ -128,21 +132,46 @@ export const Toolbar = memo(function Toolbar({
   const [isSaveAnimating, setIsSaveAnimating] = useState(false)
   const [saveAnimationKey, setSaveAnimationKey] = useState(0)
   const saveAnimationTimeoutRef = useRef<number | undefined>(undefined)
-  const itemCount = useItemsStore((state) => state.items.length)
+  const items = useItemsStore((state) => state.items)
+  const compositions = useCompositionsStore((state) => state.compositions)
+  const activeCompositionId = useCompositionNavigationStore((state) => state.activeCompositionId)
+  const stashStack = useCompositionNavigationStore((state) => state.stashStack)
+  const mainHolder = useCompositionNavigationStore((state) => state.mainHolder)
+  const missingFilesOf = useEditorExtensions().missingFilesOf
   const maxItemEndFrame = useItemsStore((state) => state.maxItemEndFrame)
   const mediaDependencyIds = useMediaDependencyStore((state) => state.mediaIds)
   const brokenMediaIds = useMediaLibraryStore((state) => state.brokenMediaIds)
   const projectSummary = useMemo(
     () => {
       const projectMediaIds = new Set(mediaDependencyIds)
+      const brokenMediaCount = brokenMediaIds.filter((mediaId) => projectMediaIds.has(mediaId)).length
+      const stashedTimelines = mainHolder ? [...stashStack, mainHolder] : stashStack
+      const missingExtensionCount = collectProjectMissingExtensionFiles({
+        activeItems: items,
+        activeCompositionId,
+        stashedTimelines,
+        compositions,
+        missingFilesOf,
+      }).files.length
       return {
         durationSeconds: project.fps > 0 ? maxItemEndFrame / project.fps : 0,
-        clipCount: itemCount,
+        clipCount: items.length,
         mediaCount: mediaDependencyIds.length,
-        brokenMediaCount: brokenMediaIds.filter((mediaId) => projectMediaIds.has(mediaId)).length,
+        brokenMediaCount: brokenMediaCount + missingExtensionCount,
       }
     },
-    [brokenMediaIds, itemCount, maxItemEndFrame, mediaDependencyIds, project.fps],
+    [
+      activeCompositionId,
+      brokenMediaIds,
+      compositions,
+      items,
+      mainHolder,
+      maxItemEndFrame,
+      mediaDependencyIds,
+      missingFilesOf,
+      project.fps,
+      stashStack,
+    ],
   )
 
   useEffect(() => {
@@ -351,6 +380,7 @@ export const Toolbar = memo(function Toolbar({
 
         <div
           className="flex min-w-0 max-w-[180px] min-[1360px]:max-w-[340px] flex-col -space-y-0.5"
+          data-testid="toolbar-project-specs"
           data-tooltip={detailedSpecs}
           data-tooltip-side="bottom"
         >

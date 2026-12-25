@@ -29,7 +29,9 @@
       "titleSettings": "导出"
     },
     "errors": {
-      "verifyCodec": "无法验证当前设置的编解码器支持情况。"
+      "verifyCodec": "无法验证当前设置的编解码器支持情况。",
+      "missingShadowPiecePath": "磁盘上缺少已去阴影的片段文件；请在导出前恢复。",
+      "missingShadowPieceFile": "已去阴影的片段文件缺失或为空；请在导出前恢复或重新下载。"
     },
     "progress": {
       "cancelExport": "取消",
@@ -230,6 +232,15 @@
           "detail_one": "{{count}} 个引用的媒体文件缺失或需要权限。",
           "detail_other": "{{count}} 个引用的媒体文件缺失或需要权限。",
           "fix": "导出前请在媒体库中重新链接缺失媒体。"
+        },
+        "missing-extension-files-blocks-export": {
+          "title": "缺失已处理文件会阻止导出",
+          "detail": "缺少 {{count}} 个已处理的片段文件（{{clips}}）。",
+          "detail_one": "缺少 {{count}} 个已处理的片段文件（{{clips}}）。",
+          "detail_other": "缺少 {{count}} 个已处理的片段文件（{{clips}}）。",
+          "fix": "导出前请在片段检查器中打开 {{clips}} 以恢复或重新下载缺失文件。",
+          "fix_one": "导出前请在片段检查器中打开 {{clips}} 以恢复或重新下载缺失文件。",
+          "fix_other": "导出前请在片段检查器中打开 {{clips}} 以恢复或重新下载缺失文件。"
         },
         "large-file-risk": {
           "title": "预计导出文件较大",

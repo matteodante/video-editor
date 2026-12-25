@@ -11,9 +11,10 @@ import {
 } from './alpha-delivery'
 import {
   buildProjectMediaMap,
-  collectShadowPiecePaths,
   safePieceRelativePath,
 } from '@/shared/projects/media-map'
+import { i18n } from '@/i18n'
+import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
@@ -352,25 +353,283 @@ function mapNativeCodecs(
   return { codec: 'hevc_main10', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
 }
 
+interface SerializedPiece {
+  readonly jobId?: unknown
+  readonly path?: unknown
+  readonly startFrame?: unknown
+  readonly frames?: unknown
+}
+
+interface SerializedShadowRange {
+  readonly jobId?: unknown
+  readonly startFrame?: unknown
+  readonly endFrame?: unknown
+}
+
+interface NormalizedPiece {
+  readonly raw: SerializedPiece
+  readonly jobId: string
+  readonly startFrame: number
+  readonly frames: number
+}
+
+interface NormalizedRange {
+  readonly jobId: string
+  readonly startFrame: number
+  readonly endFrame: number
+}
+
+interface SerializedTimelineItem extends ClipTiming {
+  readonly id?: unknown
+  readonly trackId?: unknown
+  readonly visible?: unknown
+  readonly isGuide?: unknown
+  readonly disabled?: unknown
+  readonly from?: unknown
+  readonly durationInFrames?: number
+  readonly compositionId?: unknown
+  readonly timeRemap?: unknown
+  readonly motionBlur?: { readonly shutterDegrees?: number; readonly smoothSlowMotion?: unknown }
+  readonly shadowRemoval?: { readonly pieces?: unknown; readonly ranges?: unknown } | null
+}
+
+interface SerializedTimelineScope {
+  readonly id?: unknown
+  readonly fps?: unknown
+  readonly tracks?: ReadonlyArray<{ readonly id?: unknown; readonly visible?: unknown }>
+  readonly items?: readonly unknown[]
+  readonly keyframes?: readonly unknown[]
+}
+
+function hasSerializedTimeRemapKeyframes(keyframes: readonly unknown[] | undefined, itemId: unknown): boolean {
+  if (!Array.isArray(keyframes) || typeof itemId !== 'string') return false
+  for (const raw of keyframes) {
+    if (!raw || typeof raw !== 'object') continue
+    const entry = raw as { itemId?: unknown; lanes?: unknown; properties?: unknown }
+    if (entry.itemId !== itemId) continue
+    const lists = [entry.lanes, entry.properties]
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue
+      for (const rawProp of list) {
+        if (!rawProp || typeof rawProp !== 'object') continue
+        const prop = rawProp as { property?: unknown; keyframes?: unknown }
+        if (prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+/** Matches Rust `resolve_shadow_piece_index` (`crates/editor-engine/src/scene/shadow.rs`). */
+function resolveSerializedShadowPieceIndex(
+  pieces: readonly NormalizedPiece[],
+  ranges: readonly NormalizedRange[],
+  sourceFrame: number,
+): number | null {
+  let newestCovering: number | null = null
+  for (let index = pieces.length - 1; index >= 0; index--) {
+    const piece = pieces[index]!
+    const pieceFrame = sourceFrame - piece.startFrame
+    if (pieceFrame < 0 || pieceFrame >= piece.frames) continue
+    if (
+      piece.jobId &&
+      ranges.some(
+        (range) =>
+          range.jobId === piece.jobId &&
+          range.startFrame <= sourceFrame &&
+          sourceFrame < range.endFrame,
+      )
+    ) {
+      return index
+    }
+    newestCovering ??= index
+  }
+  return newestCovering
+}
+
+function activeSerializedShadowPiecesInRange(
+  rawPieces: readonly unknown[],
+  rawRanges: readonly unknown[],
+  srcMin: number,
+  srcMax: number,
+): SerializedPiece[] {
+  const rangeStart = Math.max(0, Math.floor(srcMin))
+  const rangeEnd = Math.floor(srcMax) + 1
+  if (!(rangeEnd > rangeStart)) return []
+
+  const pieces: NormalizedPiece[] = []
+  for (const raw of rawPieces) {
+    if (!raw || typeof raw !== 'object') continue
+    const piece = raw as SerializedPiece
+    const startFrame = typeof piece.startFrame === 'number' && Number.isFinite(piece.startFrame)
+      ? Math.floor(piece.startFrame)
+      : 0
+    const frames = typeof piece.frames === 'number' && Number.isFinite(piece.frames)
+      ? Math.floor(piece.frames)
+      : 0
+    if (frames <= 0) continue
+    pieces.push({
+      raw: piece,
+      jobId: typeof piece.jobId === 'string' ? piece.jobId : '',
+      startFrame,
+      frames,
+    })
+  }
+  if (pieces.length === 0) return []
+
+  const ranges: NormalizedRange[] = []
+  for (const raw of rawRanges) {
+    if (!raw || typeof raw !== 'object') continue
+    const range = raw as SerializedShadowRange
+    const startFrame = typeof range.startFrame === 'number' && Number.isFinite(range.startFrame)
+      ? Math.floor(range.startFrame)
+      : 0
+    const endFrame = typeof range.endFrame === 'number' && Number.isFinite(range.endFrame)
+      ? Math.floor(range.endFrame)
+      : 0
+    const jobId = typeof range.jobId === 'string' ? range.jobId : ''
+    if (jobId && endFrame > startFrame) {
+      ranges.push({ jobId, startFrame, endFrame })
+    }
+  }
+
+  const boundarySet = new Set<number>([rangeStart, rangeEnd])
+  for (const piece of pieces) {
+    if (piece.startFrame > rangeStart && piece.startFrame < rangeEnd) boundarySet.add(piece.startFrame)
+    const pieceEnd = piece.startFrame + piece.frames
+    if (pieceEnd > rangeStart && pieceEnd < rangeEnd) boundarySet.add(pieceEnd)
+  }
+  for (const range of ranges) {
+    if (range.startFrame > rangeStart && range.startFrame < rangeEnd) boundarySet.add(range.startFrame)
+    if (range.endFrame > rangeStart && range.endFrame < rangeEnd) boundarySet.add(range.endFrame)
+  }
+  const pts = Array.from(boundarySet).sort((a, b) => a - b)
+
+  const neededIndices = new Set<number>()
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!
+    const b = pts[i + 1]!
+    if (!(b > a)) continue
+    const winner = resolveSerializedShadowPieceIndex(pieces, ranges, a)
+    if (winner !== null) neededIndices.add(winner)
+  }
+
+  return Array.from(neededIndices, (index) => pieces[index]!.raw)
+}
+
+function collectShadowPiecesInRange(
+  parsed: {
+    readonly metadata?: { readonly fps?: unknown }
+    readonly timeline?: SerializedTimelineScope & { readonly compositions?: readonly SerializedTimelineScope[] }
+  },
+  fromFrame: number,
+  toFrame: number,
+): SerializedPiece[] {
+  const timeline = parsed.timeline
+  if (!timeline) return []
+  const rootFps =
+    typeof parsed.metadata?.fps === 'number' && parsed.metadata.fps > 0 ? parsed.metadata.fps : 30
+  const compById = new Map<string, SerializedTimelineScope>()
+  for (const comp of timeline.compositions ?? []) {
+    if (typeof comp.id === 'string' && comp.id) compById.set(comp.id, comp)
+  }
+
+  const needed: SerializedPiece[] = []
+  const visiting = new Set<string>()
+
+  const scanScope = (
+    scope: SerializedTimelineScope,
+    scopeStart: number,
+    scopeEnd: number,
+    scopeFps: number,
+  ) => {
+    const hiddenTracks = new Set<string>()
+    for (const track of scope.tracks ?? []) {
+      if (typeof track.id === 'string' && track.visible === false) hiddenTracks.add(track.id)
+    }
+    for (const raw of scope.items ?? []) {
+      if (!raw || typeof raw !== 'object') continue
+      const item = raw as SerializedTimelineItem
+      if (item.visible === false || item.isGuide === true || item.disabled === true) continue
+      if (typeof item.trackId === 'string' && hiddenTracks.has(item.trackId)) continue
+      const itemFrom = typeof item.from === 'number' && Number.isFinite(item.from) ? item.from : 0
+      const itemDuration =
+        typeof item.durationInFrames === 'number' && Number.isFinite(item.durationInFrames)
+          ? item.durationInFrames
+          : 0
+      const overlapStart = Math.max(itemFrom, scopeStart)
+      const overlapEnd = Math.min(itemFrom + itemDuration, scopeEnd)
+      if (!(overlapEnd > overlapStart)) continue
+
+      const firstClip = Math.max(0, Math.floor(overlapStart - itemFrom))
+      const lastClip = Math.min(Math.floor(itemDuration) - 1, Math.ceil(overlapEnd - itemFrom) - 1)
+      if (lastClip < firstClip) continue
+
+      if (item.type === 'composition' && typeof item.compositionId === 'string') {
+        if (visiting.has(item.compositionId)) continue
+        const comp = compById.get(item.compositionId)
+        if (!comp) continue
+        const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
+        visiting.add(item.compositionId)
+        try {
+          if (item.timeRemap !== undefined || hasSerializedTimeRemapKeyframes(scope.keyframes, item.id)) {
+            scanScope(comp, 0, Number.POSITIVE_INFINITY, compFps)
+          } else {
+            const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }
+            const s0 = clipSourcePosition(compTiming, firstClip, scopeFps).frame
+            const s1 = clipSourcePosition(compTiming, lastClip, scopeFps).frame
+            scanScope(comp, Math.max(0, Math.min(s0, s1)), Math.max(s0, s1) + 1, compFps)
+          }
+        } finally {
+          visiting.delete(item.compositionId)
+        }
+        continue
+      }
+
+      if (item.type !== 'video') continue
+      const pieces = item.shadowRemoval?.pieces
+      if (!Array.isArray(pieces) || pieces.length === 0) continue
+
+      const s0 = clipSourcePosition(item, firstClip, scopeFps).frame
+      const s1 = clipSourcePosition(item, lastClip, scopeFps).frame
+      const hasMotionBlur =
+        item.motionBlur !== undefined &&
+        ((item.motionBlur.shutterDegrees ?? 0) > 0 || item.motionBlur.smoothSlowMotion !== undefined)
+      const pad = hasMotionBlur ? 2 : 0
+      const srcMin = Math.min(s0, s1) - pad
+      const srcMax = Math.max(s0, s1) + pad
+
+      const ranges = Array.isArray(item.shadowRemoval?.ranges) ? item.shadowRemoval.ranges : []
+      needed.push(...activeSerializedShadowPiecesInRange(pieces, ranges, srcMin, srcMax))
+    }
+  }
+
+  scanScope(timeline, fromFrame, toFrame, rootFps)
+  return needed
+}
+
 export async function assertShadowPiecesPresent(
   projectJson: string,
   mediaFiles: Record<string, string>,
+  range?: { readonly fromFrame?: number; readonly toFrame?: number },
 ): Promise<void> {
   const statPaths = typeof window !== 'undefined' ? window.editorHost?.files?.statPaths : undefined
   if (!statPaths) return
-  let parsed: { timeline?: { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> } }
+  let parsed: {
+    metadata?: { fps?: unknown }
+    timeline?: SerializedTimelineScope & { compositions?: SerializedTimelineScope[] }
+  }
   try {
     parsed = JSON.parse(projectJson) as typeof parsed
   } catch {
     return
   }
-  const items: unknown[] = [
-    ...(Array.isArray(parsed.timeline?.items) ? parsed.timeline.items : []),
-    ...(Array.isArray(parsed.timeline?.compositions)
-      ? parsed.timeline.compositions.flatMap((c) => (Array.isArray(c.items) ? c.items : []))
-      : []),
-  ]
-  const pieces = collectShadowPiecePaths(items)
+  const fromFrame = range?.fromFrame != null ? Math.max(0, Math.round(range.fromFrame)) : 0
+  const toFrame =
+    range?.toFrame != null ? Math.max(fromFrame, Math.round(range.toFrame)) : Number.POSITIVE_INFINITY
+  const pieces = collectShadowPiecesInRange(parsed, fromFrame, toFrame)
   if (pieces.length === 0) return
 
   const cleanRoot = getWorkspaceRoot()?.replace(/[/\\]+$/, '') ?? null
@@ -383,7 +642,11 @@ export async function assertShadowPiecesPresent(
       (jobId && mediaFiles[jobId]) ||
       (cleanRoot && rawPath ? `${cleanRoot}/${rawPath}` : '')
     if (!mapped) {
-      throw new Error('A shadow-removed piece is missing from disk; restore it before exporting.')
+      throw new Error(
+        i18n.t('export.errors.missingShadowPiecePath', {
+          defaultValue: 'A shadow-removed piece is missing from disk; restore it before exporting.',
+        }),
+      )
     }
     if (!candidatePaths.includes(mapped)) candidatePaths.push(mapped)
   }
@@ -392,7 +655,12 @@ export async function assertShadowPiecesPresent(
   for (const p of candidatePaths) {
     const info = stats[p]
     if (!info || info.size <= 0) {
-      throw new Error('A shadow-removed piece file is missing or empty; restore or re-download it before exporting.')
+      throw new Error(
+        i18n.t('export.errors.missingShadowPieceFile', {
+          defaultValue:
+            'A shadow-removed piece file is missing or empty; restore or re-download it before exporting.',
+        }),
+      )
     }
   }
 }
@@ -428,7 +696,10 @@ export async function runRender({
   }
 
   const payload = nativePayload ?? buildNativeProjectPayload()
-  await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles)
+  await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles, {
+    fromFrame: payload.fromFrame,
+    toFrame: payload.toFrame,
+  })
   const { codec, audioCodec, mimeType } = mapNativeCodecs(
     clientSettings,
     native?.format,
