@@ -49,6 +49,9 @@ interface MixerStripProps {
   allStrips: readonly { id: string; name: string }[]
   playing: boolean
   fps: number
+  busSoloActive?: boolean
+  busSoloDisabled?: boolean
+  onToggleBusSolo?: (busId: string) => void
   pluginSlots?: readonly AudioPluginSlotView[]
   pluginCatalog?: readonly ScannedAudioPlugin[]
   compensatedLatencySamples?: number
@@ -68,6 +71,9 @@ export const MixerStrip = memo(function MixerStrip({
   allStrips,
   playing,
   fps,
+  busSoloActive = false,
+  busSoloDisabled = false,
+  onToggleBusSolo,
   pluginSlots = [],
   pluginCatalog = [],
   compensatedLatencySamples,
@@ -378,21 +384,27 @@ export const MixerStrip = memo(function MixerStrip({
           >
             M
           </button>
-          {!isBus && (
-            <button
-              type="button"
-              aria-pressed={strip.solo}
-              aria-label={t('audioMixer.solo', { name: strip.name })}
-              data-tooltip={t('audioMixer.solo', { name: strip.name })}
-              onClick={() => toggle('solo')}
-              className={cn(
-                'h-4 w-5 rounded-sm text-[9px] font-bold',
-                strip.solo ? 'bg-amber-500 text-black' : 'bg-muted/40 text-muted-foreground hover:bg-muted/70',
-              )}
-            >
-              S
-            </button>
-          )}
+          <button
+            type="button"
+            aria-pressed={isBus ? busSoloActive : strip.solo}
+            aria-label={t('audioMixer.solo', { name: strip.name })}
+            data-tooltip={
+              isBus && busSoloDisabled
+                ? t('audioMixer.busSoloEmpty')
+                : t('audioMixer.solo', { name: strip.name })
+            }
+            data-testid={`mixer-strip-solo-${strip.id}`}
+            disabled={isBus && busSoloDisabled}
+            onClick={() => (isBus ? onToggleBusSolo?.(strip.id) : toggle('solo'))}
+            className={cn(
+              'h-4 w-5 rounded-sm text-[9px] font-bold disabled:cursor-not-allowed disabled:opacity-35',
+              (isBus ? busSoloActive : strip.solo)
+                ? 'bg-amber-500 text-black'
+                : 'bg-muted/40 text-muted-foreground hover:bg-muted/70',
+            )}
+          >
+            S
+          </button>
         </div>
 
         <div className="flex min-h-[64px] flex-1 items-stretch justify-center gap-1.5">

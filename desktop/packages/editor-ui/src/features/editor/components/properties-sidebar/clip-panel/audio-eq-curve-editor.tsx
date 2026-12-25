@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/shared/ui/cn'
 import {
   AUDIO_EQ_HIGH_CUT_FREQUENCY_HZ,
@@ -33,6 +34,7 @@ export type AudioEqPatch = Partial<AudioEqFieldSource>
 interface AudioEqCurveEditorProps {
   settings: ResolvedAudioEqSettings
   disabled?: boolean
+  mixed?: boolean
   className?: string
   graphClassName?: string
   onLiveChange: (patch: AudioEqPatch) => void
@@ -317,16 +319,9 @@ function getAudioEqHandles(
 function clampEqGainDb(value: number): number {
   return Math.round(clampAudioEqGainDb(value) * 10) / 10
 }
-
-function roundFrequency(value: number): number {
-  return Math.round(value)
-}
-
+function roundFrequency(value: number): number { return Math.round(value) }
 function frequencyToX(frequencyHz: number): number {
-  const clampedFrequencyHz = Math.max(
-    CURVE_MIN_FREQUENCY_HZ,
-    Math.min(CURVE_MAX_FREQUENCY_HZ, frequencyHz),
-  )
+  const clampedFrequencyHz = Math.max(CURVE_MIN_FREQUENCY_HZ, Math.min(CURVE_MAX_FREQUENCY_HZ, frequencyHz))
   const normalized =
     (Math.log(clampedFrequencyHz) - Math.log(CURVE_MIN_FREQUENCY_HZ)) /
     (Math.log(CURVE_MAX_FREQUENCY_HZ) - Math.log(CURVE_MIN_FREQUENCY_HZ))
@@ -480,11 +475,13 @@ function getResetPatch(handle: AudioEqHandleDefinition): AudioEqPatch {
 export function AudioEqCurveEditor({
   settings,
   disabled = false,
+  mixed = false,
   className,
   graphClassName,
   onLiveChange,
   onChange,
 }: AudioEqCurveEditorProps) {
+  const { t } = useTranslation()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const dragBaseSettingsRef = useRef<ResolvedAudioEqSettings | null>(null)
   const [dragState, setDragState] = useState<{
@@ -799,9 +796,12 @@ export function AudioEqCurveEditor({
           )
         })}
 
-        {disabled ? (
-          <div className="pointer-events-none absolute inset-x-0 top-2 text-center text-[10px] text-muted-foreground">
-            Mixed EQ values
+        {mixed ? (
+          <div
+            className="pointer-events-none absolute inset-x-0 top-2 text-center text-[10px] text-muted-foreground"
+            data-testid="audio-eq-mixed-values"
+          >
+            {t('editor.audioSection.mixedEqValues')}
           </div>
         ) : null}
       </div>

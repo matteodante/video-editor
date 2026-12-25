@@ -643,7 +643,8 @@
       "duckingThreshold": "Eşik",
       "duckingAttack": "Atak",
       "duckingRelease": "Bırakma",
-      "duckingReset": "Ducking ayarlarını sıfırla"
+      "duckingReset": "Ducking ayarlarını sıfırla",
+      "mixedEqValues": "Karışık EQ değerleri"
     },
     "captionStyleControls": {
       "stylePreset": "Stil ön ayarı",

@@ -643,7 +643,8 @@
       "duckingThreshold": "Limiar",
       "duckingAttack": "Ataque",
       "duckingRelease": "Liberação",
-      "duckingReset": "Redefinir ducking"
+      "duckingReset": "Redefinir ducking",
+      "mixedEqValues": "Valores de EQ mistos"
     },
     "captionStyleControls": {
       "stylePreset": "Predefinição de estilo",

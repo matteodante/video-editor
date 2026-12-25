@@ -643,7 +643,8 @@
       "duckingThreshold": "しきい値",
       "duckingAttack": "アタック",
       "duckingRelease": "リリース",
-      "duckingReset": "ダッキングをリセット"
+      "duckingReset": "ダッキングをリセット",
+      "mixedEqValues": "EQ 値が混在しています"
     },
     "captionStyleControls": {
       "stylePreset": "スタイルプリセット",

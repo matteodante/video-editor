@@ -643,7 +643,8 @@
       "duckingThreshold": "Threshold",
       "duckingAttack": "Attack",
       "duckingRelease": "Release",
-      "duckingReset": "Reset ducking defaults"
+      "duckingReset": "Reset ducking defaults",
+      "mixedEqValues": "Mixed EQ values"
     },
     "captionStyleControls": {
       "stylePreset": "Style preset",

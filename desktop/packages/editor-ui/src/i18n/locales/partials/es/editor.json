@@ -643,7 +643,8 @@
       "duckingThreshold": "Umbral",
       "duckingAttack": "Ataque",
       "duckingRelease": "Relajación",
-      "duckingReset": "Restablecer atenuación"
+      "duckingReset": "Restablecer atenuación",
+      "mixedEqValues": "Valores de EQ mixtos"
     },
     "captionStyleControls": {
       "stylePreset": "Preajuste de estilo",

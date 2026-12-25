@@ -643,7 +643,8 @@
       "duckingThreshold": "阈值",
       "duckingAttack": "启动时间",
       "duckingRelease": "释放时间",
-      "duckingReset": "重置闪避默认值"
+      "duckingReset": "重置闪避默认值",
+      "mixedEqValues": "EQ 数值不一致"
     },
     "captionStyleControls": {
       "stylePreset": "样式预设",

@@ -643,7 +643,8 @@
       "duckingThreshold": "임계값",
       "duckingAttack": "어택",
       "duckingRelease": "릴리스",
-      "duckingReset": "더킹 기본값 복원"
+      "duckingReset": "더킹 기본값 복원",
+      "mixedEqValues": "혼합된 EQ 값"
     },
     "captionStyleControls": {
       "stylePreset": "스타일 프리셋",

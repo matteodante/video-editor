@@ -171,6 +171,8 @@
         "measured": "Medido: {{lufs}} LUFS",
         "measureFirst": "Reproduza esta faixa primeiro para medir o volume antes de normalizar."
       }
-    }
+    },
+    "masterFader": "Volume Master",
+    "busSoloEmpty": "Direcione pelo menos uma faixa para este bus para colocá-lo em solo"
   }
 }

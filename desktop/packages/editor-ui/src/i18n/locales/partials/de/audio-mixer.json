@@ -171,6 +171,8 @@
         "measured": "Gemessen: {{lufs}} LUFS",
         "measureFirst": "Spiele diese Spur zuerst ab, um ihre Lautheit vor dem Normalisieren zu messen."
       }
-    }
+    },
+    "masterFader": "Master-Lautstärke",
+    "busSoloEmpty": "Leite mindestens eine Spur auf diesen Bus, um ihn solo zu schalten"
   }
 }

@@ -643,7 +643,8 @@
       "duckingThreshold": "Schwellenwert",
       "duckingAttack": "Attack",
       "duckingRelease": "Release",
-      "duckingReset": "Ducking zurücksetzen"
+      "duckingReset": "Ducking zurücksetzen",
+      "mixedEqValues": "Gemischte EQ-Werte"
     },
     "captionStyleControls": {
       "stylePreset": "Stil-Voreinstellung",

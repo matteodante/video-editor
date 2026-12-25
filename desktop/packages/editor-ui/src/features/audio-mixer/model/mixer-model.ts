@@ -59,19 +59,23 @@ function hasMixState(routing: AudioRouting): boolean {
 
 /**
  * Whether a root track gets a mixer strip: an audio track, a track holding sound (an audio clip, a
- * composition, a video clip whose embedded audio plays), or one whose mixer state was already set.
+ * composition that actually contains sound, a video clip whose embedded audio plays), or one whose
+ * mixer state was already set.
  */
 export function isAudioCapableTrack(
   track: TimelineTrack,
   items: readonly TimelineItem[],
   mediaHasAudio: (mediaId: string) => boolean,
+  compositionHasAudio?: (compositionId: string) => boolean,
 ): boolean {
   if (track.isGroup) return false
   if (track.kind === 'audio' || hasMixState(track)) return true
   return items.some(
     (item) =>
       item.type === 'audio' ||
-      item.type === 'composition' ||
+      (item.type === 'composition' &&
+        !!item.compositionId &&
+        (compositionHasAudio ? compositionHasAudio(item.compositionId) : true)) ||
       (item.type === 'video' &&
         !item.embeddedAudioMuted &&
         !!item.mediaId &&
@@ -173,8 +177,75 @@ function sortBySignal<T extends { id: string }>(list: T[], order: readonly strin
 }
 
 /**
- * The mixer's strips: audio-capable root tracks, then buses in signal order. `signalOrder` (the ids of
- * the last telemetry's strips) orders each group when known; strips it does not name keep store order.
+ * All root track ids that feed `busId` directly or transitively through bus-to-bus outputs/sends.
+ */
+export function tracksFeedingBus(
+  busId: string,
+  tracks: readonly TimelineTrack[],
+  buses: readonly AudioBus[],
+): string[] {
+  const upstreamBuses = new Map<string, string[]>()
+  for (const bus of buses) {
+    for (const target of edges(bus)) {
+      const list = upstreamBuses.get(target)
+      if (list) list.push(bus.id)
+      else upstreamBuses.set(target, [bus.id])
+    }
+  }
+  const feedingBuses = new Set<string>([busId])
+  const stack = [busId]
+  while (stack.length > 0) {
+    const current = stack.pop()!
+    for (const parentBusId of upstreamBuses.get(current) ?? []) {
+      if (!feedingBuses.has(parentBusId)) {
+        feedingBuses.add(parentBusId)
+        stack.push(parentBusId)
+      }
+    }
+  }
+  return tracks
+    .filter((track) => !track.isGroup && edges(track).some((target) => feedingBuses.has(target)))
+    .map((track) => track.id)
+}
+
+/** True when at least one track feeds `busId` and the soloed tracks are exactly those feeders. */
+export function isBusSoloActive(
+  busId: string,
+  tracks: readonly TimelineTrack[],
+  buses: readonly AudioBus[],
+): boolean {
+  const feeders = tracksFeedingBus(busId, tracks, buses)
+  if (feeders.length === 0) return false
+  const feederSet = new Set(feeders)
+  const soloed = tracks.filter((track) => !track.isGroup && track.solo)
+  return soloed.length === feederSet.size && soloed.every((track) => feederSet.has(track.id))
+}
+
+/** The `solo` toggle updates needed to solo/unsolo every track feeding `busId` in one batch. */
+export function buildBusSoloUpdates(
+  busId: string,
+  tracks: readonly TimelineTrack[],
+  buses: readonly AudioBus[],
+): Array<{ stripId: string; solo: boolean }> {
+  const feeders = tracksFeedingBus(busId, tracks, buses)
+  if (feeders.length === 0) return []
+  const feederSet = new Set(feeders)
+  const active = isBusSoloActive(busId, tracks, buses)
+  const updates: Array<{ stripId: string; solo: boolean }> = []
+  for (const track of tracks) {
+    if (track.isGroup) continue
+    const desired = active ? false : feederSet.has(track.id)
+    if (track.solo !== desired) {
+      updates.push({ stripId: track.id, solo: desired })
+    }
+  }
+  return updates
+}
+
+/**
+ * The mixer's strips: audio-capable root tracks (audio tracks first, then video/other tracks),
+ * then buses in signal order. `signalOrder` (the ids of the last telemetry's strips) orders each
+ * group when known; audio-first ordering is applied after `sortBySignal` so audio tracks stay first.
  */
 export function buildMixerStrips(params: {
   tracks: readonly TimelineTrack[]
@@ -182,6 +253,9 @@ export function buildMixerStrips(params: {
   isAudioCapable: (track: TimelineTrack) => boolean
   signalOrder?: readonly string[]
 }): MixerStripView[] {
+  const audioTrackIds = new Set(
+    params.tracks.filter((track) => track.kind === 'audio').map((track) => track.id),
+  )
   const tracks: MixerStripView[] = params.tracks.filter(params.isAudioCapable).map((track) => ({
     id: track.id,
     kind: 'track',
@@ -211,8 +285,15 @@ export function buildMixerStrips(params: {
     hasPanLane: hasLane(bus, 'pan'),
     dsp: resolveStripDsp(bus),
   }))
-  if (!params.signalOrder?.length) return [...tracks, ...buses]
-  return [...sortBySignal(tracks, params.signalOrder), ...sortBySignal(buses, params.signalOrder)]
+  const signalOrderedTracks = params.signalOrder?.length
+    ? sortBySignal(tracks, params.signalOrder)
+    : tracks
+  const audioFirstTracks = [
+    ...signalOrderedTracks.filter((strip) => audioTrackIds.has(strip.id)),
+    ...signalOrderedTracks.filter((strip) => !audioTrackIds.has(strip.id)),
+  ]
+  const orderedBuses = params.signalOrder?.length ? sortBySignal(buses, params.signalOrder) : buses
+  return [...audioFirstTracks, ...orderedBuses]
 }
 
 /** A linear sample level (0..1) as a meter fraction over `METER_FLOOR_DB`..0 dBFS. */

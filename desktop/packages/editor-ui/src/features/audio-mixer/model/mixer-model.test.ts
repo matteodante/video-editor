@@ -4,6 +4,7 @@ import { EMPTY_AUDIO_TELEMETRY } from '@editor/host-bridge'
 import type { AudioBus } from '@/types/audio'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import {
+  buildBusSoloUpdates,
   buildMixerStrips,
   controlMode,
   dbToFaderFraction,
@@ -11,12 +12,14 @@ import {
   formatLoudness,
   generateBusId,
   isAudioCapableTrack,
+  isBusSoloActive,
   levelToMeterFraction,
   orderBusesBySignal,
   outputChoices,
   playedValue,
   sendChoices,
   stripTelemetryById,
+  tracksFeedingBus,
   wouldLoop,
 } from './mixer-model'
 
@@ -96,28 +99,67 @@ describe('mixer strips', () => {
     { id: 'v', type: 'video', trackId: 'v1', from: 0, durationInFrames: 10, mediaId: 'clip', src: '' } as TimelineItem,
   ]
 
-  it('gives strips to audio tracks and tracks that carry sound, not to silent ones', () => {
+  it('gives strips to audio tracks and tracks that carry sound, excluding silent compositions', () => {
     const hasAudio = (mediaId: string) => mediaId === 'clip'
-    expect(isAudioCapableTrack(track('a1', { kind: 'audio' }), [], hasAudio)).toBe(true)
-    expect(isAudioCapableTrack(track('v1', { kind: 'video' }), items, hasAudio)).toBe(true)
-    expect(isAudioCapableTrack(track('v2', { kind: 'video' }), [], hasAudio)).toBe(false)
-    expect(isAudioCapableTrack(track('v3', { kind: 'video', pan: 0.5 }), [], hasAudio)).toBe(true)
+    const compHasAudio = (compId: string) => compId === 'comp-audio'
+    const silentCompItems: TimelineItem[] = [
+      { id: 'c1', type: 'composition', trackId: 'v4', from: 0, durationInFrames: 10, compositionId: 'comp-silent' } as TimelineItem,
+    ]
+    const audioCompItems: TimelineItem[] = [
+      { id: 'c2', type: 'composition', trackId: 'v5', from: 0, durationInFrames: 10, compositionId: 'comp-audio' } as TimelineItem,
+    ]
+    expect(isAudioCapableTrack(track('a1', { kind: 'audio' }), [], hasAudio, compHasAudio)).toBe(true)
+    expect(isAudioCapableTrack(track('v1', { kind: 'video' }), items, hasAudio, compHasAudio)).toBe(true)
+    expect(isAudioCapableTrack(track('v2', { kind: 'video' }), [], hasAudio, compHasAudio)).toBe(false)
+    expect(isAudioCapableTrack(track('v3', { kind: 'video', pan: 0.5 }), [], hasAudio, compHasAudio)).toBe(true)
+    expect(isAudioCapableTrack(track('v4', { kind: 'video' }), silentCompItems, hasAudio, compHasAudio)).toBe(false)
+    expect(isAudioCapableTrack(track('v5', { kind: 'video' }), audioCompItems, hasAudio, compHasAudio)).toBe(true)
   })
 
-  it('lists tracks, then buses, ordered by the telemetry when it names them', () => {
+  it('lists audio tracks before picture tracks (even with signalOrder), then buses', () => {
     const strips = buildMixerStrips({
       tracks: [
+        track('v1', { kind: 'video' }),
         track('a1', { kind: 'audio', volume: -6, pan: -0.5, outputBusId: 'dx' }),
+        track('v2', { kind: 'video' }),
         track('a2', { kind: 'audio', automation: { volume: [{ frame: 1, value: -3, easing: 'linear' }] } }),
       ],
       buses: [bus('mix'), bus('dx', 'mix')],
       isAudioCapable: () => true,
-      signalOrder: ['a2', 'a1', 'dx', 'mix'],
+      signalOrder: ['v1', 'a2', 'v2', 'a1', 'dx', 'mix'],
     })
-    expect(strips.map((s) => s.id)).toEqual(['a2', 'a1', 'dx', 'mix'])
+    expect(strips.map((s) => s.id)).toEqual(['a2', 'a1', 'v1', 'v2', 'dx', 'mix'])
     expect(strips[1]).toMatchObject({ volumeDb: -6, pan: -0.5, outputBusId: 'dx', kind: 'track' })
     expect(strips[0]?.hasVolumeLane).toBe(true)
-    expect(strips[3]).toMatchObject({ kind: 'bus', outputBusId: null, name: 'Bus mix' })
+    expect(strips[5]).toMatchObject({ kind: 'bus', outputBusId: null, name: 'Bus mix' })
+  })
+
+  it('resolves bus solo across direct and bus-to-bus routing in one batch', () => {
+    const buses = [bus('stems'), bus('dx', 'stems'), bus('fx', undefined, ['stems'])]
+    const tracks = [
+      track('a1', { kind: 'audio', outputBusId: 'dx' }),
+      track('a2', { kind: 'audio', sends: [{ busId: 'fx' }] }),
+      track('a3', { kind: 'audio' }),
+    ]
+    expect(tracksFeedingBus('dx', tracks, buses)).toEqual(['a1'])
+    expect(tracksFeedingBus('stems', tracks, buses)).toEqual(['a1', 'a2'])
+    expect(isBusSoloActive('stems', tracks, buses)).toBe(false)
+
+    // Soloing `stems` solos both `a1` (via dx -> stems) and `a2` (via send to fx -> send to stems).
+    expect(buildBusSoloUpdates('stems', tracks, buses)).toEqual([
+      { stripId: 'a1', solo: true },
+      { stripId: 'a2', solo: true },
+    ])
+
+    const soloedTracks = tracks.map((tr) =>
+      tr.id === 'a1' || tr.id === 'a2' ? { ...tr, solo: true } : tr,
+    )
+    expect(isBusSoloActive('stems', soloedTracks, buses)).toBe(true)
+    expect(isBusSoloActive('dx', soloedTracks, buses)).toBe(false)
+    expect(buildBusSoloUpdates('stems', soloedTracks, buses)).toEqual([
+      { stripId: 'a1', solo: false },
+      { stripId: 'a2', solo: false },
+    ])
   })
 })
 

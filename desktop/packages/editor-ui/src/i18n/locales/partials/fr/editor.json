@@ -643,7 +643,8 @@
       "duckingThreshold": "Seuil",
       "duckingAttack": "Attaque",
       "duckingRelease": "Relâchement",
-      "duckingReset": "Réinitialiser le ducking"
+      "duckingReset": "Réinitialiser le ducking",
+      "mixedEqValues": "Valeurs d’égaliseur mixtes"
     },
     "captionStyleControls": {
       "stylePreset": "Préréglage de style",

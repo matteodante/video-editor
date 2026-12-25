@@ -171,6 +171,8 @@
         "measured": "측정값: {{lufs}} LUFS",
         "measureFirst": "노멀라이즈하기 전에 먼저 이 트랙을 재생해 라우드니스를 측정하세요."
       }
-    }
+    },
+    "masterFader": "마스터 볼륨",
+    "busSoloEmpty": "솔로로 들으려면 이 버스에 최소 한 개의 트랙을 라우팅하세요"
   }
 }

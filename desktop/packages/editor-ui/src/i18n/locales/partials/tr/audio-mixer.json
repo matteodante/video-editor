@@ -171,6 +171,8 @@
         "measured": "Ölçülen: {{lufs}} LUFS",
         "measureFirst": "Normalleştirmeden önce ses yüksekliğini ölçmek için bu kanalı oynatın."
       }
-    }
+    },
+    "masterFader": "Ana ses seviyesi",
+    "busSoloEmpty": "Solo yapmak için bu veri yoluna en az bir kanal yönlendirin"
   }
 }
