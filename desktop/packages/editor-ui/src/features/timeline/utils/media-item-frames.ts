@@ -1,5 +1,6 @@
 import type { TimelineItem } from '@/types/timeline'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { clipSourcePosition, mappedSpeedCurve } from '@/studio/speed'
 import { frameToSeconds, rateValue, toRate } from '@/studio/time'
 import { timelineToSourceFrames } from './source-calculations'
 
@@ -24,11 +25,52 @@ function getMediaSpeed(item: TimelineItem): number {
     : 1
 }
 
+/**
+ * Binary-searches `clipSourcePosition` to find the first timeline frame where `item` reaches
+ * `sourceSeconds`. Used directly by scene-cut splitting and by `sourceSecondsToTimelineFrame`
+ * for speed-ramped clips.
+ */
+export function findTimelineFrameBySourcePosition(
+  item: TimelineItem,
+  sourceSeconds: number,
+  timelineFps: number,
+  options?: { clampOutOfBounds?: boolean },
+): number {
+  const sourceFps = getMediaSourceFps(item, timelineFps)
+  const timing = { ...item, sourceFps }
+  const target = Math.round(sourceSeconds * rateValue(toRate(sourceFps)))
+  const isReversed = item.type === 'video' && item.isReversed === true
+  const clamp = options?.clampOutOfBounds ?? false
+
+  if (!clamp && !isReversed) {
+    const startFrame = clipSourcePosition(timing, 0, timelineFps).frame
+    if (target < startFrame) return item.from - 1
+    const endFrame = clipSourcePosition(timing, item.durationInFrames, timelineFps).frame
+    if (target >= endFrame) return item.from + item.durationInFrames
+  }
+
+  const isPast = (frame: number) => {
+    const shown = clipSourcePosition(timing, frame, timelineFps).frame
+    return isReversed ? shown < target : shown >= target
+  }
+  let first = 0
+  let end = item.durationInFrames
+  while (first < end) {
+    const middle = Math.floor((first + end) / 2)
+    if (isPast(middle)) end = middle
+    else first = middle + 1
+  }
+  return item.from + first
+}
+
 export function sourceSecondsToTimelineFrame(
   item: TimelineItem,
   sourceSeconds: number,
   timelineFps: number,
 ): number {
+  if (mappedSpeedCurve(item) !== undefined) {
+    return findTimelineFrameBySourcePosition(item, sourceSeconds, timelineFps)
+  }
   const sourceRate = toRate(getMediaSourceFps(item, timelineFps))
   const timelineRate = toRate(timelineFps)
   const exactSourceFps = rateValue(sourceRate)
@@ -61,18 +103,23 @@ export function getItemSourceSpanSeconds(
   timelineFps: number,
 ): { start: number; end: number } | null {
   if (item.type !== 'video' && item.type !== 'audio') return null
-  const sourceRate = toRate(getMediaSourceFps(item, timelineFps))
+  const sourceFps = getMediaSourceFps(item, timelineFps)
+  const sourceRate = toRate(sourceFps)
   const timelineRate = toRate(timelineFps)
   const exactSourceFps = rateValue(sourceRate)
   const exactTimelineFps = rateValue(timelineRate)
   const sourceStart = item.sourceStart ?? 0
-  const sourceFrames = timelineToSourceFrames(
-    item.durationInFrames,
-    getMediaSpeed(item),
-    exactTimelineFps,
-    exactSourceFps,
-  )
-  const sourceEnd = item.sourceEnd ?? sourceStart + sourceFrames
+  const sourceEnd =
+    item.sourceEnd ??
+    (mappedSpeedCurve(item) !== undefined
+      ? clipSourcePosition({ ...item, sourceFps }, item.durationInFrames, timelineFps).frame
+      : sourceStart +
+        timelineToSourceFrames(
+          item.durationInFrames,
+          getMediaSpeed(item),
+          exactTimelineFps,
+          exactSourceFps,
+        ))
   return {
     start: frameToSeconds(sourceRate, sourceStart),
     end: frameToSeconds(sourceRate, sourceEnd),
