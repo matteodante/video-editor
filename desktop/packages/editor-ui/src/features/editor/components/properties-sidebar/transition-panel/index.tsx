@@ -735,7 +735,7 @@ export function TransitionPanel() {
                   type="button"
                   onClick={() => handleTimingChange(option.value)}
                   className={cn(
-                    'px-2 py-1 text-xs rounded transition-colors',
+                    'px-1.5 py-1 text-[11px] rounded transition-colors',
                     selectedTransition.timing === option.value
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',

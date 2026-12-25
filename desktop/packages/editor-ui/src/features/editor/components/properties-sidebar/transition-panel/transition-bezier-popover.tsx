@@ -78,7 +78,7 @@ export function TransitionBezierPopover({
           data-testid="transition-ease-custom"
           aria-pressed={isCustom}
           className={cn(
-            'px-2 py-1 text-xs rounded transition-colors',
+            'px-1.5 py-1 text-[11px] rounded transition-colors',
             isCustom
               ? 'bg-background text-foreground shadow-sm'
               : 'text-muted-foreground hover:text-foreground',

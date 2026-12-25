@@ -79,7 +79,7 @@ export function TextSpanLayoutToggle({
   const current = spanLayout ?? 'stack'
   return (
     <div
-      className="grid w-full grid-cols-2 gap-1 rounded-md bg-secondary/70 p-0.5"
+      className="grid w-full grid-cols-2 gap-1.5"
       role="group"
       aria-label={t('editor.textLines.layoutLabel')}
       data-testid="text-span-layout-toggle"
@@ -88,10 +88,10 @@ export function TextSpanLayoutToggle({
         <Button
           key={mode}
           type="button"
-          variant={current === mode ? 'secondary' : 'ghost'}
+          variant={current === mode ? 'secondary' : 'outline'}
           size="sm"
           aria-pressed={current === mode}
-          className="h-6 text-[11px]"
+          className="h-7 text-[11px]"
           data-testid={`text-span-layout-${mode}`}
           onClick={() => changeTextLines(itemIds, (item) => setTextSpanLayout(item, mode))}
         >

@@ -432,7 +432,7 @@ export function clampRollCutFrame(
   clipEnd: number,
 ): number {
   const lower =
-    cutIndex === 0 ? clipFrom : (cuts[cutIndex - 1]?.timelineFrame ?? clipFrom) + 1
+    cutIndex === 0 ? clipFrom : Math.max(clipFrom, (cuts[cutIndex - 1]?.timelineFrame ?? clipFrom) + 1)
   const upper =
     cutIndex + 1 < cuts.length
       ? (cuts[cutIndex + 1]?.timelineFrame ?? clipEnd) - 1
