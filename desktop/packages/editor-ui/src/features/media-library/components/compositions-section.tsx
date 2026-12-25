@@ -73,6 +73,9 @@ export function CompositionsSection() {
       else if (sequenceIdSet.has(comp.id)) seqs.push(comp)
       else clips.push(comp)
     }
+    const byName = (a: SubComposition, b: SubComposition) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id)
+    seqs.sort(byName); composites.sort(byName); clips.sort(byName)
     return { sequences: seqs, compositeCompositions: composites, compoundClips: clips }
   }, [compositions, sequenceIdSet])
   const orderedCompositions = useMemo(
