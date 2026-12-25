@@ -8,6 +8,7 @@ import {
   buildApplyPlanarTrackCommand,
   buildApplyPointTrackCommand,
   canvasPointToSourcePoint,
+  canvasRadiusToSourceRadius,
   canvasToProject,
   clampPointBox,
   createDefaultPlanarQuad,
@@ -281,6 +282,8 @@ describe('tracker-coords (canvas <-> native source mapping)', () => {
     const backCanvas = sourcePointToCanvasPoint(toSrc, placement, source)
     expect(backCanvas[0]).toBeCloseTo(sampleCanvas[0], 5)
     expect(backCanvas[1]).toBeCloseTo(sampleCanvas[1], 5)
+    // 640x360 placement of a 3840x2160 source has 6x source-to-canvas radius scaling
+    expect(canvasRadiusToSourceRadius(10, placement, source)).toBe(60)
 
     // Curve helpers map returned source-space tracks back into canvas coordinates
     const mappedPoint = mapPointCurveToCanvas(

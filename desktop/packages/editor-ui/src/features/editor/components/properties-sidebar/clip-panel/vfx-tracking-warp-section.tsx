@@ -31,9 +31,11 @@ import {
   TrackerControls,
   WarpInspector,
   canvasPointToSourcePoint,
+  canvasRadiusToSourceRadius,
   mapMaskCurveToCanvas,
   mapPlanarCurveToCanvas,
   mapPointCurveToCanvas,
+  normalizePointTrackSettings,
   resolveTrackerClipPlacement,
   useCameraTrackerStore,
   usePuppetWarpStore,
@@ -274,7 +276,19 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       store.setTrackingStatus(true, clampedTlRef)
       try {
         if (store.mode === 'point' || store.mode === 'two-point') {
-          const ps = store.pointSettings
+          const ps = normalizePointTrackSettings({
+            ...store.pointSettings,
+            patternRadius: canvasRadiusToSourceRadius(
+              store.pointSettings.patternRadius,
+              placement,
+              sourceSize,
+            ),
+            searchRadius: canvasRadiusToSourceRadius(
+              store.pointSettings.searchRadius,
+              placement,
+              sourceSize,
+            ),
+          })
           const rawCurve = await tracker.trackPoint({
             mediaPath,
             startFrame,

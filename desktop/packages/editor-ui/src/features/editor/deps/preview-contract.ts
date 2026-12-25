@@ -41,9 +41,11 @@ export {
 export {
   TrackerControls,
   canvasPointToSourcePoint,
+  canvasRadiusToSourceRadius,
   mapMaskCurveToCanvas,
   mapPlanarCurveToCanvas,
   mapPointCurveToCanvas,
+  normalizePointTrackSettings,
   resolveTrackerClipPlacement,
   useTrackerStore,
   type TrackerBindTarget,
