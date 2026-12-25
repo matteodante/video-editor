@@ -56,7 +56,11 @@
       "proxyFailedFor": "Error al generar el proxy para \"{{name}}\".",
       "createSubclip": "Crear subclip",
       "createSubclipDisabled": "Marca primero un punto de entrada o salida en el monitor de origen",
-      "subclipCreated": "Subclip «{{name}}» creado"
+      "subclipCreated": "Subclip «{{name}}» creado",
+      "rename": "Renombrar",
+      "renameInput": "Nombre mostrado del medio",
+      "showInFolder": "Mostrar en carpeta",
+      "fileMissingOnDisk": "El archivo ya no está ahí"
     },
     "compositions": {
       "compositionsGroup": "Composiciones",

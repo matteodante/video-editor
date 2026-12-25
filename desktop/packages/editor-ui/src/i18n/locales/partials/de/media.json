@@ -56,7 +56,11 @@
       "proxyFailedFor": "Proxy-Erstellung für \"{{name}}\" fehlgeschlagen.",
       "createSubclip": "Subclip erstellen",
       "createSubclipDisabled": "Setze zuerst im Quellmonitor einen In- oder Out-Punkt",
-      "subclipCreated": "Subclip „{{name}}“ erstellt"
+      "subclipCreated": "Subclip „{{name}}“ erstellt",
+      "rename": "Umbenennen",
+      "renameInput": "Anzeigename der Datei",
+      "showInFolder": "Im Ordner anzeigen",
+      "fileMissingOnDisk": "Die Datei ist dort nicht mehr vorhanden"
     },
     "compositions": {
       "compositionsGroup": "Kompositionen",

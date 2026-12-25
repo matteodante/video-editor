@@ -12,6 +12,7 @@ import { Video, FileAudio, Image as ImageIcon, Search, Loader2 } from 'lucide-re
 import type { MediaMetadata } from '@/types/storage'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { importMediaLibraryService } from '../services/media-library-service-loader'
+import { getMediaDisplayName } from '../utils/media-display-name'
 import { getMediaType, formatDuration } from '../utils/validation'
 
 interface MediaPickerDialogProps {
@@ -70,7 +71,9 @@ function MediaPickerItem({ media, onSelect }: { media: MediaMetadata; onSelect: 
 
       {/* Info */}
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium leading-snug break-words">{media.fileName}</p>
+        <p className="text-sm font-medium leading-snug break-words">
+          {getMediaDisplayName(media)}
+        </p>
         <p className="text-xs text-muted-foreground">
           {mediaType === 'audio' || mediaType === 'video'
             ? formatDuration(media.duration)
@@ -140,7 +143,11 @@ function MediaPickerDialogBody({
 
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase()
-      items = items.filter((m) => m.fileName.toLowerCase().includes(query))
+      items = items.filter(
+        (m) =>
+          getMediaDisplayName(m).toLowerCase().includes(query) ||
+          m.fileName.toLowerCase().includes(query),
+      )
     }
 
     return items

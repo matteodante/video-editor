@@ -27,6 +27,7 @@ import {
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import { scanWorkspaceMediaHealth } from '../utils/workspace-health'
+import { getMediaDisplayName } from '../utils/media-display-name'
 import { mergeTranscriptionProgress } from '@/shared/utils/transcription-progress'
 
 const logger = createLogger('MediaLibraryStore')
@@ -711,6 +712,7 @@ export const useFilteredMediaItems = () => {
     const query = searchQuery.toLowerCase()
     filtered = filtered.filter(
       (item) =>
+        getMediaDisplayName(item).toLowerCase().includes(query) ||
         item.fileName.toLowerCase().includes(query) ||
         item.aiCaptions?.some((c) => c.text.toLowerCase().includes(query)),
     )
@@ -723,7 +725,7 @@ export const useFilteredMediaItems = () => {
   const sorted = [...filtered].sort((a, b) => {
     switch (sortBy) {
       case 'name':
-        return a.fileName.localeCompare(b.fileName)
+        return getMediaDisplayName(a).localeCompare(getMediaDisplayName(b))
       case 'date':
         return b.createdAt - a.createdAt
       case 'size':

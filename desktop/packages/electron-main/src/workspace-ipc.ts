@@ -20,6 +20,7 @@ import type {
   MediaWaveformResult,
   NativeFileInfo,
   NativeSaveFileFilter,
+  ShowItemInFolderResult,
   SmoothingMethodSpec,
   StabilizationProbeResult,
 } from '@editor/host-bridge'
@@ -40,6 +41,7 @@ import {
   FILES_PICK_OPEN_CHANNEL,
   FILES_PICK_SAVE_CHANNEL,
   FILES_SCAN_FOLDER_CHANNEL,
+  FILES_SHOW_IN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
   MEDIA_FILMSTRIP_CHANNEL,
   MEDIA_PROBE_CHANNEL,
@@ -99,26 +101,9 @@ export const APP_ISOLATION_HEADERS: Record<string, string> = {
 }
 
 const MEDIA_PICKER_EXTENSIONS = [
-  'mp4',
-  'mov',
-  'm4v',
-  'mkv',
-  'webm',
-  'avi',
-  'mp3',
-  'wav',
-  'aac',
-  'm4a',
-  'ogg',
-  'flac',
-  'png',
-  'jpg',
-  'jpeg',
-  'webp',
-  'gif',
-  'svg',
-  'json',
-  'lottie',
+  'mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi',
+  'mp3', 'wav', 'aac', 'm4a', 'ogg', 'flac',
+  'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'json', 'lottie',
 ]
 
 export function createAppProtocolHandler(options: {
@@ -153,11 +138,12 @@ export function registerWorkspaceIpc(options: {
   readonly ipcMain: IpcMain
   readonly dialog: Dialog
   readonly workspaceFs: WorkspaceFs
+  readonly shell?: Pick<Shell, 'showItemInFolder'>
   readonly getWindow: () => BrowserWindow | null
   readonly getHost?: () => EngineHost | null
   readonly onWatchError?: (projectId: string, error: unknown) => void
 }): { dispose(): void } {
-  const { ipcMain, dialog, workspaceFs, getWindow, getHost, onWatchError } = options
+  const { ipcMain, dialog, workspaceFs, shell, getWindow, getHost, onWatchError } = options
   const workspaceWatchers = registerWorkspaceWatchers({ ipcMain, workspaceFs, onWatchError })
 
   ipcMain.handle(WORKSPACE_GET_STATE_CHANNEL, () => workspaceFs.getState())
@@ -312,6 +298,30 @@ export function registerWorkspaceIpc(options: {
   )
   ipcMain.handle(FILES_MEDIA_URL_CHANNEL, (_e, absPath: string) =>
     workspaceFs.mediaUrlForPath(absPath),
+  )
+
+  ipcMain.handle(
+    FILES_SHOW_IN_FOLDER_CHANNEL,
+    async (_e, rawPath: string): Promise<ShowItemInFolderResult> => {
+      if (
+        typeof rawPath !== 'string' ||
+        rawPath.trim().length === 0 ||
+        /[\u0000-\u001f\u007f]/.test(rawPath) ||
+        !path.isAbsolute(rawPath)
+      ) {
+        return { ok: false, error: 'invalid_path' }
+      }
+      const resolved = path.resolve(rawPath)
+      try {
+        await fs.stat(resolved)
+      } catch {
+        return { ok: false, error: 'not_found' }
+      }
+      if (process.env.EDITOR_SKIP_NATIVE_SHELL !== '1') {
+        shell?.showItemInFolder(resolved)
+      }
+      return { ok: true }
+    },
   )
 
   return {

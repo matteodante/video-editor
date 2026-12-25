@@ -56,7 +56,11 @@
       "proxyFailedFor": "\"{{name}}\" için proxy oluşturma başarısız.",
       "createSubclip": "Alt klip oluştur",
       "createSubclipDisabled": "Önce kaynak monitöründe bir giriş veya çıkış noktası işaretleyin",
-      "subclipCreated": "\"{{name}}\" alt klibi oluşturuldu"
+      "subclipCreated": "\"{{name}}\" alt klibi oluşturuldu",
+      "rename": "Yeniden adlandır",
+      "renameInput": "Medya görünen adı",
+      "showInFolder": "Klasörde göster",
+      "fileMissingOnDisk": "Dosya artık orada değil"
     },
     "compositions": {
       "compositionsGroup": "Kompozisyonlar",

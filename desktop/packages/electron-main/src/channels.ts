@@ -94,6 +94,7 @@ export const FILES_PICK_OPEN_CHANNEL = 'editor:files:pickOpenFile'
 export const FILES_STAT_PATHS_CHANNEL = 'editor:files:statPaths'
 export const FILES_SCAN_FOLDER_CHANNEL = 'editor:files:scanFolderForMedia'
 export const FILES_MEDIA_URL_CHANNEL = 'editor:files:mediaUrl'
+export const FILES_SHOW_IN_FOLDER_CHANNEL = 'editor:files:showItemInFolder'
 export const FILES_WRITE_BINARY_CHANNEL = 'editor:files:writeBinaryFile'
 
 export const EXPORT_CAPABILITIES_CHANNEL = 'editor:export:capabilities'

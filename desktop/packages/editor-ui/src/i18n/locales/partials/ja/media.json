@@ -56,7 +56,11 @@
       "proxyFailedFor": "「{{name}}」のプロキシ生成に失敗しました。",
       "createSubclip": "サブクリップを作成",
       "createSubclipDisabled": "先にソースモニターでイン点またはアウト点を設定してください",
-      "subclipCreated": "サブクリップ「{{name}}」を作成しました"
+      "subclipCreated": "サブクリップ「{{name}}」を作成しました",
+      "rename": "名前を変更",
+      "renameInput": "メディアの表示名",
+      "showInFolder": "フォルダーに表示",
+      "fileMissingOnDisk": "ファイルはもうそこにありません"
     },
     "compositions": {
       "compositionsGroup": "コンポジション",

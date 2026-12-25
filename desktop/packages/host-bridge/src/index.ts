@@ -754,6 +754,10 @@ export interface WriteBinaryFileResult {
   readonly bytesWritten: number
 }
 
+export type ShowItemInFolderResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: 'invalid_path' | 'not_found' }
+
 export interface NativeFilesBridge {
   pickMediaFiles(options?: { readonly multiple?: boolean }): Promise<readonly NativeFileInfo[]>
   pickDirectory(): Promise<string | null>
@@ -771,6 +775,8 @@ export interface NativeFilesBridge {
     fileNames: readonly string[],
   ): Promise<Record<string, NativeFileInfo>>
   mediaUrl(absPath: string): Promise<string>
+  /** Reveals an existing file or folder in the operating system's file manager. */
+  showItemInFolder?(absPath: string): Promise<ShowItemInFolderResult>
   getPathForFile(file: File): string
 }
 

@@ -56,7 +56,11 @@
       "proxyFailedFor": "\"{{name}}\"의 프록시 생성에 실패했습니다.",
       "createSubclip": "서브클립 만들기",
       "createSubclipDisabled": "먼저 소스 모니터에서 인 또는 아웃 지점을 표시하세요",
-      "subclipCreated": "서브클립 \"{{name}}\"을(를) 만들었습니다"
+      "subclipCreated": "서브클립 \"{{name}}\"을(를) 만들었습니다",
+      "rename": "이름 바꾸기",
+      "renameInput": "미디어 표시 이름",
+      "showInFolder": "폴더에서 보기",
+      "fileMissingOnDisk": "파일이 더 이상 그 위치에 없습니다"
     },
     "compositions": {
       "compositionsGroup": "컴포지션",

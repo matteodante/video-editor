@@ -17,6 +17,8 @@ export interface MediaMetadata {
   contentHash?: string
   fileLastModified?: number
   filePath?: string
+  /** Optional user-facing label in the library, kept separate from `fileName` so relinking stays intact. */
+  displayName?: string
   fileName: string
   fileSize: number
   mimeType: string

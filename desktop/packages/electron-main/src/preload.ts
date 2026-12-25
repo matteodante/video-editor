@@ -80,6 +80,7 @@ import {
   type SessionDelta,
   type SessionRecoveredEvent,
   type SessionSnapshot,
+  type ShowItemInFolderResult,
   type SmoothingMethodSpec,
   type StabilizationProbeResult,
   type StreamInfo,
@@ -189,6 +190,7 @@ import {
   FILES_PICK_OPEN_CHANNEL,
   FILES_PICK_SAVE_CHANNEL,
   FILES_SCAN_FOLDER_CHANNEL,
+  FILES_SHOW_IN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
   FILES_WRITE_BINARY_CHANNEL,
   FRAMES_INFO_CHANNEL,
@@ -769,6 +771,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         >,
       mediaUrl: (absPath: string) =>
         ipcRenderer.invoke(FILES_MEDIA_URL_CHANNEL, absPath) as Promise<string>,
+      showItemInFolder: (absPath: string) =>
+        ipcRenderer.invoke(FILES_SHOW_IN_FOLDER_CHANNEL, absPath) as Promise<ShowItemInFolderResult>,
       getPathForFile: (file: File) => {
         try {
           return webUtils.getPathForFile(file)
