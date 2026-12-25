@@ -478,12 +478,12 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
 
   return (
     <li className="rounded border border-border bg-card/40 p-2">
-      <div className="flex items-center gap-2 pb-1.5">
+      <div className="flex min-w-0 items-center gap-1.5 pb-1.5">
         <button
           type="button"
           title={t('editor.subtitleSection.seekToCue')}
           onClick={() => onSeek?.(startSeconds)}
-          className="rounded text-[10px] font-semibold uppercase tracking-wide tabular-nums px-1.5 py-0.5 text-muted-foreground hover:bg-secondary/60 hover:text-foreground transition-colors"
+          className="shrink-0 rounded text-[10px] font-semibold uppercase tracking-wide tabular-nums px-1.5 py-0.5 text-muted-foreground hover:bg-secondary/60 hover:text-foreground transition-colors"
         >
           #{index + 1}
         </button>
@@ -499,9 +499,9 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
             const clamped = Math.max(0, Math.min(value, endSeconds - MIN_CUE_DURATION_SECONDS))
             onChange(cueId, { startSeconds: clamped })
           }}
-          className="flex h-6 w-28 rounded-md border border-input bg-transparent px-2 py-0.5 text-right font-mono text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
+          className="flex h-6 min-w-0 flex-1 rounded-md border border-input bg-transparent px-1.5 py-0.5 text-right font-mono text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
         />
-        <span className="text-[10px] text-muted-foreground">→</span>
+        <span className="shrink-0 text-[10px] text-muted-foreground">→</span>
         <Label className="sr-only" htmlFor={`cue-${cueId}-end`}>
           {t('editor.subtitleSection.end')}
         </Label>
@@ -514,7 +514,7 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
             const clamped = Math.max(startSeconds + MIN_CUE_DURATION_SECONDS, value)
             onChange(cueId, { endSeconds: clamped })
           }}
-          className="flex h-6 w-28 rounded-md border border-input bg-transparent px-2 py-0.5 text-right font-mono text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
+          className="flex h-6 min-w-0 flex-1 rounded-md border border-input bg-transparent px-1.5 py-0.5 text-right font-mono text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
         />
       </div>
       <textarea
