@@ -160,11 +160,11 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
 }) {
   const mediaSkimPreviewMediaId = useEditorStore((s) => s.mediaSkimPreviewMediaId)
   const mediaSkimPreviewFrame = useEditorStore((s) => s.mediaSkimPreviewFrame)
-  const compoundClipSkimPreviewCompositionId = useEditorStore(
-    (s) => s.compoundClipSkimPreviewCompositionId,
-  )
+  const compoundClipSkimPreviewCompositionId = useEditorStore((s) => s.compoundClipSkimPreviewCompositionId)
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const compoundClipSkimPreviewFrame = useEditorStore((s) => s.compoundClipSkimPreviewFrame)
-  const skimPreviewOverlay = compoundClipSkimPreviewCompositionId ? (
+  const skimPreviewOverlay =
+    compoundClipSkimPreviewCompositionId && compoundClipSkimPreviewCompositionId !== activeCompositionId ? (
     <Suspense fallback={null}>
       <LazyInlineCompositionPreview
         compositionId={compoundClipSkimPreviewCompositionId}

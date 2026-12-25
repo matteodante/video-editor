@@ -498,13 +498,13 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
     [composition, dragDisabled],
   )
 
-  const handleDragEnd = useCallback(() => {
-    clearMediaDragData()
-  }, [])
+  const handleDragEnd = useCallback(() => clearMediaDragData(), [])
 
   const handleDoubleClick = useCallback(() => {
+    setSkimProgress(null)
+    clearCompoundClipSkimPreview()
     onEnter()
-  }, [onEnter])
+  }, [clearCompoundClipSkimPreview, onEnter])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
