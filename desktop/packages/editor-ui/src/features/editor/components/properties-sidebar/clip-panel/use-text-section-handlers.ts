@@ -26,7 +26,7 @@ import {
   normalizeTextShadow,
   normalizeTextStroke,
 } from './text-section-utils'
-import { buildTextItemLabelFromText, getTextItemSpans } from '@/shared/utils/text-item-spans'
+import { getTextItemSpans } from '@/shared/utils/text-item-spans'
 import {
   buildTextSingleLayoutDraft,
   cloneTextLayoutDrafts,
@@ -133,7 +133,7 @@ export function useTextSectionHandlers({
     (text: string) => {
       // Left empty where the titles differ: each keeps its text.
       if (text !== (sharedValues?.text ?? '')) {
-        updateTextItems({ text, textSpans: undefined, label: buildTextItemLabelFromText(text) })
+        updateTextItems({ text, textSpans: undefined })
       }
       finalizePreviewChange()
     },
@@ -162,7 +162,6 @@ export function useTextSectionHandlers({
           const updates: Partial<TextItem> = {
             text: singleDraft.text,
             textSpans: undefined,
-            label: buildTextItemLabelFromText(singleDraft.text),
             fontSize: singleDraft.fontSize,
             fontFamily: singleDraft.fontFamily,
             fontWeight: singleDraft.fontWeight,
@@ -185,7 +184,6 @@ export function useTextSectionHandlers({
         const updates: Partial<TextItem> = {
           text,
           textSpans: nextSpans,
-          label: buildTextItemLabelFromText(text),
           textLayoutDrafts: nextDrafts,
         }
         return [{ id: item.id, updates }]

@@ -1,32 +1,26 @@
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TextItem, TextSpan } from '@/types/timeline'
 import { useItemsStore, updateItems } from '@/features/editor/deps/timeline-store'
-import {
-  buildTextItemLabelFromText,
-  getTextItemPlainText,
-  getTextItemSpans,
-} from '@/shared/utils/text-item-spans'
+import { getTextItemSpans } from '@/shared/utils/text-item-spans'
 import { isPropertyDriven } from './driven-property'
 
-type LineUpdates = Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label'>
+type LineUpdates = Pick<Partial<TextItem>, 'text' | 'textSpans'>
 
-function withLines(item: TextItem, lines: TextSpan[]): LineUpdates {
+function withLines(lines: TextSpan[]): LineUpdates {
   const text = lines.map((line) => line.text).join('\n')
-  const label = buildTextItemLabelFromText(text)
-  const keepsName = label === buildTextItemLabelFromText(getTextItemPlainText(item))
-  return { text, textSpans: lines, ...(keepsName ? {} : { label }) }
+  return { text, textSpans: lines }
 }
 
 /** A new last line that looks like the one above it. */
 export function addTextLine(item: TextItem, text: string): LineUpdates {
   const lines = getTextItemSpans(item)
-  return withLines(item, [...lines, { ...lines.at(-1), text }])
+  return withLines([...lines, { ...lines.at(-1), text }])
 }
 
 /** Null when the title has no such line, or no other line. */
 export function removeTextLine(item: TextItem, index: number): LineUpdates | null {
   const lines = getTextItemSpans(item)
-  return lines.length > 1 && lines[index] ? withLines(item, lines.toSpliced(index, 1)) : null
+  return lines.length > 1 && lines[index] ? withLines(lines.toSpliced(index, 1)) : null
 }
 
 /** The line at `from` goes to `to` with its style. Null when one of the two places is missing. */
@@ -34,7 +28,7 @@ export function moveTextLine(item: TextItem, from: number, to: number): LineUpda
   const lines = getTextItemSpans(item)
   const line = lines[from]
   if (!line || !lines[to] || from === to) return null
-  return withLines(item, lines.toSpliced(from, 1).toSpliced(to, 0, line))
+  return withLines(lines.toSpliced(from, 1).toSpliced(to, 0, line))
 }
 
 /**

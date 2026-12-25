@@ -43,11 +43,10 @@ describe('the lines of a title', () => {
     expect(addTextLine(plain, 'TWO').textSpans).toEqual([{ text: 'ONE' }, { text: 'TWO' }])
   })
 
-  it('moves a line with its style, and names the clip after the new first line', () => {
+  it('moves a line with its style and lets Rust sync the clip label', () => {
     expect(moveTextLine(three, 1, 0)).toEqual({
       text: 'TWO\nONE\nTHREE',
       textSpans: [{ text: 'TWO', fontSize: 90 }, { text: 'ONE' }, { text: 'THREE' }],
-      label: 'TWO',
     })
     expect(moveTextLine(three, 2, 3)).toBeNull()
   })

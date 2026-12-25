@@ -53,10 +53,10 @@ describe('editing one line of several titles', () => {
     expect(editTextLine(title('ONE'), 0, {})).toBeNull()
   })
 
-  it('names the clip after the text only when the text changes', () => {
+  it('leaves label sync to Rust so custom user names are preserved', () => {
     const named = title('ONE', { label: 'Opening' })
     expect(editTextLine(named, 0, { color: '#000000' })).not.toHaveProperty('label')
-    expect(editTextLine(named, 0, { text: 'TWO' })?.label).toBe('TWO')
+    expect(editTextLine(named, 0, { text: 'TWO' })).not.toHaveProperty('label')
   })
 
   it('shows a value only where the titles agree', () => {

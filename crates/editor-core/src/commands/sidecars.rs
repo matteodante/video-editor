@@ -1,12 +1,100 @@
-use crate::commands::{Command, InverseOp, TrackKind};
-use crate::project::Project;
+use std::collections::HashSet;
+
+use crate::commands::{Command, InverseOp, RemovedItemSnapshot, TrackKind};
 use crate::project::io::{
     ShadowRemovalMap, apply_set_ui_meta, update_ui_meta_from_composition_json,
     update_ui_meta_from_imported_template, update_ui_meta_from_insert_items_json,
     update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
     update_ui_meta_from_tracks_json,
 };
+use crate::project::{Content, Project};
 use crate::ui_meta::{ExtensionOverlayMap, ItemDisplayMeta, SessionUiMeta, TrackDisplayMeta};
+
+fn text_style_plain_text(ts: &crate::text::TextStyle) -> String {
+    if !ts.spans.is_empty() {
+        ts.spans
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        ts.text.clone()
+    }
+}
+
+/// Matches `buildTextItemLabelFromText` in `editor-ui/src/shared/utils/text-item-spans.ts`.
+fn build_text_item_label_from_text(text: &str) -> String {
+    let first_line = text.split('\n').next().unwrap_or("").trim();
+    if first_line.is_empty() {
+        "Text".to_owned()
+    } else {
+        first_line.to_owned()
+    }
+}
+
+fn explicit_label_ids_in_patches(patches_json: &str) -> HashSet<String> {
+    let Ok(serde_json::Value::Array(list)) =
+        serde_json::from_str::<serde_json::Value>(patches_json)
+    else {
+        return HashSet::new();
+    };
+    list.iter()
+        .filter_map(|entry| entry.as_object())
+        .filter(|obj| obj.contains_key("label"))
+        .filter_map(|obj| obj.get("id").and_then(serde_json::Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn sync_auto_text_labels_for_patch(
+    ui_meta: &mut SessionUiMeta,
+    composition_id: &Option<String>,
+    patches_json: &str,
+    undo_op: &InverseOp,
+    project: &Project,
+) {
+    let InverseOp::RestoreItems(undo) = undo_op else {
+        return;
+    };
+    let tl = match composition_id.as_deref() {
+        None => &project.timeline,
+        Some(cid) => match project.compositions.get(cid) {
+            Some(c) => &c.timeline,
+            None => return,
+        },
+    };
+    let explicit_labels = explicit_label_ids_in_patches(patches_json);
+    for (item_id, old_snapshot) in &undo.items {
+        if explicit_labels.contains(item_id) {
+            continue;
+        }
+        let Some(RemovedItemSnapshot::Layer(_, old_layer)) = old_snapshot else {
+            continue;
+        };
+        let Content::Text(old_ts) = &old_layer.content else {
+            continue;
+        };
+        let Some(Content::Text(new_ts)) = tl.layer(item_id).map(|l| &l.content) else {
+            continue;
+        };
+        let old_text = text_style_plain_text(old_ts);
+        let new_text = text_style_plain_text(new_ts);
+        if old_text == new_text {
+            continue;
+        }
+        let old_auto = build_text_item_label_from_text(&old_text);
+        let new_auto = build_text_item_label_from_text(&new_text);
+        let key = (composition_id.clone(), item_id.clone());
+        let current_label = ui_meta.items.get(&key).and_then(|m| m.label.as_deref());
+        let should_follow = match current_label {
+            None => true,
+            Some(lbl) => lbl == old_auto || lbl == old_text,
+        };
+        if should_follow {
+            ui_meta.items.entry(key).or_default().label = Some(new_auto);
+        }
+    }
+}
 
 pub(crate) fn command_can_add_shadow_removals(cmd: &Command) -> bool {
     match cmd {
@@ -162,6 +250,13 @@ pub(crate) fn apply_ui_meta_step(
                 overlays,
                 composition_id.as_deref(),
                 patches_json,
+            );
+            sync_auto_text_labels_for_patch(
+                ui_meta,
+                composition_id,
+                patches_json,
+                undo_op,
+                project,
             );
         }
         Command::UpdateComposition {
