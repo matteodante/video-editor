@@ -42,11 +42,16 @@ export function findTimelineFrameBySourcePosition(
   const isReversed = item.type === 'video' && item.isReversed === true
   const clamp = options?.clampOutOfBounds ?? false
 
-  if (!clamp && !isReversed) {
+  if (!clamp) {
     const startFrame = clipSourcePosition(timing, 0, timelineFps).frame
-    if (target < startFrame) return item.from - 1
     const endFrame = clipSourcePosition(timing, item.durationInFrames, timelineFps).frame
-    if (target >= endFrame) return item.from + item.durationInFrames
+    if (isReversed) {
+      if (target > startFrame) return item.from - 1
+      if (target <= endFrame) return item.from + item.durationInFrames
+    } else {
+      if (target < startFrame) return item.from - 1
+      if (target >= endFrame) return item.from + item.durationInFrames
+    }
   }
 
   const isPast = (frame: number) => {

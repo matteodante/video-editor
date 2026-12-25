@@ -364,8 +364,11 @@ export function handleSessionMessage(
         state.session.close()
         state.session = null
       }
-      // Keep activeCompositionId across session reloads; missing compositions in another
-      // project fall back to root inside syncPlaybackWithSession.
+      // Preserve activeCompositionId only during live in-place reload (when playback is still
+      // open); clear it when playback is closed so it cannot leak across projects.
+      if (state.playback === null) {
+        state.activeCompositionId = null
+      }
       reply({ type: 'sessionClosed' })
       return true
     }
