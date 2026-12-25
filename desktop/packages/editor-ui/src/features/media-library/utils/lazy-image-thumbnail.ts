@@ -47,6 +47,12 @@ export function ensureLazyImageThumbnail(media: MediaMetadata): Promise<string |
   const attemptKey = `${media.id}:${media.filePath ?? ''}`
   if (attemptedMissing.has(attemptKey)) return Promise.resolve(null)
 
+  const projectIdAtStart = useMediaLibraryStore.getState().currentProjectId
+  const isMediaStillCurrent = (): boolean => {
+    const state = useMediaLibraryStore.getState()
+    return state.currentProjectId === projectIdAtStart && Boolean(state.mediaById[media.id])
+  }
+
   const job = (async (): Promise<string | null> => {
     try {
       const blob = await createImageThumbnailBlob(media)
@@ -54,6 +60,7 @@ export function ensureLazyImageThumbnail(media: MediaMetadata): Promise<string |
         attemptedMissing.add(attemptKey)
         return null
       }
+      if (!isMediaStillCurrent()) return null
       const dims = fitThumbnailDimensions(media.width, media.height, 320)
       const thumbnailId = crypto.randomUUID()
       await saveThumbnail({
@@ -64,11 +71,14 @@ export function ensureLazyImageThumbnail(media: MediaMetadata): Promise<string |
         width: dims.width,
         height: dims.height,
       })
+      if (!isMediaStillCurrent()) return null
       await updateMedia(media.id, { thumbnailId })
       const { mediaLibraryService } = await importMediaLibraryService()
       mediaLibraryService.clearThumbnailCache(media.id)
       const url = await mediaLibraryService.getThumbnailBlobUrl(media.id, thumbnailId)
+      if (!isMediaStillCurrent()) return null
       useMediaLibraryStore.setState((state) => {
+        if (state.currentProjectId !== projectIdAtStart) return state
         const current = state.mediaById[media.id]
         if (!current) return state
         const updated = { ...current, thumbnailId }

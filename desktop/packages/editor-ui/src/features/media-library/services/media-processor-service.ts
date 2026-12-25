@@ -124,7 +124,8 @@ async function probeNative(
   ) {
     const maxW = options?.thumbnailMaxSize ?? 320
     const aspect = probed.height > 0 && probed.width > 0 ? probed.height / probed.width : 9 / 16
-    const maxH = Math.max(2, Math.round(maxW * aspect))
+    const maxH =
+      probed.mediaType === 'image' ? maxW : Math.max(2, Math.round(maxW * aspect))
     const ts =
       probed.mediaType === 'image'
         ? 0
@@ -237,16 +238,14 @@ class MediaProcessorService {
 export async function extractNativeImageThumbnailBlob(
   mediaId: string,
   absPath: string,
-  width: number,
-  height: number,
+  _width: number,
+  _height: number,
   maxSize = 320,
 ): Promise<Blob | null> {
   const mediaBridge = typeof window !== 'undefined' ? window.editorHost?.media : undefined
   if (!mediaBridge?.extractThumbnail) return null
-  const aspect = height > 0 && width > 0 ? height / width : 9 / 16
-  const maxH = Math.max(2, Math.round(maxSize * aspect))
   try {
-    const thumbUrl = await mediaBridge.extractThumbnail(mediaId, absPath, 0, maxSize, maxH)
+    const thumbUrl = await mediaBridge.extractThumbnail(mediaId, absPath, 0, maxSize, maxSize)
     const res = await fetch(thumbUrl)
     return res.ok ? await res.blob() : null
   } catch {

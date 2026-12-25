@@ -492,6 +492,9 @@ const MediaCardInternal = memo(function MediaCardInternal({
       (media.filePath || media.storageType === 'workspace'),
   )
 
+  const mediaRef = useRef(media)
+  mediaRef.current = media
+
   useEffect(() => {
     let mounted = true
 
@@ -499,7 +502,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
       const { mediaLibraryService } = await importMediaLibraryService()
       let url = await mediaLibraryService.getThumbnailBlobUrl(media.id, media.thumbnailId)
       if (!url && mediaType === 'image' && !isBroken && !isPreparingMedia) {
-        url = await ensureLazyImageThumbnail(media)
+        url = await ensureLazyImageThumbnail(mediaRef.current)
       }
       if (mounted) {
         setThumbnailUrl(url)
@@ -511,7 +514,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
     return () => {
       mounted = false
     }
-  }, [media, media.id, media.thumbnailId, mediaType, isBroken, isPreparingMedia])
+  }, [media.id, media.thumbnailId, media.filePath, mediaType, isBroken, isPreparingMedia])
 
   const getTargetMediaItems = useCallback((): MediaMetadata[] => {
     const store = useMediaLibraryStore.getState()

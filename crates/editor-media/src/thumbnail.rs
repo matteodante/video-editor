@@ -241,9 +241,34 @@ fn read_with_fallback<T>(
     }
 }
 
-fn resize_rgba8(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
+fn resize_rgba8(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Result<Vec<u8>, DecodeError> {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return Err(plain_error(
+            "thumbnail",
+            format!("invalid image dimensions {src_w}x{src_h} -> {dst_w}x{dst_h}"),
+        ));
+    }
+    let expected_len = (src_w as usize)
+        .checked_mul(src_h as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| plain_error("thumbnail", "image dimensions overflow"))?;
+    if src.len() != expected_len {
+        return Err(plain_error(
+            "thumbnail",
+            format!(
+                "truncated RGBA buffer: expected {expected_len} bytes for {src_w}x{src_h}, got {}",
+                src.len()
+            ),
+        ));
+    }
     if src_w == dst_w && src_h == dst_h {
-        return src.to_vec();
+        return Ok(src.to_vec());
     }
     let sw = src_w as usize;
     let sh = src_h as usize;
@@ -306,7 +331,7 @@ fn resize_rgba8(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> V
             out[dst + 3] = (pa * 255.0 + 0.5) as u8;
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn extract_thumbnail(
@@ -325,8 +350,14 @@ pub fn extract_thumbnail(
         let (rgba, (src_w, src_h)) =
             crate::picture::read_picture_for_target(path, Some((max_width, max_height)))
                 .map_err(|e| plain_error("thumbnail", e))?;
+        if src_w == 0 || src_h == 0 {
+            return Err(plain_error(
+                "thumbnail",
+                "decoded image has zero dimensions",
+            ));
+        }
         let (width, height) = fit_bounds(src_w, src_h, max_width, max_height);
-        let resized = resize_rgba8(&rgba, src_w, src_h, width, height);
+        let resized = resize_rgba8(&rgba, src_w, src_h, width, height)?;
         let png = encode_rgba8_png(width, height, &resized)?;
         return Ok(EncodedImage { width, height, png });
     }
@@ -441,6 +472,21 @@ fn tiles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resize_rgba8_rejects_zero_dimensions_and_truncated_buffers() {
+        assert!(resize_rgba8(&[], 0, 0, 1, 1).is_err());
+        assert!(resize_rgba8(&[255; 8], 2, 2, 1, 1).is_err());
+        assert!(resize_rgba8(&[255; 16], 2, 2, 0, 2).is_err());
+        let dir =
+            std::env::temp_dir().join(format!("editor-media-corrupt-png-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let corrupt = dir.join("corrupt.png");
+        std::fs::write(&corrupt, b"\x89PNG\r\n\x1a\ntruncated").expect("write");
+        assert!(extract_thumbnail(&corrupt, 0.0, 320, 320).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn single_tile_filmstrip_decodes_exact_nonkey_frame() {
