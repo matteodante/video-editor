@@ -26,6 +26,7 @@ import { ShuttleIndicator } from '@/shared/ui/shuttle-indicator'
 import { createLogger } from '@/shared/logging/logger'
 import {
   useCompositionNavigationStore,
+  useCompositionsStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import { MulticamGridMonitor, useMulticamStore, type MulticamSequence } from '@/features/multicam'
@@ -238,16 +239,20 @@ export const PreviewArea = memo(function PreviewArea({
     ),
   )
 
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const activeComposition = useCompositionsStore((s) =>
+    activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
+  )
   const projectWidth = useProjectStore((s) => s.currentProject?.metadata.width)
   const projectHeight = useProjectStore((s) => s.currentProject?.metadata.height)
   const projectFps = useProjectStore((s) => s.currentProject?.metadata.fps)
   const projectBgColor = useProjectStore((s) => s.currentProject?.metadata.backgroundColor)
 
-  const width = preferProjectStoreMetadata ? (projectWidth ?? project.width) : project.width
-  const height = preferProjectStoreMetadata ? (projectHeight ?? project.height) : project.height
-  const fps = preferProjectStoreMetadata ? (projectFps ?? project.fps) : project.fps
+  const width = preferProjectStoreMetadata ? (activeComposition?.width ?? projectWidth ?? project.width) : project.width
+  const height = preferProjectStoreMetadata ? (activeComposition?.height ?? projectHeight ?? project.height) : project.height
+  const fps = preferProjectStoreMetadata ? (activeComposition?.fps ?? projectFps ?? project.fps) : project.fps
   const backgroundColor = preferProjectStoreMetadata
-    ? (projectBgColor ?? project.backgroundColor ?? '#000000')
+    ? (activeComposition?.backgroundColor ?? projectBgColor ?? project.backgroundColor ?? '#000000')
     : (project.backgroundColor ?? '#000000')
 
   const maxItemEndFrame = useItemsStore((s) => s.maxItemEndFrame)
@@ -262,16 +267,12 @@ export const PreviewArea = memo(function PreviewArea({
   const selectedVertexCount = selectedVertexIndices.length
   const hasSelectedVertex = selectedVertexCount > 0
   const remainingPenPoints = Math.max(0, 2 - penVertexCount)
-  const displayedEditVertexCount = previewVertexCount || editVertexCount
   const penModeHint = canFinishPenPath
     ? t('editor.shapeSection.penFinishHint')
     : penVertexCount === 0
       ? 'Click in the preview to place your first point.'
       : `Add ${remainingPenPoints} more ${remainingPenPoints === 1 ? 'point' : 'points'} to finish.`
-  const editModeHint =
-    displayedEditVertexCount > 0
-      ? t('editor.shapeSection.editPathHint')
-      : t('editor.shapeSection.editPathHint')
+  const editModeHint = t('editor.shapeSection.editPathHint')
   const selectedVertexHint =
     selectedVertexCount === 0
       ? 'Select a point to enable corner and bezier conversion.'
@@ -282,7 +283,6 @@ export const PreviewArea = memo(function PreviewArea({
   const sourcePreviewMediaId = useEditorStore((s) => s.sourcePreviewMediaId)
   const colorScopesOpen = useEditorStore((s) => s.colorScopesOpen)
   const workspace = useEditorStore((s) => s.workspace)
-  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const effectivePreviewPadding =
     workspace === 'color' ? Math.min(editorLayout.previewPadding, 12) : editorLayout.previewPadding
 

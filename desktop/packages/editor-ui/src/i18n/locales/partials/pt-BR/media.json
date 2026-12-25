@@ -294,8 +294,18 @@
       "title": "Mídia ausente"
     },
     "picker": {
-      "descAll": "Descrição de todos",
+      "descAll": "Escolha um arquivo da biblioteca do projeto.",
+      "descFiltered": {
+        "video": "Escolha um vídeo da biblioteca do projeto.",
+        "audio": "Escolha um arquivo de áudio da biblioteca do projeto.",
+        "image": "Escolha uma imagem da biblioteca do projeto."
+      },
       "noFiles": "Ainda não há mídia neste projeto.",
+      "noFilesFiltered": {
+        "video": "Ainda não há vídeos neste projeto.",
+        "audio": "Ainda não há arquivos de áudio neste projeto.",
+        "image": "Ainda não há imagens neste projeto."
+      },
       "noSearchResults": "Nenhum resultado",
       "title": "Escolha uma mídia"
     },

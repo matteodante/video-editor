@@ -295,7 +295,17 @@
     },
     "picker": {
       "descAll": "从项目媒体库中选择文件。",
+      "descFiltered": {
+        "video": "从项目媒体库中选择视频。",
+        "audio": "从项目媒体库中选择音频文件。",
+        "image": "从项目媒体库中选择图片。"
+      },
       "noFiles": "此项目中暂无媒体。",
+      "noFilesFiltered": {
+        "video": "此项目中尚无视频。",
+        "audio": "此项目中尚无音频文件。",
+        "image": "此项目中尚无图片。"
+      },
       "noSearchResults": "未找到结果。",
       "title": "选择媒体"
     },

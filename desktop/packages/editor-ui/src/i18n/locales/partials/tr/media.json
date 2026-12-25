@@ -295,7 +295,17 @@
     },
     "picker": {
       "descAll": "Projeden medya seçin.",
+      "descFiltered": {
+        "video": "Projeden bir video seçin.",
+        "audio": "Projeden bir ses dosyası seçin.",
+        "image": "Projeden bir görsel seçin."
+      },
       "noFiles": "Bu projede henüz medya yok.",
+      "noFilesFiltered": {
+        "video": "Bu projede henüz video yok.",
+        "audio": "Bu projede henüz ses dosyası yok.",
+        "image": "Bu projede henüz görsel yok."
+      },
       "noSearchResults": "Arama sonucu yok",
       "title": "Medya seçin"
     },

@@ -219,4 +219,20 @@ describe('i18n overrides', () => {
     expect(restoredTitle).toBeTruthy()
     expect(restoredTitle).not.toBe('Ombra Aggiornata')
   })
+
+  it('defines media.picker.descFiltered and noFilesFiltered for video, audio, and image across all locales', async () => {
+    await i18nReady
+    const langs = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'tr', 'zh'] as const
+    for (const lang of langs) {
+      await loadLanguageResources(lang)
+      for (const kind of ['video', 'audio', 'image'] as const) {
+        const desc = i18n.getResource(lang, 'translation', `media.picker.descFiltered.${kind}`)
+        const empty = i18n.getResource(lang, 'translation', `media.picker.noFilesFiltered.${kind}`)
+        expect(typeof desc, `${lang}: media.picker.descFiltered.${kind}`).toBe('string')
+        expect(String(desc).trim().length, `${lang}: media.picker.descFiltered.${kind}`).toBeGreaterThan(0)
+        expect(typeof empty, `${lang}: media.picker.noFilesFiltered.${kind}`).toBe('string')
+        expect(String(empty).trim().length, `${lang}: media.picker.noFilesFiltered.${kind}`).toBeGreaterThan(0)
+      }
+    }
+  })
 })

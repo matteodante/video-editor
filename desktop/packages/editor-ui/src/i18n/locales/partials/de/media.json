@@ -295,7 +295,17 @@
     },
     "picker": {
       "descAll": "Wähle eine Datei aus der Projekt-Bibliothek.",
+      "descFiltered": {
+        "video": "Wähle ein Video aus der Projekt-Bibliothek.",
+        "audio": "Wähle eine Audiodatei aus der Projekt-Bibliothek.",
+        "image": "Wähle ein Bild aus der Projekt-Bibliothek."
+      },
       "noFiles": "Noch keine Medien in diesem Projekt.",
+      "noFilesFiltered": {
+        "video": "Noch keine Videos in diesem Projekt.",
+        "audio": "Noch keine Audiodateien in diesem Projekt.",
+        "image": "Noch keine Bilder in diesem Projekt."
+      },
       "noSearchResults": "Keine Ergebnisse gefunden.",
       "title": "Medien auswählen"
     },
