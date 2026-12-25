@@ -17,12 +17,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   cleanupScratchDir,
   clickButtonByText,
   clickTestId,
   clickTimelineItem,
   dispatchOrThrow,
+  seedSimpleWorkspace,
 } from './e2e-parity-helpers.mjs'
 import { assert, person, testId } from './e2e-person.mjs'
 import {
@@ -34,6 +36,11 @@ import {
   withElectronSession,
 } from './e2e-smoke.mjs'
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const TRACK_VIDEO_FIXTURE = path.resolve(
+  __dirname,
+  '../../crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
+)
 const PROJECT_ID = 'parity-3d-1c'
 const FPS = 30
 const SAME = 0.0008
@@ -147,7 +154,7 @@ function buildTestCubeGlb(half = 120) {
   return Buffer.concat([header, jsonHdr, jsonChunk, binHdr, binChunk])
 }
 
-function parity3dProject(id) {
+function parity3dProject(id, trackVideoPath) {
   const track = (tid, order) => ({
     id: tid,
     name: `V${order + 1}`,
@@ -169,7 +176,7 @@ function parity3dProject(id) {
     updatedAt: 1,
     revision: 1,
     metadata: { width: 1280, height: 720, fps: FPS, backgroundColor: '#1e222a' },
-    media: {},
+    media: { 'track-video': trackVideoPath },
     duration: 12,
     timeline: {
       tracks: [track('t0', 0), track('t1', 1), track('t2', 2), track('t3', 3)],
@@ -255,11 +262,16 @@ function parity3dProject(id) {
           id: 'track-clip',
           trackId: 't0',
           from: 300,
-          durationInFrames: 60,
+          durationInFrames: 18,
           label: 'Tracker Target',
-          type: 'shape',
-          shapeType: 'rectangle',
-          fillColor: '#3aa878',
+          type: 'video',
+          mediaId: 'track-video',
+          src: trackVideoPath,
+          sourceStart: 0,
+          sourceEnd: 18,
+          sourceDuration: 90,
+          sourceFps: FPS,
+          speed: 1,
           transform: { x: 0, y: 0, width: 520, height: 300, rotation: 0, opacity: 1 },
         },
       ],
@@ -319,15 +331,22 @@ function parity3dProject(id) {
   }
 }
 
-function seed(workspace) {
-  const project = parity3dProject(PROJECT_ID)
-  const dir = path.join(workspace, 'projects', PROJECT_ID)
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(project))
-  fs.writeFileSync(
-    path.join(workspace, 'index.json'),
-    JSON.stringify({ version: '1.0', updatedAt: 1, projects: [{ id: PROJECT_ID, name: project.name, updatedAt: 1 }] }),
-  )
+function seed(workspace, scratch) {
+  const trackVideoPath = path.join(scratch, 'track-target.mp4')
+  fs.copyFileSync(TRACK_VIDEO_FIXTURE, trackVideoPath)
+  const project = parity3dProject(PROJECT_ID, trackVideoPath)
+  seedSimpleWorkspace(workspace, project, [
+    {
+      id: 'track-video',
+      fileName: 'track-target.mp4',
+      filePath: trackVideoPath,
+      mimeType: 'video/mp4',
+      duration: 3,
+      width: 256,
+      height: 144,
+      fps: FPS,
+    },
+  ])
 }
 
 async function captureWindowPng(cdp, outDir, name) {
@@ -526,21 +545,68 @@ async function checkLiveReadout(cdp, me) {
   const { x, y } = await me.locate('[data-engine-preview]')
   await me.click(testId('scene3d-nav-pan'))
 
-  let liveXDuringDrag = startX
-  let revDuringDrag = -1
-  await me.oneEdit('live pan drag', async () => {
-    await me.drag(x, y + 30, 140, 50, async () => {
-      liveXDuringDrag = await waitFor('live camera pos X during drag before mouse-up', async () => {
-        const val = await me.shown(testId('scene3d-cam-pos-x'))
-        return Number.isFinite(val) && Math.abs(val - startX) > 10 ? val : null
+  let midX1 = startX
+  let midX2 = startX
+  let revMid1 = -1
+  let revMid2 = -1
+  await me.oneEdit('live multi-step pan drag', async () => {
+    const startMouseX = x
+    const startMouseY = y + 30
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: startMouseX,
+      y: startMouseY,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    })
+    // Step 1: intermediate continuous drag moves while button remains held down
+    for (let i = 1; i <= 5; i += 1) {
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: startMouseX + (60 * i) / 5,
+        y: startMouseY + (20 * i) / 5,
+        button: 'left',
+        buttons: 1,
       })
-      revDuringDrag = await me.revision()
+      await sleep(16)
+    }
+    midX1 = await waitFor('first intermediate live camera pos X', async () => {
+      const val = await me.shown(testId('scene3d-cam-pos-x'))
+      return Number.isFinite(val) && Math.abs(val - startX) > 10 ? val : null
+    })
+    revMid1 = await me.revision()
+
+    // Step 2: continue dragging further without releasing mouse -> readout advances again LIVE
+    for (let i = 1; i <= 6; i += 1) {
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: startMouseX + 60 + (100 * i) / 6,
+        y: startMouseY + 20 + (35 * i) / 6,
+        button: 'left',
+        buttons: 1,
+      })
+      await sleep(16)
+    }
+    midX2 = await waitFor('second intermediate live camera pos X', async () => {
+      const val = await me.shown(testId('scene3d-cam-pos-x'))
+      return Number.isFinite(val) && Math.abs(val - midX1) > 20 ? val : null
+    })
+    revMid2 = await me.revision()
+
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: startMouseX + 160,
+      y: startMouseY + 55,
+      button: 'left',
+      buttons: 0,
+      clickCount: 1,
     })
   })
   assert(
-    revDuringDrag === startRev,
-    'camera readout updated live BEFORE commit/mouse-up',
-    { startRev, revDuringDrag, startX, liveXDuringDrag },
+    revMid1 === startRev && revMid2 === startRev,
+    'camera readout updated live across multiple steps BEFORE commit/mouse-up',
+    { startRev, revMid1, revMid2, startX, midX1, midX2 },
   )
 
   await me.click(testId('scene3d-nav-pan'))
@@ -549,7 +615,7 @@ async function checkLiveReadout(cdp, me) {
     const val = await me.shown(testId('scene3d-cam-pos-x'))
     return Math.abs(val - startX) < 0.5 ? { val } : null
   })
-  return { startX, liveXDuringDrag, restoredX }
+  return { startX, midX1, midX2, restoredX }
 }
 
 /** 4. 3D light keyframes (inspector + drag), undo, and locked-track refusal. */
@@ -686,6 +752,9 @@ async function checkParticles(cdp, me, outDir) {
   await clickTimelineItem(cdp, 'particle-layer')
   await clickTestId(cdp, 'clip-tab-vfx3d')
   await me.locate(testId('particle-emitter-inspector'))
+  await me.locate(
+    '[data-testid="particle-emitter-inspector"] [data-testid="keyframe-toggle"][data-keyframe-property="particleColor"]',
+  )
   const birthDiamond =
     '[data-testid="particle-emitter-inspector"] [data-testid="keyframe-toggle"][data-keyframe-property="particleBirthRate"]'
   await me.oneEdit('key particle birth rate at frame 165', () => me.click(birthDiamond))
@@ -740,36 +809,62 @@ async function checkParticles(cdp, me, outDir) {
   return { particleDiff, undoDiff, screenshot: shotParticles }
 }
 
-/** 6. Tracker Settings disclosure + reset + Effect Point target (disabled hint -> enabled after Twirl). */
+/** 6. Tracker Settings (DraftNumberField multi-digit), reset, Effect Point target & real Track+Apply. */
 async function checkTracker(cdp, me, outDir) {
-  await me.seek(310)
+  await me.seek(302)
   await clickTimelineItem(cdp, 'track-clip')
   await clickTestId(cdp, 'clip-tab-vfx3d')
   await clickButtonByText(cdp, '^Tracker$', 'Tracker section')
   await me.click(testId('vfx-toggle-tracker2d-btn'))
   await me.locate(testId('tracker-controls-bar'))
 
-  // Expand Settings disclosure, edit a field, reset to defaults.
+  // Expand Settings disclosure, type multi-digit Search radius (48) & RANSAC iterations (256), then reset.
   await me.click(testId('tracker-settings-toggle'))
   await me.locate(testId('tracker-settings-panel'))
-  await me.type(testId('tracker-setting-pattern-radius'), 8)
-  assert((await me.shown(testId('tracker-setting-pattern-radius'))) === 8, 'pattern radius updated to 8')
+  await me.type(testId('tracker-setting-search-radius'), 48)
+  assert(
+    (await me.shown(testId('tracker-setting-search-radius'))) === 48,
+    'multi-digit Search radius 48 commits without mid-keystroke clamping',
+  )
+  await me.click(testId('tracker-mode-planar'))
+  await me.locate(testId('tracker-setting-ransac-iterations'))
+  await me.type(testId('tracker-setting-ransac-iterations'), 256)
+  assert(
+    (await me.shown(testId('tracker-setting-ransac-iterations'))) === 256,
+    'multi-digit RANSAC iterations 256 commits cleanly',
+  )
+  await me.click(testId('tracker-mode-point'))
   await me.click(testId('tracker-settings-reset'))
-  await waitFor('pattern radius reset to 12', async () => (await me.shown(testId('tracker-setting-pattern-radius'))) === 12)
+  await waitFor(
+    'search radius reset to 32',
+    async () => (await me.shown(testId('tracker-setting-search-radius'))) === 32,
+  )
 
-  // Choose Effect Point with no spatial effects -> dropdown disabled + clear hint shown.
+  // Choose Effect Point with no spatial effects -> dropdown disabled + clear hint + disabled Apply tooltip.
   await me.pick(testId('tracker-bind-target'), 'effect-point')
   const disabledState = await waitFor('effect-point disabled state', () =>
     cdp.evalValue(`(() => {
       const sel = document.querySelector('[data-testid="tracker-effect-target"]')
       const hint = document.querySelector('[data-testid="tracker-effect-target-hint"]')
-      if (!sel || !hint) return null
+      const applyWrap = document.querySelector('[data-testid="tracker-apply-wrapper"]')
+      const applyBtn = document.querySelector('[data-testid="tracker-apply"]')
+      if (!sel || !hint || !applyWrap || !applyBtn) return null
       sel.scrollIntoView({ block: 'center', behavior: 'instant' })
-      return { disabled: sel.disabled, hint: hint.textContent?.trim() ?? '' }
+      return {
+        disabled: sel.disabled,
+        hint: hint.textContent?.trim() ?? '',
+        applyDisabled: applyBtn.disabled,
+        applyReason: applyWrap.getAttribute('title') ?? '',
+      }
     })()`),
   )
   assert(disabledState.disabled === true, 'effect target select disabled with no spatial effects', disabledState)
   assert(/twirl|bulge/i.test(disabledState.hint), 'empty hint guides user to add Twirl/Bulge', disabledState)
+  assert(
+    disabledState.applyDisabled === true && /twirl|bulge|effect/i.test(disabledState.applyReason),
+    'disabled Apply explains missing compatible effect',
+    disabledState,
+  )
   const shotDisabled = await captureWindowPng(cdp, outDir, '06-tracker-settings-effect-point-disabled')
 
   // Add Twirl via the Effects tab UI.
@@ -789,18 +884,20 @@ async function checkTracker(cdp, me, outDir) {
   await me.write(searchInput, 'Twirl')
   await me.oneEdit('add Twirl effect', () => clickButtonByText(cdp, '^Twirl$', 'Twirl'))
 
-  // Switch back to 3D & VFX tab -> Effect Point dropdown is now enabled with Twirl and no empty hint!
+  // Switch back to 3D & VFX tab -> Effect Point dropdown enabled with Twirl, Apply explains tracking first.
   await clickTestId(cdp, 'clip-tab-vfx3d')
   const enabledState = await waitFor('effect-point enabled with Twirl', () =>
     cdp.evalValue(`(() => {
       const sel = document.querySelector('[data-testid="tracker-effect-target"]')
       const hint = document.querySelector('[data-testid="tracker-effect-target-hint"]')
-      if (!sel || sel.disabled || hint) return null
+      const applyWrap = document.querySelector('[data-testid="tracker-apply-wrapper"]')
+      if (!sel || sel.disabled || hint || !applyWrap) return null
       sel.scrollIntoView({ block: 'center', behavior: 'instant' })
       return {
         disabled: sel.disabled,
         value: sel.value,
         options: [...sel.options].map((o) => o.textContent?.trim() ?? ''),
+        applyReasonBeforeTrack: applyWrap.getAttribute('title') ?? '',
       }
     })()`),
   )
@@ -809,43 +906,45 @@ async function checkTracker(cdp, me, outDir) {
     'effect target dropdown lists Twirl',
     enabledState,
   )
+  assert(
+    /track/i.test(enabledState.applyReasonBeforeTrack),
+    'disabled Apply explains tracking at least one frame before applying',
+    enabledState,
+  )
+
+  // Click real Track Forward button to run Rust optical-flow point tracking on the video clip.
+  await me.click(testId('tracker-track-forward'))
+  await waitFor(
+    'tracker-apply enabled after real Track Forward completes',
+    () =>
+      cdp.evalValue(`(() => {
+        const btn = document.querySelector('[data-testid="tracker-apply"]')
+        return btn && !btn.disabled ? true : null
+      })()`),
+    20000,
+  )
   const shotEnabled = await captureWindowPng(cdp, outDir, '07-tracker-settings-effect-point-enabled')
 
-  // Verify binding an effect point writes normalized 0..1 keyframes on Twirl's centerX / centerY.
+  // Click the real Apply button (exercising handleApply2D -> applyPointTrack) and verify normalized 0..1 keyframes!
   const effectId = enabledState.value
-  await dispatchOrThrow(cdp, {
-    op: 'applyPointTrack',
-    item_id: 'track-clip',
-    track: {
-      source: 'single',
-      referenceFrame: 300,
-      referencePosition: [640, 360],
-      samples: [
-        { frame: 300, position: [640, 360], confidence: 1, occluded: false },
-        { frame: 320, position: [960, 180], confidence: 1, occluded: false },
-      ],
-    },
-    target: {
-      kind: 'effectPoint',
-      gpuEffectType: 'gpu-twirl',
-      effectId,
-      paramX: 'centerX',
-      paramY: 'centerY',
-      normalizeWidth: 1280,
-      normalizeHeight: 720,
-    },
-  })
+  await me.oneEdit('click real tracker Apply for Twirl effect point', () => me.click(testId('tracker-apply')))
   const cxKeys = await me.lane('track-clip', `effect:gpu-twirl:${effectId}:centerX`)
   const cyKeys = await me.lane('track-clip', `effect:gpu-twirl:${effectId}:centerY`)
   assert(
-    cxKeys.length === 2 && Math.abs(cxKeys[1].value - 0.75) < 1e-4 && Math.abs(cyKeys[1].value - 0.25) < 1e-4,
-    'effect-point binding stores normalized 0..1 keyframes on Twirl center',
+    cxKeys.length >= 2 &&
+      cyKeys.length >= 2 &&
+      cxKeys.every((k) => k.value >= 0 && k.value <= 1) &&
+      cyKeys.every((k) => k.value >= 0 && k.value <= 1),
+    'real Apply writes normalized 0..1 keyframes on Twirl centerX/centerY',
     { cxKeys, cyKeys },
   )
 
   return {
     disabledHint: disabledState.hint,
+    applyReasonNoEffect: disabledState.applyReason,
+    applyReasonBeforeTrack: enabledState.applyReasonBeforeTrack,
     enabledOptions: enabledState.options,
+    trackedKeyCount: cxKeys.length,
     screenshots: [shotDisabled, shotEnabled],
   }
 }
@@ -857,7 +956,7 @@ async function main() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-3d-parity-'))
   const dirs = Object.fromEntries(['user', 'workspace', 'cache'].map((n) => [n, path.join(scratch, n)]))
   for (const dir of Object.values(dirs)) fs.mkdirSync(dir)
-  seed(dirs.workspace)
+  seed(dirs.workspace, scratch)
 
   const report = {}
   try {
