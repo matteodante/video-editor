@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MediaMetadata } from '@/types/storage'
 
-const saveThumbnailMock = vi.fn(async () => undefined)
-const updateMediaMock = vi.fn(async () => undefined)
-const extractNativeMock = vi.fn<() => Promise<Blob | null>>()
+const saveThumbnailMock = vi.fn(async (..._args: unknown[]) => undefined)
+const updateMediaMock = vi.fn(async (..._args: unknown[]) => undefined)
+const extractNativeMock = vi.fn<(...args: unknown[]) => Promise<Blob | null>>()
 const getThumbnailBlobUrlMock = vi.fn(async () => 'blob:lazy-thumb-1')
 const clearThumbnailCacheMock = vi.fn()
 

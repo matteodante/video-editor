@@ -259,6 +259,8 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     getProjectMock.mockImplementation(async (id: string) => ({
       id,
       name: 'Test Project',
+      description: '',
+      duration: 0,
       createdAt: 0,
       updatedAt: 0,
       thumbnailId: renderFrameMock.mock.calls.length > 0 ? `project:${id}:cover` : undefined,
