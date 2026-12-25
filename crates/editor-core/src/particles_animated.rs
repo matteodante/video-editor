@@ -56,11 +56,18 @@ pub fn peak_particle_size(spec: &ParticleSystemSpec) -> f64 {
 }
 
 /// Base RGBA color from `color_over_life` (base value for `PropertyId::ParticleColor`).
+/// Picks RGB from the peak-alpha stop with `alpha = 1.0` so fade-in presets (Snow, Dust, Smoke)
+/// keep particles visible when `particleColor` is keyed.
 pub fn base_particle_color(spec: &ParticleSystemSpec) -> [f32; 4] {
-    spec.visual
+    match spec
+        .visual
         .color_over_life
-        .first()
-        .map_or([1.0, 1.0, 1.0, 1.0], |(_, c)| *c)
+        .iter()
+        .max_by(|a, b| a.1[3].total_cmp(&b.1[3]))
+    {
+        Some((_, [r, g, b, _])) => [*r, *g, *b, 1.0],
+        None => [1.0, 1.0, 1.0, 1.0],
+    }
 }
 
 /// Returns true when `layer_id` has any non-empty lane, enabled link, or enabled expression on a
@@ -621,7 +628,7 @@ pub fn simulate_animated_particles(
 
             let whole_steps = ((age / sim_dt).floor() as u32).min(MAX_SIM_STEPS);
             let mut t_sim = birth_time;
-            for _ in 0..whole_steps {
+            let mut advance = |dt: f32| {
                 let curl = if has_turb {
                     curl_noise_3d(
                         pos * turb_scale + Vec3::new(0.0, 0.0, t_sim * turb_speed),
@@ -631,25 +638,16 @@ pub fn simulate_animated_particles(
                     Vec3::ZERO
                 };
                 let acc = Vec3::new(gx, gravity_y_at(t_sim), gz) + curl;
-                let damp = 1.0 / (1.0 + drag * sim_dt);
-                vel = (vel + acc * sim_dt) * damp;
-                pos += vel * sim_dt;
-                t_sim += sim_dt;
+                vel = (vel + acc * dt) / (1.0 + drag * dt);
+                pos += vel * dt;
+                t_sim += dt;
+            };
+            for _ in 0..whole_steps {
+                advance(sim_dt);
             }
             let rem = age - (whole_steps as f32) * sim_dt;
             if rem > 1.0e-6 {
-                let curl = if has_turb {
-                    curl_noise_3d(
-                        pos * turb_scale + Vec3::new(0.0, 0.0, t_sim * turb_speed),
-                        w_props.seed,
-                    ) * turb_str
-                } else {
-                    Vec3::ZERO
-                };
-                let acc = Vec3::new(gx, gravity_y_at(t_sim), gz) + curl;
-                let damp = 1.0 / (1.0 + drag * rem);
-                vel = (vel + acc * rem) * damp;
-                pos += vel * rem;
+                advance(rem);
             }
 
             let norm_age = (age / life).clamp(0.0, 1.0);
@@ -872,5 +870,30 @@ mod tests {
             (age_sec - (0.5 / 30.0)).abs() < 0.005,
             "expected age ~0.0167s, got {age_sec}"
         );
+    }
+
+    #[test]
+    fn snow_and_smoke_stay_visible_when_keying_base_particle_color() {
+        for (name, p) in [
+            ("snow", ParticleSystemSpec::snow()),
+            ("smoke", ParticleSystemSpec::smoke()),
+        ] {
+            let c = base_particle_color(&p);
+            assert!((c[3] - 1.0).abs() < 1e-6, "{name}: {c:?}");
+            let spec_json = serde_json::to_string(&p).expect("spec json");
+            let json = format!(
+                r#"{{"schemaVersion":"{SCHEMA_VERSION}","metadata":{{"width":1280,"height":720,"fps":30}},"timeline":{{"tracks":[{{"id":"t0","name":"V1","kind":"video","order":0,"items":[]}}],"items":[{{"id":"p1","type":"null","trackId":"t0","from":0,"durationInFrames":120,"transform3d":{{"is3d":true}},"metadata":{{"particleSystem":{spec_json}}}}}],"transitions":[],"keyframes":[{{"itemId":"p1","lanes":[{{"property":"particleColor","keyframes":[{{"frame":0,"value":[{},{},{},{}],"easing":"linear"}}]}}]}}]}}}}"#,
+                c[0], c[1], c[2], c[3]
+            );
+            let proj = Project::parse(&json).expect("parse");
+            let sc = Scene::root(&proj);
+            let samples =
+                simulate_animated_particles(&sc, sc.timeline.layer("p1").unwrap(), &p, 30, 30.0);
+            let max_a = samples.iter().map(|s| s.color[3]).fold(0.0_f32, f32::max);
+            assert!(
+                !samples.is_empty() && max_a > 0.1,
+                "{name} invisible: max_a={max_a}"
+            );
+        }
     }
 }

@@ -3,9 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   ParticlesSection,
+  baseParticleColorOf,
+  commitParticleEditBundle,
   evaluateParticleConfigAtFrame,
   reconcileParticleSizeStops,
 } from '../properties-sidebar/clip-panel/particles-section'
+import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
@@ -147,7 +150,8 @@ describe('ParticleEmitterInspector', () => {
       [0, 30],
       [1, 15],
     ])
-    expect(shown.visual.colorOverLife[0]?.[1]).toEqual([0, 0.5, 1, 0.75])
+    // Evaluated particleColor tints RGB of the dominant stop while preserving curve alpha (1.0).
+    expect(shown.visual.colorOverLife[0]?.[1]).toEqual([0, 0.5, 1, 1])
 
     const reconciledUnchanged = reconcileParticleSizeStops(
       base.visual.sizeOverLife,
@@ -173,6 +177,48 @@ describe('ParticleEmitterInspector', () => {
       [0, 10],
       [1, 8],
     ])
+
+    // When particleSize evaluates to 0, reconcileParticleSizeStops preserves baseStops without falling back to 8.
+    expect(
+      reconcileParticleSizeStops(base.visual.sizeOverLife, [[0, 0], [1, 0]], [[0, 0], [1, 4]], true, 0),
+    ).toEqual(base.visual.sizeOverLife)
+  })
+
+  it('seeds particleColor with alpha 1.0 on fade-in Snow/Smoke presets and bundles preset+color into one undo transaction', () => {
+    for (const preset of [PARTICLE_PRESETS.snow, PARTICLE_PRESETS.dust, PARTICLE_PRESETS.smoke]) {
+      expect(preset.visual.colorOverLife[0]?.[1][3]).toBe(0)
+      const seed = baseParticleColorOf(preset)
+      expect(seed[3]).toBe(1)
+    }
+
+    const runInTransactionSpy = vi
+      .spyOn(useSessionStore.getState(), 'runInTransaction')
+      .mockImplementation((_label, _cmd, fn) => {
+        fn()
+      })
+    const submitSpy = vi
+      .spyOn(useSessionStore.getState(), 'submitTypedCommand')
+      .mockImplementation(() => {})
+    const writeStored = vi.fn()
+
+    commitParticleEditBundle(
+      'p-item',
+      [],
+      {
+        op: 'setKeyframe',
+        item_id: 'p-item',
+        property: 'particleColor',
+        frame: 10,
+        value: '#ffffffFF',
+        easing: 'linear',
+      },
+      writeStored,
+    )
+    expect(runInTransactionSpy).toHaveBeenCalledTimes(1)
+    expect(submitSpy).toHaveBeenCalledTimes(1)
+    expect(writeStored).toHaveBeenCalledTimes(1)
+    runInTransactionSpy.mockRestore()
+    submitSpy.mockRestore()
   })
 })
 

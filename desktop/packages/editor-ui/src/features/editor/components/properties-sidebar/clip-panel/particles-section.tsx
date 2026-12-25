@@ -46,16 +46,47 @@ interface ParticleUiState {
   hydrateFromSession: (itemId: string, persisted: ParticleSystemConfig | null) => void
 }
 
+function rawPeakSizeOf(stops: ParticleSystemConfig['visual']['sizeOverLife']): number {
+  return stops.reduce((acc, [, size]) => Math.max(acc, size), 0)
+}
+
 function peakSizeOf(config: ParticleSystemConfig): number {
-  const peak = config.visual.sizeOverLife.reduce((acc, [, size]) => Math.max(acc, size), 0)
+  const peak = rawPeakSizeOf(config.visual.sizeOverLife)
   return peak > 0 ? peak : 8
+}
+
+/** Index of the peak-alpha color stop (fallback 0) so fade-in presets pick their visible color. */
+export function dominantColorStopIndex(config: ParticleSystemConfig): number {
+  const stops = config.visual.colorOverLife
+  if (stops.length === 0) return 0
+  let bestIdx = 0
+  let bestAlpha = stops[0]![1][3]
+  for (let i = 1; i < stops.length; i += 1) {
+    const a = stops[i]![1][3]
+    if (a > bestAlpha) {
+      bestAlpha = a
+      bestIdx = i
+    }
+  }
+  return bestIdx
+}
+
+/**
+ * Base RGBA seed for `particleColor`: RGB from the peak-alpha stop and `alpha = 1.0` (identity
+ * opacity multiplier so fade-in presets like Snow/Dust/Smoke stay visible when color is keyed).
+ */
+export function baseParticleColorOf(config: ParticleSystemConfig): [number, number, number, number] {
+  const stops = config.visual.colorOverLife
+  if (stops.length === 0) return [1, 1, 1, 1]
+  const [, rgba] = stops[dominantColorStopIndex(config)]!
+  return [rgba[0], rgba[1], rgba[2], 1]
 }
 
 function scaleSizeStops(
   stops: ParticleSystemConfig['visual']['sizeOverLife'],
   targetPeak: number,
 ): Array<[number, number]> {
-  const currentPeak = stops.reduce((acc, [, size]) => Math.max(acc, size), 0)
+  const currentPeak = rawPeakSizeOf(stops)
   if (currentPeak <= 1e-6) return stops.map(([t]) => [t, Math.max(0, targetPeak)])
   const ratio = Math.max(0, targetPeak) / currentPeak
   return stops.map(([t, s]) => [t, Number((s * ratio).toFixed(2))])
@@ -97,7 +128,7 @@ function rgbaToHex8(rgba: readonly [number, number, number, number]): string {
   return `#${ch(rgba[0])}${ch(rgba[1])}${ch(rgba[2])}${ch(rgba[3])}`
 }
 
-function rgbaEqual(
+function rgbEqual(
   a: readonly [number, number, number, number] | undefined,
   b: readonly [number, number, number, number] | undefined,
 ): boolean {
@@ -105,8 +136,7 @@ function rgbaEqual(
   return (
     Math.abs(a[0] - b[0]) <= 1e-4 &&
     Math.abs(a[1] - b[1]) <= 1e-4 &&
-    Math.abs(a[2] - b[2]) <= 1e-4 &&
-    Math.abs(a[3] - b[3]) <= 1e-4
+    Math.abs(a[2] - b[2]) <= 1e-4
   )
 }
 
@@ -127,11 +157,15 @@ export function reconcileParticleSizeStops(
   shownStops: ParticleSystemConfig['visual']['sizeOverLife'],
   nextStops: ParticleSystemConfig['visual']['sizeOverLife'],
   hasSizeLane: boolean,
+  evaluatedShownPeak?: number,
 ): ParticleSystemConfig['visual']['sizeOverLife'] {
   if (!hasSizeLane) return nextStops
   if (sizeStopsEqual(nextStops, shownStops)) return baseStops
-  const basePeak = baseStops.reduce((acc, [, s]) => Math.max(acc, s), 0)
-  const shownPeak = shownStops.reduce((acc, [, s]) => Math.max(acc, s), 0)
+  const basePeak = rawPeakSizeOf(baseStops)
+  const shownPeak =
+    evaluatedShownPeak !== undefined && Number.isFinite(evaluatedShownPeak)
+      ? Math.max(0, evaluatedShownPeak)
+      : rawPeakSizeOf(shownStops)
   if (shownPeak <= 1e-6 || basePeak <= 1e-6) return baseStops
   const invRatio = basePeak / shownPeak
   return nextStops.map(([t, s]) => [t, Number((Math.max(0, s) * invRatio).toFixed(2))])
@@ -173,10 +207,13 @@ export function evaluateParticleConfigAtFrame(
   const nextPeak = hasSizeLane ? evalProp('particleSize', basePeak) : basePeak
   const hasColorLane = hasAnimatedParticleLane(keyframes, 'particleColor')
   const evaluatedColor = hasColorLane ? asColorRgba(evaluated?.properties.particleColor) : null
+  const dominantIdx = dominantColorStopIndex(base)
   const nextColorStops =
     evaluatedColor && base.visual.colorOverLife.length > 0
       ? base.visual.colorOverLife.map((stop, idx): readonly [number, readonly [number, number, number, number]] =>
-          idx === 0 ? [stop[0], evaluatedColor] : stop,
+          idx === dominantIdx
+            ? [stop[0], [evaluatedColor[0], evaluatedColor[1], evaluatedColor[2], stop[1][3]]]
+            : stop,
         )
       : base.visual.colorOverLife
   return {
@@ -204,8 +241,38 @@ export function evaluateParticleConfigAtFrame(
   }
 }
 
+/** Commits scalar key ops, an optional `particleColor` keyframe, and base metadata as ONE undo step. */
+export function commitParticleEditBundle(
+  itemId: string,
+  keyOps: AutoKeyframeOperation[],
+  colorKeyCmd: Parameters<ReturnType<typeof useSessionStore.getState>['submitTypedCommand']>[0] | null,
+  writeStored: (() => void) | null,
+): void {
+  const submitColor = colorKeyCmd
+    ? () => useSessionStore.getState().submitTypedCommand(colorKeyCmd, { type: 'ADD_KEYFRAME' })
+    : null
+  const writeRest =
+    submitColor && writeStored
+      ? () => {
+          submitColor()
+          writeStored()
+        }
+      : (submitColor ?? writeStored)
+  if (keyOps.length === 0 && submitColor && writeStored) {
+    useSessionStore
+      .getState()
+      .runInTransaction(
+        'particle-color-and-stored',
+        { type: 'UPDATE_PARTICLE_SYSTEM', payload: { id: itemId } },
+        writeRest!,
+      )
+    return
+  }
+  applyKeyedAndStored(keyOps, writeRest)
+}
+
 /** Keyframe diamond for `particleColor` (ColorRgba lane, matching `LightColorKeyToggle`). */
-function ParticleColorKeyToggle({
+export function ParticleColorKeyToggle({
   item,
   color,
   compositionId,
@@ -453,8 +520,14 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
         }
       })
       const hasSizeLane = hasAnimatedParticleLane(kfs, 'particleSize')
+      const evaluatedSizeRaw =
+        hasSizeLane && typeof evaluated?.properties.particleSize === 'number' && Number.isFinite(evaluated.properties.particleSize)
+          ? Math.max(0, evaluated.properties.particleSize)
+          : undefined
+      const shownPeakForKey = evaluatedSizeRaw ?? rawPeakSizeOf(shownConfig.visual.sizeOverLife)
+      const nextPeakForKey = rawPeakSizeOf(next.visual.sizeOverLife)
       let sizeKeyed = false
-      routeScalar('particleSize', peakSizeOf(shownConfig), peakSizeOf(next), () => {
+      routeScalar('particleSize', shownPeakForKey, nextPeakForKey, () => {
         sizeKeyed = true
         storedNext.visual = { ...storedNext.visual, sizeOverLife: baseConfig.visual.sizeOverLife }
       })
@@ -466,6 +539,7 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
             shownConfig.visual.sizeOverLife,
             next.visual.sizeOverLife,
             hasSizeLane,
+            evaluatedSizeRaw,
           ),
         }
       }
@@ -474,34 +548,46 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
       })
 
       const hasColorLane = hasAnimatedParticleLane(kfs, 'particleColor')
-      const prevColor0 = shownConfig.visual.colorOverLife[0]?.[1]
-      const nextColor0 = next.visual.colorOverLife[0]?.[1]
-      const colorChanged = Boolean(nextColor0 && !rgbaEqual(prevColor0, nextColor0))
+      const evalColor = hasColorLane ? asColorRgba(evaluated?.properties.particleColor) : null
+      const prevDomIdx = dominantColorStopIndex(shownConfig)
+      const nextDomIdx = dominantColorStopIndex(next)
+      const prevDomColor = shownConfig.visual.colorOverLife[prevDomIdx]?.[1]
+      const nextDomColor = next.visual.colorOverLife[nextDomIdx]?.[1]
+      const colorChanged = Boolean(nextDomColor && !rgbEqual(prevDomColor, nextDomColor))
       const relFrame = frame - primary.from
       const inBounds = relFrame >= 0 && relFrame < primary.durationInFrames
+      let colorKeyCmd:
+        | Parameters<ReturnType<typeof useSessionStore.getState>['submitTypedCommand']>[0]
+        | null = null
       if (hasColorLane) {
-        if (colorChanged && nextColor0 && inBounds) {
+        if (colorChanged && nextDomColor && inBounds) {
           const scope = activeCompositionId ? { composition_id: activeCompositionId } : {}
-          useSessionStore.getState().submitTypedCommand(
-            {
-              op: 'setKeyframe',
-              ...scope,
-              item_id: primary.id,
-              property: 'particleColor',
-              frame: relFrame,
-              value: rgbaToHex8(nextColor0),
-              easing: 'linear',
-            },
-            { type: 'ADD_KEYFRAME' },
-          )
+          const keyAlpha = evalColor ? evalColor[3] : 1
+          colorKeyCmd = {
+            op: 'setKeyframe',
+            ...scope,
+            item_id: primary.id,
+            property: 'particleColor',
+            frame: relFrame,
+            value: rgbaToHex8([nextDomColor[0], nextDomColor[1], nextDomColor[2], keyAlpha]),
+            easing: 'linear',
+          }
         }
-        // Keep base stop-0 color intact when particleColor is driven by an animated lane.
-        const baseColor0 = baseConfig.visual.colorOverLife[0]?.[1]
-        if (baseColor0 && storedNext.visual.colorOverLife.length > 0) {
+        // Keep base dominant stop RGB intact when particleColor is driven by an animated lane
+        // and the user did not replace the entire ramp (e.g. via a preset click).
+        const baseDomIdx = dominantColorStopIndex(baseConfig)
+        const baseDomColor = baseConfig.visual.colorOverLife[baseDomIdx]?.[1]
+        if (
+          baseDomColor &&
+          storedNext.visual.colorOverLife.length === baseConfig.visual.colorOverLife.length &&
+          storedNext.visual.colorOverLife[baseDomIdx]
+        ) {
           storedNext.visual = {
             ...storedNext.visual,
             colorOverLife: storedNext.visual.colorOverLife.map((stop, idx) =>
-              idx === 0 ? [stop[0], baseColor0] : stop,
+              idx === baseDomIdx
+                ? [stop[0], [baseDomColor[0], baseDomColor[1], baseDomColor[2], stop[1][3]]]
+                : stop,
             ),
           }
         }
@@ -511,12 +597,14 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
       if (storedChanged) {
         useParticleEmitterUiStore.getState().setConfig(primary.id, storedNext)
       }
-      applyKeyedAndStored(
+      commitParticleEditBundle(
+        primary.id,
         keyOps,
+        colorKeyCmd,
         storedChanged ? () => syncToSession(primary, storedNext) : null,
       )
     },
-    [activeCompositionId, baseConfig, primary, shownConfig, syncToSession],
+    [activeCompositionId, baseConfig, evaluated, primary, shownConfig, syncToSession],
   )
 
   const renderKeyframeToggle = useCallback(
@@ -559,7 +647,11 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
             colorKeyframeToggle={
               <ParticleColorKeyToggle
                 item={primary}
-                color={shownConfig.visual.colorOverLife[0]?.[1] ?? [1, 1, 1, 1]}
+                color={
+                  (hasAnimatedParticleLane(itemKeyframes, 'particleColor')
+                    ? asColorRgba(evaluated?.properties.particleColor)
+                    : null) ?? baseParticleColorOf(shownConfig)
+                }
                 compositionId={activeCompositionId}
               />
             }

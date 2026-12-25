@@ -757,9 +757,33 @@ async function checkParticles(cdp, me, outDir) {
   )
   const birthDiamond =
     '[data-testid="particle-emitter-inspector"] [data-testid="keyframe-toggle"][data-keyframe-property="particleBirthRate"]'
+  const colorDiamond =
+    '[data-testid="particle-emitter-inspector"] [data-testid="keyframe-toggle"][data-keyframe-property="particleColor"]'
   await me.oneEdit('key particle birth rate at frame 165', () => me.click(birthDiamond))
   const shotParticles = await captureWindowPng(cdp, outDir, '05-particle-inspector-diamonds')
   await me.oneEdit('undo showcase birth rate keyframe', me.undo)
+
+  // Scroll to Color Over Life, key particleColor, confirm particles stay visible (compared to empty
+  // birthRate=0 frame later) and undo restores exact pre-key picture.
+  await cdp.evalValue(`document.querySelector('[data-testid="particle-color-ramp-section"]')?.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  const beforeColorKey = await me.picture('particles-color-before')
+  await me.oneEdit('key particle color at frame 165', () => me.click(colorDiamond))
+  const colorKeyState = await waitFor('particleColor diamond active', () =>
+    cdp.evalValue(`document.querySelector('[data-testid="particle-emitter-inspector"] [data-testid="keyframe-toggle"][data-keyframe-property="particleColor"]')?.getAttribute('data-keyframe-state') === 'active' ? 'active' : null`),
+  )
+  assert(colorKeyState === 'active', 'particleColor diamond lights up active')
+  const afterColorKey = await me.newPicture('particles-color-after', beforeColorKey)
+  const shotParticleColor = await captureWindowPng(cdp, outDir, '05b-particle-color-diamond')
+  await me.oneEdit('undo particle color keyframe', me.undo)
+  const undoneColorPic = await me.newPicture('particles-color-undone', afterColorKey)
+  assert(
+    (await me.difference(beforeColorKey, undoneColorPic)) < SAME,
+    'undoing particleColor keyframe restores exact pre-key pixels',
+  )
+  const undoneColorState = await waitFor('particleColor diamond reset after undo', () =>
+    cdp.evalValue(`document.querySelector('[data-testid="particle-emitter-inspector"] [data-testid="keyframe-toggle"][data-keyframe-property="particleColor"]')?.getAttribute('data-keyframe-state') === 'ready' ? 'ready' : null`),
+  )
+  assert(undoneColorState === 'ready', 'undoing particleColor keyframe restores diamond state')
 
   // At frame 155 (relative frame 5), key birthRate and set it to 0 via the birthRate slider thumb.
   await me.seek(155)
@@ -777,9 +801,15 @@ async function checkParticles(cdp, me, outDir) {
     keysAfterLow,
   )
 
-  // Seek to frame 195 (relative frame 45) — with birthRate 0, capture baseline picture.
+  // Seek to frame 195 (relative frame 45) — with birthRate 0, capture baseline empty picture.
   await me.seek(195)
   const lowPic = await me.picture('particles-low')
+  const colorKeyVisibleDiff = await me.difference(lowPic, afterColorKey)
+  assert(
+    colorKeyVisibleDiff > CHANGED,
+    'keyed particleColor frame renders visible particles (not vanished alpha=0)',
+    colorKeyVisibleDiff,
+  )
 
   // At frame 180 (relative frame 30), push birthRate high via slider End key.
   await me.seek(180)
@@ -806,7 +836,7 @@ async function checkParticles(cdp, me, outDir) {
   const undoDiff = await me.difference(lowPic, undonePic)
   assert(undoDiff < SAME, 'undoing particle birthRate restores exact frame pixels', undoDiff)
 
-  return { particleDiff, undoDiff, screenshot: shotParticles }
+  return { particleDiff, undoDiff, colorKeyVisibleDiff, screenshots: [shotParticles, shotParticleColor] }
 }
 
 /** 6. Tracker Settings (DraftNumberField multi-digit), reset, Effect Point target & real Track+Apply. */
