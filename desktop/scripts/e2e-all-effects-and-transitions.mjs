@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Usage: node desktop/scripts/e2e-all-effects-and-transitions.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -178,15 +179,6 @@ const ALL_TRANSITIONS = [
   'triangleRightShape',
 ]
 
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-effects-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
-
 function buildInitialProject() {
   const now = Date.now()
   return {
@@ -294,7 +286,7 @@ function buildInitialProject() {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-effects')
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const editorCli = findEditorCli()

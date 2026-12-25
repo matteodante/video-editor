@@ -13,6 +13,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import { fileURLToPath } from 'node:url'
 import {
   assertWorkspaceTab,
@@ -39,15 +40,6 @@ const FIXTURE = path.resolve(
 )
 const PROJECT_ID = 'e2e-slice3a-effects-mixer'
 const FPS = 30
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), 'ag-slice3a-effects-mixer')
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 async function saveFullShot(cdp, outDir, name) {
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
@@ -316,7 +308,9 @@ async function openInspectorTab(cdp, tabValue) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), {
+    defaultOutDir: path.join(os.tmpdir(), 'ag-slice3a-effects-mixer'),
+  })
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   assert(fs.existsSync(FIXTURE), `Missing fixture ${FIXTURE}`)

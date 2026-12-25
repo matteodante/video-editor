@@ -92,17 +92,17 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/particles/particle-emitter-inspector.tsx', 851],
   ['packages/editor-ui/src/features/editor/components/preview-area.tsx', 907],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/index.tsx', 1271],
-  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 985],
+  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 897],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/index.tsx', 839],
   ['packages/editor-ui/src/features/editor/components/settings-dialog.tsx', 1122],
   ['packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx', 1013],
   ['packages/editor-ui/src/features/editor/services/supertonic-tts-service.ts', 1134],
-  ['packages/editor-ui/src/features/effects/components/effects-section.tsx', 1042],
+  ['packages/editor-ui/src/features/effects/components/effects-section.tsx', 953],
   ['packages/editor-ui/src/features/effects/components/panels/gpu-wheels-panel.tsx', 988],
   ['packages/editor-ui/src/features/export/components/export-dialog.tsx', 950],
   ['packages/editor-ui/src/features/keyframes/components/dopesheet-editor/index.tsx', 1043],
   ['packages/editor-ui/src/features/keyframes/components/value-graph-editor/index.tsx', 1312],
-  ['packages/editor-ui/src/features/media-library/components/media-card.tsx', 1968],
+  ['packages/editor-ui/src/features/media-library/components/media-card.tsx', 1740],
   ['packages/editor-ui/src/features/media-library/components/media-library.tsx', 1577],
   ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', 2046],
   ['packages/editor-ui/src/features/media-library/services/media-transcription-service.ts', 1168],
@@ -836,7 +836,7 @@ function collectWorkspaceDeps(desktopRoot) {
   const readPkg = (pkgPath) => {
     if (!existsSync(pkgPath)) return
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'overrides']) {
       for (const name of Object.keys(pkg[field] ?? {})) deps.add(name)
     }
   }

@@ -77,9 +77,9 @@
 // summary.json in --out-dir. The process exits 1 when a check fails; knownIssues and perfGates do not fail it.
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { getFreePort as freePort } from './e2e-cdp-utils.mjs'
 import { runtimeEnv as editorRuntimeEnv, findEditorCli, hiddenWindowArgs } from './e2e-smoke.mjs'
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, '..')
@@ -129,18 +129,6 @@ function electronExe() {
         ? 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
         : 'node_modules/electron/dist/electron'
   return path.join(DESKTOP_ROOT, rel)
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer()
-    srv.unref()
-    srv.on('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address()
-      srv.close(() => resolve(port))
-    })
-  })
 }
 
 /** Writes a `durationSeconds` mono 48 kHz 16-bit PCM WAV holding a rising 220-440 Hz tone. */

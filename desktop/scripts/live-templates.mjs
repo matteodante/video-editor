@@ -9,6 +9,7 @@
 // Needs `npm --prefix desktop/apps/standalone run build` and an `editor` CLI build (`cargo build -p editor-cli`).
 // Usage: node desktop/scripts/live-templates.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,15 +39,6 @@ const BACKGROUND = [0x0d, 0x14, 0x24]
 const WHITE = [0xff, 0xff, 0xff]
 // The accent bar's white at its lowest loopOut opacity over the background.
 const BAR_GREY = [0x4a, 0x4f, 0x5b]
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-live-templates-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 const track = (id, name, order) => ({
   id,
@@ -507,7 +499,7 @@ async function screenshots(cdp, outDir) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-live-templates')
   assertBuiltArtifacts()
   const cli = findEditorCli()
   if (!cli) throw new Error('no editor CLI build; run `cargo build -p editor-cli` first')

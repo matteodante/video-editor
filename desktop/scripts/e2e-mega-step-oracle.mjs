@@ -12,6 +12,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  blendSrgb,
+  decodeFrameCodedRgb,
+  getElementRect,
+  getItemFromSession,
+  invertSrgb,
+  mouseDrag,
+  parseArgs,
+  writeStereoToneWav,
+} from './e2e-cdp-utils.mjs'
+import {
   assertBuiltArtifacts,
   findEditorCli,
   measurePreviewViewport,
@@ -69,14 +79,6 @@ const COMP_ORANGE = [1, 0x66 / 255, 0]
 
 const BEZIER_CFG = { x1: 0.15, y1: 0.85, x2: 0.25, y2: 1.0 }
 
-function blendSrgb(fg, bg, alpha) {
-  return [0, 1, 2].map((i) => fg[i] * alpha + bg[i] * (1 - alpha))
-}
-
-function invertSrgb(rgb) {
-  return rgb.map((c) => Math.max(0, 1 - c))
-}
-
 function evalCubicBezier1D(p1, p2, s) {
   const u = 1 - s
   return 3 * u * u * s * p1 + 3 * u * s * s * p2 + s * s * s
@@ -106,12 +108,6 @@ function expectedFrameCodedRgb(sourceFrame) {
   ]
 }
 
-function decodeFrameCodedRgb(rgb) {
-  const fromR = (rgb[0] * 255 - 30) / 2
-  const fromG = (220 - rgb[1] * 255) / 2
-  return { fromR: Number(fromR.toFixed(2)), fromG: Number(fromG.toFixed(2)), avg: Number(((fromR + fromG) / 2).toFixed(2)) }
-}
-
 function canonicalHash(doc) {
   const canon = (v) => {
     if (Array.isArray(v)) return v.map(canon)
@@ -129,49 +125,6 @@ function canonicalHash(doc) {
     .createHash('sha256')
     .update(JSON.stringify(canon({ metadata: doc.metadata ?? {}, timeline: doc.timeline ?? {} })))
     .digest('hex')
-}
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-mega-oracle-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
-
-function writeStereoToneWav(wavPath, durationSec = 4, sampleRate = 48000) {
-  const numSamples = Math.round(durationSec * sampleRate)
-  const numChannels = 2
-  const bitsPerSample = 16
-  const byteRate = sampleRate * numChannels * (bitsPerSample / 8)
-  const blockAlign = numChannels * (bitsPerSample / 8)
-  const dataBytes = numSamples * blockAlign
-  const buf = Buffer.alloc(44 + dataBytes)
-  buf.write('RIFF', 0)
-  buf.writeUInt32LE(36 + dataBytes, 4)
-  buf.write('WAVE', 8)
-  buf.write('fmt ', 12)
-  buf.writeUInt32LE(16, 16)
-  buf.writeUInt16LE(1, 20)
-  buf.writeUInt16LE(numChannels, 22)
-  buf.writeUInt32LE(sampleRate, 24)
-  buf.writeUInt32LE(byteRate, 28)
-  buf.writeUInt16LE(blockAlign, 32)
-  buf.writeUInt16LE(bitsPerSample, 34)
-  buf.write('data', 36)
-  buf.writeUInt32LE(dataBytes, 40)
-
-  const amp = 0.5 * 32767
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate
-    const left = Math.round(amp * Math.sin(2 * Math.PI * 440 * t))
-    const right = Math.round(amp * Math.sin(2 * Math.PI * 880 * t))
-    const off = 44 + i * 4
-    buf.writeInt16LE(left, off)
-    buf.writeInt16LE(right, off + 2)
-  }
-  fs.writeFileSync(wavPath, buf)
 }
 
 function generateMegaSyntheticAssets(scratchDir) {
@@ -531,65 +484,8 @@ function buildMegaProject({ quadPath, cyanPath, codedPath, wavPath }) {
   }
 }
 
-async function mouseDrag(cdp, x1, y1, x2, y2, steps = 10) {
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, buttons: 0 })
-  await sleep(30)
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mousePressed',
-    x: x1,
-    y: y1,
-    button: 'left',
-    clickCount: 1,
-    buttons: 1,
-  })
-  await sleep(40)
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x: x1 + (x2 - x1) * t,
-      y: y1 + (y2 - y1) * t,
-      button: 'left',
-      buttons: 1,
-    })
-    await sleep(16)
-  }
-  await sleep(30)
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseReleased',
-    x: x2,
-    y: y2,
-    button: 'left',
-    clickCount: 1,
-    buttons: 0,
-  })
-  await sleep(160)
-}
-
-async function getElementRect(cdp, selector, label) {
-  return waitFor(label, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return null;
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`),
-  )
-}
-
-
-async function getItemFromSession(cdp, itemId, compositionId = null) {
-  const { doc } = await getLiveSessionProject(cdp)
-  if (compositionId) {
-    const comp = (doc.timeline?.compositions ?? []).find((c) => c.id === compositionId)
-    return (comp?.items ?? []).find((i) => i.id === itemId) ?? null
-  }
-  return (doc.timeline?.items ?? []).find((i) => i.id === itemId) ?? null
-}
-
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-mega-oracle')
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const editorCli = findEditorCli()

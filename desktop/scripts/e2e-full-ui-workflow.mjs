@@ -9,6 +9,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  getElementRect,
+  getItemFromSession,
+  mouseDrag,
+  parseArgs,
+  readPropertyInput,
+  readPropertySlider,
+} from './e2e-cdp-utils.mjs'
+import {
   assertBuiltArtifacts,
   findEditorCli,
   measurePreviewViewport,
@@ -23,7 +31,7 @@ import {
   DIRECT_PARITY_LIMITS,
   EXPORT_PARITY_LIMITS,
   assertColorExpectations,
-  assertFullFrameParity,
+  assertFullFrameParity as assertFullFrameClose,
   assertWorkspaceTab,
   bt709Source,
   captureDirectPreviewPng,
@@ -48,15 +56,6 @@ import {
 const PROJECT_ID = 'e2e-full-ui-workflow'
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
 const ALT_MOD = 1
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-ui-workflow-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 function generateQuadrantsClip(scratchDir) {
   const ffmpeg = findFfmpeg()
@@ -249,115 +248,13 @@ function buildWorkflowProject(quadPath) {
   }
 }
 
-async function mouseDrag(cdp, x1, y1, x2, y2, steps = 10) {
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, buttons: 0 })
-  await sleep(30)
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mousePressed',
-    x: x1,
-    y: y1,
-    button: 'left',
-    clickCount: 1,
-    buttons: 1,
-  })
-  await sleep(40)
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x: x1 + (x2 - x1) * t,
-      y: y1 + (y2 - y1) * t,
-      button: 'left',
-      buttons: 1,
-    })
-    await sleep(16)
-  }
-  await sleep(30)
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseReleased',
-    x: x2,
-    y: y2,
-    button: 'left',
-    clickCount: 1,
-    buttons: 0,
-  })
-  await sleep(160)
-}
-
-async function getElementRect(cdp, selector, label) {
-  return waitFor(label, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return null;
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`),
-  )
-}
-
-
-async function readPropertyInput(cdp, rowLabelPattern, index = 0) {
-  return waitFor(`PropertyRow input ${rowLabelPattern}[${index}]`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(rowLabelPattern)}, 'i');
-      for (const span of document.querySelectorAll('span')) {
-        if (!re.test((span.textContent || '').trim())) continue;
-        const row = span.parentElement;
-        if (!row) continue;
-        const inputs = Array.from(row.querySelectorAll('input')).filter((i) => {
-          const r = i.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        });
-        const inp = inputs[${index}];
-        if (!inp) continue;
-        return { value: inp.value, num: Number(String(inp.value).replace(/[^0-9.+-]/g, '')) };
-      }
-      return null;
-    })()`),
-  )
-}
-
-async function readPropertySlider(cdp, rowLabelPattern) {
-  return waitFor(`PropertyRow slider ${rowLabelPattern}`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(rowLabelPattern)}, 'i');
-      for (const span of document.querySelectorAll('span')) {
-        if (!re.test((span.textContent || '').trim())) continue;
-        const slider = span.parentElement?.querySelector('[role="slider"]');
-        if (!slider) continue;
-        const r = slider.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const ariaNow = slider.getAttribute('aria-valuenow');
-        const txt = (slider.textContent || '').trim();
-        const num = ariaNow !== null ? Number(ariaNow) : Number(txt.replace(/[^0-9.+-]/g, ''));
-        return { num: Number.isFinite(num) ? num : null, text: txt };
-      }
-      return null;
-    })()`),
-  )
-}
-
-async function getItemFromSession(cdp, itemId, compositionId = null) {
-  const { doc } = await getLiveSessionProject(cdp)
-  if (compositionId) {
-    const comp = (doc.timeline?.compositions ?? []).find((c) => c.id === compositionId)
-    return (comp?.items ?? []).find((i) => i.id === itemId) ?? null
-  }
-  return (doc.timeline?.items ?? []).find((i) => i.id === itemId) ?? null
-}
-
-function assertFullFrameClose(metrics, label, limits = DIRECT_PARITY_LIMITS) {
-  return assertFullFrameParity(metrics, label, limits)
-}
-
 async function getPreviewCanvasScale(cdp, projectWidth = 640) {
   const rect = await getElementRect(cdp, '[data-engine-preview] canvas', 'preview canvas rect')
   return rect.width / projectWidth
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-ui-workflow')
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const editorCli = findEditorCli()

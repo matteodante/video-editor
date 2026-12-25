@@ -22,6 +22,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import {
   captureDirectPreviewPng,
   cleanupScratchDir,
@@ -48,16 +49,6 @@ const PROJECT_ID = 'example-look-no-hands'
 // Mean absolute difference, 0 to 1, of two pictures of the same state.
 const SAME = 0.0005
 const CHANGED = 0.003
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-agent-project-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  const only = argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length).split(',')
-  return { outDir, wants: (part) => !only || only.includes(part) }
-}
 
 /** Copies the shipped library into a workspace, with the media paths the app expects there. */
 function seedLibrary(workspace) {
@@ -449,7 +440,10 @@ async function checkTitle(cdp, me, projectFile) {
 }
 
 async function main() {
-  const { outDir, wants } = parseArgs(process.argv.slice(2))
+  const { outDir, wants } = parseArgs(process.argv.slice(2), {
+    defaultPrefix: 'editor-agent-project',
+    withOnly: true,
+  })
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-agent-project-'))

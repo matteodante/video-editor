@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import {
   cleanupScratchDir,
   clickButtonByText,
@@ -45,16 +46,6 @@ const PROJECT_ID = 'parity-3d-1c'
 const FPS = 30
 const SAME = 0.0008
 const CHANGED = 0.002
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-3d-parity-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  const only = argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length).split(',')
-  return { outDir, wants: (part) => !only || only.includes(part) }
-}
 
 /**
  * Generates a minimal, spec-compliant glTF 2.0 binary (`.glb`) solid cube centered at the origin
@@ -980,7 +971,10 @@ async function checkTracker(cdp, me, outDir) {
 }
 
 async function main() {
-  const { outDir, wants } = parseArgs(process.argv.slice(2))
+  const { outDir, wants } = parseArgs(process.argv.slice(2), {
+    defaultPrefix: 'editor-3d-parity',
+    withOnly: true,
+  })
   fs.mkdirSync(outDir, { recursive: true })
   assertBuiltArtifacts()
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-3d-parity-'))

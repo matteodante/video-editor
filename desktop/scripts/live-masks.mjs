@@ -7,6 +7,7 @@
 // Needs `npm --prefix desktop/apps/standalone run build` and an `editor` CLI build (`cargo build -p editor-cli`).
 // Usage: node desktop/scripts/live-masks.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -41,15 +42,6 @@ const ONLY_B = [1600, 540]
 const BOTH = [1000, 540]
 // Frame 0 last: a seek to the frame already shown delivers nothing new.
 const PROBES = [30, 59, 0]
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-live-masks-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 const track = (id, name, order) => ({
   id,
@@ -461,7 +453,7 @@ function matteProfile(matted, plain, gradient, bands = 8) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-live-masks')
   assertBuiltArtifacts()
   const cli = findEditorCli()
   if (!cli) throw new Error('no editor CLI build; run `cargo build -p editor-cli` first')

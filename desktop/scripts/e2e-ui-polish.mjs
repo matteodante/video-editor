@@ -15,6 +15,7 @@
 //  11. #26b Live timing check opening example-look-no-hands -> Motion -> Terminal
 // Usage: node desktop/scripts/e2e-ui-polish.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
+import { parseArgs } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -41,15 +42,6 @@ import { assert, person } from './e2e-person.mjs'
 const PROJECT_ID = 'e2e-ui-polish-main'
 const EXAMPLE_LIB_DIR = path.resolve(import.meta.dirname, '../../docs/examples/library')
 const EXAMPLE_PROJECT_ID = 'example-look-no-hands'
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-ui-polish-${Date.now()}`)
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--out-dir=')) outDir = path.resolve(argv[i].slice('--out-dir='.length))
-    else if (argv[i] === '--out-dir' && argv[i + 1]) outDir = path.resolve(argv[++i])
-  }
-  return { outDir }
-}
 
 /** Pure-Node RGBA PNG encoder so the test needs no external image fixture. */
 function makeRgbaPng(width, height, pixelFn) {
@@ -1326,7 +1318,7 @@ async function runInvestigation26b(outDir, scratchDir) {
 }
 
 async function main() {
-  const { outDir } = parseArgs(process.argv.slice(2))
+  const { outDir } = parseArgs(process.argv.slice(2), 'editor-e2e-ui-polish')
   assertBuiltArtifacts()
   fs.mkdirSync(outDir, { recursive: true })
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-e2e-ui-polish-'))

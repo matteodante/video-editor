@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import {
+  getFreePort,
+  makeVideoItem,
+  parseArgs,
+  sleep,
+  waitFor,
+} from './e2e-cdp-utils.mjs'
+
+export { sleep, waitFor }
 
 const SCRIPT_DIR = import.meta.dirname
 const DESKTOP_ROOT = path.resolve(SCRIPT_DIR, '..')
@@ -16,22 +24,6 @@ const FIXTURE = path.join(
   VIDEO_EDITOR_ROOT,
   'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
 )
-
-function parseArgs(argv) {
-  let outDir = path.join(os.tmpdir(), `editor-e2e-smoke-${Date.now()}`)
-  let skipPerf = false
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '--skip-perf') {
-      skipPerf = true
-    } else if (arg.startsWith('--out-dir=')) {
-      outDir = path.resolve(arg.slice('--out-dir='.length))
-    } else if (arg === '--out-dir' && argv[i + 1]) {
-      outDir = path.resolve(argv[++i])
-    }
-  }
-  return { outDir, skipPerf }
-}
 
 function findFirstExisting(relPath) {
   for (const base of [VIDEO_EDITOR_ROOT, MONOREPO_ROOT]) {
@@ -124,37 +116,6 @@ export function runtimeEnv(baseEnv) {
     }
   }
   return env
-}
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer()
-    srv.unref()
-    srv.on('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address()
-      const port = typeof addr === 'object' && addr ? addr.port : 0
-      srv.close(() => resolve(port))
-    })
-  })
-}
-
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-export async function waitFor(label, fn, timeoutMs = 30000, intervalMs = 100) {
-  const deadline = Date.now() + timeoutMs
-  let lastErr = null
-  while (Date.now() < deadline) {
-    try {
-      const val = await fn()
-      if (val) return val
-    } catch (err) {
-      lastErr = err
-    }
-    await sleep(intervalMs)
-  }
-  const extra = lastErr ? ` (${lastErr.message ?? String(lastErr)})` : ''
-  throw new Error(`Timed out waiting for ${label}${extra}`)
 }
 
 class CDP {
@@ -377,40 +338,6 @@ function getProcessTreeMemoryMb(rootPid) {
     return { count: tree.length, privateMb: totalMb, workingSetMb: totalMb }
   } catch {
     return null
-  }
-}
-
-function makeVideoItem({ id, trackId, from, durationInFrames, label, withVignette = false }) {
-  return {
-    id,
-    type: 'video',
-    trackId,
-    from,
-    durationInFrames,
-    label,
-    mediaId: 'clip0',
-    sourceWidth: 256,
-    sourceHeight: 144,
-    sourceFps: 30,
-    sourceStart: 0,
-    sourceEnd: Math.min(90, durationInFrames),
-    sourceDuration: 90,
-    embeddedAudioMuted: true,
-    volume: -60,
-    effects: withVignette
-      ? [
-          {
-            id: `${id}-fx0`,
-            enabled: true,
-            effect: {
-              type: 'gpu-effect',
-              gpuEffectType: 'gpu-vignette',
-              params: { intensity: 0.45, radius: 0.65, softness: 0.35 },
-            },
-          },
-        ]
-      : [],
-    transform: { x: 0, y: 0, width: 640, height: 360, rotation: 0, opacity: 1, aspectRatioLocked: true },
   }
 }
 
@@ -771,7 +698,10 @@ function verifyExportedMp4(exportMp4) {
 }
 
 async function main() {
-  const { outDir, skipPerf } = parseArgs(process.argv.slice(2))
+  const { outDir, skipPerf } = parseArgs(process.argv.slice(2), {
+    defaultPrefix: 'editor-e2e-smoke',
+    withSkipPerf: true,
+  })
   assertBuiltArtifacts()
 
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-e2e-smoke-'))

@@ -30,9 +30,9 @@
 // around each series); the exit code is 1 when a series misses its threshold or fails to run.
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { getFreePort as freePort } from './e2e-cdp-utils.mjs'
 import { hiddenWindowArgs } from './e2e-smoke.mjs'
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, '..')
@@ -104,18 +104,6 @@ async function waitFor(label, fn, timeoutMs = 30000, intervalMs = 100) {
     await sleep(intervalMs)
   }
   throw new Error(`timed out waiting for ${label}${lastErr ? ` (${lastErr.message})` : ''}`)
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer()
-    srv.unref()
-    srv.on('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address()
-      srv.close(() => resolve(port))
-    })
-  })
 }
 
 function electronExe() {
