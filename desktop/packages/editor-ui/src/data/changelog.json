@@ -2,6 +2,48 @@
   "current": null,
   "releases": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-25",
+      "groups": {
+        "added": [
+          {
+            "title": "Enable or disable any clip on the timeline (D or right-click menu) to hide its picture and audio in preview and export in one undo step."
+          },
+          {
+            "title": "Edit a composition's frame rate in Composition Settings to rescale clips, keyframes, speed curves, transitions, markers, In/Out marks and parent wrappers atomically."
+          },
+          {
+            "title": "Replace a clip's media in place, trim clip heads and tails to the playhead (Q / W), jump to any timestamp inline with Go to time, and rename or show files in folder from the Media Library and Export completion banner."
+          },
+          {
+            "title": "Shared delivery export profiles (Instagram Reel, YouTube 4K, TikTok, YouTube Shorts, Small file, Same as source, Master HEVC 10-bit and macOS Master ProRes), active compound-clip export and smoothed export ETA."
+          },
+          {
+            "title": "Full inspector parity with the engine: Luma Key in the Effects list, Audio Auto-Ducking, custom cubic-bezier transition curves, 3D Camera Roll tool, keyframed 3D lights and GPU particle colors, .glb/.gltf library import and viewport picking, tracker settings and effect-point targets, multicam cut rolling, Strong Beats and Bars Only markers, 4K UHD project template and live Projects list sync for CLI/MCP edits."
+          }
+        ],
+        "changed": [
+          {
+            "title": "Refined the Audio Mixer with audio tracks first, a vertical Master fader strip, + Add bus and Bus Solo (S), plus compact Warp rows, direct fine-precision slider typing and single-clip compound naming."
+          },
+          {
+            "title": "Added 4K cut lookahead prewarming for smoother playback across cuts and lowered peak memory on nested 4K float32 timelines."
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Fixed macOS Apple silicon H.264 VideoToolbox B-frame muxing errors, smart-copy skipping disabled clips, disabled track mattes and precomp redo wrapper duration."
+          },
+          {
+            "title": "Fixed still-image thumbnails, first filmstrip tile decoding on trimmed clips, root-timeline project covers, library look LUT hydration and active composition metadata in Preview."
+          },
+          {
+            "title": "Fixed Unsaved Changes staying open when save fails, mixer slider keyboard safety, compact Speed Curve layout and missing or hardcoded strings across all 10 interface languages."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.12",
       "date": "2026-12-22",
       "groups": {

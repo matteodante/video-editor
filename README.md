@@ -227,9 +227,9 @@ Every major capability, what it does under the hood, and when to reach for it.
 | :--- | :--- | :--- |
 | **60 fps GPU timeline** | Multi-track Metal (macOS) and DirectX 12 (Windows) compositing with hardware decode and RAM preview | Cutting 4K timelines smoothly without pre-rendering |
 | **Source Monitor &amp; 3/4-point edit** | Dedicated source viewer with In/Out marks, Insert/Overwrite, and J/K/L audio scrub | Reviewing long shoots and assembling selects fast |
-| **Dynamic 2-up trim** | Ripple, Roll, Slip, and Slide trimming with dual-frame live preview | Tightening pacing and dialog cuts to the exact frame |
+| **Dynamic 2-up trim &amp; clip controls** | Ripple, Roll, Slip, and Slide trimming with dual-frame live preview, `Q`/`W` trim to playhead, `D` disable/enable clip, `Replace media`, and inline `Go to time` | Tightening pacing, swapping takes in place, and testing cuts non-destructively |
 | **Multicam editing** | Audio FFT or timecode sync with a live 2×2 / 3×3 switching grid and undoable flatten | Interviews, concerts, and multi-angle shoots |
-| **Nested precomps &amp; track mattes** | Compound sequences with collapse transforms plus alpha/luma mattes | Grouping complex layers and reusable graphics |
+| **Nested precomps &amp; track mattes** | Compound sequences with collapse transforms, atomic composition FPS rescaling, active compound-clip export, and alpha/luma mattes | Grouping complex layers, retiming full comps, and building reusable graphics |
 | **Local Whisper transcription** | Offline speech-to-text with word-level text cuts and `.srt`/`.vtt`/`.ass` export | Cutting talking-head videos by deleting sentences and generating captions |
 | **Optical-flow speed ramps** | GPU optical-flow frame interpolation down to `0.15x` with curve control | Smooth slow motion and speed-ramped transitions |
 | **180° vector motion blur** | GPU motion-vector shutter blur in a single render pass | Making crisp drone, action, or retimed footage look cinematic |
@@ -270,11 +270,11 @@ Every major capability, what it does under the hood, and when to reach for it.
 
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
-| **Mastering &amp; delivery export** | Hardware HEVC 10-bit (SDR/PQ/HLG), H.264, AV1 (NVENC/SVT-AV1), ProRes 422/HQ/4444 Alpha (macOS), WebM VP9 Alpha, DNxHR, OpenEXR 16f/32f, PNG 8/16, AAC/Opus/PCM | Delivering anything from web H.264 to 10-bit masters and alpha VFX plates |
+| **Mastering &amp; delivery export** | Shared delivery presets (Instagram Reel, YouTube 4K, TikTok, YouTube Shorts, Same as source, Master HEVC 10-bit, Master ProRes), hardware HEVC 10-bit (SDR/PQ/HLG), H.264, AV1 (NVENC/SVT-AV1), ProRes 422/HQ/4444 Alpha (macOS), WebM VP9 Alpha, DNxHR, OpenEXR 16f/32f, PNG 8/16, AAC/Opus/PCM | Delivering anything from social presets to 10-bit masters and alpha VFX plates |
 | **Persistent Render Queue &amp; Collect** | Background multi-job export queue and self-contained project archival | Batch rendering overnight or handing off a project folder |
 | **OTIO, FCPXML 1.10, EDL &amp; AAF** | Pure-Rust editorial and audio-stem interchange | Moving timelines between Resolve, Premiere, Final Cut, or a DAW |
 | **After Effects ExtendScript bridge** | Run [`scripts/ae-export-bridge.jsx`](scripts/ae-export-bridge.jsx) in AE (CS6–CC 2026) to import comps, 2D/3D layers, keyframes, masks, Text Animators, and expressions | Migrating After Effects compositions into a local open-source timeline (not direct `.aep` binary open) |
-| **MCP server and `video-editor` command** | The same tools both ways: `projects`, `create_project`, `import_media`, `probe`, `beats`, `run` (89 typed Rust session commands), `frame` (PNG inspection), `export`, `catalog`, `search` and `cli`, paired with the [Agent Skill](skills/video-editor/SKILL.md) | Letting Claude Code, Codex, Cursor or a shell script assemble, verify, and render edits |
+| **MCP server and `video-editor` command** | The same tools both ways: `projects`, `create_project`, `import_media`, `probe`, `beats`, `run` (119 typed Rust session commands), `frame` (PNG inspection), `export`, `catalog`, `search` and `cli`, paired with the [Agent Skill](skills/video-editor/SKILL.md) | Letting Claude Code, Codex, Cursor or a shell script assemble, verify, and render edits |
 | **19 native CLI subcommands** | Headless `editor` binary (`probe`, `loudness`, `waveform`, `beats`, `frame`, `thumbnail`, `filmstrip`, `scenes`, `proxy`, `catalog`, `apply`, `render`, `export`, `render-queue`, `template`, `transcribe`, `captions`, `subtitles`, `interchange`) | CI render pipelines, batch scripting, and automated video generation |
 | **10 interface languages** | Full localization in English, Italian, Spanish, French, German, Portuguese (BR), Turkish, Japanese, Korean, and Simplified Chinese | Working in your native language with proper CJK typography |
 
