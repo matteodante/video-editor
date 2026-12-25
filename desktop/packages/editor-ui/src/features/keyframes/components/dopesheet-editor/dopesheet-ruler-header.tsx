@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { RULER_HEIGHT } from './dopesheet-constants'
-import { formatRulerSeconds } from './dopesheet-live-ruler-layout'
 
 interface DopesheetRulerHeaderProps {
   propertyGridStyle: CSSProperties
@@ -122,7 +122,7 @@ function formatRulerTick(
   if (rulerUnit === 'frames' || !fps || fps <= 0) {
     return String(displayFrame)
   }
-  return formatRulerSeconds(displayFrame / fps)
+  return formatTimecodeCompact(Math.max(0, Math.round(displayFrame)), fps)
 }
 
 function DopesheetRulerTicks({

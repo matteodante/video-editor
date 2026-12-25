@@ -17,21 +17,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { framesToSeconds } from '@/shared/utils/time-utils'
+import { formatDuration, framesToSeconds } from '@/shared/utils/time-utils'
 import { formatBytes } from '../deps/renderer'
 import {
   useRenderQueueStore,
   type RenderJob,
   type RenderJobStatus,
 } from '../stores/render-queue-store'
-
-function formatDuration(frames: number, fps: number): string {
-  const seconds = framesToSeconds(frames, fps)
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  const remaining = Math.round(seconds % 60)
-  return `${minutes}m ${remaining}s`
-}
 
 function StatusIcon({ status }: { status: RenderJobStatus }) {
   switch (status) {
@@ -94,7 +86,7 @@ function JobRow({ job }: { job: RenderJob }) {
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{job.name}</div>
           <div className="mt-0.5 text-xs text-muted-foreground">
-            {formatBits} · {rangeText} · {formatDuration(job.durationFrames, fps)}
+            {formatBits} · {rangeText} · {formatDuration(framesToSeconds(job.durationFrames, fps))}
           </div>
 
           {isRendering && (

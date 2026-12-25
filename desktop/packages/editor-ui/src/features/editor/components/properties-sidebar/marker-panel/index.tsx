@@ -11,7 +11,7 @@ import {
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useSelectionStore } from '@/shared/state/selection'
-import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { getMarkerOrdinals } from '@/shared/timeline/marker-names'
 import { PropertySection, PropertyRow, NumberInput, ColorPicker } from '../components'
 import { MarkerList } from './marker-list'
@@ -116,7 +116,7 @@ export function MarkerPanel() {
         {/* Timecode (read-only) */}
         <PropertyRow label={t('editor.markerPanel.time')}>
           <span className="text-xs font-mono tabular-nums text-muted-foreground">
-            {formatTimecodeDotFrames(selectedMarker.frame, fps)}
+            {formatTimecodeCompact(selectedMarker.frame, fps)}
           </span>
         </PropertyRow>
 

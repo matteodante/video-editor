@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { NumberInput } from '@/shared/ui/property-controls/number-input'
 import { evaluateMathExpression } from '@/shared/ui/property-controls/slider-input'
-import { formatTimecodeDotFrames, parseTimecode } from '@/shared/utils/time-utils'
+import { formatTimecodeCompact, parseTimecode } from '@/shared/utils/time-utils'
 import { useOpenCanvas } from '../properties-sidebar/clip-panel/use-open-canvas'
 
 /** A 3D layer that can carry a camera or a light. */
@@ -62,7 +62,7 @@ export function SceneSpanFields({ span, testIdPrefix, onChange }: SceneSpanField
   const { fps } = useOpenCanvas()
   const { from, durationInFrames } = span
   const field = {
-    formatInputValue: (frame: number) => formatTimecodeDotFrames(Math.round(frame), fps),
+    formatInputValue: (frame: number) => formatTimecodeCompact(Math.round(frame), fps),
     parseInputValue: (text: string) =>
       parseTimecode(text, fps) ?? Math.round(evaluateMathExpression(text) ?? Number.NaN),
     className: 'min-w-0! h-6 w-full',

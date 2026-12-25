@@ -30,10 +30,11 @@ function nominalRate(fps: number): number {
 }
 
 function decomposeFrame(frame: number, nominal: number): TimecodeFields {
-  const totalSeconds = Math.floor(frame / nominal)
+  const safeFrame = Math.max(0, Math.round(frame))
+  const totalSeconds = Math.floor(safeFrame / nominal)
   return {
     ...decomposeSeconds(totalSeconds),
-    frames: Math.floor(frame % nominal),
+    frames: Math.floor(safeFrame % nominal),
   }
 }
 
@@ -50,13 +51,6 @@ export function formatTimecodeCompact(frame: number, fps: number): string {
     return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}:${pad(frames)}`
   }
   return `${pad(minutes)}:${pad(seconds)}:${pad(frames)}`
-}
-
-export function formatTimecodeDotFrames(frame: number, fps: number): string {
-  const { hours, minutes, seconds, frames } = decomposeFrame(frame, nominalRate(fps))
-
-  const base = `${pad(minutes)}:${pad(seconds)}.${pad(frames)}`
-  return hours > 0 ? `${pad(hours)}:${base}` : base
 }
 
 /**
@@ -123,10 +117,12 @@ export function framesToSeconds(frames: number, fps: number): number {
 }
 
 export function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  const remainingSeconds = Math.round(seconds % 60)
-  return `${minutes}m ${remainingSeconds}s`
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0s'
+  const total = Math.round(seconds)
+  if (total < 60) return `${total}s`
+  const minutes = Math.floor(total / 60)
+  const remainingSeconds = total % 60
+  return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`
 }
 
 function pad(num: number): string {

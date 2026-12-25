@@ -2,9 +2,8 @@ import { useTranslation } from 'react-i18next'
 import { Scissors } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { formatTimecode, framesToSeconds } from '@/shared/utils/time-utils'
+import { formatDuration, formatTimecodeCompact, framesToSeconds } from '@/shared/utils/time-utils'
 import type { ExportRange } from '../utils/export-range'
-import { formatTime } from '../utils/export-format'
 
 export interface ExportRangeSummaryProps {
   range: ExportRange
@@ -46,18 +45,18 @@ export function ExportRangeSummary({
       <div className="grid grid-cols-3 gap-3 text-sm">
         <div>
           <div className="text-xs text-muted-foreground mb-0.5">{t('export.settings.in')}</div>
-          <div className="font-mono text-foreground">{formatTimecode(range.start, fps)}</div>
+          <div className="font-mono text-foreground">{formatTimecodeCompact(range.start, fps)}</div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground mb-0.5">{t('export.settings.out')}</div>
-          <div className="font-mono text-foreground">{formatTimecode(range.end, fps)}</div>
+          <div className="font-mono text-foreground">{formatTimecodeCompact(range.end, fps)}</div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground mb-0.5">
             {t('export.settings.duration')}
           </div>
           <div className="font-mono text-foreground">
-            {formatTime(framesToSeconds(range.duration, fps))}
+            {formatDuration(framesToSeconds(range.duration, fps))}
           </div>
         </div>
       </div>

@@ -23,8 +23,8 @@ import {
   resolveColorGradeThumbnailTreatment,
   type ColorGradeThumbnailTreatment,
 } from '@/features/editor/utils/color-grade-thumbnail-treatment'
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import {
-  formatMiniTimelineTimecode,
   MiniTimelineAnnotations,
   MiniTimelineIoLane,
   MiniTimelinePlayhead,
@@ -183,7 +183,7 @@ const ColorFilmTile = memo(function ColorFilmTile({
   const { thumbnailUrl, showCssGradeFallback, imageGradeStyle, imageDataAttributes } =
     resolveColorTileVisuals(clip, baseUrl, gradedUrl)
 
-  const timecodeText = formatMiniTimelineTimecode(clip.from, fps)
+  const timecodeText = formatTimecodeCompact(clip.from, fps)
 
   return (
     <button

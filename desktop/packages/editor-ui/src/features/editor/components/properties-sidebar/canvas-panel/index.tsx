@@ -21,7 +21,7 @@ import { toast } from 'sonner'
 import { ColorPicker, PropertySection, PropertyRow, LinkedDimensions } from '../components'
 import type { CanvasSize } from '../components/resize-canvas'
 import { MarkerList } from '../marker-panel/marker-list'
-import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
 import { SceneControls, useOpenScene3d } from '../../scene3d'
 import { CompositionSettingsSection } from '../composition-settings-section'
@@ -124,7 +124,7 @@ function ProjectDurationSection() {
     <PropertySection title={t('editor.canvasPanel.duration')} icon={Clock} defaultOpen>
       <PropertyRow label={t('editor.canvasPanel.duration')}>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {formatTimecodeDotFrames(durationInFrames, fps)}
+          {formatTimecodeCompact(durationInFrames, fps)}
         </span>
       </PropertyRow>
 

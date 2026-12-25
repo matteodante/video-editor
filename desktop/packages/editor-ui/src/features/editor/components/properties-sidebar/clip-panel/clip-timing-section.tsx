@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { moveItemStart, trimItemEnd } from '@/features/editor/deps/timeline-store'
 import { evaluateMathExpression } from '@/shared/ui/property-controls/slider-input'
-import { formatTimecodeDotFrames, parseTimecode } from '@/shared/utils/time-utils'
+import { formatTimecodeCompact, parseTimecode } from '@/shared/utils/time-utils'
 import type { TimelineItem } from '@/types/timeline'
 import { NumberInput, PropertyRow } from '../components'
 import { getMixedValue } from '../utils'
@@ -25,7 +25,7 @@ export function ClipTimingSection({ items, fps, disabled }: ClipTimingSectionPro
       items.every((item) => item.linkedGroupId === anchor.linkedGroupId))
   const linked = { forceLinked: items.length > 1 }
   const field = {
-    formatInputValue: (frame: number) => formatTimecodeDotFrames(Math.round(frame), fps),
+    formatInputValue: (frame: number) => formatTimecodeCompact(Math.round(frame), fps),
     parseInputValue: (text: string) =>
       parseTimecode(text, fps) ?? Math.round(evaluateMathExpression(text) ?? Number.NaN),
     disabled: disabled || !isOneClip,
