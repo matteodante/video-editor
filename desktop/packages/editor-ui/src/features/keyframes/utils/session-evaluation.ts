@@ -258,7 +258,10 @@ export function resolveKeyframedScalarValue(
   return baseValue
 }
 
-function createLatestEvalRunner(): (job: () => Promise<void>) => void {
+function createLatestEvalRunner(): {
+  run: (job: () => Promise<void>) => void
+  clearWaiting: () => void
+} {
   let busy = false
   let waiting: (() => Promise<void>) | null = null
   const run = (job: () => Promise<void>): void => {
@@ -274,23 +277,34 @@ function createLatestEvalRunner(): (job: () => Promise<void>) => void {
       if (next) run(next)
     })
   }
-  return run
+  return {
+    run,
+    clearWaiting: () => {
+      waiting = null
+    },
+  }
 }
 
 /**
  * Serializes live preview evaluation IPCs (one in flight, keeping only the newest waiting) and
- * delivers every reply that completes while a preview is still active for the same scope — never
- * discarding intermediate replies just because a newer drag move arrived during IPC.
+ * delivers every reply that completes while the same preview drag session is active for the same
+ * scope — never discarding intermediate replies just because a newer drag move arrived during IPC,
+ * and never flashing a stale reply from an earlier drag after `active` flips off and back on.
  */
 export function createLivePreviewEvaluator(
   onValue: (key: string, value: EvaluatedItemAtFrame) => void,
 ) {
-  const run = createLatestEvalRunner()
+  const { run, clearWaiting } = createLatestEvalRunner()
   let active = false
   let activeScope: string | null = null
+  let epoch = 0
 
   return {
     sync(isActive: boolean, scope: string | null): void {
+      if ((active && !isActive) || (activeScope !== null && activeScope !== scope)) {
+        epoch += 1
+        clearWaiting()
+      }
       active = isActive
       activeScope = scope
     },
@@ -299,10 +313,12 @@ export function createLivePreviewEvaluator(
       scope: string,
       evaluate: () => Promise<EvaluatedItemAtFrame | null>,
     ): void {
+      const callEpoch = epoch
       run(async () => {
+        if (!active || activeScope !== scope || callEpoch !== epoch) return
         const evaluated = await evaluate().catch(() => null)
         if (!evaluated) return
-        if (!active || activeScope !== scope) return
+        if (!active || activeScope !== scope || callEpoch !== epoch) return
         onValue(key, evaluated)
       })
     },
@@ -342,6 +358,13 @@ export function useSessionEvaluatedItem(
   useEffect(() => {
     ensureSessionRevisionSubscription()
   }, [session])
+
+  useEffect(
+    () => () => {
+      evaluatorRef.current?.sync(false, null)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!canEvaluate || !itemId || !session?.evaluateItemAtFrame) return

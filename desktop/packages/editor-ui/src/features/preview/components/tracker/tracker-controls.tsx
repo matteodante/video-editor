@@ -310,8 +310,8 @@ export const TrackerControls = memo(function TrackerControls({
             data-testid="tracker-settings-panel"
             className="flex flex-col gap-2 rounded border border-border/70 bg-muted/20 p-2"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-[11px] font-medium text-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-[11px] font-medium leading-tight text-foreground">
                 {isPointMode
                   ? t('tracker.settings.pointHeading')
                   : t('tracker.settings.planarHeading')}

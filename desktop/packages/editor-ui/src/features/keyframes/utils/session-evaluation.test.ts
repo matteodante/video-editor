@@ -294,12 +294,19 @@ describe('session-evaluation (#18)', () => {
     await flush()
     expect(received).toEqual([120, 340])
 
-    // Once preview is cleared (mouse-up) or scope changes, late replies are discarded.
-    let resolveLate!: (v: ReturnType<typeof makeResult>) => void
-    evaluator.enqueue(key, scope, () => new Promise((r) => { resolveLate = r }))
+    // Once preview is cleared (mouse-up) and a rapid second drag starts on the same scope,
+    // any still-in-flight reply from the first drag MUST be discarded by epoch mismatch!
+    let resolveDrag1Late!: (v: ReturnType<typeof makeResult>) => void
+    let resolveDrag2!: (v: ReturnType<typeof makeResult>) => void
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolveDrag1Late = r }))
     evaluator.sync(false, scope)
-    resolveLate(makeResult(999))
+    evaluator.sync(true, scope)
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolveDrag2 = r }))
+    resolveDrag1Late(makeResult(999))
     await flush()
     expect(received).toEqual([120, 340])
+    resolveDrag2(makeResult(410))
+    await flush()
+    expect(received).toEqual([120, 340, 410])
   })
 })
