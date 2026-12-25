@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "此处没有可撤销的操作。上次修改位于 {{name}}：{{label}}",
       "openAndUndo": "打开并撤销"
+    },
+    "compoundClipDefaultName": "复合片段 {{number}}",
+    "clipBadge": {
+      "composition": "合成",
+      "sequence": "序列",
+      "compound": "复合",
+      "compoundClip": "复合片段"
     }
   }
 }

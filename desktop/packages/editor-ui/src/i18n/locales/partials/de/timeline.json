@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "Hier gibt es nichts rückgängig zu machen. Die letzte Änderung war in {{name}}: {{label}}",
       "openAndUndo": "Öffnen und rückgängig"
+    },
+    "compoundClipDefaultName": "Zusammengesetzter Clip {{number}}",
+    "clipBadge": {
+      "composition": "Komposition",
+      "sequence": "Sequenz",
+      "compound": "Zusammengesetzt",
+      "compoundClip": "Zusammengesetzter Clip"
     }
   }
 }

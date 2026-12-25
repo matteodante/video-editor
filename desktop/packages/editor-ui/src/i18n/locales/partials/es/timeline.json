@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "Nada que deshacer aquí. El último cambio fue en {{name}}: {{label}}",
       "openAndUndo": "Abrir y deshacer"
+    },
+    "compoundClipDefaultName": "Clip compuesto {{number}}",
+    "clipBadge": {
+      "composition": "Composición",
+      "sequence": "Secuencia",
+      "compound": "Compuesto",
+      "compoundClip": "Clip compuesto"
     }
   }
 }

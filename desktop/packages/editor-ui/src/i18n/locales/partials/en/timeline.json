@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "Nothing to undo here. The last change was in {{name}}: {{label}}",
       "openAndUndo": "Open and undo"
+    },
+    "compoundClipDefaultName": "Compound Clip {{number}}",
+    "clipBadge": {
+      "composition": "Composition",
+      "sequence": "Sequence",
+      "compound": "Compound",
+      "compoundClip": "Compound Clip"
     }
   }
 }

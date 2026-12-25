@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "ここでは元に戻す操作はありません。最後の変更は {{name}} です: {{label}}",
       "openAndUndo": "開いて元に戻す"
+    },
+    "compoundClipDefaultName": "複合クリップ {{number}}",
+    "clipBadge": {
+      "composition": "コンポジション",
+      "sequence": "シーケンス",
+      "compound": "複合",
+      "compoundClip": "複合クリップ"
     }
   }
 }

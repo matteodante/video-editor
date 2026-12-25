@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "Rien à annuler ici. La dernière modification était dans {{name}} : {{label}}",
       "openAndUndo": "Ouvrir et annuler"
+    },
+    "compoundClipDefaultName": "Plan composé {{number}}",
+    "clipBadge": {
+      "composition": "Composition",
+      "sequence": "Séquence",
+      "compound": "Composé",
+      "compoundClip": "Plan composé"
     }
   }
 }

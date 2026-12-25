@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "Niente da annullare qui. L’ultima modifica era in {{name}}: {{label}}",
       "openAndUndo": "Apri e annulla"
+    },
+    "compoundClipDefaultName": "Clip composta {{number}}",
+    "clipBadge": {
+      "composition": "Composizione",
+      "sequence": "Sequenza",
+      "compound": "Composta",
+      "compoundClip": "Clip composta"
     }
   }
 }

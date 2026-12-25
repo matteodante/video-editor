@@ -482,6 +482,13 @@
     "undoElsewhere": {
       "message": "Burada geri alınacak işlem yok. Son değişiklik {{name}} içindeydi: {{label}}",
       "openAndUndo": "Aç ve geri al"
+    },
+    "compoundClipDefaultName": "Bileşik Klip {{number}}",
+    "clipBadge": {
+      "composition": "Kompozisyon",
+      "sequence": "Sekans",
+      "compound": "Bileşik",
+      "compoundClip": "Bileşik Klip"
     }
   }
 }
