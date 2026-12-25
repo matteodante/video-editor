@@ -737,33 +737,39 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         }
                         self.nested.leave();
                         evaluated?;
-                        let mut prepared = Vec::with_capacity(children_raw.len());
-                        for (p, s) in children_raw {
-                            let m = self.drawer.rasterize_mask(&p.masks, *canvas)?;
-                            prepared.push((p, s, m));
+                        let mut placed = Vec::with_capacity(children_raw.len());
+                        for (placement, source) in children_raw {
+                            let mask = self.drawer.rasterize_mask(&placement.masks, *canvas)?;
+                            placed.push(PlacedLayer {
+                                placement,
+                                source,
+                                mask,
+                            });
                         }
-                        let refs: Vec<ResolvedLayer<'_>> = prepared
-                            .iter()
-                            .map(|(p, s, m)| {
-                                Ok((p.clone(), self.drawer.resolve_source(s)?, m.as_deref()))
-                            })
-                            .collect::<Result<_, String>>()?;
-                        let target = self.drawer.compositor.pool().take(
-                            self.drawer.device,
-                            "sub-composition",
-                            inner_size,
-                            self.drawer.format,
-                            self.target_usage(),
-                        );
-                        self.drawer.compositor.encode_picture_layers(
-                            self.drawer.device,
-                            encoder,
-                            target.texture(),
-                            &refs,
-                        );
-                        let sub_pic = Picture::from_pooled(target);
-                        self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
-                        sub_pic
+                        if self.drawer.node_cache.is_none()
+                            && let Some(direct) = FrameDrawer::covering_placed(&placed, inner_size)
+                            && direct.format() == self.drawer.format
+                        {
+                            direct
+                        } else {
+                            let refs = self.drawer.resolve(&placed)?;
+                            let target = self.drawer.compositor.pool().take(
+                                self.drawer.device,
+                                "sub-composition",
+                                inner_size,
+                                self.drawer.format,
+                                self.target_usage(),
+                            );
+                            self.drawer.compositor.encode_picture_layers(
+                                self.drawer.device,
+                                encoder,
+                                target.texture(),
+                                &refs,
+                            );
+                            let sub_pic = Picture::from_pooled(target);
+                            self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
+                            sub_pic
+                        }
                     };
                     self.drawer.finish_media_layer(
                         encoder,

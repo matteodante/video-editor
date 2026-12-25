@@ -76,11 +76,13 @@ struct PoolInner {
     epoch: u64,
     next_seq: u64,
     budget_bytes: u64,
+    live_wait_ceiling: Option<u64>,
     per_key_cap: usize,
     pooled_bytes: u64,
     live_bytes: u64,
     made: usize,
     reused: usize,
+    gpu_waits: usize,
 }
 
 impl PoolInner {
@@ -329,9 +331,43 @@ impl TexturePool {
                 }
                 Some(tex)
             } else {
-                inner.made += 1;
-                inner.live_bytes = inner.live_bytes.saturating_add(bytes);
-                None
+                let wait_ceiling = inner.live_wait_ceiling.filter(|&ceiling| {
+                    inner
+                        .live_bytes
+                        .saturating_add(inner.pooled_bytes)
+                        .saturating_add(inner.retired_bytes)
+                        .saturating_add(bytes)
+                        > ceiling
+                });
+                if let Some(ceiling) = wait_ceiling {
+                    drop(inner);
+                    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+                    inner = PoolInner::lock_or_recover(&self.inner);
+                    inner.gpu_waits = inner.gpu_waits.saturating_add(1);
+                    if let Some(tex) = inner.free.get_mut(&key).and_then(Vec::pop) {
+                        inner.pooled_bytes = inner.pooled_bytes.saturating_sub(bytes);
+                        inner.live_bytes = inner.live_bytes.saturating_add(bytes);
+                        inner.reused += 1;
+                        if let Some(pos) = inner.lru.iter().rposition(|(_, _, k)| *k == key) {
+                            inner.lru.remove(pos);
+                        }
+                        if inner.free.get(&key).is_some_and(Vec::is_empty) {
+                            inner.free.remove(&key);
+                        }
+                        Some(tex)
+                    } else {
+                        let target_idle =
+                            ceiling.saturating_sub(inner.live_bytes.saturating_add(bytes));
+                        inner.trim_to(target_idle);
+                        inner.made += 1;
+                        inner.live_bytes = inner.live_bytes.saturating_add(bytes);
+                        None
+                    }
+                } else {
+                    inner.made += 1;
+                    inner.live_bytes = inner.live_bytes.saturating_add(bytes);
+                    None
+                }
             }
         };
         let texture = reused_tex.unwrap_or_else(|| {
@@ -429,6 +465,20 @@ impl TexturePool {
         let mut inner = PoolInner::lock_or_recover(&self.inner);
         inner.budget_bytes = budget_bytes;
         inner.trim_to(budget_bytes);
+    }
+
+    /// Sets an optional live+idle byte ceiling above which allocating a new GPU texture first waits
+    /// for submitted GPU work to finish (`device.poll(Wait)`) and trims excess idle textures.
+    pub fn set_live_wait_ceiling(&self, ceiling_bytes: Option<u64>) {
+        PoolInner::lock_or_recover(&self.inner).live_wait_ceiling = ceiling_bytes;
+    }
+
+    pub fn live_wait_ceiling(&self) -> Option<u64> {
+        PoolInner::lock_or_recover(&self.inner).live_wait_ceiling
+    }
+
+    pub fn gpu_waits(&self) -> usize {
+        PoolInner::lock_or_recover(&self.inner).gpu_waits
     }
 
     pub fn advance_frame(&self) {

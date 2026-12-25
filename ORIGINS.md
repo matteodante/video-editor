@@ -137,6 +137,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/render_graph/scene3d_assets.rs` | `v2` | file-identity keyed bounded LRU caches for 3D glTF models and extruded meshes |
 | `crates/editor-engine/src/render_graph/scene3d_motion.rs` | `v2` | per-loop 3D motion-blur scratch target reuse, upfront GPU memory validation, and batched submission |
 | `crates/editor-engine/tests/scene3d_isolated_bins.rs` | `v2` | sky compositing with isolated layers and GPU memory limits for multiple bins |
+| `crates/editor-engine/tests/nested_comp_4k_memory.rs` | `v2` | regression tests for 4K float32 nested-composition export pool reuse and live-bytes GPU wait ceiling |
 | `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
 | `crates/editor-engine/tests/hdr10_export_metadata.rs` | `v2` | independent ISO BMFF (`colr`/`mdcv`/`clli`), libavformat probe, and P010 software-decode round-trip verification of HDR10 export metadata vs OpenColorIO CPU reference |
 | `crates/editor-engine/tests/instagram_export_quality.rs` | `v2` | H.264 1080x1920@60 level 4.2, GOP, B-frames, edit-list-free MP4 atom and A/V sync verification |
