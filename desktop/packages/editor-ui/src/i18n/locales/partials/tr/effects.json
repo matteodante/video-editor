@@ -19,7 +19,8 @@
     "resetToDefaults": "Varsayılanlara Sıfırla",
     "moveUp": "Efekti Yukarı Taşı",
     "moveDown": "Efekti Aşağı Taşı",
-    "editInColor": "Color'da düzenle"
+    "editInColor": "Color'da düzenle",
+    "editInWarp": "İzleme ve Çarpıtmada Düzenle"
   },
   "section": {
     "addEffect": "Efekt Ekle",
@@ -284,7 +285,8 @@
   },
   "names": {
     "gpu-hue-curves": "Ton Eğrileri",
-    "gpu-color-match": "Çekim Renk Eşleştirme"
+    "gpu-color-match": "Çekim Renk Eşleştirme",
+    "gpu-luma-key": "Luma Key"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "Vektörel ton eğrileri",
@@ -320,5 +322,24 @@
     "captureReferenceFirst": "Önce bir referans kare yakalayın",
     "captureUnavailable": "Önizleme karesi yakalanamıyor",
     "matchFailed": "Renk eşleştirmesi hesaplanamadı"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "Alt eşik",
+      "thresholdHigh": "Üst eşik",
+      "softness": "Yumuşaklık",
+      "invert": "Maskeyi ters çevir",
+      "clipBlack": "Siyah kırpma",
+      "clipWhite": "Beyaz kırpma",
+      "edgeChoke": "Kenar daraltma",
+      "viewMode": "Maske görünümü"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "Sonuç",
+      "screenMatte": "Ekran Maskesi",
+      "status": "Durum"
+    }
   }
 }

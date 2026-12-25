@@ -8,6 +8,8 @@ export interface EffectParam {
   min?: number
   max?: number
   step?: number
+  /** Whole-number counts (e.g. samples, levels, segments) stay rounded to `step` when typed. */
+  integer?: boolean
   options?: { value: string; label: string }[]
   animatable?: boolean
   quality?: boolean

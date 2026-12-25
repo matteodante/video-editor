@@ -223,6 +223,7 @@ fn posterizeFragment(input: VertexOutput) -> @location(0) vec4f {
       min: 2,
       max: 32,
       step: 1,
+      integer: true,
       animatable: true,
     },
   },

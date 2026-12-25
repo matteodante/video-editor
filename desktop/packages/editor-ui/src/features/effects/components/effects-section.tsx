@@ -1,7 +1,7 @@
 import { useCallback, useMemo, memo, useRef, useState, useEffect, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
-import { Sparkles, Plus, Eye, EyeOff, Search, X } from 'lucide-react'
+import { Sparkles, Plus, Eye, EyeOff, Search, X, Pin } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
 import type { ItemEffect, GpuEffect, VisualEffect } from '@/types/effects'
@@ -32,6 +32,7 @@ import {
   GpuPowerWindowPanel,
   GpuSecondaryQualifierPanel,
 } from './panels'
+import { EffectPanelHeaderRow } from './panels/effect-panel-header-actions'
 import { ensureSecondaryColorEffectsRegistered } from '../utils/secondary-color-definitions'
 import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { useGpuEffectPreviewData } from '../hooks/use-gpu-effect-preview-data'
@@ -57,15 +58,29 @@ interface EffectsSectionProps {
   hiddenGpuEffectTypes?: readonly string[]
   layout?: 'sidebar' | 'dock'
   onEditInColor?: () => void
+  onEditInWarp?: (gpuEffectType: string) => void
 }
 
 const EMPTY_HIDDEN_GPU_EFFECT_TYPES: readonly string[] = []
+
+const WARP_EFFECT_LABEL_KEYS: Readonly<Record<string, string>> = {
+  'gpu-puppet': 'puppet.tabs.puppet',
+  'gpu-puppet-pin': 'puppet.tabs.puppet',
+  'gpu-mesh-warp': 'puppet.tabs.meshWarp',
+  'gpu-bezier-warp': 'puppet.tabs.bezierWarp',
+  'gpu-liquify': 'puppet.tabs.liquify',
+}
+
+function isPluginEffectType(gpuEffectType: string): boolean {
+  return gpuEffectType.startsWith('ofx.') || gpuEffectType.startsWith('wasm.')
+}
 
 export const EffectsSection = memo(function EffectsSection({
   items,
   hiddenGpuEffectTypes = EMPTY_HIDDEN_GPU_EFFECT_TYPES,
   layout = 'sidebar',
   onEditInColor,
+  onEditInWarp,
 }: EffectsSectionProps) {
   const { t } = useTranslation()
   const isDock = layout === 'dock'
@@ -614,8 +629,47 @@ export const EffectsSection = memo(function EffectsSection({
         if (effect.effect.type === 'gpu-effect') {
           ensureSecondaryColorEffectsRegistered()
           const gpuEff = effect.effect as GpuEffect
+          if (isPluginEffectType(gpuEff.gpuEffectType)) return null
           const def = getGpuEffect(gpuEff.gpuEffectType)
-          if (!def) return null
+          if (!def) {
+            const warpLabelKey = WARP_EFFECT_LABEL_KEYS[gpuEff.gpuEffectType]
+            const rowLabel = warpLabelKey
+              ? t(warpLabelKey, { defaultValue: gpuEff.gpuEffectType })
+              : gpuEff.gpuEffectType
+            return (
+              <div
+                key={effect.id}
+                className="space-y-0"
+                data-testid={warpLabelKey ? `warp-effect-row-${gpuEff.gpuEffectType}` : `unknown-effect-row-${gpuEff.gpuEffectType}`}
+              >
+                <EffectPanelHeaderRow
+                  label={rowLabel}
+                  effectId={effect.id}
+                  enabled={effect.enabled}
+                  onToggle={handleToggle}
+                  onRemove={handleRemove}
+                  onMove={handleMoveEffect}
+                  canMoveUp={effectIndex > 0}
+                  canMoveDown={effectIndex < effects.length - 1}
+                />
+                {warpLabelKey && onEditInWarp ? (
+                  <div className="px-2 py-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 w-full justify-center gap-1.5 text-[11px]"
+                      data-testid={`edit-in-warp-btn-${effect.id}`}
+                      onClick={() => onEditInWarp(gpuEff.gpuEffectType)}
+                    >
+                      <Pin className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{t('effects.panel.editInWarp')}</span>
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            )
+          }
           const displayGpuEffect = getResolvedDisplayGpuEffect(effect)
 
           if (gpuEff.gpuEffectType === 'gpu-hue-curves') {

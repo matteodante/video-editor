@@ -19,7 +19,8 @@
     "resetToDefaults": "기본값으로 재설정",
     "moveUp": "효과 위로 이동",
     "moveDown": "효과 아래로 이동",
-    "editInColor": "색상에서 편집"
+    "editInColor": "색상에서 편집",
+    "editInWarp": "트래킹 및 왜곡에서 편집"
   },
   "section": {
     "addEffect": "효과 추가",
@@ -286,7 +287,8 @@
   },
   "names": {
     "gpu-hue-curves": "색조 곡선",
-    "gpu-color-match": "샷 색상 일치"
+    "gpu-color-match": "샷 색상 일치",
+    "gpu-luma-key": "루마 키"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "벡터 색조 곡선",
@@ -322,5 +324,24 @@
     "captureReferenceFirst": "먼저 기준 프레임을 캡처하세요",
     "captureUnavailable": "미리보기 프레임 캡처를 사용할 수 없습니다",
     "matchFailed": "색상 일치를 계산할 수 없습니다"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "하한 임계값",
+      "thresholdHigh": "상한 임계값",
+      "softness": "부드러움",
+      "invert": "매트 반전",
+      "clipBlack": "블랙 클립",
+      "clipWhite": "화이트 클립",
+      "edgeChoke": "가장자리 초크",
+      "viewMode": "매트 보기"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "최종",
+      "screenMatte": "스크린 매트",
+      "status": "상태"
+    }
   }
 }

@@ -886,6 +886,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `docs/media/` | `v2` | VE artwork, editor captures, demo film, frame strip and waveform derived from the film. Anton and Space Grotesk under the OFL in `fonts/` |
 | `desktop/packages/editor-ui/src/features/editor/components/ux-panels-regression.test.tsx` | `v2` | Vitest regression specs for clip inspector sections, toolbar dialogs, and VFX panels |
 | `desktop/packages/editor-ui/src/features/effects/components/ofx-effects-host.tsx` | `v2` | OpenFX effect parameter inspector host in the Effects panel |
+| `desktop/packages/editor-ui/src/features/effects/components/effects-section.test.tsx` | `v2` | Vitest specs for Luma Key registration, compact warp/unknown effect rows, and typed slider precision |
 | `desktop/packages/editor-ui/src/features/effects/deps/projects-contract.ts` | `v2` | effects feature dependency contract for current project store access |
 | `desktop/packages/editor-ui/src/features/effects/stores/color-match-reference-store.ts` | `v2` | reactive store holding Shot Color Match reference clip/frame selection |
 | `desktop/packages/editor-ui/src/features/effects/utils/native-shot-color-match.ts` | `v2` | HostBridge adapter for native Rust Shot Color Match |

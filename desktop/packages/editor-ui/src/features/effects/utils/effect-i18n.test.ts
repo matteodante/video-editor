@@ -9,6 +9,7 @@ const CROSS_LAYER_EFFECTS = [
   'gpu-set-matte',
   'gpu-compound-blur',
   'gpu-calculations',
+  'gpu-luma-key',
 ]
 
 describe('cross-layer effect labels', () => {

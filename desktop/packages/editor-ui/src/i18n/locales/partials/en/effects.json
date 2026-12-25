@@ -19,7 +19,8 @@
     "resetToDefaults": "Reset To Defaults",
     "moveUp": "Move effect up",
     "moveDown": "Move effect down",
-    "editInColor": "Edit in Color"
+    "editInColor": "Edit in Color",
+    "editInWarp": "Edit in Tracking & Warp"
   },
   "section": {
     "addEffect": "Add Effect",
@@ -284,7 +285,8 @@
   },
   "names": {
     "gpu-hue-curves": "Hue Curves",
-    "gpu-color-match": "Shot Color Match"
+    "gpu-color-match": "Shot Color Match",
+    "gpu-luma-key": "Luma Key"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "Vector hue curves",
@@ -320,5 +322,24 @@
     "captureReferenceFirst": "Capture a reference frame first",
     "captureUnavailable": "Preview frame capture unavailable",
     "matchFailed": "Could not compute color match"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "Low threshold",
+      "thresholdHigh": "High threshold",
+      "softness": "Softness",
+      "invert": "Invert matte",
+      "clipBlack": "Clip black",
+      "clipWhite": "Clip white",
+      "edgeChoke": "Edge choke",
+      "viewMode": "Matte view"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "Final",
+      "screenMatte": "Screen Matte",
+      "status": "Status"
+    }
   }
 }
