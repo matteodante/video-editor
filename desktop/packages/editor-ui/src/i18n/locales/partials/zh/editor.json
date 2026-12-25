@@ -697,7 +697,10 @@
       "floatMixer": "浮动混音器",
       "panelMode": "面板模式",
       "audioMeter": "音频电平表",
-      "audioMixer": "音频混音器"
+      "audioMixer": "音频混音器",
+      "idle": "空闲",
+      "scanning": "扫描中",
+      "skim": "略览"
     },
     "videoSection": {
       "cropBottom": "裁剪底部",
@@ -1129,6 +1132,75 @@
       "otherVersionKept": "另一个版本已保留为项目“{{name}}”",
       "reloadFailed": "从磁盘重新加载项目失败",
       "saveConflict": "项目已在磁盘上更新。保存前请从磁盘重新加载或确认覆盖。"
+    },
+    "preview": {
+      "maskEditHint": "双击边缘添加控制点，拖动空白处框选控制点。",
+      "maskCorner": "尖角",
+      "maskBezier": "贝塞尔"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "正常",
+        "Darken": "变暗",
+        "Lighten": "变亮",
+        "Contrast": "对比度",
+        "Inversion": "反相",
+        "Component": "色彩组件"
+      },
+      "modes": {
+        "normal": "正常",
+        "dissolve": "溶解",
+        "darken": "变暗",
+        "multiply": "正片叠底",
+        "color-burn": "颜色加深",
+        "linear-burn": "线性加深",
+        "lighten": "变亮",
+        "screen": "滤色",
+        "color-dodge": "颜色减淡",
+        "linear-dodge": "线性减淡（相加）",
+        "overlay": "叠加",
+        "soft-light": "柔光",
+        "hard-light": "强光",
+        "vivid-light": "亮光",
+        "linear-light": "线性光",
+        "pin-light": "点光",
+        "hard-mix": "实色混合",
+        "difference": "差值",
+        "exclusion": "排除",
+        "subtract": "减去",
+        "divide": "划分",
+        "hue": "色相",
+        "saturation": "饱和度",
+        "color": "颜色",
+        "luminosity": "明度"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "均衡器",
+    "windowTitle": "均衡器 - {{title}}",
+    "preset": "预设",
+    "custom": "自定义",
+    "resetEq": "重置均衡器",
+    "resetBand": "重置 {{title}}",
+    "frequency": "频率",
+    "gain": "增益",
+    "qFactor": "Q 值",
+    "mixedValues": "均衡器值混合",
+    "curveEditorAria": "均衡器曲线编辑器",
+    "handleAria": "{{label}} 均衡器控制点",
+    "turnOnTarget": "开启 {{target}} 均衡器",
+    "turnOffTarget": "关闭 {{target}} 均衡器",
+    "turnOnClip": "开启片段均衡器",
+    "turnOffClip": "关闭片段均衡器",
+    "bandNumber": "频段 {{number}}",
+    "filterType": {
+      "highPass": "高通",
+      "lowPass": "低通",
+      "lowShelf": "低频搁架",
+      "highShelf": "高频搁架",
+      "peak": "峰值",
+      "notch": "陷波"
     }
   }
 }

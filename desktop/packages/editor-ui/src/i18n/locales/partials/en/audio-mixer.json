@@ -169,6 +169,12 @@
         "truePeakGuard": "TP Ceiling",
         "apply": "Normalize loudness"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Mute {{name}}",
+    "muteMaster": "Mute master",
+    "tuckMixer": "Tuck mixer",
+    "noAudioTracks": "No audio tracks"
   }
 }

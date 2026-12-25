@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { ChevronDown, RotateCcw } from 'lucide-react'
+import { i18n } from '@/i18n'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -184,7 +185,9 @@ export function EqOutputGainControl({
         disabled && 'opacity-50',
       )}
     >
-      <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500 text-center">Gain</div>
+      <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500 text-center">
+        {i18n.t('audioEq.gain')}
+      </div>
       <div
         className={cn(
           'relative mt-1 min-h-0 flex-1 w-full touch-none select-none',
@@ -401,8 +404,8 @@ export function BandCard({
             chrome.resetButton,
           )}
           onClick={onReset}
-          aria-label={`Reset ${title}`}
-          title={`Reset ${title}`}
+          aria-label={i18n.t('audioEq.resetBand', { title })}
+          title={i18n.t('audioEq.resetBand', { title })}
         >
           <RotateCcw className={chrome.resetIcon} />
         </button>

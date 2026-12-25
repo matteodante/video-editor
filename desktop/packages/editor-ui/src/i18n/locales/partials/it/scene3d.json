@@ -72,6 +72,8 @@
       "aperture": "Apertura",
       "blurLevel": "Livello sfocatura",
       "fStop": "Diaframma (F-Stop)"
-    }
+    },
+    "cameraDefaultName": "Fotocamera {{number}}",
+    "cameraFallbackName": "Fotocamera"
   }
 }

@@ -72,6 +72,8 @@
       "aperture": "Blende",
       "blurLevel": "Unschärfegrad",
       "fStop": "Blendenzahl"
-    }
+    },
+    "cameraDefaultName": "Kamera {{number}}",
+    "cameraFallbackName": "Kamera"
   }
 }

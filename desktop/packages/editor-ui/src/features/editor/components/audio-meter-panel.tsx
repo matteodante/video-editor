@@ -596,11 +596,11 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
         : waveformEstimate
   const maxLevel = Math.max(estimate.left, estimate.right)
   const statusLabel = !isMeterActive
-    ? 'Idle'
+    ? t('editor.audioMeters.idle')
     : estimate.unresolvedSourceCount > 0 && estimate.resolvedSourceCount === 0
-      ? 'Scanning'
+      ? t('editor.audioMeters.scanning')
       : isAudioSkimMeterActive
-        ? 'Skim'
+        ? t('editor.audioMeters.skim')
         : formatMeterDb(maxLevel)
   const scanFallbackPercent =
     isMeterActive && estimate.unresolvedSourceCount > 0 && estimate.resolvedSourceCount === 0
@@ -1164,7 +1164,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
   const detachedEqPanel =
     eqPanelDescriptor && eqPanelContentProps ? (
       <WindowPortal
-        title={`Equalizer - ${eqPanelDescriptor.title}`}
+        title={t('audioEq.windowTitle', { title: eqPanelDescriptor.title })}
         width={DETACHED_EQ_DEFAULT_BOUNDS.width}
         height={DETACHED_EQ_DEFAULT_BOUNDS.height}
         storageKey={DETACHED_EQ_STORAGE_KEY}
@@ -1241,7 +1241,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
         <div className="flex-1 px-2 py-3 min-h-0">
           <div className="h-full rounded-md border border-border/50 bg-black/30 px-2 py-3 shadow-[inset_0_1px_4px_rgba(0,0,0,0.4)]">
             <div className="mb-3 text-center text-[11px] font-medium text-muted-foreground">
-              Master
+              {t('audioMixer.master')}
             </div>
 
             <div className="flex h-[calc(100%-2.75rem)] items-stretch gap-3">

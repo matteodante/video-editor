@@ -1,4 +1,5 @@
 import { RotateCcw } from 'lucide-react'
+import { i18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -69,7 +70,7 @@ function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
         )}
         onClick={onReset}
         disabled={disabled}
-        aria-label="Reset EQ"
+        aria-label={i18n.t('audioEq.resetEq')}
       >
         <RotateCcw className="h-3 w-3" />
       </Button>
@@ -86,7 +87,7 @@ function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
       onClick={onReset}
       disabled={disabled}
     >
-      Reset EQ
+      {i18n.t('audioEq.resetEq')}
     </Button>
   )
 }
@@ -117,16 +118,20 @@ export function AudioEqPanelHeader({
           checked={eqEnabled}
           onCheckedChange={onEnabledChange}
           className="h-5 w-9 shrink-0 shadow-none ring-offset-0"
-          aria-label={`Turn ${targetLabel} EQ ${eqEnabled ? 'off' : 'on'}`}
+          aria-label={i18n.t(eqEnabled ? 'audioEq.turnOffTarget' : 'audioEq.turnOnTarget', { target: targetLabel })}
         />
       ) : (
         <div className="h-2.5 w-2.5 rounded-full bg-primary" />
       )}
       <div className="text-sm font-medium text-foreground">
-        Equalizer{targetLabel ? ` - ${targetLabel}` : ''}
+        {targetLabel
+          ? i18n.t('audioEq.windowTitle', { title: targetLabel })
+          : i18n.t('audioEq.equalizer')}
       </div>
       <div className="ml-auto flex min-w-0 items-center gap-2">
-        <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">Preset</div>
+        <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+          {i18n.t('audioEq.preset')}
+        </div>
         <EqPresetPicker
           presetId={presetId}
           placeholder={presetPlaceholder}
@@ -168,7 +173,7 @@ export function AudioEqPanelCompactToolbar({
         checked={clipEqEnabled}
         onCheckedChange={onClipEqEnabledChange}
         className="shrink-0"
-        aria-label={`Turn clip EQ ${clipEqEnabled ? 'off' : 'on'}`}
+        aria-label={i18n.t(clipEqEnabled ? 'audioEq.turnOffClip' : 'audioEq.turnOnClip')}
       />
       <EqPresetPicker
         presetId={presetId}

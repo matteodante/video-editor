@@ -697,7 +697,10 @@
       "floatMixer": "Mixeur flottant",
       "panelMode": "Mode du panneau",
       "audioMeter": "Vu-mètre audio",
-      "audioMixer": "Mixeur audio"
+      "audioMixer": "Mixeur audio",
+      "idle": "Inactif",
+      "scanning": "Analyse",
+      "skim": "Survol"
     },
     "videoSection": {
       "cropBottom": "Recadrage bas",
@@ -1129,6 +1132,75 @@
       "otherVersionKept": "L’autre version est conservée dans le projet \"{{name}}\"",
       "reloadFailed": "Impossible de recharger le projet depuis le disque",
       "saveConflict": "Le projet a été mis à jour sur le disque. Rechargez-le ou confirmez l’écrasement avant d’enregistrer."
+    },
+    "preview": {
+      "maskEditHint": "Double-cliquez sur un bord pour ajouter un point. Glissez dans le vide pour encadrer des points.",
+      "maskCorner": "Sommet",
+      "maskBezier": "Bézier"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "Normal",
+        "Darken": "Obscurcir",
+        "Lighten": "Éclaircir",
+        "Contrast": "Contraste",
+        "Inversion": "Inversion",
+        "Component": "Composante"
+      },
+      "modes": {
+        "normal": "Normal",
+        "dissolve": "Fondu",
+        "darken": "Obscurcir",
+        "multiply": "Produit",
+        "color-burn": "Densité couleur +",
+        "linear-burn": "Densité linéaire +",
+        "lighten": "Éclaircir",
+        "screen": "Superposition",
+        "color-dodge": "Densité couleur -",
+        "linear-dodge": "Densité linéaire - (Ajout)",
+        "overlay": "Incrustation",
+        "soft-light": "Lumière tamisée",
+        "hard-light": "Lumière crue",
+        "vivid-light": "Lumière vive",
+        "linear-light": "Lumière linéaire",
+        "pin-light": "Lumière ponctuelle",
+        "hard-mix": "Mélange maximal",
+        "difference": "Différence",
+        "exclusion": "Exclusion",
+        "subtract": "Soustraction",
+        "divide": "Division",
+        "hue": "Teinte",
+        "saturation": "Saturation",
+        "color": "Couleur",
+        "luminosity": "Luminosité"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "Égaliseur",
+    "windowTitle": "Égaliseur - {{title}}",
+    "preset": "Préréglage",
+    "custom": "Personnalisé",
+    "resetEq": "Réinitialiser l’ÉQ",
+    "resetBand": "Réinitialiser {{title}}",
+    "frequency": "Fréquence",
+    "gain": "Gain",
+    "qFactor": "Facteur Q",
+    "mixedValues": "Valeurs d’ÉQ mixtes",
+    "curveEditorAria": "Éditeur de courbe ÉQ",
+    "handleAria": "Poignée ÉQ {{label}}",
+    "turnOnTarget": "Activer l’ÉQ {{target}}",
+    "turnOffTarget": "Désactiver l’ÉQ {{target}}",
+    "turnOnClip": "Activer l’ÉQ du plan",
+    "turnOffClip": "Désactiver l’ÉQ du plan",
+    "bandNumber": "Bande {{number}}",
+    "filterType": {
+      "highPass": "Passe-haut",
+      "lowPass": "Passe-bas",
+      "lowShelf": "Plateau graves",
+      "highShelf": "Plateau aigus",
+      "peak": "Pic",
+      "notch": "Coupe-bande"
     }
   }
 }

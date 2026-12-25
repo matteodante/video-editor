@@ -807,7 +807,7 @@ export const PreviewArea = memo(function PreviewArea({
               </div>
               <div className="flex flex-shrink-0 items-center gap-2">
                 <span className="hidden text-[11px] text-muted-foreground xl:inline">
-                  Double-click an edge to add a point. Drag empty space to box-select points.
+                  {t('editor.preview.maskEditHint')}
                 </span>
                 <span className="hidden text-[11px] text-muted-foreground 2xl:inline">
                   {selectedVertexHint}
@@ -820,7 +820,7 @@ export const PreviewArea = memo(function PreviewArea({
                   disabled={!hasSelectedVertex}
                   onClick={() => requestConvertSelectedVertex('corner')}
                 >
-                  Corner
+                  {t('editor.preview.maskCorner')}
                 </Button>
                 <Button
                   type="button"
@@ -830,7 +830,7 @@ export const PreviewArea = memo(function PreviewArea({
                   disabled={!hasSelectedVertex}
                   onClick={() => requestConvertSelectedVertex('bezier')}
                 >
-                  Bezier
+                  {t('editor.preview.maskBezier')}
                 </Button>
                 <Button
                   type="button"

@@ -72,6 +72,8 @@
       "aperture": "조리개",
       "blurLevel": "흐림 수준",
       "fStop": "F값"
-    }
+    },
+    "cameraDefaultName": "카메라 {{number}}",
+    "cameraFallbackName": "카메라"
   }
 }

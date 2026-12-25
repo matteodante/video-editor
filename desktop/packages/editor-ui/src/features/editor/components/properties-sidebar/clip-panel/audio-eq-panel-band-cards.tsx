@@ -1,4 +1,5 @@
 import { cn } from '@/shared/ui/cn'
+import { i18n } from '@/i18n'
 import { AUDIO_EQ_GAIN_DB_MAX, AUDIO_EQ_GAIN_DB_MIN } from '@/shared/utils/audio-eq'
 import { AUDIO_EQ_Q_MAX, AUDIO_EQ_Q_MIN } from '@/shared/utils/audio-eq'
 import { NumberInput } from '../components'
@@ -33,7 +34,7 @@ type EqBandFieldProps = Pick<EqBandCardProps, 'view' | 'onFieldChange' | 'onFiel
 function EqBandFrequencyFields({ view, onFieldChange, onFieldLiveChange }: EqBandFieldProps) {
   return (
     <>
-      <div className="text-[10px] text-zinc-500">Frequency</div>
+      <div className="text-[10px] text-zinc-500">{i18n.t('audioEq.frequency')}</div>
       <div className="flex items-center gap-1.5">
         <NumberInput
           value={view.frequencyHz}
@@ -65,7 +66,7 @@ function EqBandFrequencyFields({ view, onFieldChange, onFieldLiveChange }: EqBan
 function EqBandGainFields({ view, onFieldChange, onFieldLiveChange }: EqBandFieldProps) {
   return (
     <>
-      <div className="text-[10px] text-zinc-500">Gain</div>
+      <div className="text-[10px] text-zinc-500">{i18n.t('audioEq.gain')}</div>
       <div className="flex items-center gap-1.5">
         <NumberInput
           value={view.gainDb}
@@ -92,7 +93,7 @@ function EqBandGainFields({ view, onFieldChange, onFieldLiveChange }: EqBandFiel
       </div>
       {bandShowsQ(view.type) ? (
         <>
-          <div className="text-[10px] text-zinc-500">Q Factor</div>
+          <div className="text-[10px] text-zinc-500">{i18n.t('audioEq.qFactor')}</div>
           <div className="flex items-center gap-1.5">
             <NumberInput
               value={view.q}

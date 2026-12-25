@@ -697,7 +697,10 @@
       "floatMixer": "믹서 분리",
       "panelMode": "패널 모드",
       "audioMeter": "오디오 미터",
-      "audioMixer": "오디오 믹서"
+      "audioMixer": "오디오 믹서",
+      "idle": "유휴",
+      "scanning": "분석 중",
+      "skim": "스킴"
     },
     "videoSection": {
       "cropBottom": "아래 자르기",
@@ -1129,6 +1132,75 @@
       "otherVersionKept": "다른 버전은 \"{{name}}\" 프로젝트로 보관됩니다",
       "reloadFailed": "디스크에서 프로젝트를 다시 불러오지 못했습니다",
       "saveConflict": "디스크에서 프로젝트가 업데이트되었습니다. 저장하기 전에 다시 불러오거나 덮어쓰기를 확인하세요."
+    },
+    "preview": {
+      "maskEditHint": "가장자리를 두 번 클릭하여 포인트를 추가하세요. 빈 공간을 드래그하여 포인트를 박스 선택합니다.",
+      "maskCorner": "코너",
+      "maskBezier": "베지어"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "표준",
+        "Darken": "어둡게",
+        "Lighten": "밝게",
+        "Contrast": "대비",
+        "Inversion": "반전",
+        "Component": "구성 요소"
+      },
+      "modes": {
+        "normal": "표준",
+        "dissolve": "디졸브",
+        "darken": "어둡게 하기",
+        "multiply": "곱하기",
+        "color-burn": "색상 번",
+        "linear-burn": "선형 번",
+        "lighten": "밝게 하기",
+        "screen": "스크린",
+        "color-dodge": "색상 닷지",
+        "linear-dodge": "선형 닷지 (추가)",
+        "overlay": "오버레이",
+        "soft-light": "소프트 라이트",
+        "hard-light": "하드 라이트",
+        "vivid-light": "선명한 라이트",
+        "linear-light": "선형 라이트",
+        "pin-light": "핀 라이트",
+        "hard-mix": "하드 혼합",
+        "difference": "차이",
+        "exclusion": "제외",
+        "subtract": "빼기",
+        "divide": "나누기",
+        "hue": "색조",
+        "saturation": "채도",
+        "color": "색상",
+        "luminosity": "광도"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "이퀄라이저",
+    "windowTitle": "이퀄라이저 - {{title}}",
+    "preset": "프리셋",
+    "custom": "사용자 지정",
+    "resetEq": "EQ 초기화",
+    "resetBand": "{{title}} 초기화",
+    "frequency": "주파수",
+    "gain": "게인",
+    "qFactor": "Q 팩터",
+    "mixedValues": "혼합된 EQ 값",
+    "curveEditorAria": "EQ 커브 편집기",
+    "handleAria": "{{label}} EQ 핸들",
+    "turnOnTarget": "{{target}} EQ 켜기",
+    "turnOffTarget": "{{target}} EQ 끄기",
+    "turnOnClip": "클립 EQ 켜기",
+    "turnOffClip": "클립 EQ 끄기",
+    "bandNumber": "밴드 {{number}}",
+    "filterType": {
+      "highPass": "하이패스",
+      "lowPass": "로우패스",
+      "lowShelf": "로우 셸프",
+      "highShelf": "하이 셸프",
+      "peak": "피크",
+      "notch": "노치"
     }
   }
 }

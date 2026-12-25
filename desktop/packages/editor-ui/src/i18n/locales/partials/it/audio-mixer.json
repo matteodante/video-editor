@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "Modalità automazione",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read: il canale riproduce le sue corsie di automazione.",
-      "touchHint": "Touch: durante la riproduzione, muovere il fader o il pan registra sulla corsia finché non rilasci.",
+      "read": "Lettura",
+      "touch": "Tocco",
+      "readHint": "Lettura: il canale riproduce le sue corsie di automazione.",
+      "touchHint": "Tocco: durante la riproduzione, muovere il fader o il pan registra sulla corsia finché non rilasci.",
       "volumeLocked": "La corsia del volume guida questo fader. Passa a Touch e avvia la riproduzione per registrarci sopra, oppure cancella la corsia.",
       "panLocked": "La corsia del pan guida questo controllo. Passa a Touch e avvia la riproduzione per registrarci sopra, oppure cancella la corsia.",
       "clearVolume": "Cancella l'automazione del volume",
@@ -169,6 +169,12 @@
         "truePeakGuard": "Limite TP",
         "apply": "Normalizza loudness"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Muto {{name}}",
+    "muteMaster": "Muto master",
+    "tuckMixer": "Comprimi mixer",
+    "noAudioTracks": "Nessuna traccia audio"
   }
 }

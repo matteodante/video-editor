@@ -72,6 +72,8 @@
       "aperture": "絞り",
       "blurLevel": "ブラーレベル",
       "fStop": "F値"
-    }
+    },
+    "cameraDefaultName": "カメラ {{number}}",
+    "cameraFallbackName": "カメラ"
   }
 }

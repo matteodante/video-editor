@@ -45,6 +45,7 @@
       "syncing": "Synchronisiere...",
       "createMulticam": "Multicam erstellen",
       "flattenToTracks": "Auf Spuren reduzieren"
-    }
+    },
+    "angleDefault": "Kam {{number}}"
   }
 }

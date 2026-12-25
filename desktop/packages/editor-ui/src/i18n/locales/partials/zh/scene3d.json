@@ -72,6 +72,8 @@
       "aperture": "光圈",
       "blurLevel": "模糊程度",
       "fStop": "光圈值"
-    }
+    },
+    "cameraDefaultName": "摄像机 {{number}}",
+    "cameraFallbackName": "摄像机"
   }
 }

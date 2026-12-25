@@ -697,7 +697,10 @@
       "floatMixer": "Float Mixer",
       "panelMode": "Panel mode",
       "audioMeter": "Audio meter",
-      "audioMixer": "Audio mixer"
+      "audioMixer": "Audio mixer",
+      "idle": "Idle",
+      "scanning": "Scanning",
+      "skim": "Skim"
     },
     "videoSection": {
       "cropBottom": "Crop Bottom",
@@ -1129,6 +1132,75 @@
       "otherVersionKept": "The other version is kept as the project \"{{name}}\"",
       "reloadFailed": "Failed to reload project from disk",
       "saveConflict": "Project was updated on disk. Reload from disk or confirm overwriting before saving."
+    },
+    "preview": {
+      "maskEditHint": "Double-click an edge to add a point. Drag empty space to box-select points.",
+      "maskCorner": "Corner",
+      "maskBezier": "Bezier"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "Normal",
+        "Darken": "Darken",
+        "Lighten": "Lighten",
+        "Contrast": "Contrast",
+        "Inversion": "Inversion",
+        "Component": "Component"
+      },
+      "modes": {
+        "normal": "Normal",
+        "dissolve": "Dissolve",
+        "darken": "Darken",
+        "multiply": "Multiply",
+        "color-burn": "Color Burn",
+        "linear-burn": "Linear Burn",
+        "lighten": "Lighten",
+        "screen": "Screen",
+        "color-dodge": "Color Dodge",
+        "linear-dodge": "Linear Dodge (Add)",
+        "overlay": "Overlay",
+        "soft-light": "Soft Light",
+        "hard-light": "Hard Light",
+        "vivid-light": "Vivid Light",
+        "linear-light": "Linear Light",
+        "pin-light": "Pin Light",
+        "hard-mix": "Hard Mix",
+        "difference": "Difference",
+        "exclusion": "Exclusion",
+        "subtract": "Subtract",
+        "divide": "Divide",
+        "hue": "Hue",
+        "saturation": "Saturation",
+        "color": "Color",
+        "luminosity": "Luminosity"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "Equalizer",
+    "windowTitle": "Equalizer - {{title}}",
+    "preset": "Preset",
+    "custom": "Custom",
+    "resetEq": "Reset EQ",
+    "resetBand": "Reset {{title}}",
+    "frequency": "Frequency",
+    "gain": "Gain",
+    "qFactor": "Q Factor",
+    "mixedValues": "Mixed EQ values",
+    "curveEditorAria": "EQ curve editor",
+    "handleAria": "{{label}} EQ handle",
+    "turnOnTarget": "Turn {{target}} EQ on",
+    "turnOffTarget": "Turn {{target}} EQ off",
+    "turnOnClip": "Turn clip EQ on",
+    "turnOffClip": "Turn clip EQ off",
+    "bandNumber": "Band {{number}}",
+    "filterType": {
+      "highPass": "High Pass",
+      "lowPass": "Low Pass",
+      "lowShelf": "Low Shelf",
+      "highShelf": "High Shelf",
+      "peak": "Peak",
+      "notch": "Notch"
     }
   }
 }

@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "Modo de automação",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read: o canal reproduz suas faixas de automação.",
-      "touchHint": "Touch: durante a reprodução, mover o fader ou o pan grava sobre a automação até você soltar.",
+      "read": "Leitura",
+      "touch": "Toque",
+      "readHint": "Leitura: o canal reproduz suas faixas de automação.",
+      "touchHint": "Toque: durante a reprodução, mover o fader ou o pan grava sobre a automação até você soltar.",
       "volumeLocked": "A automação de volume controla este fader. Mude para Touch e reproduza para gravar por cima, ou limpe a automação.",
       "panLocked": "A automação de pan controla este controle. Mude para Touch e reproduza para gravar por cima, ou limpe a automação.",
       "clearVolume": "Limpar a automação de volume",
@@ -169,6 +169,12 @@
         "truePeakGuard": "Teto TP",
         "apply": "Normalizar loudness"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Silenciar {{name}}",
+    "muteMaster": "Silenciar master",
+    "tuckMixer": "Recolher mixer",
+    "noAudioTracks": "Sem faixas de áudio"
   }
 }

@@ -572,7 +572,7 @@ export function MotionLayerModeCell({
         <SelectContent className="max-h-72">
           {ALL_BLEND_MODES.map((mode) => (
             <SelectItem key={mode} value={mode} className="text-[10px]">
-              {BLEND_MODE_LABELS[mode]}
+              {t(`editor.blendModes.modes.${mode}`, { defaultValue: BLEND_MODE_LABELS[mode] })}
             </SelectItem>
           ))}
         </SelectContent>

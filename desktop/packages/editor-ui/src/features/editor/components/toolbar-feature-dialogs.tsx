@@ -707,14 +707,14 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
     () =>
       multicamSourceItems.map((item, idx) => ({
         angleIndex: idx,
-        label: item.label || `Cam ${idx + 1}`,
+        label: item.label || t('multicam.angleDefault', { number: idx + 1 }),
         mediaId: 'mediaId' in item && typeof item.mediaId === 'string' ? item.mediaId : item.id,
         sourceStartFrames:
           'sourceStart' in item && typeof item.sourceStart === 'number' ? item.sourceStart : 0,
         syncOffsetFrames: 0,
         audioEnabled: true,
       })),
-    [multicamSourceItems],
+    [multicamSourceItems, t],
   )
 
   const handleRunMulticamSync = useCallback(

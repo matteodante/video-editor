@@ -226,11 +226,13 @@ export const FillSection = memo(function FillSection({
             {BLEND_MODE_GROUPS.map((group) => (
               <SelectGroup key={group.label}>
                 <SelectLabel className="text-[10px] text-muted-foreground">
-                  {group.label}
+                  {t(`editor.blendModes.groups.${group.label}`, { defaultValue: group.label })}
                 </SelectLabel>
                 {group.modes.map((mode) => (
                   <SelectItem key={mode} value={mode} className="text-xs">
-                    {BLEND_MODE_LABELS[mode]}
+                    {t(`editor.blendModes.modes.${mode}`, {
+                      defaultValue: BLEND_MODE_LABELS[mode],
+                    })}
                   </SelectItem>
                 ))}
               </SelectGroup>

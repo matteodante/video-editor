@@ -72,6 +72,8 @@
       "aperture": "Ouverture",
       "blurLevel": "Niveau de flou",
       "fStop": "Diaphragme"
-    }
+    },
+    "cameraDefaultName": "Caméra {{number}}",
+    "cameraFallbackName": "Caméra"
   }
 }

@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "Otomasyon modu",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read: kanal otomasyon şeritlerini çalar.",
-      "touchHint": "Touch: oynatma sırasında fader’ı veya pan’ı hareket ettirmek, bırakana kadar şeridin üzerine kaydeder.",
+      "read": "Oku",
+      "touch": "Dokun",
+      "readHint": "Oku: kanal otomasyon şeritlerini çalar.",
+      "touchHint": "Dokun: oynatma sırasında fader’ı veya pan’ı hareket ettirmek, bırakana kadar şeridin üzerine kaydeder.",
       "volumeLocked": "Ses düzeyi şeridi bu fader’ı yönetiyor. Üzerine kaydetmek için Touch’a geçip oynatın ya da şeridi temizleyin.",
       "panLocked": "Pan şeridi bu denetimi yönetiyor. Üzerine kaydetmek için Touch’a geçip oynatın ya da şeridi temizleyin.",
       "clearVolume": "Ses düzeyi otomasyonunu temizle",
@@ -169,6 +169,12 @@
         "truePeakGuard": "TP Tavanı",
         "apply": "Ses yüksekliğini normalleştir"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Sessize al {{name}}",
+    "muteMaster": "Master sessize al",
+    "tuckMixer": "Mikseri daralt",
+    "noAudioTracks": "Ses parçası yok"
   }
 }

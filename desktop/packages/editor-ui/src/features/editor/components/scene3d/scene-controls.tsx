@@ -148,12 +148,12 @@ export const SceneControls = memo(function SceneControls({
       op: 'addCamera',
       ...scope,
       id: uniqueSceneId('cam', new Set(cameras.map((camera) => camera.id))),
-      name: `Camera ${cameras.length + 1}`,
+      name: t('scene3d.cameraDefaultName', { number: cameras.length + 1 }),
       from: 0,
       duration_in_frames: duration,
     }
     void useSessionStore.getState().dispatchCommand(cmd, { type: 'ADD_CAMERA' })
-  }, [cameras, duration, scope])
+  }, [cameras, duration, scope, t])
 
   const handleAddNull = useCallback(() => {
     const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()

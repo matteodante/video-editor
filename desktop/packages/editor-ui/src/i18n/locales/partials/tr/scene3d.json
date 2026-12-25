@@ -72,6 +72,8 @@
       "aperture": "Diyafram",
       "blurLevel": "Bulanıklık Düzeyi",
       "fStop": "F-Değeri"
-    }
+    },
+    "cameraDefaultName": "Kamera {{number}}",
+    "cameraFallbackName": "Kamera"
   }
 }

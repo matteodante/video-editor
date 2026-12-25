@@ -697,7 +697,10 @@
       "floatMixer": "Mixer flutuante",
       "panelMode": "Modo do painel",
       "audioMeter": "Medidor de áudio",
-      "audioMixer": "Mixer de áudio"
+      "audioMixer": "Mixer de áudio",
+      "idle": "Inativo",
+      "scanning": "Analisando",
+      "skim": "Prévia"
     },
     "videoSection": {
       "cropBottom": "Cortar parte inferior",
@@ -1129,6 +1132,75 @@
       "otherVersionKept": "A outra versão foi mantida no projeto \"{{name}}\"",
       "reloadFailed": "Falha ao recarregar o projeto do disco",
       "saveConflict": "O projeto foi atualizado no disco. Recarregue do disco ou confirme a sobrescrita antes de salvar."
+    },
+    "preview": {
+      "maskEditHint": "Clique duas vezes em uma borda para adicionar um ponto. Arraste no espaço vazio para selecionar pontos.",
+      "maskCorner": "Canto",
+      "maskBezier": "Bézier"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "Normal",
+        "Darken": "Escurecer",
+        "Lighten": "Clarear",
+        "Contrast": "Contraste",
+        "Inversion": "Inversão",
+        "Component": "Componente"
+      },
+      "modes": {
+        "normal": "Normal",
+        "dissolve": "Dissolver",
+        "darken": "Escurecer",
+        "multiply": "Multiplicar",
+        "color-burn": "Superexposição de cor",
+        "linear-burn": "Superexposição linear",
+        "lighten": "Clarear",
+        "screen": "Divisão",
+        "color-dodge": "Subexposição de cor",
+        "linear-dodge": "Subexposição linear (Adicionar)",
+        "overlay": "Sobrepor",
+        "soft-light": "Luz indireta",
+        "hard-light": "Luz direta",
+        "vivid-light": "Luz brilhante",
+        "linear-light": "Luz linear",
+        "pin-light": "Luz do pino",
+        "hard-mix": "Mistura sólida",
+        "difference": "Diferença",
+        "exclusion": "Exclusão",
+        "subtract": "Subtrair",
+        "divide": "Dividir",
+        "hue": "Matiz",
+        "saturation": "Saturação",
+        "color": "Cor",
+        "luminosity": "Luminosidade"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "Equalizador",
+    "windowTitle": "Equalizador - {{title}}",
+    "preset": "Predefinição",
+    "custom": "Personalizado",
+    "resetEq": "Redefinir EQ",
+    "resetBand": "Redefinir {{title}}",
+    "frequency": "Frequência",
+    "gain": "Ganho",
+    "qFactor": "Fator Q",
+    "mixedValues": "Valores de EQ mistos",
+    "curveEditorAria": "Editor de curva EQ",
+    "handleAria": "Alça de EQ {{label}}",
+    "turnOnTarget": "Ativar EQ de {{target}}",
+    "turnOffTarget": "Desativar EQ de {{target}}",
+    "turnOnClip": "Ativar EQ do clipe",
+    "turnOffClip": "Desativar EQ do clipe",
+    "bandNumber": "Banda {{number}}",
+    "filterType": {
+      "highPass": "Passa-alta",
+      "lowPass": "Passa-baixa",
+      "lowShelf": "Shelf graves",
+      "highShelf": "Shelf agudos",
+      "peak": "Pico",
+      "notch": "Notch"
     }
   }
 }

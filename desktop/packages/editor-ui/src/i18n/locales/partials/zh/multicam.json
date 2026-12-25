@@ -45,6 +45,7 @@
       "syncing": "正在同步...",
       "createMulticam": "创建多机位",
       "flattenToTracks": "展平到轨道"
-    }
+    },
+    "angleDefault": "机位 {{number}}"
   }
 }

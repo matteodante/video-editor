@@ -45,6 +45,7 @@
       "syncing": "同期中...",
       "createMulticam": "マルチカム作成",
       "flattenToTracks": "トラックに展開"
-    }
+    },
+    "angleDefault": "カメラ {{number}}"
   }
 }
