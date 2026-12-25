@@ -15,4 +15,9 @@ export { KeyedField } from '@/features/timeline/components/keyed-field'
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { getActiveSessionCompositionId, useSessionStore } from '@/features/timeline/stores/session-store'
 export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
-export { copyGradeFromItem, pasteGradeToItems } from '@/features/timeline/utils/grade-clipboard-ops'
+export {
+  copyGradeFromItem,
+  copyGradeWithFeedback,
+  pasteGradeToItems,
+  pasteGradeWithFeedback,
+} from '@/features/timeline/utils/grade-clipboard-ops'

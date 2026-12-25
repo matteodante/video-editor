@@ -71,7 +71,10 @@
       "duplicated_other": "Duplicated {{count}} clips",
       "transitionCopied": "Copied transition settings",
       "transitionPasted": "Pasted transition settings",
-      "splitInTransition": "A clip cannot be split inside a transition"
+      "splitInTransition": "A clip cannot be split inside a transition",
+      "gradeCopied": "Grade copied",
+      "gradePasted_one": "Grade pasted on {{count}} clip",
+      "gradePasted_other": "Grade pasted on {{count}} clips"
     },
     "transitionsRemoved_one": "{{count}} transition removed: its clips no longer meet with enough frames",
     "transitionsRemoved_other": "{{count}} transitions removed: their clips no longer meet with enough frames",

@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} clips dupliqués",
       "transitionCopied": "Réglages de la transition copiés",
       "transitionPasted": "Réglages de la transition collés",
-      "splitInTransition": "Impossible de scinder un clip à l’intérieur d’une transition"
+      "splitInTransition": "Impossible de scinder un clip à l’intérieur d’une transition",
+      "gradeCopied": "Étalonnage copié",
+      "gradePasted_one": "Étalonnage collé sur {{count}} plan",
+      "gradePasted_other": "Étalonnage collé sur {{count}} plans"
     },
     "transitionsRemoved_one": "{{count}} transition supprimée : ses clips ne se touchent plus avec assez d’images",
     "transitionsRemoved_other": "{{count}} transitions supprimées : leurs clips ne se touchent plus avec assez d’images",

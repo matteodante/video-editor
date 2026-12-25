@@ -71,7 +71,10 @@
       "duplicated_other": "已为 {{count}} 个片段创建副本",
       "transitionCopied": "已复制转场设置",
       "transitionPasted": "已粘贴转场设置",
-      "splitInTransition": "无法在转场内分割片段"
+      "splitInTransition": "无法在转场内分割片段",
+      "gradeCopied": "已复制调色",
+      "gradePasted_one": "已将调色粘贴到 {{count}} 个片段",
+      "gradePasted_other": "已将调色粘贴到 {{count}} 个片段"
     },
     "transitionsRemoved_one": "已移除 {{count}} 个转场：其片段相接处的帧数不足",
     "transitionsRemoved_other": "已移除 {{count}} 个转场：其片段相接处的帧数不足",

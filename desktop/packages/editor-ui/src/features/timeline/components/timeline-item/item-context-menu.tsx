@@ -17,9 +17,9 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { useGradeClipboardStore } from '@/shared/state/grade-clipboard'
 import { useItemsStore } from '../../stores/items-store'
 import {
-  copyGradeFromItem,
+  copyGradeWithFeedback,
   itemHasColorGrade,
-  pasteGradeToItems,
+  pasteGradeWithFeedback,
 } from '../../utils/grade-clipboard-ops'
 import { PROPERTY_LABELS, type AnimatableProperty } from '@/types/keyframe'
 import type { PropertyKeyframes } from '@/types/keyframe'
@@ -312,11 +312,11 @@ function GradeActions({ t }: { t: ReturnType<typeof useTranslation>['t'] }) {
   const handleCopyGrade = () => {
     const { itemById } = useItemsStore.getState()
     const sourceId = selectedItemIds.find((itemId) => itemHasColorGrade(itemById[itemId]))
-    if (sourceId) copyGradeFromItem(sourceId)
+    if (sourceId) copyGradeWithFeedback(sourceId)
   }
 
   const handlePasteGrade = () => {
-    pasteGradeToItems(selectedItemIds)
+    pasteGradeWithFeedback(selectedItemIds)
   }
 
   return (

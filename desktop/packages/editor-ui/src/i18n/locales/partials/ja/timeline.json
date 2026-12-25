@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} 個のクリップを複製しました",
       "transitionCopied": "トランジションの設定をコピーしました",
       "transitionPasted": "トランジションの設定をペーストしました",
-      "splitInTransition": "トランジションの中ではクリップを分割できません"
+      "splitInTransition": "トランジションの中ではクリップを分割できません",
+      "gradeCopied": "グレーディングをコピーしました",
+      "gradePasted_one": "{{count}}件のクリップにグレーディングを貼り付けました",
+      "gradePasted_other": "{{count}}件のクリップにグレーディングを貼り付けました"
     },
     "transitionsRemoved_one": "{{count}} 個のトランジションを削除しました。クリップが十分なフレームで接しなくなりました",
     "transitionsRemoved_other": "{{count}} 個のトランジションを削除しました。クリップが十分なフレームで接しなくなりました",

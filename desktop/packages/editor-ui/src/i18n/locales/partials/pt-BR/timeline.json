@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} clipes duplicados",
       "transitionCopied": "Configurações da transição copiadas",
       "transitionPasted": "Configurações da transição coladas",
-      "splitInTransition": "Não é possível dividir um clipe dentro de uma transição"
+      "splitInTransition": "Não é possível dividir um clipe dentro de uma transição",
+      "gradeCopied": "Gradação copiada",
+      "gradePasted_one": "Gradação colada em {{count}} clipe",
+      "gradePasted_other": "Gradação colada em {{count}} clipes"
     },
     "transitionsRemoved_one": "{{count}} transição removida: os clipes não se tocam mais com quadros suficientes",
     "transitionsRemoved_other": "{{count}} transições removidas: os clipes não se tocam mais com quadros suficientes",
