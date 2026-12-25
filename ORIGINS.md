@@ -360,6 +360,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/engine-source.ts` | `v2` | the absolute path the engine opens a media file at, for transcription, beats and scene cuts |
 | `desktop/packages/editor-ui/src/studio/{beats/mark,smooth-edit/plan}.test.ts` | `v2` | Vitest specs for beat markers and for shots cut on the bars of a song |
+| `desktop/packages/editor-ui/src/studio/looks/clip-look.test.ts` | `v2` | Vitest specs for hydrating LUT tables onto clips that carry only a look id |
 | `desktop/packages/editor-ui/src/studio/export/export-profiles.json`, `desktop/packages/editor-ui/src/studio/export/presets.test.ts` | `v2` | shared UI/CLI export profile table and preset resolution parity tests |
 | `desktop/packages/editor-ui/src/studio/ask-engine.ts` | `v2` | the one way a media file is handed to the native engine for an analysis (beats, scene cuts) |
 | `desktop/packages/editor-ui/src/studio/scenes/` | `v2` | Detect Scenes & Split: the engine's hard cuts put on the frames a clip changes picture at, whatever its trim, speed or direction, and their Vitest specs |

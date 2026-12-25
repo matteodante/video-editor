@@ -2,7 +2,12 @@ import { create } from 'zustand'
 import { createLogger } from '@/shared/logging/logger'
 import type { CubeEntryOrder } from '@/studio/color/cube'
 import { notifyRefusedChange } from '@/features/timeline/stores/session-refusal'
-import { refreshClipLooks } from './clip-look'
+import { useProjectStore } from '@/features/projects/stores/project-store'
+import {
+  hydrateMissingProjectLooks,
+  missingLookIdsInSession,
+  refreshClipLooks,
+} from './clip-look'
 import { lookDisplayName, parseLookText, type LookImportFailure } from './import-cube'
 import {
   hashLookText,
@@ -178,3 +183,18 @@ export const useLooksStore = create<LooksState>((set, get) => ({
     set({ error: failure })
   },
 }))
+
+/** Hydrates clips that carry only a look id once both project and looks library are ready. */
+export async function hydrateProjectLooksAfterLoad(
+  projectId: string,
+  isCancelled: () => boolean = () => false,
+): Promise<boolean> {
+  if (missingLookIdsInSession().size === 0) return false
+  await useLooksStore.getState().load()
+  if (isCancelled() || useProjectStore.getState().currentProject?.id !== projectId) {
+    return false
+  }
+  const { status, looks } = useLooksStore.getState()
+  if (status !== 'ready' || looks.length === 0) return false
+  return hydrateMissingProjectLooks(looks)
+}

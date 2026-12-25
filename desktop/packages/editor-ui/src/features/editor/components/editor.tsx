@@ -29,6 +29,7 @@ import {
 import { toast } from 'sonner'
 import { isRevisionConflictError } from '@editor/host-bridge'
 import { WorkspaceNotOwnedError } from '@/studio/agent/workspace-owner'
+import { hydrateProjectLooksAfterLoad } from '@/studio/looks/store'
 import { useEditorHotkeys } from '@/features/editor/hooks/use-editor-hotkeys'
 import { AutoSaveController } from './auto-save-controller'
 import {
@@ -669,6 +670,7 @@ const LoadedEditor = memo(function LoadedEditor({
     void (async () => {
       try {
         await loadTimeline(projectId, { allowProjectUpgrade: migration.requiresUpgrade })
+        if (!cancelled) void hydrateProjectLooksAfterLoad(projectId, () => cancelled)
 
         if (cancelled || !migration.requiresUpgrade || hasRefreshedMigrationStateRef.current) {
           return
