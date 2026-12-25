@@ -372,7 +372,7 @@ impl Videos<'_> {
                             before: stream.before,
                         });
                     } else if let Some(prewarmed) =
-                        self.take_prewarmed(&stream_key, Some(&layer.path))
+                        self.take_prewarmed_now(&stream_key, Some(&layer.path))
                     {
                         self.prewarm_hits.set(self.prewarm_hits.get() + 1);
                         prepared.push(PreparedJob {

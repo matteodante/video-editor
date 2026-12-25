@@ -132,10 +132,19 @@ pub fn nested_frame(
     composition: &Composition,
     frame: i64,
 ) -> Option<i64> {
+    nested_frame_for_timeline(scene.timeline, layer, composition, frame, scene.fps)
+}
+
+pub(crate) fn nested_frame_for_timeline(
+    timeline: &Timeline,
+    layer: &Layer,
+    composition: &Composition,
+    frame: i64,
+    parent_fps: f64,
+) -> Option<i64> {
     let relative = frame - layer.from;
-    let natural = natural_frame(layer, composition, relative, scene.fps)?;
-    let lane = scene
-        .timeline
+    let natural = natural_frame(layer, composition, relative, parent_fps)?;
+    let lane = timeline
         .keyframes(&layer.id)
         .map_or(&[][..], |k| k.lane(&PropertyId::TimeRemap));
     if lane.is_empty() && layer.time_remap.is_none() {

@@ -1170,11 +1170,16 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             });
         let render_ms = render_start.elapsed().as_millis();
         if render_ms > 100 {
+            let pw = self.maker.prewarm_stats();
             eprintln!(
-                "[rust-diag] slow_render kind=play n={} ms={} reseeks={} request={}",
+                "[rust-diag] slow_render kind=play n={} ms={} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
                 n,
                 render_ms,
                 self.maker.reseeks(),
+                pw.hits,
+                pw.waits,
+                pw.misses,
+                pw.errors,
                 self.request,
             );
         }
@@ -1270,11 +1275,16 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             });
         let render_ms = render_start.elapsed().as_millis();
         if render_ms > 100 {
+            let pw = self.maker.prewarm_stats();
             eprintln!(
-                "[rust-diag] slow_render kind=ram_preview n={} ms={} reseeks={} request={}",
+                "[rust-diag] slow_render kind=ram_preview n={} ms={} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
                 n,
                 render_ms,
                 self.maker.reseeks(),
+                pw.hits,
+                pw.waits,
+                pw.misses,
+                pw.errors,
                 self.request,
             );
         }
@@ -1354,11 +1364,16 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             Ok(RenderOutcome::Rendered) => {}
         }
         if render_ms > 100 {
+            let pw = self.maker.prewarm_stats();
             eprintln!(
-                "[rust-diag] slow_render kind=still n={} ms={} reseeks={} request={}",
+                "[rust-diag] slow_render kind=still n={} ms={} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
                 n,
                 render_ms,
                 self.maker.reseeks(),
+                pw.hits,
+                pw.waits,
+                pw.misses,
+                pw.errors,
                 self.request,
             );
         }

@@ -153,6 +153,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/tests/color_match_oracle.rs` | `v2` | synthetic 24-patch ColorChecker GPU Delta-E recovery oracle for Shot Color Match |
 | `crates/editor-engine/src/gop_cache.rs` | `v2` | per-viewer bounded decoded-GOP frame cache with previous-GOP background prefetch for 2-up trim and backward scrub |
 | `crates/editor-engine/src/video_prefetch.rs` | `v2` | parallel multitrack video frame prefetch and cooperatively cancelable decode helpers for `Videos` |
+| `crates/editor-engine/src/video_lookahead.rs` | `v2` | background lookahead decoder prewarm worker with in-flight wait, error surfacing, and hit/wait/miss accounting |
 | `crates/editor-engine/src/playback/delivery.rs` | `v2` | playback frame, scope, and RAM-preview readback delivery helpers split from `playback/producer.rs` |
 | `crates/editor-engine/src/render_queue.rs` | `v2` | persistent Rust background Render Queue with atomic JSON persistence, crash recovery, pause/cancel/retry, and progress events |
 | `crates/editor-engine/tests/alpha_delivery.rs` | `v2` | alpha edge-parity and round-trip tests for ProRes 4444, WebM VP9 Alpha, OpenEXR 16f/32f, PNG 8/16, DNxHR, AV1, and Render Queue |

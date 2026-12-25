@@ -31,6 +31,37 @@ pub struct UpcomingVideoClip {
     pub media_id: String,
     pub from_frame: i64,
     pub start_seconds: f64,
+    pub shadow_piece: Option<ShadowPiece>,
+    pub source_fps: f64,
+}
+
+/// Resolves the newest shadow piece covering `source_frame_idx`, preferring pieces whose `job_id`
+/// matches a covering [`ShadowRange`]. Shared by rendering and lookahead prewarm.
+pub fn resolve_shadow_piece_index(
+    shadow_pieces: &[ShadowPiece],
+    shadow_ranges: &[ShadowRange],
+    source_frame_idx: i64,
+) -> Option<usize> {
+    let mut newest_covering: Option<usize> = None;
+    for (idx, piece) in shadow_pieces.iter().enumerate().rev() {
+        let piece_frame = source_frame_idx - piece.start_frame;
+        if piece_frame < 0 || piece_frame >= piece.frames {
+            continue;
+        }
+        if !piece.job_id.is_empty()
+            && shadow_ranges.iter().any(|r| {
+                r.job_id == piece.job_id
+                    && r.start_frame <= source_frame_idx
+                    && source_frame_idx < r.end_frame
+            })
+        {
+            return Some(idx);
+        }
+        if newest_covering.is_none() {
+            newest_covering = Some(idx);
+        }
+    }
+    newest_covering
 }
 
 use std::collections::{HashMap, HashSet};
@@ -276,57 +307,186 @@ impl Project {
             return Vec::new();
         }
         let max_from = frame.saturating_add(lookahead_frames);
-        let visible_tracks: HashSet<&str> = self
-            .timeline
+        let mut results = Vec::new();
+        let mut visited = HashSet::new();
+        self.collect_upcoming_in_timeline(
+            &self.timeline,
+            self.fps,
+            frame,
+            max_from,
+            frame,
+            false,
+            &mut visited,
+            &mut results,
+        );
+        results.sort_by(|a, b| {
+            a.from_frame
+                .cmp(&b.from_frame)
+                .then_with(|| a.layer_id.cmp(&b.layer_id))
+        });
+        let mut seen = HashSet::new();
+        results.retain(|c| seen.insert((c.layer_id.clone(), c.media_id.clone())));
+        results.truncate(limit);
+        results
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collect_upcoming_in_timeline(
+        &self,
+        timeline: &Timeline,
+        timeline_fps: f64,
+        local_frame: i64,
+        local_max_from: i64,
+        root_origin: i64,
+        include_active_at_start: bool,
+        visited: &mut HashSet<String>,
+        out: &mut Vec<UpcomingVideoClip>,
+    ) {
+        let visible_tracks: HashSet<&str> = timeline
             .tracks
             .iter()
             .filter(|t| t.visible)
             .map(|t| t.id.as_str())
             .collect();
-        let mut candidates: Vec<&Layer> = self
-            .timeline
-            .layers
-            .iter()
-            .filter(|l| {
-                visible_tracks.contains(l.track_id.as_str())
-                    && l.from > frame
-                    && l.from <= max_from
-                    && matches!(l.content, Content::Video { .. })
-            })
-            .collect();
-        candidates.sort_by_key(|l| l.from);
-        candidates.truncate(limit);
-        candidates
-            .into_iter()
-            .filter_map(|layer| {
-                let Content::Video {
+        let root_ratio = if timeline_fps.is_finite() && timeline_fps > 0.0 {
+            self.fps / timeline_fps
+        } else {
+            1.0
+        };
+        let to_root_frame = |local_target: i64| -> i64 {
+            let delta = local_target.saturating_sub(local_frame);
+            root_origin.saturating_add((delta as f64 * root_ratio).round() as i64)
+        };
+
+        for layer in &timeline.layers {
+            if !visible_tracks.contains(layer.track_id.as_str()) {
+                continue;
+            }
+            let layer_end = layer.from.saturating_add(layer.duration_in_frames);
+            match &layer.content {
+                Content::Video {
                     media_id,
                     clip,
                     motion_blur,
+                    shadow_pieces,
+                    shadow_ranges,
                     ..
-                } = &layer.content
-                else {
-                    return None;
-                };
-                let src_idx = crate::timeline::video::source_frame(clip, layer.from, self.fps);
-                let first_idx = if motion_blur
-                    .as_ref()
-                    .is_some_and(|mb| mb.shutter_degrees > 0.0)
-                {
-                    src_idx.saturating_sub(1)
-                } else {
-                    src_idx
-                };
-                let source_rate = crate::time::to_rate(clip.source_fps.unwrap_or(self.fps));
-                let start_seconds = crate::timeline::video::frame_seconds(source_rate, first_idx);
-                Some(UpcomingVideoClip {
-                    layer_id: layer.id.clone(),
-                    media_id: media_id.clone(),
-                    from_frame: layer.from,
-                    start_seconds,
-                })
-            })
-            .collect()
+                } => {
+                    let sample_at = if include_active_at_start
+                        && layer.from <= local_frame
+                        && local_frame < layer_end
+                    {
+                        Some((local_frame, root_origin))
+                    } else if layer.from > local_frame && layer.from <= local_max_from {
+                        Some((layer.from, to_root_frame(layer.from)))
+                    } else {
+                        None
+                    };
+                    let Some((eval_frame, root_from)) = sample_at else {
+                        continue;
+                    };
+                    let src_idx =
+                        crate::timeline::video::source_frame(clip, eval_frame, timeline_fps);
+                    let first_idx = if motion_blur
+                        .as_ref()
+                        .is_some_and(|mb| mb.shutter_degrees > 0.0)
+                    {
+                        src_idx.saturating_sub(1)
+                    } else {
+                        src_idx
+                    };
+                    let source_fps = clip.source_fps.unwrap_or(timeline_fps).max(1.0);
+                    let source_rate = crate::time::to_rate(source_fps);
+                    let start_seconds =
+                        crate::timeline::video::frame_seconds(source_rate, first_idx);
+                    let shadow_piece =
+                        resolve_shadow_piece_index(shadow_pieces, shadow_ranges, first_idx)
+                            .map(|idx| shadow_pieces[idx].clone());
+                    out.push(UpcomingVideoClip {
+                        layer_id: layer.id.clone(),
+                        media_id: media_id.clone(),
+                        from_frame: root_from,
+                        start_seconds,
+                        shadow_piece,
+                        source_fps,
+                    });
+                }
+                Content::Composition { id, .. } => {
+                    if layer.from > local_max_from || layer_end <= local_frame {
+                        continue;
+                    }
+                    let Some(comp) = self.compositions.get(id) else {
+                        continue;
+                    };
+                    if !visited.insert(id.clone()) {
+                        continue;
+                    }
+                    let window_end_parent = local_max_from.min(layer_end.saturating_sub(1));
+                    if layer.from > local_frame {
+                        if let Some(child_entry) =
+                            crate::timeline::precomp::nested_frame_for_timeline(
+                                timeline,
+                                layer,
+                                comp,
+                                layer.from,
+                                timeline_fps,
+                            )
+                        {
+                            let child_end = crate::timeline::precomp::nested_frame_for_timeline(
+                                timeline,
+                                layer,
+                                comp,
+                                window_end_parent,
+                                timeline_fps,
+                            )
+                            .unwrap_or(child_entry)
+                            .max(child_entry);
+                            self.collect_upcoming_in_timeline(
+                                &comp.timeline,
+                                comp.fps,
+                                child_entry,
+                                child_end,
+                                to_root_frame(layer.from),
+                                true,
+                                visited,
+                                out,
+                            );
+                        }
+                    } else if let Some(child_now) =
+                        crate::timeline::precomp::nested_frame_for_timeline(
+                            timeline,
+                            layer,
+                            comp,
+                            local_frame,
+                            timeline_fps,
+                        )
+                    {
+                        let child_end = crate::timeline::precomp::nested_frame_for_timeline(
+                            timeline,
+                            layer,
+                            comp,
+                            window_end_parent,
+                            timeline_fps,
+                        )
+                        .unwrap_or(child_now);
+                        if child_end > child_now || include_active_at_start {
+                            self.collect_upcoming_in_timeline(
+                                &comp.timeline,
+                                comp.fps,
+                                child_now,
+                                child_end.max(child_now),
+                                root_origin,
+                                include_active_at_start,
+                                visited,
+                                out,
+                            );
+                        }
+                    }
+                    visited.remove(id);
+                }
+                _ => {}
+            }
+        }
     }
 
     pub fn visual_frame_hashes(
