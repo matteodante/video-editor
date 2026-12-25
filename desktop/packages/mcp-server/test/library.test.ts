@@ -1,7 +1,7 @@
 // What `library.mjs` writes, read back by the desktop app's own code on a real folder.
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -475,6 +475,22 @@ test('trash_project refuses a project open in the desktop app (live PID) but all
   const trashed = await call('trash_project', { projectPath: made.projectPath })
   expect(trashed.trashed).toBe(true)
   expect(existsSync(trashMarker)).toBe(true)
+})
+
+test('trash_project refuses a project whose open marker is damaged and a folder that links out of the library', async () => {
+  const made = await call('create_project', { name: 'Half Written', workspace })
+  const folder = path.dirname(made.projectPath)
+  await writeFile(path.join(folder, '.project-open.json'), '{"pid":')
+  await expect(call('trash_project', { projectPath: made.projectPath })).rejects.toThrow(/Cannot tell whether/)
+  expect(existsSync(path.join(folder, '.freecut-trashed.json'))).toBe(false)
+
+  const outside = path.join(workspace, 'outside')
+  await mkdir(outside)
+  await writeFile(path.join(outside, 'project.json'), JSON.stringify({ schemaVersion: '2.1', id: 'outside', name: 'Outside' }))
+  const link = path.join(workspace, 'projects', 'linked')
+  await symlink(outside, link, 'junction')
+  await expect(call('trash_project', { projectPath: link })).rejects.toThrow(/link to a folder outside/)
+  expect(existsSync(path.join(outside, '.freecut-trashed.json'))).toBe(false)
 })
 
 test('projects({ trashed: true }) sorts newest deletion first and survives a corrupt marker', async () => {

@@ -157,20 +157,20 @@ function isProcessAlive(pid) {
   }
 }
 
-/** Returns the live desktop app PID owning `.project-open.json`, or null. */
-export async function readOpenProjectPid(projectPath, { removeStale = false } = {}) {
+/**
+ * Returns the live desktop app PID owning `.project-open.json`, or null. The app may be writing the marker right now:
+ * with `strict`, one that cannot be read is an error instead of a project that is not open.
+ */
+export async function readOpenProjectPid(projectPath, { removeStale = false, strict = false } = {}) {
   const markerPath = path.join(path.dirname(projectPath), OPEN_PROJECT_MARKER)
-  let raw
   try {
-    raw = await fs.readFile(markerPath, 'utf8')
-  } catch {
-    return null
-  }
-  try {
-    const parsed = JSON.parse(raw)
-    if (parsed && isProcessAlive(parsed.pid)) return parsed.pid
-  } catch {
+    const marker = await readJson(markerPath)
+    if (!marker) return null
+    if (isProcessAlive(marker.pid)) return marker.pid
+  } catch (err) {
+    if (strict) throw new Error(`Cannot tell whether the project is open in the desktop app: ${err.message}`)
     // Corrupt marker counts as stale.
+    if (!(err instanceof CorruptJsonError)) return null
   }
   if (removeStale) {
     await fs.rm(markerPath, { force: true }).catch(() => {})
@@ -271,8 +271,8 @@ function libraryOf(projectPath) {
   const dir = path.dirname(projectPath)
   const root = path.dirname(path.dirname(dir))
   const isLibrary =
-    path.basename(projectPath) === 'project.json' &&
-    path.basename(path.dirname(dir)) === 'projects' &&
+    sameFsPath(path.basename(projectPath), 'project.json') &&
+    sameFsPath(path.basename(path.dirname(dir)), 'projects') &&
     existsSync(path.join(root, MARKER))
   return isLibrary ? { root, id: path.basename(dir) } : null
 }
@@ -718,19 +718,29 @@ async function resolveExplicitLibraryProject(rawPath, toolName) {
   if (!library) {
     throw new Error(`${candidate} is not in a project library.`)
   }
+  // The app does not list a project folder that is a link, and what it leads to is not the library's to change.
+  const folder = path.dirname(candidate)
+  const real = await fs.realpath(folder).catch(() => null)
+  if (real && !sameFsPath(real, path.join(await fs.realpath(path.dirname(folder)), path.basename(folder)))) {
+    throw new Error(`${folder} is a link to a folder outside the project library.`)
+  }
   return { projectPath: candidate, library }
 }
 
-/** What a trash marker says. A damaged one still counts: the project keeps its own name and the marker's file date. */
+/**
+ * What a trash marker says, or null without one. A damaged one still counts: the project keeps its own name and the
+ * marker's file date.
+ */
 async function readTrashMarker(root, id, doc) {
   const file = trashedMarkerFile(root, id)
+  const stat = await fs.stat(file).catch(() => null)
+  if (!stat) return null
   const marker = await readJson(file).catch(skipCorrupt)
   const intact = isValidTimestamp(marker?.deletedAt)
-  const deletedAt = intact ? marker.deletedAt : ((await fs.stat(file).catch(() => null))?.mtimeMs ?? 0)
   const names = [marker?.originalName, doc?.name, id]
   return {
     name: names.find((name) => typeof name === 'string' && name.length > 0),
-    deletedAt: new Date(deletedAt).toISOString(),
+    deletedAt: new Date(intact ? marker.deletedAt : stat.mtimeMs),
     ...(!intact && { corruptMarker: true }),
   }
 }
@@ -738,23 +748,24 @@ async function readTrashMarker(root, id, doc) {
 async function readTrashedProjects(root) {
   const trashed = []
   for (const id of await listDirs(path.join(root, 'projects'))) {
-    if (!existsSync(trashedMarkerFile(root, id))) continue
     const doc = await readJson(projectFile(root, id)).catch(() => null)
+    const marker = await readTrashMarker(root, id, doc)
+    if (!marker) continue
     trashed.push({
       projectId: id,
       projectPath: projectFile(root, id),
       width: doc?.metadata?.width,
       height: doc?.metadata?.height,
       fps: doc?.metadata?.fps,
-      ...(await readTrashMarker(root, id, doc)),
+      ...marker,
     })
   }
-  return trashed.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+  return trashed.sort((a, b) => b.deletedAt - a.deletedAt)
 }
 
 async function trashProject(args) {
   const { projectPath, library } = await resolveExplicitLibraryProject(args.projectPath, 'trash_project')
-  const openPid = await readOpenProjectPid(projectPath)
+  const openPid = await readOpenProjectPid(projectPath, { strict: true })
   if (openPid !== null) {
     const err = new Error(
       `Cannot trash project while it is open in the desktop app (PID ${openPid}). Close the project in the app first.`,
@@ -765,18 +776,16 @@ async function trashProject(args) {
   const doc = await readJson(projectPath)
   if (!doc) throw new Error(`Project file does not exist: ${projectPath}`)
 
-  const markerPath = trashedMarkerFile(library.root, library.id)
-  const alreadyTrashed = existsSync(markerPath)
-  if (!alreadyTrashed) {
-    await writeJson(markerPath, { deletedAt: Date.now(), originalName: doc.name ?? library.id })
-  }
+  const before = await readTrashMarker(library.root, library.id, doc)
+  const marker = { deletedAt: Date.now(), originalName: doc.name ?? library.id }
+  if (!before) await writeJson(trashedMarkerFile(library.root, library.id), marker)
   await refreshIndex(library.root)
   return {
     projectId: library.id,
     projectPath,
     trashed: true,
-    alreadyTrashed,
-    ...(await readTrashMarker(library.root, library.id, doc)),
+    alreadyTrashed: before !== null,
+    ...(before ?? { name: marker.originalName, deletedAt: new Date(marker.deletedAt) }),
   }
 }
 
