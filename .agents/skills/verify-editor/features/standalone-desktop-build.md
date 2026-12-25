@@ -13,10 +13,10 @@ Verifies TypeScript compilation, boundary enforcement, UI unit suites, native N-
 
 ## Driving it with verify-editor.sh
 
-Preconditions: Node 24+, Rust 1.100+, and `vendor/ffmpeg` built on local machine.
+Preconditions: Node 22.18+/24+, Rust 1.100+, and `vendor/` built (`ffmpeg`, `ocio`, `onnxruntime`, `models/beat-this-small`, plus `dxc` on Windows).
 
 - Check doctor: `RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh doctor` -> verifies `desktop/apps/standalone/dist/editor_bridge.node` is present alongside `editor` CLI and FFmpeg.
-- Full verification gate: `cargo xtask verify && npm --prefix desktop/apps/standalone run build` -> exits 0 with clean formatting, tests, and dist bundles.
+- Full verification gate: `cargo xtask verify` (or `npm --prefix desktop run check` for TypeScript/Vitest/AST boundaries and `npm --prefix desktop run test:e2e` for the full hidden CDP suite).
 
 ## Gotchas
 

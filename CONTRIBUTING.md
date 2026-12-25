@@ -14,26 +14,23 @@ Never rely on system or Homebrew FFmpeg: `editor-ffmpeg-sys` intentionally refus
 ## Local Setup & Verification
 
 ```sh
-# 1. Build vendored LGPL FFmpeg (once per machine)
-sh scripts/build-ffmpeg-shared.sh        # macOS Apple Silicon
-# or in WSL on Windows:
-# sh scripts/build-ffmpeg-shared-win.sh && sh scripts/fetch-dxc.sh
+# 1. Build vendored native libraries (once per machine)
+sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (Windows: build-ffmpeg-shared-win.sh in WSL)
+sh scripts/build-ocio-static.sh          # macOS arm64 (Windows: build-ocio-static-win.sh in MSVC x64 shell)
+sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for transcription and beat tracking
+sh scripts/fetch-beat-model.sh           # pinned Beat This! model for beat/bar detection
+# Windows x64 only (dxcompiler.dll for DX12 shaders):
+# sh scripts/fetch-dxc.sh
 
 # 2. Install desktop JS dependencies
 npm --prefix desktop ci
 
-# 3. Run full workspace checks (fmt, clippy -D warnings, cargo test, boundary rules, tsc, node tests)
+# 3. Run full workspace checks (fmt, clippy -D warnings, cargo test, boundary rules, tsc, Vitest, MCP)
 cargo xtask verify
 
-# 4. Run UI Vitest suite
-(cd desktop && ./node_modules/.bin/vp test run --config apps/standalone/vite.config.ts \
-  packages/electron-main \
-  packages/editor-ui/src/features/preview \
-  packages/editor-ui/src/features/timeline \
-  packages/editor-ui/src/features/media-library \
-  packages/editor-ui/src/shared/state/playback \
-  packages/editor-ui/src/viewport \
-  packages/editor-ui/src/features/editor/components/audio-meter-panel.test.ts)
+# 4. Run desktop checks or hidden Electron CDP E2E suites directly
+npm --prefix desktop run check
+npm --prefix desktop run test:e2e
 ```
 
 ## Rules for Pull Requests
