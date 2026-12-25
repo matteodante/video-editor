@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findBeatModel } from './beat-model.mjs'
-import { LIBRARY_TOOLS, handleLibraryCall } from './library.mjs'
+import { LIBRARY_TOOLS, handleLibraryCall, readOpenProjectPid } from './library.mjs'
 
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -25,7 +25,6 @@ const EXPORT_PROFILE_IDS = EXPORT_PROFILES.profiles.map((p) => p.id)
 const BEAT_COLOR = '#3B82F6'
 const BAR_COLOR = '#F59E0B'
 const STRONG_BEAT_THRESHOLD = 0.65
-const OPEN_PROJECT_MARKER = '.project-open.json'
 const DEFAULT_FPS = 30
 const MAX_BACKUPS = 5
 let cachedAddon = undefined
@@ -40,34 +39,11 @@ let cachedCommandCatalog = {
   transitions: null,
 }
 
-function isProcessAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return err?.code === 'EPERM'
-  }
-}
-
 async function checkOpenProjectWarning(projectPath) {
-  const markerPath = path.join(path.dirname(projectPath), OPEN_PROJECT_MARKER)
-  let raw
-  try {
-    raw = await fs.readFile(markerPath, 'utf8')
-  } catch (err) {
-    if (err?.code === 'ENOENT') return null
-    return null
+  const pid = await readOpenProjectPid(projectPath, { removeStale: true })
+  if (pid !== null) {
+    return `Project is currently open in the desktop app (PID ${pid}). The app will reload external changes or prompt on conflict if you have unsaved edits.`
   }
-  try {
-    const parsed = JSON.parse(raw)
-    if (parsed && isProcessAlive(parsed.pid)) {
-      return `Project is currently open in the desktop app (PID ${parsed.pid}). The app will reload external changes or prompt on conflict if you have unsaved edits.`
-    }
-  } catch {
-    // Corrupt marker falls through to stale cleanup.
-  }
-  await fs.rm(markerPath, { force: true }).catch(() => {})
   return null
 }
 
@@ -1956,6 +1932,8 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
     case 'projects':
     case 'create_project':
     case 'import_media':
+    case 'trash_project':
+    case 'restore_project':
       return handleLibraryCall(name, args, libraryHost)
 
     case 'catalog': {

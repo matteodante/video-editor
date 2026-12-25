@@ -81,7 +81,7 @@ One table of English-only tools over the native Rust engine (zero external `ffmp
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
 | `beats` | Finds the tempo, beats and bars of a song through `editor beats`, maps them to timeline frames and inserts sorted markers. |
-| `projects`, `create_project`, `import_media` | List, create and fill projects of the app's library (`library.mjs`; `test/library.test.ts` reads the result back through `workspace-fs`). |
+| `projects`, `create_project`, `import_media`, `trash_project`, `restore_project` | List (active/trashed), create, fill, trash, and restore library projects (`library.mjs`; `test/library.test.ts` verifies via `workspace-fs`). |
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |
 | `export` | Runs native hardware export with frame-range slicing and audio muxing. |

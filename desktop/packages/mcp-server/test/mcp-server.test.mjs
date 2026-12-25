@@ -147,7 +147,20 @@ test('headless MCP server speaks initialize, catalog, search, run, frame, export
 
       const list = await call('tools/list', {})
       const names = list.result.tools.map((t) => t.name)
-      for (const name of ['catalog', 'search', 'run', 'frame', 'export', 'cli']) assert.ok(names.includes(name), name)
+      for (const name of [
+        'catalog',
+        'search',
+        'projects',
+        'create_project',
+        'import_media',
+        'trash_project',
+        'restore_project',
+        'run',
+        'frame',
+        'export',
+        'cli',
+      ])
+        assert.ok(names.includes(name), name)
 
       const searchRes = await call('tools/call', { name: 'search', arguments: { query: 'tiktok' } })
       assert.ok(!searchRes.result.isError)

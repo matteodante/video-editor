@@ -101,6 +101,8 @@ const SAME_CALL = {
     { name: 'Flight', files: [clip, song], fps: 25, width: 1280, height: 720, workspace: dir },
   ],
   import_media: ({ song, projectPath }) => [['import_media', song, '--project-path', projectPath], { files: [song], projectPath }],
+  trash_project: ({ projectPath }) => [['trash-project', projectPath], { projectPath }],
+  restore_project: ({ projectPath }) => [['restore-project', projectPath], { projectPath }],
   run: ({ projectPath }) => [['run', projectPath, '--commands', JSON.stringify(rename)], { projectPath, commands: rename }],
   frame: ({ projectPath }) => [['frame', projectPath, '3'], { projectPath, frame: 3 }],
   export: ({ projectPath, out }) => [
@@ -784,5 +786,91 @@ test('resolveExportProfile same-as-source skips disabled video clips and noEditL
       shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'h264', isSequence: true, outPath: '/tmp/seq' }),
       false,
     )
+  })
+})
+
+test('CLI trash-project, restore-project, and projects --trashed round-trip and enforce guards', async () => {
+  await withLibraries(1, async ({ dir, projectPath }) => {
+    const projectsHelp = await cli(['projects', '--help'])
+    assert.equal(projectsHelp.code, 0)
+    assert.ok(projectsHelp.stdout.includes('--trashed'), projectsHelp.stdout)
+
+    const trashHelp = await cli(['trash-project', '--help'])
+    assert.equal(trashHelp.code, 0)
+    assert.match(trashHelp.stdout, /usage: editor-mcp trash-project <projectPath>/)
+
+    const restoreHelp = await cli(['restore-project', '--help'])
+    assert.equal(restoreHelp.code, 0)
+    assert.match(restoreHelp.stdout, /usage: editor-mcp restore-project <projectPath>/)
+
+    // Missing projectPath exits 2 even when EDITOR_PROJECT is set.
+    const prevEnv = process.env.EDITOR_PROJECT
+    process.env.EDITOR_PROJECT = projectPath
+    try {
+      const missingTrash = await cli(['trash-project'])
+      assert.equal(missingTrash.code, 2)
+      assert.match(missingTrash.stderr, /missing --project-path/)
+      const missingRestore = await cli(['restore-project'])
+      assert.equal(missingRestore.code, 2)
+      assert.match(missingRestore.stderr, /missing --project-path/)
+    } finally {
+      if (prevEnv === undefined) delete process.env.EDITOR_PROJECT
+      else process.env.EDITOR_PROJECT = prevEnv
+    }
+
+    // Open-project marker with live PID refuses trash-project with exit 1.
+    const openMarker = path.join(path.dirname(projectPath), '.project-open.json')
+    await fs.writeFile(openMarker, JSON.stringify({ pid: process.pid, projectId: 'p1', openedAt: Date.now() }))
+    const openRefused = await cli(['trash-project', projectPath])
+    assert.equal(openRefused.code, 1)
+    assert.match(openRefused.stderr, /open in the desktop app/)
+    assert.match(openRefused.stderr, /\[PROJECT_OPEN\]/)
+    await fs.rm(openMarker, { force: true })
+
+    // Not trashed restore succeeds and says so.
+    const notTrashed = await cli(['restore-project', projectPath])
+    assert.equal(notTrashed.code, 0, notTrashed.stderr)
+    const notTrashedJson = JSON.parse(notTrashed.stdout)
+    assert.equal(notTrashedJson.restored, false)
+    assert.match(notTrashedJson.message, /not in the trash/i)
+
+    // Trash -> projects --trashed lists it -> default projects omits it -> restore -> default lists it again.
+    const trashed = await cli(['trash-project', projectPath])
+    assert.equal(trashed.code, 0, trashed.stderr)
+    const trashedJson = JSON.parse(trashed.stdout)
+    assert.equal(trashedJson.trashed, true)
+    assert.equal(trashedJson.alreadyTrashed, false)
+
+    const activeList = await cli(['projects', '--workspace', dir])
+    assert.equal(activeList.code, 0, activeList.stderr)
+    assert.deepEqual(JSON.parse(activeList.stdout).projects, [])
+
+    const trashedList = await cli(['projects', '--trashed', '--workspace', dir])
+    assert.equal(trashedList.code, 0, trashedList.stderr)
+    const trashedItems = JSON.parse(trashedList.stdout).projects
+    assert.equal(trashedItems.length, 1)
+    assert.equal(trashedItems[0].projectId, 'p1')
+    assert.equal(trashedItems[0].projectPath, projectPath)
+    assert.equal(trashedItems[0].deletedAt, trashedJson.deletedAt)
+
+    const restored = await cli(['restore-project', projectPath])
+    assert.equal(restored.code, 0, restored.stderr)
+    assert.equal(JSON.parse(restored.stdout).restored, true)
+
+    const activeAgain = await cli(['projects', '--workspace', dir])
+    assert.equal(activeAgain.code, 0, activeAgain.stderr)
+    assert.deepEqual(
+      JSON.parse(activeAgain.stdout).projects.map((p) => p.projectId),
+      ['p1'],
+    )
+
+    // Path outside a library and missing project.json both exit 1.
+    const outside = await cli(['trash-project', path.join(dir, 'outside.json')])
+    assert.equal(outside.code, 1)
+    assert.match(outside.stderr, /not in a project library/)
+
+    const missing = await cli(['restore-project', path.join(dir, 'projects', 'missing', 'project.json')])
+    assert.equal(missing.code, 1)
+    assert.match(missing.stderr, /does not exist/)
   })
 })

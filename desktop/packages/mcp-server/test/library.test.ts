@@ -1,4 +1,6 @@
 // What `library.mjs` writes, read back by the desktop app's own code on a real folder.
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,6 +9,7 @@ import { WorkspaceFs } from '../../electron-main/src/workspace-fs'
 import { createDefaultClassicTracks } from '@/features/timeline/utils/classic-tracks'
 import { migrateProject } from '@/shared/projects/migrations'
 import { createProject as appCreateProject, getAllProjects, getProject } from '@/infrastructure/storage/workspace-fs/projects'
+import { listTrashedProjects, softDeleteProject } from '@/infrastructure/storage/workspace-fs/trash'
 import { createMedia } from '@/infrastructure/storage/workspace-fs/media'
 import { getMediaForProject } from '@/infrastructure/storage/workspace-fs/project-media'
 import { getThumbnailsByMediaIds } from '@/infrastructure/storage/workspace-fs/thumbnails'
@@ -313,5 +316,209 @@ test('create_project initializes an explicitly named missing or empty workspace 
   expect(marker2.schemaVersion).toBe('2.0')
   expect((await call('projects', { workspace: emptyDir })).projects.map((p: { projectId: string }) => p.projectId)).toEqual([
     made2.projectId,
+  ])
+})
+
+test('trash_project and restore_project round-trip with the app workspace-fs trash implementation', async () => {
+  const made = await call('create_project', { name: 'Coastal Run', files: [clip], workspace })
+  const beforeDefault = await call('projects', { workspace })
+  expect(beforeDefault.projects).toHaveLength(1)
+  expect(Object.keys(beforeDefault.projects[0]).sort()).toEqual([
+    'fps',
+    'height',
+    'name',
+    'projectId',
+    'projectPath',
+    'updatedAt',
+    'width',
+  ])
+
+  // Trash via MCP -> app hides it from active projects and lists it in trash with identical marker format.
+  const trashed = await call('trash_project', { projectPath: made.projectPath })
+  expect(trashed).toMatchObject({
+    projectId: made.projectId,
+    name: 'Coastal Run',
+    projectPath: made.projectPath,
+    trashed: true,
+    alreadyTrashed: false,
+  })
+  expect(Number.isNaN(Date.parse(trashed.deletedAt))).toBe(false)
+
+  const markerPath = path.join(path.dirname(made.projectPath), '.freecut-trashed.json')
+  const rawMarker = JSON.parse(await readFile(markerPath, 'utf8'))
+  expect(rawMarker).toEqual({
+    deletedAt: Date.parse(trashed.deletedAt),
+    originalName: 'Coastal Run',
+  })
+
+  // Project and media files are never deleted.
+  expect(existsSync(made.projectPath)).toBe(true)
+  expect(existsSync(clip)).toBe(true)
+  expect(await getAllProjects()).toEqual([])
+  expect(await getProject(made.projectId)).toBeUndefined()
+  const indexAfterTrash = JSON.parse(await readFile(path.join(workspace, 'index.json'), 'utf8'))
+  expect(indexAfterTrash.projects).toEqual([])
+
+  const appTrashed = await listTrashedProjects()
+  expect(appTrashed).toEqual([
+    { id: made.projectId, marker: { deletedAt: rawMarker.deletedAt, originalName: 'Coastal Run' } },
+  ])
+
+  const mcpActive = await call('projects', { workspace })
+  expect(mcpActive.projects).toEqual([])
+  const mcpTrashed = await call('projects', { workspace, trashed: true })
+  expect(mcpTrashed.projects).toHaveLength(1)
+  expect(mcpTrashed.projects[0]).toMatchObject({
+    projectId: made.projectId,
+    name: 'Coastal Run',
+    projectPath: made.projectPath,
+    deletedAt: trashed.deletedAt,
+  })
+
+  // Restore via MCP -> marker removed, index rebuilt, app sees project again.
+  const restored = await call('restore_project', { projectPath: made.projectPath })
+  expect(restored).toEqual({
+    projectId: made.projectId,
+    name: 'Coastal Run',
+    projectPath: made.projectPath,
+    restored: true,
+    wasTrashed: true,
+  })
+  expect(existsSync(markerPath)).toBe(false)
+  expect((await getAllProjects()).map((p) => p.id)).toEqual([made.projectId])
+  expect((await getProject(made.projectId))?.name).toBe('Coastal Run')
+  expect(await listTrashedProjects()).toEqual([])
+  expect((await call('projects', { workspace, trashed: true })).projects).toEqual([])
+  expect(await call('projects', { workspace })).toEqual(beforeDefault)
+
+  // Reverse direction: trashed by the app, listed and restored via MCP (accepting the project folder too).
+  const appMarker = await softDeleteProject(made.projectId)
+  const listedAfterAppTrash = await call('projects', { workspace, trashed: true })
+  expect(listedAfterAppTrash.projects).toHaveLength(1)
+  expect(listedAfterAppTrash.projects[0].deletedAt).toBe(new Date(appMarker.deletedAt).toISOString())
+
+  const restoredByDir = await call('restore_project', { projectPath: path.dirname(made.projectPath) })
+  expect(restoredByDir.restored).toBe(true)
+  expect((await getAllProjects()).map((p) => p.id)).toEqual([made.projectId])
+})
+
+test('trash_project keeps the first marker when already trashed, and restore_project reports not-trashed', async () => {
+  const made = await call('create_project', { name: 'Idempotent', workspace })
+  const notTrashed = await call('restore_project', { projectPath: made.projectPath })
+  expect(notTrashed).toMatchObject({
+    projectId: made.projectId,
+    projectPath: made.projectPath,
+    restored: false,
+    wasTrashed: false,
+  })
+  expect(notTrashed.message).toMatch(/not in the trash/i)
+
+  const markerPath = path.join(path.dirname(made.projectPath), '.freecut-trashed.json')
+  const firstMarker = { deletedAt: 1_700_000_000_000, originalName: 'Original Title' }
+  await writeFile(markerPath, JSON.stringify(firstMarker, null, 2))
+
+  const second = await call('trash_project', { projectPath: made.projectPath })
+  expect(second).toMatchObject({
+    projectId: made.projectId,
+    name: 'Original Title',
+    trashed: true,
+    alreadyTrashed: true,
+    deletedAt: new Date(firstMarker.deletedAt).toISOString(),
+  })
+  expect(JSON.parse(await readFile(markerPath, 'utf8'))).toEqual(firstMarker)
+})
+
+test('trash_project and restore_project refuse paths outside a library, missing project.json, and EDITOR_PROJECT fallback', async () => {
+  const standalone = path.join(dir, 'standalone', 'project.json')
+  await mkdir(path.dirname(standalone), { recursive: true })
+  await writeFile(standalone, JSON.stringify({ schemaVersion: '2.1', id: 's1', name: 'Standalone' }))
+
+  await expect(call('trash_project', { projectPath: standalone })).rejects.toThrow(/not in a project library/)
+  await expect(call('restore_project', { projectPath: standalone })).rejects.toThrow(/not in a project library/)
+  await expect(call('trash_project', { projectPath: path.dirname(standalone) })).rejects.toThrow(/not in a project library/)
+
+  const made = await call('create_project', { name: 'Explicit Only', workspace })
+  const prevEnv = process.env.EDITOR_PROJECT
+  process.env.EDITOR_PROJECT = made.projectPath
+  try {
+    await expect(call('trash_project', {})).rejects.toThrow(/projectPath.*required/i)
+    await expect(call('restore_project', {})).rejects.toThrow(/projectPath.*required/i)
+  } finally {
+    if (prevEnv === undefined) delete process.env.EDITOR_PROJECT
+    else process.env.EDITOR_PROJECT = prevEnv
+  }
+  expect(await getAllProjects()).toHaveLength(1)
+
+  const purgedPath = path.join(workspace, 'projects', 'purged-id', 'project.json')
+  await expect(call('restore_project', { projectPath: purgedPath })).rejects.toThrow(/does not exist/)
+  await expect(call('trash_project', { projectPath: purgedPath })).rejects.toThrow(/does not exist/)
+})
+
+test('trash_project refuses a project open in the desktop app (live PID) but allows a stale dead PID marker', async () => {
+  const made = await call('create_project', { name: 'Open Project', workspace })
+  const openMarker = path.join(path.dirname(made.projectPath), '.project-open.json')
+  const trashMarker = path.join(path.dirname(made.projectPath), '.freecut-trashed.json')
+
+  await writeFile(openMarker, JSON.stringify({ pid: process.pid, projectId: made.projectId, openedAt: Date.now() }))
+  await expect(call('trash_project', { projectPath: made.projectPath })).rejects.toThrow(
+    new RegExp(`open in the desktop app.*PID ${process.pid}`, 'i'),
+  )
+  expect(existsSync(trashMarker)).toBe(false)
+  expect((await getAllProjects()).map((p) => p.id)).toEqual([made.projectId])
+
+  const deadPid = await new Promise<number>((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore' })
+    child.on('error', reject)
+    child.on('exit', () => resolve(child.pid!))
+  })
+  await writeFile(openMarker, JSON.stringify({ pid: deadPid, projectId: made.projectId, openedAt: 1 }))
+  const trashed = await call('trash_project', { projectPath: made.projectPath })
+  expect(trashed.trashed).toBe(true)
+  expect(existsSync(trashMarker)).toBe(true)
+})
+
+test('projects({ trashed: true }) sorts newest deletion first and survives a corrupt marker', async () => {
+  const older = await call('create_project', { name: 'Alpha Old', workspace })
+  const newer = await call('create_project', { name: 'Beta New', workspace })
+  const broken = await call('create_project', { name: 'Gamma Corrupt', workspace })
+  const active = await call('create_project', { name: 'Delta Active', workspace })
+
+  await writeFile(
+    path.join(path.dirname(older.projectPath), '.freecut-trashed.json'),
+    JSON.stringify({ deletedAt: 1_700_000_000_000, originalName: 'Alpha Old' }),
+  )
+  await writeFile(
+    path.join(path.dirname(newer.projectPath), '.freecut-trashed.json'),
+    JSON.stringify({ deletedAt: 1_700_100_000_000, originalName: 'Beta New' }),
+  )
+  const brokenMarker = path.join(path.dirname(broken.projectPath), '.freecut-trashed.json')
+  await writeFile(brokenMarker, '{not valid json')
+  await utimes(brokenMarker, 1_699_000_000, 1_699_000_000)
+
+  const listed = await call('projects', { workspace, trashed: true })
+  expect(listed.projects.map((p: { projectId: string }) => p.projectId)).toEqual([
+    newer.projectId,
+    older.projectId,
+    broken.projectId,
+  ])
+  expect(listed.projects[0]).toMatchObject({
+    projectId: newer.projectId,
+    name: 'Beta New',
+    projectPath: newer.projectPath,
+    deletedAt: new Date(1_700_100_000_000).toISOString(),
+  })
+  expect(listed.projects[2]).toMatchObject({
+    projectId: broken.projectId,
+    name: 'Gamma Corrupt',
+    projectPath: broken.projectPath,
+    corruptMarker: true,
+  })
+  expect(Number.isNaN(Date.parse(listed.projects[2].deletedAt))).toBe(false)
+
+  // Filter works with trashed: true, and default list only includes active projects.
+  const filtered = await call('projects', { workspace, trashed: true, filter: 'beta' })
+  expect(filtered.projects.map((p: { projectId: string }) => p.projectId)).toEqual([newer.projectId])
+  expect((await call('projects', { workspace })).projects.map((p: { projectId: string }) => p.projectId)).toEqual([
+    active.projectId,
   ])
 })

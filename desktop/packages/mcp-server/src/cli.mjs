@@ -15,6 +15,8 @@ const POSITIONAL = {
   projects: ['filter'],
   create_project: ['name', 'files'],
   import_media: ['files'],
+  trash_project: ['projectPath'],
+  restore_project: ['projectPath'],
   run: ['projectPath'],
   frame: ['projectPath', 'frame'],
   export: ['projectPath', 'outPath'],

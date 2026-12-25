@@ -10,6 +10,7 @@ import path from 'node:path'
 const FORMAT_VERSION = '1.0'
 const MARKER = '.freecut-workspace.json'
 const TRASHED = '.freecut-trashed.json'
+const OPEN_PROJECT_MARKER = '.project-open.json'
 const DEFAULT_CANVAS = { width: 1920, height: 1080, fps: 30 }
 const THUMBNAIL_WIDTH = 320
 const ID_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -68,11 +69,12 @@ export const LIBRARY_TOOLS = [
     name: 'projects',
     title: "List the projects of the app's library",
     description:
-      "List the projects of the desktop app's library, newest first, with each one's `projectPath` for `run`, `frame` and `export`.",
+      "List the projects of the desktop app's library, newest first, with each one's `projectPath` for `run`, `frame` and `export`. Pass `trashed: true` to list trashed projects instead (newest deletion first).",
     inputSchema: {
       type: 'object',
       properties: {
         filter: { type: 'string', description: 'Only projects whose name contains this text (case ignored)' },
+        trashed: { type: 'boolean', description: 'List only trashed projects, newest deletion first (default false)' },
         workspace: WORKSPACE_ARG,
       },
     },
@@ -111,7 +113,70 @@ export const LIBRARY_TOOLS = [
       required: ['files'],
     },
   },
+  {
+    name: 'trash_project',
+    title: 'Move a library project to the trash',
+    description:
+      "Move a project of the desktop app's library to the trash without deleting any project or media files. Refuses paths outside a library or projects open in the desktop app. The app purges trashed projects after 30 days.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectPath: {
+          type: 'string',
+          description: 'Path to a library project.json or its project folder (must be explicit; does not fall back to EDITOR_PROJECT)',
+        },
+      },
+      required: ['projectPath'],
+    },
+  },
+  {
+    name: 'restore_project',
+    title: 'Restore a trashed project in the library',
+    description:
+      "Restore a trashed project of the desktop app's library so it appears in the library again.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectPath: {
+          type: 'string',
+          description: 'Path to a library project.json or its project folder (must be explicit; does not fall back to EDITOR_PROJECT)',
+        },
+      },
+      required: ['projectPath'],
+    },
+  },
 ]
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err?.code === 'EPERM'
+  }
+}
+
+/** Returns the live desktop app PID owning `.project-open.json`, or null. */
+export async function readOpenProjectPid(projectPath, { removeStale = false } = {}) {
+  const markerPath = path.join(path.dirname(projectPath), OPEN_PROJECT_MARKER)
+  let raw
+  try {
+    raw = await fs.readFile(markerPath, 'utf8')
+  } catch {
+    return null
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed && isProcessAlive(parsed.pid)) return parsed.pid
+  } catch {
+    // Corrupt marker counts as stale.
+  }
+  if (removeStale) {
+    await fs.rm(markerPath, { force: true }).catch(() => {})
+  }
+  return null
+}
 
 class CorruptJsonError extends Error {}
 
@@ -197,6 +262,7 @@ async function resolveWorkspace(explicit, { allowInit = false } = {}) {
 }
 
 const projectFile = (root, id) => path.join(root, 'projects', id, 'project.json')
+const trashedMarkerFile = (root, id) => path.join(root, 'projects', id, TRASHED)
 const linksFile = (root, id) => path.join(root, 'projects', id, 'media-links.json')
 const metadataFile = (root, id) => path.join(root, 'media', id, 'metadata.json')
 
@@ -620,9 +686,140 @@ async function importMedia(args, { editor, applyCommands, resolveProjectPath, ch
   }
 }
 
+const isValidTimestamp = (ms) => typeof ms === 'number' && Number.isFinite(ms) && !Number.isNaN(new Date(ms).getTime())
+
+async function resolveExplicitLibraryProject(rawPath, toolName) {
+  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+    throw new Error(`\`projectPath\` is required for \`${toolName}\` (does not fall back to EDITOR_PROJECT).`)
+  }
+  let candidate = path.resolve(rawPath.trim())
+  const stat = await fs.stat(candidate).catch((err) => {
+    if (err?.code === 'ENOENT') return null
+    throw err
+  })
+  if (stat?.isDirectory()) {
+    const inside = path.join(candidate, 'project.json')
+    const insideStat = await fs.stat(inside).catch((err) => {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    })
+    if (insideStat?.isFile()) {
+      candidate = inside
+    } else {
+      if (!libraryOf(inside)) {
+        throw new Error(`${candidate} is not in a project library.`)
+      }
+      throw new Error(`Project file does not exist: ${inside}`)
+    }
+  } else if (stat && !stat.isFile()) {
+    throw new Error(`Project path is not a file: ${candidate}`)
+  }
+  const library = libraryOf(candidate)
+  if (!library) {
+    throw new Error(`${candidate} is not in a project library.`)
+  }
+  return { projectPath: candidate, library }
+}
+
+/** What a trash marker says. A damaged one still counts: the project keeps its own name and the marker's file date. */
+async function readTrashMarker(root, id, doc) {
+  const file = trashedMarkerFile(root, id)
+  const marker = await readJson(file).catch(skipCorrupt)
+  const intact = isValidTimestamp(marker?.deletedAt)
+  const deletedAt = intact ? marker.deletedAt : ((await fs.stat(file).catch(() => null))?.mtimeMs ?? 0)
+  const names = [marker?.originalName, doc?.name, id]
+  return {
+    name: names.find((name) => typeof name === 'string' && name.length > 0),
+    deletedAt: new Date(deletedAt).toISOString(),
+    ...(!intact && { corruptMarker: true }),
+  }
+}
+
+async function readTrashedProjects(root) {
+  const trashed = []
+  for (const id of await listDirs(path.join(root, 'projects'))) {
+    if (!existsSync(trashedMarkerFile(root, id))) continue
+    const doc = await readJson(projectFile(root, id)).catch(() => null)
+    trashed.push({
+      projectId: id,
+      projectPath: projectFile(root, id),
+      width: doc?.metadata?.width,
+      height: doc?.metadata?.height,
+      fps: doc?.metadata?.fps,
+      ...(await readTrashMarker(root, id, doc)),
+    })
+  }
+  return trashed.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+}
+
+async function trashProject(args) {
+  const { projectPath, library } = await resolveExplicitLibraryProject(args.projectPath, 'trash_project')
+  const openPid = await readOpenProjectPid(projectPath)
+  if (openPid !== null) {
+    const err = new Error(
+      `Cannot trash project while it is open in the desktop app (PID ${openPid}). Close the project in the app first.`,
+    )
+    err.code = 'PROJECT_OPEN'
+    throw err
+  }
+  const doc = await readJson(projectPath)
+  if (!doc) throw new Error(`Project file does not exist: ${projectPath}`)
+
+  const markerPath = trashedMarkerFile(library.root, library.id)
+  const alreadyTrashed = existsSync(markerPath)
+  if (!alreadyTrashed) {
+    await writeJson(markerPath, { deletedAt: Date.now(), originalName: doc.name ?? library.id })
+  }
+  await refreshIndex(library.root)
+  return {
+    projectId: library.id,
+    projectPath,
+    trashed: true,
+    alreadyTrashed,
+    ...(await readTrashMarker(library.root, library.id, doc)),
+  }
+}
+
+async function restoreProject(args) {
+  const { projectPath, library } = await resolveExplicitLibraryProject(args.projectPath, 'restore_project')
+  const doc = await readJson(projectPath)
+  if (!doc) {
+    throw new Error(`Project file does not exist (it may have been purged): ${projectPath}`)
+  }
+
+  const markerPath = trashedMarkerFile(library.root, library.id)
+  if (!existsSync(markerPath)) {
+    return {
+      projectId: library.id,
+      name: doc.name ?? library.id,
+      projectPath,
+      restored: false,
+      wasTrashed: false,
+      message: 'Project is not in the trash.',
+    }
+  }
+
+  await retryOnBusy(() => fs.rm(markerPath, { force: true }))
+  await refreshIndex(library.root)
+  return {
+    projectId: library.id,
+    name: doc.name ?? library.id,
+    projectPath,
+    restored: true,
+    wasTrashed: true,
+  }
+}
+
 async function listProjects(args) {
+  if (args.trashed !== undefined && typeof args.trashed !== 'boolean') {
+    throw new Error('`trashed` must be a boolean.')
+  }
   const { root } = await resolveWorkspace(args.workspace)
   const filter = String(args.filter ?? '').trim().toLowerCase()
+  if (args.trashed === true) {
+    const projects = await readTrashedProjects(root)
+    return { workspace: root, projects: projects.filter((p) => p.name.toLowerCase().includes(filter)) }
+  }
   const projects = (await readProjects(root)).filter((p) => String(p.name ?? '').toLowerCase().includes(filter))
   return {
     workspace: root,
@@ -638,7 +835,13 @@ async function listProjects(args) {
   }
 }
 
-const HANDLERS = { projects: listProjects, create_project: createProject, import_media: importMedia }
+const HANDLERS = {
+  projects: listProjects,
+  create_project: createProject,
+  import_media: importMedia,
+  trash_project: trashProject,
+  restore_project: restoreProject,
+}
 
 /** `host` runs the native `editor` (`editor(args) -> { stdout }`) and applies typed commands to a project file. */
 export async function handleLibraryCall(name, args, host) {
