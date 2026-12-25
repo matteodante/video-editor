@@ -619,23 +619,23 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     ipcMain.handle(ENGINE_RAM_PREVIEW_CHANNEL, async (_e, from: number, end?: number, request?: number) =>
       (await host?.ramPreview(from, end, request)) ?? 0,
     )
-    ipcMain.handle(ENGINE_CACHE_STATUS_CHANNEL, async () =>
-      host
-        ? host.cacheStatus()
-        : {
-            cachedRanges: [],
-            cachedFrames: 0,
-            budgetBytes: 0,
-            usedBytes: 0,
-            active: false,
-            state: 'idle',
-            currentFrame: null,
-            rangeStart: 0,
-            rangeEnd: 0,
-            totalFrames: 0,
-            version: 0,
-          },
-    )
+    ipcMain.handle(ENGINE_CACHE_STATUS_CHANNEL, async () => {
+      const empty = {
+        cachedRanges: [],
+        cachedFrames: 0,
+        budgetBytes: 0,
+        usedBytes: 0,
+        active: false,
+        state: 'idle',
+        currentFrame: null,
+        rangeStart: 0,
+        rangeEnd: 0,
+        totalFrames: 0,
+        version: 0,
+      }
+      if (!host) return empty
+      return host.cacheStatus().catch(() => empty)
+    })
     ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => { await host?.clearRamCache() })
     ipcMain.handle(ENGINE_CLOSE_CHANNEL, async () => { await host?.close() })
     registerDocumentIpc(ipcMain, () => host, mergeMedia)
