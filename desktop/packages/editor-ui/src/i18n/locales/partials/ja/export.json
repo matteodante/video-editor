@@ -14,7 +14,8 @@
       "fileSizeLabel": "サイズ",
       "savedTo": "{{path}} に保存しました",
       "timeTakenLabel": "経過時間",
-      "videoSuccess": "動画のダウンロード準備が整いました。"
+      "videoSuccess": "動画のダウンロード準備が整いました。",
+      "showInFolder": "フォルダーに表示"
     },
     "dialog": {
       "descCancelled": "書き出しが完了する前にキャンセルされました。",
@@ -39,7 +40,8 @@
       "framesLabel": "フレーム",
       "keepTabOpen": "書き出しが完了するまでアプリを開いたままにしてください。",
       "preparing": "準備中…",
-      "rendering": "レンダリング中…"
+      "rendering": "レンダリング中…",
+      "aboutLeft": "残り約 {{time}}"
     },
     "settings": {
       "audio": "オーディオ",

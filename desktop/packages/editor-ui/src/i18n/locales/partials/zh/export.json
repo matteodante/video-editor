@@ -14,7 +14,8 @@
       "fileSizeLabel": "大小",
       "savedTo": "已保存到 {{path}}",
       "timeTakenLabel": "用时",
-      "videoSuccess": "视频已准备好下载。"
+      "videoSuccess": "视频已准备好下载。",
+      "showInFolder": "在文件夹中显示"
     },
     "dialog": {
       "descCancelled": "导出在完成前已被取消。",
@@ -39,7 +40,8 @@
       "framesLabel": "帧",
       "keepTabOpen": "导出完成前请保持应用打开。",
       "preparing": "正在准备…",
-      "rendering": "正在渲染…"
+      "rendering": "正在渲染…",
+      "aboutLeft": "剩余约 {{time}}"
     },
     "settings": {
       "audio": "音频",

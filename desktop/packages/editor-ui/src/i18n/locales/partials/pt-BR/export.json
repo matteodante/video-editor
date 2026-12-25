@@ -14,7 +14,8 @@
       "fileSizeLabel": "Tamanho",
       "savedTo": "Salvo em {{path}}",
       "timeTakenLabel": "Tempo",
-      "videoSuccess": "Seu vídeo está pronto para download."
+      "videoSuccess": "Seu vídeo está pronto para download.",
+      "showInFolder": "Mostrar na pasta"
     },
     "dialog": {
       "descCancelled": "A exportação foi cancelada antes de terminar.",
@@ -39,7 +40,8 @@
       "framesLabel": "Quadros",
       "keepTabOpen": "Mantenha o aplicativo aberto até a exportação terminar.",
       "preparing": "Preparando…",
-      "rendering": "Renderizando…"
+      "rendering": "Renderizando…",
+      "aboutLeft": "Cerca de {{time}} restantes"
     },
     "settings": {
       "audio": "Áudio",

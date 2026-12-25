@@ -2,6 +2,7 @@ import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timelin
 import type { Transition } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { AudioEqSettings } from '@/types/audio'
+import { i18n } from '@/i18n'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { DEFAULT_FPS } from '@/shared/timeline/defaults'
 import { useMarkersStore } from '../markers-store'
@@ -38,7 +39,9 @@ export interface ExportableSequence extends Scene3dFields {
   markers: ProjectMarker[]
 }
 
-const MAIN_LABEL = 'Main Timeline'
+function getMainTimelineLabel(): string {
+  return i18n.t('timeline.breadcrumbs.mainTimeline', { defaultValue: 'Main Timeline' })
+}
 
 function furthestItemEnd(items: TimelineItem[]): number {
   if (items.length === 0) return 0
@@ -46,26 +49,35 @@ function furthestItemEnd(items: TimelineItem[]): number {
 }
 
 export function getActiveExportSequenceId(): string | null {
-  return getActiveTabId(useCompositionNavigationStore.getState().breadcrumbs)
+  return useCompositionNavigationStore.getState().activeCompositionId
 }
 
 export function listExportableSequences(): Array<{ id: string | null; name: string }> {
   const compositionsState = useCompositionsStore.getState()
   const compositionById = compositionsState.compositionById
   const topLevelSequenceIds = useSequencesStore.getState().topLevelSequenceIds
-  const listedIds = new Set(topLevelSequenceIds)
-  return [
-    { id: null, name: MAIN_LABEL },
+  const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const listedIds = new Set<string>(topLevelSequenceIds)
+  const options: Array<{ id: string | null; name: string }> = [
+    { id: null, name: getMainTimelineLabel() },
     ...topLevelSequenceIds.flatMap((id) => {
       const comp = compositionById[id]
       return comp ? [{ id, name: comp.name }] : []
     }),
-    ...compositionsState.compositions.flatMap((composition) =>
-      composition.editorKind === 'composite-2d' && !listedIds.has(composition.id)
-        ? [{ id: composition.id, name: composition.name }]
-        : [],
-    ),
   ]
+  for (const composition of compositionsState.compositions) {
+    if (composition.editorKind === 'composite-2d' && !listedIds.has(composition.id)) {
+      listedIds.add(composition.id)
+      options.push({ id: composition.id, name: composition.name })
+    }
+  }
+  if (activeCompositionId && !listedIds.has(activeCompositionId)) {
+    const activeComp = compositionById[activeCompositionId]
+    if (activeComp) {
+      options.push({ id: activeComp.id, name: activeComp.name })
+    }
+  }
+  return options
 }
 
 export function getEffectiveCompositionsForExport(): SubComposition[] {
@@ -148,7 +160,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     const busAudioEq = heldRoot ? heldRoot.busAudioEq : playback.busAudioEq
     return {
       id: null,
-      name: MAIN_LABEL,
+      name: getMainTimelineLabel(),
       tracks: root.tracks,
       items: root.items,
       transitions: root.transitions,

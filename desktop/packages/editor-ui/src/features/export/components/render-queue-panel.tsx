@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import {
@@ -8,6 +9,7 @@ import {
   ChevronUp,
   Clock,
   FolderCheck,
+  FolderOpen,
   Loader2,
   Pause,
   Play,
@@ -175,6 +177,32 @@ function JobRow({ job }: { job: RenderJob }) {
               <X className="h-4 w-4" />
             </Button>
           )}
+
+          {job.status === 'completed' &&
+            job.savedPath &&
+            typeof window !== 'undefined' &&
+            window.editorHost?.files?.showItemInFolder && (
+              <Button
+                variant="default"
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-xs"
+                data-testid="render-queue-show-in-folder"
+                onClick={() => {
+                  const reveal = window.editorHost?.files?.showItemInFolder
+                  if (!reveal || !job.savedPath) return
+                  void reveal(job.savedPath)
+                    .then((res) => {
+                      if (!res.ok) toast.error(t('media.card.fileMissingOnDisk'))
+                    })
+                    .catch(() => {
+                      toast.error(t('media.card.fileMissingOnDisk'))
+                    })
+                }}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                {t('export.complete.showInFolder')}
+              </Button>
+            )}
 
           {isFinished && (
             <Button

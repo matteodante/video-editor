@@ -41,6 +41,30 @@ function isAudioFile(name: string): boolean {
 function ExportFileRow({ entry, onChanged }: { entry: ExportFileEntry; onChanged: () => void }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
+  const canReveal = Boolean(
+    typeof window !== 'undefined' &&
+      window.editorHost?.files?.showItemInFolder &&
+      window.editorHost?.workspace?.resolvePath,
+  )
+
+  const handleShowInFolder = async () => {
+    const showItemInFolder = window.editorHost?.files?.showItemInFolder
+    const resolvePath = window.editorHost?.workspace?.resolvePath
+    if (!showItemInFolder || !resolvePath) return
+    setBusy(true)
+    try {
+      const absPath = await resolvePath(entry.path.join('/'))
+      const res = await showItemInFolder(absPath)
+      if (!res.ok) {
+        toast.error(t('media.card.fileMissingOnDisk'))
+        onChanged()
+      }
+    } catch {
+      toast.error(t('media.card.fileMissingOnDisk'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const handleDownload = async () => {
     setBusy(true)
@@ -93,17 +117,31 @@ function ExportFileRow({ entry, onChanged }: { entry: ExportFileEntry; onChanged
         </div>
       </div>
       <div className="flex flex-shrink-0 items-center gap-0.5">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          disabled={busy}
-          onClick={handleDownload}
-          aria-label={t('export.renderQueue.download')}
-          data-tooltip={t('export.renderQueue.download')}
-        >
-          <Download className="h-4 w-4" />
-        </Button>
+        {canReveal ? (
+          <Button
+            variant="default"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs"
+            disabled={busy}
+            data-testid="export-row-show-in-folder"
+            onClick={() => void handleShowInFolder()}
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            {t('export.complete.showInFolder')}
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            disabled={busy}
+            onClick={handleDownload}
+            aria-label={t('export.renderQueue.download')}
+            data-tooltip={t('export.renderQueue.download')}
+          >
+            <Download className="h-4 w-4" />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"

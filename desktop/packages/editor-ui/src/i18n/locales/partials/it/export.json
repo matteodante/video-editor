@@ -14,7 +14,8 @@
       "fileSizeLabel": "Dimensione",
       "savedTo": "Salvato in {{path}}",
       "timeTakenLabel": "Tempo",
-      "videoSuccess": "Il tuo video è pronto per essere scaricato."
+      "videoSuccess": "Il tuo video è pronto per essere scaricato.",
+      "showInFolder": "Mostra nella cartella"
     },
     "dialog": {
       "descCancelled": "L'esportazione è stata annullata prima di terminare.",
@@ -39,7 +40,8 @@
       "framesLabel": "Fotogrammi",
       "keepTabOpen": "Tieni aperta l’app fino al termine dell’esportazione.",
       "preparing": "Preparazione…",
-      "rendering": "Rendering in corso…"
+      "rendering": "Rendering in corso…",
+      "aboutLeft": "Circa {{time}} rimanenti"
     },
     "settings": {
       "audio": "Audio",
