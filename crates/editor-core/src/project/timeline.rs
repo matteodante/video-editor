@@ -450,7 +450,7 @@ impl Timeline {
             || self.markers.iter().any(|m| m.id == id)
     }
 
-    fn track_visible(&self, track_id: &str) -> bool {
+    pub fn track_visible(&self, track_id: &str) -> bool {
         self.tracks
             .iter()
             .find(|t| t.id == track_id)

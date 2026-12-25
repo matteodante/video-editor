@@ -264,3 +264,219 @@ fn texture_pool_waits_for_gpu_above_live_ceiling() {
     drop(t2);
     assert_eq!(pool.live_bytes(), 0);
 }
+
+#[test]
+fn nested_2d_covering_placed_fast_path_skips_subcomp_blit_and_is_bit_identical() {
+    let gpu = Gpu::new(false).expect("GPU");
+    let raw = format!(
+        r##"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "id": "nested-covering-fast",
+            "name": "Nested 2D Covering Fast Path",
+            "metadata": {{
+                "width": 256,
+                "height": 144,
+                "fps": 30,
+                "backgroundColor": "#000000",
+                "workingFormat": "float16"
+            }},
+            "timeline": {{
+                "tracks": [
+                    {{ "id": "t-main", "name": "V1", "kind": "video", "visible": true, "muted": false, "locked": false, "solo": false, "volume": 0, "order": 0 }}
+                ],
+                "items": [
+                    {{
+                        "id": "outer-comp",
+                        "type": "composition",
+                        "trackId": "t-main",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "label": "Nested",
+                        "compositionId": "sub-1",
+                        "compositionWidth": 256,
+                        "compositionHeight": 144,
+                        "sourceStart": 0,
+                        "speed": 1,
+                        "transform": {{ "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }}
+                    }}
+                ],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [
+                    {{
+                        "id": "sub-1",
+                        "name": "Sub 256x144",
+                        "width": 256,
+                        "height": 144,
+                        "fps": 30,
+                        "durationInFrames": 30,
+                        "tracks": [
+                            {{ "id": "t-sub", "name": "V1", "kind": "video", "visible": true, "muted": false, "locked": false, "solo": false, "volume": 0, "order": 0 }}
+                        ],
+                        "items": [
+                            {{
+                                "id": "inner-clip",
+                                "type": "video",
+                                "trackId": "t-sub",
+                                "from": 0,
+                                "durationInFrames": 30,
+                                "label": "Inner",
+                                "mediaId": "m-1",
+                                "sourceStart": 0,
+                                "sourceDuration": 30,
+                                "speed": 1,
+                                "transform": {{ "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }}
+                            }}
+                        ],
+                        "transitions": [],
+                        "keyframes": []
+                    }}
+                ]
+            }}
+        }}"##
+    );
+    let project = Project::parse(&raw).expect("parse nested project");
+    let fixture =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let mut media_paths = HashMap::new();
+    media_paths.insert("m-1".to_string(), fixture);
+
+    let render_once = |with_cache: bool| -> (Vec<u8>, usize) {
+        let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
+        let format = editor_gpu::working::texture_format(working);
+        let pool = TexturePool::with_budget_bytes(64 * 1024 * 1024);
+        let compositor = Compositor::with_pool(&gpu.device, format, working, pool.clone());
+        let importer = Importer::new(&gpu).expect("importer");
+        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media_paths.clone())
+            .with_frame_cache_bytes(0)
+            .with_working_format(working);
+        let node_cache = with_cache.then(|| {
+            editor_engine::render_graph::TwoTierNodeCache::with_vram_budget(32 * 1024 * 1024)
+        });
+        let frames =
+            |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
+        let orig = |m: &str| videos.original_path(m);
+        let kit = VideoKit {
+            frames: &frames,
+            frame_from_path: None,
+            original_path: Some(&orig),
+            resolved_path: None,
+            stages: None,
+            queue: Some(&gpu.queue),
+            retime: None,
+            require_providers: false,
+        };
+        let empty_pics = |_: &str| None;
+        let drawer = FrameDrawer {
+            device: &gpu.device,
+            queue: Some(&gpu.queue),
+            compositor: &compositor,
+            format,
+            project: &project,
+            pictures: &empty_pics,
+            place: &place,
+            text: None,
+            lottie: None,
+            transitions: None,
+            effects: None,
+            pin: None,
+            video: Some(&kit),
+            media_paths: None,
+            node_cache: node_cache.as_ref(),
+            svg_cache: None,
+            color: None,
+        };
+
+        let size = (256u32, 144u32);
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("covering-placed-check"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let bpp = editor_gpu::pool::bytes_per_texel(format) as u32;
+        let row = (size.0 * bpp).div_ceil(256) * 256;
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("covering-placed-readback"),
+            size: u64::from(row * size.1),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let (placed, _) = drawer
+            .layers_with_passes(&mut enc, 5, size, true, Default::default(), None)
+            .expect("layers_with_passes");
+        let layers = drawer.resolve(&placed).expect("resolve");
+        drawer
+            .composite_frame(
+                &mut enc,
+                &target,
+                &layers,
+                editor_engine::color_kit::OutputTarget::Sdr,
+            )
+            .expect("composite");
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(size.1),
+                },
+            },
+            wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let made = pool.made();
+        drop(layers);
+        drop(placed);
+        gpu.queue.submit([enc.finish()]);
+        videos.retire(&gpu.queue);
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let mapped = slice.get_mapped_range().expect("mapped");
+        let mut raw_pixels = Vec::with_capacity((size.0 * size.1 * bpp) as usize);
+        for y in 0..size.1 {
+            let at = (y * row) as usize;
+            raw_pixels.extend_from_slice(&mapped[at..at + (size.0 * bpp) as usize]);
+        }
+        drop(mapped);
+        readback.unmap();
+        (raw_pixels, made)
+    };
+
+    let (fast_rgba, fast_made) = render_once(false);
+    let (cached_rgba, cached_made) = render_once(true);
+    assert_eq!(
+        fast_rgba, cached_rgba,
+        "2D covering_placed fast path must produce bit-identical pixels"
+    );
+    assert!(
+        fast_made < cached_made,
+        "2D covering_placed fast path (made={fast_made}) must allocate fewer pool textures than composited path (made={cached_made})"
+    );
+}
