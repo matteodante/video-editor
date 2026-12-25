@@ -410,6 +410,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/hooks/use-store-pending-drafts.ts` | `v2` | stores typed text when the selection changes or the page ends |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/keyed-and-stored.ts` | `v2` | keys for the animated part of an edit and stored values for the rest, as one undo step |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.tsx` | `v2` | plain number input that stores what was typed as one undo step |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/draft-number-field.test.tsx` | `v2` | Vitest specs for DraftNumberField commit, blur, and Escape cancel |
+| `desktop/packages/editor-ui/src/features/editor/components/unsaved-changes-dialog.test.tsx` | `v2` | Vitest specs keeping UnsavedChangesDialog open when saving fails |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/replace-media-actions.test.ts` | `v2` | Vitest specs for Replace media extension hooks and linked-clip clearing |
 | `desktop/packages/editor-ui/src/shared/ui/property-controls/unit-color-field.tsx` | `v2` | the shared colour picker for colours stored as channels from 0 to 1 |
 | `desktop/packages/editor-ui/src/shared/utils/unit-color.ts` | `v2` | hex codes to and from channels from 0 to 1 |
 | `desktop/packages/editor-ui/src/shared/utils/unit-color.test.ts` | `v2` | Vitest specs for the hex conversion |

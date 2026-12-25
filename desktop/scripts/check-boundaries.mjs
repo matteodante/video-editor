@@ -80,7 +80,7 @@ const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([])
 
 const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/config/hotkeys.ts', 906],
-  ['packages/editor-ui/src/features/editor/components/ai-panel.tsx', 1433],
+  ['packages/editor-ui/src/features/editor/components/ai-panel.tsx', 1360],
   ['packages/editor-ui/src/features/editor/components/animate-workspace/animation-preset-library.tsx', 998],
   ['packages/editor-ui/src/features/editor/components/audio-meter-panel.tsx', 1363],
   ['packages/editor-ui/src/features/editor/components/audio-meter-utils.ts', 1207],
