@@ -385,13 +385,13 @@ interface PuppetWarpStoreState {
   selectPin: (pinId: string | null) => void
   addPin: (pos: [number, number], kind?: PuppetPinKind) => PuppetPinItem
   movePin: (pinId: string, pos: [number, number]) => void
-  updatePin: (pinId: string, patch: Partial<PuppetPinItem>) => void
+  updatePin: (pinId: string, patch: Partial<PuppetPinItem>, options?: { live?: boolean }) => void
   removePin: (pinId: string) => void
   resetPins: () => void
-  setMeshSettings: (patch: Partial<PuppetMeshSettings>) => void
+  setMeshSettings: (patch: Partial<PuppetMeshSettings>, options?: { live?: boolean }) => void
   setMeshPreview: (preview: PuppetMeshPreview | null) => void
 
-  setMeshWarpSize: (rows: number, cols: number) => void
+  setMeshWarpSize: (rows: number, cols: number, options?: { live?: boolean }) => void
   moveMeshWarpPoint: (index: number, position: [number, number]) => void
   resetMeshWarp: () => void
 
@@ -578,11 +578,11 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
     persistWarpMode('puppet', get, set)
   },
 
-  updatePin: (pinId, patch) => {
+  updatePin: (pinId, patch, options) => {
     set((state) => ({
       pins: state.pins.map((pin) => (pin.id === pinId ? { ...pin, ...patch } : pin)),
     }))
-    persistWarpMode('puppet', get, set)
+    if (!options?.live) persistWarpMode('puppet', get, set)
   },
 
   removePin: (pinId) => {
@@ -605,7 +605,7 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
     persistWarpMode('puppet', get, set)
   },
 
-  setMeshSettings: (patch) => {
+  setMeshSettings: (patch, options) => {
     set((state) => ({
       meshSettings: {
         ...state.meshSettings,
@@ -619,9 +619,10 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
       },
     }))
     if (
-      patch.density !== undefined ||
-      patch.expansionPx !== undefined ||
-      patch.alphaThreshold !== undefined
+      !options?.live &&
+      (patch.density !== undefined ||
+        patch.expansionPx !== undefined ||
+        patch.alphaThreshold !== undefined)
     ) {
       persistWarpMode('puppet', get, set, ['density', 'expansionPx', 'alphaThreshold'])
     }
@@ -629,11 +630,11 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
 
   setMeshPreview: (meshPreview) => set({ meshPreview }),
 
-  setMeshWarpSize: (rows, cols) => {
+  setMeshWarpSize: (rows, cols, options) => {
     set({
       meshWarpGrid: createIdentityMeshWarpGrid(rows, cols),
     })
-    persistWarpMode('mesh-warp', get, set, ['rows', 'cols'])
+    if (!options?.live) persistWarpMode('mesh-warp', get, set, ['rows', 'cols'])
   },
 
   moveMeshWarpPoint: (index, position) => {

@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DraftNumberField, SliderInput } from '@/shared/ui/property-controls'
 import { usePuppetWarpStore } from './puppet-store'
 import {
   LIQUIFY_BRUSHES,
@@ -144,34 +145,33 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.mesh.density')}: {meshSettings.density}
-              </span>
-              <input
-                type="range"
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground">{t('puppet.mesh.density')}</span>
+              <SliderInput
                 data-testid="puppet-mesh-density"
+                aria-label={t('puppet.mesh.density')}
                 min={2}
                 max={64}
                 step={1}
                 value={meshSettings.density}
-                onChange={(e) => setMeshSettings({ density: Number(e.target.value) })}
+                onLiveChange={(v) => setMeshSettings({ density: v }, { live: true })}
+                onChange={(v) => setMeshSettings({ density: v })}
               />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.mesh.expansion')}: {meshSettings.expansionPx}px
-              </span>
-              <input
-                type="range"
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground">{t('puppet.mesh.expansion')}</span>
+              <SliderInput
                 data-testid="puppet-mesh-expansion"
+                aria-label={t('puppet.mesh.expansion')}
                 min={0}
                 max={32}
                 step={0.5}
+                unit="px"
                 value={meshSettings.expansionPx}
-                onChange={(e) => setMeshSettings({ expansionPx: Number(e.target.value) })}
+                onLiveChange={(v) => setMeshSettings({ expansionPx: v }, { live: true })}
+                onChange={(v) => setMeshSettings({ expansionPx: v })}
               />
-            </label>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2">
@@ -236,102 +236,90 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
               <span className="font-medium text-foreground">{selectedPin.name}</span>
               {selectedPin.kind === 'bend' && (
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-muted-foreground">
-                      {t('puppet.pinProps.rotation')}: {selectedPin.rotationDeg}°
-                    </span>
-                    <input
-                      type="range"
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">{t('puppet.pinProps.rotation')}</span>
+                    <SliderInput
+                      aria-label={t('puppet.pinProps.rotation')}
                       min={-180}
                       max={180}
                       step={1}
+                      unit="°"
                       value={selectedPin.rotationDeg}
-                      onChange={(e) =>
-                        updatePin(selectedPin.id, { rotationDeg: Number(e.target.value) })
-                      }
+                      onLiveChange={(v) => updatePin(selectedPin.id, { rotationDeg: v }, { live: true })}
+                      onChange={(v) => updatePin(selectedPin.id, { rotationDeg: v })}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-muted-foreground">
-                      {t('puppet.pinProps.scale')}: {selectedPin.scale.toFixed(2)}x
-                    </span>
-                    <input
-                      type="range"
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">{t('puppet.pinProps.scale')}</span>
+                    <SliderInput
+                      aria-label={t('puppet.pinProps.scale')}
                       min={0.2}
                       max={3}
                       step={0.05}
+                      unit="x"
                       value={selectedPin.scale}
-                      onChange={(e) => updatePin(selectedPin.id, { scale: Number(e.target.value) })}
+                      onLiveChange={(v) => updatePin(selectedPin.id, { scale: v }, { live: true })}
+                      onChange={(v) => updatePin(selectedPin.id, { scale: v })}
                     />
-                  </label>
+                  </div>
                 </div>
               )}
               {selectedPin.kind === 'starch' && (
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-muted-foreground">
-                      {t('puppet.pinProps.amount')}: {selectedPin.starchAmount.toFixed(1)}
-                    </span>
-                    <input
-                      type="range"
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">{t('puppet.pinProps.amount')}</span>
+                    <SliderInput
+                      aria-label={t('puppet.pinProps.amount')}
                       min={0}
                       max={20}
                       step={0.5}
                       value={selectedPin.starchAmount}
-                      onChange={(e) =>
-                        updatePin(selectedPin.id, { starchAmount: Number(e.target.value) })
-                      }
+                      onLiveChange={(v) => updatePin(selectedPin.id, { starchAmount: v }, { live: true })}
+                      onChange={(v) => updatePin(selectedPin.id, { starchAmount: v })}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-muted-foreground">
-                      {t('puppet.pinProps.extent')}: {Math.round(selectedPin.starchExtent)}px
-                    </span>
-                    <input
-                      type="range"
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">{t('puppet.pinProps.extent')}</span>
+                    <SliderInput
+                      aria-label={t('puppet.pinProps.extent')}
                       min={10}
                       max={300}
                       step={5}
+                      unit="px"
                       value={selectedPin.starchExtent}
-                      onChange={(e) =>
-                        updatePin(selectedPin.id, { starchExtent: Number(e.target.value) })
-                      }
+                      onLiveChange={(v) => updatePin(selectedPin.id, { starchExtent: v }, { live: true })}
+                      onChange={(v) => updatePin(selectedPin.id, { starchExtent: v })}
                     />
-                  </label>
+                  </div>
                 </div>
               )}
               {selectedPin.kind === 'overlap' && (
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-muted-foreground">
-                      {t('puppet.pinProps.inFront')}: {selectedPin.overlapDepth.toFixed(1)}
-                    </span>
-                    <input
-                      type="range"
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">{t('puppet.pinProps.inFront')}</span>
+                    <SliderInput
+                      aria-label={t('puppet.pinProps.inFront')}
                       min={-50}
                       max={50}
                       step={1}
                       value={selectedPin.overlapDepth}
-                      onChange={(e) =>
-                        updatePin(selectedPin.id, { overlapDepth: Number(e.target.value) })
-                      }
+                      onLiveChange={(v) => updatePin(selectedPin.id, { overlapDepth: v }, { live: true })}
+                      onChange={(v) => updatePin(selectedPin.id, { overlapDepth: v })}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-muted-foreground">
-                      {t('puppet.pinProps.extent')}: {Math.round(selectedPin.overlapExtent)}px
-                    </span>
-                    <input
-                      type="range"
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">{t('puppet.pinProps.extent')}</span>
+                    <SliderInput
+                      aria-label={t('puppet.pinProps.extent')}
                       min={10}
                       max={300}
                       step={5}
+                      unit="px"
                       value={selectedPin.overlapExtent}
-                      onChange={(e) =>
-                        updatePin(selectedPin.id, { overlapExtent: Number(e.target.value) })
-                      }
+                      onLiveChange={(v) => updatePin(selectedPin.id, { overlapExtent: v }, { live: true })}
+                      onChange={(v) => updatePin(selectedPin.id, { overlapExtent: v })}
                     />
-                  </label>
+                  </div>
                 </div>
               )}
             </div>
@@ -342,34 +330,32 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
       {toolMode === 'mesh-warp' && (
         <div className="flex flex-col gap-2" data-testid="warp-section-mesh-warp">
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.meshWarp.rows')}: {meshWarpGrid.rows}
-              </span>
-              <input
-                type="range"
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground">{t('puppet.meshWarp.rows')}</span>
+              <SliderInput
                 data-testid="mesh-warp-rows"
+                aria-label={t('puppet.meshWarp.rows')}
                 min={1}
                 max={16}
                 step={1}
                 value={meshWarpGrid.rows}
-                onChange={(e) => setMeshWarpSize(Number(e.target.value), meshWarpGrid.cols)}
+                onLiveChange={(v) => setMeshWarpSize(Math.round(v), meshWarpGrid.cols, { live: true })}
+                onChange={(v) => setMeshWarpSize(Math.round(v), meshWarpGrid.cols)}
               />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.meshWarp.cols')}: {meshWarpGrid.cols}
-              </span>
-              <input
-                type="range"
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground">{t('puppet.meshWarp.cols')}</span>
+              <SliderInput
                 data-testid="mesh-warp-cols"
+                aria-label={t('puppet.meshWarp.cols')}
                 min={1}
                 max={16}
                 step={1}
                 value={meshWarpGrid.cols}
-                onChange={(e) => setMeshWarpSize(meshWarpGrid.rows, Number(e.target.value))}
+                onLiveChange={(v) => setMeshWarpSize(meshWarpGrid.rows, Math.round(v), { live: true })}
+                onChange={(v) => setMeshWarpSize(meshWarpGrid.rows, Math.round(v))}
               />
-            </label>
+            </div>
           </div>
           <button
             type="button"
@@ -394,21 +380,19 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
                     {t(`puppet.bezierWarp.handles.${key}`)}
                   </span>
                   <div className="flex gap-1">
-                    <input
-                      type="number"
+                    <DraftNumberField
                       step={0.05}
                       aria-label={`${key} X`}
-                      className="w-full rounded border border-border bg-background px-1 py-0.5"
-                      value={Number(pt[0].toFixed(2))}
-                      onChange={(e) => setBezierHandle(key, [Number(e.target.value), pt[1]])}
+                      className="w-full rounded border border-border bg-background px-1 py-0.5 font-mono tabular-nums"
+                      value={pt[0]}
+                      onCommit={(next) => setBezierHandle(key, [next, pt[1]])}
                     />
-                    <input
-                      type="number"
+                    <DraftNumberField
                       step={0.05}
                       aria-label={`${key} Y`}
-                      className="w-full rounded border border-border bg-background px-1 py-0.5"
-                      value={Number(pt[1].toFixed(2))}
-                      onChange={(e) => setBezierHandle(key, [pt[0], Number(e.target.value)])}
+                      className="w-full rounded border border-border bg-background px-1 py-0.5 font-mono tabular-nums"
+                      value={pt[1]}
+                      onCommit={(next) => setBezierHandle(key, [pt[0], next])}
                     />
                   </div>
                 </div>

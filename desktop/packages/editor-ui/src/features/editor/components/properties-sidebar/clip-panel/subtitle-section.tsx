@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Captions } from 'lucide-react'
 import { i18n } from '@/i18n'
 
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { updateItem, updateItems, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -490,37 +490,31 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
         <Label className="sr-only" htmlFor={`cue-${cueId}-start`}>
           {t('editor.subtitleSection.start')}
         </Label>
-        <Input
+        <DraftNumberField
           id={`cue-${cueId}-start`}
-          type="number"
-          step="0.01"
-          min="0"
-          value={Number(startSeconds.toFixed(3))}
-          onChange={(event) => {
-            const value = Number(event.target.value)
-            if (!Number.isFinite(value)) return
+          step={0.01}
+          min={0}
+          value={startSeconds}
+          onCommit={(value) => {
             const clamped = Math.max(0, Math.min(value, endSeconds - MIN_CUE_DURATION_SECONDS))
             onChange(cueId, { startSeconds: clamped })
           }}
-          className="h-6 w-28 text-right text-xs tabular-nums"
+          className="flex h-6 w-28 rounded-md border border-input bg-transparent px-2 py-0.5 text-right font-mono text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
         />
         <span className="text-[10px] text-muted-foreground">→</span>
         <Label className="sr-only" htmlFor={`cue-${cueId}-end`}>
           {t('editor.subtitleSection.end')}
         </Label>
-        <Input
+        <DraftNumberField
           id={`cue-${cueId}-end`}
-          type="number"
-          step="0.01"
-          min="0"
-          value={Number(endSeconds.toFixed(3))}
-          onChange={(event) => {
-            const value = Number(event.target.value)
-            if (!Number.isFinite(value)) return
+          step={0.01}
+          min={0}
+          value={endSeconds}
+          onCommit={(value) => {
             const clamped = Math.max(startSeconds + MIN_CUE_DURATION_SECONDS, value)
             onChange(cueId, { endSeconds: clamped })
           }}
-          className="h-6 w-28 text-right text-xs tabular-nums"
+          className="flex h-6 w-28 rounded-md border border-input bg-transparent px-2 py-0.5 text-right font-mono text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
         />
       </div>
       <textarea
