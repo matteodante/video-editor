@@ -37,7 +37,10 @@
       "emptyAngle": "Angle {{number}} (Empty)",
       "programBadge": "PGM",
       "shortcutHint": "Press 1–9 or click any camera cell to cut live",
-      "activeAngleStatus": "Active: Cam {{number}} {{label}}"
+      "activeAngleStatus": "Active: Cam {{number}} {{label}}",
+      "cutStripLabel": "Cuts",
+      "rollCutHint": "Drag a cut to roll it",
+      "rollCutHandle": "Roll cut {{index}} (frame {{frame}})"
     },
     "actions": {
       "cancel": "Cancel",

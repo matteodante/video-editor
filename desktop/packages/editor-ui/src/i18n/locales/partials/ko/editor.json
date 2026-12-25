@@ -381,7 +381,9 @@
       "directionTop": "위",
       "directionBottom": "아래",
       "resetParam": "{{label}} 재설정",
-      "paramColorAria": "{{label}} 색상"
+      "paramColorAria": "{{label}} 색상",
+      "easeCustom": "사용자 지정",
+      "customCurveTitle": "사용자 지정 전환 곡선"
     },
     "propertiesSidebar": {
       "title": "속성",

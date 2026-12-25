@@ -37,7 +37,10 @@
       "emptyAngle": "机位 {{number}}（空）",
       "programBadge": "PGM",
       "shortcutHint": "按数字键 1–9 或点击任意机位画面即可实时切换",
-      "activeAngleStatus": "当前机位：Cam {{number}} {{label}}"
+      "activeAngleStatus": "当前机位：Cam {{number}} {{label}}",
+      "cutStripLabel": "切换点",
+      "rollCutHint": "拖动切换点以滚动编辑",
+      "rollCutHandle": "滚动切换点 {{index}}（第 {{frame}} 帧）"
     },
     "actions": {
       "cancel": "取消",

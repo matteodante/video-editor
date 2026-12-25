@@ -36,6 +36,13 @@
       "pq": "HDR PQ (Rec.2100, 10비트 HEVC)",
       "hlg": "HDR HLG (Rec.2100, 10비트 HEVC)",
       "needsConfig": "HDR 내보내기에는 구성에 Rec.2100 디스플레이가 있는 색상 관리 프로젝트가 필요합니다."
+    },
+    "workingFormat": {
+      "label": "작업 정밀도",
+      "float16": "16비트 부동소수점",
+      "float32": "32비트 부동소수점",
+      "lockedByColorManagement": "색상 관리에는 32비트 정밀도가 필요합니다. 16비트로 돌아가려면 색상 관리를 끄세요.",
+      "gpuFallback": "GPU가 32비트 부동소수점 필터링을 지원하지 않으면 엔진이 자동으로 16비트로 대체합니다."
     }
   }
 }

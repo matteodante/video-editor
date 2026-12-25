@@ -14,18 +14,12 @@ import {
 } from '@/features/editor/deps/timeline-store'
 import { useSelectionStore } from '@/shared/state/selection'
 import { PropertySection, PropertyRow, SliderInput } from '../components'
+import { TransitionBezierPopover } from './transition-bezier-popover'
 import type { SelectionState, SelectionActions } from '@/shared/state/selection'
 import {
-  TRANSITION_CONFIGS,
-  type Transition,
-  type TransitionPresentation,
-  type TransitionTiming,
-  type WipeDirection,
-  type SlideDirection,
-  type FlipDirection,
-  type PresentationConfig,
-  type TransitionDefinition,
-  type TransitionParameterDefinition,
+  TRANSITION_CONFIGS, type Transition, type TransitionPresentation, type TransitionTiming,
+  type WipeDirection, type SlideDirection, type FlipDirection, type PresentationConfig,
+  type TransitionDefinition, type TransitionParameterDefinition,
 } from '@/types/transition'
 import { cn } from '@/shared/ui/cn'
 import { transitionRegistry } from '@/shared/timeline/transitions'
@@ -480,10 +474,12 @@ export function TransitionPanel() {
   )
 
   const handleTimingChange = useCallback(
-    (timing: TransitionTiming) => {
-      if (selectedTransitionId) {
-        updateTransition(selectedTransitionId, { timing })
-      }
+    (timing: TransitionTiming) => { if (selectedTransitionId) updateTransition(selectedTransitionId, { timing }) },
+    [selectedTransitionId],
+  )
+  const handleBezierChange = useCallback(
+    (bezierPoints: NonNullable<Transition['bezierPoints']>) => {
+      if (selectedTransitionId) updateTransition(selectedTransitionId, { timing: 'cubic-bezier', bezierPoints })
     },
     [selectedTransitionId],
   )
@@ -497,9 +493,7 @@ export function TransitionPanel() {
 
   const handleDirectionChange = useCallback(
     (direction: WipeDirection | SlideDirection | FlipDirection) => {
-      if (selectedTransitionId) {
-        updateTransition(selectedTransitionId, { direction })
-      }
+      if (selectedTransitionId) updateTransition(selectedTransitionId, { direction })
     },
     [selectedTransitionId],
   )
@@ -733,18 +727,15 @@ export function TransitionPanel() {
         </PropertyRow>
 
         {easeOptions.length > 0 && (
-          <PropertyRow
-            label={t('editor.transitionPanel.ease')}
-            tooltip={t('editor.transitionPanel.easeTooltip')}
-          >
-            <div className="flex items-center gap-0.5 p-0.5 bg-secondary rounded-md">
+          <PropertyRow label={t('editor.transitionPanel.ease')} tooltip={t('editor.transitionPanel.easeTooltip')}>
+            <div className="flex flex-wrap items-center gap-0.5 p-0.5 bg-secondary rounded-md">
               {easeOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
                   onClick={() => handleTimingChange(option.value)}
                   className={cn(
-                    'px-3 py-1 text-xs rounded transition-colors',
+                    'px-2 py-1 text-xs rounded transition-colors',
                     selectedTransition.timing === option.value
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
@@ -753,6 +744,13 @@ export function TransitionPanel() {
                   {t(option.labelKey)}
                 </button>
               ))}
+              {transitionDefinition?.supportedTimings.includes('cubic-bezier') && (
+                <TransitionBezierPopover
+                  timing={selectedTransition.timing}
+                  bezierPoints={selectedTransition.bezierPoints}
+                  onChangeBezier={handleBezierChange}
+                />
+              )}
             </div>
           </PropertyRow>
         )}

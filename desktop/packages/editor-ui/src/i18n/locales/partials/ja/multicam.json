@@ -37,7 +37,10 @@
       "emptyAngle": "アングル {{number}} (空)",
       "programBadge": "PGM",
       "shortcutHint": "1〜9 キーまたはセルのクリックでライブカット",
-      "activeAngleStatus": "選択中: Cam {{number}} {{label}}"
+      "activeAngleStatus": "選択中: Cam {{number}} {{label}}",
+      "cutStripLabel": "カット",
+      "rollCutHint": "カット境界をドラッグしてロール編集",
+      "rollCutHandle": "カット {{index}} をロール (フレーム {{frame}})"
     },
     "actions": {
       "cancel": "キャンセル",

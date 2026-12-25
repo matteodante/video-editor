@@ -381,7 +381,9 @@
       "directionTop": "Top",
       "directionBottom": "Bottom",
       "resetParam": "Reset {{label}}",
-      "paramColorAria": "{{label}} color"
+      "paramColorAria": "{{label}} color",
+      "easeCustom": "Custom",
+      "customCurveTitle": "Custom transition curve"
     },
     "propertiesSidebar": {
       "title": "Properties",

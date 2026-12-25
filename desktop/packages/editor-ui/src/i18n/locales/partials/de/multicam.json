@@ -37,7 +37,10 @@
       "emptyAngle": "Winkel {{number}} (Leer)",
       "programBadge": "PGM",
       "shortcutHint": "Tasten 1–9 drücken oder auf eine Kamera klicken für Live-Schnitt",
-      "activeAngleStatus": "Aktiv: Cam {{number}} {{label}}"
+      "activeAngleStatus": "Aktiv: Cam {{number}} {{label}}",
+      "cutStripLabel": "Schnitte",
+      "rollCutHint": "Schnitt ziehen, um ihn zu verschieben",
+      "rollCutHandle": "Schnitt {{index}} verschieben (Frame {{frame}})"
     },
     "actions": {
       "cancel": "Abbrechen",

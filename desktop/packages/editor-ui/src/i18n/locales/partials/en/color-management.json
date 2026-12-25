@@ -36,6 +36,13 @@
       "pq": "HDR PQ (Rec.2100, 10-bit HEVC)",
       "hlg": "HDR HLG (Rec.2100, 10-bit HEVC)",
       "needsConfig": "HDR export needs a color-managed project whose config has a Rec.2100 display."
+    },
+    "workingFormat": {
+      "label": "Working precision",
+      "float16": "16-bit float",
+      "float32": "32-bit float",
+      "lockedByColorManagement": "Color management requires 32-bit float precision. Turn color management off to switch back to 16-bit.",
+      "gpuFallback": "If your GPU does not support 32-bit float filtering, the engine falls back to 16-bit float automatically."
     }
   }
 }

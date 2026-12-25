@@ -10,6 +10,7 @@ import {
   buildCreateMulticamCommand,
   buildFlattenMulticamCommand,
   buildSwitchMulticamAngleCommand,
+  clampRollCutFrame,
   computeMulticamGridCells,
   createMulticamKeyDownHandler,
   getMulticamGridDimensions,
@@ -262,6 +263,35 @@ describe('MulticamGridMonitor and MulticamSyncDialog rendering', () => {
     )
     expect(standbyHtml).toContain('border-amber-400')
     expect(standbyHtml).toContain('data-testid="multicam-cell-8"')
+    expect(standbyHtml).toContain('data-testid="multicam-cut-strip"')
+    expect(standbyHtml).toContain('data-testid="multicam-cut-handle-1"')
+  })
+
+  it('clamps rolling multicam cut frames to neighbor cuts and updates store without adding a cut', () => {
+    const cuts = [
+      { timelineFrame: 0, angleIndex: 0 },
+      { timelineFrame: 40, angleIndex: 1 },
+      { timelineFrame: 90, angleIndex: 2 },
+    ]
+    expect(clampRollCutFrame(cuts, 1, -5, 0, 120)).toBe(1)
+    expect(clampRollCutFrame(cuts, 1, 95, 0, 120)).toBe(89)
+    expect(clampRollCutFrame(cuts, 1, 55, 0, 120)).toBe(55)
+    expect(clampRollCutFrame(cuts, 2, 200, 0, 120)).toBe(119)
+
+    useMulticamStore.getState().openMonitor('mc-1', {
+      id: 'seq-1',
+      name: 'Roll Test',
+      angles: sampleAngles(3),
+      cuts,
+      audioMode: { mode: 'followVideo' },
+      syncMethod: 'audio',
+      activeAngle: 0,
+    })
+    useMulticamStore.getState().rollCutLocal(1, 55)
+    const after = useMulticamStore.getState().sequence!.cuts
+    expect(after).toHaveLength(3)
+    expect(after[1]).toEqual({ timelineFrame: 55, angleIndex: 1 })
+    useMulticamStore.getState().reset()
   })
 
   it('renders MulticamSyncDialog with audio/timecode method toggle and confidence readouts', () => {

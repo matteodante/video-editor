@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { getAnimatablePropertiesForItem } from '@/features/editor/deps/keyframes'
+import { setTextSpanLayout } from '../properties-sidebar/clip-panel/text-lines'
+import { clampTransitionBezier } from '../properties-sidebar/transition-panel/transition-bezier-popover'
+import type { TextItem } from '@/types/timeline'
 import deLocale from '@/i18n/locales/partials/de/text-animator.json'
 import enLocale from '@/i18n/locales/partials/en/text-animator.json'
 import esLocale from '@/i18n/locales/partials/es/text-animator.json'
@@ -90,6 +94,38 @@ describe('text-animator-model', () => {
     expect(keys).toContain(textAnimatorPropertyKey(updated.id, 'blur'))
     expect(keys).toContain(textSelectorParamKey(updated.id, 'range-1', 'start'))
     expect(keys).toContain(textSelectorParamKey(updated.id, wiggly.id, 'wigglesPerSecond'))
+
+    // Keyframe panel lists text animator & selector scalar lanes before any keyframe exists.
+    const textClip: TextItem = {
+      id: 'txt-1',
+      type: 'text',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Title',
+      text: 'Hello World',
+      color: '#ffffff',
+      textSpans: [{ text: 'Hello ' }, { text: 'World' }],
+      textAnimators: [updated],
+    }
+    const animProps = getAnimatablePropertiesForItem(textClip)
+    expect(animProps).toContain(textAnimatorPropertyKey(updated.id, 'opacity'))
+    expect(animProps).toContain(textSelectorParamKey(updated.id, 'range-1', 'start'))
+    expect(animProps).toContain(textSelectorParamKey(updated.id, wiggly.id, 'wigglesPerSecond'))
+    expect(animProps).not.toContain(textAnimatorPropertyKey(updated.id, 'fillColor'))
+
+    // Inline spanLayout joins parts without newlines.
+    const inlineUpdate = setTextSpanLayout(textClip, 'inline')
+    expect(inlineUpdate?.spanLayout).toBe('inline')
+    expect(inlineUpdate?.text).toBe('Hello World')
+
+    // Transition bezier clamps x1/x2 to 0..1.
+    expect(clampTransitionBezier({ x1: -0.5, y1: 1.5, x2: 1.8, y2: -2 })).toEqual({
+      x1: 0,
+      y1: 1.5,
+      x2: 1,
+      y2: -1,
+    })
   })
 
   it('subdivides and removes TextPath vertices and builds valid SVG cubic curves', () => {

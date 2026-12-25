@@ -65,6 +65,56 @@ export function getKeyframeEditorProperties(
   return others.length > 0 ? [...known, ...others] : known
 }
 
+const TEXT_ANIMATOR_SCALAR_PROPERTIES = [
+  'positionX',
+  'positionY',
+  'scaleX',
+  'scaleY',
+  'rotation',
+  'skew',
+  'skewAxis',
+  'tracking',
+  'opacity',
+  'blur',
+] as const
+
+const RANGE_SELECTOR_PARAMS = [
+  'start',
+  'end',
+  'offset',
+  'smoothness',
+  'easeHigh',
+  'easeLow',
+  'amount',
+] as const
+
+const WIGGLY_SELECTOR_PARAMS = [
+  'maxAmount',
+  'minAmount',
+  'wigglesPerSecond',
+  'correlation',
+  'temporalPhase',
+  'spatialPhase',
+] as const
+
+function getTextAnimatorAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
+  if (item.type !== 'text' || !item.textAnimators?.length) return []
+  const props: AnimatableProperty[] = []
+  for (const animator of item.textAnimators) {
+    for (const prop of TEXT_ANIMATOR_SCALAR_PROPERTIES) {
+      props.push(`textAnimator:${animator.id}:${prop}` as AnimatableProperty)
+    }
+    for (const selector of animator.selectors) {
+      const params =
+        selector.type === 'range' ? RANGE_SELECTOR_PARAMS : WIGGLY_SELECTOR_PARAMS
+      for (const param of params) {
+        props.push(`textSelector:${animator.id}:${selector.id}:${param}` as AnimatableProperty)
+      }
+    }
+  }
+  return props
+}
+
 export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
   const styleAndEffectProperties = [
     ...getScene3dAnimatablePropertiesForItem(item),
@@ -110,6 +160,7 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         ...TEXT_BOX_ANIMATABLE_PROPERTIES,
         ...VIDEO_ANIMATABLE_PROPERTIES,
         ...TEXT_ANIMATABLE_PROPERTIES,
+        ...getTextAnimatorAnimatablePropertiesForItem(item),
         ...styleAndEffectProperties,
       ]
     case 'shape':

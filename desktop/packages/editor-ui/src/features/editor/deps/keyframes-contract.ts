@@ -1,4 +1,5 @@
 export { KeyframeToggle } from '@/features/keyframes/components/keyframe-toggle'
+export { EasingCurveEditor } from '@/features/keyframes/components/dopesheet-editor/easing-curve-editor'
 export { resolveAnimatedTransform } from '@/features/keyframes/utils/animated-transform-resolver'
 export { resolveAnimatedShapeItem } from '@/features/keyframes/utils/animated-shape-item'
 export { resolveAnimatedTextItem } from '@/features/keyframes/utils/animated-text-item'

@@ -1,7 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { addTextLine, changeTextLines, moveTextLine, removeTextLine } from './text-lines'
+import {
+  addTextLine,
+  changeTextLines,
+  moveTextLine,
+  removeTextLine,
+  setTextSpanLayout,
+} from './text-lines'
 
 interface TextLineButtonsProps {
   itemIds: readonly string[]
@@ -59,7 +65,50 @@ export function TextLineButtons({ itemIds, index, lineCount, name }: TextLineBut
   )
 }
 
-export function AddTextLineButton({ itemIds }: { itemIds: readonly string[] }) {
+export function TextSpanLayoutToggle({
+  itemIds,
+  spanLayout,
+  spanCount,
+}: {
+  itemIds: readonly string[]
+  spanLayout: 'stack' | 'inline' | undefined
+  spanCount: number
+}) {
+  const { t } = useTranslation()
+  if (spanCount < 2) return null
+  const current = spanLayout ?? 'stack'
+  return (
+    <div
+      className="grid w-full grid-cols-2 gap-1 rounded-md bg-secondary/70 p-0.5"
+      role="group"
+      aria-label={t('editor.textLines.layoutLabel')}
+      data-testid="text-span-layout-toggle"
+    >
+      {(['stack', 'inline'] as const).map((mode) => (
+        <Button
+          key={mode}
+          type="button"
+          variant={current === mode ? 'secondary' : 'ghost'}
+          size="sm"
+          aria-pressed={current === mode}
+          className="h-6 text-[11px]"
+          data-testid={`text-span-layout-${mode}`}
+          onClick={() => changeTextLines(itemIds, (item) => setTextSpanLayout(item, mode))}
+        >
+          {mode === 'stack' ? t('editor.textLines.layoutStacked') : t('editor.textLines.layoutInline')}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+export function AddTextLineButton({
+  itemIds,
+  isInline = false,
+}: {
+  itemIds: readonly string[]
+  isInline?: boolean
+}) {
   const { t } = useTranslation()
   return (
     <Button
@@ -67,12 +116,14 @@ export function AddTextLineButton({ itemIds }: { itemIds: readonly string[] }) {
       size="sm"
       className="h-7 w-full gap-1 text-[11px]"
       onClick={() =>
-        changeTextLines(itemIds, (item) => addTextLine(item, t('editor.textLines.newLine')))
+        changeTextLines(itemIds, (item) =>
+          addTextLine(item, isInline ? t('editor.textLines.newPart') : t('editor.textLines.newLine')),
+        )
       }
       data-testid="text-line-add"
     >
       <Plus className="h-3 w-3" />
-      {t('editor.textLines.add')}
+      {isInline ? t('editor.textLines.addPart') : t('editor.textLines.add')}
     </Button>
   )
 }

@@ -36,6 +36,13 @@
       "pq": "HDR PQ (Rec.2100, 10 bit HEVC)",
       "hlg": "HDR HLG (Rec.2100, 10 bit HEVC)",
       "needsConfig": "HDR dışa aktarma, yapılandırmasında Rec.2100 ekranı bulunan renk yönetimli bir proje gerektirir."
+    },
+    "workingFormat": {
+      "label": "Çalışma hassasiyeti",
+      "float16": "16-bit kayan nokta",
+      "float32": "32-bit kayan nokta",
+      "lockedByColorManagement": "Renk yönetimi 32-bit hassasiyet gerektirir. 16-bit’e dönmek için renk yönetimini kapatın.",
+      "gpuFallback": "GPU’nuz 32-bit filtrelemeyi desteklemiyorsa motor otomatik olarak 16-bit’e geçer."
     }
   }
 }

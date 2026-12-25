@@ -381,7 +381,9 @@
       "directionTop": "上",
       "directionBottom": "下",
       "resetParam": "重置{{label}}",
-      "paramColorAria": "{{label}}颜色"
+      "paramColorAria": "{{label}}颜色",
+      "easeCustom": "自定义",
+      "customCurveTitle": "自定义转场曲线"
     },
     "propertiesSidebar": {
       "title": "属性",

@@ -13,9 +13,11 @@ export function getTextItemSpans(item: Pick<TextItem, 'text' | 'textSpans'>): Te
   return [{ text: item.text ?? '' }]
 }
 
-export function getTextItemPlainText(item: Pick<TextItem, 'text' | 'textSpans'>): string {
+export function getTextItemPlainText(
+  item: Pick<TextItem, 'text' | 'textSpans' | 'spanLayout'>,
+): string {
   const spans = getTextItemSpans(item)
-  return spans.map((span) => span.text).join('\n')
+  return spans.map((span) => span.text).join(item.spanLayout === 'inline' ? '' : '\n')
 }
 
 export function buildTextItemLabelFromText(text: string): string {

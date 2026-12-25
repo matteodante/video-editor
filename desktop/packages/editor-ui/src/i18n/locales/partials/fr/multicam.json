@@ -37,7 +37,10 @@
       "emptyAngle": "Angle {{number}} (Vide)",
       "programBadge": "PGM",
       "shortcutHint": "Appuyez sur 1–9 ou cliquez une cellule pour couper en direct",
-      "activeAngleStatus": "Active : Cam {{number}} {{label}}"
+      "activeAngleStatus": "Active : Cam {{number}} {{label}}",
+      "cutStripLabel": "Coupes",
+      "rollCutHint": "Glissez une coupe pour la déplacer",
+      "rollCutHandle": "Déplacer la coupe {{index}} (image {{frame}})"
     },
     "actions": {
       "cancel": "Annuler",

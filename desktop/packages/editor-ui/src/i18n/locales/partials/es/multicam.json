@@ -37,7 +37,10 @@
       "emptyAngle": "Ángulo {{number}} (Vacío)",
       "programBadge": "PGM",
       "shortcutHint": "Pulsa 1–9 o haz clic en una celda para cortar en vivo",
-      "activeAngleStatus": "Activa: Cam {{number}} {{label}}"
+      "activeAngleStatus": "Activa: Cam {{number}} {{label}}",
+      "cutStripLabel": "Cortes",
+      "rollCutHint": "Arrastra un corte para desplazarlo",
+      "rollCutHandle": "Desplazar corte {{index}} (fotograma {{frame}})"
     },
     "actions": {
       "cancel": "Cancelar",

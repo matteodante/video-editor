@@ -644,12 +644,16 @@ export const PreviewArea = memo(function PreviewArea({
                   sequence={multicamSequence}
                   layout={multicamLayout}
                   currentFrame={currentFrame}
+                  clipFrom={useItemsStore.getState().itemById[multicamItemId]?.from ?? 0}
+                  clipDurationFrames={useItemsStore.getState().itemById[multicamItemId]?.durationInFrames}
                   isPlaying={isPlaying}
                   liveCutArmed={multicamLiveCutArmed}
                   onClose={() => useMulticamStore.getState().closeMonitor()}
                   onLayoutChange={(nextLayout) => useMulticamStore.getState().setLayout(nextLayout)}
                   onSwitchAngle={(cmd) => {
-                    if (typeof cmd.angleIndex === 'number') {
+                    if (typeof cmd.rollCutIndex === 'number') {
+                      useMulticamStore.getState().rollCutLocal(cmd.rollCutIndex, cmd.timelineFrame)
+                    } else if (typeof cmd.angleIndex === 'number') {
                       useMulticamStore.getState().recordCutLocal(cmd.timelineFrame, cmd.angleIndex)
                     }
                     const typed: EditorCommand = {
@@ -658,6 +662,7 @@ export const PreviewArea = memo(function PreviewArea({
                       item_id: cmd.itemId,
                       timeline_frame: cmd.timelineFrame,
                       angle_index: cmd.angleIndex,
+                      roll_cut_index: cmd.rollCutIndex,
                       audio_mode: cmd.audioMode,
                     }
                     void useSessionStore
@@ -665,9 +670,7 @@ export const PreviewArea = memo(function PreviewArea({
                       .dispatchCommand(typed, { type: 'SWITCH_MULTICAM_ANGLE' })
                   }}
                   onAudioModeChange={(cmd) => {
-                    if (cmd.audioMode) {
-                      useMulticamStore.getState().setAudioMode(cmd.audioMode)
-                    }
+                    if (cmd.audioMode) useMulticamStore.getState().setAudioMode(cmd.audioMode)
                     const typed: EditorCommand = {
                       op: 'switchMulticamAngle',
                       composition_id: cmd.compositionId,
@@ -676,9 +679,7 @@ export const PreviewArea = memo(function PreviewArea({
                       angle_index: cmd.angleIndex,
                       audio_mode: cmd.audioMode,
                     }
-                    void useSessionStore
-                      .getState()
-                      .dispatchCommand(typed, { type: 'SET_MULTICAM_AUDIO_MODE' })
+                    void useSessionStore.getState().dispatchCommand(typed, { type: 'SET_MULTICAM_AUDIO_MODE' })
                   }}
                   onFlatten={(cmd) => {
                     const typed: EditorCommand = {
@@ -688,9 +689,7 @@ export const PreviewArea = memo(function PreviewArea({
                       video_track_id: cmd.videoTrackId,
                       audio_track_id: cmd.audioTrackId,
                     }
-                    void useSessionStore
-                      .getState()
-                      .dispatchCommand(typed, { type: 'FLATTEN_MULTICAM' })
+                    void useSessionStore.getState().dispatchCommand(typed, { type: 'FLATTEN_MULTICAM' })
                     useMulticamStore.getState().closeMonitor()
                   }}
                 >

@@ -381,7 +381,9 @@
       "directionTop": "上",
       "directionBottom": "下",
       "resetParam": "{{label}}をリセット",
-      "paramColorAria": "{{label}}の色"
+      "paramColorAria": "{{label}}の色",
+      "easeCustom": "カスタム",
+      "customCurveTitle": "カスタムトランジションカーブ"
     },
     "propertiesSidebar": {
       "title": "プロパティ",

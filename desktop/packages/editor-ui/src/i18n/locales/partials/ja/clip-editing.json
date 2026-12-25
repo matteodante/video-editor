@@ -21,7 +21,14 @@
       "remove": "削除: {{name}}",
       "sizeFollows": "タイトルのサイズはアニメーションしています。ここにサイズを入力すると、この行のアニメーションが止まります。",
       "sizeFixed": "この行には独自のサイズがあるため、タイトルのアニメーションするサイズは適用されません。",
-      "followTitle": "タイトルに従う"
+      "followTitle": "タイトルに従う",
+      "layoutLabel": "テキストパーツの配置",
+      "layoutStacked": "縦並び",
+      "layoutInline": "1行に並べる",
+      "addPart": "パーツを追加",
+      "newPart": "新しいパーツ",
+      "partLabel": "パーツ {{count}}",
+      "partPlaceholder": "パーツ {{count}} のテキスト"
     },
     "clipTiming": {
       "start": "開始",

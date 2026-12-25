@@ -21,7 +21,14 @@
       "remove": "Kaldır: {{name}}",
       "sizeFollows": "Başlığın boyutu animasyonlu. Buraya yazılan boyut bu satırdaki animasyonu durdurur.",
       "sizeFixed": "Bu satırın kendi boyutu var, bu yüzden başlığın animasyonlu boyutu ona uygulanmaz.",
-      "followTitle": "Başlığı takip et"
+      "followTitle": "Başlığı takip et",
+      "layoutLabel": "Metin parçaları düzeni",
+      "layoutStacked": "Alt alta",
+      "layoutInline": "Tek satırda",
+      "addPart": "Parça ekle",
+      "newPart": "Yeni parça",
+      "partLabel": "Parça {{count}}",
+      "partPlaceholder": "Parça {{count}} metni"
     },
     "clipTiming": {
       "start": "Başlangıç",

@@ -36,6 +36,13 @@
       "pq": "HDR PQ（Rec.2100，10 位 HEVC）",
       "hlg": "HDR HLG（Rec.2100，10 位 HEVC）",
       "needsConfig": "HDR 导出需要一个已启用色彩管理、且配置带有 Rec.2100 显示设备的项目。"
+    },
+    "workingFormat": {
+      "label": "工作精度",
+      "float16": "16 位浮点",
+      "float32": "32 位浮点",
+      "lockedByColorManagement": "色彩管理需要 32 位浮点精度。关闭色彩管理即可切回 16 位。",
+      "gpuFallback": "如果 GPU 不支持 32 位浮点滤波，引擎将自动回退到 16 位浮点。"
     }
   }
 }

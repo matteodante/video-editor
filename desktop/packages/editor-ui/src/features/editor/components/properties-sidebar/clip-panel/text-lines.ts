@@ -8,13 +8,38 @@ import {
 } from '@/shared/utils/text-item-spans'
 import { isPropertyDriven } from './driven-property'
 
-type LineUpdates = Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label'>
+type LineUpdates = Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label' | 'spanLayout'>
 
-function withLines(item: TextItem, lines: TextSpan[]): LineUpdates {
-  const text = lines.map((line) => line.text).join('\n')
+function joinSpansText(lines: readonly TextSpan[], spanLayout?: TextItem['spanLayout']): string {
+  return lines.map((line) => line.text).join(spanLayout === 'inline' ? '' : '\n')
+}
+
+function withLines(
+  item: TextItem,
+  lines: TextSpan[],
+  spanLayout: TextItem['spanLayout'] = item.spanLayout,
+): LineUpdates {
+  const text = joinSpansText(lines, spanLayout)
   const label = buildTextItemLabelFromText(text)
   const keepsName = label === buildTextItemLabelFromText(getTextItemPlainText(item))
-  return { text, textSpans: lines, ...(keepsName ? {} : { label }) }
+  return {
+    text,
+    textSpans: lines,
+    ...(spanLayout !== item.spanLayout ? { spanLayout } : {}),
+    ...(keepsName ? {} : { label }),
+  }
+}
+
+/** Switches how structured spans flow: stacked lines or inline on one line. */
+export function setTextSpanLayout(
+  item: TextItem,
+  spanLayout: 'stack' | 'inline',
+): LineUpdates | null {
+  const current = item.spanLayout ?? 'stack'
+  if (current === spanLayout) return null
+  const lines = getTextItemSpans(item)
+  if (lines.length < 2) return null
+  return withLines(item, lines, spanLayout)
 }
 
 /** A new last line that looks like the one above it. */

@@ -381,7 +381,9 @@
       "directionTop": "Üst",
       "directionBottom": "Alt",
       "resetParam": "{{label}} sıfırla",
-      "paramColorAria": "{{label}} rengi"
+      "paramColorAria": "{{label}} rengi",
+      "easeCustom": "Özel",
+      "customCurveTitle": "Özel geçiş eğrisi"
     },
     "propertiesSidebar": {
       "title": "Özellikler",

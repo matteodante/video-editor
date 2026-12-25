@@ -13,7 +13,7 @@ import { getTextItemPlainText } from '@/shared/utils/text-item-spans'
 import { useTextSectionSelection } from './use-text-section-selection'
 import { useTextSectionHandlers } from './use-text-section-handlers'
 import { TextTypographyControls } from './text-typography-controls'
-import { AddTextLineButton } from './text-line-controls'
+import { AddTextLineButton, TextSpanLayoutToggle } from './text-line-controls'
 import { TextLayoutControls, TextPlainEditor, TextSpanEditors } from './text-content-controls'
 import { TextAlignControls } from './text-align-controls'
 import { TextColorControls } from './text-color-controls'
@@ -188,6 +188,11 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
               onApplyLayout={handleApplySpanLayout}
               onApplyStylePreset={handleApplyTextStylePreset}
             />
+            <TextSpanLayoutToggle
+              itemIds={itemIds}
+              spanLayout={firstTextItem?.spanLayout}
+              spanCount={activeEditorSpans.length}
+            />
             {firstTextItem?.textSpans?.length ? (
               <TextSpanEditors
                 key={itemIds.join()}
@@ -208,7 +213,10 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
                 onLiveChange={handleTextLiveChange}
               />
             )}
-            <AddTextLineButton itemIds={itemIds} />
+            <AddTextLineButton
+              itemIds={itemIds}
+              isInline={firstTextItem?.spanLayout === 'inline'}
+            />
           </div>
           {sharedValues.textStylePresetId && (
             <PropertyRow label={t('editor.textSection.scale')}>

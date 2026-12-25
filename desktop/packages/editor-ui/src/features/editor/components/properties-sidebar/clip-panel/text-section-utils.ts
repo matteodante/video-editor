@@ -60,7 +60,7 @@ export function editTextLine(
   if (isSame) return null
   lines[index] =
     titleSize === undefined ? { ...line, ...patch } : { ...line, ...rest, fontSize: undefined }
-  const text = lines.map((entry) => entry.text).join('\n')
+  const text = lines.map((entry) => entry.text).join(item.spanLayout === 'inline' ? '' : '\n')
   return {
     text,
     textSpans: lines,
@@ -226,7 +226,19 @@ export interface SpanEditorConfig {
   allowItalic: boolean
 }
 
-export function getSpanEditorConfigs(spanCount: number, t: TFunction): SpanEditorConfig[] {
+export function getSpanEditorConfigs(
+  spanCount: number,
+  t: TFunction,
+  isInline = false,
+): SpanEditorConfig[] {
+  if (isInline && spanCount >= 2) {
+    return Array.from({ length: spanCount }, (_, index) => ({
+      label: t('editor.textLines.partLabel', { count: index + 1 }),
+      placeholder: t('editor.textLines.partPlaceholder', { count: index + 1 }),
+      rows: 2,
+      allowItalic: true,
+    }))
+  }
   if (spanCount > 3) {
     return Array.from({ length: spanCount }, (_, index) => ({
       label: t('editor.textSection.span', { count: index + 1 }),
