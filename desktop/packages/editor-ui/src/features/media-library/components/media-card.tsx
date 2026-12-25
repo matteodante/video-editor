@@ -29,6 +29,7 @@ import { importMediaLibraryService } from '../services/media-library-service-loa
 import { importMediaAnalysisService } from '../services/media-analysis-service-loader'
 import { resolveMediaUrl } from '../utils/media-resolver'
 import { getMediaType, formatDuration } from '../utils/validation'
+import { ensureLazyImageThumbnail } from '../utils/lazy-image-thumbnail'
 import { MediaInfoPopover } from './media-info-popover'
 import { getSharedProxyKey } from '../utils/proxy-key'
 import { useMediaLibraryStore } from '../stores/media-library-store'
@@ -496,18 +497,21 @@ const MediaCardInternal = memo(function MediaCardInternal({
 
     const loadThumbnail = async () => {
       const { mediaLibraryService } = await importMediaLibraryService()
-      const url = await mediaLibraryService.getThumbnailBlobUrl(media.id, media.thumbnailId)
+      let url = await mediaLibraryService.getThumbnailBlobUrl(media.id, media.thumbnailId)
+      if (!url && mediaType === 'image' && !isBroken && !isPreparingMedia) {
+        url = await ensureLazyImageThumbnail(media)
+      }
       if (mounted) {
         setThumbnailUrl(url)
       }
     }
 
-    loadThumbnail()
+    void loadThumbnail()
 
     return () => {
       mounted = false
     }
-  }, [media.id, media.thumbnailId])
+  }, [media, media.id, media.thumbnailId, mediaType, isBroken, isPreparingMedia])
 
   const getTargetMediaItems = useCallback((): MediaMetadata[] => {
     const store = useMediaLibraryStore.getState()

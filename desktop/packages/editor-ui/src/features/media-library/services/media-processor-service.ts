@@ -120,12 +120,15 @@ async function probeNative(
   let thumbnail: Blob | undefined
   if (
     options?.generateThumbnail !== false &&
-    (probed.mediaType === 'video' || probed.mimeType === 'image/svg+xml')
+    (probed.mediaType === 'video' || probed.mediaType === 'image')
   ) {
     const maxW = options?.thumbnailMaxSize ?? 320
     const aspect = probed.height > 0 && probed.width > 0 ? probed.height / probed.width : 9 / 16
     const maxH = Math.max(2, Math.round(maxW * aspect))
-    const ts = Math.min(options?.thumbnailTimestamp ?? 1, Math.max(0, probed.duration * 0.5))
+    const ts =
+      probed.mediaType === 'image'
+        ? 0
+        : Math.min(options?.thumbnailTimestamp ?? 1, Math.max(0, probed.duration * 0.5))
     try {
       const cacheMediaId = options?.mediaId ?? crypto.randomUUID()
       const thumbUrl = await mediaBridge.extractThumbnail(cacheMediaId, absPath, ts, maxW, maxH)
@@ -229,6 +232,26 @@ class MediaProcessorService {
   }
 
   dispose(): void {}
+}
+
+export async function extractNativeImageThumbnailBlob(
+  mediaId: string,
+  absPath: string,
+  width: number,
+  height: number,
+  maxSize = 320,
+): Promise<Blob | null> {
+  const mediaBridge = typeof window !== 'undefined' ? window.editorHost?.media : undefined
+  if (!mediaBridge?.extractThumbnail) return null
+  const aspect = height > 0 && width > 0 ? height / width : 9 / 16
+  const maxH = Math.max(2, Math.round(maxSize * aspect))
+  try {
+    const thumbUrl = await mediaBridge.extractThumbnail(mediaId, absPath, 0, maxSize, maxH)
+    const res = await fetch(thumbUrl)
+    return res.ok ? await res.blob() : null
+  } catch {
+    return null
+  }
 }
 
 export const mediaProcessorService = new MediaProcessorService()

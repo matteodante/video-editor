@@ -906,6 +906,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/components/replace-media-dialog.tsx` | `v2` | timeline media-replacement picker dialog host |
 | `desktop/packages/editor-ui/src/features/media-library/utils/media-display-name.ts` | `v2` | library display-name rename (preserving disk `fileName`) and native folder reveal helpers |
 | `desktop/packages/editor-ui/src/features/media-library/components/media-card-file-actions.tsx` | `v2` | media card context-menu groups, rename title field, and folder-reveal actions split from `media-card.tsx` |
+| `desktop/packages/editor-ui/src/features/media-library/utils/lazy-image-thumbnail.ts` | `v2` | lazy on-card thumbnail generation for image media added without a stored thumbnail |
+| `desktop/packages/editor-ui/src/features/media-library/utils/lazy-image-thumbnail.test.ts` | `v2` | Vitest specs for lazy image thumbnail generation and deduplication |
 | `desktop/packages/editor-ui/src/features/export/utils/export-eta.ts` | `v2` | EMA-smoothed remaining-time estimator for export progress |
 | `desktop/packages/editor-ui/src/features/timeline/stores/playhead-clamp.ts` | `v2` | post-edit playhead clamping when a committed edit shortens the active timeline |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-undo-elsewhere.ts` | `v2` | cross-timeline undo target resolver, notice toast, and open-and-undo action |

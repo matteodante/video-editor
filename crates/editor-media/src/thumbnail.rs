@@ -241,6 +241,70 @@ fn read_with_fallback<T>(
     }
 }
 
+fn resize_rgba8(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
+    if src_w == dst_w && src_h == dst_h {
+        return src.to_vec();
+    }
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let mut out = vec![0u8; dw * dh * 4];
+    for dy in 0..dh {
+        let sy_f = if dh > 1 {
+            (dy as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5
+        } else {
+            0.0
+        };
+        let sy0 = (sy_f.floor().max(0.0) as usize).min(sh.saturating_sub(1));
+        let sy1 = (sy0 + 1).min(sh.saturating_sub(1));
+        let fy = (sy_f - sy0 as f32).clamp(0.0, 1.0);
+        for dx in 0..dw {
+            let sx_f = if dw > 1 {
+                (dx as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5
+            } else {
+                0.0
+            };
+            let sx0 = (sx_f.floor().max(0.0) as usize).min(sw.saturating_sub(1));
+            let sx1 = (sx0 + 1).min(sw.saturating_sub(1));
+            let fx = (sx_f - sx0 as f32).clamp(0.0, 1.0);
+            let sample = |x: usize, y: usize| -> [f32; 4] {
+                let i = (y * sw + x) * 4;
+                let a = src[i + 3] as f32 / 255.0;
+                [
+                    (src[i] as f32 / 255.0) * a,
+                    (src[i + 1] as f32 / 255.0) * a,
+                    (src[i + 2] as f32 / 255.0) * a,
+                    a,
+                ]
+            };
+            let p00 = sample(sx0, sy0);
+            let p10 = sample(sx1, sy0);
+            let p01 = sample(sx0, sy1);
+            let p11 = sample(sx1, sy1);
+            let w00 = (1.0 - fx) * (1.0 - fy);
+            let w10 = fx * (1.0 - fy);
+            let w01 = (1.0 - fx) * fy;
+            let w11 = fx * fy;
+            let pr = p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11;
+            let pg = p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11;
+            let pb = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
+            let pa = (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11).clamp(0.0, 1.0);
+            let (r, g, b) = if pa > 1e-6 {
+                ((pr / pa).clamp(0.0, 1.0), (pg / pa).clamp(0.0, 1.0), (pb / pa).clamp(0.0, 1.0))
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+            let dst = (dy * dw + dx) * 4;
+            out[dst] = (r * 255.0 + 0.5) as u8;
+            out[dst + 1] = (g * 255.0 + 0.5) as u8;
+            out[dst + 2] = (b * 255.0 + 0.5) as u8;
+            out[dst + 3] = (pa * 255.0 + 0.5) as u8;
+        }
+    }
+    out
+}
+
 pub fn extract_thumbnail(
     path: &Path,
     at_seconds: f64,
@@ -251,6 +315,15 @@ pub fn extract_thumbnail(
         let (rgba, (width, height)) = crate::svg::read_svg_fitted(path, max_width, max_height)
             .map_err(|e| plain_error("thumbnail", e))?;
         let png = encode_rgba8_png(width, height, &rgba)?;
+        return Ok(EncodedImage { width, height, png });
+    }
+    if crate::picture::is_picture(path) {
+        let (rgba, (src_w, src_h)) =
+            crate::picture::read_picture_for_target(path, Some((max_width, max_height)))
+                .map_err(|e| plain_error("thumbnail", e))?;
+        let (width, height) = fit_bounds(src_w, src_h, max_width, max_height);
+        let resized = resize_rgba8(&rgba, src_w, src_h, width, height);
+        let png = encode_rgba8_png(width, height, &resized)?;
         return Ok(EncodedImage { width, height, png });
     }
     read_with_fallback(path, |dec| {
@@ -446,6 +519,45 @@ mod tests {
             left_over_tmps.is_empty(),
             "leftover tmp files: {left_over_tmps:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_image_thumbnails_preserving_alpha_and_aspect() {
+        let dir =
+            std::env::temp_dir().join(format!("editor-media-img-thumb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+
+        // 400x200 PNG: left half opaque red, right half fully transparent.
+        let mut rgba = vec![0u8; 400 * 200 * 4];
+        for y in 0..200 {
+            for x in 0..200 {
+                let i = (y * 400 + x) * 4;
+                rgba[i] = 240;
+                rgba[i + 1] = 40;
+                rgba[i + 2] = 20;
+                rgba[i + 3] = 255;
+            }
+        }
+        let png_path = dir.join("overlay.png");
+        crate::picture::write_rgba8_png(&png_path, 400, 200, &rgba).expect("write png");
+
+        let thumb = extract_thumbnail(&png_path, 0.0, 160, 160).expect("extract png thumbnail");
+        assert_eq!((thumb.width, thumb.height), (160, 80));
+        assert!(thumb.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let out_path = dir.join("decoded.png");
+        std::fs::write(&out_path, &thumb.png).expect("write thumb");
+        let (decoded, dim) = crate::picture::read_png(&out_path).expect("read thumb png");
+        assert_eq!(dim, (160, 80));
+        // Left side pixel is opaque red
+        let left_px = (40 * 160 + 20) * 4;
+        assert!(decoded[left_px] > 220 && decoded[left_px + 3] == 255);
+        // Right side pixel remains transparent
+        let right_px = (40 * 160 + 140) * 4;
+        assert_eq!(decoded[right_px + 3], 0);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
