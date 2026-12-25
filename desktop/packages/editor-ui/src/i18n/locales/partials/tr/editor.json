@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "Nokta eklemek için bir kenara çift tıklayın. Noktaları kutu seçmek için boş alana sürükleyin.",
       "maskCorner": "Köşe",
-      "maskBezier": "Bézier"
+      "maskBezier": "Bézier",
+      "pointCount_one": "{{count}} nokta",
+      "pointCount_other": "{{count}} nokta",
+      "resetScopesWidth": "Renk skopları genişliğini sıfırla"
     },
     "blendModes": {
       "groups": {

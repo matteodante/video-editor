@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { cn } from '@/shared/ui/cn'
 import {
@@ -456,6 +457,8 @@ export function AudioEqCurveEditor({
   onLiveChange,
   onChange,
 }: AudioEqCurveEditorProps) {
+  const { t, i18n: i18nInstance } = useTranslation()
+  const language = i18nInstance.language
   const rootRef = useRef<HTMLDivElement | null>(null)
   const dragBaseSettingsRef = useRef<ResolvedAudioEqSettings | null>(null)
   const [dragState, setDragState] = useState<{
@@ -490,7 +493,10 @@ export function AudioEqCurveEditor({
         .join(' '),
     [responsePoints],
   )
-  const handles = useMemo(() => getAudioEqHandles(displayedSettings), [displayedSettings])
+  const handles = useMemo(() => {
+    void language
+    return getAudioEqHandles(displayedSettings)
+  }, [displayedSettings, language])
   const visibleHandles = useMemo(
     () => handles.filter((handle) => isHandleEnabled(displayedSettings, handle)),
     [displayedSettings, handles],
@@ -739,7 +745,7 @@ export function AudioEqCurveEditor({
               key={handle.id}
               type="button"
               data-eq-band={handle.id}
-              aria-label={i18n.t('audioEq.handleAria', { label: handle.label })}
+              aria-label={t('audioEq.handleAria', { label: handle.label })}
               className={cn(
                 'absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-background shadow-sm transition-[transform,background-color,color] focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center font-mono font-semibold leading-none',
                 isActive
@@ -772,7 +778,7 @@ export function AudioEqCurveEditor({
 
         {disabled ? (
           <div className="pointer-events-none absolute inset-x-0 top-2 text-center text-[10px] text-muted-foreground">
-            {i18n.t('audioEq.mixedValues')}
+            {t('audioEq.mixedValues')}
           </div>
         ) : null}
       </div>

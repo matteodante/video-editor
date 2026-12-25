@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "双击边缘添加控制点，拖动空白处框选控制点。",
       "maskCorner": "尖角",
-      "maskBezier": "贝塞尔"
+      "maskBezier": "贝塞尔",
+      "pointCount_one": "{{count}} 个点",
+      "pointCount_other": "{{count}} 个点",
+      "resetScopesWidth": "重置色彩示波器宽度"
     },
     "blendModes": {
       "groups": {

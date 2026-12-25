@@ -501,6 +501,8 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
   const handleDragEnd = useCallback(() => clearMediaDragData(), [])
 
   const handleDoubleClick = useCallback(() => {
+    pendingSkimClientXRef.current = null
+    if (skimRafRef.current !== null) { cancelAnimationFrame(skimRafRef.current); skimRafRef.current = null }
     setSkimProgress(null)
     clearCompoundClipSkimPreview()
     onEnter()
@@ -574,10 +576,7 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
 
   const cancelScheduledSkimPreview = useCallback(() => {
     pendingSkimClientXRef.current = null
-    if (skimRafRef.current !== null) {
-      cancelAnimationFrame(skimRafRef.current)
-      skimRafRef.current = null
-    }
+    if (skimRafRef.current !== null) { cancelAnimationFrame(skimRafRef.current); skimRafRef.current = null }
   }, [])
 
   const handleThumbnailPointerMove = useCallback(

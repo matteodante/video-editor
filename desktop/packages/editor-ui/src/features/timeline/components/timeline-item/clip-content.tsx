@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Link2 } from 'lucide-react'
-import { i18n } from '@/i18n'
+import { useTranslation } from 'react-i18next'
 import { perfMarkRender } from '@/shared/logging/perf-marks'
 import type { TimelineItem } from '@/types/timeline'
 import { useSettingsStore } from '@/features/timeline/deps/settings'
@@ -581,6 +581,7 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
   linkedSyncOffsetFrames = null,
 }: ClipContentProps) {
   perfMarkRender('ClipContent')
+  const { t } = useTranslation()
   const pixelsPerSecond = useTimelineContentPixelsPerSecond(preferImmediateRendering)
   const showWaveforms = useSettingsStore((s) => s.showWaveforms)
   const showVideoFilmstrips = useSettingsStore(
@@ -678,12 +679,8 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
   const compoundClipSourceDuration = compositionSourceDurationFrames / compoundClipTimelineFps
   const compoundClipSourceStart = compositionSourceStartFrames / compoundClipTimelineFps
   const isComposite2d = composition?.editorKind === 'composite-2d'
-  const compositionKindLabel = i18n.t(
-    isComposite2d ? 'timeline.clipBadge.composition' : isSequenceClip ? 'timeline.clipBadge.sequence' : 'timeline.clipBadge.compound',
-  )
-  const defaultCompositionLabel = i18n.t(
-    isComposite2d ? 'timeline.clipBadge.composition' : 'timeline.clipBadge.compoundClip',
-  )
+  const compositionKindLabel = t(isComposite2d ? 'timeline.clipBadge.composition' : isSequenceClip ? 'timeline.clipBadge.sequence' : 'timeline.clipBadge.compound')
+  const defaultCompositionLabel = t(isComposite2d ? 'timeline.clipBadge.composition' : 'timeline.clipBadge.compoundClip')
 
   const renderCompoundClipLabel = useCallback(
     (label: string) => (

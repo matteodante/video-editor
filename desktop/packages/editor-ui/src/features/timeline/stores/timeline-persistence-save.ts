@@ -338,6 +338,12 @@ export function setLastPersistedProjectRevision(projectId: string, revision: num
   }
 }
 
+export function seedProjectCoverRenderedRevision(projectId: string, revision: number): void {
+  if (Number.isFinite(revision) && revision >= 0) {
+    lastRenderedCoverKeyByProject.set(projectId, `${getSessionGeneration()}:${Math.floor(revision)}`)
+  }
+}
+
 export function clearPersistedProjectRevision(projectId: string): void {
   lastPersistedRevisionByProject.delete(projectId)
   lastRenderedCoverKeyByProject.delete(projectId)
@@ -694,7 +700,12 @@ export async function saveTimeline(
         return
       }
       setLastPersistedProjectRevision(projectId, nextRev)
-      if (thumbnailId || !contentChanged) {
+      if (thumbnailId) {
+        const latestKey = hasCommittedRevisionAdvanced(saveState)
+          ? coverContentKey
+          : `${startSessionGen}:${nextRev}`
+        lastRenderedCoverKeyByProject.set(projectId, latestKey)
+      } else if (!contentChanged && !hasCommittedRevisionAdvanced(saveState)) {
         lastRenderedCoverKeyByProject.set(projectId, `${startSessionGen}:${nextRev}`)
       }
       await updateProjectIndexOnly(projectId, project.name, updatedAt)

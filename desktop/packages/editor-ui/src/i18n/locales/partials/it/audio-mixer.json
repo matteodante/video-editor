@@ -33,9 +33,9 @@
     "automation": {
       "mode": "Modalità automazione",
       "read": "Lettura",
-      "touch": "Tocco",
+      "touch": "Touch",
       "readHint": "Lettura: il canale riproduce le sue corsie di automazione.",
-      "touchHint": "Tocco: durante la riproduzione, muovere il fader o il pan registra sulla corsia finché non rilasci.",
+      "touchHint": "Touch: durante la riproduzione, muovere il fader o il pan registra sulla corsia finché non rilasci.",
       "volumeLocked": "La corsia del volume guida questo fader. Passa a Touch e avvia la riproduzione per registrarci sopra, oppure cancella la corsia.",
       "panLocked": "La corsia del pan guida questo controllo. Passa a Touch e avvia la riproduzione per registrarci sopra, oppure cancella la corsia.",
       "clearVolume": "Cancella l'automazione del volume",

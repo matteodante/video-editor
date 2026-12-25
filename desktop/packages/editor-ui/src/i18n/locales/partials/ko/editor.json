@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "가장자리를 두 번 클릭하여 포인트를 추가하세요. 빈 공간을 드래그하여 포인트를 박스 선택합니다.",
       "maskCorner": "코너",
-      "maskBezier": "베지어"
+      "maskBezier": "베지어",
+      "pointCount_one": "{{count}}개 포인트",
+      "pointCount_other": "{{count}}개 포인트",
+      "resetScopesWidth": "컬러 스코프 너비 재설정"
     },
     "blendModes": {
       "groups": {

@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "Fai doppio clic su un bordo per aggiungere un punto. Trascina sullo spazio vuoto per selezionare più punti.",
       "maskCorner": "Angolo",
-      "maskBezier": "Bézier"
+      "maskBezier": "Bézier",
+      "pointCount_one": "{{count}} punto",
+      "pointCount_other": "{{count}} punti",
+      "resetScopesWidth": "Ripristina larghezza scopi colore"
     },
     "blendModes": {
       "groups": {
@@ -1179,7 +1182,7 @@
   "audioEq": {
     "equalizer": "Equalizzatore",
     "windowTitle": "Equalizzatore - {{title}}",
-    "preset": "Predefinito",
+    "preset": "Preset",
     "custom": "Personalizzato",
     "resetEq": "Ripristina EQ",
     "resetBand": "Ripristina {{title}}",

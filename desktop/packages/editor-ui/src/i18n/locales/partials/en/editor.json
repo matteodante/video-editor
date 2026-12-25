@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "Double-click an edge to add a point. Drag empty space to box-select points.",
       "maskCorner": "Corner",
-      "maskBezier": "Bezier"
+      "maskBezier": "Bezier",
+      "pointCount_one": "{{count}} point",
+      "pointCount_other": "{{count}} points",
+      "resetScopesWidth": "Reset color scopes width"
     },
     "blendModes": {
       "groups": {

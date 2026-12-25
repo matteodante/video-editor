@@ -1,4 +1,5 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/shared/ui/cn'
 import { WRITTEN_VALUE_MS } from './use-typed-text'
 import { storePendingDrafts, useEditedTargetChange, usePendingDraft } from './pending-drafts'
@@ -272,6 +273,8 @@ export const SliderInput = memo(function SliderInput({
   disabled = false,
   className,
 }: SliderInputProps) {
+  const { t } = useTranslation()
+  const mixedLabel = t('common.mixed', 'Mixed')
   const isMixed = value === 'mixed'
   const numericValue = isMixed ? (min + max) / 2 : value
 
@@ -354,7 +357,7 @@ export const SliderInput = memo(function SliderInput({
     [formatValueProp, step, typedStep, unit],
   )
 
-  const displayValue = isMixed && localValue === null ? 'Mixed' : formatDisplay(displayNumericValue)
+  const displayValue = isMixed && localValue === null ? mixedLabel : formatDisplay(displayNumericValue)
 
   const updateDisplayedValue = useCallback(
     (nextLocalValue: number | null) => {
@@ -362,9 +365,9 @@ export const SliderInput = memo(function SliderInput({
       if (showInputRef.current || !valueSpanRef.current) return
 
       valueSpanRef.current.textContent =
-        isMixed && nextLocalValue === null ? 'Mixed' : formatDisplay(nextLocalValue ?? numericValue)
+        isMixed && nextLocalValue === null ? mixedLabel : formatDisplay(nextLocalValue ?? numericValue)
     },
-    [formatDisplay, isMixed, numericValue],
+    [formatDisplay, isMixed, mixedLabel, numericValue],
   )
 
   const updateFillVisual = useCallback((nextFillPercent: number) => {

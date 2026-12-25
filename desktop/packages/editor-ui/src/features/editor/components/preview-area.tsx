@@ -798,7 +798,7 @@ export const PreviewArea = memo(function PreviewArea({
                     {t('editor.shapeSection.editPath')}
                   </span>
                   <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
-                    {displayedEditVertexCount} {displayedEditVertexCount === 1 ? 'point' : 'points'}
+                    {t('editor.preview.pointCount', { count: displayedEditVertexCount })}
                   </span>
                 </div>
                 <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -884,8 +884,8 @@ export const PreviewArea = memo(function PreviewArea({
               onMouseDown={handleScopesSplitDragStart}
               onReset={handleResetScopesSplit}
               showReset={Math.abs(displayedScopesSplitPercent - scopesResetPercent) > 0.5}
-              resetLabel="Reset color scopes width"
-              resetTooltip="Reset Color Scopes Width"
+              resetLabel={t('editor.preview.resetScopesWidth')}
+              resetTooltip={t('editor.preview.resetScopesWidth')}
             />
           </InteractionLockRegion>
           <InteractionLockRegion

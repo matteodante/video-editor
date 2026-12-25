@@ -1,5 +1,5 @@
 import { RotateCcw } from 'lucide-react'
-import { i18n } from '@/i18n'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -59,6 +59,7 @@ interface EqResetButtonProps {
 }
 
 function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
+  const { t } = useTranslation()
   if (compact) {
     return (
       <Button
@@ -70,7 +71,7 @@ function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
         )}
         onClick={onReset}
         disabled={disabled}
-        aria-label={i18n.t('audioEq.resetEq')}
+        aria-label={t('audioEq.resetEq')}
       >
         <RotateCcw className="h-3 w-3" />
       </Button>
@@ -87,7 +88,7 @@ function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
       onClick={onReset}
       disabled={disabled}
     >
-      {i18n.t('audioEq.resetEq')}
+      {t('audioEq.resetEq')}
     </Button>
   )
 }
@@ -111,6 +112,7 @@ export function AudioEqPanelHeader({
   onPresetChange,
   portalContainer,
 }: AudioEqPanelHeaderProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex items-center gap-3 border-b border-border px-3 py-2">
       {onEnabledChange ? (
@@ -118,19 +120,19 @@ export function AudioEqPanelHeader({
           checked={eqEnabled}
           onCheckedChange={onEnabledChange}
           className="h-5 w-9 shrink-0 shadow-none ring-offset-0"
-          aria-label={i18n.t(eqEnabled ? 'audioEq.turnOffTarget' : 'audioEq.turnOnTarget', { target: targetLabel })}
+          aria-label={t(eqEnabled ? 'audioEq.turnOffTarget' : 'audioEq.turnOnTarget', { target: targetLabel })}
         />
       ) : (
         <div className="h-2.5 w-2.5 rounded-full bg-primary" />
       )}
       <div className="text-sm font-medium text-foreground">
         {targetLabel
-          ? i18n.t('audioEq.windowTitle', { title: targetLabel })
-          : i18n.t('audioEq.equalizer')}
+          ? t('audioEq.windowTitle', { title: targetLabel })
+          : t('audioEq.equalizer')}
       </div>
       <div className="ml-auto flex min-w-0 items-center gap-2">
         <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-          {i18n.t('audioEq.preset')}
+          {t('audioEq.preset')}
         </div>
         <EqPresetPicker
           presetId={presetId}
@@ -167,13 +169,14 @@ export function AudioEqPanelCompactToolbar({
   onPresetChange,
   portalContainer,
 }: AudioEqPanelCompactToolbarProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex items-center gap-1.5 px-2 pt-2 pb-1">
       <Switch
         checked={clipEqEnabled}
         onCheckedChange={onClipEqEnabledChange}
         className="shrink-0"
-        aria-label={i18n.t(clipEqEnabled ? 'audioEq.turnOffClip' : 'audioEq.turnOnClip')}
+        aria-label={t(clipEqEnabled ? 'audioEq.turnOffClip' : 'audioEq.turnOnClip')}
       />
       <EqPresetPicker
         presetId={presetId}

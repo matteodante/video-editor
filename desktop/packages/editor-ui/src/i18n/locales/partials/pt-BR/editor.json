@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "Clique duas vezes em uma borda para adicionar um ponto. Arraste no espaço vazio para selecionar pontos.",
       "maskCorner": "Canto",
-      "maskBezier": "Bézier"
+      "maskBezier": "Bézier",
+      "pointCount_one": "{{count}} ponto",
+      "pointCount_other": "{{count}} pontos",
+      "resetScopesWidth": "Redefinir largura dos escopos de cor"
     },
     "blendModes": {
       "groups": {

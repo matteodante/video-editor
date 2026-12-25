@@ -83,21 +83,89 @@ export async function refreshClipLooks(
   return true
 }
 
-/** Fills missing LUT tables for clips that reference a library look by id only. */
+/** Fills missing LUT tables for clips that reference a library look by id only in one cross-scope batch. */
 export async function hydrateMissingProjectLooks(looks: readonly LookEntry[]): Promise<boolean> {
   if (looks.length === 0) return false
+  const session = useSessionStore.getState()
+  await session.flush()
   const missingIds = missingLookIdsInSession()
   if (missingIds.size === 0) return false
-  let hydrated = false
+
+  const resolvedById = new Map<string, { cube: string; blueFastest?: boolean }>()
   for (const entry of looks) {
     if (!missingIds.has(entry.id)) continue
     try {
-      if (await refreshClipLooks(entry, { onlyMissingCube: true })) {
-        hydrated = true
-      }
+      const { cube, blueFastest } = await clipLookFrom(entry, 1)
+      if (cube) resolvedById.set(entry.id, { cube, blueFastest })
     } catch (error) {
       log.warn(`hydrating look "${entry.id}" failed`, error)
     }
   }
-  return hydrated
+  if (resolvedById.size === 0) return false
+
+  const latestTimeline = useSessionStore.getState().lastCommittedDoc?.timeline
+  if (!latestTimeline) return false
+  const latestScopes = [
+    { id: null, items: latestTimeline.items },
+    ...(latestTimeline.compositions ?? []),
+  ]
+  const commands = latestScopes.flatMap((scope): EditorCommand[] => {
+    const patches = (scope.items as Array<{ id: string; look?: ClipLook }>).flatMap((item) => {
+      const id = item.look?.id
+      if (!id || hasLookCube(item.look)) return []
+      const resolved = resolvedById.get(id)
+      if (!resolved) return []
+      return [{ id: item.id, look: { ...item.look, cube: resolved.cube, blueFastest: resolved.blueFastest } }]
+    })
+    if (patches.length === 0) return []
+    return [
+      {
+        op: 'patchItems',
+        composition_id: scope.id,
+        patches_json: serializeItemPatchesForSession(patches),
+        repair_transitions: false,
+      },
+    ]
+  })
+  if (commands.length === 0) return false
+  await session.dispatchCommand(
+    { op: 'batch', composition_id: getActiveSessionCompositionId(), cross_scope: true, commands },
+    { type: 'REFRESH_CLIP_LOOKS', payload: { ids: [...resolvedById.keys()] } },
+  )
+  return true
+}
+
+/** Hydrates missing cubes for a set of video items and builds intensity update patches. */
+export async function hydrateLookIntensityUpdates(
+  items: ReadonlyArray<{ id: string; look?: ClipLook }>,
+  looks: readonly LookEntry[],
+  intensity: number,
+  onReadError?: () => void,
+): Promise<Array<{ id: string; updates: { look: ClipLook } }>> {
+  const hydrated = new Map<string, ClipLook>()
+  for (const item of items) {
+    const id = item.look?.id
+    if (!id || hasLookCube(item.look) || hydrated.has(id)) continue
+    const entry = looks.find((candidate) => candidate.id === id)
+    if (!entry) continue
+    try {
+      hydrated.set(id, await clipLookFrom(entry, intensity))
+    } catch {
+      onReadError?.()
+    }
+  }
+  return items
+    .filter((item) => Boolean(item.look?.id))
+    .map((item) => {
+      const id = item.look!.id
+      const loaded = hasLookCube(item.look) ? undefined : hydrated.get(id)
+      return {
+        id: item.id,
+        updates: {
+          look: loaded
+            ? { ...item.look, ...loaded, intensity }
+            : { ...item.look, id, intensity },
+        },
+      }
+    })
 }

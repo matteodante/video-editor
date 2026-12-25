@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "Doppelklick auf eine Kante fügt einen Punkt hinzu. Auf leere Fläche ziehen für Rahmenauswahl.",
       "maskCorner": "Ecke",
-      "maskBezier": "Bézier"
+      "maskBezier": "Bézier",
+      "pointCount_one": "{{count}} Punkt",
+      "pointCount_other": "{{count}} Punkte",
+      "resetScopesWidth": "Breite der Farbscopes zurücksetzen"
     },
     "blendModes": {
       "groups": {

@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "辺をダブルクリックしてポイントを追加。空白をドラッグして範囲選択します。",
       "maskCorner": "コーナー",
-      "maskBezier": "ベジェ"
+      "maskBezier": "ベジェ",
+      "pointCount_one": "{{count}} 点",
+      "pointCount_other": "{{count}} 点",
+      "resetScopesWidth": "カラースコープの幅をリセット"
     },
     "blendModes": {
       "groups": {

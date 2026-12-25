@@ -16,7 +16,7 @@ import { getActiveSessionCompositionId } from '@/features/timeline/stores/sessio
 import { updateClipsTogether } from '@/studio/presets/batch-update'
 import { isFeatureShown } from '@/studio/feature-switches'
 import type { VideoItem } from '@/types/timeline'
-import { clipLookFrom, hasLookCube } from './clip-look'
+import { clipLookFrom, hasLookCube, hydrateLookIntensityUpdates } from './clip-look'
 import { useLooksStore } from './store'
 import { LooksLibraryDialog } from './LooksLibraryDialog'
 import { DEFAULT_LOOK_INTENSITY, lookIntensityPercent, type ClipLook } from './types'
@@ -145,35 +145,22 @@ function LooksControls({ items }: { items: readonly VideoItem[] }) {
     const scope = openScope()
     const isStale = () => choice !== latestChoice.current || scope !== openScope()
     void (async () => {
-      const hydrated = new Map<string, ClipLook>()
-      for (const [id, entry] of missingEntries) {
-        try {
-          hydrated.set(id, await clipLookFrom(entry, intensity))
-        } catch {
-          if (isStale()) return
-          report({ code: 'read' })
-          toast.error(t('presets.looks.error.read'))
-        }
-      }
+      const updates = await hydrateLookIntensityUpdates(withLook, looks, intensity, () => {
+        if (isStale()) return
+        report({ code: 'read' })
+        toast.error(t('presets.looks.error.read'))
+      })
       if (isStale()) return
       const { itemById } = useItemsStore.getState()
-      updateClipsTogether(
-        'SET_LOOK_INTENSITY',
+      const liveIds = new Set(
         withLook
           .map(({ id }) => itemById[id])
           .filter((item): item is VideoItem => item?.type === 'video' && lookIdOf(item) !== undefined)
-          .map((item) => {
-            const id = lookIdOf(item) as string
-            const loaded = hydrated.get(id)
-            return {
-              id: item.id,
-              updates: {
-                look: loaded
-                  ? { ...item.look, ...loaded, intensity }
-                  : { ...item.look, id, intensity },
-              },
-            }
-          }),
+          .map((item) => item.id),
+      )
+      updateClipsTogether(
+        'SET_LOOK_INTENSITY',
+        updates.filter((entry) => liveIds.has(entry.id)),
       )
     })()
   }

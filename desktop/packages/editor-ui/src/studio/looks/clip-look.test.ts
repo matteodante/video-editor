@@ -20,7 +20,7 @@ vi.mock('./workspace', () => ({
   hashLookText: vi.fn(async () => 'hash'),
 }))
 
-import { hydrateMissingProjectLooks, refreshClipLooks } from './clip-look'
+import { hydrateLookIntensityUpdates, hydrateMissingProjectLooks, refreshClipLooks } from './clip-look'
 import { hydrateProjectLooksAfterLoad, useLooksStore } from './store'
 
 const TRACK: TimelineTrack = {
@@ -170,5 +170,37 @@ describe('clip look hydration (#1)', () => {
     const secondRun = await hydrateMissingProjectLooks([ENTRY_A])
     expect(secondRun).toBe(false)
     expect(readLookTextMock).not.toHaveBeenCalled()
+  })
+
+  it('hydrateMissingProjectLooks batches multiple missing looks into one cross-scope dispatch', async () => {
+    const entryB: LookEntry = { ...ENTRY_A, id: 'look-b', name: 'Cool Film', fileName: 'cool.cube', filePath: 'cool.cube' }
+    useItemsStore.getState().setItems([
+      makeVideo('clip-a', { id: 'look-a', intensity: 0.7 }),
+      makeVideo('clip-b', { id: 'look-b', intensity: 0.4 }),
+    ])
+    installTestSessionBridge()
+    const dispatchSpy = vi.spyOn(useSessionStore.getState(), 'dispatchCommand')
+
+    expect(await hydrateMissingProjectLooks([ENTRY_A, entryB])).toBe(true)
+    expect(dispatchSpy).toHaveBeenCalledTimes(1)
+    expect((useItemsStore.getState().itemById['clip-a'] as VideoItem).look?.cube).toContain('# look-a')
+    expect((useItemsStore.getState().itemById['clip-b'] as VideoItem).look?.cube).toContain('# look-b')
+  })
+
+  it('hydrateLookIntensityUpdates hydrates missing cube while preserving clips that already have one', async () => {
+    const existingCube = 'LUT_3D_SIZE 2\n# custom\n0 0 0\n1 1 1\n'
+    const updates = await hydrateLookIntensityUpdates(
+      [
+        makeVideo('clip-missing', { id: 'look-a', intensity: 1 }),
+        makeVideo('clip-has-cube', { id: 'look-a', intensity: 1, cube: existingCube }),
+      ],
+      [ENTRY_A],
+      0.35,
+    )
+    expect(updates).toHaveLength(2)
+    expect(updates[0]?.updates.look.cube).toContain('# look-a')
+    expect(updates[0]?.updates.look.intensity).toBe(0.35)
+    expect(updates[1]?.updates.look.cube).toBe(existingCube)
+    expect(updates[1]?.updates.look.intensity).toBe(0.35)
   })
 })

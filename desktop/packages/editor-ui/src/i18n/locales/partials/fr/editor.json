@@ -1136,7 +1136,10 @@
     "preview": {
       "maskEditHint": "Double-cliquez sur un bord pour ajouter un point. Glissez dans le vide pour encadrer des points.",
       "maskCorner": "Sommet",
-      "maskBezier": "Bézier"
+      "maskBezier": "Bézier",
+      "pointCount_one": "{{count}} point",
+      "pointCount_other": "{{count}} points",
+      "resetScopesWidth": "Réinitialiser la largeur des scopes couleur"
     },
     "blendModes": {
       "groups": {
