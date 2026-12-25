@@ -295,8 +295,6 @@ export const Toolbar = memo(function Toolbar({
     if (onSave) {
       try {
         await onSave()
-      } catch {
-        // runProjectSave already notified the user; keep the toolbar button click settled.
       } finally {
         finishSaveAnimation()
       }
@@ -550,7 +548,11 @@ export const Toolbar = memo(function Toolbar({
           variant="outline"
           size="icon"
           className="h-7 w-7 relative"
-          onClick={handleSave}
+          onClick={() => {
+            void handleSave().catch(() => {
+              // runProjectSave already notified the user; keep the toolbar button click settled.
+            })
+          }}
           data-testid="toolbar-save-btn"
           data-tooltip={saveTooltip}
           data-tooltip-side="bottom"
