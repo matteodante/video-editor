@@ -2318,6 +2318,8 @@ fn seven_commands_are_atomic_on_validation_error() {
                         intensity: Some(-5.0),
                         ..Default::default()
                     }),
+                    frame: None,
+                    keyed: Vec::new(),
                 },
                 None,
             )

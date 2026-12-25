@@ -29,7 +29,7 @@ export type GizmoMode3D = 'translate' | 'rotate' | 'scale'
 export type GizmoAxis3D = 'x' | 'y' | 'z'
 
 /** What a drag in the picture does to the view, or to the camera when the view is the camera. */
-export type ViewTool = 'orbit' | 'pan' | 'dolly'
+export type ViewTool = 'orbit' | 'pan' | 'dolly' | 'roll'
 
 export interface Transform3DState {
   is3d: boolean
@@ -231,6 +231,11 @@ const FARTHEST_VIEW = 80_000
 /** How far a drag turns around the scene, which follows the pointer. */
 export function orbitDragDegrees(dx: number, dy: number): { yawDeg: number; pitchDeg: number } {
   return { yawDeg: -dx * ORBIT_DEG_PER_PX, pitchDeg: dy * ORBIT_DEG_PER_PX }
+}
+
+/** How far a horizontal drag leans the camera around its optical axis. */
+export function rollDragDegrees(dx: number): number {
+  return dx * ORBIT_DEG_PER_PX
 }
 
 /** What a drag down, or a turn of the wheel toward the person, multiplies the distance by. */

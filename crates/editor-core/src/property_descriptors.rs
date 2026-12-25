@@ -218,7 +218,7 @@ pub const STATIC_DESCRIPTORS: &[PropertyDescriptor] = &[
         K::Scalar,
         true,
         Some(0.0),
-        Some(100.0),
+        Some(1.0),
     ),
     p("lightPosition", D::Light3D, K::Vec3, false, None, None),
     p("lightTarget", D::Light3D, K::Vec3, false, None, None),

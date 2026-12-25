@@ -229,6 +229,9 @@ describe('gizmos3d React components', () => {
     expect(button(bar({ camera: 'none' }), 'scene3d-nav-pan')).toContain('viewport.noCamera')
     expect(button(bar({ camera: 'locked' }), 'scene3d-nav-pan')).toContain('viewport.cameraLocked')
     expect(button(bar({ viewPreset: 'top' }), 'scene3d-nav-orbit')).toContain('viewport.flatView')
+    expect(button(bar({ viewPreset: 'top' }), 'scene3d-nav-roll')).toContain('viewport.rollCameraOnly')
+    expect(button(bar({ viewPreset: 'customView1' }), 'scene3d-nav-roll')).toContain('viewport.rollCameraOnly')
+    expect(button(bar({ viewPreset: 'activeCamera' }), 'scene3d-nav-roll')).not.toContain('aria-disabled')
     expect(button(bar({ viewPreset: 'top' }), 'scene3d-nav-pan')).not.toContain('aria-disabled')
     expect(button(bar({ selected: 'light' }), 'scene3d-gizmo-rotate')).toContain('lightOnlyMoves')
     expect(button(bar({ selected: 'camera' }), 'scene3d-gizmo-rotate')).not.toContain('aria-disabled')
@@ -273,6 +276,7 @@ describe('scene3d i18n coverage across all 10 locales', () => {
     'scene3d.cameraNav.orbit',
     'scene3d.cameraNav.pan',
     'scene3d.cameraNav.dolly',
+    'scene3d.cameraNav.roll',
     'scene3d.viewport.fit',
     'scene3d.viewport.aim',
     'scene3d.viewport.frame',
@@ -285,6 +289,7 @@ describe('scene3d i18n coverage across all 10 locales', () => {
     'scene3d.viewport.noCamera',
     'scene3d.viewport.cameraLocked',
     'scene3d.viewport.flatView',
+    'scene3d.viewport.rollCameraOnly',
     'scene3d.viewport.cameraHasNoSize',
     'scene3d.viewport.lightOnlyMoves',
     'scene3d.inspector.layerTitle',

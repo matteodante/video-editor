@@ -81,6 +81,7 @@ const LAYER_TYPE_ICONS: Record<TimelineItem['type'], LucideIcon> = {
   audio: Music,
   image: ImageIcon,
   lottie: Sticker,
+  gltf: Box,
   text: Type,
   shape: Square,
   adjustment: Layers,

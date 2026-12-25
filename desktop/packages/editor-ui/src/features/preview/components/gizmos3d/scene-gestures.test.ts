@@ -214,6 +214,10 @@ describe('inspection views', () => {
     toggleViewTool('pan')
     setViewPreset('activeCamera')
     expect(tool()).toBe('pan')
+    toggleViewTool('roll')
+    expect(tool()).toBe('roll')
+    setViewPreset('customView1')
+    expect(tool()).toBeNull()
   })
 
   it('has the bar over a scene, not over a flat clip or while it plays', () => {
@@ -237,6 +241,12 @@ describe('commands for the scene', () => {
     expect(steerMove('pan', 20, -10, 0.5, null)).toEqual({ type: 'pan', x: 40, y: -20 })
     const away = steerMove('dolly', 0, 50, 0.5, null)
     expect(away.type === 'dolly' && away.factor).toBeGreaterThan(1)
+    expect(steerMove('roll', 100, 40, 2, [1, 2, 3])).toEqual({
+      type: 'look',
+      yawDeg: 0,
+      pitchDeg: 0,
+      rollDeg: 35,
+    })
   })
 
   it('names the values the person wants keyed', () => {
@@ -273,6 +283,16 @@ describe('commands for the scene', () => {
     expect(patch('directional', { target: [0, -100, 50] })).toEqual({ direction: [0, 0, 1] })
     expect(patch('spot', { target: [0, 10, 0] })).toEqual({ target: [0, 10, 0] })
     expect(patch('point', { position: [5, 6, 7] })).toEqual({ position: [5, 6, 7] })
+
+    const framed = moveLightEdit({ ...light, kind: 'point' }, 'comp-1', { position: [5, 6, 7] }, 42)
+      .commands[0]
+    expect(framed).toMatchObject({
+      op: 'updateLight3d',
+      composition_id: 'comp-1',
+      light_id: 'sun',
+      frame: 42,
+      patch: { position: [5, 6, 7] },
+    })
   })
 })
 

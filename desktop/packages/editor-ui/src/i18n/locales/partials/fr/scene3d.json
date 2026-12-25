@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "Orbite",
       "pan": "Panoramique",
-      "dolly": "Travelling"
+      "dolly": "Travelling",
+      "roll": "Roulis"
     },
     "viewport": {
       "fit": "Cadrer toute la scène",
@@ -37,6 +38,7 @@
       "noCamera": "aucune caméra ne filme cette image",
       "cameraLocked": "la piste de la caméra est verrouillée",
       "flatView": "une vue plane ne tourne pas",
+      "rollCameraOnly": "Passez à la vue de la caméra pour l'incliner",
       "cameraHasNoSize": "une caméra n'a pas de taille",
       "lightOnlyMoves": "une lumière peut seulement être déplacée"
     },

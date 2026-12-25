@@ -554,14 +554,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       checkExpression: (source: string) => askSession<ExpressionDiagnostic | null>({ op: 'check', source }),
       expressionReport: (itemId: string, property: string, frame: number, compositionId?: string | null) =>
         askSession<ExpressionReport | null>({ op: 'report', itemId, property, frame, compositionId: compositionId ?? null }),
-      evaluateItemAtFrame: (itemId: string, frame: number, properties?: readonly string[], compositionId?: string | null) =>
-        askSession<EvaluatedItemAtFrame | null>({
-          op: 'evaluateItem',
-          itemId,
-          frame,
-          properties: properties ?? [],
-          compositionId: compositionId ?? null,
-        }),
+      evaluateItemAtFrame: (itemId: string, frame: number, properties?: readonly string[], compositionId?: string | null, preview?: EditorCommand) =>
+        askSession<EvaluatedItemAtFrame | null>({ op: 'evaluateItem', itemId, frame, properties: properties ?? [], compositionId: compositionId ?? null, ...(preview ? { preview } : {}) }),
       scene3dLayout: (
         frame: number,
         view: Pick<CameraViewOptions, 'viewPreset' | 'customOrbit'>,

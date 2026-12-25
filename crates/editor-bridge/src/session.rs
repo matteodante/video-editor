@@ -35,6 +35,9 @@ enum ExpressionQuery {
         frame: f64,
         #[serde(default)]
         properties: Vec<String>,
+        /// Answers for the project as this command would leave it.
+        #[serde(default)]
+        preview: Option<serde_json::Value>,
     },
     #[serde(rename = "scene3d")]
     Scene3d {
@@ -399,8 +402,13 @@ impl EngineSession {
                     item_id,
                     frame,
                     properties,
+                    preview,
                 } => {
                     use editor_core::graph::Items as _;
+                    let preview = preview
+                        .map(parse_command_value)
+                        .transpose()
+                        .map_err(reason)?;
                     let guard = self
                         .api
                         .lock()
@@ -411,7 +419,11 @@ impl EngineSession {
                     let measurer = editor_engine::scene::FontMeasurer(
                         editor_engine::fonts::BundledFontBook::shared(),
                     );
-                    let project = api.project();
+                    let previewed = preview
+                        .map(|command| api.preview(&command))
+                        .transpose()
+                        .map_err(|e| reason(format_session_error(&e)))?;
+                    let project = previewed.as_ref().unwrap_or_else(|| api.project());
                     let scene = match composition_id.as_deref() {
                         None => Some(
                             editor_core::compose::Scene::root(project).measured(Some(&measurer)),
@@ -482,12 +494,18 @@ impl EngineSession {
                         .transpose()
                         .map_err(|e| reason(format_session_error(&e)))?;
                     let project = previewed.as_ref().unwrap_or_else(|| api.project());
+                    let model_bounds = api.model_bounds_lookup(project);
+                    let lookups = editor_core::compose::SceneLookups {
+                        measurer: Some(&measurer),
+                        model_bounds: Some(&model_bounds),
+                    };
                     let scene = match composition_id.as_deref() {
-                        None => Some(
-                            editor_core::compose::Scene::root(project).measured(Some(&measurer)),
-                        ),
+                        None => {
+                            Some(editor_core::compose::Scene::root(project).with_lookups(lookups))
+                        }
                         Some(id) => {
                             editor_core::compose::Scene::composition(project, id, Some(&measurer))
+                                .map(|s| s.with_lookups(lookups))
                         }
                     };
                     let layout = scene.map(|scene| {

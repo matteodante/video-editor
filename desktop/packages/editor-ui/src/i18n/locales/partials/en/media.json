@@ -227,7 +227,8 @@
         "video": "VIDEO",
         "audio": "AUDIO",
         "image": "IMAGE",
-        "lottie": "LOTTIE"
+        "lottie": "LOTTIE",
+        "gltf": "3D"
       },
       "sortShort": {
         "name": "NAME",
@@ -255,7 +256,8 @@
       "importFailed_one": "{{count}} file failed to import. Check the file and try again.",
       "importFailed_other": "{{count}} files failed to import. Check the files and try again.",
       "upscalingVideo": "Upscaling Video",
-      "upscaleProgress": "Upscale Progress"
+      "upscaleProgress": "Upscale Progress",
+      "groupModels": "3D Models"
     },
     "missingMedia": {
       "title": "Missing Media",
@@ -325,7 +327,8 @@
       "audio": "Audio",
       "image": "Image",
       "lottie": "Lottie",
-      "video": "Video"
+      "video": "Video",
+      "gltf": "3D Model"
     },
     "unsupportedCodec": {
       "bodyMultiple": "{{count}} files use codecs the engine cannot decode. They may not play correctly.",

@@ -40,9 +40,17 @@ export {
 } from '@/features/preview/components/puppet'
 export {
   TrackerControls,
+  canvasPointToSourcePoint,
+  canvasRadiusToSourceRadius,
+  mapMaskCurveToCanvas,
+  mapPlanarCurveToCanvas,
+  mapPointCurveToCanvas,
+  normalizePointTrackSettings,
+  resolveTrackerClipPlacement,
   useTrackerStore,
   type TrackerBindTarget,
   type TrackerDirection,
+  type TrackerEffectOption,
 } from '@/features/preview/components/tracker'
 export {
   CameraTrackerPanel,

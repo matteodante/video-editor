@@ -68,7 +68,7 @@ export function getDroppedMediaDurationInFrames(
     return durationInFrames
   }
 
-  return mediaType === 'image'
+  return mediaType === 'image' || mediaType === 'gltf'
     ? Math.max(1, secondsToFrame(projectRate, 3))
     : Math.max(1, secondsToFrame(projectRate, 1))
 }

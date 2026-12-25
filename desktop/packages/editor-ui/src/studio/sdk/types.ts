@@ -135,7 +135,7 @@ export interface ProjectPatch {
 }
 
 /** Kind of a media library item, derived from its MIME type. */
-export type MediaType = 'video' | 'audio' | 'image' | 'lottie' | 'unknown'
+export type MediaType = 'video' | 'audio' | 'image' | 'lottie' | 'gltf' | 'unknown'
 
 /** A media library item as the SDK reads it (`MediaMetadata`, `@/types/storage`). */
 export interface MediaInfo {
@@ -304,7 +304,7 @@ export type ClipType =
   | 'audio'
   | 'text'
   | 'image'
-  | 'lottie'
+  | 'lottie' | 'gltf'
   | 'shape'
   | 'adjustment'
   | 'controller'
@@ -996,7 +996,7 @@ export type KeyframeProperty =
   | 'framingX'
   | 'framingY'
   | 'z' | 'scaleX' | 'scaleY' | 'scaleZ' | 'anchorZ' | 'rotationX' | 'rotationY' | 'rotationZ'
-  | 'pointOfInterestX' | 'pointOfInterestY' | 'pointOfInterestZ' | 'cameraZoom' | 'cameraFocusDistance' | 'cameraAperture' | 'cameraBlurLevel'
+  | 'pointOfInterestX' | 'pointOfInterestY' | 'pointOfInterestZ' | 'cameraZoom' | 'cameraFocusDistance' | 'cameraAperture' | 'cameraBlurLevel' | 'lightIntensity' | 'lightConeAngle' | 'lightConeFeather' | 'lightTargetX' | 'lightTargetY' | 'lightTargetZ' | 'lightDirectionX' | 'lightDirectionY' | 'lightDirectionZ' | 'particleBirthRate' | 'particleLongevity' | 'particleVelocity' | 'particleGravity' | 'particleSize' | 'particleSeed'
   | `effect:${string}:${string}:${string}`
   | `pathVertex:${number}:${PathVertexComponent}`
   | `layerStyle:${string}:${string}:${string}`

@@ -69,8 +69,8 @@ interface PlaceMediaOnCanvasParams {
 
 function isVisualMediaType(
   value: unknown,
-): value is Extract<DroppableMediaType, 'video' | 'image' | 'lottie'> {
-  return value === 'video' || value === 'image' || value === 'lottie'
+): value is Extract<DroppableMediaType, 'video' | 'image' | 'lottie' | 'gltf'> {
+  return value === 'video' || value === 'image' || value === 'lottie' || value === 'gltf'
 }
 
 function normalizeMatchedProjectDimension(value: number): number {
@@ -321,8 +321,8 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
         return
       }
 
-      const blobUrl = await resolveMediaUrl(media.id)
-      if (!blobUrl) {
+      const blobUrl = mediaType === 'gltf' ? ((await resolveMediaUrl(media.id)) || '') : await resolveMediaUrl(media.id)
+      if (!blobUrl && mediaType !== 'gltf') {
         toast.error(i18n.t('preview.canvasDrop.unableToLoadMedia'))
         return
       }
@@ -347,13 +347,30 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
         sourceRange,
       })
 
-      const placedItem = preserveInitialPlacement
-        ? baseItem
-        : clampDropPosition(
-            baseItem,
-            screenToCanvas(clientX, clientY, coordParams),
-            effectiveProjectSize,
-          )
+      let placedItem = baseItem
+      if (baseItem.type === 'gltf') {
+        if (!preserveInitialPlacement) {
+          const canvasPoint = screenToCanvas(clientX, clientY, coordParams)
+          placedItem = {
+            ...baseItem,
+            transform3d: {
+              ...baseItem.transform3d,
+              is3d: true,
+              position: [
+                Math.round(canvasPoint.x - effectiveProjectSize.width / 2),
+                Math.round(canvasPoint.y - effectiveProjectSize.height / 2),
+                0,
+              ],
+            },
+          }
+        }
+      } else if (!preserveInitialPlacement) {
+        placedItem = clampDropPosition(
+          baseItem,
+          screenToCanvas(clientX, clientY, coordParams),
+          effectiveProjectSize,
+        )
+      }
 
       if (placedItem.type === 'video' && media.audioCodec) {
         addItemWithLinkedAudio(placedItem)

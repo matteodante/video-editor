@@ -30,7 +30,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/scene3d_steer.rs` | `v2` | orbit, pan, dolly, look, aim and frame as a change of a 3D camera's values |
 | `crates/editor-core/src/scene3d_handles.rs`, `crates/editor-core/src/scene3d_handles_tests.rs` | `v2` | where cameras, their paths and lights land in the picture, and the orbit that shows the whole scene |
 | `crates/editor-core/src/commands/scene3d_steer.rs`, `crates/editor-core/src/commands/scene3d_steer_tests.rs` | `v2` | `steerCamera`: writes a camera move as keyframes or stored values, with undo |
+| `crates/editor-core/src/commands/scene3d_lights_keyed.rs`, `crates/editor-core/src/commands/scene3d_lights_tests.rs` | `v2` | keyframe-aware `updateLight3d`, winning-lane writes, locked-track and link/expression refusal, and tests |
 | `crates/editor-core/src/scene3d_property.rs` | `v2` | stored value of a 3D transform or camera property, under a keyframe lane |
+| `crates/editor-core/src/particles_animated.rs` | `v2` | deterministic time-integrated evaluation of animated `PropertyId::Particle*` keyframe lanes |
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
@@ -135,6 +137,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/render_graph/scene3d_layers.rs` | `v2` | per-layer 3D picture rasterisation, extrusion contour extraction, and isolated barrier finishing with neutral local-space transforms |
 | `crates/editor-engine/src/render_graph/scene3d_cache.rs` | `v2` | projection-aware 3D mip-level selection and content-hashed caching for static 3D shapes, texts, and compositions |
 | `crates/editor-engine/src/render_graph/scene3d_assets.rs` | `v2` | file-identity keyed bounded LRU caches for 3D glTF models and extruded meshes |
+| `crates/editor-engine/src/gltf_side_files.rs` | `v2` | external side-file validation and project-collection helpers for `.gltf` models |
 | `crates/editor-engine/src/render_graph/scene3d_motion.rs` | `v2` | per-loop 3D motion-blur scratch target reuse, upfront GPU memory validation, and batched submission |
 | `crates/editor-engine/tests/scene3d_isolated_bins.rs` | `v2` | sky compositing with isolated layers and GPU memory limits for multiple bins |
 | `crates/editor-engine/tests/nested_comp_4k_memory.rs` | `v2` | regression tests for 4K float32 nested-composition export pool reuse and live-bytes GPU wait ceiling |
@@ -259,6 +262,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/e2e-agent-project.mjs` | `v2` | CDP live check that a person can take over an agent-made project: camera keys, 3D layers, nested compositions and titles edited with mouse and keyboard, each one undo step, then save and reopen |
 | `desktop/scripts/e2e-rebuild-by-hand.mjs` | `v2` | CDP live check that a person can make again by hand a 3D scene an agent made: same values, same pictures |
 | `desktop/scripts/e2e-hand-preview.mjs` | `v2` | CDP live check that the preview shows what is stored during and after edits by hand, and during playback |
+| `desktop/scripts/e2e-3d-parity.mjs` | `v2` | CDP live check for 3D scene parity: glTF import and mesh-bounds picking, Camera Roll, live inspector readouts during drags, keyed lights, animated particle lanes, and tracker settings / effect-point binding |
 | `desktop/scripts/e2e-hand-preview-project.mjs` | `v2` | The project `e2e-hand-preview.mjs` opens |
 | `desktop/scripts/e2e-rebuild-reference.mjs` | `v2` | the scene of that check, taken from the shipped example film, and its terms of comparison |
 | `desktop/scripts/e2e-rebuild-steps.mjs` | `v2` | the gestures of that check, one function per part of the scene |
@@ -436,6 +440,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/keyframes/utils/insert-keyframe.test.ts` | `v2` | Vitest specs for cut easing curves |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/text-lane-properties.test.ts` | `v2` | stored values under text lanes |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/camera-edit.test.ts` | `v2` | Vitest specs for the commands of a camera edit and the values shown at the playhead |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-edit.ts` | `v2` | partial light patch diffing, evaluated playhead light values, and keyframe-aware `updateLight3d` commands |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/light-controls.tsx` | `v2` | evaluated 3D light inspector fields, keyframe diamonds, and keyframe navigation buttons |
+| `desktop/packages/editor-ui/src/features/media-library/utils/gltf-import.test.ts` | `v2` | unit tests for `.glb`/`.gltf` import validation, picker support, and `addGltfModel` timeline placement |
+| `desktop/packages/editor-ui/src/features/preview/components/tracker/tracker-coords.ts` | `v2` | coordinate mapping between canvas pixels and native video source pixels for 2D/planar/mask tracking |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/layer3d-values.test.ts` | `v2` | quick 3D edits and the animated anchor |
 | `desktop/packages/editor-ui/src/features/preview/components/overlap-menu.tsx` | `v2` | menu of the layers under the pointer |
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene-commands.ts` | `v2` | commands that steer a camera and move a light from the picture |

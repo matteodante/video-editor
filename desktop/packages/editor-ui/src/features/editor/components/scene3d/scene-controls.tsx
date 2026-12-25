@@ -21,7 +21,8 @@ import { useSentValue } from '../../hooks/use-sent-value'
 import { CameraControls } from './camera-controls'
 import { cameraAtFrame } from './camera-edit'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
-import { LightInspector } from './light-inspector'
+import { LightFields } from './light-controls'
+import { lightDiffPatch } from './light-edit'
 import { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
 import {
   collectProjectSkyImages,
@@ -31,20 +32,106 @@ import {
   type Scene3DEnvironmentState,
 } from './types'
 
+export { lightDiffPatch }
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+type Scene3dSettingsPatch = Extract<EditorCommand, { op: 'setScene3dSettings' }>['patch']
+type Sky3dPatch = NonNullable<Scene3dSettingsPatch['sky']>
+type Fog3dPatch = NonNullable<Scene3dSettingsPatch['fog']>
+type MotionBlur3dPatch = NonNullable<Scene3dSettingsPatch['motionBlur']>
+
+function vec3Equal(a: readonly [number, number, number], b: readonly [number, number, number]): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+}
+
+function diffSkyPatch(
+  prev: Scene3DEnvironmentState['sky'],
+  next: Scene3DEnvironmentState['sky'],
+): Sky3dPatch | null {
+  if (!prev && !next) return null
+  if (!next) return { enabled: false }
+  if (!prev) return { ...next, enabled: true }
+  const patch: Mutable<Sky3dPatch> = {}
+  if (next.kind !== prev.kind) patch.kind = next.kind
+  if (!vec3Equal(prev.color, next.color)) patch.color = [...next.color]
+  if (!vec3Equal(prev.topColor, next.topColor)) patch.topColor = [...next.topColor]
+  if (!vec3Equal(prev.bottomColor, next.bottomColor)) patch.bottomColor = [...next.bottomColor]
+  if (next.mediaId !== prev.mediaId) patch.mediaId = next.mediaId
+  if (next.intensity !== prev.intensity) patch.intensity = next.intensity
+  if (next.rotationDeg !== prev.rotationDeg) patch.rotationDeg = next.rotationDeg
+  return Object.keys(patch).length > 0 ? patch : null
+}
+
+function diffFogPatch(
+  prev: Scene3DEnvironmentState['fog'],
+  next: Scene3DEnvironmentState['fog'],
+): Fog3dPatch | null {
+  if (!prev && !next) return null
+  if (!next) return { enabled: false }
+  if (!prev) return { ...next, enabled: true }
+  const patch: Mutable<Fog3dPatch> = {}
+  if (next.mode !== prev.mode) patch.mode = next.mode
+  if (!vec3Equal(prev.color, next.color)) patch.color = [...next.color]
+  if (next.start !== prev.start) patch.start = next.start
+  const droppedDensity = prev.density !== undefined && next.density === undefined
+  if (next.end !== prev.end || droppedDensity) patch.end = next.end
+  if (next.density !== undefined && next.density !== prev.density) patch.density = next.density
+  return Object.keys(patch).length > 0 ? patch : null
+}
+
+function diffMotionBlurPatch(
+  prev: Scene3DEnvironmentState['motionBlur'],
+  next: Scene3DEnvironmentState['motionBlur'],
+): MotionBlur3dPatch | null {
+  if (!prev && !next) return null
+  if (!next) return { enabled: false }
+  if (!prev) return { ...next, enabled: true }
+  const patch: Mutable<MotionBlur3dPatch> = {}
+  if (next.shutterDegrees !== prev.shutterDegrees) patch.shutterDegrees = next.shutterDegrees
+  if (next.shutterPhase !== prev.shutterPhase) patch.shutterPhase = next.shutterPhase
+  if (next.samples !== prev.samples) patch.samples = next.samples
+  if (next.previewSamples !== prev.previewSamples) patch.previewSamples = next.previewSamples
+  if (next.accumulateDof !== prev.accumulateDof) patch.accumulateDof = next.accumulateDof
+  return Object.keys(patch).length > 0 ? patch : null
+}
+
 export function sceneEnvironmentCommand(
   next: Scene3DEnvironmentState,
   compositionId: string | null,
-): EditorCommand {
-  return {
-    op: 'setScene3dSettings',
-    ...(compositionId ? { composition_id: compositionId } : {}),
-    patch: {
-      linearShading: next.linearShading,
-      sky: next.sky ? { ...next.sky, enabled: true } : { enabled: false },
-      fog: next.fog ? { ...next.fog, enabled: true } : { enabled: false },
-      motionBlur: next.motionBlur ? { ...next.motionBlur, enabled: true } : { enabled: false },
-    },
+): EditorCommand
+export function sceneEnvironmentCommand(
+  next: Scene3DEnvironmentState,
+  compositionId: string | null,
+  prev: Scene3DEnvironmentState,
+): EditorCommand | null
+export function sceneEnvironmentCommand(
+  next: Scene3DEnvironmentState,
+  compositionId: string | null,
+  prev?: Scene3DEnvironmentState,
+): EditorCommand | null {
+  const scope = compositionId ? { composition_id: compositionId } : {}
+  if (!prev) {
+    return {
+      op: 'setScene3dSettings',
+      ...scope,
+      patch: {
+        linearShading: next.linearShading,
+        sky: next.sky ? { ...next.sky, enabled: true } : { enabled: false },
+        fog: next.fog ? { ...next.fog, enabled: true } : { enabled: false },
+        motionBlur: next.motionBlur ? { ...next.motionBlur, enabled: true } : { enabled: false },
+      },
+    }
   }
+  const patch: Mutable<Scene3dSettingsPatch> = {}
+  if (next.linearShading !== prev.linearShading) patch.linearShading = next.linearShading
+  const sky = diffSkyPatch(prev.sky, next.sky)
+  if (sky) patch.sky = sky
+  const fog = diffFogPatch(prev.fog, next.fog)
+  if (fog) patch.fog = fog
+  const motionBlur = diffMotionBlurPatch(prev.motionBlur, next.motionBlur)
+  if (motionBlur) patch.motionBlur = motionBlur
+  if (Object.keys(patch).length === 0) return null
+  return { op: 'setScene3dSettings', ...scope, patch }
 }
 
 interface OpenScene {
@@ -216,23 +303,6 @@ export const SceneControls = memo(function SceneControls({
     )
   }, [cameras, duration, lights, scope, sendLights])
 
-  const handleLightChange = useCallback(
-    (updated: Light3DState) => {
-      const { id, ...patch } = updated
-      sendLights(
-        lights.map((entry) => (entry.id === id ? updated : entry)),
-        {
-          op: 'updateLight3d',
-          ...scope,
-          light_id: id,
-          patch: { ...patch, shadowResolution: patch.shadowResolution === 1024 ? 0 : patch.shadowResolution },
-        },
-        'UPDATE_LIGHT_3D',
-      )
-    },
-    [lights, scope, sendLights],
-  )
-
   const handleRemoveLight = useCallback(
     (lightId: string) =>
       sendLights(
@@ -246,15 +316,13 @@ export const SceneControls = memo(function SceneControls({
   const handleEnvironmentChange = useCallback(
     (value: Scene3DEnvironmentState) => {
       if (value.sky?.kind === 'image' && !value.sky.mediaId) return
+      const cmd = sceneEnvironmentCommand(value, compositionId, environment)
+      if (!cmd) return
       sendEnvironment(value, () =>
-        useSessionStore
-          .getState()
-          .dispatchCommand(sceneEnvironmentCommand(value, compositionId), {
-            type: 'SET_SCENE3D_SETTINGS',
-          }),
+        useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_SCENE3D_SETTINGS' }),
       )
     },
-    [compositionId, sendEnvironment],
+    [compositionId, environment, sendEnvironment],
   )
 
   return (
@@ -308,11 +376,11 @@ export const SceneControls = memo(function SceneControls({
         />
       )}
       {lights.map((light) => (
-        <LightInspector
-          key={light.id}
-          light={light}
+        <LightFields
+          key={`${compositionId ?? ''}/${light.id}`}
+          stored={light}
           parents={parents}
-          onChange={handleLightChange}
+          compositionId={compositionId}
           onRemove={handleRemoveLight}
         />
       ))}

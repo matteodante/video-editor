@@ -52,31 +52,13 @@ const AGENT_ONLY = {
   'applyCameraSolve.timeline_frames': 'covered by the default: the solve is in frames of the timeline',
   'switchMulticamAngle.roll_cut_index': 'no control yet: a cut between angles is not rolled',
   'flattenMulticam.id_prefix': 'covered by the ids the engine makes on its own',
-  addGltfModel: 'no control yet: media import takes no .glb or .gltf file',
-  'CameraMove.rollDeg': 'no control yet',
   'MaskTrackSample.homography': 'covered by applyMaskTrack (the tracked curve goes back as the engine made it)',
   'PlanarTrackSample.homography': 'covered by applyPlanarTrack (the tracked curve goes back as the engine made it)',
   'PlanarTrackSample.inlierRatio': 'covered by applyPlanarTrack (the tracked curve goes back as the engine made it)',
-  'PlanarTrackConfig.pyramidLevels': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.gridCols': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.gridRows': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.maxIcIterations': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.ransacIterations': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.ransacThresholdPx': 'no control yet: the tracker panel sends no config',
-  'PlanarTrackConfig.minConfidence': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.pyramidLevels': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.maxIterations': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.minConfidence': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.forwardBackwardThreshold': 'no control yet: the tracker panel sends no config',
-  'PointTrackConfig.updateTemplate': 'no control yet: the tracker panel sends no config',
-  'PointTrackBindTarget.paramX': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
-  'PointTrackBindTarget.paramY': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
-  'PointTrackBindTarget.normalizeWidth': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
-  'PointTrackBindTarget.normalizeHeight': 'no control yet: a track binds to the transform or stabilizes, never to an effect point',
 }
 
 // Only ever goes down.
-const NO_CONTROL_CAP = 21
+const NO_CONTROL_CAP = 3
 
 const walk = (node, visit) => {
   visit(node)

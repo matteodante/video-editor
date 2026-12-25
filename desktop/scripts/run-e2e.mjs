@@ -25,6 +25,7 @@ const SUITES = [
   { name: 'agent-project', script: 'e2e-agent-project.mjs' },
   { name: 'rebuild-by-hand', script: 'e2e-rebuild-by-hand.mjs' },
   { name: 'hand-preview', script: 'e2e-hand-preview.mjs' },
+  { name: '3d-parity', script: 'e2e-3d-parity.mjs' },
   { name: 'hdr', script: 'live-hdr.mjs' },
   { name: 'analysis', script: 'live-analysis.mjs' },
   { name: 'cli-library-beats', script: 'e2e-cli-library-beats.mjs' },

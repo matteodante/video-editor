@@ -524,6 +524,8 @@ fn j_desktop_edits_and_save_preserve_material3d_scene3d_and_light_fields_root_an
                         shadow_fit_camera: Some(true),
                         ..Default::default()
                     }),
+                    frame: None,
+                    keyed: Vec::new(),
                 },
                 None,
             )
@@ -767,6 +769,8 @@ fn k_shadow_resolution_zero_clears_back_to_automatic() {
                     shadow_resolution: Some(2048),
                     ..Default::default()
                 }),
+                frame: None,
+                keyed: Vec::new(),
             },
             None,
         )
@@ -786,6 +790,8 @@ fn k_shadow_resolution_zero_clears_back_to_automatic() {
                     shadow_resolution: Some(0),
                     ..Default::default()
                 }),
+                frame: None,
+                keyed: Vec::new(),
             },
             None,
         )
@@ -815,6 +821,8 @@ fn k_shadow_resolution_zero_clears_back_to_automatic() {
                     shadow_resolution: Some(bad),
                     ..Default::default()
                 }),
+                frame: None,
+                keyed: Vec::new(),
             },
             None,
         );

@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "Orbit",
       "pan": "Pan",
-      "dolly": "Dolly"
+      "dolly": "Dolly",
+      "roll": "Roll"
     },
     "viewport": {
       "fit": "Fit the scene",
@@ -37,6 +38,7 @@
       "noCamera": "no camera films this frame",
       "cameraLocked": "the track of the camera is locked",
       "flatView": "a flat view does not turn",
+      "rollCameraOnly": "Switch to the camera's view to roll it",
       "cameraHasNoSize": "a camera has no size",
       "lightOnlyMoves": "a light can only be moved"
     },

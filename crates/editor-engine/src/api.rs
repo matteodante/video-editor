@@ -106,6 +106,7 @@ pub struct EngineApi {
     memory_budget: MemoryBudget,
     disk_cache: Option<DiskCacheConfig>,
     active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
+    gltf_bounds_cache: Arc<crate::gltf_side_files::GltfBoundsCache>,
 }
 
 fn sync_media_into_session(session: &mut Session, media_files: &HashMap<String, PathBuf>) {
@@ -152,6 +153,7 @@ impl EngineApi {
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
+            gltf_bounds_cache: Arc::new(crate::gltf_side_files::GltfBoundsCache::new()),
         }
     }
 
@@ -190,6 +192,7 @@ impl EngineApi {
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
+            gltf_bounds_cache: Arc::new(crate::gltf_side_files::GltfBoundsCache::new()),
         })
     }
 
@@ -285,6 +288,7 @@ impl EngineApi {
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
+            gltf_bounds_cache: Arc::new(crate::gltf_side_files::GltfBoundsCache::new()),
         })
     }
 
@@ -355,9 +359,29 @@ impl EngineApi {
         self.session.project()
     }
 
+    /// Resolves glTF mesh bounds by `media_id` for `project` using the session's media map.
+    pub fn model_bounds_lookup(
+        &self,
+        project: &Project,
+    ) -> crate::gltf_side_files::MediaBoundsLookup {
+        crate::gltf_side_files::MediaBoundsLookup::from_project(
+            project,
+            &self.media_files,
+            Arc::clone(&self.gltf_bounds_cache),
+        )
+    }
+
     /// The project as `cmd` would leave it; nothing of it is kept or written to the journal.
     pub fn preview(&self, cmd: &Command) -> Result<Project, SessionError> {
-        self.session.preview(cmd)
+        let measurer = crate::scene::FontMeasurer(self.resolved_font_book());
+        let bounds = self.model_bounds_lookup(self.session.project());
+        self.session.preview_with_lookups(
+            cmd,
+            editor_core::compose::SceneLookups {
+                measurer: Some(&measurer),
+                model_bounds: Some(&bounds),
+            },
+        )
     }
 
     /// What the expression on `property` of `item` gives at `frame` of composition `comp` (the
@@ -505,7 +529,20 @@ impl EngineApi {
         let scope = cmd.composition_id().map(str::to_owned);
         let cmd_for_journal = cmd.clone();
         let snapshot = (self.journal_path.is_some() || may_change_cm).then(|| self.session.clone());
-        let delta = self.session.apply(cmd, base_revision)?;
+        let bounds = self.model_bounds_lookup(self.session.project());
+        let font_book: &dyn crate::text::FontBook = self
+            .font_book
+            .as_ref()
+            .unwrap_or_else(|| crate::fonts::BundledFontBook::shared());
+        let measurer = crate::scene::FontMeasurer(font_book);
+        let delta = self.session.apply_with_lookups(
+            cmd,
+            base_revision,
+            editor_core::compose::SceneLookups {
+                measurer: Some(&measurer),
+                model_bounds: Some(&bounds),
+            },
+        )?;
         if may_change_cm
             && let Some(settings) = &self.session.project().color_management
             && prev_cm.as_ref() != Some(settings)
@@ -590,7 +627,19 @@ impl EngineApi {
         self.ensure_journal_writable()?;
         let scope = composition_id.map(str::to_owned);
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
-        let delta = self.session.redo(composition_id)?;
+        let bounds = self.model_bounds_lookup(self.session.project());
+        let font_book: &dyn crate::text::FontBook = self
+            .font_book
+            .as_ref()
+            .unwrap_or_else(|| crate::fonts::BundledFontBook::shared());
+        let measurer = crate::scene::FontMeasurer(font_book);
+        let delta = self.session.redo_with_lookups(
+            composition_id,
+            editor_core::compose::SceneLookups {
+                measurer: Some(&measurer),
+                model_bounds: Some(&bounds),
+            },
+        )?;
         if let Some(path) = self.journal_path.clone() {
             let next_seq = self.journal_seq.saturating_add(1);
             let post_depth = self

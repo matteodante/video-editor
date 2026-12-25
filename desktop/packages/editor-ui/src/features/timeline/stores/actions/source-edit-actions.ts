@@ -76,8 +76,8 @@ async function readSourceEditRequest(
     return null
   }
   const mediaType = getMediaType(media.mimeType)
-  if (mediaType === 'unknown') {
-    getLogger().warn('Source edit: Unknown media type')
+  if (mediaType === 'unknown' || mediaType === 'gltf') {
+    getLogger().warn('Source edit: Unsupported media type')
     return null
   }
 

@@ -3,6 +3,7 @@ use super::{
     keyframes, multicam, nle_trim, scene3d, scene3d_lights, scene3d_settings, scene3d_steer,
     structure, templates, text, timeline, track, transcript,
 };
+use crate::compose::SceneLookups;
 use crate::project::Project;
 
 const MAX_BATCH_DEPTH: usize = 8;
@@ -11,12 +12,21 @@ pub(crate) fn execute(
     project: &mut Project,
     cmd: &Command,
 ) -> Result<(InverseOp, SessionDelta), SessionError> {
-    execute_with_depth(project, cmd, 0)
+    execute_with_depth(project, cmd, SceneLookups::default(), 0)
+}
+
+pub(crate) fn execute_with_lookups(
+    project: &mut Project,
+    cmd: &Command,
+    lookups: SceneLookups<'_>,
+) -> Result<(InverseOp, SessionDelta), SessionError> {
+    execute_with_depth(project, cmd, lookups, 0)
 }
 
 fn execute_with_depth(
     project: &mut Project,
     cmd: &Command,
+    lookups: SceneLookups<'_>,
     depth: usize,
 ) -> Result<(InverseOp, SessionDelta), SessionError> {
     let mut delta =
@@ -43,7 +53,7 @@ fn execute_with_depth(
             let project_snapshot = project.clone();
             let mut steps: Vec<(InverseOp, String)> = Vec::with_capacity(commands.len());
             for sub in commands {
-                match execute_with_depth(project, sub, depth + 1) {
+                match execute_with_depth(project, sub, lookups, depth + 1) {
                     Ok((sub_inv, sub_delta)) => {
                         steps.push((sub_inv, sub_delta.command));
                         for kind in sub_delta.changes {
@@ -192,7 +202,7 @@ fn execute_with_depth(
         | Command::UpdateCamera { .. }
         | Command::RemoveCamera { .. }
         | Command::AddNull3d { .. } => scene3d::exec(project, cmd, &mut delta)?,
-        Command::SteerCamera { .. } => scene3d_steer::exec(project, cmd, &mut delta)?,
+        Command::SteerCamera { .. } => scene3d_steer::exec(project, cmd, lookups, &mut delta)?,
         Command::AddLight3d { .. }
         | Command::UpdateLight3d { .. }
         | Command::RemoveLight3d { .. }

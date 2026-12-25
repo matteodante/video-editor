@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 
 pub use catalog::{COMMAND_CATALOG, CommandMeta};
 pub use dispatch::apply_compat_json_patch_preview;
-pub(crate) use dispatch::{apply_inverse, execute, validate_timeline_invariants};
+pub(crate) use dispatch::{
+    apply_inverse, execute, execute_with_lookups, validate_timeline_invariants,
+};
 use io::double_option_of;
 pub use io::normalize_command_json;
 pub(in crate::commands) use meta::{check_floats_finite, default_true, invalid, not_found};
@@ -30,6 +32,7 @@ pub mod nle_trim;
 pub mod scene3d;
 mod scene3d_camera;
 pub mod scene3d_lights;
+mod scene3d_lights_keyed;
 pub mod scene3d_settings;
 mod scene3d_steer;
 pub mod structure;
@@ -934,6 +937,10 @@ pub enum Command {
         composition_id: Option<String>,
         light_id: String,
         patch: Box<scene3d_lights::Light3dPatch>,
+        #[serde(default)]
+        frame: Option<i64>,
+        #[serde(default)]
+        keyed: Vec<String>,
     },
     RemoveLight3d {
         #[serde(default)]

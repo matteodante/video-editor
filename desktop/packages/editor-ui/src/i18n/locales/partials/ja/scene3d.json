@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "オービット",
       "pan": "パン",
-      "dolly": "ドリー"
+      "dolly": "ドリー",
+      "roll": "ロール"
     },
     "viewport": {
       "fit": "シーン全体を表示",
@@ -37,6 +38,7 @@
       "noCamera": "このフレームを映すカメラがありません",
       "cameraLocked": "カメラのトラックがロックされています",
       "flatView": "平面ビューは回転しません",
+      "rollCameraOnly": "ロールするにはカメラビューに切り替えてください",
       "cameraHasNoSize": "カメラにはサイズがありません",
       "lightOnlyMoves": "ライトは移動だけできます"
     },

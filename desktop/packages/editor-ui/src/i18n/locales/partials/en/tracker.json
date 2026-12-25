@@ -14,7 +14,31 @@
       "transform": "Transform",
       "stabilize": "Stabilize",
       "cornerPin": "Corner Pin",
-      "maskPath": "Mask Path"
+      "maskPath": "Mask Path",
+      "effectPoint": "Effect point"
+    },
+    "effectTarget": {
+      "label": "Effect",
+      "noneOption": "No compatible effect",
+      "emptyHint": "Add an effect with a center point first (Twirl, Bulge…)"
+    },
+    "settings": {
+      "title": "Settings",
+      "pointHeading": "Point tracking settings",
+      "planarHeading": "Planar & mask settings",
+      "resetDefaults": "Reset to defaults",
+      "patternRadius": "Pattern radius",
+      "searchRadius": "Search radius",
+      "pyramidLevels": "Pyramid levels",
+      "maxIterations": "Max iterations",
+      "minConfidence": "Min confidence",
+      "forwardBackwardThreshold": "Drift limit",
+      "updateTemplate": "Update template while tracking",
+      "gridCols": "Grid columns",
+      "gridRows": "Grid rows",
+      "maxIcIterations": "Refinement steps",
+      "ransacIterations": "RANSAC iterations",
+      "ransacThresholdPx": "RANSAC threshold"
     },
     "actions": {
       "trackBackward": "Track Back",
@@ -23,6 +47,8 @@
       "trackForward": "Track Forward",
       "perspectiveGrid": "Grid",
       "apply": "Apply",
+      "applyDisabledNoSamples": "Track at least one frame before applying",
+      "applyDisabledNoEffect": "Add a compatible effect (Twirl, Bulge…) before applying",
       "reset": "Reset",
       "close": "Done"
     },

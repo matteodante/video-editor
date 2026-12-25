@@ -136,3 +136,158 @@ export function getCameraPropertyBaseValues(
     cameraBlurLevel: camera.dof?.blurLevel ?? 0,
   }
 }
+
+/** The scalar lanes of a 3D light's three-axis values. */
+export const LIGHT_AXES = {
+  position: ['x', 'y', 'z'],
+  target: ['lightTargetX', 'lightTargetY', 'lightTargetZ'],
+  direction: ['lightDirectionX', 'lightDirectionY', 'lightDirectionZ'],
+} as const satisfies Record<string, readonly AnimatableProperty[]>
+
+export const LIGHT_ANIMATABLE_PROPERTIES = [
+  'lightIntensity',
+  ...LIGHT_AXES.position,
+  ...LIGHT_AXES.target,
+  ...LIGHT_AXES.direction,
+  'lightConeAngle',
+  'lightConeFeather',
+] as const satisfies readonly AnimatableProperty[]
+
+export type LightAnimatableProperty = (typeof LIGHT_ANIMATABLE_PROPERTIES)[number]
+
+/** Properties queried from Rust `evaluateItem` for a 3D light (includes color). */
+export const LIGHT_EVALUATED_PROPERTIES = [
+  ...LIGHT_ANIMATABLE_PROPERTIES,
+  'lightColor',
+] as const
+
+/** A 3D light as the engine writes it in the project; its values are the ones without keyframes. */
+export interface StoredLight {
+  readonly id: string
+  readonly name?: string
+  readonly from?: number
+  readonly durationInFrames?: number
+  readonly kind?: string
+  readonly intensity?: number
+  readonly coneAngleDeg?: number
+  readonly coneFeather?: number
+  readonly position?: readonly number[]
+  readonly target?: readonly number[]
+  readonly direction?: readonly number[]
+}
+
+/** Lists the scalar keyframe lanes of a light, keeping any unused kind lane that still holds keys. */
+export function getLightAnimatableProperties(
+  light: StoredLight,
+  keyframes: ItemKeyframes | undefined,
+): AnimatableProperty[] {
+  const kind = light.kind ?? 'point'
+  const active = new Set<AnimatableProperty>(['lightIntensity'])
+  if (kind !== 'ambient') {
+    for (const axis of LIGHT_AXES.position) active.add(axis)
+  }
+  if (kind === 'spot') {
+    for (const axis of LIGHT_AXES.target) active.add(axis)
+    active.add('lightConeAngle')
+    active.add('lightConeFeather')
+  }
+  if (kind === 'directional') {
+    for (const axis of LIGHT_AXES.direction) active.add(axis)
+  }
+  return LIGHT_ANIMATABLE_PROPERTIES.filter(
+    (property) =>
+      active.has(property) ||
+      keyframes?.properties.some((lane) => lane.property === property && lane.keyframes.length > 0),
+  )
+}
+
+export function getLightPropertyBaseValues(
+  light: StoredLight,
+): Record<LightAnimatableProperty, number> {
+  const [x = 0, y = 0, z = 0] = light.position ?? []
+  const [targetX = 0, targetY = 0, targetZ = 0] = light.target ?? []
+  const [dirX = 0, dirY = 0.6, dirZ = 0.8] = light.direction ?? []
+  return {
+    lightIntensity: light.intensity ?? (light.kind === 'ambient' ? 0.25 : 1),
+    x,
+    y,
+    z,
+    lightTargetX: targetX,
+    lightTargetY: targetY,
+    lightTargetZ: targetZ,
+    lightDirectionX: dirX,
+    lightDirectionY: dirY,
+    lightDirectionZ: dirZ,
+    lightConeAngle: light.coneAngleDeg ?? 55,
+    lightConeFeather: light.coneFeather ?? 0.25,
+  }
+}
+
+export const PARTICLE_ANIMATABLE_PROPERTIES = [
+  'particleBirthRate',
+  'particleLongevity',
+  'particleVelocity',
+  'particleGravity',
+  'particleSize',
+  'particleSeed',
+] as const satisfies readonly AnimatableProperty[]
+
+export type ParticleAnimatableProperty = (typeof PARTICLE_ANIMATABLE_PROPERTIES)[number]
+
+/** Properties queried from Rust `evaluateItem` for a 3D particle emitter (includes color). */
+export const PARTICLE_EVALUATED_PROPERTIES = [
+  ...PARTICLE_ANIMATABLE_PROPERTIES,
+  'particleColor',
+] as const
+
+interface StoredParticleSystem {
+  birthRate?: number
+  lifetimeSec?: number
+  initialSpeed?: number
+  seed?: number
+  physics?: { gravity?: readonly number[] }
+  visual?: { sizeOverLife?: ReadonlyArray<readonly [number, number]> }
+}
+
+function particleSystemOf(item: TimelineItem): StoredParticleSystem | undefined {
+  const rec = item as unknown as {
+    metadata?: { particleSystem?: StoredParticleSystem }
+    particleSystem?: StoredParticleSystem
+  }
+  const spec = rec.metadata?.particleSystem ?? rec.particleSystem
+  return spec && typeof spec === 'object' ? spec : undefined
+}
+
+export function getParticleAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
+  return particleSystemOf(item) ? [...PARTICLE_ANIMATABLE_PROPERTIES] : []
+}
+
+export function getParticlePropertyBaseValue(
+  item: TimelineItem,
+  property: AnimatableProperty,
+): number | undefined {
+  const spec = particleSystemOf(item)
+  if (!spec) return undefined
+  switch (property) {
+    case 'particleBirthRate':
+      return typeof spec.birthRate === 'number' ? spec.birthRate : 1500
+    case 'particleLongevity':
+      return typeof spec.lifetimeSec === 'number' ? spec.lifetimeSec : 1.8
+    case 'particleVelocity':
+      return typeof spec.initialSpeed === 'number' ? spec.initialSpeed : 220
+    case 'particleGravity':
+      return typeof spec.physics?.gravity?.[1] === 'number' ? spec.physics.gravity[1] : 260
+    case 'particleSize': {
+      const stops = spec.visual?.sizeOverLife ?? []
+      const peak = stops.reduce(
+        (acc, stop) => (Array.isArray(stop) && typeof stop[1] === 'number' ? Math.max(acc, stop[1]) : acc),
+        0,
+      )
+      return peak > 0 ? peak : 8
+    }
+    case 'particleSeed':
+      return typeof spec.seed === 'number' ? spec.seed : 42
+    default:
+      return undefined
+  }
+}

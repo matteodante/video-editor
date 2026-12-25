@@ -34,7 +34,7 @@ import {
   submitTyped,
 } from './shared'
 import { cleanupTrimmedKeyframes } from '@/features/timeline/deps/keyframes'
-import { getOpenSceneCamera } from '../scene-cameras'
+import { getOpenSceneCamera, getOpenSceneLight } from '../scene-cameras'
 import { easeStoredKeyframes, removeStoredKeyframes } from '../stored-keyframes'
 import {
   hasTransformParentDependency,
@@ -701,7 +701,10 @@ export function trimAnimationToItemBounds(itemId: string): number {
     'TRIM_ANIMATION_TO_BOUNDS',
     [itemId],
     () => {
-      const owner = useItemsStore.getState().itemById[itemId] ?? getOpenSceneCamera(itemId)
+      const owner =
+        useItemsStore.getState().itemById[itemId] ??
+        getOpenSceneCamera(itemId) ??
+        getOpenSceneLight(itemId)
       const store = useKeyframesStore.getState()
       const itemKeyframes = store.getKeyframesForItem(itemId)
       if (!owner?.durationInFrames || !itemKeyframes) return 0

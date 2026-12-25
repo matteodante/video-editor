@@ -292,7 +292,9 @@ fn resolve_linkable_id(
     what: &str,
 ) -> Result<Option<PropertyId>, String> {
     if let Some(id) = PropertyRegistry::parse_id(name) {
-        if PropertyRegistry::is_evaluated_transform_linkable(&id) {
+        if PropertyRegistry::is_evaluated_transform_linkable(&id)
+            || crate::scene3d_property::is_linkable(&id)
+        {
             return Ok(Some(id));
         }
         if PropertyRegistry::is_shape_property(name) && enabled {
@@ -412,10 +414,7 @@ pub(crate) fn expressible(target: &PropertyId) -> bool {
     PropertyRegistry::is_evaluated_transform_linkable(target)
         || crate::compose::is_text_property(target)
         || crate::compose::is_shape_property(target)
-        || matches!(
-            target,
-            PropertyId::Effect { .. } | PropertyId::ExpressionControl { .. }
-        )
+        || crate::scene3d_property::is_expressible(target)
 }
 
 fn parse_control(

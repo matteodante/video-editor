@@ -1,7 +1,11 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
-import type { EvaluatedItemAtFrame, EvaluatedTransformSnapshot } from '@editor/host-bridge'
+import type {
+  EditorCommand,
+  EvaluatedItemAtFrame,
+  EvaluatedTransformSnapshot,
+} from '@editor/host-bridge'
 import type { AnimatableProperty, ItemKeyframes, Keyframe } from '@/types/keyframe'
 import type { ResolvedTransform } from '@/types/transform'
 import { applyEasing, applyEasingConfig } from '@/shared/utils/easing'
@@ -254,15 +258,83 @@ export function resolveKeyframedScalarValue(
   return baseValue
 }
 
+function createLatestEvalRunner(): {
+  run: (job: () => Promise<void>) => void
+  clearWaiting: () => void
+} {
+  let busy = false
+  let waiting: (() => Promise<void>) | null = null
+  const run = (job: () => Promise<void>): void => {
+    if (busy) {
+      waiting = job
+      return
+    }
+    busy = true
+    void job().finally(() => {
+      busy = false
+      const next = waiting
+      waiting = null
+      if (next) run(next)
+    })
+  }
+  return {
+    run,
+    clearWaiting: () => {
+      waiting = null
+    },
+  }
+}
+
+/**
+ * Serializes live preview evaluation IPCs (one in flight, keeping only the newest waiting) and
+ * delivers every reply that completes while the same preview drag session is active for the same
+ * scope — never discarding intermediate replies just because a newer drag move arrived during IPC,
+ * and never flashing a stale reply from an earlier drag after `active` flips off and back on.
+ */
+export function createLivePreviewEvaluator(
+  onValue: (key: string, value: EvaluatedItemAtFrame) => void,
+) {
+  const { run, clearWaiting } = createLatestEvalRunner()
+  let active = false
+  let activeScope: string | null = null
+  let epoch = 0
+
+  return {
+    sync(isActive: boolean, scope: string | null): void {
+      if ((active && !isActive) || (activeScope !== null && activeScope !== scope)) {
+        epoch += 1
+        clearWaiting()
+      }
+      active = isActive
+      activeScope = scope
+    },
+    enqueue(
+      key: string,
+      scope: string,
+      evaluate: () => Promise<EvaluatedItemAtFrame | null>,
+    ): void {
+      const callEpoch = epoch
+      run(async () => {
+        if (!active || activeScope !== scope || callEpoch !== epoch) return
+        const evaluated = await evaluate().catch(() => null)
+        if (!evaluated) return
+        if (!active || activeScope !== scope || callEpoch !== epoch) return
+        onValue(key, evaluated)
+      })
+    },
+  }
+}
+
 /**
  * Queries the Rust Session for the authoritative evaluated transforms and properties of `itemId`
- * at composition `frame`. Updates automatically when the playhead, active composition, or session
- * revision changes; returns `null` when no Rust Session bridge is attached.
+ * at composition `frame`. Updates automatically when the playhead, active composition, session
+ * revision, or live `preview` command changes; returns `null` when no Rust Session bridge is attached.
  */
 export function useSessionEvaluatedItem(
   itemId: string | null | undefined,
   frame: number,
   properties?: readonly string[],
+  preview?: EditorCommand | null,
 ): EvaluatedItemAtFrame | null {
   const session = getHostBridge()?.session
   const canEvaluate = Boolean(session?.evaluateItemAtFrame)
@@ -271,10 +343,28 @@ export function useSessionEvaluatedItem(
   const key = itemId ? cacheKey(compositionId, itemId, frame) : null
   const cached = useSessionEvaluationStore((s) => (key ? s.byKey[key] ?? null : null))
   const propListKey = properties ? properties.join('\u0000') : ''
+  const scope = key ? `${key}\u0001${propListKey}` : null
+
+  const [previewState, setPreviewState] = useState<{
+    readonly key: string
+    readonly value: EvaluatedItemAtFrame
+  } | null>(null)
+  const evaluatorRef = useRef<ReturnType<typeof createLivePreviewEvaluator> | null>(null)
+  evaluatorRef.current ??= createLivePreviewEvaluator((replyKey, value) => {
+    setPreviewState({ key: replyKey, value })
+  })
+  evaluatorRef.current.sync(Boolean(preview), scope)
 
   useEffect(() => {
     ensureSessionRevisionSubscription()
   }, [session])
+
+  useEffect(
+    () => () => {
+      evaluatorRef.current?.sync(false, null)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!canEvaluate || !itemId || !session?.evaluateItemAtFrame) return
@@ -282,8 +372,27 @@ export function useSessionEvaluatedItem(
     requestItemEvaluation(session, compositionId, itemId, frame, props, propListKey, generation)
   }, [canEvaluate, compositionId, frame, generation, itemId, propListKey, session])
 
+  useEffect(() => {
+    if (!canEvaluate || !itemId || !key || !scope || !preview || !session?.evaluateItemAtFrame) return
+    const evaluate = session.evaluateItemAtFrame
+    const props = propListKey ? propListKey.split('\u0000') : undefined
+    evaluatorRef.current!.enqueue(key, scope, () =>
+      evaluate(itemId, frame, props, compositionId, preview),
+    )
+  }, [canEvaluate, compositionId, frame, itemId, key, preview, propListKey, scope, session])
+
+  useEffect(() => {
+    if (!preview && previewState && (cached !== null || previewState.key !== key)) {
+      setPreviewState(null)
+    }
+  }, [cached, key, preview, previewState])
+
   if (!canEvaluate || !itemId) return null
-  return cached
+  if (preview) {
+    return previewState?.key === key ? previewState.value : cached
+  }
+  if (cached !== null) return cached
+  return previewState?.key === key ? previewState.value : null
 }
 
 /**

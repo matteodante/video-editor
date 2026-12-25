@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "Umkreisen",
       "pan": "Schwenken",
-      "dolly": "Zoomen"
+      "dolly": "Zoomen",
+      "roll": "Rollen"
     },
     "viewport": {
       "fit": "Ganze Szene zeigen",
@@ -37,6 +38,7 @@
       "noCamera": "keine Kamera filmt dieses Bild",
       "cameraLocked": "die Spur der Kamera ist gesperrt",
       "flatView": "eine flache Ansicht dreht sich nicht",
+      "rollCameraOnly": "Wechsle zur Kameraansicht, um sie zu rollen",
       "cameraHasNoSize": "eine Kamera hat keine Größe",
       "lightOnlyMoves": "ein Licht lässt sich nur verschieben"
     },

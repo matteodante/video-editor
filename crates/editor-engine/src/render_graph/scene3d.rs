@@ -7,7 +7,10 @@
 //! [`Scene3dRenderer`] with a pooled `Depth32Float` buffer, optional 3D lights/shadows/PBR passes,
 //! and optional GPU bokeh Depth of Field.
 
-use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
+use crate::render_graph::particles::{
+    ParticlePass, SceneParticleEmitter, collect_scene_particle_emitters,
+    has_scene_particle_emitters,
+};
 use crate::render_graph::scene3d_assets::{
     BoundedExtrusionCache, BoundedGltfCache, CachedExtrusionGpu, CachedGltfGpu,
 };
@@ -156,7 +159,7 @@ pub(crate) fn scene_needs_3d(
     omit_guide_layers: bool,
 ) -> bool {
     scene_has_3d(project, scene, frame, omit_guide_layers)
-        || !collect_scene_particle_emitters(scene, frame, omit_guide_layers).is_empty()
+        || has_scene_particle_emitters(scene, frame, omit_guide_layers)
 }
 
 /// Returns `true` when `drawer.project` has any active 3D layer or 3D particle emitter at `frame`.
@@ -399,7 +402,7 @@ fn execute_scene_3d_inner(
     size: (u32, u32),
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
     // Nested 3D compositions inside a parent that is already sampling evaluate once per parent
     // sample at the parent's exact fractional sub-frame time (never multiplying N * M samples).
@@ -588,7 +591,7 @@ fn execute_scene_3d_sample(
     size: (u32, u32),
     omit_guide_layers: bool,
     options: Scene3dViewOptions,
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
     mut scratch: Option<&mut Scene3dSampleScratch>,
 ) -> Result<SampleRenderOutput, String> {
     if let Some(p) = passes {
@@ -864,7 +867,7 @@ fn render_3d_bin(
     lights: &[ResolvedLight3D],
     items: &[Bin3DItem<'_>],
     wireframe: &[Scene3dWireVertex],
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
     frame: i64,
     omit_guide_layers: bool,
     draw_sky: bool,
@@ -1261,7 +1264,7 @@ fn render_3d_bin_unlit(
     camera: &Scene3dCameraState,
     items: &[Bin3DItem<'_>],
     wireframe: &[Scene3dWireVertex],
-    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    emitters: &[SceneParticleEmitter],
     frame: i64,
     omit_guide_layers: bool,
     shading: Scene3dShadingOptions,

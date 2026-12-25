@@ -9,7 +9,10 @@ import {
 } from './layer-style-animatable-properties'
 import { TEXT_ANIMATABLE_PROPERTIES } from './animated-text-item'
 import { getPathVertexAnimatableProperties } from './path-animatable-properties'
-import { getScene3dAnimatablePropertiesForItem } from './scene3d-animatable-properties'
+import {
+  getParticleAnimatablePropertiesForItem,
+  getScene3dAnimatablePropertiesForItem,
+} from './scene3d-animatable-properties'
 
 const VISUAL_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
   'x',
@@ -65,12 +68,17 @@ export function getKeyframeEditorProperties(
 export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
   const styleAndEffectProperties = [
     ...getScene3dAnimatablePropertiesForItem(item),
+    ...getParticleAnimatablePropertiesForItem(item),
     ...getLayerStyleAnimatablePropertiesForItem(item),
     ...getAnimatableEffectPropertiesForItem(item),
   ]
 
   if (isNullLayer(item)) {
-    return [...CONTROLLER_ANIMATABLE_PROPERTIES, ...getScene3dAnimatablePropertiesForItem(item)]
+    return [
+      ...CONTROLLER_ANIMATABLE_PROPERTIES,
+      ...getScene3dAnimatablePropertiesForItem(item),
+      ...getParticleAnimatablePropertiesForItem(item),
+    ]
   }
   switch (item.type) {
     case 'audio':

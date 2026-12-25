@@ -14,7 +14,31 @@
       "transform": "Transformación",
       "stabilize": "Estabilizar",
       "cornerPin": "Fijación de esquinas",
-      "maskPath": "Trazado de máscara"
+      "maskPath": "Trazado de máscara",
+      "effectPoint": "Punto de efecto"
+    },
+    "effectTarget": {
+      "label": "Efecto",
+      "noneOption": "Ningún efecto compatible",
+      "emptyHint": "Añade primero un efecto con punto central (Remolino, Abombamiento…)"
+    },
+    "settings": {
+      "title": "Ajustes",
+      "pointHeading": "Ajustes de rastreo de punto",
+      "planarHeading": "Ajustes planares y de máscara",
+      "resetDefaults": "Restablecer valores",
+      "patternRadius": "Radio de patrón",
+      "searchRadius": "Radio de búsqueda",
+      "pyramidLevels": "Niveles de pirámide",
+      "maxIterations": "Iteraciones máx.",
+      "minConfidence": "Confianza mín.",
+      "forwardBackwardThreshold": "Límite de deriva",
+      "updateTemplate": "Actualizar plantilla al rastrear",
+      "gridCols": "Columnas de cuadrícula",
+      "gridRows": "Filas de cuadrícula",
+      "maxIcIterations": "Pasos de refinamiento",
+      "ransacIterations": "Iteraciones RANSAC",
+      "ransacThresholdPx": "Umbral RANSAC"
     },
     "actions": {
       "trackBackward": "Rastrear atrás",
@@ -23,6 +47,8 @@
       "trackForward": "Rastrear adelante",
       "perspectiveGrid": "Cuadrícula",
       "apply": "Aplicar",
+      "applyDisabledNoSamples": "Rastrea al menos un fotograma antes de aplicar",
+      "applyDisabledNoEffect": "Añade primero un efecto compatible (Remolino, Abombamiento…)",
       "reset": "Restablecer",
       "close": "Listo"
     },

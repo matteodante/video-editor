@@ -198,7 +198,7 @@ export type EditorCommand =
   | { readonly op: 'addNull3d'; readonly composition_id?: string | null; readonly id: string; readonly name?: string | null; readonly track_id: string; readonly from?: number; readonly duration_in_frames: number; readonly position?: readonly [number, number, number] | null; readonly rotation?: readonly [number, number, number] | null; readonly scale?: readonly [number, number, number] | null }
   | { readonly op: 'addLight3d'; readonly composition_id?: string | null; readonly id: string; readonly name?: string | null; readonly track_id?: string | null; readonly from?: number; readonly duration_in_frames: number; readonly kind?: string | null; readonly patch?: Light3dPatch | null }
   | { readonly op: 'removeCamera'; readonly composition_id?: string | null; readonly camera_id: string }
-  | { readonly op: 'updateLight3d'; readonly composition_id?: string | null; readonly light_id: string; readonly patch: Light3dPatch }
+  | { readonly op: 'updateLight3d'; readonly composition_id?: string | null; readonly light_id: string; readonly patch: Light3dPatch; readonly frame?: number | null; readonly keyed?: readonly string[] }
   | { readonly op: 'removeLight3d'; readonly composition_id?: string | null; readonly light_id: string }
   | { readonly op: 'setExtrusion'; readonly composition_id?: string | null; readonly item_id: string; readonly extrusion?: ExtrusionSettingsSpec | null }
   | { readonly op: 'setScene3dSettings'; readonly composition_id?: string | null; readonly patch: Scene3dSettingsPatch }

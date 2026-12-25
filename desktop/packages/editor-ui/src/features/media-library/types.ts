@@ -54,7 +54,7 @@ export interface MediaLibraryState {
   selectedMediaIds: string[]
   selectedCompositionIds: string[]
   searchQuery: string
-  filterByType: 'video' | 'audio' | 'image' | 'lottie' | null
+  filterByType: 'video' | 'audio' | 'image' | 'lottie' | 'gltf' | null
   sortBy: 'name' | 'date' | 'size'
   viewMode: 'grid' | 'list'
   mediaItemSize: number
@@ -124,7 +124,7 @@ export interface MediaLibraryActions {
   clearSelection: () => void
 
   setSearchQuery: (query: string) => void
-  setFilterByType: (type: 'video' | 'audio' | 'image' | 'lottie' | null) => void
+  setFilterByType: (type: 'video' | 'audio' | 'image' | 'lottie' | 'gltf' | null) => void
   setSortBy: (sortBy: 'name' | 'date' | 'size') => void
   setViewMode: (viewMode: 'grid' | 'list') => void
   setMediaItemSize: (size: number) => void

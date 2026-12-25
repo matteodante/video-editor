@@ -224,7 +224,8 @@
         "video": "ビデオ",
         "audio": "音声",
         "image": "画像",
-        "lottie": "LOTTIE"
+        "lottie": "LOTTIE",
+        "gltf": "3D"
       },
       "sortShort": {
         "name": "名前",
@@ -255,7 +256,8 @@
       "upscaleProgress": "アップスケールの進行状況",
       "importCopyToWorkspace": "ワークスペースにコピー",
       "importLinkOriginal": "元のファイルをリンク",
-      "importMoreOptions": "読み込みオプション"
+      "importMoreOptions": "読み込みオプション",
+      "groupModels": "3Dモデル"
     },
     "missingMedia": {
       "title": "メディアが見つかりません",
@@ -325,7 +327,8 @@
       "audio": "音声",
       "image": "画像",
       "lottie": "Lottie",
-      "video": "ビデオ"
+      "video": "ビデオ",
+      "gltf": "3Dモデル"
     },
     "unsupportedCodec": {
       "bodyMultiple": "{{count}} 件のファイルはエンジンでデコードできないコーデックを使用しています。正しく再生されない可能性があります。",

@@ -28,7 +28,9 @@ import {
   normalizeLight3D,
   supportsLayerMaterial3D,
 } from './index'
-import { sceneEnvironmentCommand } from './scene-controls'
+import { LightFields } from './light-controls'
+import { lightAtPlayhead, lightEditCommand } from './light-edit'
+import { lightDiffPatch, sceneEnvironmentCommand } from './scene-controls'
 
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
@@ -371,5 +373,141 @@ describe('scene3d lights, extrusion, and glTF UI', () => {
       'data-testid="scene3d-layer-material-inspector"',
     )
     useSessionStore.setState({ lastCommittedDoc: null })
+  })
+
+  it('diffs light patches to changed fields only and returns null when unchanged', () => {
+    const base = createDefaultLight3D('spot-diff', 'spot')
+    expect(lightDiffPatch(base, { ...base, color: [...base.color], position: [...base.position] })).toBeNull()
+
+    expect(lightDiffPatch(base, { ...base, intensity: 2.5 })).toEqual({ intensity: 2.5 })
+    expect(lightDiffPatch(base, { ...base, position: [10, -400, -600] })).toEqual({
+      position: [10, -400, -600],
+    })
+    expect(lightDiffPatch(base, { ...base, shadowResolution: 2048 })).toEqual({
+      shadowResolution: 2048,
+    })
+    expect(lightDiffPatch({ ...base, shadowResolution: 2048 }, { ...base, shadowResolution: 1024 })).toEqual({
+      shadowResolution: 0,
+    })
+  })
+
+  it('diffs scene environment commands to changed fields only and preserves fog density on unrelated edits', () => {
+    const prev = hydrateScene3DEnvironment({
+      linearShading: false,
+      sky: { ...createDefaultSky3D(), kind: 'gradient', intensity: 1 },
+      fog: { ...createDefaultFog3D(), mode: 'exponential', start: 400, end: 2200, density: 0.002 },
+      motionBlur: { ...createDefaultMotionBlur3D(), shutterDegrees: 180, shutterPhase: -90 },
+    })
+    expect(sceneEnvironmentCommand(prev, null, prev)).toBeNull()
+
+    expect(
+      sceneEnvironmentCommand({ ...prev, linearShading: true }, 'comp-1', prev),
+    ).toEqual({
+      op: 'setScene3dSettings',
+      composition_id: 'comp-1',
+      patch: { linearShading: true },
+    })
+
+    // Editing fog.start must not send fog.end, so Rust preserves fog.density.
+    expect(
+      sceneEnvironmentCommand(
+        { ...prev, fog: { ...prev.fog!, start: 500 } },
+        null,
+        prev,
+      ),
+    ).toEqual({
+      op: 'setScene3dSettings',
+      patch: { fog: { start: 500 } },
+    })
+
+    // Dropping fog.density must send end so Rust clears density.
+    expect(
+      sceneEnvironmentCommand(
+        { ...prev, fog: { ...prev.fog!, density: undefined } },
+        null,
+        prev,
+      ),
+    ).toEqual({
+      op: 'setScene3dSettings',
+      patch: { fog: { end: 2200 } },
+    })
+
+    // Editing shutterDegrees alone omits shutterPhase so Rust keeps shutter centered.
+    expect(
+      sceneEnvironmentCommand(
+        { ...prev, motionBlur: { ...prev.motionBlur!, shutterDegrees: 270 } },
+        null,
+        prev,
+      ),
+    ).toEqual({
+      op: 'setScene3dSettings',
+      patch: { motionBlur: { shutterDegrees: 270 } },
+    })
+
+    // Disabling sky sends only sky.enabled = false.
+    expect(
+      sceneEnvironmentCommand({ ...prev, sky: null }, null, prev),
+    ).toEqual({
+      op: 'setScene3dSettings',
+      patch: { sky: { enabled: false } },
+    })
+  })
+
+  it('evaluates animated light fields at the playhead and builds frame-scoped updateLight3d commands', () => {
+    const base = {
+      ...createDefaultLight3D('spot-kf', 'spot'),
+      from: 10,
+      durationInFrames: 60,
+      intensity: 1.0,
+      coneFeather: 0.2,
+    }
+    const evaluated = {
+      world: null,
+      local: null,
+      properties: {
+        lightIntensity: 3.25,
+        lightConeFeather: 0.65,
+        lightColor: [0.8, 0.4, 0.2, 1],
+        x: 150,
+      },
+    }
+    const shown = lightAtPlayhead({
+      light: base,
+      frame: 25,
+      evaluated,
+      keyframes: undefined,
+    })
+    expect(shown.intensity).toBe(3.25)
+    expect(shown.coneFeather).toBe(0.65)
+    expect(shown.color).toEqual([0.8, 0.4, 0.2])
+    expect(shown.position[0]).toBe(150)
+
+    const cmd = lightEditCommand({
+      shown,
+      next: { ...shown, intensity: 4.5 },
+      frame: 25,
+      compositionId: 'comp-a',
+    })
+    expect(cmd).toEqual({
+      op: 'updateLight3d',
+      composition_id: 'comp-a',
+      light_id: 'spot-kf',
+      frame: 25,
+      patch: { intensity: 4.5 },
+    })
+
+    // Renders LightFields with keyframe diamonds for animatable properties.
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <LightFields stored={base} parents={[]} compositionId={null} onRemove={() => {}} />
+      </TooltipProvider>,
+    )
+    expect(html).toContain('data-keyframe-property="lightColor"')
+    expect(html).toContain('data-keyframe-property="lightIntensity"')
+    expect(html).toContain('data-keyframe-property="x"')
+    expect(html).toContain('data-keyframe-property="lightTargetX"')
+    expect(html).toContain('data-keyframe-property="lightConeAngle"')
+    expect(html).toContain('data-keyframe-property="lightConeFeather"')
+    expect(html).toContain('data-testid="scene3d-light-show-keyframes"')
   })
 })

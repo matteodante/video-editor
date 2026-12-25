@@ -6,6 +6,8 @@ const MEDIA_FILE_PICKER_TYPES = [
       'audio/*': ['.mp3', '.wav', '.ogg', '.m4a', '.aac'],
       'image/*': ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'],
       'application/lottie+json': ['.json', '.lottie'],
+      'model/gltf-binary': ['.glb'],
+      'model/gltf+json': ['.gltf'],
     },
   },
 ] satisfies FilePickerAcceptType[]
@@ -13,6 +15,8 @@ const MEDIA_FILE_PICKER_TYPES = [
 const FORMAT_LABEL_OVERRIDES: Record<string, string> = {
   webm: 'WebM',
   webp: 'WebP',
+  glb: 'GLB',
+  gltf: 'glTF',
 }
 
 export function getSupportedMediaFormatLabels(): string[] {

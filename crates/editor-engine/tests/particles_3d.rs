@@ -562,6 +562,140 @@ fn float32_without_blendable_custom_sprite_and_zero_leaks_on_drop() {
 }
 
 #[test]
+fn animated_particle_lanes_change_rendered_output_and_match_across_seeks() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let size = (256u32, 144u32);
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+    let scene3d = Scene3dRenderer::new(
+        &gpu.device,
+        format,
+        WorkingFormat::Float16,
+        compositor.pool().clone(),
+    );
+    let mut pass = ParticlePass::new(
+        &gpu.device,
+        format,
+        WorkingFormat::Float16,
+        compositor.pool().clone(),
+    );
+
+    let json = format!(
+        r#"{{
+            "schemaVersion": "{}",
+            "metadata": {{"width": 256, "height": 144, "fps": 30}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "items": [{{
+                    "id": "p-anim",
+                    "type": "null",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 120,
+                    "transform3d": {{"is3d": true, "position": [0, 0, 0]}},
+                    "metadata": {{
+                        "particleSystem": {{
+                            "emitterShape": {{"kind": "sphere", "radius": 45}},
+                            "emitterOrigin": [0, 0, 0],
+                            "emitterDirection": [0, -1, 0],
+                            "emitterSpreadDeg": 180,
+                            "initialSpeed": 40,
+                            "speedRandomness": 0.1,
+                            "physics": {{
+                                "gravity": [0, 0, 0],
+                                "drag": 0.2,
+                                "turbulenceStrength": 0,
+                                "turbulenceScale": 0.01,
+                                "turbulenceSpeed": 0
+                            }},
+                            "visual": {{
+                                "sizeOverLife": [[0, 12], [1, 12]],
+                                "colorOverLife": [[0, [1, 0.7, 0.2, 1]], [1, [1, 0.7, 0.2, 1]]],
+                                "spriteKind": "softCircle",
+                                "motionBlurStretch": 0,
+                                "blendMode": "alpha"
+                            }},
+                            "seed": 42,
+                            "birthRate": 0,
+                            "lifetimeSec": 2.0,
+                            "lifetimeRandomness": 0,
+                            "maxParticles": 1000,
+                            "substepsPerFrame": 1
+                        }}
+                    }}
+                }}],
+                "transitions": [],
+                "keyframes": [
+                    {{"itemId": "p-anim", "lanes": [
+                        {{"property": "particleBirthRate", "keyframes": [
+                            {{"frame": 0, "value": 0, "easing": "hold"}},
+                            {{"frame": 20, "value": 1500, "easing": "hold"}}
+                        ]}},
+                        {{"property": "particleSize", "keyframes": [
+                            {{"frame": 0, "value": 10, "easing": "linear"}},
+                            {{"frame": 45, "value": 24, "easing": "linear"}}
+                        ]}}
+                    ]}}
+                ]
+            }}
+        }}"#,
+        editor_core::project::SCHEMA_VERSION
+    );
+    let project = Project::parse(&json).expect("parse");
+    let scene = Scene::root(&project);
+
+    let mut render_at = |frame: i64| -> Vec<u8> {
+        let emitters = collect_scene_particle_emitters(&scene, frame, false);
+        assert_eq!(emitters.len(), 1);
+        assert!(emitters[0].precomputed.is_some());
+        let camera = resolve_camera_state(&scene, frame, CameraViewPreset::ActiveCamera, None);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let mut target = scene3d.begin_bin(&gpu.device, size);
+        scene3d.draw_quads_into(&gpu.device, &mut enc, &mut target, &camera, &[]);
+        pass.render_emitter_into_bin(
+            &gpu.device,
+            &gpu.queue,
+            &mut enc,
+            &mut target,
+            &camera,
+            &emitters[0],
+            frame,
+            30.0,
+        );
+        let pic = scene3d.finalize_bin(&gpu.device, &mut enc, target, &camera);
+        gpu.queue.submit([enc.finish()]);
+        readback_picture_rgba8(&gpu, &compositor, &pic, size, format)
+    };
+
+    let low_frame = render_at(10);
+    let high_frame = render_at(45);
+    let high_seek_repeat = render_at(45);
+
+    let lit = |buf: &[u8]| {
+        buf.as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| px[3] > 20)
+            .count()
+    };
+    assert_eq!(
+        lit(&low_frame),
+        0,
+        "birthRate=0 before frame 20 must emit 0 particles"
+    );
+    assert!(
+        lit(&high_frame) > 200,
+        "animated high birthRate at frame 45 must draw visible particles, got {}",
+        lit(&high_frame)
+    );
+    assert_eq!(
+        high_frame, high_seek_repeat,
+        "animated particle GPU render must be bit-identical across seeks"
+    );
+    assert_eq!(compositor.pool().live_bytes(), 0);
+}
+
+#[test]
 #[ignore = "needs --release and an uncontended GPU"]
 fn perf_50k_live_3d_particles_1080p_and_4k() {
     let gpu = Gpu::new(true).expect("GPU");

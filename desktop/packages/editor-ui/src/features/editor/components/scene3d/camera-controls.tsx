@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, Spline, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Scene3DInspector } from '@/features/editor/deps/preview'
+import { Scene3DInspector, useScene3DViewportStore } from '@/features/editor/deps/preview'
 import {
   CAMERA_ANIMATABLE_PROPERTIES,
   KeyframeToggle,
@@ -188,11 +188,18 @@ function CameraFields({
   const frame = usePlaybackStore((s) => s.currentFrame)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const keyframes = useKeyframesStore((s) => s.keyframesByItemId[stored.id])
+  const revision = useSessionStore((s) => s.revision)
+  const livePreviewCommand = useScene3DViewportStore((s) =>
+    s.liveEdit?.revision === revision && s.liveEdit.compositionId === compositionId
+      ? s.liveEdit.command
+      : null,
+  )
   const shownFrame = frameInCamera(stored, frame)
   const evaluated = useSessionEvaluatedItem(
     isPlaying ? null : stored.id,
     shownFrame,
     CAMERA_ANIMATABLE_PROPERTIES,
+    livePreviewCommand,
   )
   const atPlayhead = useMemo(
     () =>
@@ -205,7 +212,6 @@ function CameraFields({
     camera: SceneCamera
     storedAt: number | null
   } | null>(null)
-  const revision = useSessionStore((s) => s.revision)
   const isStored = pending !== null && pending.storedAt !== null
   const isAnswered =
     isStored && (evaluated !== null || isPlaying || revision !== pending.storedAt)

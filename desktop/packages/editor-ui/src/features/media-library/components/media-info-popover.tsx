@@ -9,6 +9,7 @@ import {
   HardDrive,
   FileType,
   FileJson,
+  Box,
   Loader2,
   FileText,
   Link,
@@ -81,7 +82,9 @@ export function MediaInfoPopover({
         ? t('media.type.audio')
         : mediaType === 'lottie'
           ? t('media.type.lottie')
-          : t('media.type.image')
+          : mediaType === 'gltf'
+            ? t('media.type.gltf')
+            : t('media.type.image')
   const isTranscribable = mediaType === 'video' || mediaType === 'audio'
 
   const rows: Array<{ icon: React.ReactNode; label: string; value: string }> = []
@@ -219,6 +222,7 @@ export function MediaInfoPopover({
           {mediaType === 'audio' && <FileAudio className="w-3.5 h-3.5 text-green-500" />}
           {mediaType === 'image' && <ImageIcon className="w-3.5 h-3.5 text-blue-500" />}
           {mediaType === 'lottie' && <FileJson className="w-3.5 h-3.5 text-purple-500" />}
+          {mediaType === 'gltf' && <Box className="w-3.5 h-3.5 text-cyan-400" />}
           <span className="text-[11px] font-medium text-foreground truncate">{media.fileName}</span>
         </div>
 

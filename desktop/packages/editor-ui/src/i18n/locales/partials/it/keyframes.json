@@ -136,7 +136,12 @@
       "cameraTarget": "Punto di interesse",
       "cameraRotation": "Rotazione videocamera",
       "cameraLens": "Obiettivo e fuoco",
-      "textAnimators": "Animatori di testo"
+      "textAnimators": "Animatori di testo",
+      "lightSettings": "Luce",
+      "lightPosition": "Posizione luce",
+      "lightTarget": "Bersaglio luce",
+      "lightDirection": "Direzione luce",
+      "particles": "Particelle"
     },
     "properties": {
       "x": "Posizione X",
@@ -179,7 +184,22 @@
       "cameraZoom": "Zoom videocamera",
       "cameraFocusDistance": "Distanza di messa a fuoco",
       "cameraAperture": "Apertura",
-      "cameraBlurLevel": "Livello sfocatura"
+      "cameraBlurLevel": "Livello sfocatura",
+      "lightIntensity": "Intensità",
+      "lightConeAngle": "Angolo cono",
+      "lightConeFeather": "Sfumatura cono",
+      "lightTargetX": "Bersaglio X",
+      "lightTargetY": "Bersaglio Y",
+      "lightTargetZ": "Bersaglio Z",
+      "lightDirectionX": "Direzione X",
+      "lightDirectionY": "Direzione Y",
+      "lightDirectionZ": "Direzione Z",
+      "particleBirthRate": "Tasso di emissione",
+      "particleLongevity": "Durata",
+      "particleVelocity": "Velocità iniziale",
+      "particleGravity": "Gravità Y",
+      "particleSize": "Dimensione particelle",
+      "particleSeed": "Seme casuale"
     }
   }
 }

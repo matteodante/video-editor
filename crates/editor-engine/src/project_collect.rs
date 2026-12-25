@@ -217,7 +217,7 @@ fn is_windows_reserved_stem(stem: &str) -> bool {
     )
 }
 
-fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
+pub(crate) fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
     let raw = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -249,7 +249,7 @@ fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
     }
 }
 
-fn allocate_unique_rel_path(
+pub(crate) fn allocate_unique_rel_path(
     subdir: &str,
     source_path: &Path,
     fallback_stem: &str,
@@ -277,7 +277,7 @@ fn allocate_unique_rel_path(
     }
 }
 
-fn split_filename_stem_ext(name: &str) -> (&str, &str) {
+pub(crate) fn split_filename_stem_ext(name: &str) -> (&str, &str) {
     if let Some(stem) = name.strip_suffix(".transcript.json") {
         return (stem, "transcript.json");
     }
@@ -287,7 +287,7 @@ fn split_filename_stem_ext(name: &str) -> (&str, &str) {
     }
 }
 
-fn copy_and_hash(source: &Path, dest: &Path) -> Result<(u64, String), String> {
+pub(crate) fn copy_and_hash(source: &Path, dest: &Path) -> Result<(u64, String), String> {
     if canonicalize_best_effort(source) == canonicalize_best_effort(dest) {
         return Err(format!(
             "refusing to copy `{}` onto itself",
@@ -348,30 +348,21 @@ fn hash_file(path: &Path) -> Result<(u64, String), String> {
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn discover_sidecars_for(media_path: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let Some(parent) = media_path.parent() else {
-        return found;
+    let (Some(parent), Some(stem)) = (
+        media_path.parent(),
+        media_path.file_stem().and_then(|s| s.to_str()),
+    ) else {
+        return Vec::new();
     };
-    let Some(stem) = media_path.file_stem().and_then(|s| s.to_str()) else {
-        return found;
-    };
-    for ext in SIDECAR_EXTENSIONS {
-        let cand = parent.join(format!("{stem}.{ext}"));
-        if cand.is_file() {
-            found.push(cand);
-        }
-    }
-    found
+    SIDECAR_EXTENSIONS
+        .iter()
+        .map(|ext| parent.join(format!("{stem}.{ext}")))
+        .filter(|cand| cand.is_file())
+        .collect()
 }
 
 /// Resolves every relative path stored in a collected `Project::media` map against `collected_dir`.
@@ -461,8 +452,11 @@ pub fn collect_project_files(
             discovered_sidecars.insert(sidecar);
         }
 
-        let rel_path =
-            allocate_unique_rel_path("media", source_path, media_id, &mut used_rel_paths);
+        let rel_path = crate::gltf_side_files::allocate_media_rel_path(
+            source_path,
+            media_id,
+            &mut used_rel_paths,
+        )?;
         let dest_path = options.destination_dir.join(&rel_path);
         if let Some(parent) = dest_path.parent() {
             fs::create_dir_all(parent)
@@ -543,8 +537,14 @@ pub fn collect_project_files(
             trim_end_frame,
             trim_offset_frames,
         });
+        crate::gltf_side_files::collect_gltf_side_files(
+            source_path,
+            &dest_path,
+            &options.destination_dir,
+            &mut used_rel_paths,
+            &mut entries,
+        )?;
     }
-
     let mut lut_map: HashMap<String, String> = HashMap::new();
     let mut shadow_map: HashMap<String, String> = HashMap::new();
     let mut ocio_dest_abs: Option<String> = None;

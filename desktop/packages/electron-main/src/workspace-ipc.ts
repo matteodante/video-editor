@@ -103,7 +103,7 @@ export const APP_ISOLATION_HEADERS: Record<string, string> = {
 const MEDIA_PICKER_EXTENSIONS = [
   'mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi',
   'mp3', 'wav', 'aac', 'm4a', 'ogg', 'flac',
-  'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'json', 'lottie',
+  'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'json', 'lottie', 'glb', 'gltf',
 ]
 
 export function createAppProtocolHandler(options: {

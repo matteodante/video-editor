@@ -1,9 +1,9 @@
-import type { AudioItem, ImageItem, LottieItem, TimelineItem, VideoItem } from '@/types/timeline'
+import type { AudioItem, GltfItem, ImageItem, LottieItem, TimelineItem, VideoItem } from '@/types/timeline'
 import { ratesEqual, secondsToFrame, timelineFramesForSource, toRate } from '@/studio/time'
 import { timelineToSourceFrames } from './source-calculations'
 import { computeInitialTransform } from './transform-init'
 
-export type MediaTimelineItemType = 'video' | 'audio' | 'image' | 'lottie'
+export type MediaTimelineItemType = 'video' | 'audio' | 'image' | 'lottie' | 'gltf'
 
 export interface MediaTimelinePlacement {
   trackId: string
@@ -193,6 +193,28 @@ export function buildMediaTimelineItem(params: {
       totalFrames: Math.max(1, Math.round((params.media.duration || 0) * frameRate)),
       loop: true,
     } as LottieItem
+  }
+
+  if (params.mediaType === 'gltf') {
+    return {
+      ...baseItem,
+      type: 'gltf',
+      mediaId: params.mediaId,
+      src: params.blobUrl,
+      thumbnailUrl: params.thumbnailUrl ?? undefined,
+      scale: 1,
+      iblIntensity: 1,
+      castsShadows: true,
+      receivesShadows: true,
+      transform3d: {
+        is3d: true,
+        position: [0, 0, 0],
+        scale: [100, 100, 100],
+        anchor: [0, 0, 0],
+        rotation: [0, 0, 0],
+        orientation: [0, 0, 0],
+      },
+    } as GltfItem
   }
 
   return {

@@ -5,11 +5,13 @@ use editor_core::compose::Scene;
 use editor_core::particles::{
     MAX_CURVE_STOPS, MAX_SIM_STEPS, ParticleBlendMode, ParticleSystemSpec,
 };
+use editor_core::particles_animated::{has_animated_particle_lanes, simulate_animated_particles};
 use editor_core::project::Scene3dCameraState;
 use editor_core::scene3d::world_matrix_3d;
 use editor_gpu::compositing::Picture;
 use editor_gpu::effects::particles::{
-    MAX_GPU_PARTICLES, ParticleBlendGpu, ParticleDrawRequest, ParticleRenderer, ParticleSimUniforms,
+    MAX_GPU_PARTICLES, ParticleBlendGpu, ParticleDrawRequest, ParticleRenderer,
+    ParticleSimUniforms, ParticleStateGpu,
 };
 use editor_gpu::pool::TexturePool;
 use editor_gpu::scene3d::{Scene3dBinTarget, Scene3dQuad, Scene3dRenderer};
@@ -135,13 +137,40 @@ pub const fn to_gpu_blend(mode: ParticleBlendMode) -> ParticleBlendGpu {
     }
 }
 
+/// One active scene particle emitter, with optional deterministically integrated GPU particle
+/// states when any `PropertyId::Particle*` lane is animated.
+#[derive(Clone, Debug)]
+pub struct SceneParticleEmitter {
+    pub layer_id: String,
+    pub spec: ParticleSystemSpec,
+    pub opacity: f32,
+    pub precomputed: Option<Vec<ParticleStateGpu>>,
+}
+
+/// Fast check for whether `scene` contains any active particle emitters at `frame` without running
+/// particle simulation.
+pub fn has_scene_particle_emitters(scene: &Scene<'_>, frame: i64, omit_guide_layers: bool) -> bool {
+    let draws = if omit_guide_layers {
+        scene.timeline.draws_for_export(frame)
+    } else {
+        scene.timeline.draws_at(frame)
+    };
+    draws.into_iter().any(|draw| {
+        let editor_core::project::Draw::Layer(layer) = draw else {
+            return false;
+        };
+        ParticleSystemSpec::from_layer(layer).is_some()
+    })
+}
+
 /// Extracts active particle emitters embedded in layer metadata within `scene` at `frame`,
-/// translating each emitter's origin by its evaluated 3D world matrix.
+/// translating each emitter's origin by its evaluated 3D world matrix and evaluating animated
+/// `PropertyId::Particle*` lanes deterministically from clip start when present.
 pub fn collect_scene_particle_emitters(
     scene: &Scene<'_>,
     frame: i64,
     omit_guide_layers: bool,
-) -> Vec<(String, ParticleSystemSpec, f32)> {
+) -> Vec<SceneParticleEmitter> {
     let draws = if omit_guide_layers {
         scene.timeline.draws_for_export(frame)
     } else {
@@ -155,11 +184,38 @@ pub fn collect_scene_particle_emitters(
         let Some(mut spec) = ParticleSystemSpec::from_layer(layer) else {
             continue;
         };
-        let world = world_matrix_3d(scene, &layer.id, frame);
-        let origin = world.transform_point3(Vec3::from_array(spec.emitter_origin));
-        spec.emitter_origin = origin.to_array();
         let opacity = editor_core::compose::layer_opacity(scene, layer, frame);
-        out.push((layer.id.clone(), spec, opacity));
+        let precomputed = if has_animated_particle_lanes(scene, &layer.id) {
+            let samples = simulate_animated_particles(scene, layer, &spec, frame, scene.fps as f32);
+            let sprite_tag = spec.visual.sprite_kind.gpu_tag() as f32;
+            Some(
+                samples
+                    .into_iter()
+                    .map(|p| ParticleStateGpu {
+                        pos_size: [p.position[0], p.position[1], p.position[2], p.size],
+                        vel_age: [
+                            p.velocity[0],
+                            p.velocity[1],
+                            p.velocity[2],
+                            p.normalized_age,
+                        ],
+                        color: p.color,
+                        attrs: [p.rotation_rad, sprite_tag, 1.0, p.seed_phase],
+                    })
+                    .collect(),
+            )
+        } else {
+            let world = world_matrix_3d(scene, &layer.id, frame);
+            let origin = world.transform_point3(Vec3::from_array(spec.emitter_origin));
+            spec.emitter_origin = origin.to_array();
+            None
+        };
+        out.push(SceneParticleEmitter {
+            layer_id: layer.id.clone(),
+            spec,
+            opacity,
+            precomputed,
+        });
     }
     out
 }
@@ -218,6 +274,47 @@ impl ParticlePass {
             blend_mode: to_gpu_blend(spec.visual.blend_mode),
             opacity_scale: opacity.clamp(0.0, 1.0),
             custom_sprite,
+            precomputed: None,
+        };
+        let depth_view = target.depth.view();
+        self.renderer.simulate_and_render_into(
+            device,
+            queue,
+            encoder,
+            &mut target.color,
+            Some(depth_view),
+            target.size,
+            &req,
+        );
+    }
+
+    /// Renders a [`SceneParticleEmitter`] into `target`, using its pre-integrated GPU particle
+    /// buffer when particle keyframe lanes are animated or the stateless compute shader otherwise.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "RenderGraph 3D pass forwards device, queue, encoder, bin target, camera, and emitter"
+    )]
+    pub fn render_emitter_into_bin(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &mut Scene3dBinTarget,
+        camera: &Scene3dCameraState,
+        emitter: &SceneParticleEmitter,
+        frame: i64,
+        fps: f32,
+    ) {
+        let sim = build_sim_uniforms(&emitter.spec, frame, fps);
+        let req = ParticleDrawRequest {
+            sim,
+            camera,
+            fps: fps.max(1.0),
+            motion_blur_stretch: emitter.spec.visual.motion_blur_stretch,
+            blend_mode: to_gpu_blend(emitter.spec.visual.blend_mode),
+            opacity_scale: emitter.opacity.clamp(0.0, 1.0),
+            custom_sprite: None,
+            precomputed: emitter.precomputed.as_deref(),
         };
         let depth_view = target.depth.view();
         self.renderer.simulate_and_render_into(

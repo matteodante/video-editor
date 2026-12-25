@@ -137,27 +137,69 @@ fn eval_color_rgb_lane(lane: &[UnifiedKeyframe], rel_frame: f64, base: [f64; 3])
     base
 }
 
-fn eval_light_vec3(
-    scene: &Scene<'_>,
-    light_id: &str,
+/// Evaluated local-space values of a [`Light3D`] at one frame (with keyframes, links and
+/// expressions applied, before parent matrix or shadow-frustum fitting).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightValues {
+    pub color: [f64; 3],
+    pub intensity: f64,
+    pub cone_angle_deg: f64,
+    pub cone_feather: f64,
+    pub position: [f64; 3],
+    pub target: [f64; 3],
+    pub direction: [f64; 3],
+}
+
+/// Evaluates a light's Vec3 property through its Vec3 lane (and optional Vec2 lane for X/Y)
+/// before per-axis scalar lanes, links and expressions run on top.
+pub(crate) fn light_vec3_pre_scalar(
+    kf: Option<&crate::keyframes::ItemKeyframes>,
     rel_frame: f64,
+    fps: f64,
     base: [f64; 3],
     vec3_prop: &PropertyId,
     vec2_prop: Option<&PropertyId>,
-    scalar_props: [&PropertyId; 3],
 ) -> [f64; 3] {
-    let Some(kf) = scene.timeline.keyframes(light_id) else {
+    let Some(kf) = kf else {
         return base;
     };
     let mut v = eval_vec3_lane(kf.lane(vec3_prop), rel_frame, base);
     if let Some(vp2) = vec2_prop {
         let l2 = kf.lane(vp2);
         if !l2.is_empty() {
-            let xy = interpolate_vector(vp2, l2, rel_frame, [v[0], v[1]], scene.fps);
+            let xy = interpolate_vector(vp2, l2, rel_frame, [v[0], v[1]], fps);
             v[0] = xy[0];
             v[1] = xy[1];
         }
     }
+    v
+}
+
+pub(crate) fn eval_light_color_lane(
+    kf: Option<&crate::keyframes::ItemKeyframes>,
+    rel_frame: f64,
+    base: [f64; 3],
+) -> [f64; 3] {
+    match kf {
+        Some(kf) => eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel_frame, base),
+        None => base,
+    }
+}
+
+fn eval_light_vec3(
+    scene: &Scene<'_>,
+    light: &Light3D,
+    rel_frame: f64,
+    base: [f64; 3],
+    vec3_prop: &PropertyId,
+    vec2_prop: Option<&PropertyId>,
+    scalar_props: [&PropertyId; 3],
+) -> [f64; 3] {
+    let light_id = light.id.as_str();
+    let Some(kf) = scene.timeline.keyframes(light_id) else {
+        return base;
+    };
+    let mut v = light_vec3_pre_scalar(Some(kf), rel_frame, scene.fps, base, vec3_prop, vec2_prop);
     for (idx, sp) in scalar_props.iter().enumerate() {
         let lane = kf.lane(sp);
         let base_c = if !lane.is_empty() {
@@ -168,19 +210,13 @@ fn eval_light_vec3(
         let has_link_or_expr = kf.links.iter().any(|l| l.enabled && &l.target == *sp)
             || kf.expressions.iter().any(|e| e.enabled && &e.target == *sp);
         if has_link_or_expr {
-            let from = scene
-                .timeline
-                .lights()
-                .iter()
-                .find(|l| l.id == light_id)
-                .map_or(0, |l| l.from);
             v[idx] = crate::graph::eval_scalar(
                 scene,
                 light_id,
-                from as f64,
+                light.from as f64,
                 sp,
                 v[idx],
-                from as f64 + rel_frame,
+                light.from as f64 + rel_frame,
                 scene.fps,
             );
         } else {
@@ -353,8 +389,7 @@ fn fit_directional_shadow_to_camera(
 /// The position, target and direction of a light in its parent's space, `rel` frames after its
 /// start.
 pub(crate) fn light_points(scene: &Scene<'_>, light: &Light3D, rel: f64) -> [[f64; 3]; 3] {
-    let point =
-        |base, all, flat, axes| eval_light_vec3(scene, &light.id, rel, base, all, flat, axes);
+    let point = |base, all, flat, axes| eval_light_vec3(scene, light, rel, base, all, flat, axes);
     [
         point(
             light.position,
@@ -385,35 +420,38 @@ pub(crate) fn light_points(scene: &Scene<'_>, light: &Light3D, rel: f64) -> [[f6
     ]
 }
 
-/// Evaluates one [`Light3D`] at fractional `frame`, including keyframed position, target,
-/// direction, color, intensity, cone angle/feather, optional 3D parent inheritance, camera-fitted
-/// directional shadow bounds, and PCSS shadow parameters.
-pub fn evaluate_light_3d_at(
-    scene: &Scene<'_>,
-    light: &Light3D,
-    frame: f64,
-    shadow_extent: f32,
-    fit: Option<&ShadowFitContext<'_>>,
-) -> ResolvedLight3D {
-    let frame_i64 = (frame - scene.subframe_offset).round() as i64;
+/// Evaluates all local animatable values of `light` at composition `frame`.
+pub fn light_values(scene: &Scene<'_>, light: &Light3D, frame: f64) -> LightValues {
     let rel = frame - light.from as f64;
-    let parent_world = light
-        .parent_id
-        .as_deref()
-        .map(|pid| {
-            world_matrix_3d(
-                &scene.with_subframe(frame - frame_i64 as f64),
-                pid,
-                frame_i64,
-            )
-        })
-        .unwrap_or(Mat4::IDENTITY);
-
-    let [pos_arr, target_arr, dir_arr] = light_points(scene, light, rel);
-    let (color_arr, intensity, cone_angle_deg, cone_feather) =
+    let [position, target, direction] = light_points(scene, light, rel);
+    let (color, intensity, cone_angle_deg, cone_feather) =
         if let Some(kf) = scene.timeline.keyframes(&light.id) {
+            let color = if kf
+                .expressions
+                .iter()
+                .any(|e| e.enabled && e.target == PropertyId::LightColor)
+            {
+                crate::graph::property_value(
+                    scene,
+                    &light.id,
+                    &PropertyId::LightColor,
+                    frame,
+                    scene.fps,
+                )
+                .ok()
+                .and_then(|v| {
+                    v.as_color_rgba()
+                        .map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])])
+                        .or_else(|| v.as_vec3())
+                })
+                .unwrap_or_else(|| {
+                    eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color)
+                })
+            } else {
+                eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color)
+            };
             (
-                eval_color_rgb_lane(kf.lane(&PropertyId::LightColor), rel, light.color),
+                color,
                 eval_light_scalar(
                     scene,
                     &light.id,
@@ -447,6 +485,49 @@ pub fn evaluate_light_3d_at(
                 light.cone_feather,
             )
         };
+    LightValues {
+        color,
+        intensity,
+        cone_angle_deg,
+        cone_feather,
+        position,
+        target,
+        direction,
+    }
+}
+
+/// Evaluates one [`Light3D`] at fractional `frame`, including keyframed position, target,
+/// direction, color, intensity, cone angle/feather, optional 3D parent inheritance, camera-fitted
+/// directional shadow bounds, and PCSS shadow parameters.
+pub fn evaluate_light_3d_at(
+    scene: &Scene<'_>,
+    light: &Light3D,
+    frame: f64,
+    shadow_extent: f32,
+    fit: Option<&ShadowFitContext<'_>>,
+) -> ResolvedLight3D {
+    let frame_i64 = (frame - scene.subframe_offset).round() as i64;
+    let parent_world = light
+        .parent_id
+        .as_deref()
+        .map(|pid| {
+            world_matrix_3d(
+                &scene.with_subframe(frame - frame_i64 as f64),
+                pid,
+                frame_i64,
+            )
+        })
+        .unwrap_or(Mat4::IDENTITY);
+
+    let LightValues {
+        color: color_arr,
+        intensity,
+        cone_angle_deg,
+        cone_feather,
+        position: pos_arr,
+        target: target_arr,
+        direction: dir_arr,
+    } = light_values(scene, light, frame);
 
     let clamp_w = |x: f64| {
         if x.is_finite() {

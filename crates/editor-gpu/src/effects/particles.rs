@@ -22,7 +22,6 @@ pub const PARTICLES_COMPOSITE_WGSL: &str = include_str!("wgsl/particles_composit
 /// Hard upper bound on particle instances per GPU emitter buffer.
 pub const MAX_GPU_PARTICLES: u32 = 100_000;
 
-/// GPU storage element matching `ParticleState` in `particles_sim.wgsl` and `particles_render.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleStateGpu {
@@ -216,7 +215,6 @@ impl ParticleBlendGpu {
     }
 }
 
-/// Parameters for one GPU particle render call.
 #[derive(Clone, Copy)]
 pub struct ParticleDrawRequest<'a> {
     pub sim: ParticleSimUniforms,
@@ -226,6 +224,7 @@ pub struct ParticleDrawRequest<'a> {
     pub blend_mode: ParticleBlendGpu,
     pub opacity_scale: f32,
     pub custom_sprite: Option<&'a Picture>,
+    pub precomputed: Option<&'a [ParticleStateGpu]>,
 }
 
 struct PipelinePair {
@@ -661,15 +660,9 @@ impl ParticleRenderer {
         (count, Some(pbuf))
     }
 
-    /// Simulates and renders particles into `color_target` (premultiplied RGBA) with optional
-    /// `Depth32Float` depth testing against `depth_view`.
-    ///
-    /// When `self.format` lacks fixed-function blending (`Rgba32Float` without `FLOAT32_BLENDABLE`),
-    /// renders into a pooled `Rgba16Float` buffer sharing `depth_view` and composites onto a fresh
-    /// pooled `Rgba32Float` texture, swapping `color_target` cleanly.
     #[allow(
         clippy::too_many_arguments,
-        reason = "GPU pass requires device, queue, encoder, color/depth targets, size, and draw request"
+        reason = "GPU pass forwards device/queue/encoder/targets/request"
     )]
     pub fn simulate_and_render_into(
         &mut self,
@@ -681,10 +674,35 @@ impl ParticleRenderer {
         size: (u32, u32),
         request: &ParticleDrawRequest<'_>,
     ) {
-        let count = self.encode_simulate(device, queue, encoder, &request.sim);
-        if count == 0 {
-            return;
-        }
+        let count = if let Some(states) = request.precomputed {
+            let n = states.len().min(MAX_GPU_PARTICLES as usize);
+            if n == 0 {
+                return;
+            }
+            let bytes: Vec<u8> = states[..n]
+                .iter()
+                .flat_map(|s| {
+                    [s.pos_size, s.vel_age, s.color, s.attrs]
+                        .into_iter()
+                        .flatten()
+                })
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("particles precomputed state"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            });
+            self.particle_capacity = n as u32;
+            self.particle_buf = Some(buf);
+            n as u32
+        } else {
+            let c = self.encode_simulate(device, queue, encoder, &request.sim);
+            if c == 0 {
+                return;
+            }
+            c
+        };
         let render_uniforms = ParticleRenderUniforms::from_camera(
             request.camera,
             size,
@@ -928,33 +946,14 @@ impl ParticleRenderer {
             b.copy_from_slice(&data[offset..offset + 4]);
             f32::from_le_bytes(b)
         };
+        let vec4_at = |o: usize| [f32_at(o), f32_at(o + 4), f32_at(o + 8), f32_at(o + 12)];
         for i in 0..count as usize {
             let base = i * elem_size;
             out.push(ParticleStateGpu {
-                pos_size: [
-                    f32_at(base),
-                    f32_at(base + 4),
-                    f32_at(base + 8),
-                    f32_at(base + 12),
-                ],
-                vel_age: [
-                    f32_at(base + 16),
-                    f32_at(base + 20),
-                    f32_at(base + 24),
-                    f32_at(base + 28),
-                ],
-                color: [
-                    f32_at(base + 32),
-                    f32_at(base + 36),
-                    f32_at(base + 40),
-                    f32_at(base + 44),
-                ],
-                attrs: [
-                    f32_at(base + 48),
-                    f32_at(base + 52),
-                    f32_at(base + 56),
-                    f32_at(base + 60),
-                ],
+                pos_size: vec4_at(base),
+                vel_age: vec4_at(base + 16),
+                color: vec4_at(base + 32),
+                attrs: vec4_at(base + 48),
             });
         }
         drop(data);
@@ -1075,6 +1074,7 @@ mod tests {
             blend_mode: ParticleBlendGpu::Alpha,
             opacity_scale: 1.0,
             custom_sprite: None,
+            precomputed: None,
         };
         let req_b = ParticleDrawRequest {
             sim: mk_sim([0.0, 1.0, 0.0, 1.0]),

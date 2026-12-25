@@ -106,16 +106,37 @@ export function isGltfTimelineItem(
   return label.endsWith('.glb') || label.endsWith('.gltf')
 }
 
-export function buildGltfFlatFieldPatch(model: GltfModelState): Record<string, unknown> {
-  return {
-    scale: model.scale,
-    iblIntensity: model.iblIntensity,
-    castsShadows: model.castsShadows,
-    receivesShadows: model.receivesShadows,
-    metallicOverride: model.metallicOverride,
-    roughnessOverride: model.roughnessOverride,
-    baseColorTint: [...model.baseColorTint],
+export function buildGltfFlatFieldPatch(
+  model: GltfModelState,
+  prev?: GltfModelState,
+): Record<string, unknown> {
+  if (!prev) {
+    return {
+      scale: model.scale,
+      iblIntensity: model.iblIntensity,
+      castsShadows: model.castsShadows,
+      receivesShadows: model.receivesShadows,
+      metallicOverride: model.metallicOverride,
+      roughnessOverride: model.roughnessOverride,
+      baseColorTint: [...model.baseColorTint],
+    }
   }
+  const patch: Record<string, unknown> = {}
+  if (model.scale !== prev.scale) patch.scale = model.scale
+  if (model.iblIntensity !== prev.iblIntensity) patch.iblIntensity = model.iblIntensity
+  if (model.castsShadows !== prev.castsShadows) patch.castsShadows = model.castsShadows
+  if (model.receivesShadows !== prev.receivesShadows) patch.receivesShadows = model.receivesShadows
+  if (model.metallicOverride !== prev.metallicOverride) patch.metallicOverride = model.metallicOverride
+  if (model.roughnessOverride !== prev.roughnessOverride) patch.roughnessOverride = model.roughnessOverride
+  if (
+    model.baseColorTint[0] !== prev.baseColorTint[0] ||
+    model.baseColorTint[1] !== prev.baseColorTint[1] ||
+    model.baseColorTint[2] !== prev.baseColorTint[2] ||
+    model.baseColorTint[3] !== prev.baseColorTint[3]
+  ) {
+    patch.baseColorTint = [...model.baseColorTint]
+  }
+  return patch
 }
 
 interface Scene3DSectionProps {
@@ -300,16 +321,18 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   const handleGltfChange = useCallback(
     (next: GltfModelState) => {
       if (!primary) return
+      const patch = buildGltfFlatFieldPatch(next, gltfModel)
+      if (Object.keys(patch).length === 0) return
       sendGltfModel(next, () =>
         dispatchItemFieldPatch(
           primary.id,
-          buildGltfFlatFieldPatch(next),
+          patch,
           { type: 'UPDATE_GLTF_MATERIAL', payload: { itemId: primary.id } },
           primary,
         ),
       )
     },
-    [primary, sendGltfModel],
+    [gltfModel, primary, sendGltfModel],
   )
 
   if (!primary) return null

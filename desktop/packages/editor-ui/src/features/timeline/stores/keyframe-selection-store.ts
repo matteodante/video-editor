@@ -11,7 +11,7 @@ import { useKeyframesStore } from './keyframes-store'
 import { useSessionStore } from './session-store'
 import { registerKeyframeSelectionReconciler } from './session-projection'
 import { submitKeyframesMutation } from './actions/keyframe-actions'
-import { getOpenSceneCamera } from './scene-cameras'
+import { getOpenSceneCamera, getOpenSceneLight } from './scene-cameras'
 import { removeStoredKeyframes, resolveStoredKeyframes } from './stored-keyframes'
 
 interface KeyframeSelectionState {
@@ -284,7 +284,7 @@ registerKeyframeSelectionReconciler((itemById) => {
   }
   const kept = selectedKeyframes.filter(({ itemId, property, keyframeId }) => {
     const item = keyframesByItemId[itemId]
-    if (!item || !(Object.hasOwn(itemById, itemId) || getOpenSceneCamera(itemId))) return false
+    if (!item || !(Object.hasOwn(itemById, itemId) || getOpenSceneCamera(itemId) || getOpenSceneLight(itemId))) return false
     const scalar = item.properties.find(p => p.property === property)
     if (contains(scalar?.keyframes, keyframeId)) return true
     const proxy = getVectorPropertyProxy(property)

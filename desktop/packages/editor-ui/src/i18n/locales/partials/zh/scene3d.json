@@ -22,7 +22,8 @@
     "cameraNav": {
       "orbit": "环绕",
       "pan": "平移",
-      "dolly": "推拉"
+      "dolly": "推拉",
+      "roll": "滚转"
     },
     "viewport": {
       "fit": "显示整个场景",
@@ -37,6 +38,7 @@
       "noCamera": "没有摄像机拍摄这一帧",
       "cameraLocked": "摄像机的轨道已锁定",
       "flatView": "平面视图不能旋转",
+      "rollCameraOnly": "请切换到摄像机视图再进行滚转",
       "cameraHasNoSize": "摄像机没有大小",
       "lightOnlyMoves": "灯光只能移动"
     },

@@ -1289,24 +1289,38 @@ fn property_in(
 ) -> Result<PropertyValue, String> {
     let missing = || format!("ReferenceError: there is no layer {id} in this composition");
     let node = items.node(id).ok_or_else(missing)?;
-    if PropertyRegistry::is_evaluated_transform_linkable(property) {
+    let mut pre = if let Some(v) = crate::scene3d_property::light_xy_pre_kf(
+        items.scope().as_ref(),
+        id,
+        node.keyframes,
+        property,
+        c.frame - node.from,
+        c.fps,
+    ) {
+        PropertyValue::Scalar(v)
+    } else if PropertyRegistry::is_evaluated_transform_linkable(property) {
         let value = if pre_expression {
             pre_transform(items, id, &node, property, c, s)
         } else {
             referenced_linkable(items, id, property, c, s)
         };
         return value.ok_or_else(missing);
+    } else {
+        layer_property(items, &node, id, property, c).ok_or_else(|| {
+            format!(
+                "TypeError: the layer {id} has no property {}",
+                PropertyRegistry::canonical_key(property)
+            )
+        })?
+    };
+    if let PropertyValue::Scalar(v) = pre {
+        pre = PropertyValue::Scalar(linked_scalar(items, id, property, v, c, s));
     }
-    let pre = layer_property(items, &node, id, property, c).ok_or_else(|| {
-        format!(
-            "TypeError: the layer {id} has no property {}",
-            PropertyRegistry::canonical_key(property)
-        )
-    })?;
-    if pre_expression {
-        return Ok(pre);
-    }
-    Ok(expressed(items, id, property, pre, c, s).value)
+    Ok(if pre_expression {
+        pre
+    } else {
+        expressed(items, id, property, pre, c, s).value
+    })
 }
 
 /// A transform property's value before its own expression: keyframes, then its link.
@@ -1354,11 +1368,19 @@ fn layer_property(
         ));
     }
     let scope = items.scope()?;
-    if let Some(base) = crate::scene3d_property::stored(&scope, id, property) {
-        let base = PropertyValue::Scalar(base);
-        return Some(keyed_value(k, property, base, relative, c.fps));
+    if let Some(val) = crate::scene3d_property::eval(&scope, id, k, property, relative, c.fps) {
+        return Some(val);
     }
     let layer = scope.timeline.layer(id)?;
+    let keyed_scalar = |base| {
+        Some(keyed_value(
+            k,
+            property,
+            PropertyValue::Scalar(base),
+            relative,
+            c.fps,
+        ))
+    };
     match property {
         PropertyId::CropLeft
         | PropertyId::CropRight
@@ -1390,13 +1412,7 @@ fn layer_property(
                 )
             });
             let base = crate::keyframes::crop_property_pixels(layer.crop.as_ref(), property, dims)?;
-            return Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(base),
-                relative,
-                c.fps,
-            ));
+            return keyed_scalar(base);
         }
         PropertyId::FramingX | PropertyId::FramingY => {
             let Content::Video { stabilization, .. } = &layer.content else {
@@ -1413,13 +1429,7 @@ fn layer_property(
                     .unwrap_or(0.0),
                 _ => 0.0,
             };
-            return Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(base),
-                relative,
-                c.fps,
-            ));
+            return keyed_scalar(base);
         }
         PropertyId::TimeRemap => {
             let base = match &layer.content {
@@ -1443,13 +1453,7 @@ fn layer_property(
                 }
                 _ => layer.time_remap.unwrap_or(0.0),
             };
-            return Some(keyed_value(
-                k,
-                property,
-                PropertyValue::Scalar(base),
-                relative,
-                c.fps,
-            ));
+            return keyed_scalar(base);
         }
         _ => {}
     }
@@ -1746,7 +1750,7 @@ struct GraphHost<'i, 's> {
 /// The items a `LayerRef` names: the evaluated composition's, or another composition's.
 enum Place<'p> {
     Here,
-    There(crate::compose::Scene<'p>),
+    There(Box<crate::compose::Scene<'p>>),
 }
 
 impl<'i> GraphHost<'i, '_> {
@@ -1759,7 +1763,8 @@ impl<'i> GraphHost<'i, '_> {
         if scope.comp == Some(comp) {
             return Some(Place::Here);
         }
-        crate::compose::Scene::composition(scope.project, comp, scope.measurer).map(Place::There)
+        crate::compose::Scene::composition(scope.project, comp, scope.measurer)
+            .map(|s| Place::There(Box::new(s)))
     }
 
     /// Runs `f` on the items `comp` names, at that composition's frame rate.
@@ -1779,7 +1784,7 @@ impl<'i> GraphHost<'i, '_> {
                     out_of_budget: self.s.out_of_budget,
                     ..State::default()
                 };
-                let out = f(&scene, &mut sub, scene.fps);
+                let out = f(scene.as_ref(), &mut sub, scene.fps);
                 self.s.budget = sub.budget;
                 self.s.cycles += sub.cycles;
                 self.s.too_deep += sub.too_deep;

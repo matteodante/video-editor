@@ -106,6 +106,7 @@ export {
   applyKeyedAndStored,
   clearAllMarkers,
   markDirty,
+  removeKeyframe,
   removeKeyframesForItem,
   removeKeyframesForProperty,
   removeMarker,

@@ -27,6 +27,19 @@ use crate::text::Measurer;
 use crate::time::timeline_to_source_frames;
 use crate::transforms::{Affine, ResolvedTransform, TransformProperties, resolve_transform};
 
+/// Supplies local-space AABB bounds `(min, max)` for a loaded glTF model by `media_id`.
+/// Implemented by `editor-engine` so `editor-core` stays free of file I/O.
+pub trait ModelBoundsLookup: Send + Sync {
+    fn model_bounds(&self, media_id: &str) -> Option<([f32; 3], [f32; 3])>;
+}
+
+/// Optional engine lookups passed into `Scene`, `Session` commands, and 3D layout queries.
+#[derive(Clone, Copy, Default)]
+pub struct SceneLookups<'a> {
+    pub measurer: Option<&'a dyn Measurer>,
+    pub model_bounds: Option<&'a dyn ModelBoundsLookup>,
+}
+
 /// A composition's timeline as it draws: canvas pixels, logical size and frame rate, with the
 /// project it belongs to (`comp: None` is the root timeline) and the measurer expressions lay
 /// text out with for `sourceRectAtTime()`.
@@ -39,6 +52,7 @@ pub struct Scene<'a> {
     pub project: &'a Project,
     pub comp: Option<&'a str>,
     pub measurer: Option<&'a dyn Measurer>,
+    pub model_bounds: Option<&'a dyn ModelBoundsLookup>,
     /// When set, `layer_placement`, `pin_layer`, `text_frame`, `shape_frame`, `layer_opacity`,
     /// and `precomp::magnification` use this neutral transform for the named layer instead of
     /// re-evaluating its timeline keyframes, links, expressions, parenting, motion, live preview,
@@ -149,7 +163,19 @@ impl graph::Items for Scene<'_> {
                 )
             } else {
                 let light = t.lights().iter().find(|l| l.id == id)?;
-                (light.from, None, &[][..], &[][..], None, None)
+                camera_transform = TransformProperties {
+                    x: Some(light.position[0]),
+                    y: Some(light.position[1]),
+                    ..TransformProperties::default()
+                };
+                (
+                    light.from,
+                    Some(&camera_transform),
+                    &[][..],
+                    &[][..],
+                    None,
+                    None,
+                )
             };
         Some(graph::Node {
             from: from as f64,
@@ -185,6 +211,7 @@ impl<'a> Scene<'a> {
             project,
             comp: None,
             measurer: None,
+            model_bounds: None,
             neutral_layer: None,
             subframe_offset: 0.0,
             parent_sampling_motion_blur: false,
@@ -232,6 +259,7 @@ impl<'a> Scene<'a> {
             project,
             comp: Some(id.as_str()),
             measurer,
+            model_bounds: None,
             neutral_layer: None,
             subframe_offset: 0.0,
             parent_sampling_motion_blur: false,
@@ -265,6 +293,7 @@ impl<'a> Scene<'a> {
             project: self.project,
             comp: self.comp,
             measurer: self.measurer,
+            model_bounds: self.model_bounds,
             neutral_layer: Some((
                 layer_id,
                 ResolvedTransform {
@@ -289,6 +318,15 @@ impl<'a> Scene<'a> {
     /// This scene with a text measurer, so expressions can call `sourceRectAtTime()`.
     pub fn measured(self, measurer: Option<&'a dyn Measurer>) -> Self {
         Scene { measurer, ..self }
+    }
+
+    /// This scene with optional font measurer and 3D model-bounds lookups.
+    pub fn with_lookups(self, lookups: SceneLookups<'a>) -> Self {
+        Scene {
+            measurer: lookups.measurer,
+            model_bounds: lookups.model_bounds,
+            ..self
+        }
     }
 
     pub fn root_at(project: &'a Project, size: (u32, u32)) -> Self {
@@ -371,6 +409,7 @@ impl<'a> Scene<'a> {
                 project,
                 comp: Some(id.as_str()),
                 measurer: self.measurer,
+                model_bounds: self.model_bounds,
                 neutral_layer: None,
                 subframe_offset: local_subframe,
                 parent_sampling_motion_blur: self.parent_sampling_motion_blur,

@@ -9,6 +9,7 @@ export type TimelineGhostPreviewType =
   | 'adjustment'
   | 'image'
   | 'lottie'
+  | 'gltf'
   | 'composition'
   | 'external-file'
 
@@ -61,7 +62,13 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 export function isDroppableMediaType(value: unknown): value is DroppableMediaType {
-  return value === 'video' || value === 'audio' || value === 'image' || value === 'lottie'
+  return (
+    value === 'video' ||
+    value === 'audio' ||
+    value === 'image' ||
+    value === 'lottie' ||
+    value === 'gltf'
+  )
 }
 
 export function isValidDragMediaItem(value: unknown): value is DragMediaItem {
@@ -95,7 +102,8 @@ export async function resolveExternalDragPreviewEntries(
     entry.mediaType === 'video' ||
     entry.mediaType === 'audio' ||
     entry.mediaType === 'image' ||
-    entry.mediaType === 'lottie'
+    entry.mediaType === 'lottie' ||
+    entry.mediaType === 'gltf'
       ? [
           {
             label: entry.file.name,

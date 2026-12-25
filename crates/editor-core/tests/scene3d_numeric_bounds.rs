@@ -61,6 +61,8 @@ fn light_cmd(patch: Light3dPatch) -> Command {
         composition_id: None,
         light_id: "sun".into(),
         patch: Box::new(patch),
+        frame: None,
+        keyed: Vec::new(),
     }
 }
 

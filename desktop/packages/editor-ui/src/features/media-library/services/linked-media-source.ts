@@ -4,10 +4,23 @@ import { getDesktopBridge } from '@/studio/desktop/bridge'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('LinkedMediaSource')
+const handleFilePaths = new WeakMap<FileSystemFileHandle, string>()
 
-export function getLinkedFilePath(file: File): string | undefined {
+/**
+ * Remembers the native OS file path captured from `DataTransfer.files` for a dropped
+ * `FileSystemFileHandle` (Electron's `webUtils.getPathForFile` does not resolve `handle.getFile()`).
+ */
+export function rememberHandleFilePath(handle: FileSystemFileHandle, filePath: string): void {
+  if (filePath.length > 0) {
+    handleFilePaths.set(handle, filePath)
+  }
+}
+
+export function getLinkedFilePath(file: File, handle?: FileSystemFileHandle): string | undefined {
   const path = getDesktopBridge()?.getPathForFile(file)
-  return path && path.length > 0 ? path : undefined
+  if (path && path.length > 0) return path
+  const remembered = handle ? handleFilePaths.get(handle) : undefined
+  return remembered && remembered.length > 0 ? remembered : undefined
 }
 
 function buildMediaSourceLink(file: File, filePath?: string): MediaSourceLink {

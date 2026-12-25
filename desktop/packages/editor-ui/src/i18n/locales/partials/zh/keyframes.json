@@ -136,7 +136,12 @@
       "cameraTarget": "目标点",
       "cameraRotation": "摄像机旋转",
       "cameraLens": "镜头与对焦",
-      "textAnimators": "文本动画器"
+      "textAnimators": "文本动画器",
+      "lightSettings": "灯光",
+      "lightPosition": "灯光位置",
+      "lightTarget": "灯光目标",
+      "lightDirection": "灯光方向",
+      "particles": "粒子"
     },
     "properties": {
       "x": "X 位置",
@@ -179,7 +184,22 @@
       "cameraZoom": "摄像机变焦",
       "cameraFocusDistance": "对焦距离",
       "cameraAperture": "光圈",
-      "cameraBlurLevel": "模糊程度"
+      "cameraBlurLevel": "模糊程度",
+      "lightIntensity": "强度",
+      "lightConeAngle": "锥角",
+      "lightConeFeather": "锥体羽化",
+      "lightTargetX": "目标 X",
+      "lightTargetY": "目标 Y",
+      "lightTargetZ": "目标 Z",
+      "lightDirectionX": "方向 X",
+      "lightDirectionY": "方向 Y",
+      "lightDirectionZ": "方向 Z",
+      "particleBirthRate": "发射速率",
+      "particleLongevity": "生命周期",
+      "particleVelocity": "初始速度",
+      "particleGravity": "重力 Y",
+      "particleSize": "粒子大小",
+      "particleSeed": "随机种子"
     }
   }
 }

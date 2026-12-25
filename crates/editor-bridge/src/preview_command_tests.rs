@@ -64,6 +64,73 @@ fn the_layout_answers_for_the_previewed_project_and_the_session_stays() {
 }
 
 #[test]
+fn evaluate_item_answers_for_the_previewed_camera_and_light_without_mutating_session() {
+    let session = session();
+    let eval = |item_id: &str, properties: &[&str], preview: Option<Value>| -> Value {
+        let mut query = json!({
+            "op": "evaluateItem",
+            "itemId": item_id,
+            "frame": 0,
+            "properties": properties,
+        });
+        if let Some(command) = preview {
+            query["preview"] = command;
+        }
+        let answer = session
+            .query_expression(query.to_string())
+            .expect("evaluateItem");
+        serde_json::from_str(&answer).expect("JSON")
+    };
+
+    let before = eval("eye", &["x", "y", "z", "cameraZoom"], None);
+    assert_eq!(before["properties"]["x"], json!(0.0));
+    assert_eq!(before["properties"]["cameraZoom"], json!(1000.0));
+
+    let moved = eval("eye", &["x", "y", "z", "cameraZoom"], Some(pan(50.0)));
+    assert!(
+        (moved["properties"]["x"].as_f64().unwrap() - (-50.0)).abs() < 0.01,
+        "preview pan should shift camera x: {moved}"
+    );
+    assert_eq!(eval("eye", &["x", "y", "z", "cameraZoom"], None), before);
+
+    // Add a light and preview moving it via updateLight3d.
+    let add_light = json!({
+        "op": "addLight3d",
+        "id": "key",
+        "name": "Key",
+        "trackId": "t0",
+        "from": 0,
+        "durationInFrames": 90,
+        "kind": "point",
+        "patch": { "position": [0, -200, -400], "intensity": 1.5 }
+    });
+    session
+        .apply_command(add_light.to_string(), None, None)
+        .expect("addLight3d");
+    let before_light = eval("key", &["x", "y", "z", "lightIntensity"], None);
+    assert_eq!(before_light["properties"]["x"], json!(0.0));
+    assert_eq!(before_light["properties"]["lightIntensity"], json!(1.5));
+
+    let preview_light = eval(
+        "key",
+        &["x", "y", "z", "lightIntensity"],
+        Some(json!({
+            "op": "updateLight3d",
+            "lightId": "key",
+            "frame": 0,
+            "patch": { "position": [125, -200, -400], "intensity": 3.0 }
+        })),
+    );
+    assert_eq!(preview_light["properties"]["x"], json!(125.0));
+    assert_eq!(preview_light["properties"]["lightIntensity"], json!(3.0));
+    assert_eq!(
+        eval("key", &["x", "y", "z", "lightIntensity"], None),
+        before_light
+    );
+    assert_eq!(session.undo_depth(None), 1);
+}
+
+#[test]
 fn a_preview_reaches_the_playback_and_not_the_session() {
     let session = session();
     let mut playback: EnginePlayback = open_viewport_for_session(

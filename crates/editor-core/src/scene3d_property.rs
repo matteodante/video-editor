@@ -2,15 +2,257 @@
 //! a camera's rotation, lens and depth of field. `graph` lays their keyframes on top.
 
 use crate::graph::Scope;
-use crate::project::{Camera3D, Layer};
-use editor_types::property::PropertyId;
+use crate::keyframes::ItemKeyframes;
+use crate::project::{Camera3D, Layer, Light3D};
+use editor_types::property::{PropertyId, PropertyValue};
 
-/// The value `property` has without keyframes on the layer or camera `id`, if it is a 3D one.
-pub(crate) fn stored(scope: &Scope<'_>, id: &str, property: &PropertyId) -> Option<f64> {
-    match scope.timeline.camera(id) {
-        Some(camera) => camera_value(camera, property, scope.logical.0),
-        None => layer_value(scope.timeline.layer(id)?, property),
+pub(crate) fn is_linkable(id: &PropertyId) -> bool {
+    matches!(
+        id,
+        PropertyId::Z
+            | PropertyId::LightIntensity
+            | PropertyId::LightConeAngle
+            | PropertyId::LightConeFeather
+            | PropertyId::LightTargetX
+            | PropertyId::LightTargetY
+            | PropertyId::LightTargetZ
+            | PropertyId::LightDirectionX
+            | PropertyId::LightDirectionY
+            | PropertyId::LightDirectionZ
+            | PropertyId::ParticleBirthRate
+            | PropertyId::ParticleLongevity
+            | PropertyId::ParticleVelocity
+            | PropertyId::ParticleGravity
+            | PropertyId::ParticleSize
+    )
+}
+
+pub(crate) fn is_expressible(id: &PropertyId) -> bool {
+    is_linkable(id)
+        || matches!(
+            id,
+            PropertyId::LightColor
+                | PropertyId::ParticleColor
+                | PropertyId::ParticleSeed
+                | PropertyId::Effect { .. }
+                | PropertyId::ExpressionControl { .. }
+        )
+}
+
+pub(crate) fn light_xy_pre_kf(
+    scope: Option<&Scope<'_>>,
+    id: &str,
+    keyframes: Option<&ItemKeyframes>,
+    property: &PropertyId,
+    rel: f64,
+    fps: f64,
+) -> Option<f64> {
+    if !matches!(property, PropertyId::X | PropertyId::Y) {
+        return None;
     }
+    let light = scope?.timeline.light(id)?;
+    let base_vec = crate::scene3d_lights::light_vec3_pre_scalar(
+        keyframes,
+        rel,
+        fps,
+        light.position,
+        &PropertyId::LightPosition,
+        Some(&PropertyId::Position),
+    );
+    let axis = usize::from(*property == PropertyId::Y);
+    Some(
+        match keyframes
+            .map(|k| k.lane(property))
+            .filter(|l| !l.is_empty())
+        {
+            Some(lane) => crate::keyframes::interpolate(lane, rel, base_vec[axis]),
+            None => base_vec[axis],
+        },
+    )
+}
+
+/// Evaluates 3D light, camera, 3D-layer, and particle properties at `relative` frame.
+pub(crate) fn eval(
+    scope: &Scope<'_>,
+    id: &str,
+    k: Option<&ItemKeyframes>,
+    property: &PropertyId,
+    relative: f64,
+    fps: f64,
+) -> Option<PropertyValue> {
+    use crate::graph::keyed_value;
+    use crate::scene3d_lights::{eval_light_color_lane, light_vec3_pre_scalar};
+    if let Some(light) = scope.timeline.light(id) {
+        let light_val = match property {
+            PropertyId::Z => {
+                let v = light_vec3_pre_scalar(
+                    k,
+                    relative,
+                    fps,
+                    light.position,
+                    &PropertyId::LightPosition,
+                    Some(&PropertyId::Position),
+                );
+                Some(keyed_value(
+                    k,
+                    property,
+                    PropertyValue::Scalar(v[2]),
+                    relative,
+                    fps,
+                ))
+            }
+            PropertyId::LightTargetX | PropertyId::LightTargetY | PropertyId::LightTargetZ => {
+                let v = light_vec3_pre_scalar(
+                    k,
+                    relative,
+                    fps,
+                    light.target,
+                    &PropertyId::LightTarget,
+                    None,
+                );
+                let idx = match property {
+                    PropertyId::LightTargetX => 0,
+                    PropertyId::LightTargetY => 1,
+                    _ => 2,
+                };
+                Some(keyed_value(
+                    k,
+                    property,
+                    PropertyValue::Scalar(v[idx]),
+                    relative,
+                    fps,
+                ))
+            }
+            PropertyId::LightDirectionX
+            | PropertyId::LightDirectionY
+            | PropertyId::LightDirectionZ => {
+                let v = light_vec3_pre_scalar(
+                    k,
+                    relative,
+                    fps,
+                    light.direction,
+                    &PropertyId::LightDirection,
+                    None,
+                );
+                let idx = match property {
+                    PropertyId::LightDirectionX => 0,
+                    PropertyId::LightDirectionY => 1,
+                    _ => 2,
+                };
+                Some(keyed_value(
+                    k,
+                    property,
+                    PropertyValue::Scalar(v[idx]),
+                    relative,
+                    fps,
+                ))
+            }
+            PropertyId::LightPosition => Some(PropertyValue::Vec3(light_vec3_pre_scalar(
+                k,
+                relative,
+                fps,
+                light.position,
+                &PropertyId::LightPosition,
+                Some(&PropertyId::Position),
+            ))),
+            PropertyId::LightTarget => Some(PropertyValue::Vec3(light_vec3_pre_scalar(
+                k,
+                relative,
+                fps,
+                light.target,
+                &PropertyId::LightTarget,
+                None,
+            ))),
+            PropertyId::LightDirection => Some(PropertyValue::Vec3(light_vec3_pre_scalar(
+                k,
+                relative,
+                fps,
+                light.direction,
+                &PropertyId::LightDirection,
+                None,
+            ))),
+            PropertyId::LightColor => {
+                let rgb = eval_light_color_lane(k, relative, light.color);
+                Some(PropertyValue::ColorRgba([
+                    rgb[0] as f32,
+                    rgb[1] as f32,
+                    rgb[2] as f32,
+                    1.0,
+                ]))
+            }
+            _ => None,
+        };
+        if let Some(val) = light_val {
+            return Some(val);
+        }
+    }
+    if let Some(base) = stored(scope, id, property) {
+        return Some(keyed_value(
+            k,
+            property,
+            PropertyValue::Scalar(base),
+            relative,
+            fps,
+        ));
+    }
+    let layer = scope.timeline.layer(id)?;
+    let spec = crate::particles::ParticleSystemSpec::from_layer(layer)?;
+    let scalar = |base: f64| {
+        Some(keyed_value(
+            k,
+            property,
+            PropertyValue::Scalar(base),
+            relative,
+            fps,
+        ))
+    };
+    match property {
+        PropertyId::ParticleBirthRate => scalar(f64::from(spec.birth_rate)),
+        PropertyId::ParticleLongevity => scalar(f64::from(spec.lifetime_sec)),
+        PropertyId::ParticleVelocity => scalar(f64::from(spec.initial_speed)),
+        PropertyId::ParticleGravity => scalar(f64::from(spec.physics.gravity[1])),
+        PropertyId::ParticleSize => scalar(crate::particles_animated::peak_particle_size(&spec)),
+        PropertyId::ParticleSeed => scalar(f64::from(spec.seed)),
+        PropertyId::ParticleColor => {
+            let base = crate::particles_animated::base_particle_color(&spec);
+            let rgba = k.map_or(base, |kf| {
+                crate::particles_animated::eval_particle_color_lane(
+                    kf.lane(property),
+                    relative,
+                    base,
+                )
+            });
+            Some(PropertyValue::ColorRgba(rgba))
+        }
+        _ => None,
+    }
+}
+
+/// The value `property` has without keyframes on the layer, camera or light `id`, if it is a 3D one.
+pub(crate) fn stored(scope: &Scope<'_>, id: &str, property: &PropertyId) -> Option<f64> {
+    if let Some(camera) = scope.timeline.camera(id) {
+        return camera_value(camera, property, scope.logical.0);
+    }
+    if let Some(light) = scope.timeline.light(id) {
+        return light_value(light, property);
+    }
+    layer_value(scope.timeline.layer(id)?, property)
+}
+
+fn light_value(light: &Light3D, property: &PropertyId) -> Option<f64> {
+    Some(match property {
+        PropertyId::Z => light.position[2],
+        PropertyId::LightIntensity => light.intensity,
+        PropertyId::LightConeAngle => light.cone_angle_deg,
+        PropertyId::LightConeFeather => light.cone_feather,
+        PropertyId::LightTargetX => light.target[0],
+        PropertyId::LightTargetY => light.target[1],
+        PropertyId::LightTargetZ => light.target[2],
+        PropertyId::LightDirectionX => light.direction[0],
+        PropertyId::LightDirectionY => light.direction[1],
+        PropertyId::LightDirectionZ => light.direction[2],
+        _ => return None,
+    })
 }
 
 fn layer_value(layer: &Layer, property: &PropertyId) -> Option<f64> {

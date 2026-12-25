@@ -8,6 +8,7 @@ import { resolveAnimatedTransform } from './animated-transform-resolver'
 import { resolveAnimatedCrop } from './animated-crop-resolver'
 import {
   clearSessionEvaluationCache,
+  createLivePreviewEvaluator,
   getCachedSessionEvaluatedScalar,
   getCachedSessionEvaluatedTransform,
   getPropertyKeyframes,
@@ -255,5 +256,57 @@ describe('session-evaluation (#18)', () => {
 
     const resolved = resolveAnimatedCrop(undefined, keyframes, 10, { width: 1000, height: 500 }, 110)
     expect(resolved?.left).toBeCloseTo(0.025, 6)
+  })
+
+  it('delivers intermediate live preview replies during continuous drags while discarding cleared or out-of-scope replies', async () => {
+    const received: number[] = []
+    const evaluator = createLivePreviewEvaluator((_key, value) => {
+      received.push(Number(value.properties.x))
+    })
+    const makeResult = (x: number) => ({
+      world: { ...baseTransform, flipHorizontal: false, flipVertical: false },
+      local: { ...baseTransform, flipHorizontal: false, flipVertical: false },
+      properties: { x },
+    })
+
+    let resolve1!: (v: ReturnType<typeof makeResult>) => void
+    let resolve2!: (v: ReturnType<typeof makeResult>) => void
+    let resolve3!: (v: ReturnType<typeof makeResult>) => void
+
+    const key = 'root::cam-1@20'
+    const scope = `${key}\u0001x`
+    evaluator.sync(true, scope)
+
+    // First drag move enters flight; moves 2 and 3 arrive before IPC 1 finishes (IPC > 16ms).
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolve1 = r }))
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolve2 = r }))
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolve3 = r }))
+
+    // Reply 1 MUST still be delivered even though moves 2 and 3 arrived while it was in flight.
+    const flush = () => new Promise<void>((r) => setTimeout(r, 0))
+    resolve1(makeResult(120))
+    await flush()
+    expect(received).toEqual([120])
+
+    // Coalescing drops intermediate queued move 2 and runs latest move 3.
+    expect(resolve2).toBeUndefined()
+    resolve3(makeResult(340))
+    await flush()
+    expect(received).toEqual([120, 340])
+
+    // Once preview is cleared (mouse-up) and a rapid second drag starts on the same scope,
+    // any still-in-flight reply from the first drag MUST be discarded by epoch mismatch!
+    let resolveDrag1Late!: (v: ReturnType<typeof makeResult>) => void
+    let resolveDrag2!: (v: ReturnType<typeof makeResult>) => void
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolveDrag1Late = r }))
+    evaluator.sync(false, scope)
+    evaluator.sync(true, scope)
+    evaluator.enqueue(key, scope, () => new Promise((r) => { resolveDrag2 = r }))
+    resolveDrag1Late(makeResult(999))
+    await flush()
+    expect(received).toEqual([120, 340])
+    resolveDrag2(makeResult(410))
+    await flush()
+    expect(received).toEqual([120, 340, 410])
   })
 })
