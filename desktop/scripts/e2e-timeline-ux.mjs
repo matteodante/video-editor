@@ -763,8 +763,12 @@ async function run() {
           })()`),
         )
         await cdp.click(kfToggle.x, kfToggle.y, 1)
-        await waitFor('Edit dopesheet editor open', () =>
-          cdp.evalValue(`Boolean(document.querySelector('[data-testid="dopesheet-editor-root"]'))`),
+        await waitFor('Edit dopesheet editor & zoom controls open', () =>
+          cdp.evalValue(`Boolean(
+            document.querySelector('[data-testid="dopesheet-editor-root"]') &&
+            document.querySelector('[data-testid="dopesheet-classic-zoom-controls"]') &&
+            document.querySelector('[data-testid="dopesheet-fit-btn"]')
+          )`),
         )
         await sleep(250)
 
@@ -820,13 +824,23 @@ async function run() {
         const speedLabelCheck = await cdp.evalValue(`(() => {
           const lbl = document.querySelector('[data-testid="speed-graph-source-label"]');
           const k0 = document.querySelector('[data-testid="speed-key-source-0"]');
+          const keysPane = document.querySelector('[data-testid="speed-curve-keys"]');
+          const graph = document.querySelector('[data-testid="speed-curve-graph"]');
           const rLbl = lbl?.getBoundingClientRect();
           const rK0 = k0?.getBoundingClientRect();
+          const rKeys = keysPane?.getBoundingClientRect();
+          const plotHeight = Number(graph?.getAttribute('data-plot-height') || 0);
+          const hasOneX = Array.from(graph?.querySelectorAll('text') || []).some(
+            (t) => (t.textContent || '').trim() === '1×',
+          );
           return {
             text: (lbl?.textContent || '').trim(),
             lblRight: rLbl ? Math.round(rLbl.right) : 0,
             k0Left: rK0 ? Math.round(rK0.left) : 0,
-            overlap: Boolean(rLbl && rK0 && rLbl.right > rK0.left - 1),
+            overlap: Boolean(rLbl && rK0 && rLbl.right > rK0.left),
+            keysPaneHeight: rKeys ? Math.round(rKeys.height) : 0,
+            plotHeight,
+            hasOneX,
           };
         })()`)
         assert(
@@ -837,6 +851,13 @@ async function run() {
           !speedLabelCheck.overlap,
           `Source frames label (right=${speedLabelCheck.lblRight}) overlaps key 0 (left=${speedLabelCheck.k0Left})`,
         )
+        assert(
+          speedLabelCheck.keysPaneHeight >= 44,
+          `Expected scrollable speed-curve-keys pane height >= 44px, got ${speedLabelCheck.keysPaneHeight}`,
+        )
+        if (speedLabelCheck.plotHeight > 0 && speedLabelCheck.plotHeight < 48) {
+          assert(!speedLabelCheck.hasOneX, 'Expected 1× Y-axis label omitted when plotHeight < 48')
+        }
         await cdp.capturePng('07-speed-graph-source-label.png')
 
         // Focus inside speed panel (graph SVG) and press Esc -> closes panel

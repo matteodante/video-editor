@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { toast } from 'sonner'
+import * as mediaStorage from '@/features/media-library/deps/storage'
 import type { MediaMetadata } from '@/types/storage'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { parseGoToTimeInput } from '@/shared/utils/time-utils'
@@ -275,8 +276,11 @@ describe('Slice 2B — Timeline, Media & Export Human UX', () => {
     it('renames displayName while preserving fileName for relinking', async () => {
       const m = makeMedia('m1', { fileName: 'CAM_001.MP4' })
       useMediaLibraryStore.setState({ mediaItems: [m], mediaById: { m1: m } })
+      const updateSpy = vi.spyOn(mediaStorage, 'updateMedia').mockResolvedValue(m)
 
-      await renameMediaItem('m1', 'Opening Shot')
+      const ok = await renameMediaItem('m1', 'Opening Shot')
+      expect(ok).toBe(true)
+      expect(updateSpy).toHaveBeenCalledWith('m1', expect.objectContaining({ displayName: 'Opening Shot' }))
       const updated = useMediaLibraryStore.getState().mediaById['m1']!
       expect(updated.fileName).toBe('CAM_001.MP4')
       expect(updated.displayName).toBe('Opening Shot')
