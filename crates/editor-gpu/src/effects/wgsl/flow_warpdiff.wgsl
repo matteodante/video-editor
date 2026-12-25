@@ -17,5 +17,8 @@ fn sampleB(p: vec2<f32>) -> f32 {
 fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   if (g.x >= u.w || g.y >= u.h) { return; }
   let i = g.y * u.w + g.x;
-  It[i] = sampleB(vec2<f32>(f32(g.x), f32(g.y)) + fl[i]) - A[i];
+  let p = vec2<f32>(f32(g.x), f32(g.y)) + fl[i];
+  // A point that left the picture has nothing to compare with: flow_lk skips it.
+  if (any(p < vec2<f32>(-0.5)) || any(p > vec2<f32>(f32(u.w), f32(u.h)) - 0.5)) { It[i] = 1e9; return; }
+  It[i] = sampleB(p) - A[i];
 }

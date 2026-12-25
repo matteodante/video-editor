@@ -66,6 +66,12 @@ fn round_half(value: vec4f) -> vec4f {
   return sign(value) * round(a / step) * step;
 }
 
+// 1 where the picture has the point, 0 outside it, with a short ramp so the hand-over leaves no line.
+fn inside(p: vec2<f32>) -> f32 {
+  let d = min(min(p.x, f32(u.W - 1u) - p.x), min(p.y, f32(u.H - 1u) - p.y));
+  return clamp((d + 1.0) / 8.0, 0.0, 1.0);
+}
+
 @fragment
 fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let x = floor(position.xy);
@@ -79,14 +85,16 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let s2 = sig * sig;
   let c0_ok = exp(-e0 * e0 / s2);
   let c1_ok = exp(-e1 * e1 / s2);
-  let w0 = (1.0 - t) * c0_ok;
-  let w1 = t * c1_ok;
+  let r0 = (1.0 - t) * inside(y0);
+  let r1 = t * inside(y1);
+  let w0 = r0 * c0_ok;
+  let w1 = r1 * c1_ok;
   let ws = w0 + w1;
   let a = colAt(c0, y0);
   let b = colAt(c1, y1);
   let warped = (w0 * a + w1 * b) / max(ws, 1e-6);
-  var moved = (1.0 - t) * a + t * b;
+  var moved = (r0 * a + r1 * b) / max(r0 + r1, 1e-6);
   if (u.edges == 1u) { moved = select(b, a, w0 >= w1); }
-  let k = smoothstep(0.02, 0.15, ws);
+  let k = smoothstep(0.02, 0.15, ws / max(r0 + r1, 1e-6));
   return round_half(mix(moved, warped, k)); // float32: return mix(moved, warped, k);
 }

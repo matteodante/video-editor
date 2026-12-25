@@ -29,6 +29,12 @@ fn key(difference: f32, direction: u32, index: u32) -> u32 {
   let d = max(difference, 0.0);
   return (min(u32(d * u.scale), u.cap) << (u.bits + 1u)) | (direction << u.bits) | index;
 }
+// How badly the two pictures agree along a motion. A point that left the picture cannot be compared, so it ranks behind
+// any good match and ahead of a clearly wrong one.
+fn mismatch(which: u32, here: f32, to: vec2<f32>, back: vec2<f32>) -> f32 {
+  if (any(to < vec2<f32>(-0.5)) || any(to > vec2<f32>(f32(u.w), f32(u.h)) - 0.5)) { return 16.0; }
+  return abs(here - lumaAt(which, to)) + 8.0 * length(back + flowAt(which, to));
+}
 fn land(p: vec2<f32>, value: u32) {
   let b = vec2<i32>(floor(p));
   for (var j = 0; j <= 1; j++) {
@@ -44,9 +50,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = g.y * u.w + g.x;
   let q = vec2<f32>(f32(g.x), f32(g.y));
   let f = f01[i];
-  let fb_f = length(f + flowAt(1u, q + f));
-  land(q + u.t * f, key(abs(la[i] - lumaAt(1u, q + f)) + 8.0 * fb_f, 0u, i));
+  land(q + u.t * f, key(mismatch(1u, la[i], q + f, f), 0u, i));
   let b = f10[i];
-  let fb_b = length(b + flowAt(0u, q + b));
-  land(q + (1.0 - u.t) * b, key(abs(lb[i] - lumaAt(0u, q + b)) + 8.0 * fb_b, 1u, i));
+  land(q + (1.0 - u.t) * b, key(mismatch(0u, lb[i], q + b, b), 1u, i));
 }
