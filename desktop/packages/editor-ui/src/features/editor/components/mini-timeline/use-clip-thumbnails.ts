@@ -6,6 +6,13 @@ import {
   useMediaLibraryStore,
 } from '@/features/editor/deps/media-library'
 import { useFilmstrip, type FilmstripFrame } from '@/features/editor/deps/timeline-hooks'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
+import {
+  getExactClipStartFrameUrl,
+  pickFallbackStartFrameIndex,
+  resolveClipStartTileTimestamp,
+} from './clip-start-frame-cache'
 import type { MiniFilmTileClip } from './types'
 
 export function useMediaPosterUrls(mediaIds: readonly string[]): Map<string, string> {
@@ -68,12 +75,67 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
   const mediaFps = useMediaLibraryStore(
     useCallback((s) => s.mediaById[mediaId]?.fps ?? 0, [mediaId]),
   )
+  const mediaFilePath = useMediaLibraryStore(
+    useCallback((s) => {
+      const m = s.mediaById[mediaId]
+      if (!m) return null
+      if (m.filePath) return m.filePath
+      if (m.storageType === 'workspace' && m.fileName) {
+        const root = getWorkspaceRoot()
+        if (root) {
+          const cleanRoot = root.replace(/[/\\]+$/, '')
+          return `${cleanRoot}/${mediaSourceByFileName(mediaId, m.fileName).join('/')}`
+        }
+      }
+      return null
+    }, [mediaId]),
+  )
 
+  const sourceFps = clip.sourceFps > 0 ? clip.sourceFps : mediaFps > 0 ? mediaFps : 30
+  const sourceDurationSeconds =
+    mediaDuration > 0 ? mediaDuration : clip.sourceDurationFrames / sourceFps
+  const sourceStartSeconds =
+    mediaDuration > 0
+      ? (clip.sourceStartFrames / Math.max(1, clip.sourceDurationFrames)) * mediaDuration
+      : clip.sourceStartFrames / sourceFps
+  const startSeconds = Math.max(
+    0,
+    sourceStartSeconds + clip.trimStartFrames / Math.max(1, projectFps),
+  )
+  const clipEndSeconds =
+    startSeconds + clip.durationInFrames / Math.max(1, projectFps)
+  const exactTimestamp = resolveClipStartTileTimestamp(startSeconds, sourceDurationSeconds)
+  const canUseExactNative =
+    isVideo &&
+    Boolean(mediaFilePath) &&
+    typeof window !== 'undefined' &&
+    Boolean(window.editorHost?.media?.extractFilmstrip)
+
+  const [exactTile, setExactTile] = useState<{ key: string; url: string } | null>(null)
+  const exactKey = `${mediaId}:${Math.round(exactTimestamp * 1000)}`
+  const exactUrl = exactTile?.key === exactKey ? exactTile.url : null
+
+  useEffect(() => {
+    if (!canUseExactNative || !mediaFilePath) return
+    let cancelled = false
+    void getExactClipStartFrameUrl(mediaId, mediaFilePath, startSeconds, sourceDurationSeconds).then(
+      (url) => {
+        if (!cancelled && url) {
+          setExactTile({ key: exactKey, url })
+        }
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [canUseExactNative, mediaId, mediaFilePath, startSeconds, sourceDurationSeconds, exactKey])
+
+  const useFallbackStrip = isVideo && !canUseExactNative
   const [resolved, setResolved] = useState<{ mediaId: string; url: string } | null>(null)
   const blobUrl = resolved?.mediaId === mediaId ? resolved.url : null
 
   useEffect(() => {
-    if (!isVideo || !mediaId || blobUrl) return
+    if (!useFallbackStrip || !mediaId || blobUrl) return
     let cancelled = false
     void resolveMediaUrl(mediaId)
       .then((url) => {
@@ -85,20 +147,13 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     return () => {
       cancelled = true
     }
-  }, [isVideo, mediaId, blobUrl])
+  }, [useFallbackStrip, mediaId, blobUrl])
 
-  const sourceFps = clip.sourceFps > 0 ? clip.sourceFps : mediaFps > 0 ? mediaFps : 30
-  const sourceDurationSeconds =
-    mediaDuration > 0 ? mediaDuration : clip.sourceDurationFrames / sourceFps
-  const sourceStartSeconds =
-    mediaDuration > 0
-      ? (clip.sourceStartFrames / clip.sourceDurationFrames) * mediaDuration
-      : clip.sourceStartFrames / sourceFps
-  const startSeconds = Math.max(
-    0,
-    sourceStartSeconds + clip.trimStartFrames / Math.max(1, projectFps),
+  const startIndex = pickFallbackStartFrameIndex(
+    startSeconds,
+    clipEndSeconds,
+    sourceDurationSeconds,
   )
-  const startIndex = Math.floor(startSeconds)
 
   const targetFrameIndices = useMemo(() => [startIndex], [startIndex])
   const priorityWindow = useMemo(
@@ -110,13 +165,14 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     mediaId,
     blobUrl,
     duration: sourceDurationSeconds,
-    isVisible: isVideo,
-    enabled: isVideo,
+    isVisible: useFallbackStrip,
+    enabled: useFallbackStrip,
     priorityWindow,
     targetFrameIndices,
   })
 
   return useMemo(() => {
+    if (exactUrl) return exactUrl
     if (!frames || frames.length === 0) return null
     let best: FilmstripFrame | null = null
     for (const frame of frames) {
@@ -125,5 +181,5 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
       }
     }
     return best?.url ?? null
-  }, [frames, startIndex])
+  }, [exactUrl, frames, startIndex])
 }
