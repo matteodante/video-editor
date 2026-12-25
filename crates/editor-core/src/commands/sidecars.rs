@@ -278,14 +278,33 @@ pub(crate) fn apply_ui_meta_step(
             {
                 let ratio = *new_fps / *old_fps;
                 if let Some(cmeta) = ui_meta.compositions.get_mut(id) {
+                    let old_pair = (cmeta.in_out.in_point, cmeta.in_out.out_point);
                     if let Some(p) = &mut cmeta.in_out.in_point {
                         *p = ((*p as f64) * ratio).round().max(0.0) as i64;
                     }
                     if let Some(p) = &mut cmeta.in_out.out_point {
                         *p = ((*p as f64) * ratio).round().max(0.0) as i64;
                     }
+                    if let (Some(old_in), Some(old_out)) = old_pair
+                        && old_out > old_in
+                        && let (Some(new_in), Some(new_out)) =
+                            (cmeta.in_out.in_point, &mut cmeta.in_out.out_point)
+                        && *new_out <= new_in
+                    {
+                        *new_out = new_in.saturating_add(1);
+                    }
                 }
                 if let Some(comp) = project.compositions.get(id) {
+                    for aud in &comp.timeline.audio {
+                        if aud.source_fps.is_none()
+                            && aud.composition_id.is_none()
+                            && let Some(meta) =
+                                ui_meta.items.get_mut(&(Some(id.clone()), aud.id.clone()))
+                            && let Some(sd) = &mut meta.source_duration
+                        {
+                            *sd = (*sd * ratio).max(1.0);
+                        }
+                    }
                     let dur = comp.duration_in_frames as f64;
                     let mut sync_wrappers =
                         |scope: Option<String>, tl: &crate::project::Timeline| {

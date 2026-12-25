@@ -577,11 +577,11 @@ fn exec_patch_items(
     repair_transitions: bool,
     delta: &mut SessionDelta,
 ) -> Result<InverseOp, SessionError> {
-    let wrapper_sync_ids = super::composition_fps::collect_wrapper_duration_sync_ids(patches_json);
     let mut parsed = {
         let tl = timeline_mut(project, composition_id)?;
         parse_patched_items_json(tl, patches_json).map_err(map_items_parse_err)?
     };
+    let wrapper_sync_ids = super::composition_fps::collect_wrapper_duration_sync_ids(patches_json)?;
     let old_spans = parsed.old_spans;
     prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
 

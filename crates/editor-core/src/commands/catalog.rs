@@ -749,7 +749,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "patchItems",
         domain: "timeline",
-        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry (text/subtitle textPadding defaults to 16 px, set 0 for flush edges; fontWeight accepts normal|medium|semibold|bold or CSS 100-900, mapping 100-300 to normal/400 and 800-900 to bold/700 with a warning)",
+        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry (text/subtitle textPadding defaults to 16 px, set 0 for flush edges; fontWeight accepts normal|medium|semibold|bold or CSS 100-900, mapping 100-300 to normal/400 and 800-900 to bold/700 with a warning; set scaleKeyframes: true on a composition wrapper patch to proportionally scale non-time-remapped wrapper keyframes when durationInFrames changes)",
         params: "{ patchesJson: string, repairTransitions?, compositionId? }",
         mutates_timeline: true,
     },

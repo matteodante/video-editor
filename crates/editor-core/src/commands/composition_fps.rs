@@ -10,16 +10,21 @@ use crate::project::{Composition, Content, Project, Timeline};
 use crate::text_motion::TextMotionEffect;
 use crate::ui_meta::SessionUiMeta;
 
+const MAX_SCALED_FRAME: f64 = (i64::MAX / 4) as f64;
+
 fn scale_frame_i64(frame: i64, ratio: f64) -> i64 {
-    ((frame as f64) * ratio).round().max(0.0) as i64
+    let scaled = (frame as f64) * ratio;
+    if !scaled.is_finite() {
+        return 0;
+    }
+    scaled.round().clamp(0.0, MAX_SCALED_FRAME) as i64
 }
 
 fn scale_span(from: i64, dur: i64, ratio: f64) -> (i64, i64) {
     let new_from = scale_frame_i64(from, ratio);
-    let new_end = (((from + dur) as f64) * ratio)
-        .round()
-        .max((new_from + 1) as f64) as i64;
-    (new_from, (new_end - new_from).max(1))
+    let old_end = from.saturating_add(dur);
+    let new_end = scale_frame_i64(old_end, ratio).max(new_from.saturating_add(1));
+    (new_from, new_end.saturating_sub(new_from).max(1))
 }
 
 fn scale_keyframes_vec(keyframes: &mut Vec<UnifiedKeyframe>, ratio: f64) {
@@ -103,19 +108,25 @@ fn resolve_rescaled_spans(tl: &Timeline, ratio: f64) -> HashMap<String, (i64, i6
         entries.sort_by(|a, b| {
             a.old_from
                 .cmp(&b.old_from)
-                .then_with(|| (a.old_from + a.old_dur).cmp(&(b.old_from + b.old_dur)))
+                .then_with(|| {
+                    a.old_from
+                        .saturating_add(a.old_dur)
+                        .cmp(&b.old_from.saturating_add(b.old_dur))
+                })
                 .then_with(|| a.id.cmp(&b.id))
         });
         let mut i = 1usize;
         while i < entries.len() {
-            let prev_end = entries[i - 1].new_from + entries[i - 1].new_dur;
+            let prev_end = entries[i - 1]
+                .new_from
+                .saturating_add(entries[i - 1].new_dur);
             if entries[i].new_from < prev_end {
-                let overlap = prev_end - entries[i].new_from;
+                let overlap = prev_end.saturating_sub(entries[i].new_from);
                 if entries[i].new_dur > overlap {
                     entries[i].new_from = prev_end;
-                    entries[i].new_dur -= overlap;
+                    entries[i].new_dur = entries[i].new_dur.saturating_sub(overlap);
                 } else if entries[i - 1].new_dur > overlap {
-                    entries[i - 1].new_dur -= overlap;
+                    entries[i - 1].new_dur = entries[i - 1].new_dur.saturating_sub(overlap);
                 } else {
                     entries[i].new_from = prev_end;
                 }
@@ -161,8 +172,15 @@ fn rescale_timeline_contents(tl: &mut Timeline, ratio: f64) {
                     clip.timing.speed_curve = Some(scaled);
                 }
                 if clip.source_fps.is_none() {
+                    let rem_frac = clip
+                        .timing
+                        .remainder
+                        .take()
+                        .map_or(0.0, |r| r.num as f64 / r.den as f64);
                     if let Some(ss) = &mut clip.timing.source_start {
-                        *ss = (*ss * ratio).max(0.0);
+                        *ss = ((*ss + rem_frac) * ratio).max(0.0);
+                    } else if rem_frac != 0.0 {
+                        clip.timing.source_start = Some((rem_frac * ratio).max(0.0));
                     }
                     if let Some(se) = &mut clip.timing.source_end {
                         let min_end = clip.timing.source_start.unwrap_or(0.0) + 1.0;
@@ -171,7 +189,7 @@ fn rescale_timeline_contents(tl: &mut Timeline, ratio: f64) {
                     if let Some(sd) = &mut clip.source_duration {
                         *sd = (*sd * ratio).max(1.0);
                     }
-                    clip.span_source_start = (clip.span_source_start * ratio).max(0.0);
+                    clip.span_source_start = ((clip.span_source_start + rem_frac) * ratio).max(0.0);
                     embedded_audio.source_start_exact =
                         (embedded_audio.source_start_exact * ratio).max(0.0);
                 }
@@ -383,8 +401,7 @@ pub(super) fn rescale_composition_for_fps(
         if let Some(d) = explicit_duration {
             comp.duration_in_frames = d;
         } else if comp.duration_in_frames > 0 {
-            comp.duration_in_frames =
-                ((comp.duration_in_frames as f64) * ratio).round().max(1.0) as i64;
+            comp.duration_in_frames = scale_frame_i64(comp.duration_in_frames, ratio).max(1);
         }
         rescale_timeline_contents(&mut comp.timeline, ratio);
     }
@@ -600,21 +617,25 @@ pub(crate) fn apply_redo_wrappers_ui_meta(
 #[serde(rename_all = "camelCase")]
 struct WrapperDurationSyncProbe {
     id: Option<String>,
-    duration_in_frames: Option<f64>,
-    source_duration: Option<f64>,
+    scale_keyframes: Option<bool>,
 }
 
-/// Returns item IDs in a `patchItems` JSON payload that patch both `durationInFrames` and
-/// `sourceDuration` (the signature of delegated composition wrapper duration sync).
-pub(super) fn collect_wrapper_duration_sync_ids(patches_json: &str) -> HashSet<String> {
-    let Ok(entries) = serde_json::from_str::<Vec<WrapperDurationSyncProbe>>(patches_json) else {
-        return HashSet::new();
-    };
-    entries
+/// Returns item IDs in a `patchItems` JSON payload that explicitly opt into scaling composition
+/// wrapper keyframes (`"scaleKeyframes": true`), rejecting non-boolean `scaleKeyframes` values.
+pub(super) fn collect_wrapper_duration_sync_ids(
+    patches_json: &str,
+) -> Result<HashSet<String>, SessionError> {
+    let entries =
+        serde_json::from_str::<Vec<WrapperDurationSyncProbe>>(patches_json).map_err(|err| {
+            SessionError::Invalid {
+                reason: format!("invalid `scaleKeyframes` in patchItems: {err}"),
+            }
+        })?;
+    Ok(entries
         .into_iter()
-        .filter(|e| e.duration_in_frames.is_some() && e.source_duration.is_some())
+        .filter(|e| e.scale_keyframes == Some(true))
         .filter_map(|e| e.id)
-        .collect()
+        .collect())
 }
 
 /// Scales keyframes on a non-time-remapped composition wrapper whose duration changed via

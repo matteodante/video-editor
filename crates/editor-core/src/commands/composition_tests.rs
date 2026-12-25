@@ -410,3 +410,196 @@ fn update_composition_fps_rescales_contents_wrappers_in_out_and_undoes_atomicall
     assert_eq!(restored_doc.timeline.compositions[0].in_point, Some(10));
     assert_eq!(restored_doc.timeline.compositions[0].out_point, Some(80));
 }
+
+#[test]
+fn update_composition_fps_rejects_extreme_fps_invalidates_parent_redo_folds_remainder_and_clamps_in_out()
+ {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "comp-fps-edge",
+        "name": "Comp FPS Edge",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{
+                "id": "wrap",
+                "type": "composition",
+                "trackId": "t0",
+                "from": 0,
+                "durationInFrames": 60,
+                "compositionId": "c1",
+                "compositionWidth": 640,
+                "compositionHeight": 360,
+                "sourceStart": 0,
+                "sourceEnd": 60,
+                "sourceDuration": 60,
+                "sourceFps": 60
+            }],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [{
+                "id": "c1",
+                "name": "Comp 1",
+                "fps": 60,
+                "width": 640,
+                "height": 360,
+                "durationInFrames": 60,
+                "inPoint": 10,
+                "outPoint": 11,
+                "tracks": [
+                    { "id": "cv1", "kind": "video", "visible": true, "order": 0, "items": [] },
+                    { "id": "ca1", "kind": "audio", "visible": true, "order": 1, "items": [] }
+                ],
+                "items": [
+                    {
+                        "id": "iv",
+                        "type": "video",
+                        "trackId": "cv1",
+                        "from": 0,
+                        "durationInFrames": 60,
+                        "mediaId": "m-v",
+                        "sourceStart": 10,
+                        "sourceFrameOffset": { "num": 1, "den": 2 },
+                        "sourceEnd": 70,
+                        "sourceDuration": 120
+                    },
+                    {
+                        "id": "ia",
+                        "type": "audio",
+                        "trackId": "ca1",
+                        "from": 0,
+                        "durationInFrames": 60,
+                        "mediaId": "m-a",
+                        "sourceStart": 10,
+                        "sourceDuration": 120
+                    }
+                ],
+                "transitions": [],
+                "keyframes": []
+            }]
+        }
+    }"##;
+    let mut session = Session::from_json(doc, 1).expect("parse");
+
+    // 1. Extreme/non-finite FPS values are rejected cleanly without mutating state.
+    for bad_fps in [0.0, -24.0, 1000.1, f64::NAN, f64::INFINITY] {
+        assert!(matches!(
+            session.apply(
+                Command::UpdateComposition {
+                    composition_id: Some("c1".into()),
+                    id: "c1".into(),
+                    fps: Some(bad_fps),
+                    duration_in_frames: None,
+                    width: None,
+                    height: None,
+                    background: None,
+                },
+                None,
+            ),
+            Err(SessionError::Invalid { .. })
+        ));
+    }
+
+    // 2. Create a root redo entry; changing child comp FPS must invalidate root's redo stack.
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: None,
+                item_id: "wrap".into(),
+                new_from: 10,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("move wrap");
+    session.undo(None).expect("undo move wrap");
+    assert_eq!(session.redo_depth(None), 1);
+
+    let prior_saved = session.to_json().expect("prior saved");
+
+    // 3. Downscale 60 -> 12 fps (ratio = 0.2):
+    //    - In/Out [10, 11] would both round to 2 -> must clamp outPoint >= inPoint + 1 (= 3).
+    //    - Video remainder 1/2 folds into (10 + 0.5) * 0.2 = 2.1 and clears remainder.
+    //    - Inner audio sourceDuration (implicit fps) rescales 120 * 0.2 = 24.
+    session
+        .apply(
+            Command::UpdateComposition {
+                composition_id: Some("c1".into()),
+                id: "c1".into(),
+                fps: Some(12.0),
+                duration_in_frames: None,
+                width: None,
+                height: None,
+                background: None,
+            },
+            None,
+        )
+        .expect("rescale 60->12");
+
+    assert_eq!(
+        session.redo_depth(None),
+        0,
+        "parent timeline redo stack must be invalidated when wrapper timing changes"
+    );
+
+    let iv = session.project().compositions["c1"]
+        .timeline
+        .layer("iv")
+        .expect("iv");
+    if let crate::project::Content::Video { clip, .. } = &iv.content {
+        assert!(clip.timing.remainder.is_none());
+        assert!((clip.timing.source_start.unwrap_or(0.0) - 2.1).abs() < 1e-6);
+    } else {
+        panic!("expected video");
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ProbeItem {
+        id: String,
+        source_end: Option<f64>,
+        source_duration: Option<f64>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ProbeComp {
+        in_point: Option<i64>,
+        out_point: Option<i64>,
+        items: Vec<ProbeItem>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ProbeTl {
+        items: Vec<ProbeItem>,
+        compositions: Vec<ProbeComp>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ProbeDoc {
+        timeline: ProbeTl,
+    }
+
+    let rescaled_json = session.to_json().expect("rescaled json");
+    let parsed: ProbeDoc = serde_json::from_str(&rescaled_json).expect("probe");
+    assert_eq!(parsed.timeline.compositions[0].in_point, Some(2));
+    assert_eq!(parsed.timeline.compositions[0].out_point, Some(3));
+    let ia_probe = parsed.timeline.compositions[0]
+        .items
+        .iter()
+        .find(|i| i.id == "ia")
+        .expect("ia");
+    assert_eq!(ia_probe.source_duration, Some(24.0));
+
+    // 4. Merging with prior disk JSON must NOT resurrect stale `sourceEnd: 60` on wrapper `wrap`.
+    let merged = crate::project::io::saved_project_json(
+        &rescaled_json,
+        Some(&prior_saved),
+        None,
+        session.revision(),
+    )
+    .expect("saved");
+    let merged_doc: ProbeDoc = serde_json::from_str(&merged).expect("merged probe");
+    assert_eq!(
+        merged_doc.timeline.items[0].source_end, None,
+        "stale composition wrapper sourceEnd must not survive save merge"
+    );
+    assert_eq!(merged_doc.timeline.items[0].source_duration, Some(12.0));
+}

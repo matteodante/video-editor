@@ -431,7 +431,9 @@ impl<'a> GraphBuilder<'a> {
         let Some((source, mode)) = timeline.track_matte_of(layer) else {
             return Ok(None);
         };
-        let in_time = frame >= source.from && frame < source.from + source.duration_in_frames;
+        let in_time = source.enabled
+            && frame >= source.from
+            && frame < source.from + source.duration_in_frames;
         let parts = if in_time {
             self.layer_parts(comp_id, timeline, source, frame, canvas, logical, fps)?
         } else {

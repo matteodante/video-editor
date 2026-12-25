@@ -225,6 +225,7 @@ export function planWrapperPatchesAndRipples(params: {
         computedExtras.set(wrapper.id, {
           durationInFrames: nextDuration,
           sourceDuration: update.nextCompDuration,
+          ...(nextDuration !== wrapper.durationInFrames ? { scaleKeyframes: true } : {}),
           ...(nextSourceStart !== wSourceStart ? { sourceStart: nextSourceStart } : {}),
           ...(nextSourceEnd !== undefined && nextSourceEnd !== wrapper.sourceEnd
             ? { sourceEnd: nextSourceEnd }

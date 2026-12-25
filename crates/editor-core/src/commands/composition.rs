@@ -98,10 +98,10 @@ pub(super) fn exec(
             background,
         } => {
             if let Some(f) = fps
-                && (!f.is_finite() || *f <= 0.0)
+                && (!f.is_finite() || *f <= 0.0 || *f > 1000.0)
             {
                 return Err(SessionError::Invalid {
-                    reason: "composition fps must be positive".into(),
+                    reason: "composition fps must be between 0 and 1000".into(),
                 });
             }
             if let Some(d) = duration_in_frames

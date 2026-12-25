@@ -1007,7 +1007,10 @@ pub(crate) fn parse_patched_items_json(
             }
         }
         for (k, v) in patch_obj {
-            if matches!(k.as_str(), "id" | "type" | "metadataPatch" | "extrusion") {
+            if matches!(
+                k.as_str(),
+                "id" | "type" | "metadataPatch" | "extrusion" | "scaleKeyframes"
+            ) {
                 continue;
             }
             if k == "audioEq" && v.is_null() {
