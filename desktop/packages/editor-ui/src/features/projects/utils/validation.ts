@@ -75,6 +75,15 @@ export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
     fps: 30,
   },
   {
+    id: 'youtube-4k',
+    platform: 'YouTube',
+    name: '4K UHD (2160p)',
+    namePrefix: '4K',
+    width: 3840,
+    height: 2160,
+    fps: 30,
+  },
+  {
     id: 'vertical-9-16',
     platform: 'Vertical',
     name: 'Shorts / TikTok / Reels',
