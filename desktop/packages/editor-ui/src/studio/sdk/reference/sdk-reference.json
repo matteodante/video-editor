@@ -1688,12 +1688,12 @@
     },
     {
       "name": "ClipStabilization",
-      "declaration": "export interface ClipStabilization {\n    enabled: boolean;\n    method: string;\n    params: Record<string, number>;\n    fov: number;\n    horizonLockPercent: number;\n    horizonLockRoll: number;\n    adaptiveZoomSeconds: number;\n    framingX: number;\n    framingY: number;\n}",
+      "declaration": "export interface ClipStabilization {\n    enabled: boolean;\n    method: string;\n    params: Record<string, number>;\n    fov: number;\n    horizonLockPercent: number;\n    horizonLockRoll: number;\n    adaptiveZoomSeconds: number;\n    framingX: number;\n    framingY: number;\n    keepFullFrame?: boolean;\n}",
       "summary": "A clip's stabilization as it is stored: what the pilot chose; the engine's matrices are not part of it."
     },
     {
       "name": "StabilizationPatch",
-      "declaration": "export interface StabilizationPatch {\n    smoothness?: number;\n    fov?: number;\n    horizonLockPercent?: number;\n    horizonLockRoll?: number;\n    adaptiveZoomSeconds?: number;\n    framingX?: number;\n    framingY?: number;\n}",
+      "declaration": "export interface StabilizationPatch {\n    smoothness?: number;\n    fov?: number;\n    horizonLockPercent?: number;\n    horizonLockRoll?: number;\n    adaptiveZoomSeconds?: number;\n    framingX?: number;\n    framingY?: number;\n    keepFullFrame?: boolean;\n}",
       "summary": "What `clips.setStabilization` changes: each field is optional, and the others keep their value (or the engine's default on a clip never stabilized)."
     },
     {
