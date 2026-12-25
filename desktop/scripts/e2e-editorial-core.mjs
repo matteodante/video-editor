@@ -179,6 +179,7 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
           tracks: [
             { id: 'c-v1', name: 'V1', kind: 'video', height: 56, locked: false, visible: true, muted: false, solo: false, order: 0 },
             { id: 'c-v2', name: 'V2', kind: 'video', height: 56, locked: false, visible: true, muted: false, solo: false, order: -1 },
+            { id: 'c-v3', name: 'V3', kind: 'video', height: 56, locked: false, visible: true, muted: false, solo: false, order: -2 },
           ],
           items: [
             makeVideoItem({
@@ -206,6 +207,27 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
                 y: 0,
                 width: 480,
                 height: 90,
+                rotation: 0,
+                opacity: 1,
+                aspectRatioLocked: false,
+              },
+            },
+            {
+              id: 'inner-custom-txt',
+              type: 'text',
+              trackId: 'c-v3',
+              from: 10,
+              durationInFrames: 40,
+              label: 'Custom Banner',
+              text: 'Original Sub',
+              fontSize: 22,
+              fontFamily: 'Space Grotesk',
+              color: '#cbd5e1',
+              transform: {
+                x: 0,
+                y: 110,
+                width: 480,
+                height: 50,
                 rotation: 0,
                 opacity: 1,
                 aspectRatioLocked: false,
@@ -302,6 +324,10 @@ async function runDisableClipScenario(cdp, me) {
   const disabledPreview = await me.newPicture('03-clip-disabled-preview', enabledPreview)
   const disableDiff = await me.difference(enabledPreview, disabledPreview)
   assert(disableDiff > CHANGED, 'disabling clip removes it from preview', disableDiff)
+  const gizmoVisibleWhenDisabled = await cdp.evalValue(
+    `Boolean(document.querySelector('[data-gizmo="border"]'))`,
+  )
+  assert(!gizmoVisibleWhenDisabled, 'disabled clip must not render a transform gizmo over empty viewport')
   await cdp.capturePng('03-clip-disabled-ui.png')
 
   // Undo restores exact picture and clears disabled state in one step.
@@ -376,8 +402,22 @@ async function runCompositionFpsScenario(cdp, me) {
 
   await me.seek(40)
   await sleep(500)
+  const toolbarSpecs60 = await cdp.evalValue(
+    `document.querySelector('[data-testid="toolbar-project-specs"]')?.textContent ?? ''`,
+  )
+  assert(
+    toolbarSpecs60.includes('60fps') && toolbarSpecs60.includes('2s'),
+    'toolbar header reflects active composition 60fps / 2s',
+    toolbarSpecs60,
+  )
   await cdp.capturePng('07-comp-60fps-ui.png')
-  await me.picture('07-comp-60fps-preview')
+  const afterFpsPreview = await me.picture('07-comp-60fps-preview')
+  const fpsPreviewDiff = await me.difference(beforeFpsPreview, afterFpsPreview)
+  assert(
+    fpsPreviewDiff < 0.005,
+    'frame 40 at 60fps matches frame 20 at 30fps (same real-time moment)',
+    fpsPreviewDiff,
+  )
 
   // Undo restores exact 30 fps frames atomically.
   await me.oneEdit('undo composition fps rescale', me.undo)
@@ -406,12 +446,34 @@ async function runReloadInCompAndAutoLabelScenario(cdp, me, projectFile, compOld
   await saveAndWaitRevision(cdp, projectFile, await me.revision(), CMD)
   await me.click(testId('motion-layer-name-cell-inner-vid'))
   await me.oneEdit('local unsaved edit inside nested comp', () => me.shortcut('d', 68))
+  const motionDisabledUi = await cdp.evalValue(`(() => {
+    const cell = document.querySelector('[data-testid="motion-layer-name-cell-inner-vid"]')
+    const span = document.querySelector('[data-testid="motion-layer-span-inner-vid"]')
+    return {
+      cellDisabled: cell?.getAttribute('data-disabled') ?? null,
+      spanDisabled: span?.getAttribute('data-disabled') ?? null,
+      cellOpacity: cell ? parseFloat(getComputedStyle(cell).opacity) : 1,
+      spanOpacity: span ? parseFloat(getComputedStyle(span).opacity) : 1,
+    }
+  })()`)
+  assert(
+    motionDisabledUi.cellDisabled === 'true' &&
+      motionDisabledUi.spanDisabled === 'true' &&
+      motionDisabledUi.cellOpacity < 0.7 &&
+      motionDisabledUi.spanOpacity < 0.7,
+    'Motion workspace dims and marks disabled layers',
+    motionDisabledUi,
+  )
 
-  // Apply an external edit on disk via Rust `editor apply` changing inner-txt's text without `label`.
+  // Apply an external edit on disk via Rust `editor apply` changing both inner-txt (auto-labeled)
+  // and inner-custom-txt (custom user label "Custom Banner") without passing `label`.
   const patchCmd = JSON.stringify({
     op: 'patchItems',
     compositionId: 'comp-nested',
-    patchesJson: JSON.stringify([{ id: 'inner-txt', text: 'Updated From Disk' }]),
+    patchesJson: JSON.stringify([
+      { id: 'inner-txt', text: 'Updated From Disk' },
+      { id: 'inner-custom-txt', text: 'Updated Sub' },
+    ]),
     repairTransitions: false,
   })
   execFileSync(editorCli, ['apply', projectFile, '--in-place', '--command', patchCmd], {
@@ -419,15 +481,20 @@ async function runReloadInCompAndAutoLabelScenario(cdp, me, projectFile, compOld
     encoding: 'utf8',
   })
 
-  // Verify Rust auto-updated `label` on disk while preserving everything else.
+  // Verify Rust auto-updated `inner-txt` label while preserving `inner-custom-txt`'s custom name.
   const diskDoc = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
-  const diskTxt = diskDoc.timeline.compositions
-    .find((c) => c.id === 'comp-nested')
-    ?.items.find((i) => i.id === 'inner-txt')
+  const diskCompItems = diskDoc.timeline.compositions.find((c) => c.id === 'comp-nested')?.items ?? []
+  const diskTxt = diskCompItems.find((i) => i.id === 'inner-txt')
+  const diskCustomTxt = diskCompItems.find((i) => i.id === 'inner-custom-txt')
   assert(
     diskTxt?.text === 'Updated From Disk' && diskTxt?.label === 'Updated From Disk',
     'editor apply auto-updated text clip label on disk',
     diskTxt,
+  )
+  assert(
+    diskCustomTxt?.text === 'Updated Sub' && diskCustomTxt?.label === 'Custom Banner',
+    'editor apply preserved custom text clip label on disk',
+    diskCustomTxt,
   )
 
   // Wait for conflict banner inside the nested composition, screenshot it, then click "Reload from disk".
@@ -452,13 +519,18 @@ async function runReloadInCompAndAutoLabelScenario(cdp, me, projectFile, compOld
   )
 
   const reloadedDoc = await me.timeline()
-  const reloadedTxt = reloadedDoc.compositions
-    .find((c) => c.id === 'comp-nested')
-    ?.items.find((i) => i.id === 'inner-txt')
+  const reloadedCompItems = reloadedDoc.compositions.find((c) => c.id === 'comp-nested')?.items ?? []
+  const reloadedTxt = reloadedCompItems.find((i) => i.id === 'inner-txt')
+  const reloadedCustomTxt = reloadedCompItems.find((i) => i.id === 'inner-custom-txt')
   assert(
     reloadedTxt?.label === 'Updated From Disk' && reloadedTxt?.text === 'Updated From Disk',
     'reloaded session has updated text and auto-label',
     reloadedTxt,
+  )
+  assert(
+    reloadedCustomTxt?.label === 'Custom Banner' && reloadedCustomTxt?.text === 'Updated Sub',
+    'reloaded session preserved custom label while updating text',
+    reloadedCustomTxt,
   )
   const stillInComp = await cdp.evalValue(
     `Boolean(document.querySelector('[data-testid="motion-layer-name-cell-inner-vid"]'))`,

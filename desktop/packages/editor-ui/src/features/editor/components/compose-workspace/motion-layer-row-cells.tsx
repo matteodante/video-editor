@@ -335,10 +335,15 @@ export function MotionLayerNameCell({
   setRenameTarget,
   rename,
 }: MotionLayerNameCellProps) {
+  const isDisabled = item.enabled === false
   return (
     <div
       data-testid={`motion-layer-name-cell-${item.id}`}
-      className="flex min-w-0 flex-1 items-center gap-1 px-1.5"
+      data-disabled={isDisabled ? 'true' : undefined}
+      className={cn(
+        'flex min-w-0 flex-1 items-center gap-1 px-1.5',
+        isDisabled && 'opacity-45 grayscale',
+      )}
       style={{ paddingLeft: 6 + depth * 16 }}
     >
       {track && (

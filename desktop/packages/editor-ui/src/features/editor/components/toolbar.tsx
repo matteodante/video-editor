@@ -141,6 +141,16 @@ export const Toolbar = memo(function Toolbar({
   const maxItemEndFrame = useItemsStore((state) => state.maxItemEndFrame)
   const mediaDependencyIds = useMediaDependencyStore((state) => state.mediaIds)
   const brokenMediaIds = useMediaLibraryStore((state) => state.brokenMediaIds)
+  const activeComposition = useMemo(
+    () =>
+      activeCompositionId
+        ? compositions.find((comp) => comp.id === activeCompositionId)
+        : undefined,
+    [activeCompositionId, compositions],
+  )
+  const displayWidth = activeComposition?.width ?? project?.width
+  const displayHeight = activeComposition?.height ?? project?.height
+  const displayFps = activeComposition?.fps ?? project?.fps ?? 0
   const projectSummary = useMemo(
     () => {
       const projectMediaIds = new Set(mediaDependencyIds)
@@ -154,7 +164,7 @@ export const Toolbar = memo(function Toolbar({
         missingFilesOf,
       }).files.length
       return {
-        durationSeconds: project.fps > 0 ? maxItemEndFrame / project.fps : 0,
+        durationSeconds: displayFps > 0 ? maxItemEndFrame / displayFps : 0,
         clipCount: items.length,
         mediaCount: mediaDependencyIds.length,
         brokenMediaCount: brokenMediaCount + missingExtensionCount,
@@ -164,12 +174,12 @@ export const Toolbar = memo(function Toolbar({
       activeCompositionId,
       brokenMediaIds,
       compositions,
+      displayFps,
       items,
       mainHolder,
       maxItemEndFrame,
       mediaDependencyIds,
       missingFilesOf,
-      project.fps,
       stashStack,
     ],
   )
@@ -317,18 +327,18 @@ export const Toolbar = memo(function Toolbar({
     : t('toolbar.export')
   const toolsLabel = t('toolbar.tools', { defaultValue: 'Tools' })
   const detailedSpecs = t('toolbar.specsDetailed', {
-    width: project?.width,
-    height: project?.height,
-    fps: project ? formatProjectFps(project.fps) : undefined,
+    width: displayWidth,
+    height: displayHeight,
+    fps: displayFps > 0 ? formatProjectFps(displayFps) : undefined,
     duration: formatProjectDuration(projectSummary.durationSeconds),
     clips: projectSummary.clipCount,
     media: projectSummary.mediaCount,
     missing: projectSummary.brokenMediaCount,
   })
   const compactSpecs = t('toolbar.specs', {
-    width: project?.width,
-    height: project?.height,
-    fps: project ? formatProjectFps(project.fps) : undefined,
+    width: displayWidth,
+    height: displayHeight,
+    fps: displayFps > 0 ? formatProjectFps(displayFps) : undefined,
   })
   type ToolbarFeatureDialogsPropsWithAeProject = ComponentProps<typeof ToolbarFeatureDialogs> & {
     aeProjectJson?: string | null
