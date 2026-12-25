@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useTranslation } from 'react-i18next'
 import { Film, ListVideo } from 'lucide-react'
@@ -137,7 +137,7 @@ interface ColorFilmTileProps {
   selected: boolean
   fps: number
   posterUrl?: string
-  onSelect: (clip: ColorTimelineClip) => void
+  onSelect: (clip: ColorTimelineClip, event?: MouseEvent<HTMLButtonElement>) => void
 }
 
 function resolveColorTileBaseUrl(
@@ -188,7 +188,7 @@ const ColorFilmTile = memo(function ColorFilmTile({
   return (
     <button
       type="button"
-      onClick={() => onSelect(clip)}
+      onClick={(event) => onSelect(clip, event)}
       data-testid={`${TEST_ID_PREFIX}-film-tile`}
       data-clip-id={clip.id}
       aria-pressed={selected}
@@ -324,7 +324,15 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
   })
 
   const seekToClip = useCallback(
-    (clip: { id: string; from: number }) => {
+    (clip: { id: string; from: number }, event?: MouseEvent<HTMLButtonElement>) => {
+      if (event && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+        const current = useSelectionStore.getState().selectedItemIds
+        const next = current.includes(clip.id)
+          ? current.filter((id) => id !== clip.id)
+          : [...current, clip.id]
+        selectItems(next)
+        return
+      }
       pausePlayback()
       setPreviewFrame(null)
       setCurrentFrame(clip.from)

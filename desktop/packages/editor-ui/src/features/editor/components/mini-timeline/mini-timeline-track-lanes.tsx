@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, type MouseEvent } from 'react'
 import type { TimelineTrack } from '@/types/timeline'
 import type { MiniTimelineClip } from './types'
 
@@ -20,7 +20,7 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
   maxFrame: number
   trackAreaHeight: number
   labelWidth: number
-  onSelectClip: (clip: MiniTimelineClip) => void
+  onSelectClip: (clip: MiniTimelineClip, event?: MouseEvent<HTMLButtonElement>) => void
   fallbackLabelPrefix?: string
   clipTestId?: string
   mutedClipIds?: ReadonlySet<string>
@@ -89,7 +89,7 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
               }}
               onClick={(event) => {
                 event.stopPropagation()
-                onSelectClip(clip)
+                onSelectClip(clip, event)
               }}
               onPointerDown={(event) => event.stopPropagation()}
               title={clip.label}
