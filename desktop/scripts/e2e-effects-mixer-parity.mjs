@@ -542,10 +542,42 @@ async function main() {
         const tr = doc.timeline.transitions.find((t) => t.id === 'tr-1')
         return tr?.timing === 'cubic-bezier' && Boolean(tr?.bezierPoints)
       })
+      await waitFor('transition bezier popover fully opaque and below top toolbar', () =>
+        cdp.evalValue(`(() => {
+          const pop = document.querySelector('[data-testid="transition-bezier-popover"]')
+          if (!pop) return false
+          const style = getComputedStyle(pop)
+          const rect = pop.getBoundingClientRect()
+          return Number(style.opacity) === 1 && rect.top >= 44 && rect.width >= 440
+        })()`),
+      )
       screenshots.push(await saveFullShot(cdp, outDir, '05-transition-bezier.png'))
+
+      // Drag the x1 slider inside the bezier popover and verify the dragged value persists after closing
+      const x1Thumb = await waitFor('x1 bezier slider thumb', () =>
+        cdp.evalValue(`(() => {
+          const thumb = document.querySelector('[data-testid="transition-bezier-popover"] [aria-label="x1"] [role="slider"]')
+          if (!thumb) return null
+          const r = thumb.getBoundingClientRect()
+          return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+        })()`),
+      )
+      await me.oneEdit('drag transition bezier x1 slider', async () => {
+        await me.drag(x1Thumb.x, x1Thumb.y, 48, 0)
+      })
       await clickTestId(cdp, 'transition-ease-custom')
       await waitFor('transition bezier popover closed', () =>
         cdp.evalValue(`!document.querySelector('[data-testid="transition-bezier-popover"]')`),
+      )
+      const persistedTr = (await getLiveSessionProject(cdp)).doc.timeline.transitions.find(
+        (t) => t.id === 'tr-1',
+      )
+      assert(
+        persistedTr?.timing === 'cubic-bezier' &&
+          persistedTr.bezierPoints &&
+          Math.abs(persistedTr.bezierPoints.x1 - 0.42) > 0.05,
+        'Dragged x1 bezier value must persist in Rust session after popover closes',
+        persistedTr?.bezierPoints,
       )
 
       // 6. Color Management Working precision (16-bit / 32-bit float + locked explanation)
@@ -599,6 +631,21 @@ async function main() {
       assert(rolledCuts.length === 2, `Rolling cut must not add a spurious cut (len=${rolledCuts.length})`, rolledCuts)
       assert(rolledCuts[1]?.timelineFrame === 145, `Expected rolled cut at frame 145, got ${rolledCuts[1]?.timelineFrame}`, rolledCuts)
       screenshots.push(await saveFullShot(cdp, outDir, '07-multicam-cut-roll.png'))
+
+      // Undo must restore BOTH Rust session AND Multicam cut strip UI handle to frame 140
+      const revBeforeMcUndo = await me.revision()
+      await me.undo()
+      await waitFor('undo multicam cut roll', async () => (await me.revision()) > revBeforeMcUndo)
+      const afterMcUndo = (await getLiveSessionProject(cdp)).doc
+      const mcUndone = afterMcUndo.timeline.items.find((i) => i.id === 'mc-1')
+      const undoneCuts = mcUndone?.metadata?.multicam?.cuts ?? []
+      assert(undoneCuts[1]?.timelineFrame === 140, `Expected Rust session cut #1 restored to 140 on undo, got ${undoneCuts[1]?.timelineFrame}`, undoneCuts)
+      await waitFor('multicam cut handle UI synced back to 140 on undo', async () => {
+        const val = await cdp.evalValue(
+          `Number(document.querySelector('[data-testid="multicam-cut-handle-1"]')?.getAttribute('aria-valuenow'))`,
+        )
+        return val === 140
+      })
 
       console.log('\nPASS: e2e-effects-mixer-parity completed cleanly!')
       console.log('Screenshots:', JSON.stringify(screenshots, null, 2))

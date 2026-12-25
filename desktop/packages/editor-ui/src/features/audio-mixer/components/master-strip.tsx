@@ -15,6 +15,40 @@ import { PeakMeter } from './peak-meter'
 
 const MASTER_FADER_STEP_DB = 0.5
 
+export function createMasterFaderDragController(deps: {
+  getCommittedDb: () => number
+  setLiveDb: (db: number) => void
+  commitDb: (db: number) => void
+}) {
+  let active = false
+  let startDb = 0
+  let currentDb = 0
+  return {
+    isDragging: () => active,
+    start(nextDb: number): void {
+      active = true
+      startDb = deps.getCommittedDb()
+      currentDb = nextDb
+      deps.setLiveDb(nextDb)
+    },
+    move(nextDb: number): void {
+      if (!active) return
+      currentDb = nextDb
+      deps.setLiveDb(nextDb)
+    },
+    finish(): void {
+      if (!active) return
+      active = false
+      deps.commitDb(currentDb)
+    },
+    cancel(): void {
+      if (!active) return
+      active = false
+      deps.setLiveDb(startDb)
+    },
+  }
+}
+
 /**
  * Root-timeline Master strip for the Track Mixer: live stereo PeakMeter, vertical Master fader
  * wired to `setAudioBusState` (one command on release, synced with `usePlaybackStore.masterBusDb`),
@@ -26,7 +60,6 @@ export const MasterStrip = memo(function MasterStrip() {
   const setMasterBusDb = usePlaybackStore((s) => s.setMasterBusDb)
   const [draftDb, setDraftDb] = useState<number | null>(null)
   const trackRef = useRef<HTMLDivElement | null>(null)
-  const dragValueRef = useRef<number>(masterBusDb)
 
   const committedDb = clamp(masterBusDb, FADER_MIN_DB, FADER_MAX_DB)
   const shownDb = draftDb ?? committedDb
@@ -49,6 +82,19 @@ export const MasterStrip = memo(function MasterStrip() {
     [setMasterBusDb],
   )
 
+  const committedDbRef = useRef(committedDb)
+  committedDbRef.current = committedDb
+  const commitMasterDbRef = useRef(commitMasterDb)
+  commitMasterDbRef.current = commitMasterDb
+  const dragRef = useRef<ReturnType<typeof createMasterFaderDragController> | null>(null)
+  if (!dragRef.current) {
+    dragRef.current = createMasterFaderDragController({
+      getCommittedDb: () => committedDbRef.current,
+      setLiveDb: (db) => setMasterBusDb(db),
+      commitDb: (db) => commitMasterDbRef.current(db),
+    })
+  }
+
   const dbFromPointer = useCallback((clientY: number): number => {
     const rect = trackRef.current?.getBoundingClientRect()
     if (!rect || rect.height <= 0) return committedDb
@@ -59,33 +105,30 @@ export const MasterStrip = memo(function MasterStrip() {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     const next = dbFromPointer(event.clientY)
-    dragValueRef.current = next
+    dragRef.current?.start(next)
     setDraftDb(next)
-    setMasterBusDb(next)
   }
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (draftDb === null) return
+    if (!dragRef.current?.isDragging()) return
     const next = dbFromPointer(event.clientY)
-    dragValueRef.current = next
+    dragRef.current.move(next)
     setDraftDb(next)
-    setMasterBusDb(next)
   }
 
   const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (draftDb === null) return
+    if (!dragRef.current?.isDragging()) return
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
-    const next = dragValueRef.current
     setDraftDb(null)
-    commitMasterDb(next)
+    dragRef.current.finish()
   }
 
   const handlePointerCancel = () => {
-    if (draftDb === null) return
+    if (!dragRef.current?.isDragging()) return
     setDraftDb(null)
-    setMasterBusDb(committedDb)
+    dragRef.current.cancel()
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

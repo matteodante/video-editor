@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { EasingCurveEditor } from '@/features/editor/deps/keyframes'
@@ -26,6 +26,32 @@ export function clampTransitionBezier(bezier: BezierControlPoints): BezierContro
   }
 }
 
+export function createTransitionBezierDraftController(
+  onCommit: (bezier: BezierControlPoints) => void,
+) {
+  let draft: BezierControlPoints | null = null
+  return {
+    getDraft: () => draft,
+    edit(next: BezierControlPoints, commit: boolean): BezierControlPoints | null {
+      const clamped = clampTransitionBezier(next)
+      if (commit) {
+        draft = null
+        onCommit(clamped)
+      } else {
+        draft = clamped
+      }
+      return draft
+    },
+    flush(): boolean {
+      if (!draft) return false
+      const pending = draft
+      draft = null
+      onCommit(pending)
+      return true
+    },
+  }
+}
+
 interface TransitionBezierPopoverProps {
   timing: TransitionTiming
   bezierPoints?: BezierControlPoints
@@ -40,13 +66,26 @@ export function TransitionBezierPopover({
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<BezierControlPoints | null>(null)
+  const onChangeRef = useRef(onChangeBezier)
+  onChangeRef.current = onChangeBezier
+  const controllerRef = useRef<ReturnType<typeof createTransitionBezierDraftController> | null>(null)
+  if (!controllerRef.current) {
+    controllerRef.current = createTransitionBezierDraftController((next) => onChangeRef.current(next))
+  }
   const isCustom = timing === 'cubic-bezier'
   const effective = draft ?? bezierPoints ?? DEFAULT_CUSTOM_BEZIER
+
+  const flushDraft = useCallback(() => {
+    if (controllerRef.current?.flush()) {
+      setDraft(null)
+    }
+  }, [])
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       setOpen(nextOpen)
       if (!nextOpen) {
+        controllerRef.current?.flush()
         setDraft(null)
         return
       }
@@ -57,18 +96,10 @@ export function TransitionBezierPopover({
     [bezierPoints, isCustom, onChangeBezier],
   )
 
-  const handleBezierEdit = useCallback(
-    (next: BezierControlPoints, commit: boolean) => {
-      const clamped = clampTransitionBezier(next)
-      if (commit) {
-        setDraft(null)
-        onChangeBezier(clamped)
-      } else {
-        setDraft(clamped)
-      }
-    },
-    [onChangeBezier],
-  )
+  const handleBezierEdit = useCallback((next: BezierControlPoints, commit: boolean) => {
+    const nextDraft = controllerRef.current?.edit(next, commit) ?? null
+    setDraft(nextDraft)
+  }, [])
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -88,9 +119,10 @@ export function TransitionBezierPopover({
         </button>
       </PopoverTrigger>
       <PopoverContent
-        align="end"
+        align="start"
         side="left"
-        className="w-[390px] p-3"
+        collisionPadding={{ top: 52, right: 12, bottom: 12, left: 12 }}
+        className="w-[480px] max-w-[calc(100vw-24px)] bg-popover p-3"
         data-testid="transition-bezier-popover"
       >
         <div className="mb-2 flex items-center justify-between text-xs">
@@ -107,6 +139,7 @@ export function TransitionBezierPopover({
           config={{ type: 'cubic-bezier', bezier: effective }}
           onChangeBezier={handleBezierEdit}
           onChangeSpring={() => {}}
+          onDragEnd={flushDraft}
         />
       </PopoverContent>
     </Popover>

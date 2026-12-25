@@ -160,6 +160,15 @@ describe('mixer strips', () => {
       { stripId: 'a1', solo: false },
       { stripId: 'a2', solo: false },
     ])
+
+    // Tracks with solo: undefined should not emit redundant solo: false updates.
+    const withUndefinedSolo = [
+      track('a1', { kind: 'audio', outputBusId: 'stems', solo: false }),
+      track('a2', { kind: 'audio', solo: undefined as unknown as boolean }),
+    ]
+    expect(buildBusSoloUpdates('stems', withUndefinedSolo, buses)).toEqual([
+      { stripId: 'a1', solo: true },
+    ])
   })
 })
 

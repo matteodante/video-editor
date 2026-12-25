@@ -181,7 +181,7 @@ export function useTextSectionHandlers({
           item,
           layout === 'two' ? 2 : 3,
         )
-        const text = nextSpans.map((span) => span.text).join('\n')
+        const text = nextSpans.map((span) => span.text).join(item.spanLayout === 'inline' ? '' : '\n')
         const updates: Partial<TextItem> = {
           text,
           textSpans: nextSpans,

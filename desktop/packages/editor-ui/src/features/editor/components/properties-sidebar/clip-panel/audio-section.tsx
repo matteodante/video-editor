@@ -130,16 +130,17 @@ export function AudioSection({ items }: AudioSectionProps) {
   const duckingRelease = getMixedValue(audioItems, (item) => resolveItemDucking(item).releaseMs, 250)
   const duckingTrackOptions = useMemo(() => {
     const selectedTrackIds = new Set(audioItems.map((item) => item.trackId))
-    return tracks.filter((track) => !selectedTrackIds.has(track.id))
+    return tracks.filter((track) => !track.isGroup && !selectedTrackIds.has(track.id))
   }, [audioItems, tracks])
-  const duckingTriggerSelectValue = useMemo(() => {
-    const ids = primaryDucking.triggerTrackIds
-    if (ids.length === 0) return ALL_OTHER_TRACKS
-    if (ids.length === 1 && duckingTrackOptions.some((track) => track.id === ids[0])) {
-      return ids[0]!
-    }
-    return MULTI_TRIGGER_TRACKS
+  const validTriggerTrackIds = useMemo(() => {
+    const available = new Set(duckingTrackOptions.map((track) => track.id))
+    return primaryDucking.triggerTrackIds.filter((id) => available.has(id))
   }, [duckingTrackOptions, primaryDucking.triggerTrackIds])
+  const duckingTriggerSelectValue = useMemo(() => {
+    if (validTriggerTrackIds.length === 0) return ALL_OTHER_TRACKS
+    if (validTriggerTrackIds.length === 1) return validTriggerTrackIds[0]!
+    return MULTI_TRIGGER_TRACKS
+  }, [validTriggerTrackIds])
 
   const updateDucking = useCallback(
     (patch: Partial<AudioDuckingSettings>) => {
@@ -536,7 +537,7 @@ export function AudioSection({ items }: AudioSectionProps) {
                   {duckingTriggerSelectValue === MULTI_TRIGGER_TRACKS ? (
                     <SelectItem value={MULTI_TRIGGER_TRACKS}>
                       {t('editor.audioSection.duckingSelectedTracks', {
-                        count: primaryDucking.triggerTrackIds.length,
+                        count: validTriggerTrackIds.length,
                       })}
                     </SelectItem>
                   ) : null}

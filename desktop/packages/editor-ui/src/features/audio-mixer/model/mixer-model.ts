@@ -235,7 +235,7 @@ export function buildBusSoloUpdates(
   for (const track of tracks) {
     if (track.isGroup) continue
     const desired = active ? false : feederSet.has(track.id)
-    if (track.solo !== desired) {
+    if (Boolean(track.solo) !== desired) {
       updates.push({ stripId: track.id, solo: desired })
     }
   }

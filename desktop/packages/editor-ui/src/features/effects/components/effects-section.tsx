@@ -100,7 +100,9 @@ export const EffectsSection = memo(function EffectsSection({
   )
   const isHiddenEffectEntry = useCallback(
     (entry: ItemEffect): boolean =>
-      entry.effect.type === 'gpu-effect' && hiddenGpuEffectTypeSet.has(entry.effect.gpuEffectType),
+      entry.effect.type === 'gpu-effect' &&
+      (hiddenGpuEffectTypeSet.has(entry.effect.gpuEffectType) ||
+        isPluginEffectType(entry.effect.gpuEffectType)),
     [hiddenGpuEffectTypeSet],
   )
   const hasHiddenGpuEffect = useCallback(
@@ -118,10 +120,19 @@ export const EffectsSection = memo(function EffectsSection({
 
   const getMappedEffectEntry = useCallback(
     (item: TimelineItem, displayEffectId: string): ItemEffect | null => {
-      return getMappedSelectionEffectEntry(
+      const mapped = getMappedSelectionEffectEntry(
         effects,
         item.effects?.filter((entry) => !isHiddenEffectEntry(entry)),
         displayEffectId,
+      )
+      if (mapped) return mapped
+      return (
+        item.effects?.find(
+          (entry) =>
+            entry.id === displayEffectId &&
+            entry.effect.type === 'gpu-effect' &&
+            isPluginEffectType(entry.effect.gpuEffectType),
+        ) ?? null
       )
     },
     [effects, isHiddenEffectEntry],
@@ -255,10 +266,12 @@ export const EffectsSection = memo(function EffectsSection({
 
   const handleToggle = useCallback(
     (effectId: string) => {
-      const entry = effects.find((effect) => effect.id === effectId)
+      const entry =
+        effects.find((effect) => effect.id === effectId) ??
+        visualItems[0]?.effects?.find((effect) => effect.id === effectId)
       if (entry) setEffectsEnabled([entry], !entry.enabled)
     },
-    [effects, setEffectsEnabled],
+    [effects, setEffectsEnabled, visualItems],
   )
 
   const allEffectsEnabled = useMemo(
@@ -619,7 +632,7 @@ export const EffectsSection = memo(function EffectsSection({
       {items[0] && (
         <OfxEffectsHost
           itemId={items[0].id}
-          effects={effects}
+          effects={items[0].effects ?? []}
           onParamChange={handleGpuParamChange}
           onToggleEnabled={handleToggle}
           onApplyWasmPlugin={handleApplyWasmPlugin}
