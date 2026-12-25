@@ -379,10 +379,21 @@ pub fn extract_filmstrip(
         .map(|w| (w[1].1 - w[0].1).max(0.0))
         .fold(f64::INFINITY, f64::min);
 
-    let keyframes_only = gop > 0.0 && min_gap >= gop * 1.5;
+    let keyframes_only = indexed.len() >= 2 && gop > 0.0 && min_gap >= gop * 1.5;
     read_with_fallback(path, |mut dec| {
-        dec.set_skip_nonkey(keyframes_only);
-        tiles(dec, &indexed, tile_width, tile_height, out_dir)
+        // Always decode the first requested tile accurately (single-tile exact start
+        // requests and the first tile of a trimmed strip must not snap back to a prior
+        // keyframe in a black leader or previous shot). Sparse multi-tile strips can
+        // skip non-keyframes for subsequent tiles.
+        dec.set_skip_nonkey(false);
+        tiles(
+            dec,
+            &indexed,
+            tile_width,
+            tile_height,
+            out_dir,
+            keyframes_only,
+        )
     })
 }
 
@@ -392,9 +403,13 @@ fn tiles(
     tile_width: u32,
     tile_height: u32,
     out_dir: Option<&Path>,
+    keyframes_only_after_first: bool,
 ) -> Result<Vec<FilmstripTile>, DecodeError> {
     let mut tiles = Vec::with_capacity(ascending.len());
-    for &(orig_idx, ts) in ascending {
+    for (step, &(orig_idx, ts)) in ascending.iter().enumerate() {
+        if step == 1 && keyframes_only_after_first {
+            dec.set_skip_nonkey(true);
+        }
         let Some(frame) = dec.sample_at(ts)? else {
             continue;
         };
@@ -426,6 +441,21 @@ fn tiles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_tile_filmstrip_decodes_exact_nonkey_frame() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let at_zero = extract_thumbnail(&fixture, 0.0, 160, 90).expect("extract_thumbnail 0.0");
+        let at_mid = extract_thumbnail(&fixture, 0.3, 160, 90).expect("extract_thumbnail 0.3");
+        assert_ne!(at_zero.png, at_mid.png);
+        let tiles = extract_filmstrip(&fixture, &[0.3], 160, 90, None).expect("extract_filmstrip");
+        assert_eq!(tiles.len(), 1);
+        assert_eq!(
+            tiles[0].png, at_mid.png,
+            "single-tile filmstrip must decode exact non-keyframe instead of prior keyframe"
+        );
+    }
 
     #[test]
     fn a_stream_the_hardware_refuses_after_a_jump_still_gets_its_pictures() {
