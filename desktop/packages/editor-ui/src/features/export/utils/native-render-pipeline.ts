@@ -405,13 +405,17 @@ function hasSerializedTimeRemapKeyframes(keyframes: readonly unknown[] | undefin
   if (!Array.isArray(keyframes) || typeof itemId !== 'string') return false
   for (const raw of keyframes) {
     if (!raw || typeof raw !== 'object') continue
-    const entry = raw as { itemId?: unknown; properties?: unknown }
-    if (entry.itemId !== itemId || !Array.isArray(entry.properties)) continue
-    for (const rawProp of entry.properties) {
-      if (!rawProp || typeof rawProp !== 'object') continue
-      const prop = rawProp as { property?: unknown; keyframes?: unknown }
-      if (prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0) {
-        return true
+    const entry = raw as { itemId?: unknown; lanes?: unknown; properties?: unknown }
+    if (entry.itemId !== itemId) continue
+    const lists = [entry.lanes, entry.properties]
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue
+      for (const rawProp of list) {
+        if (!rawProp || typeof rawProp !== 'object') continue
+        const prop = rawProp as { property?: unknown; keyframes?: unknown }
+        if (prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0) {
+          return true
+        }
       }
     }
   }

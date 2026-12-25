@@ -664,4 +664,127 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
       assertShadowPiecesPresent(rangePriorityJson, mediaFiles, { fromFrame: 0, toFrame: 30 }),
     ).rejects.toThrow(/missing or empty/i)
   })
+
+  it('detects timeRemap keyframe lanes without static item.timeRemap in both preflight and canonical 2.1 export', async () => {
+    const { uiKeyframesToCanonical21 } = await import('@/shared/projects/migrations/canonical-keyframes')
+    const compRef = {
+      id: 'comp-ref-remap',
+      type: 'composition' as const,
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 30,
+      compositionId: 'comp-remap',
+      label: 'Remapped Comp',
+      compositionWidth: 1280,
+      compositionHeight: 720,
+    }
+    const lateNestedClip = makeTimelineVideoItem({
+      id: 'nested-late',
+      trackId: 't-nested',
+      from: 90,
+      durationInFrames: 30,
+      sourceStart: 0,
+      sourceEnd: 30,
+      sourceFps: 30,
+      label: 'Late Nested Shot',
+    })
+    const uiKeyframes = [
+      {
+        itemId: 'comp-ref-remap',
+        properties: [
+          {
+            property: 'timeRemap' as const,
+            keyframes: [{ id: 'kf1', frame: 0, value: 3.0, easing: 'linear' as const }],
+          },
+        ],
+      },
+    ]
+
+    setEditorExtensions({
+      missingFilesOf: (item) =>
+        (item as { id?: string }).id === 'nested-late'
+          ? [{ id: 'media/m1/shadow/late.mp4', label: 'late.mp4', clipName: 'Late Nested Shot', startFrame: 0, endFrame: 30 }]
+          : [],
+    })
+
+    // Without timeRemap keyframes, exporting [0, 30) only scans [0, 30) of comp-remap and skips nested-late at 90..120
+    const withoutRemap = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 30,
+      exportRange: { fromFrame: 0, toFrame: 30 },
+      supportedVideoCodecs: ['avc'],
+      composition: {
+        fps: 30,
+        durationInFrames: 30,
+        width: 1280,
+        height: 720,
+        tracks: [{ id: 't1', name: 'V1', height: 60, locked: false, visible: true, muted: false, solo: false, order: 0, items: [compRef] }],
+      },
+      compositions: [{ id: 'comp-remap', fps: 30, items: [lateNestedClip] }],
+    })
+    expect(withoutRemap.canExport).toBe(true)
+
+    // With timeRemap keyframe lane (no static item.timeRemap), preflight scans the full nested comp and blocks
+    const withRemap = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 30,
+      durationFrames: 30,
+      exportRange: { fromFrame: 0, toFrame: 30 },
+      supportedVideoCodecs: ['avc'],
+      composition: {
+        fps: 30,
+        durationInFrames: 30,
+        width: 1280,
+        height: 720,
+        tracks: [{ id: 't1', name: 'V1', height: 60, locked: false, visible: true, muted: false, solo: false, order: 0, items: [compRef] }],
+        keyframes: uiKeyframes,
+      },
+      compositions: [{ id: 'comp-remap', fps: 30, items: [lateNestedClip] }],
+    })
+    expect(withRemap.canExport).toBe(false)
+
+    // Canonical 2.1 serialized project JSON uses `lanes` instead of `properties`: assertShadowPiecesPresent must also block
+    const statPaths = vi.fn(async () => ({}))
+    ;(globalThis as { window?: unknown }).window = {
+      editorHost: { files: { statPaths } },
+    }
+    const canonicalProjectJson = JSON.stringify({
+      metadata: { fps: 30, width: 1280, height: 720 },
+      timeline: {
+        tracks: [{ id: 't1', visible: true }],
+        items: [compRef],
+        keyframes: uiKeyframesToCanonical21(uiKeyframes),
+        compositions: [
+          {
+            id: 'comp-remap',
+            fps: 30,
+            tracks: [{ id: 't-nested', visible: true }],
+            items: [
+              {
+                id: 'nested-late',
+                type: 'video',
+                trackId: 't-nested',
+                from: 90,
+                durationInFrames: 30,
+                sourceStart: 0,
+                sourceEnd: 30,
+                sourceFps: 30,
+                shadowRemoval: {
+                  pieces: [{ jobId: 'j1', path: 'media/m1/shadow/late.mp4', startFrame: 0, frames: 30 }],
+                  ranges: [{ jobId: 'j1', startFrame: 0, endFrame: 30 }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    await expect(
+      assertShadowPiecesPresent(canonicalProjectJson, { 'media/m1/shadow/late.mp4': '/ws/late.mp4' }, {
+        fromFrame: 0,
+        toFrame: 30,
+      }),
+    ).rejects.toThrow(/missing or empty/i)
+  })
 })
