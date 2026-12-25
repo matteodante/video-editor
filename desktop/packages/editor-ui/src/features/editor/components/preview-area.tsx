@@ -267,6 +267,7 @@ export const PreviewArea = memo(function PreviewArea({
   const selectedVertexCount = selectedVertexIndices.length
   const hasSelectedVertex = selectedVertexCount > 0
   const remainingPenPoints = Math.max(0, 2 - penVertexCount)
+  const displayedEditVertexCount = previewVertexCount || editVertexCount
   const penModeHint = canFinishPenPath
     ? t('editor.shapeSection.penFinishHint')
     : penVertexCount === 0
