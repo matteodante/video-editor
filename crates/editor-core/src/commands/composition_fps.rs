@@ -1,12 +1,14 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::nle_trim::scale_item_keyframes;
 use super::timeline::recompute_timeline_derived;
-use super::types::CompositionWrapperTimingSnapshot;
+use super::types::{CompositionWrapperTimingSnapshot, RedoWrapperSnapshot, RemovedItemSnapshot};
 use super::{ChangeKind, SessionDelta, SessionError};
-use crate::keyframes::UnifiedKeyframe;
+use crate::keyframes::{ItemKeyframes, UnifiedKeyframe};
 use crate::motion::{MotionAnimationLayer, MotionModifier};
 use crate::project::{Composition, Content, Project, Timeline};
 use crate::text_motion::TextMotionEffect;
+use crate::ui_meta::SessionUiMeta;
 
 fn scale_frame_i64(frame: i64, ratio: f64) -> i64 {
     ((frame as f64) * ratio).round().max(0.0) as i64
@@ -427,4 +429,238 @@ pub(super) fn restore_composition_fps(
             *source_fps = snap.source_fps;
         }
     }
+}
+
+/// Captures timing and keyframes of every wrapper referencing `comp_id` across parent timelines
+/// so redoing a precompose/upsert restores wrapper duration synced by edits inside `comp_id`.
+pub(crate) fn snapshot_redo_wrappers(
+    project: &Project,
+    ui_meta: &SessionUiMeta,
+    comp_id: &str,
+) -> Vec<RedoWrapperSnapshot> {
+    let mut snapshots = Vec::new();
+    let mut collect_tl = |scope: Option<String>, tl: &Timeline| {
+        for layer in &tl.layers {
+            let Content::Composition {
+                id,
+                source_start,
+                remainder,
+                source_fps,
+                speed,
+                ..
+            } = &layer.content
+            else {
+                continue;
+            };
+            if id != comp_id {
+                continue;
+            }
+            let source_duration = ui_meta
+                .items
+                .get(&(scope.clone(), layer.id.clone()))
+                .and_then(|m| m.source_duration);
+            snapshots.push(RedoWrapperSnapshot {
+                scope: scope.clone(),
+                item_id: layer.id.clone(),
+                is_audio: false,
+                from: layer.from,
+                duration_in_frames: layer.duration_in_frames,
+                source_start: *source_start,
+                source_start_exact: 0.0,
+                remainder: *remainder,
+                source_fps: *source_fps,
+                speed: *speed,
+                source_duration,
+                keyframes: tl.keyframes.get(&layer.id).cloned(),
+            });
+        }
+        for aud in &tl.audio {
+            if aud.composition_id.as_deref() != Some(comp_id) {
+                continue;
+            }
+            let source_duration = ui_meta
+                .items
+                .get(&(scope.clone(), aud.id.clone()))
+                .and_then(|m| m.source_duration);
+            snapshots.push(RedoWrapperSnapshot {
+                scope: scope.clone(),
+                item_id: aud.id.clone(),
+                is_audio: true,
+                from: aud.from,
+                duration_in_frames: aud.duration_in_frames,
+                source_start: aud.source_start,
+                source_start_exact: aud.source_start_exact,
+                remainder: None,
+                source_fps: aud.source_fps,
+                speed: aud.speed,
+                source_duration,
+                keyframes: tl.keyframes.get(&aud.id).cloned(),
+            });
+        }
+    };
+    collect_tl(None, &project.timeline);
+    for (parent_id, parent_comp) in &project.compositions {
+        if parent_id != comp_id {
+            collect_tl(Some(parent_id.clone()), &parent_comp.timeline);
+        }
+    }
+    snapshots
+}
+
+/// Re-applies snapshotted wrapper timing and keyframes after redo replays a composition command.
+/// Returns `(touched_parent_scopes, restored_any_keyframes)`.
+pub(crate) fn apply_redo_wrappers_project(
+    project: &mut Project,
+    wrappers: &[RedoWrapperSnapshot],
+) -> (Vec<Option<String>>, bool) {
+    let mut touched_scopes: Vec<Option<String>> = Vec::new();
+    let mut restored_keyframes = false;
+    for snap in wrappers {
+        let tl = match snap.scope.as_deref() {
+            None => Some(&mut project.timeline),
+            Some(cid) => project.compositions.get_mut(cid).map(|c| &mut c.timeline),
+        };
+        let Some(tl) = tl else { continue };
+        let mut applied = false;
+        if snap.is_audio {
+            if let Some(aud) = tl.audio.iter_mut().find(|a| a.id == snap.item_id) {
+                aud.from = snap.from;
+                aud.duration_in_frames = snap.duration_in_frames;
+                aud.source_start = snap.source_start;
+                aud.source_start_exact = snap.source_start_exact;
+                aud.source_fps = snap.source_fps;
+                aud.speed = snap.speed;
+                applied = true;
+            }
+        } else if let Some(layer) = tl.layers.iter_mut().find(|l| l.id == snap.item_id)
+            && let Content::Composition {
+                source_start,
+                remainder,
+                source_fps,
+                speed,
+                ..
+            } = &mut layer.content
+        {
+            layer.from = snap.from;
+            layer.duration_in_frames = snap.duration_in_frames;
+            *source_start = snap.source_start;
+            *remainder = snap.remainder;
+            *source_fps = snap.source_fps;
+            *speed = snap.speed;
+            applied = true;
+        }
+        if applied {
+            if let Some(kf) = &snap.keyframes {
+                tl.keyframes.insert(snap.item_id.clone(), kf.clone());
+                restored_keyframes = true;
+            } else if tl.keyframes.remove(&snap.item_id).is_some() {
+                restored_keyframes = true;
+            }
+            if !touched_scopes.contains(&snap.scope) {
+                touched_scopes.push(snap.scope.clone());
+            }
+        }
+    }
+    for scope in &touched_scopes {
+        let tl = match scope.as_deref() {
+            None => Some(&mut project.timeline),
+            Some(cid) => project.compositions.get_mut(cid).map(|c| &mut c.timeline),
+        };
+        if let Some(tl) = tl {
+            recompute_timeline_derived(tl);
+        }
+    }
+    (touched_scopes, restored_keyframes)
+}
+
+/// Restores `source_duration` UI metadata on wrappers re-applied by redo.
+pub(crate) fn apply_redo_wrappers_ui_meta(
+    ui_meta: &mut SessionUiMeta,
+    wrappers: &[RedoWrapperSnapshot],
+) {
+    for snap in wrappers {
+        let key = (snap.scope.clone(), snap.item_id.clone());
+        match snap.source_duration {
+            Some(sd) => {
+                ui_meta.items.entry(key).or_default().source_duration = Some(sd);
+            }
+            None => {
+                if let Some(entry) = ui_meta.items.get_mut(&key) {
+                    entry.source_duration = None;
+                    if entry.is_empty() {
+                        ui_meta.items.remove(&key);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Returns item IDs in a `patchItems` JSON payload that patch both `durationInFrames` and
+/// `sourceDuration` (the signature of delegated composition wrapper duration sync).
+pub(super) fn collect_wrapper_duration_sync_ids(patches_json: &str) -> HashSet<String> {
+    let mut ids = HashSet::new();
+    let Ok(serde_json::Value::Array(entries)) = serde_json::from_str(patches_json) else {
+        return ids;
+    };
+    for entry in entries {
+        let Some(obj) = entry.as_object() else {
+            continue;
+        };
+        let has_dur = obj.get("durationInFrames").is_some_and(|v| v.is_number());
+        let has_src_dur = obj.get("sourceDuration").is_some_and(|v| v.is_number());
+        if has_dur
+            && has_src_dur
+            && let Some(id) = obj.get("id").and_then(|v| v.as_str())
+        {
+            ids.insert(id.to_owned());
+        }
+    }
+    ids
+}
+
+/// Scales keyframes on a non-time-remapped composition wrapper whose duration changed via
+/// delegated wrapper sync, returning the previous keyframes for undo when modified.
+pub(super) fn scale_delegated_wrapper_keyframes(
+    tl: &mut Timeline,
+    wrapper_sync_ids: &HashSet<String>,
+    prev: Option<&RemovedItemSnapshot>,
+    item_id: &str,
+) -> Option<(String, ItemKeyframes)> {
+    if !wrapper_sync_ids.contains(item_id) {
+        return None;
+    }
+    let (old_dur, new_dur) = match prev? {
+        RemovedItemSnapshot::Layer(_, prev_layer) => {
+            if !matches!(prev_layer.content, Content::Composition { .. }) {
+                return None;
+            }
+            if crate::timeline::precomp::remaps_time(tl, prev_layer) {
+                return None;
+            }
+            let new_dur = tl
+                .layers
+                .iter()
+                .find(|l| l.id == item_id)?
+                .duration_in_frames;
+            (prev_layer.duration_in_frames, new_dur)
+        }
+        RemovedItemSnapshot::Audio(_, prev_aud) => {
+            prev_aud.composition_id.as_ref()?;
+            let new_dur = tl
+                .audio
+                .iter()
+                .find(|a| a.id == item_id)?
+                .duration_in_frames;
+            (prev_aud.duration_in_frames, new_dur)
+        }
+        _ => return None,
+    };
+    if old_dur <= 0 || new_dur <= 0 || old_dur == new_dur {
+        return None;
+    }
+    let old_kf = tl.keyframes.get(item_id)?.clone();
+    let scaled = scale_item_keyframes(&old_kf, old_dur, new_dur);
+    tl.keyframes.insert(item_id.to_owned(), scaled);
+    Some((item_id.to_owned(), old_kf))
 }

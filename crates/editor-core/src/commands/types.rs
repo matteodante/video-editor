@@ -685,11 +685,28 @@ pub(crate) struct CompStackSnapshot {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct RedoWrapperSnapshot {
+    pub scope: Option<String>,
+    pub item_id: String,
+    pub is_audio: bool,
+    pub from: i64,
+    pub duration_in_frames: i64,
+    pub source_start: i64,
+    pub source_start_exact: f64,
+    pub remainder: Option<crate::timeline::position::Remainder>,
+    pub source_fps: Option<f64>,
+    pub speed: f64,
+    pub source_duration: Option<f64>,
+    pub keyframes: Option<ItemKeyframes>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct RedoCompositionSnapshot {
     pub id: String,
     pub comp: Composition,
     pub ui_meta: crate::ui_meta::CompositionUiMetaSnapshot,
     pub extension_overlays: crate::ui_meta::ExtensionOverlayMap,
+    pub wrappers: Vec<RedoWrapperSnapshot>,
     pub was_removed: bool,
 }
 

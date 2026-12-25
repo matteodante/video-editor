@@ -106,7 +106,7 @@ fn clamp_stretch_speed(speed: f64) -> f64 {
     ((speed.clamp(MIN_SPEED, MAX_SPEED) * 100.0).round()) / 100.0
 }
 
-fn scale_item_keyframes(
+pub(in crate::commands) fn scale_item_keyframes(
     keyframes: &ItemKeyframes,
     old_duration: i64,
     new_duration: i64,

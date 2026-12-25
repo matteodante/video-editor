@@ -2494,11 +2494,35 @@ fn cross_scope_history_handles_delete_restore_out_of_order_refusal_and_full_undo
         .expect("motion 1.5x");
     s_redo_motion.undo(None).expect("undo precomp c1");
     s_redo_motion.redo(None).expect("redo precomp c1");
+    assert_eq!(
+        s_redo_motion.project().compositions["c1"].duration_in_frames,
+        133,
+        "redoing precomp c1 must restore composition duration"
+    );
+    assert_eq!(
+        s_redo_motion
+            .project()
+            .timeline
+            .layer("w1")
+            .expect("w1 exists after redo")
+            .duration_in_frames,
+        133,
+        "redoing precomp c1 must restore wrapper duration synced by edits inside c1"
+    );
     s_redo_motion
         .undo(Some("c1"))
         .expect("undo motion 1.5x after redoing precomp c1");
     assert_eq!(
         s_redo_motion.project().compositions["c1"].duration_in_frames,
+        200
+    );
+    assert_eq!(
+        s_redo_motion
+            .project()
+            .timeline
+            .layer("w1")
+            .expect("w1 exists after undoing motion 1.5x")
+            .duration_in_frames,
         200
     );
     s_redo_motion
@@ -2742,4 +2766,205 @@ fn update_composition_dimensions_sync_wrappers_and_compose_uses_authoritative_si
         .expect("placement")
         .expect("visible");
     assert!((placed.media[2] - 1920.0).abs() < 0.5 && (placed.media[3] - 1080.0).abs() < 0.5);
+}
+
+#[test]
+fn delegated_wrapper_duration_sync_scales_keyframes_across_wrappers_and_undoes() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "wrapper-kf-sync",
+        "name": "Wrapper Keyframe Sync",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [
+                {
+                    "id": "w1",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30
+                },
+                {
+                    "id": "w2",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 250,
+                    "durationInFrames": 100,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30
+                },
+                {
+                    "id": "w3",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 400,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "timeRemap": 0.0
+                }
+            ],
+            "transitions": [],
+            "keyframes": [
+                {
+                    "itemId": "w1",
+                    "lanes": [{
+                        "property": "opacity",
+                        "keyframes": [
+                            { "id": "k1", "frame": 0, "value": 0.0, "easing": "linear" },
+                            { "id": "k2", "frame": 100, "value": 1.0, "easing": "linear" },
+                            { "id": "k3", "frame": 200, "value": 0.5, "easing": "linear" }
+                        ]
+                    }]
+                },
+                {
+                    "itemId": "w2",
+                    "lanes": [{
+                        "property": "opacity",
+                        "keyframes": [
+                            { "id": "k4", "frame": 0, "value": 1.0, "easing": "linear" },
+                            { "id": "k5", "frame": 50, "value": 0.5, "easing": "linear" },
+                            { "id": "k6", "frame": 100, "value": 0.0, "easing": "linear" }
+                        ]
+                    }]
+                },
+                {
+                    "itemId": "w3",
+                    "lanes": [{
+                        "property": "opacity",
+                        "keyframes": [
+                            { "id": "k7", "frame": 0, "value": 0.2, "easing": "linear" },
+                            { "id": "k8", "frame": 100, "value": 0.8, "easing": "linear" }
+                        ]
+                    }]
+                }
+            ],
+            "compositions": [{
+                "id": "c1",
+                "name": "Comp 1",
+                "fps": 30,
+                "width": 1280,
+                "height": 720,
+                "durationInFrames": 200,
+                "tracks": [{ "id": "ct0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{
+                    "id": "iv1",
+                    "type": "video",
+                    "trackId": "ct0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "mediaId": "m1",
+                    "sourceStart": 0,
+                    "sourceEnd": 200,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                }],
+                "transitions": [],
+                "keyframes": []
+            }]
+        }
+    }"##;
+
+    let frames_of = |s: &Session, id: &str| -> Vec<f64> {
+        s.project()
+            .timeline
+            .keyframes(id)
+            .expect("item has keyframes")
+            .lanes[0]
+            .keyframes
+            .iter()
+            .map(|k| k.frame)
+            .collect()
+    };
+
+    let mut s = Session::from_json(doc, 1).expect("parse");
+    let batch = Command::Batch {
+        composition_id: None,
+        cross_scope: true,
+        commands: vec![
+            Command::RateStretch {
+                composition_id: Some("c1".into()),
+                targets: vec![editor_core::commands::RateStretchTarget {
+                    item_id: "iv1".into(),
+                    new_from: 0,
+                    new_duration: 100,
+                    new_speed: 2.0,
+                    linked_item_ids: Some(vec![]),
+                    keep_speed_curve: false,
+                }],
+                ripple_mode: editor_core::commands::RateStretchRippleMode::Always,
+                locked_track_ids: vec![],
+            },
+            Command::UpdateComposition {
+                composition_id: None,
+                id: "c1".into(),
+                duration_in_frames: Some(100),
+                width: None,
+                height: None,
+                fps: None,
+                background: None,
+            },
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: r#"[
+                    {"id":"w1","durationInFrames":100,"sourceDuration":100},
+                    {"id":"w2","durationInFrames":50,"sourceDuration":100},
+                    {"id":"w3","durationInFrames":100,"sourceDuration":100}
+                ]"#
+                .into(),
+                repair_transitions: false,
+            },
+        ],
+    };
+
+    let delta = s.apply(batch, Some(1)).expect("apply delegated stretch");
+    assert!(
+        delta
+            .changes
+            .contains(&editor_core::commands::ChangeKind::Keyframes)
+    );
+    assert_eq!(frames_of(&s, "w1"), vec![0.0, 50.0, 100.0]);
+    assert_eq!(frames_of(&s, "w2"), vec![0.0, 25.0, 50.0]);
+    assert_eq!(
+        frames_of(&s, "w3"),
+        vec![0.0, 100.0],
+        "time-remapped wrapper keyframes must not be scaled"
+    );
+
+    let saved = s.to_json().expect("serialize");
+    Project::parse(&saved).expect("round-trip parse");
+
+    s.undo(None).expect("undo delegated stretch");
+    assert_eq!(frames_of(&s, "w1"), vec![0.0, 100.0, 200.0]);
+    assert_eq!(frames_of(&s, "w2"), vec![0.0, 50.0, 100.0]);
+    assert_eq!(frames_of(&s, "w3"), vec![0.0, 100.0]);
+    assert_eq!(
+        s.project().timeline.layer("w1").unwrap().duration_in_frames,
+        200
+    );
+    assert_eq!(
+        s.project().timeline.layer("w2").unwrap().duration_in_frames,
+        100
+    );
+
+    s.redo(None).expect("redo delegated stretch");
+    assert_eq!(frames_of(&s, "w1"), vec![0.0, 50.0, 100.0]);
+    assert_eq!(frames_of(&s, "w2"), vec![0.0, 25.0, 50.0]);
+    assert_eq!(frames_of(&s, "w3"), vec![0.0, 100.0]);
 }

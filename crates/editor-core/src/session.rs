@@ -293,6 +293,11 @@ impl Session {
                         comp: comp.clone(),
                         ui_meta: self.ui_meta.snapshot_composition(cid),
                         extension_overlays: self.extension_overlays.snapshot_composition(cid),
+                        wrappers: crate::commands::composition_fps::snapshot_redo_wrappers(
+                            &self.project,
+                            &self.ui_meta,
+                            cid,
+                        ),
                         was_removed: false,
                     })
             })
@@ -436,15 +441,50 @@ impl Session {
         if let Some(rs) = pair.redo_state.as_ref()
             && !rs.compositions.is_empty()
         {
+            let mut touched_wrapper_scopes: Vec<Option<String>> = Vec::new();
+            let mut restored_wrapper_kf = false;
             for snap in &rs.compositions {
                 if self.project.compositions.contains_key(&snap.id) {
                     self.project
                         .compositions
                         .insert(snap.id.clone(), snap.comp.clone());
+                    let (scopes, kf) =
+                        crate::commands::composition_fps::apply_redo_wrappers_project(
+                            &mut self.project,
+                            &snap.wrappers,
+                        );
+                    for s in scopes {
+                        if !touched_wrapper_scopes.contains(&s) {
+                            touched_wrapper_scopes.push(s);
+                        }
+                    }
+                    restored_wrapper_kf |= kf;
                     overlaid_comp_ids.push(snap.id.clone());
                 }
             }
-            if let Err(err) = self.validate_overlaid_compositions(&overlaid_comp_ids) {
+            if restored_wrapper_kf
+                && !delta
+                    .changes
+                    .contains(&crate::commands::ChangeKind::Keyframes)
+            {
+                delta.changes.push(crate::commands::ChangeKind::Keyframes);
+            }
+            let validate_res = self
+                .validate_overlaid_compositions(&overlaid_comp_ids)
+                .and_then(|()| {
+                    for scope in &touched_wrapper_scopes {
+                        let tl = match scope.as_deref() {
+                            None => &self.project.timeline,
+                            Some(cid) => match self.project.compositions.get(cid) {
+                                Some(c) => &c.timeline,
+                                None => continue,
+                            },
+                        };
+                        validate_timeline_invariants(tl, scope.as_deref())?;
+                    }
+                    Ok(())
+                });
+            if let Err(err) = validate_res {
                 if let Some(prev_project) = project_before_redo {
                     self.project = prev_project;
                 }
@@ -743,6 +783,10 @@ impl Session {
                     for snap in &rs.compositions {
                         if overlaid_comp_ids.iter().any(|id| id == &snap.id) {
                             self.ui_meta.restore_composition(&snap.id, &snap.ui_meta);
+                            crate::commands::composition_fps::apply_redo_wrappers_ui_meta(
+                                &mut self.ui_meta,
+                                &snap.wrappers,
+                            );
                             if snap.was_removed
                                 && !existed_before_redo.iter().any(|id| id == &snap.id)
                             {
