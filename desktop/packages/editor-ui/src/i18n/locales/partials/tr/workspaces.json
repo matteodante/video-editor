@@ -10,8 +10,6 @@
     "manageWorkspaces": "Çalışma alanlarını ve panel yuvalarını yönet",
     "dockLayoutTitle": "Panel Yerleşimi",
     "resetPreset": "Sıfırla",
-    "dragHint": "Bu çalışma alanını özelleştirmek için panelleri yuvalar arasında sürükleyin.",
-    "emptyZone": "Paneli buraya bırakın",
     "zones": {
       "left": "Sol Yuva",
       "center": "Orta",

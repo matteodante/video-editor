@@ -232,8 +232,6 @@ export const PARTICLE_ANIMATABLE_PROPERTIES = [
   'particleSeed',
 ] as const satisfies readonly AnimatableProperty[]
 
-export type ParticleAnimatableProperty = (typeof PARTICLE_ANIMATABLE_PROPERTIES)[number]
-
 /** Properties queried from Rust `evaluateItem` for a 3D particle emitter (includes color). */
 export const PARTICLE_EVALUATED_PROPERTIES = [
   ...PARTICLE_ANIMATABLE_PROPERTIES,

@@ -10,8 +10,6 @@
     "manageWorkspaces": "Arbeitsbereiche und Panel-Docks verwalten",
     "dockLayoutTitle": "Dock-Layout",
     "resetPreset": "Zurücksetzen",
-    "dragHint": "Ziehe Panels zwischen Dock-Bereichen, um diesen Arbeitsbereich anzupassen.",
-    "emptyZone": "Panel hier ablegen",
     "zones": {
       "left": "Linkes Dock",
       "center": "Mitte",

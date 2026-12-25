@@ -10,8 +10,6 @@
     "manageWorkspaces": "Gestionar espacios de trabajo y paneles",
     "dockLayoutTitle": "Disposición de paneles",
     "resetPreset": "Restablecer",
-    "dragHint": "Arrastra los paneles entre zonas de acoplamiento para personalizar este espacio.",
-    "emptyZone": "Suelta un panel aquí",
     "zones": {
       "left": "Panel izquierdo",
       "center": "Centro",

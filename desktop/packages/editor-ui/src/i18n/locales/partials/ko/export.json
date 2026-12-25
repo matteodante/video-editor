@@ -258,6 +258,14 @@
           "title": "네이티브 엔진 준비됨",
           "detail": "네이티브 엔진이 이 컴포지션을 디스크에 직접 렌더링하고 인코딩할 준비가 되었습니다."
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "네이티브 내보내기 도구에서는 오디오 전용 내보내기를 지원하지 않습니다. 대신 비디오 내보내기 형식을 선택하세요.",
+        "deliveryCodecUnsupported": "선택한 전달 코덱({{codec}})은 네이티브 내보내기 도구에서 지원되지 않습니다.",
+        "invalidResolution": "유효하지 않은 해상도",
+        "invalidFps": "유효하지 않은 프레임 속도(1~120 사이여야 함)",
+        "containerUnsupported": "선택한 {{container}} 형식은 네이티브 내보내기 도구에서 지원되지 않습니다. 다른 형식이나 코덱을 시도해 보세요.",
+        "noSupportedVideoCodecs": "네이티브 내보내기 도구에서 사용할 수 있는 지원 비디오 코덱이 없습니다"
       }
     }
   }

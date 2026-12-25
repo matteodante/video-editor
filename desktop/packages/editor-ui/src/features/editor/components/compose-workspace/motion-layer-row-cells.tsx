@@ -4,6 +4,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import {
   ChevronDown,
@@ -240,6 +241,7 @@ function LayerNameLabel({
   setRenameTarget,
   rename,
 }: LayerNameLabelProps) {
+  const { t } = useTranslation()
   const target: RenameTarget = { kind: 'layer', id: item.id }
   if (renameTarget?.kind === 'layer' && renameTarget.id === item.id) {
     return (
@@ -247,7 +249,7 @@ function LayerNameLabel({
         name={item.label || item.type}
         onRename={(name) => rename(target, name)}
         onClose={() => setRenameTarget(null)}
-        aria-label="Layer name"
+        aria-label={t('editor.compose.layerName')}
         className={cn(MOTION_ROW_NAME_FIELD_CLASS, 'font-medium')}
       />
     )

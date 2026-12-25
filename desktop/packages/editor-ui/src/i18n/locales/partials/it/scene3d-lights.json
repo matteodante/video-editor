@@ -34,7 +34,13 @@
       "shadowFitCamera": "Adatta alla camera",
       "parent": "Livello genitore",
       "noParent": "Nessuno",
-      "name": "Nome luce"
+      "name": "Nome luce",
+      "defaultNames": {
+        "point": "Luce puntiforme",
+        "spot": "Luce spot",
+        "directional": "Luce direzionale",
+        "ambient": "Luce ambientale"
+      }
     },
     "extrusion": {
       "title": "Estrusione 3D",

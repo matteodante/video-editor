@@ -229,4 +229,73 @@ describe('assessExportPreflight native capabilities (ARCH2-03)', () => {
     expect(missingExr32.canExport).toBe(false)
     expect(missingExr32.checks.some((c) => c.id === 'video-codec-unavailable')).toBe(true)
   })
+
+  it('ignores disabled clips for audible checks and disabled sub-compositions for broken media', async () => {
+    stubNativeExport({
+      codecs: ['h264'],
+      audioCodecs: [],
+      hardwareProres: false,
+    })
+
+    const disabledAudio = {
+      id: 'aud-off',
+      type: 'audio',
+      trackId: 'a1',
+      mediaId: 'missing-media',
+      from: 0,
+      durationInFrames: 60,
+      enabled: false,
+    }
+    const disabledComp = {
+      id: 'comp-off',
+      type: 'composition',
+      trackId: 'v1',
+      compositionId: 'sub-1',
+      from: 0,
+      durationInFrames: 60,
+      enabled: false,
+    }
+    const result = await assessExportPreflight({
+      settings: {
+        codec: 'h264',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        mode: 'video',
+        videoContainer: 'mp4',
+      },
+      fps: 30,
+      durationFrames: 60,
+      audioEncoderSupported: false,
+      brokenMediaIds: ['missing-media', 'nested-missing'],
+      composition: {
+        fps: 30,
+        durationInFrames: 60,
+        tracks: [
+          { id: 'a1', muted: false, visible: true, items: [disabledAudio] },
+          { id: 'v1', muted: false, visible: true, items: [disabledComp] },
+        ] as never,
+      },
+      compositions: [
+        {
+          id: 'sub-1',
+          fps: 30,
+          items: [
+            {
+              id: 'nested-vid',
+              type: 'video',
+              trackId: 'sub-v1',
+              mediaId: 'nested-missing',
+              from: 0,
+              durationInFrames: 60,
+            } as never,
+          ],
+          tracks: [],
+        },
+      ],
+    })
+
+    expect(result.canExport).toBe(true)
+    expect(result.checks.some((c) => c.id === 'audio-codec-unavailable')).toBe(false)
+    expect(result.checks.some((c) => c.id === 'missing-media-blocks-export')).toBe(false)
+  })
 })

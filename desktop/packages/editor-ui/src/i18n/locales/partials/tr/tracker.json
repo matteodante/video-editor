@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Kilit {{percent}}%",
-      "occluded": "Engellendi",
       "tracking": "Kare {{frame}} izleniyor"
     }
   }

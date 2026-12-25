@@ -38,7 +38,6 @@ import {
   recordShadowPendingKeep,
   recordShadowPieceSource,
   resetRuntimeMediaOverlay,
-  resetShadowRuntimeMeta,
 } from './runtime-media-overlay'
 
 export {
@@ -48,7 +47,6 @@ export {
   recordShadowPendingKeep,
   recordShadowPieceSource,
   resetRuntimeMediaOverlay,
-  resetShadowRuntimeMeta,
   uiKeyframesToCanonical21,
 }
 export type { SessionPatchOp }
@@ -451,14 +449,31 @@ export function reconcileTimelineSelection(): void {
   })
 }
 
+export function rescaleFrameForFpsChange(
+  frame: number,
+  prevFps: number,
+  nextFps: number,
+  maxFrame?: number,
+): number {
+  if (!Number.isFinite(frame) || prevFps <= 0 || nextFps <= 0) {
+    return Math.max(0, Math.round(frame || 0))
+  }
+  const scaled = Math.max(0, Math.round((frame * nextFps) / prevFps))
+  return maxFrame !== undefined && Number.isFinite(maxFrame) && maxFrame >= 0
+    ? Math.min(scaled, Math.round(maxFrame))
+    : scaled
+}
+
 export function projectSessionJsonToStores(
   jsonStr: string,
   displayMeta?: UiDisplayMeta | null,
 ): CanonicalProjectDoc {
   const raw = JSON.parse(jsonStr) as CanonicalProjectDoc
+  const prevProjectId = useProjectStore.getState().currentProject?.id ?? null
+  const prevFps = useTimelineSettingsStore.getState().fps
   const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
   const targetProjectId =
-    raw.id ?? displayMeta?.projectId ?? useProjectStore.getState().currentProject?.id ?? null
+    raw.id ?? displayMeta?.projectId ?? prevProjectId
   const mergeShadowRemoval = createShadowOverlayProjector(
     targetProjectId,
     displayMeta?.shadowPieceSrcByPath,
@@ -555,7 +570,8 @@ export function projectSessionJsonToStores(
 
   const activeCompRaw = activeCompId ? rawComps.find((c) => c.id === activeCompId) : undefined
   const activeComp = activeCompId ? hydratedComps.find((c) => c.id === activeCompId) : undefined
-  if (activeCompId !== null && !activeComp) {
+  const didResetToRoot = activeCompId !== null && !activeComp
+  if (didResetToRoot) {
     useCompositionNavigationStore.getState().resetToRoot()
   }
   const rootTracks = (raw.timeline?.tracks ?? []).map(mergeTrack)
@@ -643,8 +659,37 @@ export function projectSessionJsonToStores(
   useTransitionsStore.getState().setTransitions(activeTransitions)
   useKeyframesStore.getState().setKeyframes(activeKeyframes)
 
-  const fps = activeComp?.fps ?? raw.metadata?.fps ?? useTimelineSettingsStore.getState().fps
+  const fps = activeComp?.fps ?? raw.metadata?.fps ?? prevFps
   useTimelineSettingsStore.getState().setFps(fps)
+
+  const sameProject = !prevProjectId || !raw.id || prevProjectId === raw.id
+  if (sameProject && !didResetToRoot && prevFps > 0 && fps > 0 && Math.abs(fps - prevFps) > 1e-6) {
+    const playback = usePlaybackStore.getState()
+    const maxPlayheadFrame =
+      activeComp && activeComp.durationInFrames > 0
+        ? activeComp.durationInFrames
+        : getActiveInOutMaxFrame(activeItems, fps)
+    const nextCurrentFrame = rescaleFrameForFpsChange(
+      playback.currentFrame,
+      prevFps,
+      fps,
+      maxPlayheadFrame,
+    )
+    if (nextCurrentFrame !== playback.currentFrame) {
+      playback.setCurrentFrame(nextCurrentFrame)
+    }
+    if (playback.previewFrame !== null) {
+      const nextPreviewFrame = rescaleFrameForFpsChange(
+        playback.previewFrame,
+        prevFps,
+        fps,
+        maxPlayheadFrame,
+      )
+      if (nextPreviewFrame !== playback.previewFrame) {
+        playback.setPreviewFrame(nextPreviewFrame, playback.previewItemId)
+      }
+    }
+  }
 
   const rawScope = activeCompRaw ?? raw.timeline
   const sanitized = sanitizeInOutPoints({

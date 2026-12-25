@@ -1,8 +1,5 @@
 {
   "appShell": {
-    "newVersionAvailable": "A new version is available. Save your work and reload.",
-    "saveAndReload": "Save & Reload",
-    "reloadWithoutSaving": "Reload without saving",
     "dockPanel": "Dock panel"
   },
   "common": {
@@ -19,7 +16,11 @@
     "clearing": "Clearing...",
     "queueing": "Queueing...",
     "partial": "Partial",
-    "untitledProject": "Untitled Project"
+    "untitledProject": "Untitled Project",
+    "mixed": "Mixed",
+    "remove": "Remove",
+    "openColorPicker": "Open color picker",
+    "pickColorFromApp": "Pick a color from anywhere in the app"
   },
   "presets": {
     "profile": {
@@ -83,8 +84,6 @@
     "settings": "Settings",
     "keyboardShortcuts": "Keyboard Shortcuts",
     "keyboardShortcutsAria": "Keyboard shortcuts",
-    "viewOnGitHub": "View on GitHub",
-    "joinDiscord": "Join Discord",
     "debugPanel": "Debug Panel",
     "debugPanelAria": "Debug panel",
     "save": "Save",

@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "锁定 {{percent}}%",
-      "occluded": "已遮挡",
       "tracking": "正在跟踪第 {{frame}} 帧"
     }
   }

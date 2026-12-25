@@ -1,8 +1,5 @@
 {
   "appShell": {
-    "newVersionAvailable": "新しいバージョンが利用可能です。作業を保存して再読み込みしてください。",
-    "saveAndReload": "保存して再読み込み",
-    "reloadWithoutSaving": "保存せずに再読み込み",
     "dockPanel": "パネルをドック"
   },
   "common": {
@@ -19,7 +16,11 @@
     "clearing": "クリア中...",
     "queueing": "キューに追加中...",
     "partial": "一部",
-    "untitledProject": "無題のプロジェクト"
+    "untitledProject": "無題のプロジェクト",
+    "mixed": "混在",
+    "remove": "削除",
+    "openColorPicker": "カラーピッカーを開く",
+    "pickColorFromApp": "アプリ内の任意の場所から色を取得"
   },
   "presets": {
     "profile": {
@@ -83,8 +84,6 @@
     "settings": "設定",
     "keyboardShortcuts": "キーボードショートカット",
     "keyboardShortcutsAria": "キーボードショートカット",
-    "viewOnGitHub": "GitHub で表示",
-    "joinDiscord": "Discord に参加",
     "debugPanel": "デバッグパネル",
     "debugPanelAria": "デバッグパネル",
     "save": "保存",

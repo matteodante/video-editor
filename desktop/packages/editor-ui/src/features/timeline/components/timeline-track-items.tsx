@@ -9,7 +9,7 @@ import { useZoomStore } from '../stores/zoom-store'
 import { useVisibleItemDetailRange } from '../hooks/use-visible-items'
 import { useStagedTimelineDetailIds } from '../hooks/use-staged-timeline-detail'
 import {
-  DENSE_TIMELINE_OVERVIEW_ITEM_THRESHOLD,
+  DENSE_TIMELINE_TRACK_ITEM_THRESHOLD,
   getDemotionAwarePixelsPerSecond,
   getTimelineCompactCohortSignal,
   isTimelineItemCompactAtZoom,
@@ -67,7 +67,7 @@ export const TimelineTrackItems = memo(function TimelineTrackItems({
 }: TimelineTrackItemsProps) {
   const fps = useTimelineSettingsStore((state) => state.fps)
   const detailRange = useVisibleItemDetailRange(trackId)
-  const usesDensityOverview = totalTrackItemCount >= DENSE_TIMELINE_OVERVIEW_ITEM_THRESHOLD
+  const usesDensityOverview = totalTrackItemCount >= DENSE_TIMELINE_TRACK_ITEM_THRESHOLD
   const visibleItemRangeIndex = useMemo(
     () => getTimelineTrackItemRangeIndex(trackItems),
     [trackItems],

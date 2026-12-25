@@ -17,8 +17,6 @@
     "loading": "Loading transcript…",
     "wordsSelected_one": "{{count}} word selected",
     "wordsSelected_other": "{{count}} words selected",
-    "selectHint": "Click a word to jump there; drag to select.",
-    "deleteSelection": "Delete",
     "toastRemoved": "Deleted marked passages: {{count}}",
     "toastNothingRemoved": "Nothing was removed",
     "toastRemoveFailed": "Could not remove the selected words",

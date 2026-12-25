@@ -1,7 +1,7 @@
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { getMixerLiveGain } from '@/shared/state/mixer-live-gain'
 import { getAudioFadeMultiplier } from '@/shared/utils/audio-fade-curve'
-import { timelineToSourceFrames } from './source-calculations'
+import { normalizeFps, timelineToSourceFrames } from './source-calculations'
 import { resolveEffectiveTrackStates } from './group-utils'
 
 const DEFAULT_TIMELINE_FPS = 30
@@ -13,11 +13,6 @@ interface TimelineMediaElementSkimRequest {
   mediaKind: 'audio' | 'video'
   timeSeconds: number
   gain?: number
-}
-
-function normalizeFps(fps: number | undefined, fallback: number): number {
-  if (fps === undefined || !Number.isFinite(fps) || fps <= 0) return fallback
-  return fps
 }
 
 export interface LatestOnlyAsyncFrameRunner {

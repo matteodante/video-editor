@@ -6,6 +6,7 @@ import {
   timelineToSourceFrames,
 } from '../deps/timeline-caption-utils-contract'
 import type { MediaTranscriptSegment } from '@/types/storage'
+import { isItemEnabled } from '@/shared/utils/media-utils'
 import type { SubtitleCue } from '@/shared/utils/subtitles'
 import type {
   AudioItem,
@@ -743,20 +744,14 @@ export function appendVirtualTranscriptCaptionTrack(
 
   for (const track of sourceTracks) {
     for (const item of track.items ?? []) {
-      if ((item.type !== 'video' && item.type !== 'audio') || !item.mediaId) continue
+      if (!isItemEnabled(item) || (item.type !== 'video' && item.type !== 'audio') || !item.mediaId) continue
       if (item.isReversed === true || item.speedCurve) continue
-      const transcriptCaptions = item.transcriptCaptions
-      if (
-        !transcriptCaptions?.enabled ||
-        transcriptCaptions.type !== 'transcript' ||
-        transcriptCaptions.cues.length === 0
-      ) {
-        continue
-      }
+      const tc = item.transcriptCaptions
+      if (!tc?.enabled || tc.type !== 'transcript' || tc.cues.length === 0) continue
 
       const segment = buildSubtitleSegmentForClip({
         trackId: VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID,
-        cues: transcriptCaptions.cues,
+        cues: tc.cues,
         clip: item,
         timelineFps,
         canvasWidth,
@@ -764,10 +759,10 @@ export function appendVirtualTranscriptCaptionTrack(
         label: 'Transcript',
         source: {
           type: 'transcript',
-          mediaId: transcriptCaptions.mediaId || item.mediaId,
+          mediaId: tc.mediaId || item.mediaId,
           clipId: item.id,
         },
-        styleTemplate: transcriptCaptions.style as CaptionTextItemTemplate | undefined,
+        styleTemplate: tc.style as CaptionTextItemTemplate | undefined,
       })
 
       if (!segment) continue

@@ -395,6 +395,103 @@ export const useParticleEmitterUiStore = create<ParticleUiState>((set) => ({
     }),
 }))
 
+/**
+ * Reconciles a particle config edit against animated scalar lanes: changed animated fields become
+ * auto-keyframe operations while unchanged animated fields restore their stored base value so
+ * editing an unrelated property (such as color) never overwrites animated base values with the
+ * frame-evaluated value.
+ */
+export function reconcileAnimatedParticleConfigEdit(params: {
+  primary: TimelineItem
+  kfs: ItemKeyframes | undefined
+  baseConfig: ParticleSystemConfig
+  shownConfig: ParticleSystemConfig
+  next: ParticleSystemConfig
+  frame: number
+  evaluatedSizeRaw?: number
+}): {
+  storedNext: { -readonly [K in keyof ParticleSystemConfig]: ParticleSystemConfig[K] }
+  keyOps: AutoKeyframeOperation[]
+} {
+  const { primary, kfs, baseConfig, shownConfig, next, frame, evaluatedSizeRaw } = params
+  const keyOps: AutoKeyframeOperation[] = []
+  const storedNext: { -readonly [K in keyof ParticleSystemConfig]: ParticleSystemConfig[K] } = {
+    ...next,
+    physics: { ...next.physics, gravity: [...next.physics.gravity] },
+    visual: { ...next.visual },
+  }
+
+  const routeScalar = (
+    property: AnimatableProperty,
+    prevVal: number,
+    nextVal: number,
+    restoreBase: () => void,
+    preserveAnimatedOnUnchanged = true,
+  ) => {
+    if (Math.abs(nextVal - prevVal) <= 1e-6) {
+      if (preserveAnimatedOnUnchanged && hasAnimatedParticleLane(kfs, property)) {
+        restoreBase()
+      }
+      return
+    }
+    const op = getAutoKeyframeOperation(primary, kfs, property, nextVal, frame)
+    if (op) {
+      keyOps.push(op)
+      restoreBase()
+    }
+  }
+
+  routeScalar('particleBirthRate', shownConfig.birthRate, next.birthRate, () => {
+    storedNext.birthRate = baseConfig.birthRate
+  })
+  routeScalar('particleLongevity', shownConfig.lifetimeSec, next.lifetimeSec, () => {
+    storedNext.lifetimeSec = baseConfig.lifetimeSec
+  })
+  routeScalar('particleVelocity', shownConfig.initialSpeed, next.initialSpeed, () => {
+    storedNext.initialSpeed = baseConfig.initialSpeed
+  })
+  routeScalar('particleGravity', shownConfig.physics.gravity[1], next.physics.gravity[1], () => {
+    storedNext.physics = {
+      ...storedNext.physics,
+      gravity: [
+        storedNext.physics.gravity[0],
+        baseConfig.physics.gravity[1],
+        storedNext.physics.gravity[2],
+      ],
+    }
+  })
+  const hasSizeLane = hasAnimatedParticleLane(kfs, 'particleSize')
+  const shownPeakForKey = evaluatedSizeRaw ?? rawPeakSizeOf(shownConfig.visual.sizeOverLife)
+  const nextPeakForKey = rawPeakSizeOf(next.visual.sizeOverLife)
+  let sizeKeyed = false
+  routeScalar(
+    'particleSize',
+    shownPeakForKey,
+    nextPeakForKey,
+    () => {
+      sizeKeyed = true
+      storedNext.visual = { ...storedNext.visual, sizeOverLife: baseConfig.visual.sizeOverLife }
+    },
+    false,
+  )
+  if (!sizeKeyed) {
+    storedNext.visual = {
+      ...storedNext.visual,
+      sizeOverLife: reconcileParticleSizeStops(
+        baseConfig.visual.sizeOverLife,
+        shownConfig.visual.sizeOverLife,
+        next.visual.sizeOverLife,
+        hasSizeLane,
+        evaluatedSizeRaw,
+      ),
+    }
+  }
+  routeScalar('particleSeed', shownConfig.seed, next.seed, () => {
+    storedNext.seed = baseConfig.seed
+  })
+  return { storedNext, keyOps }
+}
+
 interface ParticlesSectionProps {
   readonly items: readonly TimelineItem[]
 }
@@ -479,72 +576,21 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
       if (!primary) return
       const frame = usePlaybackStore.getState().currentFrame
       const kfs = useKeyframesStore.getState().keyframesByItemId[primary.id]
-      const keyOps: AutoKeyframeOperation[] = []
-      const storedNext: { -readonly [K in keyof ParticleSystemConfig]: ParticleSystemConfig[K] } = {
-        ...next,
-        physics: { ...next.physics, gravity: [...next.physics.gravity] },
-        visual: { ...next.visual },
-      }
-
-      const routeScalar = (
-        property: AnimatableProperty,
-        prevVal: number,
-        nextVal: number,
-        restoreBase: () => void,
-      ) => {
-        if (Math.abs(nextVal - prevVal) <= 1e-6) return
-        const op = getAutoKeyframeOperation(primary, kfs, property, nextVal, frame)
-        if (op) {
-          keyOps.push(op)
-          restoreBase()
-        }
-      }
-
-      routeScalar('particleBirthRate', shownConfig.birthRate, next.birthRate, () => {
-        storedNext.birthRate = baseConfig.birthRate
-      })
-      routeScalar('particleLongevity', shownConfig.lifetimeSec, next.lifetimeSec, () => {
-        storedNext.lifetimeSec = baseConfig.lifetimeSec
-      })
-      routeScalar('particleVelocity', shownConfig.initialSpeed, next.initialSpeed, () => {
-        storedNext.initialSpeed = baseConfig.initialSpeed
-      })
-      routeScalar('particleGravity', shownConfig.physics.gravity[1], next.physics.gravity[1], () => {
-        storedNext.physics = {
-          ...storedNext.physics,
-          gravity: [
-            storedNext.physics.gravity[0],
-            baseConfig.physics.gravity[1],
-            storedNext.physics.gravity[2],
-          ],
-        }
-      })
       const hasSizeLane = hasAnimatedParticleLane(kfs, 'particleSize')
       const evaluatedSizeRaw =
-        hasSizeLane && typeof evaluated?.properties.particleSize === 'number' && Number.isFinite(evaluated.properties.particleSize)
+        hasSizeLane &&
+        typeof evaluated?.properties.particleSize === 'number' &&
+        Number.isFinite(evaluated.properties.particleSize)
           ? Math.max(0, evaluated.properties.particleSize)
           : undefined
-      const shownPeakForKey = evaluatedSizeRaw ?? rawPeakSizeOf(shownConfig.visual.sizeOverLife)
-      const nextPeakForKey = rawPeakSizeOf(next.visual.sizeOverLife)
-      let sizeKeyed = false
-      routeScalar('particleSize', shownPeakForKey, nextPeakForKey, () => {
-        sizeKeyed = true
-        storedNext.visual = { ...storedNext.visual, sizeOverLife: baseConfig.visual.sizeOverLife }
-      })
-      if (!sizeKeyed) {
-        storedNext.visual = {
-          ...storedNext.visual,
-          sizeOverLife: reconcileParticleSizeStops(
-            baseConfig.visual.sizeOverLife,
-            shownConfig.visual.sizeOverLife,
-            next.visual.sizeOverLife,
-            hasSizeLane,
-            evaluatedSizeRaw,
-          ),
-        }
-      }
-      routeScalar('particleSeed', shownConfig.seed, next.seed, () => {
-        storedNext.seed = baseConfig.seed
+      const { storedNext, keyOps } = reconcileAnimatedParticleConfigEdit({
+        primary,
+        kfs,
+        baseConfig,
+        shownConfig,
+        next,
+        frame,
+        evaluatedSizeRaw,
       })
 
       const hasColorLane = hasAnimatedParticleLane(kfs, 'particleColor')

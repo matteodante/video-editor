@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Gauge, X } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
 import { Button } from '@/components/ui/button'
+import { DraftNumberField } from '@/shared/ui/property-controls/draft-number-field'
+import { clamp } from '@/shared/utils/math'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useTimelineViewportStore } from '@/features/timeline/stores/timeline-viewport-store'
@@ -196,7 +198,7 @@ function blockedReason(item: TimelineItem): 'reversed' | 'composition' | 'kind' 
   return 'reversed'
 }
 
-function PanelNumberField({
+function SpeedKeyNumberField({
   label,
   value,
   min,
@@ -215,39 +217,21 @@ function PanelNumberField({
   compact?: boolean
   onCommit: (value: number) => void
 }) {
-  const [draft, setDraft] = useState(() => String(value))
-  useEffect(() => {
-    setDraft(String(value))
-  }, [value])
-  const commit = () => {
-    const parsed = Number(draft)
-    if (Number.isFinite(parsed)) onCommit(Math.min(max, Math.max(min, parsed)))
-    else setDraft(String(value))
-  }
   return (
     <label
       className={`flex ${compact ? 'h-5' : 'h-6'} shrink-0 items-center rounded border border-border/60 bg-background/80 px-1 text-[9px] text-muted-foreground`}
     >
       <span className="shrink-0">{label}</span>
-      <input
+      <DraftNumberField
         aria-label={label}
         className="ml-1 w-9 min-w-0 bg-transparent text-right font-mono text-[10px] tabular-nums text-foreground outline-none disabled:opacity-40"
         disabled={disabled}
         inputMode="decimal"
+        min={min}
+        max={max}
         step={step}
-        type="number"
-        value={draft}
-        onBlur={commit}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            event.stopPropagation()
-            setDraft(String(value))
-            event.currentTarget.blur()
-          }
-        }}
+        value={value}
+        onCommit={(next) => onCommit(clamp(next, min, max))}
       />
     </label>
   )
@@ -333,7 +317,7 @@ function CurveKeyRow({
       style={compact ? { scrollSnapAlign: 'start' } : undefined}
     >
       <span className="w-3 shrink-0 tabular-nums">{index + 1}</span>
-      <PanelNumberField
+      <SpeedKeyNumberField
         label={frameLabel}
         value={frame}
         min={0}
@@ -343,7 +327,7 @@ function CurveKeyRow({
         compact={compact}
         onCommit={onFrameCommit}
       />
-      <PanelNumberField
+      <SpeedKeyNumberField
         label={speedLabel}
         value={speed}
         min={MIN_CURVE_SPEED}
@@ -542,7 +526,7 @@ function SpeedCurvePanelBody({
       <div className="flex h-9 items-center gap-2 overflow-hidden border-b border-border px-2">
         <Gauge className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-xs font-medium">{label('editor.speedCurve.title')}</span>
-        <PanelNumberField
+        <SpeedKeyNumberField
           label={label('editor.speedCurve.peakSpeed')}
           value={peak}
           min={MIN_CURVE_SPEED}
@@ -550,7 +534,7 @@ function SpeedCurvePanelBody({
           step={0.1}
           onCommit={(value) => setPeak(clampCurveSpeed(value))}
         />
-        <PanelNumberField
+        <SpeedKeyNumberField
           label={label('editor.speedCurve.rampLength')}
           value={rampFrames}
           min={1}

@@ -18,10 +18,6 @@
     }
   },
   "projects": {
-    "legacyMigrationErrors": {
-      "retryStillFailing": "재시도에 {{count}}개 오류가 남아 있습니다.",
-      "failedCount": "{{count}}개 마이그레이션 오류"
-    },
     "list": {
       "movedToTrashCount": "{{count}}개 프로젝트를 휴지통으로 이동했습니다.",
       "selectedCount": "{{count}}개 선택됨",

@@ -1,13 +1,17 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { cn } from '@/shared/ui/cn'
 import { useLaneControl } from '../hooks/use-lane-control'
-import { clamp, type AutomationLane, type AutomationMode } from '../model/mixer-model'
+import {
+  clamp,
+  resolveSliderKeyValue,
+  shouldIgnoreSliderPointerDown,
+  type AutomationLane,
+  type AutomationMode,
+  type SliderLastPress,
+} from '../model/mixer-model'
 
 /** A grab this close (px) to the knob drags it from where it is instead of jumping to the pointer. */
 const KNOB_GRAB_PX = 10
-/** A press this soon (ms) and this close (px) after the previous one is the second press of a double-click. */
-const DOUBLE_PRESS_MS = 400
-const DOUBLE_PRESS_PX = 4
 
 interface LaneSliderProps {
   stripId: string
@@ -58,7 +62,7 @@ export const LaneSlider = memo(function LaneSlider({
   const knobRef = useRef<HTMLDivElement | null>(null)
   const fillRef = useRef<HTMLDivElement | null>(null)
   const offsetRef = useRef(0)
-  const lastPressRef = useRef({ at: -Infinity, x: 0, y: 0 })
+  const lastPressRef = useRef<SliderLastPress>({ at: -Infinity, x: 0, y: 0 })
   const vertical = orientation === 'vertical'
 
   const place = useCallback(
@@ -111,16 +115,7 @@ export const LaneSlider = memo(function LaneSlider({
     fromFraction(clamp(pointerFraction(event) + offsetRef.current, 0, 1))
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (locked || event.button !== 0) return
-    // The second press of a double-click leaves the value to the reset that follows.
-    const last = lastPressRef.current
-    lastPressRef.current = { at: event.timeStamp, x: event.clientX, y: event.clientY }
-    if (
-      event.timeStamp - last.at < DOUBLE_PRESS_MS &&
-      Math.hypot(event.clientX - last.x, event.clientY - last.y) <= DOUBLE_PRESS_PX
-    ) {
-      return
-    }
+    if (locked || shouldIgnoreSliderPointerDown(event, lastPressRef)) return
     event.preventDefault()
     event.stopPropagation()
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -145,15 +140,16 @@ export const LaneSlider = memo(function LaneSlider({
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const delta =
-      event.key === 'ArrowUp' || event.key === 'ArrowRight'
-        ? step
-        : event.key === 'ArrowDown' || event.key === 'ArrowLeft'
-          ? -step
-          : 0
-    if (delta === 0 || control.mode !== 'free') return
+    if (control.mode !== 'free') return
+    const next = resolveSliderKeyValue(event, control.displayValue, {
+      min,
+      max,
+      step,
+      resetValue,
+    })
+    if (next === null) return
     event.preventDefault()
-    control.commit(Math.round(clamp(control.displayValue + delta, min, max) / step) * step)
+    control.commit(Math.round(next / step) * step)
   }
 
   const percent = toFraction(control.displayValue) * 100

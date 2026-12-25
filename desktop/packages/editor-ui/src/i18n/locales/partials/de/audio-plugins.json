@@ -17,7 +17,6 @@
       "noParameters": "Keine automatisierbaren Parameter verfügbar.",
       "reloadSlot": "Plugin neu laden",
       "crashedBadge": "Abgestürzt (umgangen)",
-      "bypassedBadge": "Umgangen",
       "openScanner": "Plugin-Scanner…"
     },
     "pdc": {

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CompositionInputProps } from '@/types/export'
-import type { TimelineItem } from '@/types/timeline'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { appendVirtualTranscriptCaptionTrack } from '@/features/media-library/utils/caption-items'
+import { buildSubtitleCues } from '@/infrastructure/export/embedded-subtitle-export'
 import {
   detectTranscriptSubtitles,
   prepareSubtitleExport,
@@ -195,6 +197,77 @@ describe('export subtitles', () => {
     const captionText = { id: 'c1', type: 'text', textRole: 'caption', text: 'Cap' } as unknown as TimelineItem
     expect(detectTranscriptSubtitles([plainTitle])).toBe(false)
     expect(detectTranscriptSubtitles([plainTitle, captionText])).toBe(true)
+  })
+
+  it('skips disabled subtitle, caption-text, and transcript-bearing items across caption export helpers', () => {
+    const disabledSubtitle = {
+      id: 'sub-off',
+      type: 'subtitle',
+      trackId: 'captions',
+      from: 0,
+      durationInFrames: 60,
+      enabled: false,
+      source: { type: 'subtitle-import', fileName: 'a.srt' },
+      cues: [{ id: 'c1', startSeconds: 0, endSeconds: 1, text: 'Disabled sub' }],
+    } as unknown as TimelineItem
+    const disabledCaptionText = {
+      id: 'cap-off',
+      type: 'text',
+      textRole: 'caption',
+      trackId: 'captions',
+      from: 0,
+      durationInFrames: 60,
+      enabled: false,
+      text: 'Disabled caption',
+    } as unknown as TimelineItem
+    const disabledVideo = {
+      id: 'vid-off',
+      type: 'video',
+      trackId: 'v1',
+      mediaId: 'm1',
+      from: 0,
+      durationInFrames: 60,
+      sourceStart: 0,
+      sourceEnd: 60,
+      sourceFps: 30,
+      enabled: false,
+      transcriptCaptions: {
+        type: 'transcript',
+        enabled: true,
+        mediaId: 'm1',
+        cues: [{ id: 'tc1', startSeconds: 0, endSeconds: 1, text: 'Hidden transcript' }],
+      },
+    } as unknown as TimelineItem
+
+    expect(detectTranscriptSubtitles([disabledSubtitle, disabledCaptionText, disabledVideo])).toBe(false)
+    expect(
+      buildSubtitleCues({
+        fps: 30,
+        durationInFrames: 120,
+        tracks: [{ id: 'captions', visible: true, items: [disabledSubtitle, disabledCaptionText] }],
+      } as unknown as CompositionInputProps),
+    ).toEqual([])
+
+    const virtualTracks = appendVirtualTranscriptCaptionTrack(
+      [
+        {
+          id: 'v1',
+          name: 'V1',
+          kind: 'video',
+          visible: true,
+          muted: false,
+          solo: false,
+          locked: false,
+          height: 60,
+          order: 0,
+          items: [disabledVideo],
+        } as unknown as TimelineTrack,
+      ],
+      30,
+      1920,
+      1080,
+    )
+    expect(virtualTracks).toHaveLength(1)
   })
 
   it('writes the sidecar through the engine beside the video', async () => {

@@ -34,7 +34,13 @@
       "shadowFitCamera": "Adapter à la caméra",
       "parent": "Calque parent",
       "noParent": "Aucun",
-      "name": "Nom de la lumière"
+      "name": "Nom de la lumière",
+      "defaultNames": {
+        "point": "Lumière ponctuelle",
+        "spot": "Projecteur",
+        "directional": "Lumière directionnelle",
+        "ambient": "Lumière ambiante"
+      }
     },
     "extrusion": {
       "title": "Extrusion 3D",

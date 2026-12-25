@@ -105,5 +105,3 @@ export async function setSpeedCurve(
     notifyRefusedChange(error)
   }
 }
-
-export const applySpeedCurve = setSpeedCurve

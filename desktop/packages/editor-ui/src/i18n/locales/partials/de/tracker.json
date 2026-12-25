@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Genauigkeit {{percent}}%",
-      "occluded": "Verdeckt",
       "tracking": "Tracke Frame {{frame}}"
     }
   }

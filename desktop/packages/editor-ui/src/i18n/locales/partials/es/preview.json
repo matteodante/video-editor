@@ -65,14 +65,7 @@
       "volume": "Volumen"
     },
     "stage": {
-      "loadingMedia": "Cargando medios…",
       "videoPreview": "Previsualización de vídeo",
-      "emptyTitle": "Aún no hay nada en la línea de tiempo",
-      "emptyDescription": "Importa medios, arrastra un clip a la línea de tiempo y pulsa Espacio para previsualizar.",
-      "gradeComparisonSplit": "Comparación de etalonaje dividida",
-      "gradeComparisonBefore": "Antes",
-      "gradeComparisonAfter": "Después",
-      "gradeComparisonWipe": "Ajustar la comparación dividida",
       "selectLayer": "Seleccionar capa"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Soltar en la línea de tiempo",
       "compoundClipsTimeline": "Los clips compuestos siguen funcionando mejor en la línea de tiempo.",
-      "presetsTimeline": "Los preajustes de texto y forma siguen funcionando mejor en la línea de tiempo.",
       "adjustmentLayersTimeline": "Las capas de ajuste se aplican a todo el fotograma; colócalas en la línea de tiempo.",
       "placeLayerDescription": "Coloca esta capa en la posición de soltado.",
       "dropOneItem": "Suelta un elemento",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Renderizar vista previa",
-        "renderInOut": "Renderizar de entrada a salida",
-        "renderTimeline": "Renderizar toda la línea de tiempo",
         "clear": "Eliminar la vista previa renderizada",
         "shortcut": "Renderizar vista previa (de entrada a salida, o toda la línea de tiempo)",
         "rendering": "Renderizando vista previa {{percent}} %",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Ir a tiempo o fotograma",
       "switchToTimecode": "Cambiar a código de tiempo",
       "switchToFrames": "Cambiar a fotogramas"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "la capa de origen",
+      "positionLinkedGuidance": "La posición está vinculada a {{source}}. Selecciona {{source}} en Capas para moverla o usa el control de vínculo de Posición para desvincularla."
     }
   }
 }

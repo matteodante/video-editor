@@ -113,16 +113,17 @@
       "animateSelectedClip": "Animar «{{name}}» en Motion",
       "animateSelectedClips": "Animar {{count}} clips en Motion",
       "newEmptyComposition": "Nueva comp. vacía",
-      "emptyWithClipDescription": "Convierte el clip seleccionado en Main en una composición Motion o empieza desde cero."
+      "emptyWithClipDescription": "Convierte el clip seleccionado en Main en una composición Motion o empieza desde cero.",
+      "layerName": "Nombre de capa",
+      "nullObjectNonRendering": "Objeto nulo (no se renderiza)",
+      "parentForLayer": "Elemento principal para {{name}}",
+      "parentPickWhipForLayer": "Enlazador principal para {{name}}",
+      "parentPickWhipHelp": "Arrastra a una capa principal. Mayús: ajustar posición. Alt: usar pose local. Ctrl/Cmd+clic: desvincular.",
+      "shiftToggleAllLayers": "Mayús+clic para expandir o contraer todas las capas"
     },
     "miniTimeline": {
       "inPoint": "Punto de entrada",
       "outPoint": "Punto de salida"
-    },
-    "animateTimeline": {
-      "label": "Línea de tiempo de animación",
-      "noClip": "No hay clips para animar",
-      "animatedClip": "Animado"
     },
     "colorTimeline": {
       "label": "Línea de tiempo de color",
@@ -294,14 +295,6 @@
       "descriptionProperty": "¿Borrar los fotogramas clave de {{property}} de {{count}} elemento(s) seleccionado(s)?",
       "descriptionAll": "¿Borrar todos los fotogramas clave de {{count}} elemento(s) seleccionado(s)?"
     },
-    "projectUpgradeDialog": {
-      "title": "Actualizar el proyecto antes de abrirlo",
-      "versionMismatch": "<strong>{{projectName}}</strong> se guardó con el esquema de proyecto v{{storedSchemaVersion}}, pero esta versión espera v{{currentSchemaVersion}}.",
-      "explanation": "Video Editor puede actualizarlo antes de cargar el editor. Primero se creará una copia de seguridad previa a la actualización para que puedas restaurar los datos antiguos si algo no va bien.",
-      "backupCopy": "Copia de seguridad: <strong>{{backupName}}</strong>",
-      "creatingBackup": "Creando copia de seguridad...",
-      "confirm": "Crear copia y actualizar"
-    },
     "autoSave": {
       "failed": "Error al guardar automáticamente",
       "finishCurrentEdit": "Termina la edición actual antes de guardar o exportar.",
@@ -392,7 +385,9 @@
       "dockToPreview": "Acoplar a la vista previa",
       "expandFullColumn": "Expandir columna completa",
       "showPanel": "Mostrar panel de propiedades",
-      "clipsSelected": "{{count}} clips seleccionados"
+      "clipsSelected": "{{count}} clips seleccionados",
+      "composition": "Composición",
+      "layer": "Capa"
     },
     "markerPanel": {
       "notFound": "Marcador no encontrado",
@@ -417,7 +412,6 @@
       "canvas": "Lienzo",
       "swap": "Intercambiar",
       "background": "Fondo",
-      "resetToBlack": "Restablecer a negro",
       "duration": "Duración",
       "compositionDuration": "Duración de comp.",
       "switchToSeconds": "Cambiar a segundos",
@@ -426,23 +420,21 @@
       "frameRate": "Velocidad de fotogramas",
       "totalFrames": "Fotogramas totales",
       "composition": "Composición",
-      "matchProject": "Ajustar al proyecto",
-      "matchProjectBackground": "Ajustar al fondo del proyecto"
+      "matchProject": "Ajustar al proyecto"
     },
     "clipPanel": {
-      "tabVideo": "Vídeo",
       "tabAudio": "Audio",
       "tabEffects": "Efectos",
       "adjustmentLayerHint": "Los efectos en capas de ajuste se aplican a todos los elementos de las pistas inferiores.",
       "tabText": "Texto",
       "tabAnimation": "Animación",
       "tabShape": "Forma",
-      "tabProperties": "Propiedades",
-      "tabController": "Objeto nulo",
       "tabAnimate": "Animar",
       "effectControls": "Controles de efectos",
       "browseEffectsAndPresets": "Explorar efectos y ajustes preestablecidos",
-      "timeAndMotionBlur": "Tiempo y desenfoque de movimiento"
+      "timeAndMotionBlur": "Tiempo y desenfoque de movimiento",
+      "content": "Contenido",
+      "tabSubtitles": "Subtítulos"
     },
     "gifSection": {
       "animation": "Animación",
@@ -600,7 +592,6 @@
       "maskTypeClip": "Recorte (bordes duros)",
       "maskTypeAlpha": "Alfa (bordes suaves)",
       "feather": "Difuminado",
-      "resetFeather": "Restablecer a 10px",
       "resetToDefault": "Restablecer valor predeterminado",
       "invert": "Invertir",
       "pathLocked": "Quita los fotogramas clave del trazado antes de cambiar sus puntos.",
@@ -860,8 +851,6 @@
       "collapsePanel": "Contraer panel",
       "expandPanel": "Expandir panel",
       "keyframeEditor": "Editor de fotogramas clave",
-      "hideKeyframeEditor": "Ocultar editor de fotogramas clave",
-      "showKeyframeEditor": "Mostrar editor de fotogramas clave",
       "templates": "Plantillas",
       "textGroupSingle": "Simple",
       "textGroupTwoSpans": "2 fragmentos",
@@ -978,7 +967,6 @@
       "engine": "Motor",
       "engineSupportDetails": "Detalles de compatibilidad del motor TTS",
       "kokoroDescription": "Voces en inglés con WebGPU.",
-      "supertonicDescription": "Voces ONNX locales en 31 idiomas con WebGPU o WASM.",
       "supportedLanguages": "Idiomas compatibles: {{languages}}.",
       "kokoroOption": "Kokoro (inglés, WebGPU)",
       "mossOption": "MOSS Nano (20 idiomas, CPU)",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "Espacio de trabajo de etalonaje",
-      "dockTitle": "Color",
       "emptyState": "Selecciona un clip para etalonar",
       "adjustmentLayerLabel": "Etalonaje"
     },
@@ -1190,6 +1177,9 @@
         "color": "Color",
         "luminosity": "Luminosidad"
       }
+    },
+    "textProperties": {
+      "scale": "Escala"
     }
   },
   "audioEq": {

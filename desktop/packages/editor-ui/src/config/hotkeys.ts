@@ -877,14 +877,27 @@ export function parseHotkeyImportDocument(source: unknown): HotkeyImportResult {
 }
 
 const SELECT_WIDGET_SELECTOR = '[role="combobox"], [role="listbox"], [role="option"]';
-// A list takes plain keys for its own type-ahead; Ctrl+Z and Ctrl+S still belong to the editor.
-function isKeyboardEventInSelectWidget(event: KeyboardEvent): boolean {
-  const inWidget = event.target instanceof Element && event.target.closest(SELECT_WIDGET_SELECTOR);
-  return Boolean(inWidget) && !event.ctrlKey && !event.metaKey;
+const SLIDER_WIDGET_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  '0',
+  'Backspace',
+]);
+// A list takes plain keys for its own type-ahead; a slider owns arrows, Home/End, 0 and Backspace.
+// Ctrl+Z and Ctrl+S still belong to the editor.
+export function isKeyboardEventInInteractiveWidget(event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey) return false;
+  if (!(event.target instanceof Element)) return false;
+  if (event.target.closest(SELECT_WIDGET_SELECTOR)) return true;
+  return Boolean(event.target.closest('[role="slider"]')) && SLIDER_WIDGET_KEYS.has(event.key);
 }
 
 export const HOTKEY_OPTIONS = {
   enableOnFormTags: false,
   preventDefault: true,
-  ignoreEventWhen: isKeyboardEventInSelectWidget,
+  ignoreEventWhen: isKeyboardEventInInteractiveWidget,
 } as const;

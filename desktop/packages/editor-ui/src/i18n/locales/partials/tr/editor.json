@@ -113,16 +113,17 @@
       "animateSelectedClip": "“{{name}}” klibini Motion'da canlandır",
       "animateSelectedClips": "{{count}} klibi Motion'da canlandır",
       "newEmptyComposition": "Yeni boş komp.",
-      "emptyWithClipDescription": "Main zaman çizelgesindeki seçili klibi Motion kompozisyonuna dönüştürün veya boş bir sahneyle başlayın."
+      "emptyWithClipDescription": "Main zaman çizelgesindeki seçili klibi Motion kompozisyonuna dönüştürün veya boş bir sahneyle başlayın.",
+      "layerName": "Katman adı",
+      "nullObjectNonRendering": "Boş Nesne (render edilmez)",
+      "parentForLayer": "{{name}} için üst katman",
+      "parentPickWhipForLayer": "{{name}} için üst katman bağlayıcı",
+      "parentPickWhipHelp": "Üst katmana sürükleyin. Shift: konumu hizala. Alt: yerel pozu kullan. Ctrl/Cmd+tıkla: ayır.",
+      "shiftToggleAllLayers": "Tüm katmanları açmak veya daraltmak için Shift+tıklayın"
     },
     "miniTimeline": {
       "inPoint": "Giriş noktası",
       "outPoint": "Çıkış noktası"
-    },
-    "animateTimeline": {
-      "label": "Animasyon zaman çizelgesi",
-      "noClip": "Animasyon için klip yok",
-      "animatedClip": "Animasyonlu"
     },
     "colorTimeline": {
       "label": "Renk zaman çizelgesi",
@@ -294,14 +295,6 @@
       "descriptionProperty": "{{count}} seçili öğeden {{property}} anahtar kareleri temizlensin mi?",
       "descriptionAll": "{{count}} seçili öğeden tüm anahtar kareler temizlensin mi?"
     },
-    "projectUpgradeDialog": {
-      "title": "Açmadan Önce Projeyi Yükselt",
-      "versionMismatch": "<strong>{{projectName}}</strong> proje şeması v{{storedSchemaVersion}} ile kaydedilmiş, ancak bu sürüm v{{currentSchemaVersion}} bekliyor.",
-      "explanation": "Video Editor, editörü yüklemeden önce projeyi sizin için yükseltebilir. Bir şey ters görünürse eski veriye dönebilmeniz için önce yükseltme öncesi bir yedek oluşturulur.",
-      "backupCopy": "Yedek kopya: <strong>{{backupName}}</strong>",
-      "creatingBackup": "Yedek Oluşturuluyor...",
-      "confirm": "Yedek Oluştur ve Yükselt"
-    },
     "autoSave": {
       "failed": "Otomatik kaydetme başarısız",
       "finishCurrentEdit": "Kaydetmeden veya dışa aktarmadan önce geçerli düzenlemeyi tamamlayın.",
@@ -392,7 +385,9 @@
       "dockToPreview": "Önizlemeye sabitle",
       "expandFullColumn": "Tam sütuna genişlet",
       "showPanel": "Özellikler Panelini Göster",
-      "clipsSelected": "{{count}} klip seçildi"
+      "clipsSelected": "{{count}} klip seçildi",
+      "composition": "Kompozisyon",
+      "layer": "Katman"
     },
     "markerPanel": {
       "notFound": "İşaretçi bulunamadı",
@@ -417,7 +412,6 @@
       "canvas": "Tuval",
       "swap": "Değiştir",
       "background": "Arka plan",
-      "resetToBlack": "Siyaha sıfırla",
       "duration": "Süre",
       "compositionDuration": "Kompozisyon Süresi",
       "switchToSeconds": "Saniyeye geç",
@@ -426,23 +420,21 @@
       "frameRate": "Kare Hızı",
       "totalFrames": "Toplam Kare",
       "composition": "Kompozisyon",
-      "matchProject": "Projeye uydur",
-      "matchProjectBackground": "Proje arka planına uydur"
+      "matchProject": "Projeye uydur"
     },
     "clipPanel": {
-      "tabVideo": "Video",
       "tabAudio": "Ses",
       "tabEffects": "Efektler",
       "adjustmentLayerHint": "Ayar katmanlarındaki efektler, alttaki izlerdeki tüm öğelere uygulanır.",
       "tabText": "Metin",
       "tabAnimation": "Animasyon",
       "tabShape": "Şekil",
-      "tabProperties": "Özellikler",
-      "tabController": "Boş nesne",
       "tabAnimate": "Canlandır",
       "effectControls": "Efekt Kontrolleri",
       "browseEffectsAndPresets": "Efektlere ve Hazır Ayarlara Göz At",
-      "timeAndMotionBlur": "Zaman ve Hareket Bulanıklığı"
+      "timeAndMotionBlur": "Zaman ve Hareket Bulanıklığı",
+      "content": "İçerik",
+      "tabSubtitles": "Altyazılar"
     },
     "gifSection": {
       "animation": "Animasyon",
@@ -600,7 +592,6 @@
       "maskTypeClip": "Klip (Sert kenarlar)",
       "maskTypeAlpha": "Alfa (Yumuşak kenarlar)",
       "feather": "Yumuşatma",
-      "resetFeather": "10px'e sıfırla",
       "resetToDefault": "Varsayılana sıfırla",
       "invert": "Ters çevir",
       "pathLocked": "Bu yolun noktalarını değiştirmeden önce yol anahtar karelerini kaldırın.",
@@ -860,8 +851,6 @@
       "collapsePanel": "Paneli daralt",
       "expandPanel": "Paneli genişlet",
       "keyframeEditor": "Anahtar kare düzenleyici",
-      "hideKeyframeEditor": "Anahtar kare düzenleyiciyi gizle",
-      "showKeyframeEditor": "Anahtar kare düzenleyiciyi göster",
       "templates": "Şablonlar",
       "textGroupSingle": "Tek",
       "textGroupTwoSpans": "2 aralık",
@@ -1005,7 +994,6 @@
         "savedNoTrack": "\"{{fileName}}\" kaydedildi ancak kullanılabilir ses izi yok."
       },
       "supertonicUnsupported": "Yerel Supertonic TTS çalışma zamanı bu sistemde kullanılamıyor.",
-      "supertonicDescription": "WebGPU veya WASM üzerinde 31 dilde yerel ONNX sesleri.",
       "supertonicOption": "Supertonic 3 (31 dil, yerel ONNX)",
       "language": "Dil",
       "autoDetectLanguage": "Otomatik algıla",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "Renk düzenleme çalışma alanı",
-      "dockTitle": "Renk",
       "emptyState": "Renk düzenlemek için bir klip seçin",
       "adjustmentLayerLabel": "Renk düzenleme"
     },
@@ -1190,6 +1177,9 @@
         "color": "Renk",
         "luminosity": "Parlaklık"
       }
+    },
+    "textProperties": {
+      "scale": "Ölçek"
     }
   },
   "audioEq": {

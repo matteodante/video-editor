@@ -65,14 +65,7 @@
       "volume": "Volume"
     },
     "stage": {
-      "loadingMedia": "Loading Media",
       "videoPreview": "Video Preview",
-      "emptyTitle": "Nothing on the timeline yet",
-      "emptyDescription": "Import media, drag a clip to the timeline, then press Space to preview.",
-      "gradeComparisonSplit": "Split grade comparison",
-      "gradeComparisonBefore": "Before",
-      "gradeComparisonAfter": "After",
-      "gradeComparisonWipe": "Adjust split comparison",
       "selectLayer": "Select Layer"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Drop on timeline",
       "compoundClipsTimeline": "Compound clips still place best on the timeline.",
-      "presetsTimeline": "Text and shape presets still place best on the timeline.",
       "adjustmentLayersTimeline": "Adjustment layers apply to the whole frame — place them on the timeline.",
       "placeLayerDescription": "Place this layer at the drop position.",
       "dropOneItem": "Drop one item",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Render preview",
-        "renderInOut": "Render In to Out",
-        "renderTimeline": "Render the whole timeline",
         "clear": "Delete rendered preview",
         "shortcut": "Render preview (In to Out, or the whole timeline)",
         "rendering": "Rendering preview {{percent}}%",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Go to time or frame",
       "switchToTimecode": "Switch to timecode",
       "switchToFrames": "Switch to frames"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "the source layer",
+      "positionLinkedGuidance": "Position is linked to {{source}}. Select {{source}} in Layers to move it, or use Position's link control to unlink."
     }
   }
 }

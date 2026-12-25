@@ -3,6 +3,7 @@ import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { Transition } from '@/types/transition'
 import type { ItemPatchEntry } from '../shared'
+import { hasActiveTimeRemap } from '@/shared/utils/media-utils'
 import { getLinkedItemIds } from '../../../utils/linked-items'
 
 const DURATION_MATCH_TOLERANCE_FRAMES = 2
@@ -54,24 +55,11 @@ export interface WrapperRipplePlan {
   readonly itemFromDeltas: Map<string, number>
 }
 
-function readItemKeyframes(
-  lookup: KeyframesLookup,
-  itemId: string,
-): ItemKeyframes | null | undefined {
-  if (lookup instanceof Map) return lookup.get(itemId)
-  return (lookup as Record<string, ItemKeyframes | undefined>)[itemId]
-}
-
 export function hasActiveTimeRemapOnItem(
   item: TimelineItem,
   keyframesByItemId: KeyframesLookup,
 ): boolean {
-  if (item.type !== 'composition') return false
-  if (item.timeRemap !== undefined) return true
-  const entry = readItemKeyframes(keyframesByItemId, item.id)
-  return Boolean(
-    entry?.properties.some((prop) => prop.property === 'timeRemap' && prop.keyframes.length > 0),
-  )
+  return hasActiveTimeRemap(item, keyframesByItemId)
 }
 
 function lockedTrackIdSet(tracks: readonly TimelineTrack[]): Set<string> {

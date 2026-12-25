@@ -12,6 +12,7 @@ import {
   isTimelineMultiSelectModifier,
   resolveTimelineItemClickSelection,
 } from './timeline-item/post-drag-click-guard'
+import { getFramePositionStyle } from './timeline-item/timeline-item-geometry'
 import {
   buildTimelineDensityBuckets,
   findTimelineDensityBucketItem,
@@ -25,10 +26,6 @@ interface TimelineDensityOverviewProps {
   selectedItemIds: ReadonlySet<string>
   trackLocked: boolean
   trackHidden: boolean
-}
-
-function getFramePositionStyle(frame: number): string {
-  return `calc(${frame} * var(--timeline-percent-per-frame, 0%))`
 }
 
 function getBucketColorClasses(item: TimelineItem): string {

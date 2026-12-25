@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Trava {{percent}}%",
-      "occluded": "Ocluído",
       "tracking": "Rastreando quadro {{frame}}"
     }
   }

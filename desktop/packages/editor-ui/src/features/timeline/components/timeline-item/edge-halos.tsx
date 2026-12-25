@@ -1,9 +1,6 @@
 import { memo } from 'react'
+import { getFramePositionStyle } from './timeline-item-geometry'
 import { CONSTRAINED_COLORS, FREE_COLORS, type ActiveEdgeState } from './trim-constants'
-
-function getFramePositionStyle(frame: number): string {
-  return `calc(${frame} * var(--timeline-percent-per-frame, 0%))`
-}
 
 interface EdgeHalosProps {
   activeEdges: ActiveEdgeState | null

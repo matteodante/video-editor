@@ -692,13 +692,9 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       }
     }
 
-    return {
-      title: 'Bus 1',
-      targetLabel: 'Bus 1',
-      busEq: busAudioEq,
-      eqEnabled: busAudioEq?.enabled !== false,
-    }
-  }, [busAudioEq, eqPanelTarget, mixerSourceTracks])
+    const defaultBusLabel = t('audioMixer.busDefaultName', { number: 1 })
+    return { title: defaultBusLabel, targetLabel: defaultBusLabel, busEq: busAudioEq, eqEnabled: busAudioEq?.enabled !== false }
+  }, [busAudioEq, eqPanelTarget, mixerSourceTracks, t])
 
   useEffect(() => {
     if (eqPanelTarget && !eqPanelDescriptor) {

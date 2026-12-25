@@ -21,6 +21,8 @@ import {
   type PendingTranscriptionDownload,
 } from '@/studio/transcription/transcription-download-gate'
 import { createLogger } from '@/shared/logging/logger'
+import { clampFinite as clampNumber } from '@/shared/utils/math'
+import { formatCompactSeconds as formatSeconds } from '@/shared/utils/time-utils'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore } from '../stores/items-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
@@ -58,17 +60,6 @@ interface ReviewWaveformModel {
   sourceDuration: number
   sourceEnd: number
   sourceStart: number
-}
-
-function formatSeconds(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0.0s'
-  if (seconds < 10) return `${seconds.toFixed(1)}s`
-  return `${Math.round(seconds)}s`
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min
-  return Math.max(min, Math.min(max, value))
 }
 
 function SettingControl({

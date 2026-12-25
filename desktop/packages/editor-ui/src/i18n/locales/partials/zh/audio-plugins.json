@@ -17,7 +17,6 @@
       "noParameters": "没有可自动化的公开参数。",
       "reloadSlot": "重新加载插件",
       "crashedBadge": "已崩溃（已旁通）",
-      "bypassedBadge": "已旁通",
       "openScanner": "插件扫描器…"
     },
     "pdc": {

@@ -6,6 +6,7 @@ import {
   baseParticleColorOf,
   commitParticleEditBundle,
   evaluateParticleConfigAtFrame,
+  reconcileAnimatedParticleConfigEdit,
   reconcileParticleSizeStops,
 } from '../properties-sidebar/clip-panel/particles-section'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
@@ -291,5 +292,52 @@ describe('particle config normalization & curve helpers', () => {
     expect(colors).toHaveLength(2)
     expect(buildColorRampCss(colors)).toContain('linear-gradient')
     expect(removeColorStop(colors, 1)).toHaveLength(1)
+  })
+
+  it('preserves base values of animated scalar particle fields when editing an unrelated field', () => {
+    const primary = {
+      id: 'layer-p1',
+      type: 'shape',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 120,
+      label: 'Particles',
+    } as unknown as TimelineItem
+    const baseConfig = {
+      ...DEFAULT_PARTICLE_SYSTEM_CONFIG,
+      birthRate: 20,
+      lifetimeSec: 1.5,
+      initialSpeed: 100,
+    }
+    // Frame-evaluated values differ from stored base values because birthRate is keyframed.
+    const shownConfig = {
+      ...baseConfig,
+      birthRate: 250,
+    }
+    // User edits an unrelated field (emitterSpreadDeg) starting from shownConfig.
+    const next = {
+      ...shownConfig,
+      emitterSpreadDeg: 45,
+    }
+    const { storedNext, keyOps } = reconcileAnimatedParticleConfigEdit({
+      primary,
+      kfs: {
+        itemId: 'layer-p1',
+        properties: [
+          {
+            property: 'particleBirthRate',
+            keyframes: [{ id: 'k1', frame: 0, value: 250, easing: 'linear' }],
+          },
+        ],
+      },
+      baseConfig,
+      shownConfig,
+      next,
+      frame: 10,
+    })
+
+    expect(keyOps).toEqual([])
+    expect(storedNext.birthRate).toBe(20)
+    expect(storedNext.emitterSpreadDeg).toBe(45)
   })
 })

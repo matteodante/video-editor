@@ -9,6 +9,9 @@ import {
   FADER_MAX_DB,
   FADER_MIN_DB,
   formatDb,
+  resolveSliderKeyValue,
+  shouldIgnoreSliderPointerDown,
+  type SliderLastPress,
 } from '../model/mixer-model'
 import { LoudnessReadout, type LoudnessField } from './loudness-readout'
 import { PeakMeter } from './peak-meter'
@@ -60,6 +63,7 @@ export const MasterStrip = memo(function MasterStrip() {
   const setMasterBusDb = usePlaybackStore((s) => s.setMasterBusDb)
   const [draftDb, setDraftDb] = useState<number | null>(null)
   const trackRef = useRef<HTMLDivElement | null>(null)
+  const lastPressRef = useRef<SliderLastPress>({ at: -Infinity, x: 0, y: 0 })
 
   const committedDb = clamp(masterBusDb, FADER_MIN_DB, FADER_MAX_DB)
   const shownDb = draftDb ?? committedDb
@@ -102,8 +106,9 @@ export const MasterStrip = memo(function MasterStrip() {
   }, [committedDb])
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (shouldIgnoreSliderPointerDown(event, lastPressRef)) return
     event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
     const next = dbFromPointer(event.clientY)
     dragRef.current?.start(next)
     setDraftDb(next)
@@ -132,19 +137,13 @@ export const MasterStrip = memo(function MasterStrip() {
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const big = event.shiftKey ? 5 : 1
-    let next: number | null = null
-    if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
-      next = shownDb + MASTER_FADER_STEP_DB * big
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
-      next = shownDb - MASTER_FADER_STEP_DB * big
-    } else if (event.key === 'Home') {
-      next = FADER_MIN_DB
-    } else if (event.key === 'End') {
-      next = FADER_MAX_DB
-    } else if (event.key === '0' || event.key === 'Backspace') {
-      next = 0
-    }
+    const next = resolveSliderKeyValue(event, shownDb, {
+      min: FADER_MIN_DB,
+      max: FADER_MAX_DB,
+      step: MASTER_FADER_STEP_DB,
+      shiftMultiplier: 5,
+      resetValue: 0,
+    })
     if (next === null) return
     event.preventDefault()
     commitMasterDb(next)

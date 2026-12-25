@@ -258,6 +258,14 @@
           "title": "Motor nativo pronto",
           "detail": "O motor nativo está pronto para renderizar e codificar esta composição diretamente no disco."
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "A exportação somente de áudio não é compatível com o exportador nativo. Escolha um formato de vídeo.",
+        "deliveryCodecUnsupported": "O codec de entrega selecionado ({{codec}}) não é compatível com o exportador nativo.",
+        "invalidResolution": "Resolução inválida",
+        "invalidFps": "Taxa de quadros inválida (deve ser de 1 a 120)",
+        "containerUnsupported": "O formato {{container}} selecionado não é compatível com o exportador nativo. Tente outro formato ou codec.",
+        "noSupportedVideoCodecs": "Nenhum codec de vídeo compatível está disponível no exportador nativo"
       }
     }
   }

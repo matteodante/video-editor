@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Bloqueo {{percent}}%",
-      "occluded": "Ocluido",
       "tracking": "Rastreando fotograma {{frame}}"
     }
   }

@@ -65,14 +65,7 @@
       "volume": "Ses düzeyi"
     },
     "stage": {
-      "loadingMedia": "Medya yükleniyor",
       "videoPreview": "Video önizlemesi",
-      "emptyTitle": "Zaman çizelgesinde henüz bir şey yok",
-      "emptyDescription": "Medya içe aktarın, bir klibi zaman çizelgesine sürükleyin, ardından önizlemek için Boşluk tuşuna basın.",
-      "gradeComparisonSplit": "Bölünmüş renk düzenleme karşılaştırması",
-      "gradeComparisonBefore": "Önce",
-      "gradeComparisonAfter": "Sonra",
-      "gradeComparisonWipe": "Bölünmüş karşılaştırmayı ayarla",
       "selectLayer": "Katman Seç"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Zaman çizelgesine bırak",
       "compoundClipsTimeline": "Bileşik klipler hâlâ en iyi zaman çizelgesine yerleşir.",
-      "presetsTimeline": "Metin ve şekil ön ayarları hâlâ en iyi zaman çizelgesine yerleşir.",
       "adjustmentLayersTimeline": "Ayar katmanları tüm kareye uygulanır — bunları zaman çizelgesine yerleştirin.",
       "placeLayerDescription": "Bu katmanı bırakma konumuna yerleştirin.",
       "dropOneItem": "Bir öğe bırak",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Önizlemeyi işle",
-        "renderInOut": "Girişten çıkışa işle",
-        "renderTimeline": "Tüm zaman çizelgesini işle",
         "clear": "İşlenmiş önizlemeyi sil",
         "shortcut": "Önizlemeyi işle (girişten çıkışa veya tüm zaman çizelgesi)",
         "rendering": "Önizleme işleniyor %{{percent}}",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Zaman veya kareye git",
       "switchToTimecode": "Zaman koduna geç",
       "switchToFrames": "Karelere geç"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "kaynak katman",
+      "positionLinkedGuidance": "Konum {{source}} katmanına bağlı. Taşımak için Katmanlar bölümünden {{source}} öğesini seçin veya bağlantıyı kaldırmak için Konum bağlantı denetimini kullanın."
     }
   }
 }

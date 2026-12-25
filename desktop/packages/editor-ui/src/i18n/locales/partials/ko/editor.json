@@ -113,16 +113,17 @@
       "animateSelectedClip": "Motion에서 “{{name}}” 애니메이션",
       "animateSelectedClips": "Motion에서 클립 {{count}}개 애니메이션",
       "newEmptyComposition": "빈 컴포지션",
-      "emptyWithClipDescription": "선택한 Main 타임라인 클립을 Motion 컴포지션으로 변환하거나 빈 컴포지션으로 시작하세요."
+      "emptyWithClipDescription": "선택한 Main 타임라인 클립을 Motion 컴포지션으로 변환하거나 빈 컴포지션으로 시작하세요.",
+      "layerName": "레이어 이름",
+      "nullObjectNonRendering": "널 오브젝트(렌더링되지 않음)",
+      "parentForLayer": "{{name}}의 부모",
+      "parentPickWhipForLayer": "{{name}}의 부모 픽윕",
+      "parentPickWhipHelp": "부모 레이어로 드래그하세요. Shift: 위치 맞추기. Alt: 로컬 포즈 사용. Ctrl/Cmd+클릭: 연결 해제.",
+      "shiftToggleAllLayers": "Shift+클릭으로 모든 레이어 펼치기 또는 접기"
     },
     "miniTimeline": {
       "inPoint": "인 포인트",
       "outPoint": "아웃 포인트"
-    },
-    "animateTimeline": {
-      "label": "애니메이트 타임라인",
-      "noClip": "애니메이트할 클립이 없습니다",
-      "animatedClip": "애니메이션 있음"
     },
     "colorTimeline": {
       "label": "컬러 타임라인",
@@ -294,14 +295,6 @@
       "descriptionProperty": "선택한 {{count}}개 항목에서 {{property}} 키프레임을 지우시겠습니까?",
       "descriptionAll": "선택한 {{count}}개 항목에서 모든 키프레임을 지우시겠습니까?"
     },
-    "projectUpgradeDialog": {
-      "title": "열기 전에 프로젝트 업그레이드",
-      "versionMismatch": "<strong>{{projectName}}</strong>은(는) 프로젝트 스키마 v{{storedSchemaVersion}}으로 저장되었지만 이 빌드는 v{{currentSchemaVersion}}을(를) 필요로 합니다.",
-      "explanation": "Video Editor은 편집기를 로드하기 전에 업그레이드할 수 있습니다. 문제가 있을 경우 이전 데이터를 복원할 수 있도록 먼저 업그레이드 전 백업이 생성됩니다.",
-      "backupCopy": "백업 사본: <strong>{{backupName}}</strong>",
-      "creatingBackup": "백업 생성 중...",
-      "confirm": "백업 생성 후 업그레이드"
-    },
     "autoSave": {
       "failed": "자동 저장 실패",
       "finishCurrentEdit": "저장하거나 내보내기 전에 현재 편집을 완료하세요.",
@@ -392,7 +385,9 @@
       "dockToPreview": "미리보기에 도킹",
       "expandFullColumn": "전체 열로 확장",
       "showPanel": "속성 패널 표시",
-      "clipsSelected": "{{count}}개 클립 선택됨"
+      "clipsSelected": "{{count}}개 클립 선택됨",
+      "composition": "컴포지션",
+      "layer": "레이어"
     },
     "markerPanel": {
       "notFound": "마커를 찾을 수 없습니다",
@@ -417,7 +412,6 @@
       "canvas": "캔버스",
       "swap": "교체",
       "background": "배경",
-      "resetToBlack": "검정으로 재설정",
       "duration": "길이",
       "compositionDuration": "컴포지션 길이",
       "switchToSeconds": "초 단위로 전환",
@@ -426,23 +420,21 @@
       "frameRate": "프레임 레이트",
       "totalFrames": "총 프레임 수",
       "composition": "컴포지션",
-      "matchProject": "프로젝트에 맞추기",
-      "matchProjectBackground": "프로젝트 배경에 맞추기"
+      "matchProject": "프로젝트에 맞추기"
     },
     "clipPanel": {
-      "tabVideo": "비디오",
       "tabAudio": "오디오",
       "tabEffects": "효과",
       "adjustmentLayerHint": "조정 레이어의 효과는 아래쪽 트랙의 모든 항목에 적용됩니다.",
       "tabText": "텍스트",
       "tabAnimation": "애니메이션",
       "tabShape": "도형",
-      "tabProperties": "속성",
-      "tabController": "널 오브젝트",
       "tabAnimate": "애니메이션",
       "effectControls": "효과 컨트롤",
       "browseEffectsAndPresets": "효과 및 사전 설정 찾아보기",
-      "timeAndMotionBlur": "시간 및 모션 블러"
+      "timeAndMotionBlur": "시간 및 모션 블러",
+      "content": "콘텐츠",
+      "tabSubtitles": "자막"
     },
     "gifSection": {
       "animation": "애니메이션",
@@ -600,7 +592,6 @@
       "maskTypeClip": "클립(선명한 가장자리)",
       "maskTypeAlpha": "알파(부드러운 가장자리)",
       "feather": "페더",
-      "resetFeather": "10px로 재설정",
       "resetToDefault": "기본값으로 재설정",
       "invert": "반전",
       "pathLocked": "이 패스의 점을 변경하기 전에 패스 키프레임을 제거하세요.",
@@ -860,8 +851,6 @@
       "collapsePanel": "패널 접기",
       "expandPanel": "패널 펼치기",
       "keyframeEditor": "키프레임 편집기",
-      "hideKeyframeEditor": "키프레임 편집기 숨기기",
-      "showKeyframeEditor": "키프레임 편집기 표시",
       "templates": "템플릿",
       "textGroupSingle": "단일",
       "textGroupTwoSpans": "2개 구간",
@@ -1005,7 +994,6 @@
         "savedNoTrack": "\"{{fileName}}\"을(를) 저장했지만 사용 가능한 오디오 트랙이 없습니다."
       },
       "supertonicUnsupported": "이 시스템에서는 로컬 Supertonic TTS 런타임을 사용할 수 없습니다.",
-      "supertonicDescription": "WebGPU 또는 WASM에서 실행되는 31개 언어 로컬 ONNX 음성입니다.",
       "supertonicOption": "Supertonic 3 (31개 언어, 로컬 ONNX)",
       "language": "언어",
       "autoDetectLanguage": "자동 감지",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "색 보정 작업 공간",
-      "dockTitle": "컬러",
       "emptyState": "색 보정할 클립을 선택하세요",
       "adjustmentLayerLabel": "색 보정"
     },
@@ -1190,6 +1177,9 @@
         "color": "색상",
         "luminosity": "광도"
       }
+    },
+    "textProperties": {
+      "scale": "크기"
     }
   },
   "audioEq": {

@@ -14,6 +14,7 @@ import {
   safePieceRelativePath,
 } from '@/shared/projects/media-map'
 import { i18n } from '@/i18n'
+import { hasActiveTimeRemap, resolveCoveringMediaPieceIndex } from '@/shared/utils/media-utils'
 import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
@@ -402,54 +403,6 @@ interface SerializedTimelineScope {
   readonly keyframes?: readonly unknown[]
 }
 
-function hasSerializedTimeRemapKeyframes(keyframes: readonly unknown[] | undefined, itemId: unknown): boolean {
-  if (!Array.isArray(keyframes) || typeof itemId !== 'string') return false
-  for (const raw of keyframes) {
-    if (!raw || typeof raw !== 'object') continue
-    const entry = raw as { itemId?: unknown; lanes?: unknown; properties?: unknown }
-    if (entry.itemId !== itemId) continue
-    const lists = [entry.lanes, entry.properties]
-    for (const list of lists) {
-      if (!Array.isArray(list)) continue
-      for (const rawProp of list) {
-        if (!rawProp || typeof rawProp !== 'object') continue
-        const prop = rawProp as { property?: unknown; keyframes?: unknown }
-        if (prop.property === 'timeRemap' && Array.isArray(prop.keyframes) && prop.keyframes.length > 0) {
-          return true
-        }
-      }
-    }
-  }
-  return false
-}
-
-/** Matches Rust `resolve_shadow_piece_index` (`crates/editor-engine/src/scene/shadow.rs`). */
-function resolveSerializedShadowPieceIndex(
-  pieces: readonly NormalizedPiece[],
-  ranges: readonly NormalizedRange[],
-  sourceFrame: number,
-): number | null {
-  let newestCovering: number | null = null
-  for (let index = pieces.length - 1; index >= 0; index--) {
-    const piece = pieces[index]!
-    const pieceFrame = sourceFrame - piece.startFrame
-    if (pieceFrame < 0 || pieceFrame >= piece.frames) continue
-    if (
-      piece.jobId &&
-      ranges.some(
-        (range) =>
-          range.jobId === piece.jobId &&
-          range.startFrame <= sourceFrame &&
-          sourceFrame < range.endFrame,
-      )
-    ) {
-      return index
-    }
-    newestCovering ??= index
-  }
-  return newestCovering
-}
-
 function activeSerializedShadowPiecesInRange(
   rawPieces: readonly unknown[],
   rawRanges: readonly unknown[],
@@ -513,7 +466,7 @@ function activeSerializedShadowPiecesInRange(
     const a = pts[i]!
     const b = pts[i + 1]!
     if (!(b > a)) continue
-    const winner = resolveSerializedShadowPieceIndex(pieces, ranges, a)
+    const winner = resolveCoveringMediaPieceIndex(pieces, ranges, a)
     if (winner !== null) neededIndices.add(winner)
   }
 
@@ -582,7 +535,7 @@ function collectShadowPiecesInRange(
         const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
         visiting.add(item.compositionId)
         try {
-          if (item.timeRemap !== undefined || hasSerializedTimeRemapKeyframes(scope.keyframes, item.id)) {
+          if (hasActiveTimeRemap(item, scope.keyframes)) {
             scanScope(comp, 0, Number.POSITIVE_INFINITY, compFps)
           } else {
             const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }

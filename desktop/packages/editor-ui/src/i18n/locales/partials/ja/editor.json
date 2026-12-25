@@ -113,16 +113,17 @@
       "animateSelectedClip": "「{{name}}」を Motion でアニメーション",
       "animateSelectedClips": "{{count}} 個のクリップを Motion でアニメーション",
       "newEmptyComposition": "空のコンポを作成",
-      "emptyWithClipDescription": "Main で選択中のクリップを Motion コンポジションに変換するか、空のコンポジションを作成します。"
+      "emptyWithClipDescription": "Main で選択中のクリップを Motion コンポジションに変換するか、空のコンポジションを作成します。",
+      "layerName": "レイヤー名",
+      "nullObjectNonRendering": "ヌルオブジェクト（レンダリングされません）",
+      "parentForLayer": "{{name}} の親",
+      "parentPickWhipForLayer": "{{name}} の親ピックウィップ",
+      "parentPickWhipHelp": "親レイヤーへドラッグします。Shift: 位置をスナップ。Alt: ローカル姿勢を使用。Ctrl/Cmd+クリック: 解除。",
+      "shiftToggleAllLayers": "Shift+クリックですべてのレイヤーを展開または折りたたむ"
     },
     "miniTimeline": {
       "inPoint": "イン点",
       "outPoint": "アウト点"
-    },
-    "animateTimeline": {
-      "label": "アニメーションタイムライン",
-      "noClip": "アニメーション対象のクリップがありません",
-      "animatedClip": "アニメーション付き"
     },
     "colorTimeline": {
       "label": "カラータイムライン",
@@ -294,14 +295,6 @@
       "descriptionProperty": "選択した {{count}} 項目から {{property}} のキーフレームをクリアしますか？",
       "descriptionAll": "選択した {{count}} 項目からすべてのキーフレームをクリアしますか？"
     },
-    "projectUpgradeDialog": {
-      "title": "開く前にプロジェクトをアップグレード",
-      "versionMismatch": "<strong>{{projectName}}</strong>はプロジェクトスキーマ v{{storedSchemaVersion}} で保存されていますが、このビルドは v{{currentSchemaVersion}} を必要とします。",
-      "explanation": "Video Editorはエディターを読み込む前にアップグレードできます。問題があった場合に元のデータを復元できるよう、まずアップグレード前のバックアップを作成します。",
-      "backupCopy": "バックアップコピー：<strong>{{backupName}}</strong>",
-      "creatingBackup": "バックアップを作成中...",
-      "confirm": "バックアップを作成してアップグレード"
-    },
     "autoSave": {
       "failed": "自動保存に失敗しました",
       "finishCurrentEdit": "保存または書き出しの前に現在の編集を完了してください。",
@@ -392,7 +385,9 @@
       "dockToPreview": "プレビューにドッキング",
       "expandFullColumn": "フルカラムに展開",
       "showPanel": "プロパティパネルを表示",
-      "clipsSelected": "{{count}} クリップを選択中"
+      "clipsSelected": "{{count}} クリップを選択中",
+      "composition": "コンポジション",
+      "layer": "レイヤー"
     },
     "markerPanel": {
       "notFound": "マーカーが見つかりません",
@@ -417,7 +412,6 @@
       "canvas": "キャンバス",
       "swap": "入れ替え",
       "background": "背景",
-      "resetToBlack": "黒にリセット",
       "duration": "長さ",
       "compositionDuration": "コンポの長さ",
       "switchToSeconds": "秒に切り替え",
@@ -426,23 +420,21 @@
       "frameRate": "フレームレート",
       "totalFrames": "総フレーム数",
       "composition": "コンポジション",
-      "matchProject": "プロジェクトに合わせる",
-      "matchProjectBackground": "プロジェクトの背景に合わせる"
+      "matchProject": "プロジェクトに合わせる"
     },
     "clipPanel": {
-      "tabVideo": "ビデオ",
       "tabAudio": "オーディオ",
       "tabEffects": "エフェクト",
       "adjustmentLayerHint": "調整レイヤーのエフェクトは、下のトラックのすべてのアイテムに適用されます。",
       "tabText": "テキスト",
       "tabAnimation": "アニメーション",
       "tabShape": "シェイプ",
-      "tabProperties": "プロパティ",
-      "tabController": "ヌルオブジェクト",
       "tabAnimate": "アニメート",
       "effectControls": "エフェクトコントロール",
       "browseEffectsAndPresets": "エフェクトとプリセットを参照",
-      "timeAndMotionBlur": "時間とモーションブラー"
+      "timeAndMotionBlur": "時間とモーションブラー",
+      "content": "コンテンツ",
+      "tabSubtitles": "字幕"
     },
     "gifSection": {
       "animation": "アニメーション",
@@ -600,7 +592,6 @@
       "maskTypeClip": "クリップ（くっきりした端）",
       "maskTypeAlpha": "アルファ（やわらかい端）",
       "feather": "ぼかし",
-      "resetFeather": "10pxにリセット",
       "resetToDefault": "初期値に戻す",
       "invert": "反転",
       "pathLocked": "パスのポイントを変更する前に、パスのキーフレームを削除してください。",
@@ -860,8 +851,6 @@
       "collapsePanel": "パネルを折りたたむ",
       "expandPanel": "パネルを展開",
       "keyframeEditor": "キーフレームエディター",
-      "hideKeyframeEditor": "キーフレームエディターを非表示",
-      "showKeyframeEditor": "キーフレームエディターを表示",
       "templates": "テンプレート",
       "textGroupSingle": "単一",
       "textGroupTwoSpans": "2スパン",
@@ -1005,7 +994,6 @@
         "savedNoTrack": "\"{{fileName}}\" を保存しましたが、利用可能な音声トラックがありません。"
       },
       "supertonicUnsupported": "このシステムではローカル Supertonic TTS ランタイムを利用できません。",
-      "supertonicDescription": "WebGPU または WASM 上で動作する 31 言語対応のローカル ONNX 音声。",
       "supertonicOption": "Supertonic 3（31 言語、ローカル ONNX）",
       "language": "言語",
       "autoDetectLanguage": "自動検出",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "カラーグレーディングワークスペース",
-      "dockTitle": "カラー",
       "emptyState": "グレーディングするクリップを選択してください",
       "adjustmentLayerLabel": "グレーディング"
     },
@@ -1190,6 +1177,9 @@
         "color": "カラー",
         "luminosity": "輝度"
       }
+    },
+    "textProperties": {
+      "scale": "スケール"
     }
   },
   "audioEq": {

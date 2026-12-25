@@ -18,10 +18,6 @@
     }
   },
   "projects": {
-    "legacyMigrationErrors": {
-      "retryStillFailing": "再試行に {{count}} 件のエラーが残っています。",
-      "failedCount": "{{count}} 件の移行エラー"
-    },
     "list": {
       "movedToTrashCount": "{{count}} 件のプロジェクトをゴミ箱に移動しました。",
       "selectedCount": "{{count}} 件を選択中",

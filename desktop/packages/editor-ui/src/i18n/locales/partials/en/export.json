@@ -258,6 +258,14 @@
           "title": "Native Engine ready",
           "detail": "The native engine is ready to render and encode this composition directly to disk."
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "Audio-only export is not supported by the native exporter. Choose a video export format instead.",
+        "deliveryCodecUnsupported": "The selected delivery codec ({{codec}}) is not supported by the native exporter.",
+        "invalidResolution": "Invalid resolution",
+        "invalidFps": "Invalid frame rate (must be 1-120)",
+        "containerUnsupported": "The selected {{container}} format is not supported by the native exporter. Try a different format or codec.",
+        "noSupportedVideoCodecs": "No supported video codecs are available in the native exporter"
       }
     }
   }

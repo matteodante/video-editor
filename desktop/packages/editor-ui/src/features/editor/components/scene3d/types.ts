@@ -1,3 +1,6 @@
+import { i18n } from '@/i18n'
+import { clampFinite } from '@/shared/utils/math'
+
 export const LIGHT3D_KINDS = ['point', 'spot', 'directional', 'ambient'] as const
 export type Light3DKind = (typeof LIGHT3D_KINDS)[number]
 
@@ -11,7 +14,6 @@ export const EXTRUSION_DIRECTIONS = ['both', 'back', 'front'] as const
 export type ExtrusionDirection = (typeof EXTRUSION_DIRECTIONS)[number]
 
 export const SHADOW_RESOLUTIONS = [256, 512, 1024, 2048, 4096] as const
-export type ShadowResolution = (typeof SHADOW_RESOLUTIONS)[number]
 
 export interface Sky3DImageOption {
   readonly id: string
@@ -210,15 +212,13 @@ export interface GltfModelState {
   baseColorTint: RgbaColor
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  if (!Number.isFinite(v)) return lo
-  return Math.min(hi, Math.max(lo, v))
-}
+const clamp = clampFinite
 
 export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Light3DState {
+  const fallbackName = `${kind[0]!.toUpperCase()}${kind.slice(1)} Light`
   return {
     id,
-    name: `${kind[0]!.toUpperCase()}${kind.slice(1)} Light`,
+    name: i18n.t(`scene3dLights.light.defaultNames.${kind}`, { defaultValue: fallbackName }),
     from: 0,
     durationInFrames: 1,
     kind,

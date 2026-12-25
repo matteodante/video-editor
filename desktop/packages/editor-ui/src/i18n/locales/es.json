@@ -1,8 +1,5 @@
 {
   "appShell": {
-    "newVersionAvailable": "Hay una nueva versión disponible. Guarda tu trabajo y vuelve a cargar.",
-    "saveAndReload": "Guardar y recargar",
-    "reloadWithoutSaving": "Recargar sin guardar",
     "dockPanel": "Acoplar panel"
   },
   "common": {
@@ -19,7 +16,11 @@
     "clearing": "Limpiando...",
     "queueing": "Encolando...",
     "partial": "Parcial",
-    "untitledProject": "Proyecto sin título"
+    "untitledProject": "Proyecto sin título",
+    "mixed": "Mixto",
+    "remove": "Quitar",
+    "openColorPicker": "Abrir selector de color",
+    "pickColorFromApp": "Tomar un color de cualquier parte de la app"
   },
   "presets": {
     "profile": {
@@ -83,8 +84,6 @@
     "settings": "Configuración",
     "keyboardShortcuts": "Atajos de teclado",
     "keyboardShortcutsAria": "Atajos de teclado",
-    "viewOnGitHub": "Ver en GitHub",
-    "joinDiscord": "Unirse a Discord",
     "debugPanel": "Panel de depuración",
     "debugPanelAria": "Panel de depuración",
     "save": "Guardar",

@@ -258,6 +258,14 @@
           "title": "Moteur natif prêt",
           "detail": "Le moteur natif est prêt à effectuer le rendu et l’encodage de cette composition directement sur le disque."
         }
+      },
+      "errors": {
+        "audioOnlyUnsupported": "L'exportation audio uniquement n'est pas prise en charge par l'exportateur natif. Choisissez un format vidéo.",
+        "deliveryCodecUnsupported": "Le codec de livraison sélectionné ({{codec}}) n'est pas pris en charge par l'exportateur natif.",
+        "invalidResolution": "Résolution non valide",
+        "invalidFps": "Fréquence d’images non valide (doit être comprise entre 1 et 120)",
+        "containerUnsupported": "Le format {{container}} sélectionné n'est pas pris en charge par l'exportateur natif. Essayez un autre format ou codec.",
+        "noSupportedVideoCodecs": "Aucun codec vidéo pris en charge n'est disponible dans l'exportateur natif"
       }
     }
   }

@@ -70,10 +70,6 @@ export function clearAutoFitPaneHeights(): void {
   autoFitPaneHeights = null
 }
 
-export function hasTrackHeightOverride(trackId: string): boolean {
-  return overrides.has(trackId)
-}
-
 export function resolveTrackHeight(trackId: string, context?: TrackAutoFitContext): number {
   const manual = overrides.get(trackId)
   if (manual !== undefined) return manual

@@ -468,6 +468,29 @@ describe('Pass 2 P0/P1 inspector wiring & UX regressions', () => {
     expect(timelineFrameToSourceFrame(115, clip, 30)).toBe(260)
     expect(sourceFrameToTimelineFrame(260, clip, 30)).toBe(115)
 
+    // Speed-ramped clip (linear ramp 1x -> 3x over 60 timeline frames at 30fps):
+    // At local frame 30: integral of (1 + 2*(t/60)) from 0..30 = 30 + 30^2/60 = 45 source frames.
+    const rampedClip: VideoItem = {
+      id: 'trk-ramp',
+      type: 'video',
+      trackId: 't1',
+      from: 50,
+      durationInFrames: 60,
+      sourceStart: 100,
+      sourceFps: 30,
+      speed: 1,
+      speedCurve: {
+        keys: [
+          { frame: 0, speed: 1, ease: 'linear' },
+          { frame: 60, speed: 3, ease: 'linear' },
+        ],
+      },
+      label: 'Ramp.mp4',
+      src: '',
+    }
+    expect(timelineFrameToSourceFrame(80, rampedClip, 30)).toBe(145)
+    expect(sourceFrameToTimelineFrame(145, rampedClip, 30)).toBe(80)
+
     const textSpawn = buildCameraSolveSpawnTarget('createTextAndCamera', 't1', [10, 20, 30], 'sp-1')
     expect(textSpawn?.scale).toEqual([100, 100, 100])
     expect(textSpawn?.kind).toEqual({ kind: 'text' })

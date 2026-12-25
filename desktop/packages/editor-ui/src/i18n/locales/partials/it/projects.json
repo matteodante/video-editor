@@ -8,7 +8,6 @@
     "undo": "Annulla",
     "showDetails": "Mostra dettagli",
     "hideDetails": "Nascondi dettagli",
-    "viewOnGitHub": "Vedi su GitHub",
     "docs": "Documentazione",
     "newProject": "Nuovo progetto",
     "importProject": "Importa progetto",
@@ -42,7 +41,6 @@
       "heightInteger": "L'altezza deve essere un numero intero",
       "heightMin": "L'altezza deve essere di almeno 240 px",
       "heightMax": "L'altezza deve essere al massimo 4320 px (8K)",
-      "fpsInteger": "Gli FPS devono essere un numero intero",
       "fpsMin": "Gli FPS devono essere almeno 1",
       "fpsMax": "Gli FPS devono essere al massimo 240",
       "fpsUnsupported": "Gli FPS devono essere una frequenza fotogrammi supportata",
@@ -61,7 +59,6 @@
       "canUndo": "Puoi annullare per qualche secondo."
     },
     "card": {
-      "doubleClickToOpen": "Fai doppio clic per aprire",
       "openInEditor": "Apri nell'editor",
       "editSettings": "Modifica impostazioni",
       "duplicate": "Duplica",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "Verranno eliminati definitivamente {{count}} progetti e i media a cui fanno riferimento solo loro. Questa azione non può essere annullata.",
       "deleteForeverConfirmDescription": "Verranno eliminati definitivamente \"{{name}}\" e i media a cui fa riferimento solo lui. Questa azione non può essere annullata."
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "Nuovo tentativo riuscito: tutti gli elementi sono stati migrati.",
-      "retryStillFailing_one": "Nuovo tentativo completato, ma {{count}} elemento continua a non riuscire.",
-      "retryStillFailing_other": "Nuovo tentativo completato, ma {{count}} elementi continuano a non riuscire.",
-      "retryFailed": "Nuovo tentativo non riuscito",
-      "retrying": "Nuovo tentativo di migrazione...",
-      "failedCount_one": "{{count}} elemento non è stato migrato",
-      "failedCount_other": "{{count}} elementi non sono stati migrati",
-      "retryHint": "Riprova per copiare ciò che manca ancora dal database precedente."
-    },
     "workspaceGate": {
       "pickTitle": "Scegli la cartella del tuo spazio di lavoro",
       "pickDescription": "Video Editor salva tutti i tuoi progetti, i media e le cache come semplici file in una cartella che controlli tu. Scegli una cartella qualsiasi sul disco: i tuoi progetti vivranno lì.",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "Il permesso non è stato concesso. Scegli una cartella e consenti l'accesso in lettura e scrittura per continuare.",
       "folderPickFailed": "Video Editor non è riuscito ad aprire quella cartella. Prova con una cartella normale che puoi modificare, poi concedi l'accesso in lettura e scrittura.",
       "temporaryFolder": "Questa cartella è una cartella temporanea di sistema: il sistema potrebbe eliminarla, e i tuoi progetti con lei. Scegli un'altra cartella.",
-      "unreachableFolder": "Impossibile aprire la cartella dello spazio di lavoro “{{name}}”: è stata spostata, rinominata o eliminata, oppure non è scrivibile. Scegli una cartella."
+      "unreachableFolder": "Impossibile aprire la cartella dello spazio di lavoro “{{name}}”: è stata spostata, rinominata o eliminata, oppure non è scrivibile. Scegli una cartella.",
+      "workspacesHeading": "Spazi di lavoro"
     },
     "workspaceOwner": {
-      "title": "Questa cartella è aperta in un'altra finestra di Video Editor",
-      "heldSince": "{{holder}} ha questa cartella aperta dalle {{time}}.",
       "holderDesktop": "L'app Video Editor su questo Mac",
       "stale": "Ha smesso di dare segnali da più di un minuto, quindi non è più in esecuzione. Puoi subentrare.",
       "takeOver": "Subentra",

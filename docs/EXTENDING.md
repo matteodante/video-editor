@@ -113,10 +113,14 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 | `clipInspectorTabs` | Dedicated icon tabs added to the clip inspector after 3D (`id`, `labelKey`, `icon`, `sections`, `isShown`, optional `isActive`), persisted as `ext:<id>` per workspace |
 | `clipSourceMarks` | Source-frame range marks (`startFrame`, `endFrame`, `label`) drawn as edge strips on timeline clips, mapped through trim, speed curves, and reverse |
 | `missingFilesOf` | Reports missing extension-managed files per timeline item (`id`, `label`, `clipName`, optional source-frame range `startFrame`/`endFrame`) for the toolbar missing count and blocking export preflight |
+| `clearMediaBoundItemFields` | Returns extension-owned media-bound item fields to clear (or transform box updates) when replacing a clip's media, merged into the single `PatchItems` undo batch |
+| `onClipMediaReplaced` | Side-effect callback invoked after a `Replace media...` batch succeeds so extensions can drop runtime overlays, parked jobs, or cached session state for the replaced clips |
 | `mediaLifecycle` | Deletion guards, media hydration, project saver hooks, and bundle export/import extras |
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |
 | `telemetry` & `sdk` | Optional opt-in diagnostics and custom host callbacks (`createShadowApi`, `setStabilization`, `dispatchCommand`, `onSessionDelta`, `onInstall`) for the scripting/SDK layer |
+| `rotoProvider` | Optional custom foreground/background rotoscoping and mask propagation backend (`segmentFrame`, optional `propagate`, model install/status, and cache clearing) |
+| `inpaintProvider` | Optional custom object-removal / video inpainting backend (`removeObject`, optional `cancelJob`, local or remote progress reporting) |
 | `onSessionDelta` | Optional listener notified on authoritative Rust `SessionDelta` updates |
 | `onStartup` | Host initialization callback executed once when the desktop editor starts |
 

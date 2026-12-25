@@ -5,7 +5,7 @@ import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
-import { applySpeedCurve, canHoldSpeedCurve, setSpeedCurve } from './actions'
+import { canHoldSpeedCurve, setSpeedCurve } from './actions'
 import { splitClipTiming, trimClipTiming } from './edits'
 
 function makeTrack(id: string, kind: 'video' | 'audio', order: number): TimelineTrack {
@@ -139,7 +139,7 @@ describe('UI-1 speed curve & sub-frame timing Rust contract', () => {
     g.window ??= {}
     g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
 
-    await applySpeedCurve('vid-1', {
+    await setSpeedCurve('vid-1', {
       keys: [
         { frame: 0, speed: 0.5 },
         { frame: 60, speed: 1.5 },

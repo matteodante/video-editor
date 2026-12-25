@@ -3,7 +3,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { Trans, useTranslation } from 'react-i18next'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -75,7 +74,12 @@ export function UnsavedChangesDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!isSaving) onOpenChange(nextOpen)
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t('unsavedChanges.title')}</AlertDialogTitle>
@@ -103,10 +107,15 @@ export function UnsavedChangesDialog({
             <Trash2 className="w-4 h-4" />
             {t('unsavedChanges.discard')}
           </Button>
-          <AlertDialogAction onClick={handleSaveAndExit} disabled={isSaving} className="gap-2">
+          <Button
+            data-testid="unsaved-save-and-exit"
+            onClick={() => void handleSaveAndExit()}
+            disabled={isSaving}
+            className="gap-2"
+          >
             <Save className="w-4 h-4" />
             {isSaving ? t('unsavedChanges.saving') : t('unsavedChanges.saveAndExit')}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

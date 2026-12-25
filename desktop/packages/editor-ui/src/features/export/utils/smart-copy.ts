@@ -3,6 +3,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { MediaMetadata } from '@/types/storage'
 import type { TimelineItem, TimelineTrack, VideoItem, AudioItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
+import { isItemEnabled } from '@/shared/utils/media-utils'
 import { getMediaFileById, getMediaMetadataById } from '../deps/media-library'
 import type { ClientExportSettings, ClientRenderResult, RenderProgress } from '../deps/renderer'
 import { normalizeVideoCodec } from '../deps/renderer'
@@ -309,6 +310,7 @@ function getSmartCopyCandidate(
   if (videos.length !== 1 || audios.length > 1 || layers.length !== 1 + audios.length) return null
   const video = videos[0]!
   const audio = audios[0]
+  if (!isItemEnabled(video) || (audio && !isItemEnabled(audio))) return null
   if (audio && !sameSourceTiming(video, audio)) return null
   return { video, audio }
 }

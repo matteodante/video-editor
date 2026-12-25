@@ -8,7 +8,6 @@
     "undo": "실행 취소",
     "showDetails": "세부 정보 표시",
     "hideDetails": "세부 정보 숨기기",
-    "viewOnGitHub": "GitHub에서 보기",
     "docs": "문서",
     "newProject": "새 프로젝트",
     "importProject": "프로젝트 가져오기",
@@ -42,7 +41,6 @@
       "heightInteger": "높이는 정수여야 합니다",
       "heightMin": "높이는 최소 240px여야 합니다",
       "heightMax": "높이는 최대 4320px(8K)여야 합니다",
-      "fpsInteger": "FPS는 정수여야 합니다",
       "fpsMin": "FPS는 최소 1이어야 합니다",
       "fpsMax": "FPS는 최대 240이어야 합니다",
       "fpsUnsupported": "FPS는 지원되는 프레임 속도여야 합니다",
@@ -61,7 +59,6 @@
       "canUndo": "몇 초 동안 이 작업을 취소할 수 있습니다."
     },
     "card": {
-      "doubleClickToOpen": "두 번 클릭하여 열기",
       "openInEditor": "편집기에서 열기",
       "editSettings": "설정 편집",
       "duplicate": "복제",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "{{count}}개의 프로젝트와 해당 프로젝트만 참조하는 미디어가 영구적으로 삭제됩니다. 이 작업은 취소할 수 없습니다.",
       "deleteForeverConfirmDescription": "\"{{name}}\"과(와) 해당 항목만 참조하는 미디어가 영구적으로 삭제됩니다. 이 작업은 취소할 수 없습니다."
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "재시도 성공 — 모든 항목을 마이그레이션했습니다.",
-      "retryStillFailing_one": "재시도가 완료되었지만 {{count}}개의 항목이 여전히 실패합니다.",
-      "retryStillFailing_other": "재시도가 완료되었지만 {{count}}개의 항목이 여전히 실패합니다.",
-      "retryFailed": "재시도 실패",
-      "retrying": "마이그레이션을 다시 시도하는 중...",
-      "failedCount_one": "{{count}}개의 항목을 마이그레이션할 수 없습니다",
-      "failedCount_other": "{{count}}개의 항목을 마이그레이션할 수 없습니다",
-      "retryHint": "다시 시도하여 이전 데이터베이스에서 아직 누락된 항목을 복사합니다."
-    },
     "workspaceGate": {
       "pickTitle": "작업 공간 폴더 선택",
       "pickDescription": "Video Editor은 모든 프로젝트, 미디어, 캐시를 사용자가 관리하는 폴더에 일반 파일로 저장합니다. 디스크의 아무 폴더나 선택하세요 — 프로젝트가 그곳에 저장됩니다.",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "권한이 부여되지 않았습니다. 계속하려면 폴더를 선택하고 읽기/쓰기 접근을 허용하세요.",
       "folderPickFailed": "Video Editor이 해당 폴더를 열 수 없습니다. 편집할 수 있는 일반 폴더를 선택한 뒤 읽기/쓰기 접근을 허용하세요.",
       "temporaryFolder": "이 폴더는 임시 시스템 폴더입니다. 시스템이 삭제할 수 있으며 프로젝트도 함께 사라질 수 있습니다. 다른 폴더를 선택하세요.",
-      "unreachableFolder": "작업 폴더 “{{name}}”을(를) 열 수 없습니다. 이동, 이름 변경 또는 삭제되었거나 쓸 수 없습니다. 폴더를 선택하세요."
+      "unreachableFolder": "작업 폴더 “{{name}}”을(를) 열 수 없습니다. 이동, 이름 변경 또는 삭제되었거나 쓸 수 없습니다. 폴더를 선택하세요.",
+      "workspacesHeading": "작업 공간"
     },
     "workspaceOwner": {
-      "title": "이 폴더는 다른 Video Editor 창에서 열려 있습니다",
-      "heldSince": "{{holder}}이(가) {{time}}부터 이 폴더를 열어 두었습니다.",
       "holderDesktop": "이 Mac의 Video Editor 앱",
       "stale": "1분 넘게 신호가 없어 실행 중이 아닙니다. 인계할 수 있습니다.",
       "takeOver": "인계",

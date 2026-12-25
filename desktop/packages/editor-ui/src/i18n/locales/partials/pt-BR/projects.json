@@ -8,7 +8,6 @@
     "undo": "Desfazer",
     "showDetails": "Mostrar detalhes",
     "hideDetails": "Ocultar detalhes",
-    "viewOnGitHub": "Ver no GitHub",
     "docs": "Documentação",
     "newProject": "Novo projeto",
     "importProject": "Importar projeto",
@@ -42,7 +41,6 @@
       "heightInteger": "A altura deve ser um número inteiro",
       "heightMin": "A altura deve ter pelo menos 240px",
       "heightMax": "A altura deve ter no máximo 4320px (8K)",
-      "fpsInteger": "O FPS deve ser um número inteiro",
       "fpsMin": "O FPS deve ser pelo menos 1",
       "fpsMax": "O FPS deve ser no máximo 240",
       "fpsUnsupported": "O FPS deve ser uma taxa de quadros compatível",
@@ -61,7 +59,6 @@
       "canUndo": "Você pode desfazer isso pelos próximos segundos."
     },
     "card": {
-      "doubleClickToOpen": "Clique duas vezes para abrir",
       "openInEditor": "Abrir no editor",
       "editSettings": "Editar configurações",
       "duplicate": "Duplicar",
@@ -149,16 +146,6 @@
       "emptyTrashConfirmDescription": "Isso excluirá permanentemente {{count}} projeto(s) e qualquer mídia que eles referenciem exclusivamente. Esta ação não pode ser desfeita.",
       "deleteForeverConfirmDescription": "Isso excluirá permanentemente \"{{name}}\" e qualquer mídia que ele referencie exclusivamente. Esta ação não pode ser desfeita."
     },
-    "legacyMigrationErrors": {
-      "retrySucceeded": "Nova tentativa bem-sucedida — todos os itens foram migrados.",
-      "retryStillFailing_one": "Nova tentativa concluída com {{count}} item ainda falhando.",
-      "retryStillFailing_other": "Nova tentativa concluída com {{count}} itens ainda falhando.",
-      "retryFailed": "Falha na nova tentativa",
-      "retrying": "Tentando a migração novamente...",
-      "failedCount_one": "{{count}} item não pôde ser migrado",
-      "failedCount_other": "{{count}} itens não puderam ser migrados",
-      "retryHint": "Tente novamente para copiar tudo o que ainda falta do banco de dados antigo."
-    },
     "workspaceGate": {
       "pickTitle": "Escolha sua pasta de área de trabalho",
       "pickDescription": "O Video Editor armazena todos os seus projetos, mídias e caches como arquivos simples em uma pasta que você controla. Escolha qualquer pasta no disco — seus projetos viverão lá.",
@@ -169,11 +156,10 @@
       "folderPermissionDenied": "A permissão não foi concedida. Escolha uma pasta e permita acesso de leitura/gravação para continuar.",
       "folderPickFailed": "O Video Editor não conseguiu abrir essa pasta. Tente uma pasta normal que você possa editar e conceda acesso de leitura/gravação.",
       "temporaryFolder": "Esta pasta é uma pasta temporária do sistema: o sistema pode apagá-la, e seus projetos junto. Escolha outra pasta.",
-      "unreachableFolder": "Não foi possível abrir a pasta de trabalho “{{name}}”: ela foi movida, renomeada ou excluída, ou não pode ser gravada. Escolha uma pasta."
+      "unreachableFolder": "Não foi possível abrir a pasta de trabalho “{{name}}”: ela foi movida, renomeada ou excluída, ou não pode ser gravada. Escolha uma pasta.",
+      "workspacesHeading": "Espaços de trabalho"
     },
     "workspaceOwner": {
-      "title": "Esta pasta está aberta em outra janela do Video Editor",
-      "heldSince": "{{holder}} está com esta pasta aberta desde {{time}}.",
       "holderDesktop": "O aplicativo Video Editor neste Mac",
       "stale": "Ele parou de enviar sinal há mais de um minuto, então não está mais em execução. Você pode assumir.",
       "takeOver": "Assumir",

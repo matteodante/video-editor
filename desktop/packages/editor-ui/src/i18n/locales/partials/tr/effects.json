@@ -20,7 +20,9 @@
     "moveUp": "Efekti Yukarı Taşı",
     "moveDown": "Efekti Aşağı Taşı",
     "editInColor": "Color'da düzenle",
-    "editInWarp": "İzleme ve Çarpıtmada Düzenle"
+    "editInWarp": "İzleme ve Çarpıtmada Düzenle",
+    "modifiedFromDefaults": "Varsayılanlardan değiştirildi",
+    "resetParameterToDefault": "{{parameter}} değerini varsayılana sıfırla"
   },
   "section": {
     "addEffect": "Efekt Ekle",
@@ -42,7 +44,9 @@
     "channelRed": "Kırmızı",
     "channelGreen": "Yeşil",
     "channelBlue": "Mavi",
-    "multiPointHint": "Nokta eklemek için {{channel}} eğrisine tıklayın. Bir noktayı kaldırmak için üzerine çift tıklayın."
+    "multiPointHint": "Nokta eklemek için {{channel}} eğrisine tıklayın. Bir noktayı kaldırmak için üzerine çift tıklayın.",
+    "editorAriaLabel": "{{channel}} eğri düzenleyicisi",
+    "pointAriaLabel": "{{channel}} eğri noktası {{index}}"
   },
   "wheels": {
     "adjustWheel": "{{name}} tekerini ayarla",
@@ -199,7 +203,9 @@
     "lumaHigh": "Yüksek luma",
     "lumaSoftness": "Luma yumuşaklığı",
     "invertMask": "Maskeyi ters çevir",
-    "showMask": "Maskeyi göster"
+    "showMask": "Maskeyi göster",
+    "threshold": "Eşik",
+    "brightness": "Parlaklık"
   },
   "options": {
     "fire": "Ateş",

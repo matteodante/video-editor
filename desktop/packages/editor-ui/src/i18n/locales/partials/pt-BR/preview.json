@@ -65,14 +65,7 @@
       "volume": "Volume de som"
     },
     "stage": {
-      "loadingMedia": "Carregando mídia",
       "videoPreview": "Pré-visualização de vídeo",
-      "emptyTitle": "Ainda não há nada na linha do tempo",
-      "emptyDescription": "Importe mídia, arraste um clipe para a linha do tempo e pressione Espaço para visualizar.",
-      "gradeComparisonSplit": "Comparação dividida de correção de cor",
-      "gradeComparisonBefore": "Antes",
-      "gradeComparisonAfter": "Depois",
-      "gradeComparisonWipe": "Ajustar a comparação dividida",
       "selectLayer": "Selecionar camada"
     },
     "zoom": {
@@ -83,7 +76,6 @@
     "canvasDrop": {
       "dropOnTimeline": "Soltar na linha do tempo",
       "compoundClipsTimeline": "Clipes compostos ainda ficam melhor na linha do tempo.",
-      "presetsTimeline": "Predefinições de texto e forma ainda ficam melhor na linha do tempo.",
       "adjustmentLayersTimeline": "As camadas de ajuste se aplicam a todo o quadro — coloque-as na linha do tempo.",
       "placeLayerDescription": "Coloque esta camada na posição de soltura.",
       "dropOneItem": "Solte um item",
@@ -116,8 +108,6 @@
       },
       "prerender": {
         "menu": "Renderizar prévia",
-        "renderInOut": "Renderizar da entrada à saída",
-        "renderTimeline": "Renderizar a linha do tempo inteira",
         "clear": "Excluir a prévia renderizada",
         "shortcut": "Renderizar prévia (da entrada à saída, ou a linha do tempo inteira)",
         "rendering": "Renderizando prévia {{percent}}%",
@@ -140,6 +130,10 @@
       "goToTimeInput": "Ir para tempo ou quadro",
       "switchToTimecode": "Alternar para timecode",
       "switchToFrames": "Alternar para quadros"
+    },
+    "gizmo": {
+      "sourceLayerFallback": "a camada de origem",
+      "positionLinkedGuidance": "A posição está vinculada a {{source}}. Selecione {{source}} em Camadas para movê-la ou use o controle de vínculo de Posição para desvincular."
     }
   }
 }

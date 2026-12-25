@@ -1,8 +1,5 @@
 {
   "appShell": {
-    "newVersionAvailable": "È disponibile una nuova versione. Salva il tuo lavoro e ricarica.",
-    "saveAndReload": "Salva e ricarica",
-    "reloadWithoutSaving": "Ricarica senza salvare",
     "dockPanel": "Aggancia pannello"
   },
   "common": {
@@ -19,7 +16,11 @@
     "clearing": "Pulizia...",
     "queueing": "Accodamento...",
     "partial": "Parziale",
-    "untitledProject": "Progetto senza titolo"
+    "untitledProject": "Progetto senza titolo",
+    "mixed": "Misto",
+    "remove": "Rimuovi",
+    "openColorPicker": "Apri selettore colore",
+    "pickColorFromApp": "Preleva un colore da qualsiasi punto dell'app"
   },
   "presets": {
     "profile": {
@@ -83,8 +84,6 @@
     "settings": "Impostazioni",
     "keyboardShortcuts": "Scorciatoie da tastiera",
     "keyboardShortcutsAria": "Scorciatoie da tastiera",
-    "viewOnGitHub": "Vedi su GitHub",
-    "joinDiscord": "Unisciti a Discord",
     "debugPanel": "Pannello di debug",
     "debugPanelAria": "Pannello di debug",
     "save": "Salva",

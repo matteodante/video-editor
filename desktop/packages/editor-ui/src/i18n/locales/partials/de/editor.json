@@ -113,16 +113,17 @@
       "animateSelectedClip": "„{{name}}“ in Motion animieren",
       "animateSelectedClips": "{{count}} Clips in Motion animieren",
       "newEmptyComposition": "Neue leere Komp.",
-      "emptyWithClipDescription": "Wandle den ausgewählten Clip auf Main in eine Motion-Komposition um oder beginne leer."
+      "emptyWithClipDescription": "Wandle den ausgewählten Clip auf Main in eine Motion-Komposition um oder beginne leer.",
+      "layerName": "Ebenenname",
+      "nullObjectNonRendering": "Null-Objekt (wird nicht gerendert)",
+      "parentForLayer": "Übergeordnete Ebene für {{name}}",
+      "parentPickWhipForLayer": "Eltern-Pick-Whip für {{name}}",
+      "parentPickWhipHelp": "Auf eine übergeordnete Ebene ziehen. Umschalt: Position einrasten. Alt: lokale Pose verwenden. Strg/Cmd-Klick: lösen.",
+      "shiftToggleAllLayers": "Umschalt-Klick zum Auf- oder Zuklappen aller Ebenen"
     },
     "miniTimeline": {
       "inPoint": "In-Punkt",
       "outPoint": "Out-Punkt"
-    },
-    "animateTimeline": {
-      "label": "Animations-Zeitleiste",
-      "noClip": "Keine Clips zum Animieren",
-      "animatedClip": "Animiert"
     },
     "colorTimeline": {
       "label": "Farb-Zeitleiste",
@@ -294,14 +295,6 @@
       "descriptionProperty": "{{property}}-Keyframes von {{count}} ausgewählten Element(en) löschen?",
       "descriptionAll": "Alle Keyframes von {{count}} ausgewählten Element(en) löschen?"
     },
-    "projectUpgradeDialog": {
-      "title": "Projekt vor dem Öffnen aktualisieren",
-      "versionMismatch": "<strong>{{projectName}}</strong> wurde mit dem Projektschema v{{storedSchemaVersion}} gespeichert, aber dieser Build erwartet v{{currentSchemaVersion}}.",
-      "explanation": "Video Editor kann es vor dem Laden des Editors aktualisieren. Zuerst wird eine Sicherung des Zustands vor der Aktualisierung erstellt, damit du die alten Daten wiederherstellen kannst, falls etwas nicht stimmt.",
-      "backupCopy": "Sicherungskopie: <strong>{{backupName}}</strong>",
-      "creatingBackup": "Sicherung wird erstellt...",
-      "confirm": "Sicherung erstellen & aktualisieren"
-    },
     "autoSave": {
       "failed": "Automatisches Speichern fehlgeschlagen",
       "finishCurrentEdit": "Beende die aktuelle Bearbeitung vor dem Speichern oder Exportieren.",
@@ -392,7 +385,9 @@
       "dockToPreview": "An Vorschau andocken",
       "expandFullColumn": "Auf volle Spalte erweitern",
       "showPanel": "Eigenschaftenleiste anzeigen",
-      "clipsSelected": "{{count}} Clips ausgewählt"
+      "clipsSelected": "{{count}} Clips ausgewählt",
+      "composition": "Komposition",
+      "layer": "Ebene"
     },
     "markerPanel": {
       "notFound": "Marker nicht gefunden",
@@ -417,7 +412,6 @@
       "canvas": "Canvas",
       "swap": "Tauschen",
       "background": "Hintergrund",
-      "resetToBlack": "Auf Schwarz zurücksetzen",
       "duration": "Dauer",
       "compositionDuration": "Komp-Dauer",
       "switchToSeconds": "Auf Sekunden umschalten",
@@ -426,23 +420,21 @@
       "frameRate": "Bildrate",
       "totalFrames": "Frames gesamt",
       "composition": "Komposition",
-      "matchProject": "Projekt anpassen",
-      "matchProjectBackground": "Projekthintergrund übernehmen"
+      "matchProject": "Projekt anpassen"
     },
     "clipPanel": {
-      "tabVideo": "Video",
       "tabAudio": "Audio",
       "tabEffects": "Effekte",
       "adjustmentLayerHint": "Effekte auf Einstellungsebenen gelten für alle Elemente auf den Spuren darunter.",
       "tabText": "Text",
       "tabAnimation": "Animation",
       "tabShape": "Form",
-      "tabProperties": "Eigenschaften",
-      "tabController": "Null-Objekt",
       "tabAnimate": "Animieren",
       "effectControls": "Effekteinstellungen",
       "browseEffectsAndPresets": "Effekte & Presets durchsuchen",
-      "timeAndMotionBlur": "Zeit & Bewegungsunschärfe"
+      "timeAndMotionBlur": "Zeit & Bewegungsunschärfe",
+      "content": "Inhalt",
+      "tabSubtitles": "Untertitel"
     },
     "gifSection": {
       "animation": "Animation",
@@ -600,7 +592,6 @@
       "maskTypeClip": "Beschnitt (harte Kanten)",
       "maskTypeAlpha": "Alpha (weiche Kanten)",
       "feather": "Weiche Kante",
-      "resetFeather": "Auf 10px zurücksetzen",
       "resetToDefault": "Auf Standard zurücksetzen",
       "invert": "Umkehren",
       "pathLocked": "Entferne die Pfad-Keyframes, bevor du die Punkte dieses Pfads änderst.",
@@ -860,8 +851,6 @@
       "collapsePanel": "Panel einklappen",
       "expandPanel": "Panel ausklappen",
       "keyframeEditor": "Keyframe-Editor",
-      "hideKeyframeEditor": "Keyframe-Editor ausblenden",
-      "showKeyframeEditor": "Keyframe-Editor anzeigen",
       "templates": "Vorlagen",
       "textGroupSingle": "Einzeln",
       "textGroupTwoSpans": "2 Abschnitte",
@@ -978,7 +967,6 @@
       "engine": "Engine",
       "engineSupportDetails": "Details zur TTS-Engine-Unterstützung",
       "kokoroDescription": "Englische Stimmen über WebGPU.",
-      "supertonicDescription": "Lokale ONNX-Stimmen in 31 Sprachen mit WebGPU oder WASM.",
       "supportedLanguages": "Unterstützte Sprachen: {{languages}}.",
       "kokoroOption": "Kokoro (Englisch, WebGPU)",
       "mossOption": "MOSS Nano (20 Sprachen, CPU)",
@@ -1069,7 +1057,6 @@
     },
     "colorPanel": {
       "dockLabel": "Farbkorrektur-Arbeitsbereich",
-      "dockTitle": "Farbe",
       "emptyState": "Wähle einen Clip für die Farbkorrektur aus",
       "adjustmentLayerLabel": "Farbkorrektur"
     },
@@ -1190,6 +1177,9 @@
         "color": "Farbe",
         "luminosity": "Luminanz"
       }
+    },
+    "textProperties": {
+      "scale": "Skalierung"
     }
   },
   "audioEq": {

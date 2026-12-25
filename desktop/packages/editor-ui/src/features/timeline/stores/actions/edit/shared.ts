@@ -10,6 +10,11 @@ export function isLinkedSelectionEnabled(): boolean {
   return useEditorStore.getState().linkedSelectionEnabled
 }
 
+/** Authoritative timeline frame for "at/to playhead" shortcuts and clip context-menu actions. */
+export function getPlayheadEditFrame(): number {
+  return usePlaybackStore.getState().currentFrame
+}
+
 export function lockedTrackIds(): string[] {
   return useItemsStore
     .getState()

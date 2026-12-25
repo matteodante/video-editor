@@ -18,10 +18,6 @@
     }
   },
   "projects": {
-    "legacyMigrationErrors": {
-      "retryStillFailing": "Yeniden deneme hâlâ {{count}} hata içeriyor.",
-      "failedCount": "{{count}} taşıma hatası"
-    },
     "list": {
       "movedToTrashCount": "{{count}} proje çöp kutusuna taşındı.",
       "selectedCount": "{{count}} seçili",

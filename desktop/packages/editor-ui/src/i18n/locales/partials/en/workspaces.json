@@ -10,8 +10,6 @@
     "manageWorkspaces": "Manage workspaces and panel docks",
     "dockLayoutTitle": "Dock Layout",
     "resetPreset": "Reset",
-    "dragHint": "Drag panels between dock zones to customize this workspace.",
-    "emptyZone": "Drop panel here",
     "zones": {
       "left": "Left Dock",
       "center": "Center",

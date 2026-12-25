@@ -54,7 +54,6 @@
     },
     "status": {
       "confidence": "Lock {{percent}}%",
-      "occluded": "Occluded",
       "tracking": "Tracking frame {{frame}}"
     }
   }

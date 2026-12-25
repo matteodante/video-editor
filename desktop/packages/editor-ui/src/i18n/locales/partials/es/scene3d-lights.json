@@ -34,7 +34,13 @@
       "shadowFitCamera": "Ajustar a la cámara",
       "parent": "Capa principal",
       "noParent": "Ninguna",
-      "name": "Nombre de la luz"
+      "name": "Nombre de la luz",
+      "defaultNames": {
+        "point": "Luz puntual",
+        "spot": "Luz focal",
+        "directional": "Luz direccional",
+        "ambient": "Luz ambiental"
+      }
     },
     "extrusion": {
       "title": "Extrusión 3D",

@@ -20,7 +20,9 @@
     "moveUp": "エフェクトを上へ移動",
     "moveDown": "エフェクトを下へ移動",
     "editInColor": "カラーで編集",
-    "editInWarp": "トラッキング＆ワープで編集"
+    "editInWarp": "トラッキング＆ワープで編集",
+    "modifiedFromDefaults": "デフォルトから変更済み",
+    "resetParameterToDefault": "{{parameter}} をデフォルトにリセット"
   },
   "section": {
     "addEffect": "エフェクトを追加",
@@ -42,7 +44,9 @@
     "channelRed": "赤",
     "channelGreen": "緑",
     "channelBlue": "青",
-    "multiPointHint": "{{channel}}カーブをクリックするとポイントを追加できます。ポイントをダブルクリックすると削除されます。"
+    "multiPointHint": "{{channel}}カーブをクリックするとポイントを追加できます。ポイントをダブルクリックすると削除されます。",
+    "editorAriaLabel": "{{channel}} カーブエディター",
+    "pointAriaLabel": "{{channel}} カーブポイント {{index}}"
   },
   "wheels": {
     "adjustWheel": "{{name}}ホイールを調整",

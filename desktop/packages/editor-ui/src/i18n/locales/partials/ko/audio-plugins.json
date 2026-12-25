@@ -17,7 +17,6 @@
       "noParameters": "자동화 가능한 파라미터가 없습니다.",
       "reloadSlot": "플러그인 다시 불러오기",
       "crashedBadge": "충돌 (바이패스됨)",
-      "bypassedBadge": "바이패스됨",
       "openScanner": "플러그인 스캐너…"
     },
     "pdc": {

@@ -20,7 +20,9 @@
     "moveUp": "효과 위로 이동",
     "moveDown": "효과 아래로 이동",
     "editInColor": "색상에서 편집",
-    "editInWarp": "트래킹 및 왜곡에서 편집"
+    "editInWarp": "트래킹 및 왜곡에서 편집",
+    "modifiedFromDefaults": "기본값에서 변경됨",
+    "resetParameterToDefault": "{{parameter}}을(를) 기본값으로 재설정"
   },
   "section": {
     "addEffect": "효과 추가",
@@ -42,7 +44,9 @@
     "channelRed": "빨강",
     "channelGreen": "초록",
     "channelBlue": "파랑",
-    "multiPointHint": "{{channel}} 곡선을 클릭하면 포인트가 추가됩니다. 포인트를 더블 클릭하면 제거됩니다."
+    "multiPointHint": "{{channel}} 곡선을 클릭하면 포인트가 추가됩니다. 포인트를 더블 클릭하면 제거됩니다.",
+    "editorAriaLabel": "{{channel}} 커브 편집기",
+    "pointAriaLabel": "{{channel}} 커브 포인트 {{index}}"
   },
   "wheels": {
     "adjustWheel": "{{name}} 휠 조정",

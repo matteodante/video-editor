@@ -1,6 +1,7 @@
 import type { SubtitleCue } from '@editor/host-bridge'
 import type { CompositionInputProps, SubtitleExportMode } from '@/types/export'
 import type { TimelineItem } from '@/types/timeline'
+import { isItemEnabled } from '@/shared/utils/media-utils'
 import { buildSubtitleCues } from '@/infrastructure/export/embedded-subtitle-export'
 
 /** The subtitle modes an export offers, the same for every container. */
@@ -115,9 +116,11 @@ export function detectTranscriptSubtitles(items: TimelineItem[]): boolean {
       .map((item) => item.id),
   )
 
-  return items.some((item) =>
-    item.type === 'subtitle'
-      ? isLiveSubtitle(item, reversedClipIds)
-      : (item.type === 'text' && item.textRole === 'caption') || hasTranscriptCaptionTrack(item),
+  return items.some(
+    (item) =>
+      isItemEnabled(item) &&
+      (item.type === 'subtitle'
+        ? isLiveSubtitle(item, reversedClipIds)
+        : (item.type === 'text' && item.textRole === 'caption') || hasTranscriptCaptionTrack(item)),
   )
 }
