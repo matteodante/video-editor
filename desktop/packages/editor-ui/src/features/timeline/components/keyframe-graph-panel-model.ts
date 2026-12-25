@@ -34,6 +34,7 @@ import type {
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
 import type { TimelineItem } from '@/types/timeline'
 import * as timelineActions from '../stores/actions'
+import { easeVectorSegment } from '../stores/stored-keyframes'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { isVectorPropertySeparated, resolveEditorScalarLane } from './edit-keyframe-panel-model'
 import { getOwnerBaseValue, type KeyframeOwner } from './keyframe-owner'
@@ -334,28 +335,10 @@ export function applyVectorBezierHandleMove(params: {
   keyframe: VectorKeyframe
   bezier: NonNullable<EasingConfig['bezier']>
 }): void {
-  const store = useKeyframesStore.getState()
-  const preservedIn = params.keyframe.temporalEase?.in
-  store._updateVectorKeyframe(params.itemId, params.property, params.keyframe.id, {
+  easeVectorSegment(params.itemId, params.property, params.keyframe.id, {
     easing: getBezierEditorEasing(params.keyframe.easing),
     easingConfig: { type: 'cubic-bezier', bezier: params.bezier },
-    temporalEase: preservedIn ? { in: preservedIn } : undefined,
   })
-
-  const sorted = useKeyframesStore
-    .getState()
-    .getVectorKeyframesForProperty(params.itemId, params.property)
-    .toSorted((left, right) => left.frame - right.frame)
-  const index = sorted.findIndex((candidate) => candidate.id === params.keyframe.id)
-  const nextKeyframe = index >= 0 ? sorted[index + 1] : undefined
-  if (nextKeyframe?.temporalEase?.in) {
-    const preservedOut = nextKeyframe.temporalEase.out
-    useKeyframesStore
-      .getState()
-      ._updateVectorKeyframe(params.itemId, params.property, nextKeyframe.id, {
-        temporalEase: preservedOut ? { out: preservedOut } : undefined,
-      })
-  }
 }
 
 export interface VectorEditorRow {

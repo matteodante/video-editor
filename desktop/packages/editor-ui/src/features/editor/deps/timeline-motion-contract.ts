@@ -51,6 +51,7 @@ export {
 } from '@/features/timeline/stores/actions/item-actions'
 export {
   addKeyframe,
+  easeKeyframes,
   promoteTransformToVector,
   setVectorDimensionsSeparated,
   removeVectorKeyframe,
@@ -62,6 +63,7 @@ export {
   updateVectorKeyframe,
   upsertVectorKeyframe,
 } from '@/features/timeline/stores/actions/keyframe-actions'
+export { easeStoredKeyframes } from '@/features/timeline/stores/stored-keyframes'
 export { setTracks, updateTracks } from '@/features/timeline/stores/actions/track-actions'
 export {
   createCompositeComposition,

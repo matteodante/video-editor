@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Keyframe, VectorKeyframe } from '@/types/keyframe'
-import { clampPropertyValue } from '../property-value-ranges'
+import { clampPropertyValue, getPropertyValueLimits } from '../property-value-ranges'
 import {
   copyScalarEase,
   copyVectorEase,
@@ -30,8 +30,18 @@ function makeVectorKf(
 describe('values beyond the usual range', () => {
   it('keeps places and turns as typed, and limits what has a limit', () => {
     expect(clampPropertyValue('x', 5457)).toBe(5457)
+    expect(clampPropertyValue('rotation', 1080)).toBe(1080)
     expect(clampPropertyValue('rotationY', -720)).toBe(-720)
+    expect(clampPropertyValue('z', -9000)).toBe(-9000)
+    expect(clampPropertyValue('scaleX', 850)).toBe(850)
     expect(clampPropertyValue('opacity', 3)).toBe(1)
+    expect(getPropertyValueLimits('volume')).toEqual({ min: -100, max: 24 })
+    expect(getPropertyValueLimits('fontSize')).toEqual({ min: 1 })
+    expect(getPropertyValueLimits('lineHeight')).toEqual({ min: 0.1 })
+    expect(getPropertyValueLimits('strokeWidth')).toEqual({ min: 0 })
+    expect(getPropertyValueLimits('cameraZoom')).toEqual({ min: 1 })
+    expect(getPropertyValueLimits('trimPathStart')).toEqual({ min: 0, max: 100 })
+    expect(getPropertyValueLimits('trimPathEnd')).toEqual({ min: 0, max: 100 })
   })
 
   it('draws the graph as tall as its keyframes', () => {

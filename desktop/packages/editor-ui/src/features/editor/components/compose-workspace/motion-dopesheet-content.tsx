@@ -46,6 +46,8 @@ import {
   addKeyframe,
   buildSetItemKeyframesCommands,
   buildVectorPromotionPlan,
+  easeKeyframes,
+  easeStoredKeyframes,
   getActiveSessionCompositionId,
   getProceduralBands,
   getPropertyAccordionGroups,
@@ -1531,41 +1533,13 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       updates: Pick<Keyframe, 'easing'> & Partial<Pick<Keyframe, 'easingConfig'>>,
       options?: { commit?: boolean },
     ) => {
-      const partitioned = partitionMotionVectorReferences(itemKeyframes, references)
-      for (const vector of partitioned.vector) {
-        if (options?.commit === false) {
-          _updateVectorKeyframe(
-            vector.reference.itemId,
-            vector.proxy.property,
-            vector.keyframe.id,
-            updates,
-          )
-        } else {
-          updateVectorKeyframe(
-            vector.reference.itemId,
-            vector.proxy.property,
-            vector.keyframe.id,
-            updates,
-          )
-        }
-      }
-      if (partitioned.scalar.length === 0) return
       if (options?.commit === false) {
-        for (const reference of partitioned.scalar) {
-          _updateKeyframe(reference.itemId, reference.property, reference.keyframeId, updates)
-        }
-        return
+        easeStoredKeyframes(references, updates.easing, updates.easingConfig)
+      } else {
+        easeKeyframes(references, updates.easing, updates.easingConfig)
       }
-      updateKeyframes(
-        partitioned.scalar.map((reference) => ({
-          itemId: reference.itemId,
-          property: reference.property,
-          keyframeId: reference.keyframeId,
-          updates,
-        })),
-      )
     },
-    [_updateKeyframe, _updateVectorKeyframe, itemKeyframes],
+    [],
   )
   const handleRemoveMotionKeyframes = useCallback(
     (references: KeyframeRef[]) => {
