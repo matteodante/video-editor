@@ -306,9 +306,7 @@ pub(super) fn hash_mask_layer(
     h.str(&m.id);
     h.i64_le(m.from);
     h.i64_le(m.duration_in_frames);
-    if !m.enabled {
-        h.tag(b"disabled");
-    }
+    h.bool(m.enabled);
     h.bool(m.clip);
     h.u8(match m.boolean_mode {
         MaskBooleanMode::Add => 0,

@@ -100,11 +100,10 @@ fn collect_timeline_audio(
             f64::INFINITY
         };
 
-        for a in timeline
-            .audio
-            .iter()
-            .filter(|a| a.enabled && a.track_id == track.id)
-        {
+        for a in &timeline.audio {
+            if !a.enabled || a.track_id != track.id {
+                continue;
+            }
             if let Some(comp_id) = &a.composition_id {
                 // The sound of a time-remapped composition clip is silent, as the clip's own sound is (below).
                 if sounds_a_remapped_clip(timeline, a, comp_id) {
@@ -212,11 +211,10 @@ fn collect_timeline_audio(
             });
         }
 
-        for layer in timeline
-            .layers
-            .iter()
-            .filter(|l| l.enabled && l.track_id == track.id)
-        {
+        for layer in &timeline.layers {
+            if !layer.enabled || layer.track_id != track.id {
+                continue;
+            }
             match &layer.content {
                 Content::Video {
                     clip,

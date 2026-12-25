@@ -32,17 +32,25 @@ fn build_text_item_label_from_text(text: &str) -> String {
     }
 }
 
+fn mark_present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let _ = <serde::de::IgnoredAny as serde::Deserialize>::deserialize(d)?;
+    Ok(true)
+}
+
+#[derive(serde::Deserialize)]
+struct ExplicitLabelProbe {
+    id: Option<String>,
+    #[serde(default, rename = "label", deserialize_with = "mark_present")]
+    has_label: bool,
+}
+
 fn explicit_label_ids_in_patches(patches_json: &str) -> HashSet<String> {
-    let Ok(serde_json::Value::Array(list)) =
-        serde_json::from_str::<serde_json::Value>(patches_json)
-    else {
+    let Ok(list) = serde_json::from_str::<Vec<ExplicitLabelProbe>>(patches_json) else {
         return HashSet::new();
     };
-    list.iter()
-        .filter_map(|entry| entry.as_object())
-        .filter(|obj| obj.contains_key("label"))
-        .filter_map(|obj| obj.get("id").and_then(serde_json::Value::as_str))
-        .map(str::to_owned)
+    list.into_iter()
+        .filter(|e| e.has_label)
+        .filter_map(|e| e.id)
         .collect()
 }
 

@@ -338,12 +338,31 @@ fn update_composition_fps_rescales_contents_wrappers_in_out_and_undoes_atomicall
     ));
 
     // Saved JSON preserves In/Out rescaling and reparses cleanly.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SavedCompProbe {
+        in_point: Option<i64>,
+        out_point: Option<i64>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SavedItemProbe {
+        source_duration: Option<f64>,
+    }
+    #[derive(serde::Deserialize)]
+    struct SavedTimelineProbe {
+        items: Vec<SavedItemProbe>,
+        compositions: Vec<SavedCompProbe>,
+    }
+    #[derive(serde::Deserialize)]
+    struct SavedDocProbe {
+        timeline: SavedTimelineProbe,
+    }
     let saved = session.to_json().expect("serialize");
-    let saved_val: serde_json::Value = serde_json::from_str(&saved).expect("json");
-    let saved_comp = &saved_val["timeline"]["compositions"][0];
-    assert_eq!(saved_comp["inPoint"], 20);
-    assert_eq!(saved_comp["outPoint"], 160);
-    assert_eq!(saved_val["timeline"]["items"][0]["sourceDuration"], 180.0);
+    let saved_doc: SavedDocProbe = serde_json::from_str(&saved).expect("json");
+    assert_eq!(saved_doc.timeline.compositions[0].in_point, Some(20));
+    assert_eq!(saved_doc.timeline.compositions[0].out_point, Some(160));
+    assert_eq!(saved_doc.timeline.items[0].source_duration, Some(180.0));
     let reparsed = crate::project::Project::parse(&saved).expect("reparse");
     assert_eq!(
         reparsed
@@ -386,8 +405,8 @@ fn update_composition_fps_rescales_contents_wrappers_in_out_and_undoes_atomicall
         crate::project::Content::Composition { source_start: 15, source_fps: Some(f), .. }
             if (f - 30.0).abs() < 1e-6
     ));
-    let restored_val: serde_json::Value =
+    let restored_doc: SavedDocProbe =
         serde_json::from_str(&session.to_json().expect("serialize restored")).expect("json");
-    assert_eq!(restored_val["timeline"]["compositions"][0]["inPoint"], 10);
-    assert_eq!(restored_val["timeline"]["compositions"][0]["outPoint"], 80);
+    assert_eq!(restored_doc.timeline.compositions[0].in_point, Some(10));
+    assert_eq!(restored_doc.timeline.compositions[0].out_point, Some(80));
 }

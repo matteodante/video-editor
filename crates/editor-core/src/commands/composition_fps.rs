@@ -596,27 +596,25 @@ pub(crate) fn apply_redo_wrappers_ui_meta(
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WrapperDurationSyncProbe {
+    id: Option<String>,
+    duration_in_frames: Option<f64>,
+    source_duration: Option<f64>,
+}
+
 /// Returns item IDs in a `patchItems` JSON payload that patch both `durationInFrames` and
 /// `sourceDuration` (the signature of delegated composition wrapper duration sync).
 pub(super) fn collect_wrapper_duration_sync_ids(patches_json: &str) -> HashSet<String> {
-    let mut ids = HashSet::new();
-    let Ok(serde_json::Value::Array(entries)) = serde_json::from_str(patches_json) else {
-        return ids;
+    let Ok(entries) = serde_json::from_str::<Vec<WrapperDurationSyncProbe>>(patches_json) else {
+        return HashSet::new();
     };
-    for entry in entries {
-        let Some(obj) = entry.as_object() else {
-            continue;
-        };
-        let has_dur = obj.get("durationInFrames").is_some_and(|v| v.is_number());
-        let has_src_dur = obj.get("sourceDuration").is_some_and(|v| v.is_number());
-        if has_dur
-            && has_src_dur
-            && let Some(id) = obj.get("id").and_then(|v| v.as_str())
-        {
-            ids.insert(id.to_owned());
-        }
-    }
-    ids
+    entries
+        .into_iter()
+        .filter(|e| e.duration_in_frames.is_some() && e.source_duration.is_some())
+        .filter_map(|e| e.id)
+        .collect()
 }
 
 /// Scales keyframes on a non-time-remapped composition wrapper whose duration changed via
