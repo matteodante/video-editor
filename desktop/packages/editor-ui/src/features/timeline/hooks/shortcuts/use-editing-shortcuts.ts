@@ -395,18 +395,11 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.FREEZE_FRAME,
     (event) => {
       if (selectedItemIds.length !== 1) return
-      const currentFrame = usePlaybackStore.getState().currentFrame
       const selectedItem = items.find((i) => i.id === selectedItemIds[0])
-      if (!selectedItem || selectedItem.type !== 'video') return
-
-      if (
-        currentFrame <= selectedItem.from ||
-        currentFrame >= selectedItem.from + selectedItem.durationInFrames
-      )
-        return
+      if (!selectedItem) return
 
       event.preventDefault()
-      void insertFreezeFrame(selectedItem.id, currentFrame)
+      void insertFreezeFrame(selectedItem.id, usePlaybackStore.getState().currentFrame)
     },
     HOTKEY_OPTIONS,
     [selectedItemIds, items],

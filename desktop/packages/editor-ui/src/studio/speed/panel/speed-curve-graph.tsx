@@ -29,6 +29,8 @@ interface SpeedCurveGraphProps {
   label: string
   sourceFramesLabel?: string
   sourceFramesTooltip?: string
+  /** Set false when the enclosing panel renders the Source frames label in its left column gutter. */
+  showSourceFramesLabel?: boolean
 }
 
 export function SpeedCurveGraph({
@@ -48,6 +50,7 @@ export function SpeedCurveGraph({
   label,
   sourceFramesLabel = 'Source frames',
   sourceFramesTooltip = 'Source frame at each speed key and at the playhead',
+  showSourceFramesLabel = true,
 }: SpeedCurveGraphProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const totalHeight = speedGraphHeight(plotHeight)
@@ -140,10 +143,12 @@ export function SpeedCurveGraph({
         strokeDasharray="3 3"
         strokeWidth={1}
       />
-      <text x={4} y={yOfSpeed(1) - 2} fill="var(--muted-foreground)" fontSize={9}>
-        1×
-      </text>
-      <text x={4} y={yOfSpeed(10) + 9} fill="var(--muted-foreground)" fontSize={9}>
+      {plotHeight >= 48 && (
+        <text x={4} y={yOfSpeed(1) - 2} fill="var(--muted-foreground)" fontSize={9}>
+          1×
+        </text>
+      )}
+      <text x={4} y={Math.max(9, yOfSpeed(10) + 7)} fill="var(--muted-foreground)" fontSize={9}>
         10×
       </text>
       <text x={4} y={plotHeight - 2} fill="var(--muted-foreground)" fontSize={9}>
@@ -240,30 +245,44 @@ export function SpeedCurveGraph({
       />
       {(() => {
         const labelPadLeft = 4
-        const estimatedLabelWidth = Math.max(48, Math.ceil(sourceFramesLabel.length * 5.6) + 12)
-        const minKeyNumberX = labelPadLeft + estimatedLabelWidth + 6
+        const estimatedLabelWidth = showSourceFramesLabel
+          ? Math.max(48, Math.ceil(sourceFramesLabel.length * 5.6) + 12)
+          : 0
+        const minKeyNumberX = showSourceFramesLabel ? labelPadLeft + estimatedLabelWidth + 6 : 4
+        let prevOccupiedRight = minKeyNumberX - 4
         return (
           <>
             {curve.keys.map((key, index) => {
               const rawX = xOfClipFrame(key.frame)
-              const clamped = index === 0 && rawX < minKeyNumberX
+              const textValue = String(sourceFramesByKey[index] ?? '')
+              const estHalfWidth = Math.max(6, Math.ceil((textValue.length * 5.6) / 2))
+              let x = rawX
+              let anchor: 'start' | 'middle' = 'middle'
+              if (x - estHalfWidth < minKeyNumberX) {
+                x = Math.max(minKeyNumberX, prevOccupiedRight + 4)
+                anchor = 'start'
+              } else if (x - estHalfWidth < prevOccupiedRight + 4) {
+                x = prevOccupiedRight + 4
+                anchor = 'start'
+              }
+              prevOccupiedRight = anchor === 'start' ? x + estHalfWidth * 2 : x + estHalfWidth
               return (
                 <text
                   key={`source-${key.frame}-${index}`}
                   data-testid={`speed-key-source-${index}`}
-                  x={clamped ? minKeyNumberX : rawX}
+                  x={x}
                   y={sourceLabelY}
                   fill="var(--muted-foreground)"
                   fontSize={9}
-                  textAnchor={clamped ? 'start' : 'middle'}
+                  textAnchor={anchor}
                 >
-                  {sourceFramesByKey[index] ?? ''}
+                  {textValue}
                 </text>
               )
             })}
             {playheadVisible &&
               sourceFrameAtPlayhead !== null &&
-              playheadX >= minKeyNumberX && (
+              playheadX >= minKeyNumberX + 6 && (
                 <text
                   data-testid="speed-playhead-source"
                   x={playheadX}
@@ -275,25 +294,27 @@ export function SpeedCurveGraph({
                   {sourceFrameAtPlayhead}
                 </text>
               )}
-            <g data-testid="speed-graph-source-label" className="cursor-help">
-              <title>{sourceFramesTooltip}</title>
-              <rect
-                x={0}
-                y={plotHeight + 2}
-                width={labelPadLeft + estimatedLabelWidth}
-                height={SPEED_GRAPH_SOURCE_ROW_HEIGHT - 2}
-                fill="var(--background)"
-              />
-              <text
-                x={labelPadLeft}
-                y={sourceLabelY}
-                fill="var(--muted-foreground)"
-                fontSize={9}
-                fontWeight={500}
-              >
-                {sourceFramesLabel}
-              </text>
-            </g>
+            {showSourceFramesLabel && (
+              <g data-testid="speed-graph-source-label" className="cursor-help">
+                <title>{sourceFramesTooltip}</title>
+                <rect
+                  x={0}
+                  y={plotHeight + 2}
+                  width={labelPadLeft + estimatedLabelWidth}
+                  height={SPEED_GRAPH_SOURCE_ROW_HEIGHT - 2}
+                  fill="var(--background)"
+                />
+                <text
+                  x={labelPadLeft}
+                  y={sourceLabelY}
+                  fill="var(--muted-foreground)"
+                  fontSize={9}
+                  fontWeight={500}
+                >
+                  {sourceFramesLabel}
+                </text>
+              </g>
+            )}
           </>
         )
       })()}

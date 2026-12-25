@@ -165,16 +165,16 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
   return (
     <>
       {entries.map(([name, hotkey, run, enabled, title, testId]) => (
-        <ContextMenuItem
-          key={name}
-          data-testid={testId}
-          disabled={!enabled}
-          title={title}
-          onClick={() => run()}
-        >
-          {t(`timeline.contextMenu.${name}`)}
-          <ContextMenuShortcut>{formatHotkeyBinding(hotkey)}</ContextMenuShortcut>
-        </ContextMenuItem>
+        <div key={name} title={!enabled ? title : undefined}>
+          <ContextMenuItem
+            data-testid={testId}
+            disabled={!enabled}
+            onClick={() => run()}
+          >
+            {t(`timeline.contextMenu.${name}`)}
+            <ContextMenuShortcut>{formatHotkeyBinding(hotkey)}</ContextMenuShortcut>
+          </ContextMenuItem>
+        </div>
       ))}
       <ContextMenuItem
         data-testid="clip-menu-rename"

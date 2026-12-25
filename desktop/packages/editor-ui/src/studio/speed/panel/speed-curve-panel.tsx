@@ -42,6 +42,7 @@ import {
   SPEED_GRAPH_MIN_PLOT_HEIGHT,
   SPEED_GRAPH_PLOT_HEIGHT,
   SPEED_GRAPH_ROWS_HEIGHT,
+  SPEED_GRAPH_SOURCE_ROW_HEIGHT,
 } from './graph-geometry'
 import { SpeedCurveGraph } from './speed-curve-graph'
 import { useSpeedCurveKeyDrag } from './use-speed-curve-key-drag'
@@ -590,37 +591,43 @@ function SpeedCurvePanelBody({
           className="flex min-h-0 flex-col border-r border-border"
           style={{ width: propertyColumnWidth }}
         >
-          <div className="border-b border-border/60 px-2 py-1 text-[10px] leading-4 text-muted-foreground">
-            <div className="flex items-center justify-between gap-2">
-              <span>{label('editor.speedCurve.atPlayhead')}</span>
-              <output
-                className="font-mono tabular-nums text-foreground"
-                data-testid="speed-readout-speed"
-              >
-                {`${readout.speed.toFixed(2)}×`}
-              </output>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span>{label('editor.speedCurve.duration')}</span>
-              <output
-                className="font-mono tabular-nums text-foreground"
-                data-testid="speed-readout-duration"
-              >
-                {duration}
-              </output>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span>{label('editor.speedCurve.sourceFrames')}</span>
-              <output
-                className="font-mono tabular-nums text-foreground"
-                data-testid="speed-readout-source"
-              >
-                {sourceFrames}
-              </output>
-            </div>
-            <FrameRateReadout curve={curve} item={item} fps={fps} label={label} />
-          </div>
           <div className="min-h-0 flex-1 overflow-y-auto" data-testid="speed-curve-keys">
+            <div
+              className={
+                panelHeight < 150
+                  ? 'grid grid-cols-2 gap-x-2 gap-y-0.5 border-b border-border/60 px-2 py-1 text-[10px] leading-3.5 text-muted-foreground'
+                  : 'border-b border-border/60 px-2 py-1 text-[10px] leading-4 text-muted-foreground'
+              }
+            >
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <span className="truncate">{label('editor.speedCurve.atPlayhead')}</span>
+                <output
+                  className="shrink-0 font-mono tabular-nums text-foreground"
+                  data-testid="speed-readout-speed"
+                >
+                  {`${readout.speed.toFixed(2)}×`}
+                </output>
+              </div>
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <span className="truncate">{label('editor.speedCurve.duration')}</span>
+                <output
+                  className="shrink-0 font-mono tabular-nums text-foreground"
+                  data-testid="speed-readout-duration"
+                >
+                  {duration}
+                </output>
+              </div>
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <span className="truncate">{label('editor.speedCurve.sourceFrames')}</span>
+                <output
+                  className="shrink-0 font-mono tabular-nums text-foreground"
+                  data-testid="speed-readout-source"
+                >
+                  {sourceFrames}
+                </output>
+              </div>
+              <FrameRateReadout curve={curve} item={item} fps={fps} label={label} />
+            </div>
             {rows.map((row, index) => (
               <CurveKeyRow
                 key={`${row.frame}-${index}`}
@@ -637,6 +644,19 @@ function SpeedCurvePanelBody({
               />
             ))}
           </div>
+          <div
+            className="shrink-0 border-t border-border bg-background"
+            style={{ height: SPEED_GRAPH_ROWS_HEIGHT + PANEL_FOOTER_SPACE - 4 }}
+          >
+            <div
+              data-testid="speed-graph-source-label"
+              title={label('editor.speedCurve.sourceFramesTooltip')}
+              className="flex cursor-help items-center justify-end px-2 text-[9px] font-medium text-muted-foreground"
+              style={{ height: SPEED_GRAPH_SOURCE_ROW_HEIGHT }}
+            >
+              <span className="truncate">{label('editor.speedCurve.sourceFrames')}</span>
+            </div>
+          </div>
         </div>
 
         <div className="min-w-0 flex-1 overflow-hidden pt-1">
@@ -649,6 +669,7 @@ function SpeedCurvePanelBody({
             label={label('editor.speedCurve.title')}
             sourceFramesLabel={label('editor.speedCurve.sourceFrames')}
             sourceFramesTooltip={label('editor.speedCurve.sourceFramesTooltip')}
+            showSourceFramesLabel={false}
             pixelsPerSecond={pixelsPerSecond}
             plotHeight={plotHeight}
             playhead={playhead}

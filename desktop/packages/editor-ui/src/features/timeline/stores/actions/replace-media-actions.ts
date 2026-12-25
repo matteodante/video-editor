@@ -169,22 +169,45 @@ export function replaceClipMedia(itemId: string, newMediaId: string): boolean {
   if (!newMedia) return false
   if (anchor.mediaId === newMediaId) return true
 
+  if (!isMediaCompatibleWithItemType(anchor.type, newMedia.mimeType)) {
+    toast.error(i18n.t('timeline.replaceMedia.incompatibleType'))
+    return false
+  }
+
   const effectiveTracks = resolveEffectiveTrackStates(tracks)
-  const linkedTargets = isLinkedSelectionEnabled()
+  const linkedCandidates = isLinkedSelectionEnabled()
     ? getSynchronizedLinkedItems(items, itemId).filter(
         (candidate) => candidate.mediaId === anchor.mediaId,
       )
     : [anchor]
+  const compatibleTargets = linkedCandidates.filter(
+    (candidate) =>
+      candidate.id === anchor.id ||
+      (isReplaceableMediaItem(candidate) &&
+        isMediaCompatibleWithItemType(candidate.type, newMedia.mimeType)),
+  )
   const unlockedIds = filterUnlockedItemIds(
     items,
     effectiveTracks,
-    linkedTargets.map((candidate) => candidate.id),
+    compatibleTargets.map((candidate) => candidate.id),
   )
   if (unlockedIds.length === 0) return false
 
   const timelineFps = useTimelineSettingsStore.getState().fps
   const oldMedia = mediaState.mediaById[anchor.mediaId]
   const entries: ProjectItemUpdateEntry[] = []
+  const replacedSet = new Set(unlockedIds)
+
+  // If replacing only a compatible subset causes mediaId to diverge from remaining linked partners
+  // (e.g., replacing linked audio with an audio-only file), cleanly unlink them in the same batch.
+  const sameLinkedGroup = anchor.linkedGroupId
+    ? items.filter((candidate) => candidate.linkedGroupId === anchor.linkedGroupId)
+    : []
+  const unreplacedLinkedPartners = sameLinkedGroup.filter(
+    (candidate) => !replacedSet.has(candidate.id),
+  )
+  const shouldUnlinkReplaced =
+    Boolean(anchor.linkedGroupId) && unreplacedLinkedPartners.length > 0
 
   for (const targetId of unlockedIds) {
     const targetItem = itemById[targetId]
@@ -198,7 +221,18 @@ export function replaceClipMedia(itemId: string, newMediaId: string): boolean {
       )
       return false
     }
-    entries.push({ itemId: targetId, updates: result.updates })
+    const nextUpdates: Partial<TimelineItem> = shouldUnlinkReplaced
+      ? { ...result.updates, linkedGroupId: undefined }
+      : result.updates
+    entries.push({ itemId: targetId, updates: nextUpdates })
+  }
+
+  if (shouldUnlinkReplaced && unreplacedLinkedPartners.length === 1) {
+    const lonePartner = unreplacedLinkedPartners[0]!
+    const unlockedPartner = filterUnlockedItemIds(items, effectiveTracks, [lonePartner.id])
+    if (unlockedPartner.length === 1) {
+      entries.push({ itemId: lonePartner.id, updates: { linkedGroupId: undefined } })
+    }
   }
 
   if (entries.length === 0) return false
