@@ -35,6 +35,7 @@ export interface ParticleEmitterInspectorProps {
   readonly config: ParticleSystemConfig
   readonly onChange: (next: ParticleSystemConfig) => void
   readonly renderKeyframeToggle?: (property: AnimatableProperty, value: number) => ReactNode
+  readonly colorKeyframeToggle?: ReactNode
   readonly disabled?: boolean
 }
 
@@ -42,6 +43,7 @@ export function ParticleEmitterInspector({
   config,
   onChange,
   renderKeyframeToggle,
+  colorKeyframeToggle,
   disabled = false,
 }: ParticleEmitterInspectorProps) {
   const { t } = useTranslation()
@@ -53,20 +55,10 @@ export function ParticleEmitterInspector({
     [onChange],
   )
 
-  const handlePreset = useCallback(
-    (preset: ParticlePresetId) => {
-      commit(applyParticlePreset(preset))
-    },
-    [commit],
-  )
+  const handlePreset = useCallback((preset: ParticlePresetId) => commit(applyParticlePreset(preset)), [commit])
 
   const handleShapeKind = useCallback(
-    (kind: EmitterShapeKind) => {
-      commit({
-        ...config,
-        emitterShape: createShapeOfKind(kind, config.emitterShape),
-      })
-    },
+    (kind: EmitterShapeKind) => commit({ ...config, emitterShape: createShapeOfKind(kind, config.emitterShape) }),
     [commit, config],
   )
 
@@ -109,22 +101,12 @@ export function ParticleEmitterInspector({
   }, [commit, config])
 
   const handleSpriteKind = useCallback(
-    (spriteKind: SpriteKind) => {
-      commit({
-        ...config,
-        visual: { ...config.visual, spriteKind },
-      })
-    },
+    (spriteKind: SpriteKind) => commit({ ...config, visual: { ...config.visual, spriteKind } }),
     [commit, config],
   )
 
   const handleBlendMode = useCallback(
-    (blendMode: ParticleBlendMode) => {
-      commit({
-        ...config,
-        visual: { ...config.visual, blendMode },
-      })
-    },
+    (blendMode: ParticleBlendMode) => commit({ ...config, visual: { ...config.visual, blendMode } }),
     [commit, config],
   )
 
@@ -395,7 +377,7 @@ export function ParticleEmitterInspector({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between gap-1">
               <Label className="text-[11px]">{t('particles.emitter.initialSpeed')}</Label>
@@ -725,9 +707,12 @@ export function ParticleEmitterInspector({
       {/* Color Over Life Ramp */}
       <section className="flex flex-col gap-1.5" data-testid="particle-color-ramp-section">
         <div className="flex items-center justify-between">
-          <Label className="text-[11px] text-muted-foreground">
-            {t('particles.visual.colorOverLife')}
-          </Label>
+          <div className="flex items-center gap-1">
+            <Label className="text-[11px] text-muted-foreground">
+              {t('particles.visual.colorOverLife')}
+            </Label>
+            {colorKeyframeToggle}
+          </div>
           <Button
             type="button"
             size="sm"

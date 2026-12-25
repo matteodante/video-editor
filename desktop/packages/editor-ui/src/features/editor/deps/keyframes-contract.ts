@@ -66,5 +66,6 @@ export {
   LIGHT_AXES,
   LIGHT_EVALUATED_PROPERTIES,
   PARTICLE_ANIMATABLE_PROPERTIES,
+  PARTICLE_EVALUATED_PROPERTIES,
   focalToZoom,
 } from '@/features/keyframes/utils/scene3d-animatable-properties'

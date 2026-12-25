@@ -281,7 +281,141 @@ struct BirthWindow {
     id_end: u64,
     emitted_start: f64,
     emitted_end: f64,
-    props: AnimatedParticleProps,
+}
+
+fn has_link_or_expr(scene: &Scene<'_>, layer_id: &str, prop: &PropertyId) -> bool {
+    let Some(kf) = scene.timeline.keyframes(layer_id) else {
+        return false;
+    };
+    kf.links.iter().any(|l| l.enabled && &l.target == prop)
+        || kf
+            .expressions
+            .iter()
+            .any(|e| e.enabled && &e.target == prop)
+}
+
+fn max_longevity_bound_sec(scene: &Scene<'_>, layer: &Layer, spec: &ParticleSystemSpec) -> f32 {
+    if has_link_or_expr(scene, &layer.id, &PropertyId::ParticleLongevity) {
+        return 60.0;
+    }
+    let Some(kf) = scene.timeline.keyframes(&layer.id) else {
+        return spec.lifetime_sec.clamp(0.05, 60.0);
+    };
+    let lane = kf.lane(&PropertyId::ParticleLongevity);
+    if lane.is_empty() {
+        return spec.lifetime_sec.clamp(0.05, 60.0);
+    }
+    let simple_easing = lane
+        .iter()
+        .all(|k| matches!(k.easing, Easing::Linear | Easing::Hold) && k.config.is_none());
+    if !simple_easing {
+        return 60.0;
+    }
+    lane.iter()
+        .filter_map(|k| k.value.as_scalar())
+        .filter(|v| v.is_finite())
+        .fold(0.05_f64, f64::max)
+        .clamp(0.05, 60.0) as f32
+}
+
+/// Sums clamped `particleBirthRate` across integer relative frames `[start_k, end_k_exclusive)`.
+/// Uses O(K) analytical integration for constant/hold/linear segments when no link or expression
+/// drives `particleBirthRate`, falling back to per-frame evaluation only for curved/linked spans.
+pub(crate) fn sum_birth_rate_frames(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    spec: &ParticleSystemSpec,
+    start_k: i64,
+    end_k_exclusive: i64,
+) -> f64 {
+    if end_k_exclusive <= start_k {
+        return 0.0;
+    }
+    let max_rate = f64::from(MAX_PARTICLES_LIMIT) * 10.0;
+    let sum_brute = |lo: i64, hi: i64| -> f64 {
+        let mut acc = 0.0_f64;
+        for k in lo..hi {
+            acc += eval_scalar_prop(
+                scene,
+                layer,
+                &PropertyId::ParticleBirthRate,
+                f64::from(spec.birth_rate),
+                (layer.from + k) as f64,
+            )
+            .clamp(0.0, max_rate);
+        }
+        acc
+    };
+    if has_link_or_expr(scene, &layer.id, &PropertyId::ParticleBirthRate) {
+        return sum_brute(start_k, end_k_exclusive);
+    }
+    let lane = scene
+        .timeline
+        .keyframes(&layer.id)
+        .map(|kf| kf.lane(&PropertyId::ParticleBirthRate))
+        .unwrap_or(&[]);
+    let mut pts: Vec<(f64, f64, &UnifiedKeyframe)> = lane
+        .iter()
+        .filter_map(|k| {
+            k.value
+                .as_scalar()
+                .filter(|v| v.is_finite())
+                .map(|v| (k.frame, v, k))
+        })
+        .collect();
+    if pts.is_empty() {
+        return ((end_k_exclusive - start_k) as f64)
+            * f64::from(spec.birth_rate).clamp(0.0, max_rate);
+    }
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut total = 0.0_f64;
+    let mut cur = start_k;
+
+    // Leading flat region: integer k <= pts[0].frame
+    let lead_end = (pts[0].0.floor() as i64)
+        .saturating_add(1)
+        .min(end_k_exclusive);
+    if cur < lead_end {
+        total += ((lead_end - cur) as f64) * pts[0].1.clamp(0.0, max_rate);
+        cur = lead_end;
+    }
+
+    // Interior segments: pts[i].frame <= k < pts[i+1].frame
+    for pair in pts.windows(2) {
+        if cur >= end_k_exclusive {
+            break;
+        }
+        let (f0, v0, k0) = pair[0];
+        let (f1, v1, _) = pair[1];
+        let seg_end = (f1.ceil() as i64).min(end_k_exclusive);
+        if cur >= seg_end {
+            continue;
+        }
+        let span = f1 - f0;
+        if span <= 0.0 || k0.easing == Easing::Hold {
+            total += ((seg_end - cur) as f64) * v0.clamp(0.0, max_rate);
+        } else if k0.easing == Easing::Linear
+            && k0.config.is_none()
+            && (0.0..=max_rate).contains(&v0)
+            && (0.0..=max_rate).contains(&v1)
+        {
+            let n = (seg_end - cur) as f64;
+            let r_first = v0 + (v1 - v0) * ((cur as f64 - f0) / span);
+            let r_last = v0 + (v1 - v0) * (((seg_end - 1) as f64 - f0) / span);
+            total += n * 0.5 * (r_first + r_last);
+        } else {
+            total += sum_brute(cur, seg_end);
+        }
+        cur = seg_end;
+    }
+
+    // Trailing flat region: integer k >= pts[last].frame
+    if cur < end_k_exclusive {
+        let last_v = pts[pts.len() - 1].1.clamp(0.0, max_rate);
+        total += ((end_k_exclusive - cur) as f64) * last_v;
+    }
+    total
 }
 
 /// Deterministically integrates an animated particle emitter from clip start (`layer.from`) up to
@@ -304,14 +438,17 @@ pub fn simulate_animated_particles(
     let target_time = (rel_target as f32) / fps_safe;
     let max_p = spec.max_particles.min(MAX_PARTICLES_LIMIT);
 
-    // Phase 1: integrate birth rate from clip start to determine exact deterministic particle IDs
-    // and collect only the frames whose emitted particles can still be alive at `target_time`.
-    let mut cumulative = 0.0_f64;
+    // Phase 1: skip expired prefix frames analytically in O(K), then walk only the live window.
+    let max_life_bound = max_longevity_bound_sec(scene, layer, &spec);
+    let max_life_frames =
+        ((max_life_bound * (1.0 + spec.lifetime_randomness)) * fps_safe).ceil() as i64 + 1;
+    let window_start = (rel_target - max_life_frames).max(0);
+    let mut cumulative = sum_birth_rate_frames(scene, layer, &spec, 0, window_start) / fps_f64;
+
     let mut windows: Vec<BirthWindow> = Vec::new();
-    let mut earliest_live_k: Option<i64> = None;
     let mut max_life_seen = spec.lifetime_sec * (1.0 + spec.lifetime_randomness);
 
-    for k in 0..=rel_target {
+    for k in window_start..=rel_target {
         let comp_f = (layer.from + k) as f64;
         let rate = eval_scalar_prop(
             scene,
@@ -339,37 +476,37 @@ pub fn simulate_animated_particles(
         let max_life_k = life * (1.0 + spec.lifetime_randomness);
         let k_time = (k as f32) / fps_safe;
         if (target_time - k_time) <= max_life_k && id_end > id_start {
-            earliest_live_k.get_or_insert(k);
             max_life_seen = max_life_seen.max(max_life_k);
-            let props = evaluate_particle_props_at(scene, layer, &spec, comp_f);
             windows.push(BirthWindow {
                 rel_frame: k,
                 id_start,
                 id_end,
                 emitted_start,
                 emitted_end,
-                props,
             });
         }
     }
 
     let total_emitted = cumulative.floor() as u64;
-    let Some(first_k) = earliest_live_k else {
+    let min_kept_id = total_emitted.saturating_sub(u64::from(max_p));
+    let Some(first_k) = windows
+        .iter()
+        .find(|w| w.id_end > min_kept_id)
+        .map(|w| w.rel_frame)
+    else {
         return Vec::new();
     };
-    let min_kept_id = total_emitted.saturating_sub(u64::from(max_p));
 
     // Pre-sample time-varying gravity across `[first_k..=rel_target]` for O(1) lookup per step.
     let grav_len = (rel_target - first_k + 1) as usize;
     let mut gravity_y_samples = Vec::with_capacity(grav_len);
     for k in first_k..=rel_target {
-        let comp_f = (layer.from + k) as f64;
         let gy = eval_scalar_prop(
             scene,
             layer,
             &PropertyId::ParticleGravity,
             f64::from(spec.physics.gravity[1]),
-            comp_f,
+            (layer.from + k) as f64,
         ) as f32;
         gravity_y_samples.push(gy);
     }
@@ -421,12 +558,14 @@ pub fn simulate_animated_particles(
         if start_id >= w.id_end {
             continue;
         }
+        let w_props =
+            evaluate_particle_props_at(scene, layer, &spec, (layer.from + w.rel_frame) as f64);
         let world_k = world_matrix_3d(scene, &layer.id, layer.from + w.rel_frame);
         let origin_k = world_k.transform_point3(Vec3::from_array(spec.emitter_origin));
         let span = (w.emitted_end - w.emitted_start).max(1.0e-9);
 
         for pid in start_id..w.id_end {
-            let frac = ((pid as f64 - w.emitted_start) / span).clamp(0.0, 1.0) as f32;
+            let frac = (((pid + 1) as f64 - w.emitted_start) / span).clamp(0.0, 1.0) as f32;
             let birth_time = ((w.rel_frame as f32) + frac) / fps_safe;
             let age = target_time - birth_time;
             if age < 0.0 {
@@ -434,7 +573,7 @@ pub fn simulate_animated_particles(
             }
             let pid32 = pid as u32;
             let mut rng =
-                pcg_hash(w.props.seed ^ pid32.wrapping_mul(0x9E37_79B9u32) ^ 0x85EB_CA6Bu32);
+                pcg_hash(w_props.seed ^ pid32.wrapping_mul(0x9E37_79B9u32) ^ 0x85EB_CA6Bu32);
             let u0 = pcg_next_f32(&mut rng);
             let u1 = pcg_next_f32(&mut rng);
             let u2 = pcg_next_f32(&mut rng);
@@ -444,7 +583,7 @@ pub fn simulate_animated_particles(
             let u6 = pcg_next_f32(&mut rng);
             let u7 = pcg_next_f32(&mut rng);
 
-            let life = (w.props.lifetime_sec * (1.0 + (u6 * 2.0 - 1.0) * spec.lifetime_randomness))
+            let life = (w_props.lifetime_sec * (1.0 + (u6 * 2.0 - 1.0) * spec.lifetime_randomness))
                 .max(0.05);
             if age >= life {
                 continue;
@@ -477,7 +616,7 @@ pub fn simulate_animated_particles(
                 + bitangent * (sin_theta * phi.sin())
                 + dir * cos_theta;
             let speed =
-                (w.props.initial_speed * (1.0 + (u5 * 2.0 - 1.0) * spec.speed_randomness)).max(0.0);
+                (w_props.initial_speed * (1.0 + (u5 * 2.0 - 1.0) * spec.speed_randomness)).max(0.0);
             let mut vel = vel_dir * speed;
 
             let whole_steps = ((age / sim_dt).floor() as u32).min(MAX_SIM_STEPS);
@@ -486,7 +625,7 @@ pub fn simulate_animated_particles(
                 let curl = if has_turb {
                     curl_noise_3d(
                         pos * turb_scale + Vec3::new(0.0, 0.0, t_sim * turb_speed),
-                        w.props.seed,
+                        w_props.seed,
                     ) * turb_str
                 } else {
                     Vec3::ZERO
@@ -502,7 +641,7 @@ pub fn simulate_animated_particles(
                 let curl = if has_turb {
                     curl_noise_3d(
                         pos * turb_scale + Vec3::new(0.0, 0.0, t_sim * turb_speed),
-                        w.props.seed,
+                        w_props.seed,
                     ) * turb_str
                 } else {
                     Vec3::ZERO
@@ -564,47 +703,21 @@ mod tests {
                 "timeline": {{
                     "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
                     "items": [{{
-                        "id": "p1",
-                        "type": "null",
-                        "trackId": "t0",
-                        "from": 0,
-                        "durationInFrames": 180,
+                        "id": "p1", "type": "null", "trackId": "t0", "from": 0, "durationInFrames": 180,
                         "transform3d": {{"is3d": true, "position": [0, 0, 0]}},
                         "metadata": {{
                             "particleSystem": {{
-                                "emitterShape": {{"kind": "point"}},
-                                "emitterOrigin": [0, 0, 0],
-                                "emitterDirection": [0, -1, 0],
-                                "emitterSpreadDeg": 15,
-                                "initialSpeed": 200,
-                                "speedRandomness": 0,
-                                "physics": {{
-                                    "gravity": [0, 0, 0],
-                                    "drag": 0,
-                                    "turbulenceStrength": 0,
-                                    "turbulenceScale": 0.01,
-                                    "turbulenceSpeed": 0
-                                }},
-                                "visual": {{
-                                    "sizeOverLife": [[0, 10], [1, 10]],
-                                    "colorOverLife": [[0, [1, 1, 1, 1]], [1, [1, 1, 1, 1]]],
-                                    "spriteKind": "softCircle",
-                                    "motionBlurStretch": 0,
-                                    "blendMode": "alpha"
-                                }},
-                                "seed": 7,
-                                "birthRate": 30,
-                                "lifetimeSec": 2.0,
-                                "lifetimeRandomness": 0,
-                                "maxParticles": 500,
-                                "substepsPerFrame": 1
+                                "emitterShape": {{"kind": "point"}}, "emitterOrigin": [0, 0, 0],
+                                "emitterDirection": [0, -1, 0], "emitterSpreadDeg": 15,
+                                "initialSpeed": 200, "speedRandomness": 0,
+                                "physics": {{"gravity": [0, 0, 0], "drag": 0, "turbulenceStrength": 0, "turbulenceScale": 0.01, "turbulenceSpeed": 0}},
+                                "visual": {{"sizeOverLife": [[0, 10], [1, 10]], "colorOverLife": [[0, [1, 1, 1, 1]], [1, [1, 1, 1, 1]]], "spriteKind": "softCircle", "motionBlurStretch": 0, "blendMode": "alpha"}},
+                                "seed": 7, "birthRate": 30, "lifetimeSec": 2.0, "lifetimeRandomness": 0, "maxParticles": 500, "substepsPerFrame": 1
                             }}
                         }}
                     }}],
                     "transitions": [],
-                    "keyframes": [
-                        {{"itemId": "p1", "lanes": [{lanes_json}]}}
-                    ]
+                    "keyframes": [{{"itemId": "p1", "lanes": [{lanes_json}]}}]
                 }}
             }}"#
         );
@@ -693,6 +806,71 @@ mod tests {
                 .unwrap()
                 .as_scalar(),
             Some(600.0)
+        );
+    }
+
+    #[test]
+    fn analytical_pre_window_integration_matches_frame_by_frame_and_scales_to_long_clips() {
+        let project = project_with_particle_keyframes(
+            r#"{"property": "particleBirthRate", "keyframes": [
+                {"frame": 5, "value": 120, "easing": "linear"},
+                {"frame": 25, "value": 420, "easing": "hold"},
+                {"frame": 40, "value": 60, "easing": "linear"},
+                {"frame": 100, "value": 180, "easing": "linear"}
+            ]}"#,
+        );
+        let scene = Scene::root(&project);
+        let layer = scene.timeline.layer("p1").expect("layer");
+        let spec = ParticleSystemSpec::from_layer(layer).expect("spec");
+
+        for end_k in [0_i64, 5, 12, 25, 39, 40, 77, 150, 500] {
+            let analytical = sum_birth_rate_frames(&scene, layer, &spec, 0, end_k);
+            let brute: f64 = (0..end_k)
+                .map(|k| {
+                    eval_scalar_prop(
+                        &scene,
+                        layer,
+                        &PropertyId::ParticleBirthRate,
+                        f64::from(spec.birth_rate),
+                        (layer.from + k) as f64,
+                    )
+                    .clamp(0.0, f64::from(MAX_PARTICLES_LIMIT) * 10.0)
+                })
+                .sum();
+            assert!(
+                (analytical - brute).abs() < 1e-6,
+                "mismatch at end_k={end_k}: analytical={analytical} brute={brute}"
+            );
+        }
+
+        // Simulating frame 10_000 on a long clip stays fast and deterministic via O(K) prefix sum.
+        let t0 = std::time::Instant::now();
+        let late = simulate_animated_particles(&scene, layer, &spec, 10_000, 30.0);
+        assert!(
+            t0.elapsed().as_millis() < 250,
+            "frame 10_000 simulation took too long: {:?}",
+            t0.elapsed()
+        );
+        // At 180/s with lifetime 2.0s, ~360 particles are alive (capped below maxParticles=500).
+        assert!((350..=370).contains(&late.len()), "got {}", late.len());
+    }
+
+    #[test]
+    fn low_birth_rate_places_birth_at_crossing_subframe_without_zero_bias() {
+        // 12/s at 30fps = 0.4 particle/frame; cumulative crosses 1.0 midway through frame 2 (frac=0.5),
+        // so birth_time = 2.5/30s and at frame 3 age is 0.5/30s (~0.0167s), not 1/30s (0.0333s).
+        let project = project_with_particle_keyframes(
+            r#"{"property": "particleBirthRate", "keyframes": [{"frame": 0, "value": 12, "easing": "hold"}]}"#,
+        );
+        let scene = Scene::root(&project);
+        let layer = scene.timeline.layer("p1").expect("layer");
+        let spec = ParticleSystemSpec::from_layer(layer).expect("spec");
+        let samples = simulate_animated_particles(&scene, layer, &spec, 3, 30.0);
+        assert_eq!(samples.len(), 1);
+        let age_sec = samples[0].normalized_age * spec.lifetime_sec;
+        assert!(
+            (age_sec - (0.5 / 30.0)).abs() < 0.005,
+            "expected age ~0.0167s, got {age_sec}"
         );
     }
 }

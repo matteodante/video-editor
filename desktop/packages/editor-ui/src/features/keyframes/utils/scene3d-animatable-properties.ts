@@ -234,6 +234,12 @@ export const PARTICLE_ANIMATABLE_PROPERTIES = [
 
 export type ParticleAnimatableProperty = (typeof PARTICLE_ANIMATABLE_PROPERTIES)[number]
 
+/** Properties queried from Rust `evaluateItem` for a 3D particle emitter (includes color). */
+export const PARTICLE_EVALUATED_PROPERTIES = [
+  ...PARTICLE_ANIMATABLE_PROPERTIES,
+  'particleColor',
+] as const
+
 interface StoredParticleSystem {
   birthRate?: number
   lifetimeSec?: number

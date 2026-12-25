@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { ParticlesSection } from '../properties-sidebar/clip-panel/particles-section'
+import {
+  ParticlesSection,
+  evaluateParticleConfigAtFrame,
+  reconcileParticleSizeStops,
+} from '../properties-sidebar/clip-panel/particles-section'
 import { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
+import type { AnimatableProperty } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import { ParticleEmitterInspector } from './particle-emitter-inspector'
 import { ParticleEmitterOverlay } from './particle-emitter-overlay'
@@ -101,6 +106,73 @@ describe('ParticleEmitterInspector', () => {
     expect(html).toContain('data-keyframe-property="particleGravity"')
     expect(html).toContain('data-keyframe-property="particleSize"')
     expect(html).toContain('data-keyframe-property="particleSeed"')
+    expect(html).toContain('data-keyframe-property="particleColor"')
+  })
+
+  it('does not clobber base sizeOverLife when particleSize is unkeyed or animated', () => {
+    const base = {
+      ...DEFAULT_PARTICLE_SYSTEM_CONFIG,
+      visual: {
+        ...DEFAULT_PARTICLE_SYSTEM_CONFIG.visual,
+        sizeOverLife: [
+          [0, 10],
+          [1, 5],
+        ] as Array<[number, number]>,
+      },
+    }
+    const stubEvaluated = {
+      world: { x: 0, y: 0, width: 100, height: 100, anchorX: 50, anchorY: 50, rotation: 0, flipHorizontal: false, flipVertical: false, opacity: 1, cornerRadius: 0 },
+      local: { x: 0, y: 0, width: 100, height: 100, anchorX: 50, anchorY: 50, rotation: 0, flipHorizontal: false, flipVertical: false, opacity: 1, cornerRadius: 0 },
+      properties: { particleSize: 30, particleColor: [0, 0.5, 1, 0.75] },
+    }
+
+    // Without a particleSize lane, evaluated.properties.particleSize must NOT rescale base sizeOverLife!
+    const unkeyed = evaluateParticleConfigAtFrame(base, 0, 10, stubEvaluated, undefined)
+    expect(unkeyed.visual.sizeOverLife).toEqual([
+      [0, 10],
+      [1, 5],
+    ])
+
+    // With an animated particleSize lane, shown stops scale 3x (10->30, 5->15), and editing a non-peak
+    // stop in shown space (15 -> 24) inversely rescales back into base space (10, 8) without clobbering peak 10!
+    const keyedKfs = {
+      itemId: 'p-item',
+      properties: [
+        { property: 'particleSize' as AnimatableProperty, keyframes: [{ id: 'k1', frame: 0, value: 30, easing: 'linear' as const }] },
+        { property: 'particleColor' as unknown as AnimatableProperty, keyframes: [{ id: 'k2', frame: 0, value: 0, easing: 'linear' as const }] },
+      ],
+    }
+    const shown = evaluateParticleConfigAtFrame(base, 0, 10, stubEvaluated, keyedKfs)
+    expect(shown.visual.sizeOverLife).toEqual([
+      [0, 30],
+      [1, 15],
+    ])
+    expect(shown.visual.colorOverLife[0]?.[1]).toEqual([0, 0.5, 1, 0.75])
+
+    const reconciledUnchanged = reconcileParticleSizeStops(
+      base.visual.sizeOverLife,
+      shown.visual.sizeOverLife,
+      shown.visual.sizeOverLife,
+      true,
+    )
+    expect(reconciledUnchanged).toEqual([
+      [0, 10],
+      [1, 5],
+    ])
+
+    const reconciledEdited = reconcileParticleSizeStops(
+      base.visual.sizeOverLife,
+      shown.visual.sizeOverLife,
+      [
+        [0, 30],
+        [1, 24],
+      ],
+      true,
+    )
+    expect(reconciledEdited).toEqual([
+      [0, 10],
+      [1, 8],
+    ])
   })
 })
 
