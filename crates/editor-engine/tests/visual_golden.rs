@@ -132,7 +132,7 @@ fn verify_golden(
     min_ssim: f64,
     max_mean_abs: f64,
 ) {
-    let gpu = Gpu::new(true).expect("GPU");
+    let gpu = Gpu::shared(true).expect("GPU");
     let api = EngineApi::open(&project_json, media).expect("open golden project");
     let (w, h, actual) = api
         .render_frame_rgba(&gpu, frame, false)
@@ -398,7 +398,7 @@ fn track(id: &str, order: u32, visible: bool) -> serde_json::Value {
 }
 
 fn render_frames(project: &str, media: HashMap<String, PathBuf>, frames: &[i64]) -> Vec<Vec<u8>> {
-    let gpu = Gpu::new(true).expect("GPU");
+    let gpu = Gpu::shared(true).expect("GPU");
     let api = EngineApi::open(project, media).expect("open golden project");
     frames
         .iter()
@@ -534,7 +534,7 @@ fn golden_layer_styles_six_through_the_node_cache() {
     let project = layer_styles_six_project(&styles, &centers);
     let uncached = render_frames(&project, HashMap::new(), &[5]).remove(0);
     let dir = std::env::temp_dir().join(format!("golden-styles-cache-{}", std::process::id()));
-    let gpu = Gpu::new(true).expect("GPU");
+    let gpu = Gpu::shared(true).expect("GPU");
     let api = EngineApi::open(&project, HashMap::new())
         .expect("open golden project")
         .with_disk_cache(editor_engine::disk_cache::DiskCacheConfig::with_dir(
@@ -637,7 +637,7 @@ fn styled_layers_draw_alike_through_the_node_cache_in_nested_comps_transitions_a
     let plain =
         render_frames(&styled_everywhere_project(false), HashMap::new(), &[frame]).remove(0);
     let dir = std::env::temp_dir().join(format!("golden-styled-everywhere-{}", std::process::id()));
-    let gpu = Gpu::new(true).expect("GPU");
+    let gpu = Gpu::shared(true).expect("GPU");
     let api = EngineApi::open(&project, HashMap::new())
         .expect("open the project")
         .with_disk_cache(editor_engine::disk_cache::DiskCacheConfig::with_dir(
@@ -731,7 +731,7 @@ fn fading_styled_layer_through_the_node_cache_matches_export_bit_for_bit() {
     .to_string();
     let uncached = render_frames(&project, HashMap::new(), &[5]).remove(0);
     let dir = std::env::temp_dir().join(format!("golden-fading-styled-{}", std::process::id()));
-    let gpu = Gpu::new(true).expect("GPU");
+    let gpu = Gpu::shared(true).expect("GPU");
     let api = EngineApi::open(&project, HashMap::new())
         .expect("open project")
         .with_disk_cache(editor_engine::disk_cache::DiskCacheConfig::with_dir(

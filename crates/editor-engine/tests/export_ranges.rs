@@ -107,7 +107,10 @@ fn assert_refused(case: &str, timeline: Value, refused: &[Range<i64>]) {
         "timeline": timeline
     })
     .to_string();
-    let gpu = Gpu::new(true).expect("gpu");
+    // Share one validated D3D12/Metal device across parallel tests: on Windows DX12, creating and
+    // dropping multiple wgpu devices concurrently over the process-singleton ID3D12Device with the
+    // debug layer enabled intermittently trips d3d12SDKLayers exception 0x0000087d (exit code 2173).
+    let gpu = Gpu::shared(true).expect("gpu");
     let project = RenderProject::parse(&document).expect("project");
     let files = HashMap::from([("v1".to_owned(), fixture())]);
     let api = EngineApi::open(&document, files.clone()).expect("open");
