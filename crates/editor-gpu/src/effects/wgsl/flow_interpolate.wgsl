@@ -85,16 +85,17 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let s2 = sig * sig;
   let c0_ok = exp(-e0 * e0 / s2);
   let c1_ok = exp(-e1 * e1 / s2);
-  let r0 = (1.0 - t) * inside(y0);
-  let r1 = t * inside(y1);
-  let w0 = r0 * c0_ok;
-  let w1 = r1 * c1_ok;
+  // How much of each picture to take, 1 in all. Where neither has the point, their nearest edges stand in for it.
+  var take = vec2<f32>((1.0 - t) * inside(y0), t * inside(y1));
+  take = select(vec2<f32>(1.0 - t, t), take / max(take.x + take.y, 1e-6), take.x + take.y > 1e-6);
+  let w0 = take.x * c0_ok;
+  let w1 = take.y * c1_ok;
   let ws = w0 + w1;
   let a = colAt(c0, y0);
   let b = colAt(c1, y1);
   let warped = (w0 * a + w1 * b) / max(ws, 1e-6);
-  var moved = (r0 * a + r1 * b) / max(r0 + r1, 1e-6);
-  if (u.edges == 1u) { moved = select(b, a, w0 >= w1); }
-  let k = smoothstep(0.02, 0.15, ws / max(r0 + r1, 1e-6));
+  var moved = take.x * a + take.y * b;
+  if (u.edges == 1u) { moved = select(b, a, select(take.x >= take.y, w0 > w1, w0 != w1)); }
+  let k = smoothstep(0.02, 0.15, ws);
   return round_half(mix(moved, warped, k)); // float32: return mix(moved, warped, k);
 }

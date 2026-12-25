@@ -14,8 +14,35 @@ use editor_gpu::working::WorkingFormat;
 
 const W: u32 = 960;
 const H: u32 = 540;
-const ZOOM: f32 = 0.08;
-const PAN: [f32; 2] = [6.0, 9.0];
+/// The points this close to the border are compared.
+const BORDER: usize = 60;
+
+/// How the scene moves from the first picture to the second: outwards from the centre, sideways and around it.
+#[derive(Clone, Copy)]
+struct Camera {
+    zoom: f32,
+    pan: [f32; 2],
+    roll: f32,
+}
+
+impl Camera {
+    /// The linear part of the movement at time `t`, as a rotation scaled by the zoom.
+    fn turn(self, t: f32) -> (f32, f32) {
+        let scale = 1.0 + self.zoom * t;
+        let (sin, cos) = (self.roll * t).sin_cos();
+        (scale * cos, scale * sin)
+    }
+
+    /// Where the point `(x, y)` of the first picture is in the second one.
+    fn moved(self, x: f32, y: f32) -> (f32, f32) {
+        let (cx, cy) = (x - W as f32 / 2.0, y - H as f32 / 2.0);
+        let (c, s) = self.turn(1.0);
+        (
+            c * cx - s * cy + W as f32 / 2.0 + self.pan[0],
+            s * cx + c * cy + H as f32 / 2.0 + self.pan[1],
+        )
+    }
+}
 
 fn noise(x: f32, y: f32) -> f32 {
     let cell = |ix: i32, iy: i32| {
@@ -36,13 +63,16 @@ fn noise(x: f32, y: f32) -> f32 {
     top * (1.0 - sy) + bottom * sy
 }
 
-/// The scene at time `t`: every point moves outwards from the centre in a straight line, plus a pan.
-fn frame(t: f32) -> Vec<f32> {
+/// The scene at time `t`.
+fn frame(camera: Camera, t: f32) -> Vec<f32> {
+    let (c, s) = camera.turn(t);
+    let square = c * c + s * s;
     let mut out = Vec::with_capacity((W * H) as usize);
     for y in 0..H {
         for x in 0..W {
-            let px = (x as f32 - W as f32 / 2.0 - PAN[0] * t) / (1.0 + ZOOM * t);
-            let py = (y as f32 - H as f32 / 2.0 - PAN[1] * t) / (1.0 + ZOOM * t);
+            let dx = x as f32 - W as f32 / 2.0 - camera.pan[0] * t;
+            let dy = y as f32 - H as f32 / 2.0 - camera.pan[1] * t;
+            let (px, py) = ((c * dx + s * dy) / square, (c * dy - s * dx) / square);
             let value = 0.45 * noise(px / 48.0, py / 48.0)
                 + 0.35 * noise(px / 17.0 + 90.0, py / 17.0)
                 + 0.20 * noise(px / 6.0, py / 6.0 + 40.0);
@@ -106,17 +136,27 @@ fn floats(gpu: &Gpu, buffer: &wgpu::Buffer) -> Vec<f32> {
         .collect()
 }
 
-#[test]
-fn a_camera_moving_forward_keeps_true_motion_and_a_clean_picture_at_the_borders() {
-    let gpu = Gpu::new(true).expect("GPU");
+struct Outcome {
+    /// Points of the first picture that the second one does not show.
+    left: usize,
+    /// How far off their motion is, in pixels.
+    motion_error: f64,
+    picture_error: f64,
+    wrong_share: f64,
+    lowest_alpha: f32,
+}
+
+/// Measures the motion between two pictures of `camera`, draws the one in the middle and compares both with the truth.
+fn halfway(gpu: &Gpu, camera: Camera, edges: FlowEdges) -> Outcome {
     let size = FlowSize {
         width: W,
         height: H,
     };
     let flow = OpticalFlow::new(&gpu.device, WorkingFormat::Float32, size, FlowDetail::High);
-    let (first, second) = (upload(&gpu, &frame(0.0)), upload(&gpu, &frame(1.0)));
+    let first = upload(gpu, &frame(camera, 0.0));
+    let second = upload(gpu, &frame(camera, 1.0));
     let out = texture(
-        &gpu,
+        gpu,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     );
     let readback = |size: u64| {
@@ -137,12 +177,10 @@ fn a_camera_moving_forward_keeps_true_motion_and_a_clean_picture_at_the_borders(
         &gap,
         0.5,
         &out.create_view(&Default::default()),
-        FlowEdges::Mix,
+        edges,
     );
-    let (motion, picture) = (
-        readback(gap.forward.size()),
-        readback(u64::from(W * H) * 16),
-    );
+    let motion = readback(gap.forward.size());
+    let picture = readback(u64::from(W * H) * 16);
     encoder.copy_buffer_to_buffer(&gap.forward, 0, &motion, 0, gap.forward.size());
     encoder.copy_texture_to_buffer(
         out.as_image_copy(),
@@ -157,48 +195,82 @@ fn a_camera_moving_forward_keeps_true_motion_and_a_clean_picture_at_the_borders(
         out.size(),
     );
     gpu.queue.submit([encoder.finish()]);
-    let (motion, picture, truth) = (floats(&gpu, &motion), floats(&gpu, &picture), frame(0.5));
+    let (motion, picture) = (floats(gpu, &motion), floats(gpu, &picture));
+    let truth = frame(camera, 0.5);
 
-    let mut left = (0usize, 0.0f64);
-    let mut border = (0usize, 0.0f64);
-    let mut wrong = 0usize;
+    let (mut left, mut motion_sum) = (0usize, 0.0f64);
+    let (mut border, mut wrong, mut picture_sum) = (0usize, 0usize, 0.0f64);
+    let mut lowest_alpha = f32::MAX;
     for y in 0..H as usize {
         for x in 0..W as usize {
             let i = y * W as usize + x;
-            let (cx, cy) = (x as f32 - W as f32 / 2.0, y as f32 - H as f32 / 2.0);
-            let (mx, my) = (ZOOM * cx + PAN[0], ZOOM * cy + PAN[1]);
-            let to = (x as f32 + mx, y as f32 + my);
+            let to = camera.moved(x as f32, y as f32);
             if to.0 < 0.0 || to.1 < 0.0 || to.0 > (W - 1) as f32 || to.1 > (H - 1) as f32 {
-                left.0 += 1;
-                left.1 += f64::from((motion[i * 2] - mx).hypot(motion[i * 2 + 1] - my));
+                left += 1;
+                let found = (x as f32 + motion[i * 2], y as f32 + motion[i * 2 + 1]);
+                motion_sum += f64::from((found.0 - to.0).hypot(found.1 - to.1));
             }
-            if x < 60 || y < 60 || x + 60 >= W as usize || y + 60 >= H as usize {
+            let inner = BORDER..W as usize - BORDER;
+            if !inner.contains(&x) || !(BORDER..H as usize - BORDER).contains(&y) {
                 let error = (picture[i * 4] - truth[i]).abs();
-                border.0 += 1;
-                border.1 += f64::from(error);
+                border += 1;
+                picture_sum += f64::from(error);
                 wrong += usize::from(error > 0.08);
+                lowest_alpha = lowest_alpha.min(picture[i * 4 + 3]);
             }
         }
     }
-    let motion_error = left.1 / left.0 as f64;
-    let picture_error = border.1 / border.0 as f64;
-    let wrong_share = wrong as f64 / border.0 as f64;
+    let outcome = Outcome {
+        left,
+        motion_error: motion_sum / left.max(1) as f64,
+        picture_error: picture_sum / border as f64,
+        wrong_share: wrong as f64 / border as f64,
+        lowest_alpha,
+    };
     println!(
-        "[flow edges] motion error {motion_error:.2} px over {} points that leave, border error {picture_error:.4}, wrong {:.2}%",
-        left.0,
-        wrong_share * 100.0
+        "[flow edges] zoom {} pan {:?} roll {} {edges:?}: motion error {:.2} px over {left} points that leave, border error {:.4}, wrong {:.2}%, alpha {lowest_alpha}",
+        camera.zoom,
+        camera.pan,
+        camera.roll,
+        outcome.motion_error,
+        outcome.picture_error,
+        outcome.wrong_share * 100.0
     );
-    assert!(
-        left.0 > 10_000,
-        "the test must push a whole band out of the picture"
-    );
-    assert!(
-        motion_error < 2.0,
-        "motion of the points that leave: {motion_error:.2} px off"
-    );
-    assert!(
-        picture_error < 0.012 && wrong_share < 0.03,
-        "the border of the in-between picture: error {picture_error:.4}, {:.2}% wrong",
-        wrong_share * 100.0
-    );
+    outcome
+}
+
+#[test]
+fn the_borders_keep_true_motion_and_a_clean_picture_however_the_camera_moves() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let camera = |zoom, pan, roll| Camera { zoom, pan, roll };
+    // Forward, backward, sideways to a corner and a banking turn: in the last two, neither picture shows some corners.
+    for (camera, most_wrong) in [
+        (camera(0.08, [6.0, 9.0], 0.0), 0.005),
+        (camera(-0.08, [6.0, 9.0], 0.0), 0.02),
+        (camera(0.0, [30.0, -30.0], 0.0), 0.03),
+        (camera(0.03, [0.0, 0.0], 0.05), 0.005),
+    ] {
+        for edges in [FlowEdges::Mix, FlowEdges::Nearest] {
+            let got = halfway(&gpu, camera, edges);
+            if camera.zoom > 0.05 {
+                assert!(got.left > 10_000, "a whole band must leave the picture");
+            }
+            assert!(
+                got.motion_error < 2.0,
+                "motion of the points that leave: {:.2} px off",
+                got.motion_error
+            );
+            assert!(
+                got.picture_error < 0.006 && got.wrong_share < most_wrong,
+                "the border of the in-between picture: error {:.4}, {:.2}% wrong",
+                got.picture_error,
+                got.wrong_share * 100.0
+            );
+            assert!(
+                got.lowest_alpha > 0.999,
+                "an opaque picture must stay opaque, not {}",
+                got.lowest_alpha
+            );
+        }
+    }
 }
