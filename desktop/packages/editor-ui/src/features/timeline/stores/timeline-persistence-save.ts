@@ -8,7 +8,6 @@ import type { ProjectMarker } from '@/types/timeline'
 import type { AudioBus, AudioEqSettings } from '@/types/audio'
 import type { ProjectTimeline, Project } from '@/types/project'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
-import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { useZoomStore } from './zoom-store'
@@ -294,6 +293,7 @@ interface PendingOverwriteConflictBackups {
 }
 
 const lastPersistedRevisionByProject = new Map<string, number>()
+const lastRenderedCoverKeyByProject = new Map<string, string>()
 const pendingOverwriteConflictBackupsByProject = new Map<
   string,
   PendingOverwriteConflictBackups
@@ -340,6 +340,7 @@ export function setLastPersistedProjectRevision(projectId: string, revision: num
 
 export function clearPersistedProjectRevision(projectId: string): void {
   lastPersistedRevisionByProject.delete(projectId)
+  lastRenderedCoverKeyByProject.delete(projectId)
   pendingOverwriteConflictBackupsByProject.delete(projectId)
 }
 
@@ -515,7 +516,11 @@ export async function saveTimeline(
     })
 
     let thumbnailId: string | undefined
-    if (itemsState.items.length > 0) {
+    const coverContentKey = `${startSessionGen}:${saveState.capturedRevision ?? saveState.capturedDirtyVersion}`
+    const contentChanged = lastRenderedCoverKeyByProject.get(projectId) !== coverContentKey
+    const shouldRenderCover =
+      itemsState.items.length > 0 && (!project.thumbnailId || contentChanged)
+    if (shouldRenderCover) {
       try {
         const width = effectiveMetadata?.width || DEFAULT_PROJECT_WIDTH
         const height = effectiveMetadata?.height || DEFAULT_PROJECT_HEIGHT
@@ -535,30 +540,30 @@ export async function saveTimeline(
           thumbWidth = Math.round(maxThumbHeight * projectAspectRatio)
         }
 
+        const rootDurationFrames = itemsState.items.reduce(
+          (max, item) => Math.max(max, item.from + item.durationInFrames),
+          0,
+        )
+        const coverFrame =
+          rootDurationFrames > 1
+            ? Math.min(rootDurationFrames - 1, Math.floor(rootDurationFrames / 3))
+            : 0
+
         let thumbnailBlob: Blob | null = null
-
-        const captureCanvasSource = usePreviewBridgeStore.getState().captureCanvasSource
-        if (captureCanvasSource && saveState.persistenceSnapshot.isRootTimelineLive) {
-          try {
-            const sourceCanvas = await captureCanvasSource()
-            if (sourceCanvas) {
-              thumbnailBlob = await scaleCanvasToBlob(sourceCanvas, thumbWidth, thumbHeight, 0.85)
-            }
-          } catch {}
-        }
-
-        if (!thumbnailBlob && !isSaveSuperseded()) {
+        if (!isSaveSuperseded()) {
           const renderProjectFrame =
             typeof window !== 'undefined' ? window.editorHost?.media?.renderProjectFrame : undefined
           const snapshot = renderProjectFrame ? buildCanonicalProjectSnapshot() : null
           if (renderProjectFrame && snapshot) {
-            const mediaFiles =
-              (snapshot as { media?: Record<string, string> }).media ?? {}
+            const mediaFiles = (snapshot as { media?: Record<string, string> }).media ?? {}
             const dataUrl = await renderProjectFrame(
               JSON.stringify(snapshot),
-              Math.max(0, Math.round(currentFrame)),
+              coverFrame,
               mediaFiles,
             )
+            if (isSaveSuperseded()) {
+              throw new TimelineSaveAbortedError(projectId)
+            }
             const rawBlob = dataUrlToBlob(dataUrl)
             if (rawBlob && typeof createImageBitmap === 'function') {
               const bitmap = await createImageBitmap(rawBlob)
@@ -579,6 +584,7 @@ export async function saveTimeline(
         if (thumbnailBlob) {
           thumbnailId = `project:${projectId}:cover`
           await saveProjectThumbnail(projectId, thumbnailBlob)
+          lastRenderedCoverKeyByProject.set(projectId, coverContentKey)
         }
       } catch (thumbError) {
         if (thumbError instanceof TimelineSaveAbortedError) {
@@ -688,6 +694,9 @@ export async function saveTimeline(
         return
       }
       setLastPersistedProjectRevision(projectId, nextRev)
+      if (thumbnailId || !contentChanged) {
+        lastRenderedCoverKeyByProject.set(projectId, `${startSessionGen}:${nextRev}`)
+      }
       await updateProjectIndexOnly(projectId, project.name, updatedAt)
       if (isSaveSuperseded()) {
         return
@@ -738,6 +747,9 @@ export async function saveTimeline(
         return
       }
       setLastPersistedProjectRevision(projectId, nextRevision)
+      if (thumbnailId || !contentChanged) {
+        lastRenderedCoverKeyByProject.set(projectId, `${startSessionGen}:${capturedDirtyVersion}`)
+      }
     }
 
     if (!isSaveSuperseded()) {
