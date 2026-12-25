@@ -150,7 +150,13 @@
       "updatingCaptions": "Atualizando legendas",
       "copyGrade": "Copiar correção de cor",
       "pasteGrade": "Colar correção de cor",
-      "openInMotion": "Abrir no Motion"
+      "openInMotion": "Abrir no Motion",
+      "rippleTrimStartToPlayhead": "Aparar início até o cursor (ripple)",
+      "rippleTrimEndToPlayhead": "Aparar fim até o cursor (ripple)",
+      "trimStartToPlayhead": "Aparar início até o cursor",
+      "trimEndToPlayhead": "Aparar fim até o cursor",
+      "movePlayheadInsideClip": "Mova o cursor para dentro do clipe primeiro",
+      "replaceMedia": "Substituir mídia..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fade de entrada do áudio",
@@ -451,6 +457,29 @@
     },
     "emptyTitle": "Arraste mídia aqui para começar a editar",
     "emptyDescription": "Solte clipes nas faixas e pressione Espaço para visualizar.",
-    "rollingNeedsNeighbor": "A edição rolling precisa de outro clipe nesta borda."
+    "rollingNeedsNeighbor": "A edição rolling precisa de outro clipe nesta borda.",
+    "breadcrumbs": {
+      "mainTimeline": "Linha do tempo principal"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Substituir mídia",
+      "tooShort": "Este arquivo é mais curto que o clipe",
+      "incompatibleType": "Escolha um arquivo do mesmo tipo de mídia"
+    },
+    "freezeFrame": {
+      "videoOnly": "Congelar quadro funciona apenas em um clipe de vídeo.",
+      "playheadOutside": "Mova o cursor para dentro do clipe antes de inserir um quadro congelado.",
+      "insideTransition": "Mova o cursor para fora da transição antes de inserir um quadro congelado.",
+      "mediaUnavailable": "O arquivo de origem deste clipe não está disponível.",
+      "extractFailed": "Não foi possível ler um quadro de vídeo deste clipe.",
+      "noProject": "Abra um projeto antes de inserir um quadro congelado."
+    },
+    "rippleDelete": {
+      "syncLockCut": "Também foram cortados {{count}} clipe(s) em {{track}} porque o bloqueio de sincronização está ativo"
+    },
+    "undoElsewhere": {
+      "message": "Nada para desfazer aqui. A última alteração foi em {{name}}: {{label}}",
+      "openAndUndo": "Abrir e desfazer"
+    }
   }
 }

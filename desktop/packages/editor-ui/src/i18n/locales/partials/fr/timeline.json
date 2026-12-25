@@ -150,7 +150,13 @@
       "updatingCaptions": "Mise à jour des sous-titres",
       "copyGrade": "Copier l'étalonnage",
       "pasteGrade": "Coller l'étalonnage",
-      "openInMotion": "Ouvrir dans Motion"
+      "openInMotion": "Ouvrir dans Motion",
+      "rippleTrimStartToPlayhead": "Raccorder le début à la tête de lecture",
+      "rippleTrimEndToPlayhead": "Raccorder la fin à la tête de lecture",
+      "trimStartToPlayhead": "Couper le début à la tête de lecture",
+      "trimEndToPlayhead": "Couper la fin à la tête de lecture",
+      "movePlayheadInsideClip": "Placez d’abord la tête de lecture dans le clip",
+      "replaceMedia": "Remplacer le média..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajuster le fondu d'entrée audio",
@@ -451,6 +457,29 @@
     },
     "emptyTitle": "Faites glisser des médias ici pour commencer le montage",
     "emptyDescription": "Déposez des clips sur les pistes, puis appuyez sur Espace pour prévisualiser.",
-    "rollingNeedsNeighbor": "Un montage rolling nécessite un autre clip sur ce bord."
+    "rollingNeedsNeighbor": "Un montage rolling nécessite un autre clip sur ce bord.",
+    "breadcrumbs": {
+      "mainTimeline": "Timeline principale"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Remplacer le média",
+      "tooShort": "Ce fichier est plus court que le clip",
+      "incompatibleType": "Choisissez un fichier du même type de média"
+    },
+    "freezeFrame": {
+      "videoOnly": "L’arrêt sur image fonctionne uniquement sur un clip vidéo.",
+      "playheadOutside": "Placez la tête de lecture dans le clip avant d’insérer un arrêt sur image.",
+      "insideTransition": "Sortez la tête de lecture de la transition avant d’insérer un arrêt sur image.",
+      "mediaUnavailable": "Le fichier source de ce clip est introuvable.",
+      "extractFailed": "Impossible de lire une image vidéo de ce clip.",
+      "noProject": "Ouvrez un projet avant d’insérer un arrêt sur image."
+    },
+    "rippleDelete": {
+      "syncLockCut": "{{count}} clip(s) également coupé(s) sur {{track}} car le verrouillage de synchro est actif"
+    },
+    "undoElsewhere": {
+      "message": "Rien à annuler ici. La dernière modification était dans {{name}} : {{label}}",
+      "openAndUndo": "Ouvrir et annuler"
+    }
   }
 }

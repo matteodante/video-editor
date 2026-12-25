@@ -150,7 +150,13 @@
       "updatingCaptions": "Updating Captions",
       "copyGrade": "Copy grade",
       "pasteGrade": "Paste grade",
-      "openInMotion": "Open in Motion"
+      "openInMotion": "Open in Motion",
+      "rippleTrimStartToPlayhead": "Ripple trim start to playhead",
+      "rippleTrimEndToPlayhead": "Ripple trim end to playhead",
+      "trimStartToPlayhead": "Trim start to playhead",
+      "trimEndToPlayhead": "Trim end to playhead",
+      "movePlayheadInsideClip": "Move the playhead inside the clip first",
+      "replaceMedia": "Replace media..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Adjust audio fade in",
@@ -451,6 +457,29 @@
     },
     "emptyTitle": "Drag media here to start editing",
     "emptyDescription": "Drop clips on tracks, then press Space to preview.",
-    "rollingNeedsNeighbor": "A rolling edit needs another clip on this edge."
+    "rollingNeedsNeighbor": "A rolling edit needs another clip on this edge.",
+    "breadcrumbs": {
+      "mainTimeline": "Main Timeline"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Replace media",
+      "tooShort": "This file is shorter than the clip",
+      "incompatibleType": "Choose a file of the same media type"
+    },
+    "freezeFrame": {
+      "videoOnly": "Freeze frame only works on a video clip.",
+      "playheadOutside": "Move the playhead inside the clip before inserting a freeze frame.",
+      "insideTransition": "Move the playhead outside the transition overlap before inserting a freeze frame.",
+      "mediaUnavailable": "The source media file for this clip is not available.",
+      "extractFailed": "Could not read a video frame from this clip.",
+      "noProject": "Open a project before inserting a freeze frame."
+    },
+    "rippleDelete": {
+      "syncLockCut": "Also cut {{count}} clip(s) on {{track}} because sync lock is on"
+    },
+    "undoElsewhere": {
+      "message": "Nothing to undo here. The last change was in {{name}}: {{label}}",
+      "openAndUndo": "Open and undo"
+    }
   }
 }

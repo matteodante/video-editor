@@ -8,6 +8,12 @@ const PERSIST_DEBOUNCE_MS = 250
 let activeProjectId: string | null = null
 let overrides = new Map<string, number>()
 let persistTimer: ReturnType<typeof setTimeout> | null = null
+let autoFitPaneHeights: { video: number; audio: number } | null = null
+
+export interface TrackAutoFitContext {
+  readonly kind: 'video' | 'audio'
+  readonly sectionTrackCount: number
+}
 
 function storageKey(projectId: string): string {
   return `${OVERRIDES_KEY_PREFIX}${projectId}`
@@ -46,8 +52,46 @@ function getPresetTrackHeight(): number {
   return TRACK_SIZE_PRESET_HEIGHTS[useEditorStore.getState().trackSizePreset]
 }
 
-export function resolveTrackHeight(trackId: string): number {
-  return overrides.get(trackId) ?? getPresetTrackHeight()
+export function setAutoFitPaneHeights(videoPaneHeight: number, audioPaneHeight: number): boolean {
+  const nextVideo = Math.max(0, Math.round(videoPaneHeight))
+  const nextAudio = Math.max(0, Math.round(audioPaneHeight))
+  if (
+    autoFitPaneHeights !== null &&
+    autoFitPaneHeights.video === nextVideo &&
+    autoFitPaneHeights.audio === nextAudio
+  ) {
+    return false
+  }
+  autoFitPaneHeights = nextVideo > 0 || nextAudio > 0 ? { video: nextVideo, audio: nextAudio } : null
+  return true
+}
+
+export function clearAutoFitPaneHeights(): void {
+  autoFitPaneHeights = null
+}
+
+export function hasTrackHeightOverride(trackId: string): boolean {
+  return overrides.has(trackId)
+}
+
+export function resolveTrackHeight(trackId: string, context?: TrackAutoFitContext): number {
+  const manual = overrides.get(trackId)
+  if (manual !== undefined) return manual
+
+  const presetHeight = getPresetTrackHeight()
+  if (useEditorStore.getState().hasExplicitTrackSizePreset) {
+    return presetHeight
+  }
+
+  if (context && autoFitPaneHeights && context.sectionTrackCount > 0) {
+    const paneHeight =
+      context.kind === 'video' ? autoFitPaneHeights.video : autoFitPaneHeights.audio
+    if (paneHeight > 0) {
+      return clampTrackHeight(Math.min(presetHeight, Math.floor(paneHeight / context.sectionTrackCount)))
+    }
+  }
+
+  return presetHeight
 }
 
 export function loadTrackHeightOverrides(projectId: string): void {
@@ -73,12 +117,7 @@ export function loadTrackHeightOverrides(projectId: string): void {
 }
 
 export function setTrackHeightOverride(trackId: string, height: number): void {
-  const clamped = clampTrackHeight(height)
-  if (clamped === getPresetTrackHeight()) {
-    overrides.delete(trackId)
-  } else {
-    overrides.set(trackId, clamped)
-  }
+  overrides.set(trackId, clampTrackHeight(height))
   schedulePersist()
 }
 

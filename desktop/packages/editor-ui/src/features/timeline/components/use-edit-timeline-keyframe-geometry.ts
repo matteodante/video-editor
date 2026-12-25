@@ -2,11 +2,14 @@ import { useCallback, useMemo, type RefObject } from 'react'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { useTimelineViewportStore } from '../stores/timeline-viewport-store'
 import { useZoomStore } from '../stores/zoom-store'
+import { ZOOM_MIN } from '../constants'
 import { notifyTimelineLiveScroll } from '@/shared/timeline/live-scroll-sync'
 import { getContentBoundedEdgeScrollLeft } from '../utils/timeline-layout'
 import { useSettledTimelineGeometry } from './use-settled-timeline-scroll-left'
 import type { KeyframeEditorSurface } from './keyframe-graph-panel-model'
 import type { KeyframeOwner } from './keyframe-owner'
+
+const EDIT_KEYFRAME_MAX_ZOOM_LEVEL = 50
 
 interface EditTimelineKeyframeGeometryParams {
   timelineScrollContainerRef: RefObject<HTMLDivElement | null> | undefined
@@ -108,6 +111,54 @@ export function useEditTimelineKeyframeGeometry({
     [editTimelineFps, maxItemEndFrame, surface, timelineScrollContainerRef],
   )
 
+  const handleEditTimelineFrameViewportChange = useCallback(
+    (nextViewport: { startFrame: number; endFrame: number }) => {
+      if (surface !== 'edit' || !owner) return
+      const viewportWidth =
+        timelineScrollContainerRef?.current?.clientWidth ||
+        useTimelineViewportStore.getState().viewportWidth ||
+        editTimelineViewportWidth
+      if (viewportWidth <= 0) return
+
+      const safeFps = editTimelineFps > 0 ? editTimelineFps : 30
+      const visibleFrames = Math.max(1, nextViewport.endFrame - nextViewport.startFrame)
+      const visibleSeconds = visibleFrames / safeFps
+      const targetPps = viewportWidth / visibleSeconds
+      const targetLevel = Math.max(
+        ZOOM_MIN,
+        Math.min(EDIT_KEYFRAME_MAX_ZOOM_LEVEL, targetPps / 100),
+      )
+
+      const zoomStore = useZoomStore.getState()
+      zoomStore.setZoomLevelSynchronized(targetLevel)
+
+      const appliedPps = useZoomStore.getState().pixelsPerSecond
+      const globalStartFrame = Math.max(0, nextViewport.startFrame + owner.from)
+      const targetScrollLeft = Math.max(0, Math.round((globalStartFrame / safeFps) * appliedPps))
+
+      const applyScroll = () => {
+        const container = timelineScrollContainerRef?.current
+        if (container) {
+          container.scrollLeft = targetScrollLeft
+          notifyTimelineLiveScroll(container)
+        }
+        const timelineViewport = useTimelineViewportStore.getState()
+        timelineViewport.setViewportImmediate({
+          scrollLeft: container ? container.scrollLeft : targetScrollLeft,
+          scrollTop: timelineViewport.scrollTop,
+          viewportWidth: container?.clientWidth || timelineViewport.viewportWidth,
+          viewportHeight: container?.clientHeight || timelineViewport.viewportHeight,
+        })
+      }
+
+      applyScroll()
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(applyScroll)
+      }
+    },
+    [editTimelineFps, editTimelineViewportWidth, owner, surface, timelineScrollContainerRef],
+  )
+
   return {
     editTimelineViewportWidth,
     editTimelineFps,
@@ -117,5 +168,6 @@ export function useEditTimelineKeyframeGeometry({
     editTimelineGlobalFrameToPixels,
     getEditTimelineLivePixelsPerSecond,
     handleEditTimelineEdgeScroll,
+    handleEditTimelineFrameViewportChange,
   }
 }

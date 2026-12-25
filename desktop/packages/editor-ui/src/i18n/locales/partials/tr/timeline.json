@@ -150,7 +150,13 @@
       "updatingCaptions": "Altyazılar güncelleniyor",
       "copyGrade": "Renk düzenlemeyi kopyala",
       "pasteGrade": "Renk düzenlemeyi yapıştır",
-      "openInMotion": "Motion'da Aç"
+      "openInMotion": "Motion'da Aç",
+      "rippleTrimStartToPlayhead": "Başlangıcı oynatma kafasına kaydırarak kırp",
+      "rippleTrimEndToPlayhead": "Bitişi oynatma kafasına kaydırarak kırp",
+      "trimStartToPlayhead": "Başlangıcı oynatma kafasına kırp",
+      "trimEndToPlayhead": "Bitişi oynatma kafasına kırp",
+      "movePlayheadInsideClip": "Önce oynatma kafasını klibin içine taşıyın",
+      "replaceMedia": "Medyayı değiştir..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ses giriş yumuşatmasını ayarla",
@@ -451,6 +457,29 @@
     },
     "emptyTitle": "Düzenlemeye başlamak için medyayı buraya sürükleyin",
     "emptyDescription": "Klipleri parçalara bırakın, ardından önizlemek için Boşluk tuşuna basın.",
-    "rollingNeedsNeighbor": "Rolling düzenleme bu kenarda başka bir klip gerektirir."
+    "rollingNeedsNeighbor": "Rolling düzenleme bu kenarda başka bir klip gerektirir.",
+    "breadcrumbs": {
+      "mainTimeline": "Ana Zaman Çizelgesi"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Medyayı değiştir",
+      "tooShort": "Bu dosya klipten daha kısa",
+      "incompatibleType": "Aynı medya türünde bir dosya seçin"
+    },
+    "freezeFrame": {
+      "videoOnly": "Kare dondurma yalnızca video kliplerde çalışır.",
+      "playheadOutside": "Kare dondurmadan önce oynatma kafasını klibin içine taşıyın.",
+      "insideTransition": "Kare dondurmadan önce oynatma kafasını geçiş aralığının dışına taşıyın.",
+      "mediaUnavailable": "Bu klibin kaynak medya dosyası kullanılamıyor.",
+      "extractFailed": "Bu klipten video karesi okunamadı.",
+      "noProject": "Kare dondurmadan önce bir proje açın."
+    },
+    "rippleDelete": {
+      "syncLockCut": "Eşitleme kilidi açık olduğu için {{track}} üzerindeki {{count}} klip de kesildi"
+    },
+    "undoElsewhere": {
+      "message": "Burada geri alınacak işlem yok. Son değişiklik {{name}} içindeydi: {{label}}",
+      "openAndUndo": "Aç ve geri al"
+    }
   }
 }

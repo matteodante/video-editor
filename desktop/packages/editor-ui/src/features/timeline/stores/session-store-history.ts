@@ -27,6 +27,10 @@ import {
   markProjectionCurrent,
   projectSessionOrThrow,
 } from './session-store-helpers'
+import {
+  capturePlayheadShorteningBaseline,
+  clampPlayheadAfterShortening,
+} from './playhead-clamp'
 
 interface SessionHistoryBundle {
   readonly pushHistoryEntry: (entry: SessionHistoryEntry) => void
@@ -68,6 +72,7 @@ export function createSessionHistoryActions(
 
   /** Every step of the history is a change to save, whoever sent it. */
   const pushHistoryEntry = (entry: SessionHistoryEntry) => {
+    entry.editSeq = ++runtime.nextEditSeq
     const { isDirty, markDirty } = useTimelineSettingsStore.getState()
     markDirty()
     if (!isDirty) firstChanges.set(entry, useTimelineSettingsStore.getState().dirtyVersion)
@@ -337,11 +342,13 @@ export function createSessionHistoryActions(
           }
           try {
             const currentMeta = get().displayMeta
+            const playheadBaseline = capturePlayheadShorteningBaseline()
             const projected = projectSessionOrThrow(json, currentMeta)
             if (popped.uiCompanion) {
               applyMarkerInOutSnapshot(popped.uiCompanion.before)
               popped.uiCompanion.undo?.()
             }
+            clampPlayheadAfterShortening(playheadBaseline)
             markProjectionCurrent(runtime)
             runtime.lastAcceptedDoc = projected
             runtime.lastProjectedRevision = delta.revision
@@ -391,6 +398,8 @@ export function createSessionHistoryActions(
         redoLabel: state.redoLabel,
       }
       const nextRedo = state.redoEntries.slice(0, -1)
+      popped.editSeq = ++runtime.nextEditSeq
+      popped.timestamp = Date.now()
       const nextUndo = [...state.undoEntries, popped].slice(-MAX_UNDO_HISTORY)
       set({
         undoEntries: nextUndo,
@@ -522,11 +531,13 @@ export function createSessionHistoryActions(
           }
           try {
             const currentMeta = get().displayMeta
+            const playheadBaseline = capturePlayheadShorteningBaseline()
             const projected = projectSessionOrThrow(json, currentMeta)
             if (popped.uiCompanion) {
               applyMarkerInOutSnapshot(popped.uiCompanion.after)
               popped.uiCompanion.redo?.()
             }
+            clampPlayheadAfterShortening(playheadBaseline)
             markProjectionCurrent(runtime)
             runtime.lastAcceptedDoc = projected
             runtime.lastProjectedRevision = delta.revision

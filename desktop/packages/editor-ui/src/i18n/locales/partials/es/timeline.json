@@ -150,7 +150,13 @@
       "updatingCaptions": "Actualizando subtítulos",
       "copyGrade": "Copiar etalonaje",
       "pasteGrade": "Pegar etalonaje",
-      "openInMotion": "Abrir en Motion"
+      "openInMotion": "Abrir en Motion",
+      "rippleTrimStartToPlayhead": "Recorte en cascada del inicio al cabezal",
+      "rippleTrimEndToPlayhead": "Recorte en cascada del final al cabezal",
+      "trimStartToPlayhead": "Recortar inicio al cabezal",
+      "trimEndToPlayhead": "Recortar final al cabezal",
+      "movePlayheadInsideClip": "Mueve primero el cabezal dentro del clip",
+      "replaceMedia": "Reemplazar medio..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fundido de entrada del audio",
@@ -451,6 +457,29 @@
     },
     "emptyTitle": "Arrastra medios aquí para empezar a editar",
     "emptyDescription": "Suelta clips en las pistas y pulsa Espacio para previsualizar.",
-    "rollingNeedsNeighbor": "La edición rolling necesita otro clip en este borde."
+    "rollingNeedsNeighbor": "La edición rolling necesita otro clip en este borde.",
+    "breadcrumbs": {
+      "mainTimeline": "Línea de tiempo principal"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Reemplazar medio",
+      "tooShort": "Este archivo es más corto que el clip",
+      "incompatibleType": "Elige un archivo del mismo tipo de medio"
+    },
+    "freezeFrame": {
+      "videoOnly": "Congelar fotograma solo funciona en un clip de vídeo.",
+      "playheadOutside": "Mueve el cabezal dentro del clip antes de insertar un fotograma congelado.",
+      "insideTransition": "Mueve el cabezal fuera de la transición antes de insertar un fotograma congelado.",
+      "mediaUnavailable": "El archivo de origen de este clip no está disponible.",
+      "extractFailed": "No se pudo leer un fotograma de vídeo de este clip.",
+      "noProject": "Abre un proyecto antes de insertar un fotograma congelado."
+    },
+    "rippleDelete": {
+      "syncLockCut": "También se cortaron {{count}} clip(s) en {{track}} porque el bloqueo de sincronización está activado"
+    },
+    "undoElsewhere": {
+      "message": "Nada que deshacer aquí. El último cambio fue en {{name}}: {{label}}",
+      "openAndUndo": "Abrir y deshacer"
+    }
   }
 }

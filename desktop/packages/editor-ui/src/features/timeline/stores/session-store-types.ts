@@ -10,6 +10,7 @@ import type { ProjectMarker, TimelineItem, TimelineTrack } from '@/types/timelin
 import type { InOutAutoMark } from './markers-store'
 import type { TimelineCommand } from './commands/types'
 import type { CanonicalProjectDoc, UiDisplayMeta } from './session-projection'
+import type { PlayheadShorteningBaseline } from './playhead-clamp'
 
 const POST_COMMIT_ERROR_FLAG = Symbol('postCommitSessionError')
 
@@ -59,6 +60,7 @@ export interface UiMarkerInOutSnapshot {
 export interface SessionHistoryEntry {
   command: TimelineCommand
   timestamp: number
+  editSeq?: number
   uiOnly?: {
     before: UiMarkerInOutSnapshot
     after: UiMarkerInOutSnapshot
@@ -268,6 +270,7 @@ export interface SessionRuntime {
   transactionStartDoc: CanonicalProjectDoc | null
   transactionStartMeta: UiDisplayMeta | null
   transactionStartUi: UiMarkerInOutSnapshot | null
+  transactionStartPlayhead: PlayheadShorteningBaseline | null
   transactionRecordedCommands: TimelineCommand[]
   transactionTypedCommands: EditorCommand[]
   transactionTypedCrossScope: boolean
@@ -275,6 +278,7 @@ export interface SessionRuntime {
   transactionTypedMedia: Record<string, string>
   transactionTypedAfterUi: Array<() => void>
   transactionUiUndoRedo: Array<{ undo: () => void; redo: () => void }>
+  nextEditSeq: number
   subscribedRecoveryBridge: SessionBridge | null
   unsubRecoveryBridge: (() => void) | null
   pendingBridgeTasks: number
@@ -304,6 +308,7 @@ export function createSessionRuntime(): SessionRuntime {
     transactionStartDoc: null,
     transactionStartMeta: null,
     transactionStartUi: null,
+    transactionStartPlayhead: null,
     transactionRecordedCommands: [],
     transactionTypedCommands: [],
     transactionTypedCrossScope: false,
@@ -311,6 +316,7 @@ export function createSessionRuntime(): SessionRuntime {
     transactionTypedMedia: {},
     transactionTypedAfterUi: [],
     transactionUiUndoRedo: [],
+    nextEditSeq: 0,
     subscribedRecoveryBridge: null,
     unsubRecoveryBridge: null,
     pendingBridgeTasks: 0,
@@ -336,6 +342,7 @@ export function resetRuntimeTransactionBuffers(runtime: SessionRuntime): void {
   runtime.transactionStartDoc = null
   runtime.transactionStartMeta = null
   runtime.transactionStartUi = null
+  runtime.transactionStartPlayhead = null
   runtime.transactionRecordedCommands = []
   runtime.transactionTypedCommands = []
   runtime.transactionTypedCrossScope = false

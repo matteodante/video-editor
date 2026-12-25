@@ -150,7 +150,13 @@
       "updatingCaptions": "Untertitel werden aktualisiert",
       "copyGrade": "Farbkorrektur kopieren",
       "pasteGrade": "Farbkorrektur einfügen",
-      "openInMotion": "In Motion öffnen"
+      "openInMotion": "In Motion öffnen",
+      "rippleTrimStartToPlayhead": "Anfang bis Abspielkopf ripple-trimmen",
+      "rippleTrimEndToPlayhead": "Ende bis Abspielkopf ripple-trimmen",
+      "trimStartToPlayhead": "Anfang bis Abspielkopf trimmen",
+      "trimEndToPlayhead": "Ende bis Abspielkopf trimmen",
+      "movePlayheadInsideClip": "Bewege zuerst den Abspielkopf in den Clip",
+      "replaceMedia": "Medium ersetzen..."
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Audio-Einblendung anpassen",
@@ -451,6 +457,29 @@
     },
     "emptyTitle": "Ziehe Medien hierher, um mit dem Schnitt zu beginnen",
     "emptyDescription": "Lege Clips auf Spuren ab und drücke dann die Leertaste für die Vorschau.",
-    "rollingNeedsNeighbor": "Ein Rolling-Schnitt braucht einen weiteren Clip an dieser Kante."
+    "rollingNeedsNeighbor": "Ein Rolling-Schnitt braucht einen weiteren Clip an dieser Kante.",
+    "breadcrumbs": {
+      "mainTimeline": "Haupt-Timeline"
+    },
+    "replaceMedia": {
+      "dialogTitle": "Medium ersetzen",
+      "tooShort": "Diese Datei ist kürzer als der Clip",
+      "incompatibleType": "Wähle eine Datei desselben Medientyps"
+    },
+    "freezeFrame": {
+      "videoOnly": "Standbild funktioniert nur bei einem Videoclip.",
+      "playheadOutside": "Bewege den Abspielkopf in den Clip, bevor du ein Standbild einfügst.",
+      "insideTransition": "Bewege den Abspielkopf aus dem Übergang, bevor du ein Standbild einfügst.",
+      "mediaUnavailable": "Die Quelldatei dieses Clips ist nicht verfügbar.",
+      "extractFailed": "Ein Videobild konnte aus diesem Clip nicht gelesen werden.",
+      "noProject": "Öffne ein Projekt, bevor du ein Standbild einfügst."
+    },
+    "rippleDelete": {
+      "syncLockCut": "Außerdem {{count}} Clip(s) auf {{track}} geschnitten, da die Sync-Sperre aktiv ist"
+    },
+    "undoElsewhere": {
+      "message": "Hier gibt es nichts rückgängig zu machen. Die letzte Änderung war in {{name}}: {{label}}",
+      "openAndUndo": "Öffnen und rückgängig"
+    }
   }
 }

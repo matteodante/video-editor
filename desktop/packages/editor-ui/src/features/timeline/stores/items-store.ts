@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { TransformProperties } from '@/types/transform'
 import type { VisualEffect, ItemEffect } from '@/types/effects'
-import { normalizeClassicTrackNames } from '../utils/classic-tracks'
+import { getTrackKind, normalizeClassicTrackNames } from '../utils/classic-tracks'
 import { pruneEmptyLayerGroups } from '../utils/group-utils'
 import { resolveTrackHeight } from '../utils/track-heights'
 import { useTimelineSettingsStore } from './timeline-settings-store'
@@ -103,11 +103,23 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set) => ({
   setTracks: (tracks) =>
     set((state) => {
       const previousById = new Map(state.tracks.map((track) => [track.id, track]))
-      const sortedTracks = pruneEmptyLayerGroups(tracks)
-        .map((track) => {
-          const previous = previousById.get(track.id)
-          const normalized = previous === track ? previous : normalizeTrack(track)
-          const height = resolveTrackHeight(normalized.id)
+      const pruned = pruneEmptyLayerGroups(tracks).map((track) => {
+        const previous = previousById.get(track.id)
+        return previous === track ? previous : normalizeTrack(track)
+      })
+      let videoTrackCount = 0
+      let audioTrackCount = 0
+      for (const track of pruned) {
+        if (getTrackKind(track) === 'audio') audioTrackCount += 1
+        else videoTrackCount += 1
+      }
+      const sortedTracks = pruned
+        .map((normalized) => {
+          const kind: 'video' | 'audio' = getTrackKind(normalized) === 'audio' ? 'audio' : 'video'
+          const height = resolveTrackHeight(normalized.id, {
+            kind,
+            sectionTrackCount: kind === 'audio' ? audioTrackCount : videoTrackCount,
+          })
           return normalized.height === height ? normalized : { ...normalized, height }
         })
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
