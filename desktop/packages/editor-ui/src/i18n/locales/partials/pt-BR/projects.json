@@ -414,7 +414,8 @@
           "rippleTrimStart": "Aparar início até o cursor (ripple)",
           "rippleTrimEnd": "Aparar fim até o cursor (ripple)",
           "trimStartToPlayhead": "Aparar início até o cursor",
-          "trimEndToPlayhead": "Aparar fim até o cursor"
+          "trimEndToPlayhead": "Aparar fim até o cursor",
+          "toggleClipEnabled": "Ativar ou desativar clipes selecionados"
         },
         "searchPlaceholder": "Pesquisar comandos ou atalhos",
         "searchResults": "Resultados da pesquisa de atalhos",

@@ -476,6 +476,14 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
             : undefined
         }
       }
+    } else if (cmd.op === 'setItemEnabled') {
+      const scope = getScope()
+      const items = (scope?.items as Array<Record<string, unknown>> | undefined) ?? []
+      const item = items.find((i) => i.id === cmd.item_id)
+      if (item) {
+        if (cmd.enabled) delete item.enabled
+        else item.enabled = false
+      }
     } else if (cmd.op === 'deleteComposition') {
       after.timeline.compositions = (after.timeline.compositions ?? []).filter(
         (c) => c.id !== cmd.id,

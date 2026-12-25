@@ -49,6 +49,7 @@ pub use types::{
 
 pub(crate) use transitions::NleUndo;
 
+pub(super) use editorial::scale_item_keyframes;
 pub(super) use transitions::{repair_cut_transitions, repair_timeline_transitions};
 pub(super) use window::{retime_composition, retime_video};
 

@@ -364,7 +364,11 @@ export function handleSessionMessage(
         state.session.close()
         state.session = null
       }
-      state.activeCompositionId = null
+      // Preserve activeCompositionId only during live in-place reload (when playback is still
+      // open); clear it when playback is closed so it cannot leak across projects.
+      if (state.playback === null) {
+        state.activeCompositionId = null
+      }
       reply({ type: 'sessionClosed' })
       return true
     }

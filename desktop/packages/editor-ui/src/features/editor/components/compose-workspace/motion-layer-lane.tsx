@@ -42,10 +42,12 @@ function MotionLayerSpan({
   spanDrag,
   spanTrim,
 }: MotionLayerSpanProps) {
+  const isDisabled = item.enabled === false
   return (
     <button
       type="button"
       data-testid={`motion-layer-span-${item.id}`}
+      data-disabled={isDisabled ? 'true' : undefined}
       data-motion-span-drag-visual
       data-from-frame={item.from}
       data-to-frame={item.from + item.durationInFrames}
@@ -69,6 +71,7 @@ function MotionLayerSpan({
       className={cn(
         '@container absolute top-1/2 h-5 -translate-y-1/2 touch-none overflow-hidden rounded-sm border px-1 text-left text-[9px] shadow-sm transition-colors',
         isLayerLocked ? 'cursor-not-allowed opacity-55' : 'cursor-grab active:cursor-grabbing',
+        isDisabled && 'opacity-40 grayscale',
         selected
           ? 'border-foreground/80 bg-timeline-motion-segment/90 text-foreground'
           : 'border-timeline-motion-segment/80 bg-timeline-motion-segment/70 text-foreground hover:bg-timeline-motion-segment/85',

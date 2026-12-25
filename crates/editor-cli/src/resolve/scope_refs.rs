@@ -97,6 +97,11 @@ fn collect_command_id_refs(cmd: &Command, inherited: Option<&str>, out: &mut Vec
             item_id,
             ..
         }
+        | Command::SetItemEnabled {
+            composition_id,
+            item_id,
+            ..
+        }
         | Command::SetBlendMode {
             composition_id,
             item_id,

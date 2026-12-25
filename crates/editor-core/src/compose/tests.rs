@@ -221,6 +221,7 @@ fn masks_take_the_coverage_0_1_11_gives_them() {
         motion_modifiers: Vec::new(),
         live: None,
         live_path_vertices: None,
+        enabled: true,
     };
     let canvas = (320.0, 180.0);
     let rect = || MaskShapeKind::Rectangle;

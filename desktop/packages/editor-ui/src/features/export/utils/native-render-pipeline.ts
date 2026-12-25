@@ -384,6 +384,7 @@ interface SerializedTimelineItem extends ClipTiming {
   readonly trackId?: unknown
   readonly visible?: unknown
   readonly isGuide?: unknown
+  readonly enabled?: unknown
   readonly disabled?: unknown
   readonly from?: unknown
   readonly durationInFrames?: number
@@ -552,7 +553,14 @@ function collectShadowPiecesInRange(
     for (const raw of scope.items ?? []) {
       if (!raw || typeof raw !== 'object') continue
       const item = raw as SerializedTimelineItem
-      if (item.visible === false || item.isGuide === true || item.disabled === true) continue
+      if (
+        item.visible === false ||
+        item.isGuide === true ||
+        item.enabled === false ||
+        item.disabled === true
+      ) {
+        continue
+      }
       if (typeof item.trackId === 'string' && hiddenTracks.has(item.trackId)) continue
       const itemFrom = typeof item.from === 'number' && Number.isFinite(item.from) ? item.from : 0
       const itemDuration =

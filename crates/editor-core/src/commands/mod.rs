@@ -22,6 +22,7 @@ pub mod audio;
 pub mod camera_track;
 mod catalog;
 pub mod composition;
+pub(crate) mod composition_fps;
 pub(crate) mod dispatch;
 pub mod effects;
 mod io;
@@ -147,6 +148,12 @@ pub enum Command {
         composition_id: Option<String>,
         item_id: String,
         is_guide: bool,
+    },
+    SetItemEnabled {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        enabled: bool,
     },
     SetBlendMode {
         composition_id: Option<String>,

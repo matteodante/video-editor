@@ -258,8 +258,8 @@ describe('Motion <-> Edit playback speed sync', () => {
     ) as Array<{ id: string; durationInFrames?: number; sourceDuration?: number }>
     expect(rootPatches).toEqual(
       expect.arrayContaining([
-        { id: 'root-comp-v1', durationInFrames: 1096, sourceDuration: 1096 },
-        { id: 'root-comp-a1', durationInFrames: 1096, sourceDuration: 1096 },
+        { id: 'root-comp-v1', durationInFrames: 1096, sourceDuration: 1096, scaleKeyframes: true },
+        { id: 'root-comp-a1', durationInFrames: 1096, sourceDuration: 1096, scaleKeyframes: true },
       ]),
     )
 
@@ -505,7 +505,7 @@ describe('Motion <-> Edit playback speed sync', () => {
       rippleMode: 'growthOnly',
     })
     expect(fastPatches).toEqual([
-      { id: 'w-head', durationInFrames: 70, sourceDuration: 100, sourceStart: 30 },
+      { id: 'w-head', durationInFrames: 70, sourceDuration: 100, scaleKeyframes: true, sourceStart: 30 },
     ])
 
     const slowPatches = buildCompositionWrapperDurationPatches({
@@ -519,7 +519,7 @@ describe('Motion <-> Edit playback speed sync', () => {
       rippleMode: 'growthOnly',
     })
     expect(slowPatches).toEqual([
-      { id: 'w-head', durationInFrames: 280, sourceDuration: 400, sourceStart: 120 },
+      { id: 'w-head', durationInFrames: 280, sourceDuration: 400, scaleKeyframes: true, sourceStart: 120 },
     ])
 
     const splitA = makeCompWrapper({
@@ -550,8 +550,15 @@ describe('Motion <-> Edit playback speed sync', () => {
       rippleMode: 'growthOnly',
     })
     expect(splitSlow).toEqual([
-      { id: 'w1', durationInFrames: 200, sourceDuration: 400 },
-      { id: 'w2', durationInFrames: 200, sourceDuration: 400, sourceStart: 200, from: 200 },
+      { id: 'w1', durationInFrames: 200, sourceDuration: 400, scaleKeyframes: true },
+      {
+        id: 'w2',
+        durationInFrames: 200,
+        sourceDuration: 400,
+        scaleKeyframes: true,
+        sourceStart: 200,
+        from: 200,
+      },
       { id: 'tail', from: 400 },
     ])
 
@@ -574,7 +581,9 @@ describe('Motion <-> Edit playback speed sync', () => {
       rootFps: 30,
       rippleMode: 'growthOnly',
     })
-    expect(fpsPatches).toEqual([{ id: 'w-fps', durationInFrames: 50, sourceDuration: 100 }])
+    expect(fpsPatches).toEqual([
+      { id: 'w-fps', durationInFrames: 50, sourceDuration: 100, scaleKeyframes: true },
+    ])
   })
 
   it('accumulates downstream ripples across multi-selected Motion clips and shifts upstream clips on left-handle rate stretch', async () => {

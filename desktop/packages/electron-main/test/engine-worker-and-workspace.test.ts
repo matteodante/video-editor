@@ -36,6 +36,7 @@ import {
   registerWorkspaceIpc,
 } from '../src/workspace-ipc'
 import { handlePlaybackMessage } from '../src/engine-worker-playback'
+import { handleSessionMessage } from '../src/engine-worker-session'
 import type { NativePlayback, WorkerContext } from '../src/engine-worker-types'
 
 const tempDirs: string[] = []
@@ -1456,5 +1457,96 @@ describe('engine-worker renderProjectFrame & preload', () => {
     } finally {
       if (ctx.state.cachePollTimer !== null) clearInterval(ctx.state.cachePollTimer)
     }
+  })
+
+  it('preserves activeCompositionId across sessionClose + openWithJournal reload and falls back when missing', async () => {
+    const syncCalls: Array<string | undefined> = []
+    const posted: Array<Record<string, unknown>> = []
+    const replies: Array<Record<string, unknown>> = []
+    const closeSpy = vi.fn()
+    let throwMissingComp = false
+
+    class FakeSession {
+      openWithJournal = vi.fn(() => 2)
+      close = closeSpy
+    }
+
+    const mockPlayback = {
+      syncFromSession: vi.fn((_session: unknown, compId?: string) => {
+        syncCalls.push(compId)
+        if (throwMissingComp && compId) {
+          throw new Error(`composition ${compId} is not there`)
+        }
+      }),
+    } as unknown as NativePlayback
+
+    const ctx: WorkerContext = {
+      addon: {
+        EngineSession: FakeSession as unknown as WorkerContext['addon']['EngineSession'],
+        engineCounts: () => ({}),
+      } as unknown as WorkerContext['addon'],
+      port: {
+        postMessage: (m: unknown) => posted.push(m as Record<string, unknown>),
+      },
+      state: {
+        playback: mockPlayback,
+        playbackStopping: false,
+        session: new FakeSession() as unknown as WorkerContext['state']['session'],
+        activeCompositionId: 'comp-1',
+        generation: 3,
+        connectedAt: 0,
+        cachePollTimer: null,
+        lastCacheVersion: -1,
+        lastCacheActive: false,
+        viewers: new Map(),
+      },
+    }
+
+    // 1. Reload from disk while inside comp-1: sessionClose must NOT clear activeCompositionId.
+    handleSessionMessage(ctx, { type: 'sessionClose' }, (r) => replies.push(r))
+    expect(closeSpy).toHaveBeenCalledTimes(1)
+    expect(ctx.state.activeCompositionId).toBe('comp-1')
+
+    handleSessionMessage(
+      ctx,
+      { type: 'openWithJournal', projectJson: '{}', journalPath: '/tmp/j' },
+      (r) => replies.push(r),
+    )
+    expect(ctx.state.activeCompositionId).toBe('comp-1')
+    expect(syncCalls).toEqual(['comp-1'])
+    expect(posted).toEqual([])
+
+    // 2. Switching to a different project lacking comp-1 falls back to root and requests reopen.
+    throwMissingComp = true
+    handleSessionMessage(ctx, { type: 'sessionClose' }, (r) => replies.push(r))
+    handleSessionMessage(
+      ctx,
+      { type: 'openWithJournal', projectJson: '{}', journalPath: '/tmp/j2' },
+      (r) => replies.push(r),
+    )
+    expect(ctx.state.activeCompositionId).toBeNull()
+    expect(syncCalls).toEqual(['comp-1', 'comp-1', undefined])
+    expect(posted).toHaveLength(1)
+    expect((posted[0]?.delta as Record<string, unknown>)?.playbackNeedsReopen).toBe(true)
+
+    // 3. Project exit (`close` playback, then `sessionClose`) must clear activeCompositionId
+    // so it cannot leak into the next project opened.
+    const { handlePlaybackMessage } = await import('../src/engine-worker-playback')
+    const closePlaybackSpy = vi.fn()
+    ctx.state.playback = {
+      ...mockPlayback,
+      close: closePlaybackSpy,
+      cacheStatus: () => ({ cachedFrames: 0, totalFrames: 0, pending: 0, version: 0 }),
+    } as unknown as NativePlayback
+    ctx.state.activeCompositionId = 'comp-1'
+    handlePlaybackMessage(ctx, { type: 'close' }, (r) => replies.push(r))
+    expect(closePlaybackSpy).toHaveBeenCalledTimes(1)
+    expect(ctx.state.playback).toBeNull()
+    expect(ctx.state.activeCompositionId).toBeNull()
+
+    // And `sessionClose` when playback is already null also resets activeCompositionId.
+    ctx.state.activeCompositionId = 'comp-1'
+    handleSessionMessage(ctx, { type: 'sessionClose' }, (r) => replies.push(r))
+    expect(ctx.state.activeCompositionId).toBeNull()
   })
 })

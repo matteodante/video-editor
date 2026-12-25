@@ -44,7 +44,8 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
     if is_mask {
         return matches!(
             key,
-            "isMask"
+            "enabled"
+                | "isMask"
                 | "maskType"
                 | "maskMode"
                 | "maskExpansion"
@@ -65,14 +66,15 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
     match kind {
         Some("controller") => matches!(
             key,
-            "transform" | "transformParent" | "motionLayers" | "motionModifiers"
+            "enabled" | "transform" | "transformParent" | "motionLayers" | "motionModifiers"
         ),
-        Some("adjustment") => matches!(key, "effects" | "metadata"),
+        Some("adjustment") => matches!(key, "enabled" | "effects" | "metadata"),
         Some("audio") => {
             key.starts_with("audioEq")
                 || matches!(
                     key,
-                    "audioChannelMap"
+                    "enabled"
+                        | "audioChannelMap"
                         | "compositionId"
                         | "metadata"
                         | "sourceStart"
@@ -97,7 +99,8 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
         ) => {
             if matches!(
                 key,
-                "extrusion"
+                "enabled"
+                    | "extrusion"
                     | "sourceWidth"
                     | "sourceHeight"
                     | "transform"
@@ -161,6 +164,7 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
                     key,
                     "compositionControlOverrides"
                         | "sourceStart"
+                        | "sourceEnd"
                         | "sourceFrameOffset"
                         | "sourceFps"
                         | "trimStart"
@@ -585,6 +589,7 @@ fn keep_engine_owned_layer(old: Option<&Layer>, next: &mut Layer, strip_new: boo
         effects: _,
         layer_styles: _,
         is_guide: _,
+        enabled: _,
         auto_orient: _,
         time_remap: _,
         parent: _,
@@ -703,6 +708,7 @@ fn keep_engine_owned_audio(
         channel_map,
         linked_group_id: _,
         origin_id: _,
+        enabled: _,
     } = next;
     match old_channel_map {
         Some(prev) => channel_map.clone_from(prev),
@@ -732,6 +738,7 @@ fn keep_engine_owned_mask(next: &mut MaskLayer) {
         motion_modifiers: _,
         live: _,
         live_path_vertices: _,
+        enabled: _,
     } = next;
 }
 
@@ -746,6 +753,7 @@ fn keep_engine_owned_controller(next: &mut Controller) {
         motion_layers: _,
         motion_modifiers: _,
         live: _,
+        enabled: _,
     } = next;
 }
 
@@ -758,6 +766,7 @@ fn keep_engine_owned_adjustment(next: &mut AdjustmentLayer) {
         effects: _,
         live_effects: _,
         metadata: _,
+        enabled: _,
     } = next;
 }
 

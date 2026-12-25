@@ -78,14 +78,17 @@ fn collect_timeline(
     match expanded {
         None => {
             for layer in &tl.layers {
-                if included_ids.insert(layer.id.as_str()) {
+                if layer.enabled && included_ids.insert(layer.id.as_str()) {
                     included.push(layer);
                 }
             }
         }
         Some((lo, hi)) => {
             for layer in &tl.layers {
-                if layer_covers_range(layer, lo, hi) && included_ids.insert(layer.id.as_str()) {
+                if layer.enabled
+                    && layer_covers_range(layer, lo, hi)
+                    && included_ids.insert(layer.id.as_str())
+                {
                     included.push(layer);
                 }
             }
@@ -96,6 +99,7 @@ fn collect_timeline(
                     let t = &tl.transitions[w.transition];
                     for id in [&t.left_clip_id, &t.right_clip_id] {
                         if let Some(layer) = tl.layer(id)
+                            && layer.enabled
                             && included_ids.insert(layer.id.as_str())
                         {
                             included.push(layer);
@@ -106,12 +110,13 @@ fn collect_timeline(
         }
     }
 
-    // Transitively pull in track-matte sources (including on hidden tracks).
+    // Transitively pull in enabled track-matte sources (including on hidden tracks).
     let mut cursor = 0;
     while cursor < included.len() {
         let layer = included[cursor];
         cursor += 1;
         if let Some((matte, _)) = tl.track_matte_of(layer)
+            && matte.enabled
             && included_ids.insert(matte.id.as_str())
         {
             included.push(matte);

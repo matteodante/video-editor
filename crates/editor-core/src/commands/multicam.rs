@@ -114,6 +114,7 @@ fn build_video_layer(
         effects: Vec::new(),
         layer_styles: Vec::new(),
         is_guide: false,
+        enabled: true,
         collapse_transformations: false,
         auto_orient: AutoOrientMode::Off,
         time_remap: None,
@@ -166,6 +167,7 @@ fn build_audio_item(
         channel_map: None,
         linked_group_id: None,
         origin_id: None,
+        enabled: true,
     }
 }
 
@@ -427,6 +429,7 @@ fn exec_create(
         effects: Vec::new(),
         layer_styles: Vec::new(),
         is_guide: false,
+        enabled: true,
         collapse_transformations: false,
         auto_orient: AutoOrientMode::Off,
         time_remap: None,

@@ -338,6 +338,7 @@ pub(super) fn fresh_visual(
         effects: Vec::new(),
         layer_styles: Vec::new(),
         is_guide: false,
+        enabled: true,
         auto_orient: AutoOrientMode::Off,
         time_remap: None,
         parent: None,
@@ -386,6 +387,7 @@ pub(super) fn fresh_audio(
         linked_group_id: None,
         origin_id: None,
         metadata: None,
+        enabled: true,
     })
 }
 

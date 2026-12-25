@@ -59,6 +59,7 @@ const AUDIO_ITEM_KEYS: &[&str] = &[
     "metadata",
     "audioChannelMap",
     "transcriptCaptions",
+    "enabled",
 ];
 
 /// A strip's `pan`, `outputBusId`, `sends` and `automation` (the mixer fields of tracks and buses).
@@ -506,6 +507,7 @@ pub(super) fn audio_item(
         channel_map: channel_map(map, what)?,
         linked_group_id: linked_group(map),
         origin_id: origin_id(map),
+        enabled: flag(map, "enabled", what)?.unwrap_or(true),
         id,
     })
 }
@@ -667,6 +669,9 @@ pub(super) fn audio_item_to_value(aud: &AudioItem) -> Value {
     }
     if let Some(map) = &aud.channel_map {
         am.insert("audioChannelMap".into(), json!(map));
+    }
+    if !aud.enabled {
+        am.insert("enabled".into(), Value::Bool(false));
     }
     Value::Object(am)
 }

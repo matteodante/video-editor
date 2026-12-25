@@ -2,7 +2,18 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeftRight, LayoutDashboard, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { formatProjectFps, useProjectStore } from '@/features/editor/deps/projects'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  formatProjectFps,
+  getProjectFpsOptions,
+  useProjectStore,
+} from '@/features/editor/deps/projects'
 import {
   renameCompoundClip,
   setCompositionCanvasSettings,
@@ -164,9 +175,44 @@ export function CompositionSettingsSection({ compositionId }: { compositionId: s
         </PropertyRow>
 
         <PropertyRow label={t('editor.canvasPanel.frameRate')}>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {formatProjectFps(fps)} fps
-          </span>
+          {(() => {
+            const baseOptions = getProjectFpsOptions(fps)
+            const matched = baseOptions.find((opt) => Math.abs(opt.value - fps) < 1e-3)
+            const options = matched
+              ? baseOptions
+              : [...baseOptions, { label: `${formatProjectFps(fps)} fps`, value: fps }]
+            const selectedValue = String(matched ? matched.value : fps)
+            return (
+              <Select
+                value={selectedValue}
+                onValueChange={(value) => {
+                  const parsed = Number(value)
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    setCanvas({ fps: parsed })
+                  }
+                }}
+              >
+                <SelectTrigger
+                  className="h-7 text-xs"
+                  data-testid="composition-fps-select"
+                  aria-label={t('editor.canvasPanel.frameRate')}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {options.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={String(opt.value)}
+                      className="text-xs"
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )
+          })()}
         </PropertyRow>
       </div>
     </PropertySection>

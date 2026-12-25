@@ -41,6 +41,7 @@ pub(crate) struct TracksAndOrphansUndo {
 pub(crate) struct ItemsUndo {
     pub composition_id: Option<String>,
     pub items: Vec<(String, Option<RemovedItemSnapshot>)>,
+    pub keyframes: Vec<(String, ItemKeyframes)>,
     pub extrusions: Vec<(String, Option<ExtrusionSettings>)>,
     pub old_transitions: Option<Vec<Transition>>,
 }
@@ -498,6 +499,9 @@ fn finish_item_updates(
     }
     recompute_timeline_derived(timeline_mut(project, undo.composition_id.as_deref())?);
     delta.changes.push(ChangeKind::Items);
+    if !undo.keyframes.is_empty() {
+        delta.changes.push(ChangeKind::Keyframes);
+    }
     Ok(InverseOp::RestoreItems(Box::new(undo)))
 }
 
@@ -556,6 +560,7 @@ fn exec_insert_items(
         ItemsUndo {
             composition_id: composition_id.map(str::to_owned),
             items: prior_items,
+            keyframes: Vec::new(),
             extrusions: prior_extrusions,
             old_transitions: None,
         },
@@ -576,10 +581,12 @@ fn exec_patch_items(
         let tl = timeline_mut(project, composition_id)?;
         parse_patched_items_json(tl, patches_json).map_err(map_items_parse_err)?
     };
+    let wrapper_sync_ids = super::composition_fps::collect_wrapper_duration_sync_ids(patches_json)?;
     let old_spans = parsed.old_spans;
     prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
 
     let mut prior_items = Vec::with_capacity(parsed.items.len());
+    let mut prior_keyframes = Vec::new();
     let mut prior_extrusions = Vec::new();
     let mut changed_ids = Vec::with_capacity(parsed.items.len());
     {
@@ -589,6 +596,14 @@ fn exec_patch_items(
             let is_layer = matches!(item, Item::Image(_));
             let new_span = item.span();
             let prev = upsert_single_item(tl, item);
+            if let Some(old_kf) = super::composition_fps::scale_delegated_wrapper_keyframes(
+                tl,
+                &wrapper_sync_ids,
+                prev.as_ref(),
+                &id,
+            ) {
+                prior_keyframes.push(old_kf);
+            }
             if !is_layer && let Some(prev_ext) = tl.remove_extrusion(&id) {
                 prior_extrusions.push((id.clone(), Some(prev_ext)));
             }
@@ -611,6 +626,7 @@ fn exec_patch_items(
         ItemsUndo {
             composition_id: composition_id.map(str::to_owned),
             items: prior_items,
+            keyframes: prior_keyframes,
             extrusions: prior_extrusions,
             old_transitions: None,
         },
@@ -1166,6 +1182,12 @@ pub(super) fn apply_inverse(
             }
             tl.restore_extrusions(&undo.extrusions);
             let mut changes = vec![ChangeKind::Items];
+            for (id, kf) in &undo.keyframes {
+                tl.keyframes.insert(id.clone(), kf.clone());
+            }
+            if !undo.keyframes.is_empty() {
+                changes.push(ChangeKind::Keyframes);
+            }
             if let Some(tr) = &undo.old_transitions {
                 tl.transitions = tr.clone();
                 changes.push(ChangeKind::Transitions);

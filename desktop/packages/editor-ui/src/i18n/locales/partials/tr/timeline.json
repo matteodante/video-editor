@@ -159,7 +159,10 @@
       "trimStartToPlayhead": "Başlangıcı oynatma kafasına kırp",
       "trimEndToPlayhead": "Bitişi oynatma kafasına kırp",
       "movePlayheadInsideClip": "Önce oynatma kafasını klibin içine taşıyın",
-      "replaceMedia": "Medyayı değiştir..."
+      "replaceMedia": "Medyayı değiştir...",
+      "disableClip": "Klibi devre dışı bırak",
+      "enableClip": "Klibi etkinleştir",
+      "unlockTrackToToggleClip": "Bu klibi etkinleştirmek veya devre dışı bırakmak için parçanın kilidini açın"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ses giriş yumuşatmasını ayarla",

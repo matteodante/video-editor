@@ -60,6 +60,22 @@ fn speed_curve_to_value(curve: &SpeedCurve) -> Value {
     json!({ "keys": keys })
 }
 
+fn insert_motion_fields(
+    m: &mut Map<String, Value>,
+    layers: &[crate::motion::MotionAnimationLayer],
+    modifiers: &[crate::motion::MotionModifier],
+) {
+    if !layers.is_empty() {
+        m.insert("motionLayers".into(), motion_layers_to_value(layers));
+    }
+    if !modifiers.is_empty() {
+        m.insert(
+            "motionModifiers".into(),
+            motion_modifiers_to_value(modifiers),
+        );
+    }
+}
+
 fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
     let mut m = Map::new();
     m.insert("id".into(), Value::String(l.id.clone()));
@@ -117,6 +133,9 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
     if l.is_guide {
         m.insert("isGuide".into(), Value::Bool(true));
     }
+    if !l.enabled {
+        m.insert("enabled".into(), Value::Bool(false));
+    }
     if l.auto_orient != AutoOrientMode::Off {
         let s = match l.auto_orient {
             AutoOrientMode::Off => "off",
@@ -132,18 +151,7 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
     if let Some(p) = &l.parent {
         m.insert("transformParent".into(), binding_to_value(p));
     }
-    if !l.motion_layers.is_empty() {
-        m.insert(
-            "motionLayers".into(),
-            motion_layers_to_value(&l.motion_layers),
-        );
-    }
-    if !l.motion_modifiers.is_empty() {
-        m.insert(
-            "motionModifiers".into(),
-            motion_modifiers_to_value(&l.motion_modifiers),
-        );
-    }
+    insert_motion_fields(&mut m, &l.motion_layers, &l.motion_modifiers);
     if let Some(pin) = &l.pin {
         m.insert(
             "cornerPin".into(),
@@ -472,17 +480,9 @@ fn mask_to_value(mask: &crate::project::types::MaskLayer) -> Value {
     if let Some(p) = &mask.parent {
         mm.insert("transformParent".into(), binding_to_value(p));
     }
-    if !mask.motion_layers.is_empty() {
-        mm.insert(
-            "motionLayers".into(),
-            motion_layers_to_value(&mask.motion_layers),
-        );
-    }
-    if !mask.motion_modifiers.is_empty() {
-        mm.insert(
-            "motionModifiers".into(),
-            motion_modifiers_to_value(&mask.motion_modifiers),
-        );
+    insert_motion_fields(&mut mm, &mask.motion_layers, &mask.motion_modifiers);
+    if !mask.enabled {
+        mm.insert("enabled".into(), Value::Bool(false));
     }
     Value::Object(mm)
 }
@@ -501,17 +501,9 @@ fn controller_to_value(ctrl: &crate::project::types::Controller) -> Value {
     if let Some(p) = &ctrl.parent {
         cm.insert("transformParent".into(), binding_to_value(p));
     }
-    if !ctrl.motion_layers.is_empty() {
-        cm.insert(
-            "motionLayers".into(),
-            motion_layers_to_value(&ctrl.motion_layers),
-        );
-    }
-    if !ctrl.motion_modifiers.is_empty() {
-        cm.insert(
-            "motionModifiers".into(),
-            motion_modifiers_to_value(&ctrl.motion_modifiers),
-        );
+    insert_motion_fields(&mut cm, &ctrl.motion_layers, &ctrl.motion_modifiers);
+    if !ctrl.enabled {
+        cm.insert("enabled".into(), Value::Bool(false));
     }
     Value::Object(cm)
 }
@@ -526,6 +518,9 @@ fn adjustment_to_value(adj: &crate::project::types::AdjustmentLayer) -> Value {
     am.insert("effects".into(), effects_to_value(&adj.effects));
     if let Some(meta) = &adj.metadata {
         am.insert("metadata".into(), metadata_to_value(meta));
+    }
+    if !adj.enabled {
+        am.insert("enabled".into(), Value::Bool(false));
     }
     Value::Object(am)
 }

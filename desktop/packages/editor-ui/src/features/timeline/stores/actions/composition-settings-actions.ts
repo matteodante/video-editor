@@ -6,12 +6,18 @@ import { parseHexRgbForSession, submitTyped } from './shared'
 export interface CompositionCanvasSettingsUpdate {
   width?: number
   height?: number
+  fps?: number
   backgroundColor?: string
 }
 
 function normalizeDimension(value: number, max: number): number | undefined {
   if (!Number.isFinite(value)) return undefined
   return Math.max(1, Math.min(max, Math.round(value)))
+}
+
+function normalizeFps(value: number): number | undefined {
+  if (!Number.isFinite(value) || value <= 0) return undefined
+  return Math.max(1, Math.min(240, value))
 }
 
 export function setCompositionCanvasSettings(
@@ -29,6 +35,10 @@ export function setCompositionCanvasSettings(
   if (updates.height !== undefined) {
     const height = normalizeDimension(updates.height, 4320)
     if (height !== undefined && height !== composition.height) next.height = height
+  }
+  if (updates.fps !== undefined) {
+    const fps = normalizeFps(updates.fps)
+    if (fps !== undefined && Math.abs(fps - composition.fps) > 1e-6) next.fps = fps
   }
   if (
     updates.backgroundColor !== undefined &&
@@ -50,16 +60,21 @@ export function setCompositionCanvasSettings(
       op: 'updateComposition',
       id: compositionId,
       composition_id: getActiveSessionCompositionId(),
+      ...(next.fps !== undefined ? { fps: next.fps } : {}),
       ...(next.width !== undefined ? { width: next.width } : {}),
       ...(next.height !== undefined ? { height: next.height } : {}),
       ...(bgRgb !== undefined ? { background: bgRgb } : {}),
     },
     {
       payload: { compositionId, ...updates },
-      optimisticApply: () => {
-        useCompositionsStore.getState().updateComposition(compositionId, next)
-        useTimelineSettingsStore.getState().markDirty()
-      },
+      ...(next.fps === undefined
+        ? {
+            optimisticApply: () => {
+              useCompositionsStore.getState().updateComposition(compositionId, next)
+              useTimelineSettingsStore.getState().markDirty()
+            },
+          }
+        : {}),
     },
   )
 }

@@ -229,6 +229,9 @@ fn hash_adjustment(h: &mut Sha256, timeline: &Timeline, adj: &AdjustmentLayer) {
     h.str(&adj.track_id);
     h.i64_le(adj.from);
     h.i64_le(adj.duration_in_frames);
+    if !adj.enabled {
+        h.tag(b"disabled");
+    }
     hash_effects(h, &adj.effects);
     if let Some(live) = &adj.live_effects {
         h.u8(1);
@@ -321,6 +324,9 @@ impl<'a> VisualHashCtx<'a> {
                 h.str(&c.id);
                 h.i64_le(c.from);
                 h.i64_le(c.duration_in_frames);
+                if !c.enabled {
+                    h.tag(b"disabled");
+                }
                 hash_transform_props(h, c.transform.as_ref());
                 hash_transform_override(h, c.live.as_ref());
                 hash_motion_layers(h, &c.motion_layers);
@@ -410,6 +416,9 @@ impl<'a> VisualHashCtx<'a> {
         h.bool(layer.collapse_transformations);
         hash_layer_styles(h, &layer.layer_styles);
         h.bool(layer.is_guide);
+        if !layer.enabled {
+            h.tag(b"disabled");
+        }
         h.u8(auto_orient_tag(layer.auto_orient));
         h.option_f64(layer.time_remap);
         h.u32_le(layer.blend_mode);
@@ -705,6 +714,9 @@ pub(crate) fn visual_frame_hashes(
     }
 
     for layer in &project.timeline.layers {
+        if !layer.enabled {
+            continue;
+        }
         let nested_digest = match &layer.content {
             Content::Composition { id, .. } => Some(ctx.comp_digest(id)),
             _ => None,
@@ -722,6 +734,9 @@ pub(crate) fn visual_frame_hashes(
     }
 
     for mask in &project.timeline.masks {
+        if !mask.enabled {
+            continue;
+        }
         let h = sha_u64(|hasher| {
             hash_mask_layer(hasher, &project.timeline, mask, &ctx.memo);
         });
@@ -729,6 +744,9 @@ pub(crate) fn visual_frame_hashes(
     }
 
     for adj in &project.timeline.adjustments {
+        if !adj.enabled {
+            continue;
+        }
         let h = sha_u64(|hasher| {
             hash_adjustment(hasher, &project.timeline, adj);
         });
@@ -766,6 +784,19 @@ pub(crate) fn visual_frame_hashes(
 
     for win in &project.timeline.windows {
         let tr = project.timeline.transitions.get(win.transition);
+        if let Some(tr) = tr {
+            let enabled = |id: &str| {
+                project
+                    .timeline
+                    .layers
+                    .iter()
+                    .find(|l| l.id == id)
+                    .is_some_and(|l| l.enabled)
+            };
+            if !enabled(&tr.left_clip_id) || !enabled(&tr.right_clip_id) {
+                continue;
+            }
+        }
         let h = sha_u64(|hasher| hash_transition(hasher, win, tr));
         let tr_start = win.start_frame.floor() as i64;
         let tr_end = win.end_frame.ceil() as i64;

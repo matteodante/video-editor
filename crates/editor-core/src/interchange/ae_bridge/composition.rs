@@ -250,6 +250,7 @@ pub(super) fn convert_composition(
                 effects: Vec::new(),
                 live_effects: None,
                 metadata: Some(MetadataValue::Object(meta)),
+                enabled: true,
             });
             report.adjustment_layers += 1;
             report.layers_imported += 1;
@@ -315,6 +316,7 @@ pub(super) fn convert_composition(
                 channel_map: None,
                 linked_group_id: None,
                 origin_id: None,
+                enabled: true,
             });
             report.layers_imported += 1;
             if !is_item_kf_empty(&item_kf) {
@@ -650,6 +652,7 @@ pub(super) fn convert_composition(
                 motion_modifiers: Vec::new(),
                 live: None,
                 live_path_vertices: None,
+                enabled: true,
             });
             report.masks_imported += 1;
         }
@@ -675,6 +678,7 @@ pub(super) fn convert_composition(
             effects: Vec::new(),
             layer_styles: Vec::new(),
             is_guide: ae_layer.guide_layer,
+            enabled: true,
             auto_orient: parse_auto_orient(&ae_layer.auto_orient),
             time_remap: None,
             parent: binding,

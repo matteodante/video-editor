@@ -649,6 +649,7 @@ export const TimelineItem = memo(function TimelineItem({
           isDragging={isDragging}
           dragOffset={dragOffset}
           shouldDimForDrag={shouldDimForDrag}
+          itemDisabled={item.enabled === false}
           trackHidden={trackHidden}
           trackLocked={trackLocked}
           itemColorClasses={itemColorClasses}

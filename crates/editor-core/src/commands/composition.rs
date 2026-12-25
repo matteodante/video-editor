@@ -98,10 +98,10 @@ pub(super) fn exec(
             background,
         } => {
             if let Some(f) = fps
-                && (!f.is_finite() || *f <= 0.0)
+                && (!f.is_finite() || *f <= 0.0 || *f > 1000.0)
             {
                 return Err(SessionError::Invalid {
-                    reason: "composition fps must be positive".into(),
+                    reason: "composition fps must be between 0 and 1000".into(),
                 });
             }
             if let Some(d) = duration_in_frames
@@ -125,24 +125,48 @@ pub(super) fn exec(
                     reason: "composition height must be positive".into(),
                 });
             }
+            let (old_fps, old_dur, old_w, old_h, old_bg) = {
+                let comp = project
+                    .compositions
+                    .get(id)
+                    .ok_or_else(|| SessionError::NotFound {
+                        what: format!("composition `{id}`"),
+                    })?;
+                (
+                    comp.fps,
+                    comp.duration_in_frames,
+                    comp.width,
+                    comp.height,
+                    comp.background,
+                )
+            };
+            let fps_changed = fps.is_some_and(|f| (f - old_fps).abs() > 1e-6);
+            let (old_comp, timing_wrappers) = if let Some(new_fps) = fps.filter(|_| fps_changed) {
+                let (snap, tw) = super::composition_fps::rescale_composition_for_fps(
+                    project,
+                    id,
+                    old_fps,
+                    new_fps,
+                    *duration_in_frames,
+                    delta,
+                )?;
+                (Some(snap), tw)
+            } else {
+                (None, Vec::new())
+            };
             let comp = project
                 .compositions
                 .get_mut(id)
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("composition `{id}`"),
                 })?;
-            let (old_fps, old_dur, old_w, old_h, old_bg) = (
-                comp.fps,
-                comp.duration_in_frames,
-                comp.width,
-                comp.height,
-                comp.background,
-            );
-            if let Some(f) = fps {
-                comp.fps = *f;
-            }
-            if let Some(d) = duration_in_frames {
-                comp.duration_in_frames = *d;
+            if !fps_changed {
+                if let Some(f) = fps {
+                    comp.fps = *f;
+                }
+                if let Some(d) = duration_in_frames {
+                    comp.duration_in_frames = *d;
+                }
             }
             if let Some(w) = width {
                 comp.width = *w;
@@ -225,6 +249,8 @@ pub(super) fn exec(
                 height: old_h,
                 background: old_bg,
                 wrappers,
+                old_comp,
+                timing_wrappers,
             })
         }
         Command::UpsertComposition {
@@ -589,8 +615,12 @@ pub(super) fn apply_inverse(
             height,
             background,
             wrappers,
+            old_comp,
+            timing_wrappers,
         } => {
-            if let Some(comp) = project.compositions.get_mut(id) {
+            if let Some(prev) = old_comp {
+                super::composition_fps::restore_composition_fps(project, id, prev, timing_wrappers);
+            } else if let Some(comp) = project.compositions.get_mut(id) {
                 comp.fps = *fps;
                 comp.duration_in_frames = *duration_in_frames;
                 comp.width = *width;
@@ -641,6 +671,12 @@ pub(super) fn apply_inverse(
                 }
             }
             let mut changes = vec![ChangeKind::Composition];
+            if old_comp.is_some() {
+                changes.push(ChangeKind::Items);
+                changes.push(ChangeKind::Keyframes);
+                changes.push(ChangeKind::Transitions);
+                changes.push(ChangeKind::Metadata);
+            }
             if !wrappers.is_empty() {
                 changes.push(ChangeKind::Items);
                 changes.push(ChangeKind::Transforms);

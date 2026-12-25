@@ -159,7 +159,10 @@
       "trimStartToPlayhead": "修剪起点至播放头",
       "trimEndToPlayhead": "修剪终点至播放头",
       "movePlayheadInsideClip": "请先将播放头移动到片段内",
-      "replaceMedia": "替换媒体..."
+      "replaceMedia": "替换媒体...",
+      "disableClip": "禁用片段",
+      "enableClip": "启用片段",
+      "unlockTrackToToggleClip": "解锁轨道以启用或禁用此片段"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "调整音频淡入",

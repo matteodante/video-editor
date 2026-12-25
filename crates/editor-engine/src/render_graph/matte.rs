@@ -44,7 +44,10 @@ impl FrameDrawer<'_, '_> {
         frame: i64,
         omit_guide_layers: bool,
     ) -> Result<Option<Rc<Picture>>, String> {
-        if frame < source.from || frame >= source.from + source.duration_in_frames {
+        if !source.enabled
+            || frame < source.from
+            || frame >= source.from + source.duration_in_frames
+        {
             return Ok(None);
         }
         let mut raw = Vec::new();

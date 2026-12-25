@@ -7,5 +7,6 @@ export { formatProjectUpgradeBackupName } from '@/features/projects/utils/projec
 export {
   formatFpsValue,
   formatProjectFps,
+  getProjectFpsOptions,
   resolveAutoMatchProjectFps,
 } from '@/features/projects/utils/project-fps'

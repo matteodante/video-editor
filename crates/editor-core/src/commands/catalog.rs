@@ -103,6 +103,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setItemEnabled",
+        domain: "timeline",
+        description: "Enable or disable a clip in both preview and export (picture and sound)",
+        params: "{ itemId, enabled, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "setBlendMode",
         domain: "timeline",
         description: "Set layer compositing blend mode index",
@@ -742,7 +749,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "patchItems",
         domain: "timeline",
-        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry (text/subtitle textPadding defaults to 16 px, set 0 for flush edges; fontWeight accepts normal|medium|semibold|bold or CSS 100-900, mapping 100-300 to normal/400 and 800-900 to bold/700 with a warning)",
+        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry (text/subtitle textPadding defaults to 16 px, set 0 for flush edges; fontWeight accepts normal|medium|semibold|bold or CSS 100-900, mapping 100-300 to normal/400 and 800-900 to bold/700 with a warning; set scaleKeyframes: true on a composition wrapper patch to proportionally scale non-time-remapped wrapper keyframes when durationInFrames changes)",
         params: "{ patchesJson: string, repairTransitions?, compositionId? }",
         mutates_timeline: true,
     },
@@ -777,7 +784,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "updateComposition",
         domain: "composition",
-        description: "Update fps, durationInFrames, width, height, or background color on a nested composition",
+        description: "Update fps, durationInFrames, width, height, or background color on a nested composition. Changing fps rescales all frame-timed items, keyframes, transitions, markers, In/Out, speed curves, duration, and parent wrapper source timing to preserve real-time seconds",
         params: "{ id, fps?, durationInFrames?, width?, height?, background?: [r,g,b] | null, compositionId? }",
         mutates_timeline: false,
     },

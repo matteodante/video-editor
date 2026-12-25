@@ -131,6 +131,32 @@ describe('buildTranscriptTokens sentences', () => {
     expect(sourceSecondsToTimelineFrame(clip, 10.01, 29.97)).toBe(300)
   })
 
+  it('inverts speed ramps through clipSourcePosition instead of average speed', () => {
+    // 60 timeline frames at 30fps starting at frame 100 with sourceStart=30:
+    // linear speed ramp from 0.5x at frame 0 to 2.5x at frame 60 (area = 90 source frames -> sourceEnd 120).
+    // At clip frame 30 (midpoint), speed is 1.5x, area = 30 * (0.5 + 1.5) / 2 = 30 source frames -> source frame 60 (2.0s).
+    // Average speed (1.5x) would wrongly place 2.0s (30 source frames past start) at clip frame 20 (timeline 120)!
+    const ramped = makeTimelineVideoItem({
+      id: 'ramp',
+      from: 100,
+      durationInFrames: 60,
+      sourceStart: 30,
+      sourceEnd: undefined,
+      sourceFps: 30,
+      speed: 1.5,
+      speedCurve: {
+        keys: [
+          { frame: 0, speed: 0.5 },
+          { frame: 60, speed: 2.5 },
+        ],
+      },
+    })
+    expect(sourceSecondsToTimelineFrame(ramped, 2.0, 30)).toBe(130)
+    // Out-of-bounds source seconds fall strictly outside [from, from + duration).
+    expect(sourceSecondsToTimelineFrame(ramped, 0.5, 30)).toBe(99)
+    expect(sourceSecondsToTimelineFrame(ramped, 5.0, 30)).toBe(160)
+  })
+
   it('computes companion source ranges via companion timing delta in buildTranscriptClipboardItems (DATA-40, DATA-42)', () => {
     const video = makeTimelineVideoItem({
       id: 'v1',

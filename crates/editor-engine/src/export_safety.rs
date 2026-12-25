@@ -538,9 +538,10 @@ where
     F: FnMut(&Scene<'_>, &Layer, i64) -> Result<(), String>,
 {
     let in_3d = scene.timeline.layers().iter().any(|l| {
-        l.transform_3d.is_3d
-            || l.collapse_transformations
-            || matches!(l.content, Content::GltfModel(_))
+        l.enabled
+            && (l.transform_3d.is_3d
+                || l.collapse_transformations
+                || matches!(l.content, Content::GltfModel(_)))
     }) && scene_has_3d(scene.project, scene, frame, true);
     let mut reading = Vec::new();
     visit_exported_layers_inner(scene, frame, in_3d, &mut reading, visit)

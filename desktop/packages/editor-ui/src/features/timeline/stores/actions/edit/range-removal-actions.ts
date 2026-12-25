@@ -495,7 +495,17 @@ export async function cutSourceRanges(
       }
     }
   } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error)
+    const rawMessage = error instanceof Error ? error.message : String(error)
+    const unmappedMatch = rawMessage.match(
+      /item `([^`]+)` is not a video or audio clip playing its media forward at a constant speed/,
+    )
+    if (unmappedMatch) {
+      const id = unmappedMatch[1]!
+      const label = before.get(id)?.label ?? id
+      result.refusals = [{ kind: 'unmappedClips', names: [label] }]
+    } else {
+      result.error = rawMessage
+    }
   }
   if (result.cutClipCount > 0) useTimelineSettingsStore.getState().markDirty()
   return result

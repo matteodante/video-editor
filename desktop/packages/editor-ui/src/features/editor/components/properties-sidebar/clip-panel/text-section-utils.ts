@@ -1,10 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TextItem, TextSpan } from '@/types/timeline'
-import {
-  buildTextItemLabelFromText,
-  getTextItemSpans,
-} from '@/shared/utils/text-item-spans'
+import { getTextItemSpans } from '@/shared/utils/text-item-spans'
 import type { TextLayoutMode } from '@/shared/utils/text-layout-drafts'
 import { isTitleSize } from './text-lines'
 
@@ -49,7 +46,7 @@ export function editTextLine(
   index: number,
   patch: Partial<TextSpan>,
   itemKeyframes?: ItemKeyframes,
-): Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label' | 'fontSize'> | null {
+): Pick<Partial<TextItem>, 'text' | 'textSpans' | 'fontSize'> | null {
   const lines = getTextItemSpans(item)
   const line = lines[index]
   if (!line) return null
@@ -64,25 +61,25 @@ export function editTextLine(
   return {
     text,
     textSpans: lines,
-    ...(patch.text === undefined ? {} : { label: buildTextItemLabelFromText(text) }),
     ...(titleSize === undefined ? {} : { fontSize: titleSize }),
   }
 }
 
 /** A style preset with the words of the title in place of its sample text, line by line. */
 export function fillPresetWithOwnText(item: TextItem, preset: Partial<TextItem>): Partial<TextItem> {
+  const { label: _presetLabel, ...presetWithoutLabel } = preset
   const own = getTextItemSpans(item).map((line) => line.text)
   const lines = preset.textSpans
   if (!lines?.length) {
     const text = own.join('\n')
-    return { ...preset, text, label: buildTextItemLabelFromText(text) }
+    return { ...presetWithoutLabel, text }
   }
   // One line of text is the headline, which a preset of three lines has in the middle.
   const first = own.length === 1 && lines.length >= 3 ? 1 : 0
   const textSpans = lines.map((line, i) => ({ ...line, text: own[i - first] ?? line.text }))
   textSpans.push(...own.slice(lines.length).map((text) => ({ ...lines.at(-1), text })))
   const text = textSpans.map((line) => line.text).join('\n')
-  return { ...preset, text, textSpans, label: buildTextItemLabelFromText(text) }
+  return { ...presetWithoutLabel, text, textSpans }
 }
 
 /** One line of the selected titles as the inspector shows it; undefined where they differ. */

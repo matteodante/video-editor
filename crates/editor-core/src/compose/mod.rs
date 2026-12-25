@@ -139,6 +139,9 @@ impl graph::Items for Scene<'_> {
                     m.live.as_ref(),
                 )
             } else if let Some(c) = t.controller(id) {
+                if !c.enabled {
+                    return None;
+                }
                 (
                     c.from,
                     c.transform.as_ref(),

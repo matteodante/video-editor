@@ -938,3 +938,108 @@ fn insert_and_overwrite_edit_preserve_new_track_kind_and_name() {
     let err = serde_json::from_value::<Command>(normalize_command_json(bad)).expect_err("refused");
     assert!(err.to_string().contains("subtitle"), "{err}");
 }
+
+#[test]
+fn patch_items_updates_auto_text_label_and_preserves_custom_name_across_undo_redo() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-text-label",
+        "name": "Text Labels",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [
+                {
+                    "id": "auto-title", "trackId": "t0", "type": "text",
+                    "from": 0, "durationInFrames": 30,
+                    "text": "Old Title\nSecond line", "label": "Old Title"
+                },
+                {
+                    "id": "custom-title", "trackId": "t0", "type": "text",
+                    "from": 30, "durationInFrames": 30,
+                    "text": "Initial words", "label": "Opening Card"
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut session = Session::from_json(doc, 1).expect("open");
+    let label_of = |s: &Session, id: &str| -> Option<String> {
+        let v: Value = serde_json::from_str(&s.to_json().expect("json")).expect("parse");
+        v["timeline"]["items"]
+            .as_array()?
+            .iter()
+            .find(|i| i["id"] == id)?
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+
+    // Changing text on auto-labeled item updates label to trimmed first line; custom label stays.
+    session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: json!([
+                    { "id": "auto-title", "text": "  New Headline  \nSubtitle" },
+                    { "id": "custom-title", "text": "Updated body text" }
+                ])
+                .to_string(),
+                repair_transitions: false,
+            },
+            None,
+        )
+        .expect("patch text");
+    assert_eq!(
+        label_of(&session, "auto-title").as_deref(),
+        Some("New Headline")
+    );
+    assert_eq!(
+        label_of(&session, "custom-title").as_deref(),
+        Some("Opening Card")
+    );
+
+    // Empty text falls back to "Text" (matching buildTextItemLabelFromText).
+    session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: json!([{ "id": "auto-title", "text": "   \nLine 2" }]).to_string(),
+                repair_transitions: false,
+            },
+            None,
+        )
+        .expect("patch blank first line");
+    assert_eq!(label_of(&session, "auto-title").as_deref(), Some("Text"));
+
+    // Undo restores "New Headline", second undo restores "Old Title".
+    session.undo(None).expect("undo blank");
+    assert_eq!(
+        label_of(&session, "auto-title").as_deref(),
+        Some("New Headline")
+    );
+    session.undo(None).expect("undo headline");
+    assert_eq!(
+        label_of(&session, "auto-title").as_deref(),
+        Some("Old Title")
+    );
+    assert_eq!(
+        label_of(&session, "custom-title").as_deref(),
+        Some("Opening Card")
+    );
+
+    // Redo re-applies auto-label update and survives save -> Session::from_json reload.
+    session.redo(None).expect("redo headline");
+    let saved = session.to_json().expect("serialize");
+    let reloaded = Session::from_json(&saved, 1).expect("reload");
+    assert_eq!(
+        label_of(&reloaded, "auto-title").as_deref(),
+        Some("New Headline")
+    );
+    assert_eq!(
+        label_of(&reloaded, "custom-title").as_deref(),
+        Some("Opening Card")
+    );
+}

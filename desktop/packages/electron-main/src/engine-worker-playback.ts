@@ -653,6 +653,7 @@ export function handlePlaybackMessage(
       return true
     case 'close': {
       stopCachePolling(ctx)
+      state.activeCompositionId = null
       let closedReport = null
       if (state.playback) {
         closedReport = reportClose(state.playback, state.generation)

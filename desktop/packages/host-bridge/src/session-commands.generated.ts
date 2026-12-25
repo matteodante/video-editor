@@ -103,6 +103,7 @@ export type EditorCommand =
   | { readonly op: 'setCrop'; readonly composition_id?: string | null; readonly item_id: string; readonly crop?: CropPatch | null }
   | { readonly op: 'setFit'; readonly composition_id?: string | null; readonly item_id: string; readonly fit?: MediaFit | null }
   | { readonly op: 'setGuide'; readonly composition_id?: string | null; readonly item_id: string; readonly is_guide: boolean }
+  | { readonly op: 'setItemEnabled'; readonly composition_id?: string | null; readonly item_id: string; readonly enabled: boolean }
   | { readonly op: 'setBlendMode'; readonly composition_id?: string | null; readonly item_id: string; readonly blend_mode: number }
   | { readonly op: 'setMotionBlur'; readonly composition_id?: string | null; readonly item_id: string; readonly motion_blur?: MotionBlurPatch | null }
   | { readonly op: 'addTransition'; readonly composition_id?: string | null; readonly transition: NewTransitionSpec }
@@ -225,6 +226,7 @@ export const EDITOR_COMMAND_OPS = [
   'setCrop',
   'setFit',
   'setGuide',
+  'setItemEnabled',
   'setBlendMode',
   'setMotionBlur',
   'addTransition',

@@ -159,7 +159,10 @@
       "trimStartToPlayhead": "再生ヘッドまで開始をトリム",
       "trimEndToPlayhead": "再生ヘッドまで終了をトリム",
       "movePlayheadInsideClip": "先に再生ヘッドをクリップ内に移動してください",
-      "replaceMedia": "メディアを置き換え..."
+      "replaceMedia": "メディアを置き換え...",
+      "disableClip": "クリップを無効にする",
+      "enableClip": "クリップを有効にする",
+      "unlockTrackToToggleClip": "このクリップを有効または無効にするにはトラックのロックを解除してください"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "オーディオのフェードインを調整",

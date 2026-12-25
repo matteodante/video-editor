@@ -159,7 +159,10 @@
       "trimStartToPlayhead": "Couper le début à la tête de lecture",
       "trimEndToPlayhead": "Couper la fin à la tête de lecture",
       "movePlayheadInsideClip": "Placez d’abord la tête de lecture dans le clip",
-      "replaceMedia": "Remplacer le média..."
+      "replaceMedia": "Remplacer le média...",
+      "disableClip": "Désactiver le clip",
+      "enableClip": "Activer le clip",
+      "unlockTrackToToggleClip": "Déverrouillez la piste pour activer ou désactiver ce clip"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajuster le fondu d'entrée audio",

@@ -334,6 +334,9 @@ fn item_local_matrix_3d(scene: &Scene<'_>, id: &str, frame: i64) -> Option<(Mat4
         return Some((local.local_matrix(), parent));
     }
     if let Some(ctrl) = scene.timeline.controller(id) {
+        if !ctrl.enabled {
+            return None;
+        }
         let base = resolve_transform(ctrl.transform.as_ref(), scene.logical, None);
         let ax = (base.anchor_x - base.width * 0.5) as f32;
         let ay = (base.anchor_y - base.height * 0.5) as f32;

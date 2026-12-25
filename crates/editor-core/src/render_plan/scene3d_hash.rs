@@ -579,7 +579,9 @@ fn hash_timeline_scene_3d_inner(
         .layers
         .iter()
         .filter(|l| {
-            matches!(l.content, Content::Null) && ParticleSystemSpec::from_layer(l).is_some()
+            l.enabled
+                && matches!(l.content, Content::Null)
+                && ParticleSystemSpec::from_layer(l).is_some()
         })
         .collect();
     if !particle_nulls.is_empty() {

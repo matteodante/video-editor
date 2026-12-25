@@ -59,6 +59,7 @@ export function serializeItemsForSession(items: readonly TimelineItem[]): string
 export interface ItemPatchEntry {
   readonly id: string
   readonly metadataPatch?: Readonly<Record<string, unknown>>
+  readonly scaleKeyframes?: boolean
   readonly [key: string]: unknown
 }
 

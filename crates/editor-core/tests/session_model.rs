@@ -2494,11 +2494,35 @@ fn cross_scope_history_handles_delete_restore_out_of_order_refusal_and_full_undo
         .expect("motion 1.5x");
     s_redo_motion.undo(None).expect("undo precomp c1");
     s_redo_motion.redo(None).expect("redo precomp c1");
+    assert_eq!(
+        s_redo_motion.project().compositions["c1"].duration_in_frames,
+        133,
+        "redoing precomp c1 must restore composition duration"
+    );
+    assert_eq!(
+        s_redo_motion
+            .project()
+            .timeline
+            .layer("w1")
+            .expect("w1 exists after redo")
+            .duration_in_frames,
+        133,
+        "redoing precomp c1 must restore wrapper duration synced by edits inside c1"
+    );
     s_redo_motion
         .undo(Some("c1"))
         .expect("undo motion 1.5x after redoing precomp c1");
     assert_eq!(
         s_redo_motion.project().compositions["c1"].duration_in_frames,
+        200
+    );
+    assert_eq!(
+        s_redo_motion
+            .project()
+            .timeline
+            .layer("w1")
+            .expect("w1 exists after undoing motion 1.5x")
+            .duration_in_frames,
         200
     );
     s_redo_motion
@@ -2742,4 +2766,466 @@ fn update_composition_dimensions_sync_wrappers_and_compose_uses_authoritative_si
         .expect("placement")
         .expect("visible");
     assert!((placed.media[2] - 1920.0).abs() < 0.5 && (placed.media[3] - 1080.0).abs() < 0.5);
+}
+
+#[test]
+fn delegated_wrapper_duration_sync_scales_keyframes_across_wrappers_and_undoes() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "wrapper-kf-sync",
+        "name": "Wrapper Keyframe Sync",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [
+                {
+                    "id": "w1",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30
+                },
+                {
+                    "id": "w2",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 250,
+                    "durationInFrames": 100,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30
+                },
+                {
+                    "id": "w3",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 400,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "timeRemap": 0.0
+                }
+            ],
+            "transitions": [],
+            "keyframes": [
+                {
+                    "itemId": "w1",
+                    "lanes": [{
+                        "property": "opacity",
+                        "keyframes": [
+                            { "id": "k1", "frame": 0, "value": 0.0, "easing": "linear" },
+                            { "id": "k2", "frame": 100, "value": 1.0, "easing": "linear" },
+                            { "id": "k3", "frame": 200, "value": 0.5, "easing": "linear" }
+                        ]
+                    }]
+                },
+                {
+                    "itemId": "w2",
+                    "lanes": [{
+                        "property": "opacity",
+                        "keyframes": [
+                            { "id": "k4", "frame": 0, "value": 1.0, "easing": "linear" },
+                            { "id": "k5", "frame": 50, "value": 0.5, "easing": "linear" },
+                            { "id": "k6", "frame": 100, "value": 0.0, "easing": "linear" }
+                        ]
+                    }]
+                },
+                {
+                    "itemId": "w3",
+                    "lanes": [{
+                        "property": "opacity",
+                        "keyframes": [
+                            { "id": "k7", "frame": 0, "value": 0.2, "easing": "linear" },
+                            { "id": "k8", "frame": 100, "value": 0.8, "easing": "linear" }
+                        ]
+                    }]
+                }
+            ],
+            "compositions": [{
+                "id": "c1",
+                "name": "Comp 1",
+                "fps": 30,
+                "width": 1280,
+                "height": 720,
+                "durationInFrames": 200,
+                "tracks": [{ "id": "ct0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{
+                    "id": "iv1",
+                    "type": "video",
+                    "trackId": "ct0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "mediaId": "m1",
+                    "sourceStart": 0,
+                    "sourceEnd": 200,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                }],
+                "transitions": [],
+                "keyframes": []
+            }]
+        }
+    }"##;
+
+    let frames_of = |s: &Session, id: &str| -> Vec<f64> {
+        s.project()
+            .timeline
+            .keyframes(id)
+            .expect("item has keyframes")
+            .lanes[0]
+            .keyframes
+            .iter()
+            .map(|k| k.frame)
+            .collect()
+    };
+
+    let mut s = Session::from_json(doc, 1).expect("parse");
+
+    // First verify an ordinary patchItems trim carrying durationInFrames + sourceDuration WITHOUT
+    // `scaleKeyframes: true` leaves wrapper keyframes untouched.
+    s.apply(
+        Command::PatchItems {
+            composition_id: None,
+            patches_json: r#"[{"id":"w2","durationInFrames":80,"sourceDuration":200}]"#.into(),
+            repair_transitions: false,
+        },
+        Some(1),
+    )
+    .expect("plain trim without scaleKeyframes");
+    assert_eq!(
+        frames_of(&s, "w2"),
+        vec![0.0, 50.0, 100.0],
+        "ordinary patchItems without scaleKeyframes: true must not alter wrapper keyframes"
+    );
+    s.undo(None).expect("undo plain trim");
+    let rev = s.revision();
+
+    let batch = Command::Batch {
+        composition_id: None,
+        cross_scope: true,
+        commands: vec![
+            Command::RateStretch {
+                composition_id: Some("c1".into()),
+                targets: vec![editor_core::commands::RateStretchTarget {
+                    item_id: "iv1".into(),
+                    new_from: 0,
+                    new_duration: 100,
+                    new_speed: 2.0,
+                    linked_item_ids: Some(vec![]),
+                    keep_speed_curve: false,
+                }],
+                ripple_mode: editor_core::commands::RateStretchRippleMode::Always,
+                locked_track_ids: vec![],
+            },
+            Command::UpdateComposition {
+                composition_id: None,
+                id: "c1".into(),
+                duration_in_frames: Some(100),
+                width: None,
+                height: None,
+                fps: None,
+                background: None,
+            },
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: r#"[
+                    {"id":"w1","durationInFrames":100,"sourceDuration":100,"scaleKeyframes":true},
+                    {"id":"w2","durationInFrames":50,"sourceDuration":100,"scaleKeyframes":true},
+                    {"id":"w3","durationInFrames":100,"sourceDuration":100,"scaleKeyframes":true}
+                ]"#
+                .into(),
+                repair_transitions: false,
+            },
+        ],
+    };
+
+    let delta = s.apply(batch, Some(rev)).expect("apply delegated stretch");
+    assert!(
+        delta
+            .changes
+            .contains(&editor_core::commands::ChangeKind::Keyframes)
+    );
+    assert_eq!(frames_of(&s, "w1"), vec![0.0, 50.0, 100.0]);
+    assert_eq!(frames_of(&s, "w2"), vec![0.0, 25.0, 50.0]);
+    assert_eq!(
+        frames_of(&s, "w3"),
+        vec![0.0, 100.0],
+        "time-remapped wrapper keyframes must not be scaled"
+    );
+
+    let saved = s.to_json().expect("serialize");
+    Project::parse(&saved).expect("round-trip parse");
+
+    s.undo(None).expect("undo delegated stretch");
+    assert_eq!(frames_of(&s, "w1"), vec![0.0, 100.0, 200.0]);
+    assert_eq!(frames_of(&s, "w2"), vec![0.0, 50.0, 100.0]);
+    assert_eq!(frames_of(&s, "w3"), vec![0.0, 100.0]);
+    assert_eq!(
+        s.project().timeline.layer("w1").unwrap().duration_in_frames,
+        200
+    );
+    assert_eq!(
+        s.project().timeline.layer("w2").unwrap().duration_in_frames,
+        100
+    );
+
+    s.redo(None).expect("redo delegated stretch");
+    assert_eq!(frames_of(&s, "w1"), vec![0.0, 50.0, 100.0]);
+    assert_eq!(frames_of(&s, "w2"), vec![0.0, 25.0, 50.0]);
+    assert_eq!(frames_of(&s, "w3"), vec![0.0, 100.0]);
+}
+
+#[test]
+fn re_enabling_saved_disabled_clip_clears_enabled_through_merge_non_engine_metadata() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "enabled-merge",
+        "name": "Enabled Merge",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "v1", "kind": "video", "visible": true, "order": 0, "items": [] },
+                { "id": "a1", "kind": "audio", "visible": true, "order": 1, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "img1",
+                    "type": "image",
+                    "trackId": "v1",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "mediaId": "m-img",
+                    "label": "Hero"
+                },
+                {
+                    "id": "aud1",
+                    "type": "audio",
+                    "trackId": "a1",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "mediaId": "m-aud",
+                    "label": "Voice"
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(doc, 1).expect("parse");
+    for id in ["img1", "aud1"] {
+        s.apply(
+            Command::SetItemEnabled {
+                composition_id: None,
+                item_id: id.into(),
+                enabled: false,
+            },
+            None,
+        )
+        .expect("disable");
+    }
+    let disabled_saved: serde_json::Value =
+        serde_json::from_str(&s.to_json().expect("save disabled")).expect("json");
+
+    for id in ["img1", "aud1"] {
+        s.apply(
+            Command::SetItemEnabled {
+                composition_id: None,
+                item_id: id.into(),
+                enabled: true,
+            },
+            None,
+        )
+        .expect("re-enable");
+    }
+    let mut reenabled_out: serde_json::Value =
+        serde_json::from_str(&s.to_json().expect("save enabled")).expect("json");
+    editor_core::project::merge_non_engine_metadata(&mut reenabled_out, &disabled_saved);
+
+    let items = reenabled_out["timeline"]["items"]
+        .as_array()
+        .expect("items");
+    for item in items {
+        assert!(
+            item.get("enabled").is_none(),
+            "stale enabled:false must not be resurrected on merge: {item}"
+        );
+    }
+    let reparsed = Project::parse(&serde_json::to_string(&reenabled_out).unwrap()).expect("parse");
+    assert!(reparsed.timeline.layer("img1").unwrap().enabled);
+    assert!(
+        !reparsed.audio().expect("audio plan").clips.is_empty(),
+        "re-enabled audio clip must produce audio after merge + reparse"
+    );
+}
+
+#[test]
+fn disabled_track_matte_produces_undrawn_matte_changes_hash_and_drops_needed_media() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "matte-disable",
+        "name": "Matte Disable",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "v2", "kind": "video", "visible": false, "order": -1, "items": [] },
+                { "id": "v1", "kind": "video", "visible": true, "order": 0, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "matte-src",
+                    "type": "image",
+                    "trackId": "v2",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "mediaId": "m-matte"
+                },
+                {
+                    "id": "fill-layer",
+                    "type": "image",
+                    "trackId": "v1",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "mediaId": "m-fill",
+                    "trackMatte": { "layerId": "matte-src", "mode": "alpha" }
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(doc, 1).expect("parse");
+    let fps_map = std::collections::HashMap::new();
+    let g_enabled = editor_core::render_plan::compile_render_graph(
+        s.project(),
+        10,
+        (640, 360),
+        0,
+        false,
+        &fps_map,
+    )
+    .expect("compile enabled");
+    let matte_drawn_before = g_enabled.nodes.iter().find_map(|n| match &n.kind {
+        editor_core::render_plan::RenderNodeKind::MatteSource { drawn, .. } => Some(*drawn),
+        _ => None,
+    });
+    assert_eq!(matte_drawn_before, Some(true));
+    assert!(s.project().needed_media_at(10).images.contains("m-matte"));
+    assert!(s.project().needed_media().images.contains("m-matte"));
+
+    s.apply(
+        Command::SetItemEnabled {
+            composition_id: None,
+            item_id: "matte-src".into(),
+            enabled: false,
+        },
+        None,
+    )
+    .expect("disable matte");
+    let g_disabled = editor_core::render_plan::compile_render_graph(
+        s.project(),
+        10,
+        (640, 360),
+        0,
+        false,
+        &fps_map,
+    )
+    .expect("compile disabled");
+    let matte_drawn_after = g_disabled.nodes.iter().find_map(|n| match &n.kind {
+        editor_core::render_plan::RenderNodeKind::MatteSource { drawn, .. } => Some(*drawn),
+        _ => None,
+    });
+    assert_eq!(matte_drawn_after, Some(false));
+    assert_ne!(
+        g_enabled.node(g_enabled.root.unwrap()).unwrap().hash,
+        g_disabled.node(g_disabled.root.unwrap()).unwrap().hash
+    );
+    assert!(!s.project().needed_media_at(10).images.contains("m-matte"));
+    assert!(!s.project().needed_media().images.contains("m-matte"));
+}
+
+#[test]
+fn disabling_controller_bypasses_parent_transform_and_enabling_restores_it() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "ctrl-disable",
+        "name": "Controller Disable",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "v2", "kind": "video", "visible": true, "order": -1, "items": [] },
+                { "id": "v1", "kind": "video", "visible": true, "order": 0, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "ctrl1",
+                    "type": "controller",
+                    "controllerKind": "null",
+                    "trackId": "v2",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "transform": { "x": 150, "y": 0, "width": 100, "height": 100 }
+                },
+                {
+                    "id": "child1",
+                    "type": "image",
+                    "trackId": "v1",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "mediaId": "m1",
+                    "transform": { "x": 0, "y": 0, "width": 100, "height": 100 },
+                    "transformParent": {
+                        "parentItemId": "ctrl1",
+                        "parentReference": { "x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0 },
+                        "childLocalReference": { "x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0 },
+                        "childWorldReference": { "x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0 }
+                    }
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let placed_x = |s: &Session| -> f64 {
+        let scene = editor_core::compose::Scene::root(s.project());
+        let layer = s.project().timeline.layer("child1").unwrap();
+        editor_core::compose::layer_placement(&scene, layer, (640, 360), 10)
+            .unwrap()
+            .unwrap()
+            .media[0] as f64
+    };
+    let mut s = Session::from_json(doc, 1).expect("parse");
+    let x_enabled = placed_x(&s);
+    s.apply(
+        Command::SetItemEnabled {
+            composition_id: None,
+            item_id: "ctrl1".into(),
+            enabled: false,
+        },
+        None,
+    )
+    .expect("disable controller");
+    let x_disabled = placed_x(&s);
+    assert!(
+        (x_enabled - x_disabled - 150.0).abs() < 1.0,
+        "disabling parent controller must remove its 150px offset (enabled={x_enabled}, disabled={x_disabled})"
+    );
+    s.undo(None).expect("undo");
+    assert!((placed_x(&s) - x_enabled).abs() < 0.01);
 }

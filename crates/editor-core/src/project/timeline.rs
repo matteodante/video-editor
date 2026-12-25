@@ -229,7 +229,8 @@ impl Timeline {
             .masks
             .iter()
             .filter(|m| {
-                visible(&m.track_id)
+                m.enabled
+                    && visible(&m.track_id)
                     && order(&m.track_id) < below
                     && frame >= m.from
                     && frame < m.from + m.duration_in_frames
@@ -250,7 +251,10 @@ impl Timeline {
             .into_iter()
             .flat_map(|t| {
                 self.layers.iter().filter(move |l| {
-                    l.track_id == t.id && frame >= l.from && frame < l.from + l.duration_in_frames
+                    l.enabled
+                        && l.track_id == t.id
+                        && frame >= l.from
+                        && frame < l.from + l.duration_in_frames
                 })
             })
             .collect()
@@ -575,7 +579,19 @@ impl Timeline {
         let active: Vec<&crate::transitions::Window> = self
             .windows
             .iter()
-            .filter(|w| f >= w.start_frame && f < w.end_frame)
+            .filter(|w| {
+                if !(f >= w.start_frame && f < w.end_frame) {
+                    return false;
+                }
+                let t = &self.transitions[w.transition];
+                let usable = |id: &str| {
+                    self.layers
+                        .iter()
+                        .find(|l| l.id == id)
+                        .is_some_and(|l| l.enabled && !(omit_guide_layers && l.is_guide))
+                };
+                usable(&t.left_clip_id) && usable(&t.right_clip_id)
+            })
             .collect();
         let taken = |id: &str| {
             active.iter().any(|w| {
@@ -598,7 +614,8 @@ impl Timeline {
                 self.layers
                     .iter()
                     .filter(|l| {
-                        l.track_id == track.id
+                        l.enabled
+                            && l.track_id == track.id
                             && !mattes.contains(l.id.as_str())
                             && !(omit_guide_layers && l.is_guide)
                             && frame >= l.from
@@ -614,7 +631,7 @@ impl Timeline {
                 }
                 let participant = |id: &str| {
                     let clip = self.layers.iter().find(|l| l.id == id)?;
-                    if omit_guide_layers && clip.is_guide {
+                    if !clip.enabled || (omit_guide_layers && clip.is_guide) {
                         return None;
                     }
                     let (span_from, span_duration) =
@@ -640,7 +657,8 @@ impl Timeline {
                 self.adjustments
                     .iter()
                     .filter(|a| {
-                        a.track_id == track.id
+                        a.enabled
+                            && a.track_id == track.id
                             && frame >= a.from
                             && frame < a.from + a.duration_in_frames
                     })

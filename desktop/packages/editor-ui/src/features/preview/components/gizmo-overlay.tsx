@@ -353,6 +353,7 @@ export function GizmoOverlay({
     return (
       visualItems
         .filter((item) => {
+          if (item.enabled === false) return false
           if (!trackVisible.get(item.trackId)) return false
           if (trackLocked.get(item.trackId)) return false
           const itemEnd = item.from + item.durationInFrames

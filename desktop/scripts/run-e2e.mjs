@@ -32,6 +32,7 @@ const SUITES = [
   { name: 'timeline-ux', script: 'e2e-timeline-ux.mjs' },
   { name: 'ui-polish', script: 'e2e-ui-polish.mjs' },
   { name: 'effects-mixer-parity', script: 'e2e-effects-mixer-parity.mjs' },
+  { name: 'editorial-core', script: 'e2e-editorial-core.mjs' },
 ]
 
 function parseArgs(argv) {

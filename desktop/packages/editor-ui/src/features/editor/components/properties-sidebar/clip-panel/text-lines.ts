@@ -1,14 +1,10 @@
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TextItem, TextSpan } from '@/types/timeline'
 import { useItemsStore, updateItems } from '@/features/editor/deps/timeline-store'
-import {
-  buildTextItemLabelFromText,
-  getTextItemPlainText,
-  getTextItemSpans,
-} from '@/shared/utils/text-item-spans'
+import { getTextItemSpans } from '@/shared/utils/text-item-spans'
 import { isPropertyDriven } from './driven-property'
 
-type LineUpdates = Pick<Partial<TextItem>, 'text' | 'textSpans' | 'label' | 'spanLayout'>
+type LineUpdates = Pick<Partial<TextItem>, 'text' | 'textSpans' | 'spanLayout'>
 
 function joinSpansText(lines: readonly TextSpan[], spanLayout?: TextItem['spanLayout']): string {
   return lines.map((line) => line.text).join(spanLayout === 'inline' ? '' : '\n')
@@ -20,13 +16,10 @@ function withLines(
   spanLayout: TextItem['spanLayout'] = item.spanLayout,
 ): LineUpdates {
   const text = joinSpansText(lines, spanLayout)
-  const label = buildTextItemLabelFromText(text)
-  const keepsName = label === buildTextItemLabelFromText(getTextItemPlainText(item))
   return {
     text,
     textSpans: lines,
     ...(spanLayout !== item.spanLayout ? { spanLayout } : {}),
-    ...(keepsName ? {} : { label }),
   }
 }
 

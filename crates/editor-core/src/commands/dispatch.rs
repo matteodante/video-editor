@@ -110,6 +110,7 @@ fn execute_with_depth(
         | Command::SetCrop { .. }
         | Command::SetFit { .. }
         | Command::SetGuide { .. }
+        | Command::SetItemEnabled { .. }
         | Command::SetBlendMode { .. }
         | Command::SetMotionBlur { .. }
         | Command::AddTransition { .. }
@@ -252,8 +253,16 @@ fn collect_validation_targets(
         }
         Command::UpdateComposition { id, .. } => {
             push_unique_scope(scopes, Some(id));
-            if let InverseOp::RestoreCompositionMeta { wrappers, .. } = inv {
+            if let InverseOp::RestoreCompositionMeta {
+                wrappers,
+                timing_wrappers,
+                ..
+            } = inv
+            {
                 for w in wrappers {
+                    push_unique_scope(scopes, w.scope.as_deref());
+                }
+                for w in timing_wrappers {
                     push_unique_scope(scopes, w.scope.as_deref());
                 }
             }
@@ -465,8 +474,18 @@ pub(crate) fn collect_command_scopes(
         }
         Command::UpdateComposition { id, .. } => {
             touched.push(Some(id.clone()));
-            if let InverseOp::RestoreCompositionMeta { wrappers, .. } = undo {
+            if let InverseOp::RestoreCompositionMeta {
+                wrappers,
+                timing_wrappers,
+                ..
+            } = undo
+            {
                 for w in wrappers {
+                    if !touched.contains(&w.scope) {
+                        touched.push(w.scope.clone());
+                    }
+                }
+                for w in timing_wrappers {
                     if !touched.contains(&w.scope) {
                         touched.push(w.scope.clone());
                     }
@@ -533,6 +552,7 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreCrop { .. }
         | InverseOp::RestoreFit { .. }
         | InverseOp::RestoreGuide { .. }
+        | InverseOp::RestoreItemEnabled { .. }
         | InverseOp::RestoreBlendMode { .. }
         | InverseOp::RestoreMotionBlur { .. }
         | InverseOp::RemoveTransition { .. }

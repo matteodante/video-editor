@@ -21,7 +21,11 @@ import { useSessionStore } from '../../session-store'
 import { useCompositionNavigationStore } from '../../composition-navigation-store'
 import { buildCanonicalProjectSnapshot } from '../../session-projection'
 import { getLinkedItemIds } from '../../../utils/linked-items'
-import { cutSourceRanges, planSourceRangeCut } from './range-removal-actions'
+import {
+  cutSourceRanges,
+  planSourceRangeCut,
+  sourceRangeCutRefusalMessage,
+} from './range-removal-actions'
 
 const FPS = 30
 /** The tracks `seed` creates, both sync-locked by default. */
@@ -628,5 +632,26 @@ describe('planSourceRangeCut', () => {
     expect(meta['v~cut1']).not.toHaveProperty('originId')
     expect(meta['v~cut1']).not.toHaveProperty('linkedGroupId')
     expect(meta['v~cut1']?.transcriptCaptions).toEqual(captions)
+  })
+
+  it('maps Rust non-constant-speed refusal errors into localized unmappedClips refusals', async () => {
+    seed([makeTimelineVideoItem({ id: 'a', label: 'Clip A', from: 0, durationInFrames: 60, sourceStart: 0, sourceEnd: 60 })])
+    const bridge = window.editorHost!.session!
+    vi.spyOn(bridge, 'applyCommand').mockRejectedValue(
+      new Error(
+        'invalid command: item `a` is not a video or audio clip playing its media forward at a constant speed',
+      ),
+    )
+
+    const result = await cutSourceRanges(
+      ['a'],
+      { 'media-1': [{ start: 0.5, end: 1.0 }] },
+      'REMOVE_TRANSCRIPT_SELECTION',
+    )
+
+    expect(result.cutClipCount).toBe(0)
+    expect(result.error).toBeNull()
+    expect(result.refusals).toEqual([{ kind: 'unmappedClips', names: ['Clip A'] }])
+    expect(sourceRangeCutRefusalMessage(result.refusals)).toContain('Clip A')
   })
 })

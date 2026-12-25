@@ -143,6 +143,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             effects,
             layer_styles: Vec::new(),
             is_guide: false,
+            enabled: true,
             collapse_transformations: false,
             auto_orient: Default::default(),
             time_remap: None,
@@ -224,6 +225,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             channel_map: None,
             linked_group_id: None,
             origin_id: None,
+            enabled: true,
         },
         AudioItem {
             id: "a2".to_owned(),
@@ -248,6 +250,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             channel_map: None,
             linked_group_id: None,
             origin_id: None,
+            enabled: true,
         },
         AudioItem {
             id: "a_mx".to_owned(),
@@ -272,6 +275,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             channel_map: None,
             linked_group_id: None,
             origin_id: None,
+            enabled: true,
         },
     ];
 
@@ -961,6 +965,7 @@ fn interchange_500_clip_perf() {
             effects: Vec::new(),
             layer_styles: Vec::new(),
             is_guide: false,
+            enabled: true,
             collapse_transformations: false,
             auto_orient: Default::default(),
             time_remap: None,
@@ -1017,6 +1022,7 @@ fn interchange_500_clip_perf() {
             channel_map: None,
             linked_group_id: None,
             origin_id: None,
+            enabled: true,
         });
         let step = dur + if i % 6 == 0 { 15 } else { 0 };
         if on_a1 {
@@ -1229,6 +1235,7 @@ fn make_video_layer(
         effects: Vec::new(),
         layer_styles: Vec::new(),
         is_guide: false,
+        enabled: true,
         collapse_transformations: false,
         auto_orient: Default::default(),
         time_remap: None,
@@ -1444,6 +1451,7 @@ fn data32_overlapping_clips_advance_export_cursor_monotonically_across_formats()
         channel_map: None,
         linked_group_id: None,
         origin_id: None,
+        enabled: true,
     };
     project.timeline.audio = vec![
         mk_audio("aa", 0, 100),
@@ -1696,6 +1704,7 @@ fn data34_cross_fps_clips_preserve_source_timing_in_fcpxml_edl_and_aaf() {
         channel_map: None,
         linked_group_id: None,
         origin_id: None,
+        enabled: true,
     }];
     project.timeline.tracks = vec![
         Track {
@@ -1970,6 +1979,7 @@ fn wave4_interchange_polish_warnings_edl_reels_ae_easing_and_overlap_trim() {
             channel_map: None,
             linked_group_id: None,
             origin_id: None,
+            enabled: true,
         });
     let fcp_out = fcpxml::export_fcpxml(&fcp_proj, &InterchangeOptions::default()).expect("fcpxml");
     assert!(

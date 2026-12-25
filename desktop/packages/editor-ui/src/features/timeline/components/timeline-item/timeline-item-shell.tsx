@@ -27,6 +27,7 @@ interface TimelineItemShellProps {
   isDragging: boolean
   dragOffset: { x: number; y: number }
   shouldDimForDrag: boolean
+  itemDisabled?: boolean
   trackHidden: boolean
   trackLocked: boolean
   itemColorClasses: string | undefined
@@ -66,6 +67,7 @@ export const TimelineItemShell = memo(function TimelineItemShell({
   isDragging,
   dragOffset,
   shouldDimForDrag,
+  itemDisabled = false,
   trackHidden,
   trackLocked,
   itemColorClasses,
@@ -100,11 +102,13 @@ export const TimelineItemShell = memo(function TimelineItemShell({
       data-timeline-content-inset-start-px={1}
       data-timeline-content-inset-end-px={1}
       data-selected={isSelected ? 'true' : undefined}
+      data-disabled={itemDisabled ? 'true' : undefined}
       data-compact-clip={isCompactShell ? 'true' : undefined}
       className={cn(
         'timeline-item @container absolute inset-y-px rounded overflow-visible group/timeline-item',
         itemColorClasses,
         cursorClass,
+        itemDisabled && 'grayscale-[0.75]',
         !isBeingDragged && !isStretching && !trackLocked && 'hover:brightness-110',
       )}
       style={
@@ -118,6 +122,7 @@ export const TimelineItemShell = memo(function TimelineItemShell({
             isDragging,
             dragOffset,
             shouldDimForDrag,
+            itemDisabled,
             trackHidden,
             trackLocked,
             isCompactShell,

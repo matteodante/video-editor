@@ -55,6 +55,7 @@ const ITEM_KEYS: &[&str] = &[
     "effects",
     "layerStyles",
     "isGuide",
+    "enabled",
     "autoOrient",
     "timeRemap",
     "transformParent",
@@ -178,6 +179,7 @@ const MASK_KEYS: &[&str] = &[
     "motionModifiers",
     "livePreview",
     "metadata",
+    "enabled",
 ];
 
 const CONTROLLER_KEYS: &[&str] = &[
@@ -196,6 +198,7 @@ const CONTROLLER_KEYS: &[&str] = &[
     "motionModifiers",
     "livePreview",
     "metadata",
+    "enabled",
 ];
 
 fn fade_seconds(map: &Map<String, Value>, key: &str, what: &str) -> Result<f64, ProjectError> {
@@ -899,6 +902,7 @@ fn mask(
             .map_err(refuse)?,
         live: live.transform,
         live_path_vertices: live.path_vertices,
+        enabled: flag(map, "enabled", what)?.unwrap_or(true),
         id,
     })
 }
@@ -937,6 +941,7 @@ pub(super) fn item(
             motion_modifiers: parse_motion_modifiers_with_warnings(map, &what, warnings)
                 .map_err(refuse)?,
             live: live.transform,
+            enabled: flag(map, "enabled", &what)?.unwrap_or(true),
             id,
         }));
     }
@@ -962,6 +967,7 @@ pub(super) fn item(
                 "crop",
                 "livePreview",
                 "metadata",
+                "enabled",
             ],
             &what,
             warnings,
@@ -974,6 +980,7 @@ pub(super) fn item(
             effects: effects(map, &what, warnings)?,
             live_effects: live.effects,
             metadata: opt_metadata(map),
+            enabled: flag(map, "enabled", &what)?.unwrap_or(true),
             id,
         }));
     }
@@ -1035,6 +1042,7 @@ pub(super) fn item(
         }
     };
     let is_guide = flag(map, "isGuide", &what)?.unwrap_or(false);
+    let enabled = flag(map, "enabled", &what)?.unwrap_or(true);
     let auto_orient = match map.get("autoOrient") {
         None | Some(Value::Null) => AutoOrientMode::Off,
         Some(v) => match v.as_str() {
@@ -1143,6 +1151,7 @@ pub(super) fn item(
         effects: effects(map, &what, warnings)?,
         layer_styles,
         is_guide,
+        enabled,
         auto_orient,
         time_remap,
         parent,

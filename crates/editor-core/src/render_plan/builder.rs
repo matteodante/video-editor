@@ -128,6 +128,7 @@ impl DependencyMemo {
             h.str(&l.id);
             h.i64_le(l.from);
             h.i64_le(l.duration_in_frames);
+            h.bool(l.enabled);
             hash_transform_props(&mut h, l.transform.as_ref());
             hash_non_default_transform_3d(&mut h, &l.transform_3d);
             hash_transform_override(&mut h, l.live.as_ref());
@@ -143,6 +144,7 @@ impl DependencyMemo {
             h.str(&c.id);
             h.i64_le(c.from);
             h.i64_le(c.duration_in_frames);
+            h.bool(c.enabled);
             hash_transform_props(&mut h, c.transform.as_ref());
             hash_transform_override(&mut h, c.live.as_ref());
             hash_motion_layers(&mut h, &c.motion_layers);
@@ -155,6 +157,7 @@ impl DependencyMemo {
             h.str(&m.id);
             h.i64_le(m.from);
             h.i64_le(m.duration_in_frames);
+            h.bool(m.enabled);
             hash_transform_props(&mut h, m.transform.as_ref());
             hash_transform_override(&mut h, m.live.as_ref());
             hash_motion_layers(&mut h, &m.motion_layers);
@@ -428,7 +431,9 @@ impl<'a> GraphBuilder<'a> {
         let Some((source, mode)) = timeline.track_matte_of(layer) else {
             return Ok(None);
         };
-        let in_time = frame >= source.from && frame < source.from + source.duration_in_frames;
+        let in_time = source.enabled
+            && frame >= source.from
+            && frame < source.from + source.duration_in_frames;
         let parts = if in_time {
             self.layer_parts(comp_id, timeline, source, frame, canvas, logical, fps)?
         } else {
@@ -755,6 +760,7 @@ impl<'a> GraphBuilder<'a> {
         h.f64_le(fps);
         h.i64_le(frame);
         h.str(&adj.id);
+        h.bool(adj.enabled);
         h.bytes(&input_hash.0);
         hash_effects(&mut h, effects);
         h.finish()
@@ -829,6 +835,7 @@ impl<'a> GraphBuilder<'a> {
         h.i64_le(layer.duration_in_frames);
         h.u32_le(layer.blend_mode);
         h.bool(layer.is_guide);
+        h.bool(layer.enabled);
         h.u8(auto_orient_tag(layer.auto_orient));
         h.option_f64(layer.time_remap);
         h.f64_le(layer.fade_in_seconds);

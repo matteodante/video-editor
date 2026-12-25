@@ -18,6 +18,7 @@ impl Command {
             Self::SetCrop { .. } => "setCrop",
             Self::SetFit { .. } => "setFit",
             Self::SetGuide { .. } => "setGuide",
+            Self::SetItemEnabled { .. } => "setItemEnabled",
             Self::SetBlendMode { .. } => "setBlendMode",
             Self::SetMotionBlur { .. } => "setMotionBlur",
             Self::AddTransition { .. } => "addTransition",
@@ -141,6 +142,7 @@ impl Command {
             | Self::SetCrop { composition_id, .. }
             | Self::SetFit { composition_id, .. }
             | Self::SetGuide { composition_id, .. }
+            | Self::SetItemEnabled { composition_id, .. }
             | Self::SetBlendMode { composition_id, .. }
             | Self::SetMotionBlur { composition_id, .. }
             | Self::AddTransition { composition_id, .. }
