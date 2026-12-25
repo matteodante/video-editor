@@ -1,5 +1,12 @@
 //! Regression tests for nested-composition 4K float32 export memory reuse and GPU wait ceilings.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "integration test"
+)]
+
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
