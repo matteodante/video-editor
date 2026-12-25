@@ -211,6 +211,9 @@ fn compute_stage_tag(
         s.horizon_lock_roll.to_bits().hash(&mut h);
         s.adaptive_zoom_seconds.to_bits().hash(&mut h);
         s.lens_profile.hash(&mut h);
+        if s.keep_full_frame {
+            true.hash(&mut h);
+        }
         if let Some((fx, fy)) = framing {
             ((fx * 10_000.0).round() as i64).hash(&mut h);
             ((fy * 10_000.0).round() as i64).hash(&mut h);

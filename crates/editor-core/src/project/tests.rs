@@ -1743,6 +1743,81 @@ fn upcoming_video_clips_sorts_filters_hidden_and_prerolls_motion_blur() {
 }
 
 #[test]
+fn upcoming_video_clips_descends_into_nested_compositions_and_detects_shadow_pieces() {
+    let json = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 1080, "height": 1920, "fps": 60 },
+        "timeline": {
+            "tracks": [
+                { "id": "t-vis", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }
+            ],
+            "items": [
+                { "id": "comp-layer-active", "trackId": "t-vis", "from": 0, "durationInFrames": 100, "type": "composition", "compositionId": "comp-active", "sourceStart": 0, "compositionWidth": 1080, "compositionHeight": 1920 },
+                { "id": "comp-layer-upcoming", "trackId": "t-vis", "from": 100, "durationInFrames": 120, "type": "composition", "compositionId": "comp-upcoming", "sourceStart": 0, "compositionWidth": 1080, "compositionHeight": 1920 }
+            ],
+            "compositions": [
+                {
+                    "id": "comp-active",
+                    "name": "Active Nested",
+                    "width": 1080,
+                    "height": 1920,
+                    "fps": 60,
+                    "durationInFrames": 240,
+                    "tracks": [
+                        { "id": "ct-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }
+                    ],
+                    "items": [
+                        { "id": "nested-now", "trackId": "ct-0", "from": 0, "durationInFrames": 50, "type": "video", "mediaId": "m_now", "sourceStart": 0 },
+                        {
+                            "id": "nested-next", "trackId": "ct-0", "from": 50, "durationInFrames": 100, "type": "video", "mediaId": "m_clean",
+                            "sourceStart": 120, "sourceFps": 60,
+                            "shadowRemoval": {
+                                "pieces": [
+                                    { "jobId": "job-7", "startFrame": 100, "frames": 60, "path": "shadow/clean-7.mp4" }
+                                ],
+                                "ranges": [
+                                    { "jobId": "job-7", "startFrame": 100, "endFrame": 160 }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "id": "comp-upcoming",
+                    "name": "Upcoming Nested",
+                    "width": 1080,
+                    "height": 1920,
+                    "fps": 60,
+                    "durationInFrames": 120,
+                    "tracks": [
+                        { "id": "ut-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }
+                    ],
+                    "items": [
+                        { "id": "upcoming-child", "trackId": "ut-0", "from": 0, "durationInFrames": 120, "type": "video", "mediaId": "m_up", "sourceStart": 30, "sourceFps": 60 }
+                    ]
+                }
+            ]
+        }
+    }"##;
+    let project = Project::parse(json).expect("parse");
+    let upcoming = project.upcoming_video_clips(20, 180, 4);
+    assert_eq!(upcoming.len(), 2);
+    assert_eq!(upcoming[0].layer_id, "nested-next");
+    assert_eq!(upcoming[0].media_id, "m_clean");
+    assert_eq!(upcoming[0].from_frame, 50);
+    assert_eq!(
+        upcoming[0].shadow_piece.as_ref().map(|p| p.job_id.as_str()),
+        Some("job-7")
+    );
+    assert_eq!(upcoming[1].layer_id, "upcoming-child");
+    assert_eq!(upcoming[1].media_id, "m_up");
+    assert_eq!(upcoming[1].from_frame, 100);
+    assert!((upcoming[1].start_seconds - 30.0 / 60.0).abs() < 1e-6);
+}
+
+#[test]
 fn stabilized_clips_from_prioritizes_active_and_upcoming_before_passed() {
     let json = r##"{
         "schemaVersion": "2.1",

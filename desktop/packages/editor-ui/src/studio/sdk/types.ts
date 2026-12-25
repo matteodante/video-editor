@@ -680,6 +680,8 @@ export interface ClipStabilization {
   framingX: number
   /** Where the stabilized window sits up and down in the source picture, `-1..1` (0: the engine's framing). */
   framingY: number
+  /** When true, stabilizes the full source aspect ratio before covering the canvas instead of pre-cropping to it. */
+  keepFullFrame: boolean
 }
 
 /** What `clips.setStabilization` changes: each field is optional, and the others keep their value (or the engine's default on a clip never stabilized). */
@@ -694,15 +696,12 @@ export interface StabilizationPatch {
   horizonLockRoll?: number
   /** The adaptive-zoom window in seconds, 0 or more. */
   adaptiveZoomSeconds?: number
-  /**
-   * Moves the stabilized window sideways in the source picture, `-1..1`: a fraction of the room the stabilization has
-   * on that side, so the window never shows a black border (`-1` left, `1` right, 0 the engine's framing). For a 4:3
-   * clip in a 9:16 project, it chooses which strip of the frame the reel shows. A clip with keyframes on `framingX` is
-   * framed by them instead (`keyframes.add`); this value is then not read.
-   */
+  /** Sideways framing in `-1..1` (`-1` left, `1` right, `0` default); overridden by `framingX` keyframes. */
   framingX?: number
-  /** The same, up and down (`-1` up, `1` down). With keyframes on `framingX` or `framingY` (`keyframes.add`) this is the value only where the lane has none. */
+  /** Vertical framing in `-1..1` (`-1` up, `1` down); overridden by `framingY` keyframes. */
   framingY?: number
+  /** Stabilize the full source aspect ratio and cover the canvas so Position X/Y stays inside real video (false by default). */
+  keepFullFrame?: boolean
 }
 
 /** The mark of a clip's shadow, in source pixels, as `shadow.mark` takes it. */

@@ -950,9 +950,16 @@ pub fn export_project_with_alpha_hooks(
         .map_err(|e| e.to_string())?;
         let mut pipeline = platform::Pipeline::new(gpu, &importer, info)?;
         let to_yuv = LinearToYuv::new(&gpu.device);
-        let export_pool = TexturePool::with_budget_bytes(budget.export_texture_pool_bytes);
         let working = crate::kits::working_format_for(&gpu.device, project.working_format);
         let canvas_format = editor_gpu::working::texture_format(working);
+        let (export_pool_budget, live_wait_ceiling) = budget.export_pool_budget_for_project(
+            project,
+            size,
+            canvas_format,
+            gpu.memory_budget_hint_bytes(),
+        );
+        let export_pool = TexturePool::with_budget_bytes(export_pool_budget);
+        export_pool.set_live_wait_ceiling(Some(live_wait_ceiling));
         let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
 
         let mut all_media_paths = files.clone();
@@ -1283,7 +1290,14 @@ pub fn export_project_with_alpha_hooks(
                     e,
                 ));
             }
-            while in_flight.len() >= platform::DEPTH {
+            while in_flight.len() >= platform::DEPTH
+                || (!in_flight.is_empty()
+                    && compositor
+                        .pool()
+                        .live_bytes()
+                        .saturating_add(compositor.pool().pooled_bytes())
+                        >= live_wait_ceiling)
+            {
                 if let Err(e) = flush_completed(
                     &mut pipeline,
                     &recycle_rx,
@@ -1570,7 +1584,6 @@ fn export_rgba_pipeline(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(ExportProgress),
 ) -> Result<ExportSummary, String> {
-    let export_pool = TexturePool::with_budget_bytes(budget.export_texture_pool_bytes);
     let requested_working = if options.codec == ExportCodec::OpenExrSequence32f {
         editor_gpu::working::WorkingFormat::Float32
     } else {
@@ -1578,6 +1591,14 @@ fn export_rgba_pipeline(
     };
     let working = crate::kits::working_format_for(&gpu.device, requested_working);
     let canvas_format = rgba_canvas_format(&gpu.device, working);
+    let (export_pool_budget, live_wait_ceiling) = budget.export_pool_budget_for_project(
+        project,
+        size,
+        canvas_format,
+        gpu.memory_budget_hint_bytes(),
+    );
+    let export_pool = TexturePool::with_budget_bytes(export_pool_budget);
+    export_pool.set_live_wait_ceiling(Some(live_wait_ceiling));
     let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
 
     let mut all_media_paths = files.clone();

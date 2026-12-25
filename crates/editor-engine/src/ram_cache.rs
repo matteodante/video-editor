@@ -158,6 +158,70 @@ impl MemoryBudget {
     pub fn for_gpu(gpu: &editor_gpu::device::Gpu) -> Self {
         Self::for_host_bytes(None, gpu.memory_budget_hint_bytes())
     }
+
+    /// Sizes the export texture pool's idle budget and GPU-wait live ceiling for `project` at
+    /// `export_size`: retains at least one target plus two compositing accumulators for the
+    /// largest nested composition canvas (plus root accumulators) within a safe memory ceiling,
+    /// so large nested textures are reused across frames instead of dropped and recreated per frame.
+    pub fn export_pool_budget_for_project(
+        self,
+        project: &editor_core::project::Project,
+        export_size: (u32, u32),
+        canvas_format: wgpu::TextureFormat,
+        gpu_memory_hint: Option<u64>,
+    ) -> (u64, u64) {
+        let sx = f64::from(export_size.0.max(1)) / f64::from(project.width.max(1));
+        let sy = f64::from(export_size.1.max(1)) / f64::from(project.height.max(1));
+        let max_side = editor_core::timeline::precomp::MAX_NESTED_CANVAS as u32;
+        let mut largest_nested: Option<(u32, u32)> = None;
+        let mut largest_area = 0u64;
+        for comp in project.compositions.values() {
+            let nw = ((comp.width * sx).round().max(2.0) as u32).min(max_side);
+            let nh = ((comp.height * sy).round().max(2.0) as u32).min(max_side);
+            let area = u64::from(nw).saturating_mul(u64::from(nh));
+            if area > largest_area {
+                largest_area = area;
+                largest_nested = Some((nw, nh));
+            }
+        }
+
+        let root_accum = editor_gpu::compositing::Compositor::accumulator_bytes(export_size);
+        let root_working = if project.color_management.is_some() {
+            editor_gpu::pool::texture_bytes(export_size.0, export_size.1, canvas_format)
+        } else {
+            0
+        };
+        let scratch_headroom = (64 * MIB) as u64;
+        let desired = if let Some(nested) = largest_nested {
+            let nested_target = editor_gpu::pool::texture_bytes(nested.0, nested.1, canvas_format);
+            let nested_accum = editor_gpu::compositing::Compositor::accumulator_bytes(nested);
+            self.export_texture_pool_bytes.max(
+                nested_target
+                    .saturating_add(nested_accum)
+                    .saturating_add(root_accum)
+                    .saturating_add(root_working)
+                    .saturating_add(scratch_headroom),
+            )
+        } else {
+            self.export_texture_pool_bytes.max(
+                root_accum
+                    .saturating_add(root_working)
+                    .saturating_add(scratch_headroom),
+            )
+        };
+
+        let host_mem = gpu_memory_hint.or_else(host_ram_bytes);
+        let cap = if host_mem.is_some_and(|m| m <= 8 * GIB) {
+            (1024 * MIB) as u64
+        } else if host_mem.is_some_and(|m| m > 16 * GIB) {
+            (2048 * MIB) as u64
+        } else {
+            (1536 * MIB) as u64
+        };
+        let idle_budget = desired.min(cap).max(self.export_texture_pool_bytes);
+        let live_wait_ceiling = cap.max(idle_budget);
+        (idle_budget, live_wait_ceiling)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

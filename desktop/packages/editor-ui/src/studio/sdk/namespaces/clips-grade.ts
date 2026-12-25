@@ -150,6 +150,7 @@ export function getStabilization(id: ClipId): ClipStabilization | null {
     adaptiveZoomSeconds: stored.adaptiveZoomSeconds,
     framingX: stored.framingX ?? 0,
     framingY: stored.framingY ?? 0,
+    keepFullFrame: stored.keepFullFrame === true,
   }
 }
 

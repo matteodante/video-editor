@@ -12,7 +12,7 @@ use crate::scene::{
     ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place, resolve_shadow_piece_path,
     shadow_piece_at, shadow_piece_cache_key,
 };
-use crate::video::{PrefetchLayer, PrefetchOutcome, Videos};
+use crate::video::{PrefetchLayer, PrefetchOutcome, PrewarmRequest, PrewarmStats, Videos};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Draw, Layer, Project, RenderProject};
 use editor_core::time::to_rate;
@@ -116,6 +116,9 @@ pub trait Maker {
         self.abandoned(queue);
     }
     fn reseeks(&self) -> usize;
+    fn prewarm_stats(&self) -> PrewarmStats {
+        PrewarmStats::default()
+    }
     fn update(
         &mut self,
         _revision: u64,
@@ -300,6 +303,10 @@ impl Maker for ProjectMaker<'_> {
 
     fn reseeks(&self) -> usize {
         self.videos.seeks()
+    }
+
+    fn prewarm_stats(&self) -> PrewarmStats {
+        self.videos.prewarm_stats()
     }
 
     fn update(
@@ -744,17 +751,83 @@ impl ProjectMaker<'_> {
 
     fn prewarm_upcoming_clips(&self, frame: i64) {
         let lookahead_frames = (self.project.fps * 3.0).round().max(30.0) as i64;
+        let mut requests: Vec<PrewarmRequest> = Vec::new();
+        if let Some(layout) = self.multicam_layout {
+            let max_from = frame.saturating_add(lookahead_frames);
+            let fps = self.project.fps.max(1.0);
+            for layer in self.project.timeline.layers() {
+                if !self.project.timeline.track_visible(&layer.track_id) {
+                    continue;
+                }
+                let end = layer.from.saturating_add(layer.duration_in_frames);
+                if layer.from > max_from || end <= frame {
+                    continue;
+                }
+                let Ok(Some(mc)) = editor_core::multicam::MulticamSequence::from_layer_metadata(
+                    layer.metadata.as_ref(),
+                ) else {
+                    continue;
+                };
+                let effective_layout = if mc.angles.len() > layout.capacity() {
+                    MulticamGridLayout::for_angle_count(mc.angles.len())
+                } else {
+                    layout
+                };
+                let target_frame = layer.from.max(frame);
+                let local_frame = (target_frame - layer.from).max(0);
+                for (idx, angle) in mc
+                    .angles
+                    .iter()
+                    .take(effective_layout.capacity())
+                    .enumerate()
+                {
+                    let Some(path) = self.videos.resolved_path(&angle.media_id) else {
+                        continue;
+                    };
+                    let angle_frame = (local_frame + angle.sync_offset_frames).max(0);
+                    requests.push(PrewarmRequest {
+                        layer_id: format!("multicam:{}:{idx}", layer.id),
+                        cache_key: angle.media_id.clone(),
+                        path,
+                        start_seconds: (angle_frame as f64) / fps,
+                    });
+                }
+            }
+        }
         let upcoming = self
             .project
             .upcoming_video_clips(frame, lookahead_frames, 2);
-        if upcoming.is_empty() {
-            return;
+        let orig_lookup = |id: &str| self.videos.original_path(id);
+        for c in upcoming {
+            if let Some(piece) = &c.shadow_piece
+                && let Some(piece_path) = resolve_shadow_piece_path(
+                    piece,
+                    self.videos.original_path(&c.media_id).as_deref(),
+                    Some(&orig_lookup),
+                )
+            {
+                let source_rate = to_rate(c.source_fps);
+                let piece_start = frame_seconds(source_rate, piece.start_frame);
+                requests.push(PrewarmRequest {
+                    layer_id: c.layer_id,
+                    cache_key: shadow_piece_cache_key(&c.media_id, piece),
+                    path: piece_path,
+                    start_seconds: (c.start_seconds - piece_start).max(0.0),
+                });
+                continue;
+            }
+            if let Some(path) = self.videos.resolved_path(&c.media_id) {
+                requests.push(PrewarmRequest {
+                    layer_id: c.layer_id,
+                    cache_key: c.media_id,
+                    path,
+                    start_seconds: c.start_seconds,
+                });
+            }
         }
-        let jobs: Vec<(String, String, f64)> = upcoming
-            .into_iter()
-            .map(|c| (c.layer_id, c.media_id, c.start_seconds))
-            .collect();
-        self.videos.prewarm_upcoming(&jobs);
+        if !requests.is_empty() {
+            self.videos.prewarm_requests(&requests);
+        }
     }
 }
 

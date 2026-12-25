@@ -17,26 +17,7 @@ pub(crate) fn resolve_shadow_piece_index(
     shadow_ranges: &[ShadowRange],
     source_frame_idx: i64,
 ) -> Option<usize> {
-    let mut newest_covering: Option<usize> = None;
-    for (idx, piece) in shadow_pieces.iter().enumerate().rev() {
-        let piece_frame = source_frame_idx - piece.start_frame;
-        if piece_frame < 0 || piece_frame >= piece.frames {
-            continue;
-        }
-        if !piece.job_id.is_empty()
-            && shadow_ranges.iter().any(|r| {
-                r.job_id == piece.job_id
-                    && r.start_frame <= source_frame_idx
-                    && source_frame_idx < r.end_frame
-            })
-        {
-            return Some(idx);
-        }
-        if newest_covering.is_none() {
-            newest_covering = Some(idx);
-        }
-    }
-    newest_covering
+    editor_core::project::resolve_shadow_piece_index(shadow_pieces, shadow_ranges, source_frame_idx)
 }
 
 /// The cleaned piece shown at `seconds` of a source at `source_rate`; `None` when the original is shown there.

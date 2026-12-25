@@ -295,6 +295,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
     pub(crate) fn covering_placed(layers: &[PlacedLayer], size: (u32, u32)) -> Option<Picture> {
         if layers.len() == 1
             && layers[0].mask.is_none()
+            && layers[0].placement.mip_level == 0
             && untouched(&layers[0].placement, size)
             && let Source::Drawn(pic) = &layers[0].source
             && pic.dimensions() == size
@@ -630,4 +631,51 @@ fn untouched(p: &LayerPlacement, size: (u32, u32)) -> bool {
         && p.rounded.is_none()
         && p.feather == [0.0; 4]
         && p.masks.count == 0
+}
+
+#[cfg(test)]
+mod covering_placed_tests {
+    use super::*;
+    use editor_gpu::device::Gpu;
+    use editor_gpu::pool::TexturePool;
+
+    #[test]
+    fn covering_placed_requires_mip_level_zero() {
+        let gpu = Gpu::new(false).expect("GPU");
+        let pool = TexturePool::with_budget_bytes(8 * 1024 * 1024);
+        let size = (64u32, 64u32);
+        let tex = pool.take(
+            &gpu.device,
+            "covering-mip-check",
+            size,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let pic = Rc::new(Picture::from_pooled(tex));
+        let mut placement = LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, size.0 as f32, size.1 as f32],
+            viewport: [0.0, 0.0, size.0 as f32, size.1 as f32],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            feather: [0.0; 4],
+            masks: Default::default(),
+            mip_level: 0,
+        };
+        let layer_ok = PlacedLayer {
+            placement: placement.clone(),
+            source: Source::Drawn(Rc::clone(&pic)),
+            mask: None,
+        };
+        assert!(FrameDrawer::covering_placed(&[layer_ok], size).is_some());
+
+        placement.mip_level = 1;
+        let layer_mip = PlacedLayer {
+            placement,
+            source: Source::Drawn(pic),
+            mask: None,
+        };
+        assert!(FrameDrawer::covering_placed(&[layer_mip], size).is_none());
+    }
 }

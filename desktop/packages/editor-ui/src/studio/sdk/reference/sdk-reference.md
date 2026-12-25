@@ -2922,6 +2922,7 @@ export interface ClipStabilization {
     adaptiveZoomSeconds: number;
     framingX: number;
     framingY: number;
+    keepFullFrame?: boolean;
 }
 ```
 
@@ -2938,6 +2939,7 @@ export interface StabilizationPatch {
     adaptiveZoomSeconds?: number;
     framingX?: number;
     framingY?: number;
+    keepFullFrame?: boolean;
 }
 ```
 

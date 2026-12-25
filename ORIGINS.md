@@ -137,6 +137,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/render_graph/scene3d_assets.rs` | `v2` | file-identity keyed bounded LRU caches for 3D glTF models and extruded meshes |
 | `crates/editor-engine/src/render_graph/scene3d_motion.rs` | `v2` | per-loop 3D motion-blur scratch target reuse, upfront GPU memory validation, and batched submission |
 | `crates/editor-engine/tests/scene3d_isolated_bins.rs` | `v2` | sky compositing with isolated layers and GPU memory limits for multiple bins |
+| `crates/editor-engine/tests/nested_comp_4k_memory.rs` | `v2` | regression tests for 4K float32 nested-composition export pool reuse and live-bytes GPU wait ceiling |
 | `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
 | `crates/editor-engine/tests/hdr10_export_metadata.rs` | `v2` | independent ISO BMFF (`colr`/`mdcv`/`clli`), libavformat probe, and P010 software-decode round-trip verification of HDR10 export metadata vs OpenColorIO CPU reference |
 | `crates/editor-engine/tests/instagram_export_quality.rs` | `v2` | H.264 1080x1920@60 level 4.2, GOP, B-frames, edit-list-free MP4 atom and A/V sync verification |
@@ -153,6 +154,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/tests/color_match_oracle.rs` | `v2` | synthetic 24-patch ColorChecker GPU Delta-E recovery oracle for Shot Color Match |
 | `crates/editor-engine/src/gop_cache.rs` | `v2` | per-viewer bounded decoded-GOP frame cache with previous-GOP background prefetch for 2-up trim and backward scrub |
 | `crates/editor-engine/src/video_prefetch.rs` | `v2` | parallel multitrack video frame prefetch and cooperatively cancelable decode helpers for `Videos` |
+| `crates/editor-engine/src/video_lookahead.rs` | `v2` | background lookahead decoder prewarm worker with in-flight wait, error surfacing, and hit/wait/miss accounting |
 | `crates/editor-engine/src/playback/delivery.rs` | `v2` | playback frame, scope, and RAM-preview readback delivery helpers split from `playback/producer.rs` |
 | `crates/editor-engine/src/render_queue.rs` | `v2` | persistent Rust background Render Queue with atomic JSON persistence, crash recovery, pause/cancel/retry, and progress events |
 | `crates/editor-engine/tests/alpha_delivery.rs` | `v2` | alpha edge-parity and round-trip tests for ProRes 4444, WebM VP9 Alpha, OpenEXR 16f/32f, PNG 8/16, DNxHR, AV1, and Render Queue |

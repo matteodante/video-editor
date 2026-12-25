@@ -1,6 +1,9 @@
+#[path = "video_lookahead.rs"]
+mod lookahead;
 #[path = "video_prefetch.rs"]
 mod prefetch;
 
+pub use lookahead::{PrewarmRequest, PrewarmStats};
 pub use prefetch::{PrefetchLayer, PrefetchOutcome};
 
 use crate::color_kit::Signal;
@@ -9,14 +12,13 @@ use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::Picture;
 use editor_gpu::interop::{FrameLease, Importer};
 use editor_gpu::working::{self, WorkingFormat};
-use editor_media::decode::{Backend, VideoDecoder};
+use editor_media::decode::VideoDecoder;
 use editor_types::{ColorInfo, PixelFormat, Transfer};
+use lookahead::{LookaheadTake, LookaheadWorker, PrewarmedStream};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
 
 pub type Convert<'a> = dyn Fn(PixelFormat, ColorInfo) -> Result<Conversion, String> + 'a;
 
@@ -78,171 +80,6 @@ pub(crate) fn preview_reduction_factor(source: (u32, u32), preview: (u32, u32)) 
 }
 
 const POOLED: usize = 4;
-const MAX_LOOKAHEAD_PENDING: usize = 2;
-const MAX_LOOKAHEAD_READY: usize = 2;
-
-struct LookaheadJob {
-    key: String,
-    path: PathBuf,
-    start_seconds: f64,
-}
-
-struct PrewarmedStream {
-    path: PathBuf,
-    start_seconds: f64,
-    forward: Forward,
-    first_frame: Option<Frame>,
-    seq: u64,
-}
-
-#[derive(Default)]
-struct LookaheadState {
-    stop: bool,
-    pending: VecDeque<LookaheadJob>,
-    in_flight: HashSet<String>,
-    ready: HashMap<String, PrewarmedStream>,
-    seq: u64,
-}
-
-struct LookaheadWorker {
-    shared: Arc<(Mutex<LookaheadState>, Condvar)>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl LookaheadWorker {
-    fn new(backend: Backend, policy: Policy, surface_cap: usize) -> Self {
-        let shared = Arc::new((Mutex::new(LookaheadState::default()), Condvar::new()));
-        let thread_shared = Arc::clone(&shared);
-        let thread = std::thread::Builder::new()
-            .name("video lookahead".into())
-            .spawn(move || {
-                let (lock, cv) = &*thread_shared;
-                loop {
-                    let job = {
-                        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-                        while !st.stop && st.pending.is_empty() {
-                            st = cv.wait(st).unwrap_or_else(|e| e.into_inner());
-                        }
-                        if st.stop {
-                            return;
-                        }
-                        let Some(job) = st.pending.pop_front() else {
-                            continue;
-                        };
-                        st.in_flight.insert(job.key.clone());
-                        job
-                    };
-                    let opened = open_at_with_surface_cap(
-                        backend.clone(),
-                        &job.path,
-                        policy,
-                        job.start_seconds,
-                        surface_cap,
-                    );
-                    let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    st.in_flight.remove(&job.key);
-                    if st.stop {
-                        drop(opened);
-                        return;
-                    }
-                    if let Ok((forward, first_frame)) = opened {
-                        st.seq += 1;
-                        let seq = st.seq;
-                        if st.ready.len() >= MAX_LOOKAHEAD_READY
-                            && !st.ready.contains_key(&job.key)
-                            && let Some(oldest_key) = st
-                                .ready
-                                .iter()
-                                .min_by_key(|(_, v)| v.seq)
-                                .map(|(k, _)| k.clone())
-                        {
-                            st.ready.remove(&oldest_key);
-                        }
-                        st.ready.insert(
-                            job.key,
-                            PrewarmedStream {
-                                path: job.path,
-                                start_seconds: job.start_seconds,
-                                forward,
-                                first_frame,
-                                seq,
-                            },
-                        );
-                    }
-                }
-            })
-            .ok();
-        Self { shared, thread }
-    }
-
-    fn enqueue(&self, key: String, path: PathBuf, start_seconds: f64) {
-        let (lock, cv) = &*self.shared;
-        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-        if st.stop
-            || st.in_flight.contains(&key)
-            || st
-                .ready
-                .get(&key)
-                .is_some_and(|r| r.path == path && (r.start_seconds - start_seconds).abs() < 1e-4)
-            || st.pending.iter().any(|p| {
-                p.key == key && p.path == path && (p.start_seconds - start_seconds).abs() < 1e-4
-            })
-        {
-            return;
-        }
-        st.ready.remove(&key);
-        if st.pending.len() >= MAX_LOOKAHEAD_PENDING {
-            st.pending.pop_front();
-        }
-        st.pending.push_back(LookaheadJob {
-            key,
-            path,
-            start_seconds,
-        });
-        cv.notify_one();
-    }
-
-    fn take_ready(&self, key: &str, path: &Path) -> Option<PrewarmedStream> {
-        let (lock, _) = &*self.shared;
-        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-        if st.ready.get(key).is_some_and(|entry| entry.path == path) {
-            st.ready.remove(key)
-        } else {
-            st.ready.remove(key);
-            None
-        }
-    }
-
-    fn clear_media(&self, media_prefix: &str) {
-        let (lock, _) = &*self.shared;
-        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-        st.pending.retain(|j| !j.key.starts_with(media_prefix));
-        st.ready.retain(|k, _| !k.starts_with(media_prefix));
-    }
-
-    fn clear_all(&self) {
-        let (lock, _) = &*self.shared;
-        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-        st.pending.clear();
-        st.ready.clear();
-    }
-}
-
-impl Drop for LookaheadWorker {
-    fn drop(&mut self) {
-        {
-            let (lock, cv) = &*self.shared;
-            let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-            st.stop = true;
-            st.pending.clear();
-            st.ready.clear();
-            cv.notify_all();
-        }
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
-    }
-}
 
 pub struct Videos<'a> {
     device: &'a wgpu::Device,
@@ -265,6 +102,8 @@ pub struct Videos<'a> {
     max_cache_bytes: usize,
     cache_hits: Cell<usize>,
     prewarm_hits: Cell<usize>,
+    prewarm_waits: Cell<usize>,
+    prewarm_misses: Cell<usize>,
     lookahead_enabled: Cell<bool>,
     lookahead: RefCell<Option<LookaheadWorker>>,
     idle_close: Option<usize>,
@@ -310,6 +149,8 @@ impl<'a> Videos<'a> {
             max_cache_bytes: DEFAULT_FRAME_CACHE_BYTES,
             cache_hits: Cell::new(0),
             prewarm_hits: Cell::new(0),
+            prewarm_waits: Cell::new(0),
+            prewarm_misses: Cell::new(0),
             lookahead_enabled: Cell::new(false),
             lookahead: RefCell::new(None),
             idle_close: None,
@@ -483,13 +324,34 @@ impl<'a> Videos<'a> {
         self.prewarm_hits.get()
     }
 
+    pub fn prewarm_stats(&self) -> PrewarmStats {
+        let errors = self
+            .lookahead
+            .borrow()
+            .as_ref()
+            .map_or(0, |w| w.error_count());
+        PrewarmStats {
+            hits: self.prewarm_hits.get(),
+            waits: self.prewarm_waits.get(),
+            misses: self.prewarm_misses.get(),
+            errors,
+        }
+    }
+
+    pub fn lookahead_errors(&self) -> Vec<String> {
+        self.lookahead
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.errors())
+    }
+
     /// Whether the lookahead worker has finished opening the stream queued by `prewarm_upcoming` for this layer.
     pub fn prewarm_ready(&self, layer_id: &str, media_id: &str) -> bool {
         let key = format!("{media_id}\u{0}{layer_id}");
-        self.lookahead.borrow().as_ref().is_some_and(|worker| {
-            let state = worker.shared.0.lock().unwrap_or_else(|e| e.into_inner());
-            state.ready.contains_key(&key)
-        })
+        self.lookahead
+            .borrow()
+            .as_ref()
+            .is_some_and(|worker| worker.has_ready(&key))
     }
 
     pub fn with_idle_close(mut self, frames: usize) -> Self {
@@ -509,22 +371,38 @@ impl<'a> Videos<'a> {
         if !self.lookahead_enabled.get() || clips.is_empty() {
             return;
         }
-        let mut jobs = Vec::with_capacity(clips.len());
+        let mut requests = Vec::with_capacity(clips.len());
+        for (layer_id, media_id, start_seconds) in clips {
+            let Some(path) = self.resolved_path(media_id) else {
+                continue;
+            };
+            requests.push(PrewarmRequest {
+                layer_id: layer_id.clone(),
+                cache_key: media_id.clone(),
+                path,
+                start_seconds: *start_seconds,
+            });
+        }
+        self.prewarm_requests(&requests);
+    }
+
+    pub fn prewarm_requests(&self, requests: &[PrewarmRequest]) {
+        if !self.lookahead_enabled.get() || requests.is_empty() {
+            return;
+        }
+        let mut jobs = Vec::with_capacity(requests.len());
         {
             let decoders = self.decoders.borrow();
             let offline = self.offline.borrow();
-            for (layer_id, media_id, start_seconds) in clips {
-                if offline.contains(media_id) {
+            for req in requests {
+                if offline.contains(&req.cache_key) {
                     continue;
                 }
-                let key = format!("{media_id}\u{0}{layer_id}");
+                let key = format!("{}\u{0}{}", req.cache_key, req.layer_id);
                 if decoders.contains_key(&key) {
                     continue;
                 }
-                let Some(path) = self.resolved_path(media_id) else {
-                    continue;
-                };
-                jobs.push((key, path, *start_seconds));
+                jobs.push((key, req.path.clone(), req.start_seconds));
             }
         }
         if jobs.is_empty() {
@@ -786,11 +664,27 @@ impl<'a> Videos<'a> {
         self.frame_for_path(encoder, layer, cache_key, Some(path), seconds, false)
     }
 
-    fn take_prewarmed(&self, key: &str, path: Option<&Path>) -> Option<PrewarmedStream> {
+    fn take_prewarmed_now(&self, key: &str, path: Option<&Path>) -> Option<PrewarmedStream> {
         let path = path?;
         let lookahead = self.lookahead.borrow();
         let worker = lookahead.as_ref()?;
-        worker.take_ready(key, path)
+        worker.take_ready_now(key, path)
+    }
+
+    fn take_prewarmed_or_wait(
+        &self,
+        key: &str,
+        path: Option<&Path>,
+        seconds: f64,
+    ) -> LookaheadTake {
+        let Some(path) = path else {
+            return LookaheadTake::Miss;
+        };
+        let lookahead = self.lookahead.borrow();
+        let Some(worker) = lookahead.as_ref() else {
+            return LookaheadTake::Miss;
+        };
+        worker.take_ready_or_wait(key, path, seconds)
     }
 
     fn frame_for_path(
@@ -838,8 +732,30 @@ impl<'a> Videos<'a> {
                     self.close_stream(evicted);
                 }
             }
-            if let Some(prewarmed) = self.take_prewarmed(&key, file) {
-                self.prewarm_hits.set(self.prewarm_hits.get() + 1);
+            let prewarm_stream = match self.take_prewarmed_or_wait(&key, file, seconds) {
+                LookaheadTake::Ready(stream) => {
+                    self.prewarm_hits.set(self.prewarm_hits.get() + 1);
+                    Some(stream)
+                }
+                LookaheadTake::Waited(stream) => {
+                    self.prewarm_hits.set(self.prewarm_hits.get() + 1);
+                    self.prewarm_waits.set(self.prewarm_waits.get() + 1);
+                    Some(stream)
+                }
+                LookaheadTake::Failed(err) => {
+                    if self.lookahead_enabled.get() {
+                        self.prewarm_misses.set(self.prewarm_misses.get() + 1);
+                    }
+                    return Err(err);
+                }
+                LookaheadTake::Miss => {
+                    if self.lookahead_enabled.get() {
+                        self.prewarm_misses.set(self.prewarm_misses.get() + 1);
+                    }
+                    None
+                }
+            };
+            if let Some(prewarmed) = prewarm_stream {
                 let ahead_pts = prewarmed.forward.ahead_pts_seconds();
                 let mut forward = prewarmed.forward;
                 if let Some(frame) = prewarmed.first_frame {
@@ -1376,13 +1292,7 @@ mod tests {
         videos.prewarm_upcoming(&upcoming);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while std::time::Instant::now() < deadline {
-            let ready = videos.lookahead.borrow().as_ref().is_some_and(|w| {
-                let st = w.shared.0.lock().unwrap();
-                layers
-                    .iter()
-                    .all(|l| st.ready.contains_key(&format!("m_next\u{0}{l}")))
-            });
-            if ready {
+            if layers.iter().all(|l| videos.prewarm_ready(l, "m_next")) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1398,8 +1308,49 @@ mod tests {
         }
         gpu.queue.submit([enc.finish()]);
         videos.retire(&gpu.queue);
+        let stats = videos.prewarm_stats();
         assert_eq!(videos.prewarm_hits(), 2);
+        assert_eq!(stats.hits, 2);
+        assert_eq!(stats.misses, 1);
         assert_eq!(videos.open_decoder_count(), 3);
+    }
+
+    #[test]
+    fn prewarm_requests_support_shadow_piece_cache_keys_and_paths() {
+        let gpu = Gpu::new(false).expect("GPU");
+        let importer = Importer::new(&gpu).expect("importer");
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, HashMap::new())
+            .with_lookahead(true)
+            .with_frame_cache_bytes(0);
+
+        let shadow_key = "shadow:m1:job-42:10:30";
+        videos.prewarm_requests(&[PrewarmRequest {
+            layer_id: "layer-shadow".into(),
+            cache_key: shadow_key.into(),
+            path: clip.clone(),
+            start_seconds: 0.25,
+        }]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if videos.prewarm_ready("layer-shadow", shadow_key) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(videos.prewarm_ready("layer-shadow", shadow_key));
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        assert!(
+            videos
+                .frame_from_path(&mut enc, "layer-shadow", shadow_key, &clip, 0.25)
+                .expect("shadow frame")
+                .is_some()
+        );
+        gpu.queue.submit([enc.finish()]);
+        videos.retire(&gpu.queue);
+        assert_eq!(videos.prewarm_stats().hits, 1);
+        assert_eq!(videos.prewarm_stats().misses, 0);
     }
 
     #[test]

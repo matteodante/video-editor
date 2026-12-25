@@ -1631,6 +1631,10 @@ fn schema_2_1_full_coverage_round_trip_patch_undo_redo() -> Result<(), String> {
     assert_eq!(vid["blendMode"], "overlay");
     assert!(vid.get("isGuide").is_none());
     assert_eq!(vid["stabilization"]["params"]["smoothness"], 0.65);
+    assert!(
+        vid["stabilization"].get("keepFullFrame").is_none(),
+        "keepFullFrame=false/absent must be omitted for bit-identical saved JSON"
+    );
     assert_eq!(vid["audioChannelMap"], json!([0, 1]));
     assert_eq!(vid["extrusion"]["depth"], 24.0);
     assert_eq!(vid["trackMatte"]["mode"], "lumaInverted");
@@ -2258,5 +2262,106 @@ fn timeline_invariants_guard_patch_insert_tracks_move_and_duplicate() -> Result<
 
     ok(session.undo(None), "undo volume kf")?;
     assert_eq!(ok(session.to_json(), "final restore")?, initial_json);
+    Ok(())
+}
+
+#[test]
+fn stabilization_keep_full_frame_roundtrip_undo_and_hash_stability() -> Result<(), String> {
+    let base_json = json!({
+        "schemaVersion": "2.1",
+        "id": "stab-full-frame",
+        "name": "Stabilization Full Frame",
+        "metadata": { "width": 1080, "height": 1920, "fps": 30, "backgroundColor": "#000000" },
+        "media": { "m1": "/tmp/clip.mp4" },
+        "timeline": {
+            "tracks": [
+                { "id": "t0", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "v1",
+                    "type": "video",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m1",
+                    "sourceWidth": 3840,
+                    "sourceHeight": 2880,
+                    "sourceFps": 30,
+                    "sourceStart": 0,
+                    "sourceDuration": 120,
+                    "speed": 1,
+                    "stabilization": {
+                        "enabled": true,
+                        "method": "Default",
+                        "params": { "smoothness": 0.5 },
+                        "fov": 1.0,
+                        "horizonLockPercent": 0.0,
+                        "horizonLockRoll": 0.0,
+                        "adaptiveZoomSeconds": 4.0
+                    }
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    })
+    .to_string();
+
+    let mut session = ok(Session::from_json(&base_json, 1), "from_json")?;
+    let initial_saved = ok(session.to_json(), "initial save")?;
+    let initial_doc: Value = ok(serde_json::from_str(&initial_saved), "decode initial")?;
+    assert!(
+        find_item(&initial_doc, "v1")?["stabilization"]
+            .get("keepFullFrame")
+            .is_none(),
+        "keepFullFrame absent must remain omitted on save"
+    );
+    let hashes_default = ok(Project::parse(&initial_saved), "parse default")?
+        .visual_frame_hashes((270, 480), &Default::default());
+
+    ok(
+        session.apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: json!([{
+                    "id": "v1",
+                    "stabilization": {
+                        "enabled": true,
+                        "method": "Default",
+                        "params": { "smoothness": 0.5 },
+                        "fov": 1.0,
+                        "horizonLockPercent": 0.0,
+                        "horizonLockRoll": 0.0,
+                        "adaptiveZoomSeconds": 4.0,
+                        "keepFullFrame": true
+                    }
+                }])
+                .to_string(),
+                repair_transitions: false,
+            },
+            None,
+        ),
+        "enable keepFullFrame",
+    )?;
+    let full_saved = ok(session.to_json(), "save keepFullFrame=true")?;
+    let full_doc: Value = ok(serde_json::from_str(&full_saved), "decode full")?;
+    assert_eq!(
+        find_item(&full_doc, "v1")?["stabilization"]["keepFullFrame"],
+        Value::Bool(true)
+    );
+    let parsed_full = ok(Project::parse(&full_saved), "parse full")?;
+    let hashes_full = parsed_full.visual_frame_hashes((270, 480), &Default::default());
+    assert_ne!(
+        hashes_default, hashes_full,
+        "keepFullFrame=true must change render frame hashes"
+    );
+
+    ok(session.undo(None), "undo keepFullFrame")?;
+    assert_eq!(ok(session.to_json(), "after undo")?, initial_saved);
+
+    ok(session.redo(None), "redo keepFullFrame")?;
+    assert_eq!(ok(session.to_json(), "after redo")?, full_saved);
     Ok(())
 }
