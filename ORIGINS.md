@@ -911,6 +911,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/mini-timeline/clip-start-frame-cache.ts` | `v2` | exact trimmed start-frame tile extractor and LRU cache for mini-timeline clips |
 | `desktop/packages/editor-ui/src/features/editor/components/mini-timeline/clip-start-frame-cache.test.ts` | `v2` | Vitest specs for exact trimmed clip start-frame extraction and fallback bounds |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-precomp-name.test.ts` | `v2` | Vitest specs for single-clip, linked A/V, and localized default compound clip names |
+| `desktop/packages/editor-ui/src/features/editor/components/ui-polish-slice3b.test.tsx` | `v2` | Vitest specs for Slice 3B UI polish (4K template, text align flex, Color ruler timecode, grade copy/paste toasts, live warp slider) |
 | `desktop/packages/editor-ui/src/features/export/utils/export-eta.ts` | `v2` | EMA-smoothed remaining-time estimator for export progress |
 | `desktop/packages/editor-ui/src/features/timeline/stores/playhead-clamp.ts` | `v2` | post-edit playhead clamping when a committed edit shortens the active timeline |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-undo-elsewhere.ts` | `v2` | cross-timeline undo target resolver, notice toast, and open-and-undo action |

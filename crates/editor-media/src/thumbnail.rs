@@ -291,7 +291,11 @@ fn resize_rgba8(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> V
             let pb = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
             let pa = (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11).clamp(0.0, 1.0);
             let (r, g, b) = if pa > 1e-6 {
-                ((pr / pa).clamp(0.0, 1.0), (pg / pa).clamp(0.0, 1.0), (pb / pa).clamp(0.0, 1.0))
+                (
+                    (pr / pa).clamp(0.0, 1.0),
+                    (pg / pa).clamp(0.0, 1.0),
+                    (pb / pa).clamp(0.0, 1.0),
+                )
             } else {
                 (0.0, 0.0, 0.0)
             };
