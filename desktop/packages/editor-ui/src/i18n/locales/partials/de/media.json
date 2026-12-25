@@ -60,7 +60,8 @@
       "rename": "Umbenennen",
       "renameInput": "Anzeigename der Datei",
       "showInFolder": "Im Ordner anzeigen",
-      "fileMissingOnDisk": "Die Datei ist dort nicht mehr vorhanden"
+      "fileMissingOnDisk": "Die Datei ist dort nicht mehr vorhanden",
+      "renameFailed": "Der neue Name konnte nicht gespeichert werden"
     },
     "compositions": {
       "compositionsGroup": "Kompositionen",

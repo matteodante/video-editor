@@ -60,7 +60,8 @@
       "rename": "Renomear",
       "renameInput": "Nome de exibição da mídia",
       "showInFolder": "Mostrar na pasta",
-      "fileMissingOnDisk": "O arquivo não está mais lá"
+      "fileMissingOnDisk": "O arquivo não está mais lá",
+      "renameFailed": "Não foi possível salvar o novo nome"
     },
     "compositions": {
       "compositionsGroup": "Composições",

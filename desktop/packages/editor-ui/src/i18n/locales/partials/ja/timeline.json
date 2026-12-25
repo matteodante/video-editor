@@ -368,7 +368,8 @@
       "springMass": "質量",
       "positionTooLong": "この位置アニメーションは長すぎて変換できません。1 レーンあたり {{count}} 個のキーフレームが必要です。",
       "chooseCompatibleProperty": "互換性のあるプロパティを選択してください",
-      "separateInMotion": "この位置アニメーションの軸は Motion ワークスペースで分離してください。"
+      "separateInMotion": "この位置アニメーションの軸は Motion ワークスペースで分離してください。",
+      "fitView": "キーフレームを全体表示 (F)"
     },
     "markerName": "マーカー {{index}}",
     "noTracksToRemove": "削除するトラックがありません",
@@ -475,7 +476,8 @@
       "noProject": "フリーズフレームを挿入する前にプロジェクトを開いてください。"
     },
     "rippleDelete": {
-      "syncLockCut": "同期ロックが有効なため、{{track}} の {{count}} 件のクリップもカットされました"
+      "syncLockCut_one": "同期ロックが有効なため、{{track}} の1件のクリップもカットされました",
+      "syncLockCut_other": "同期ロックが有効なため、{{track}} の{{count}}件のクリップもカットされました"
     },
     "undoElsewhere": {
       "message": "ここでは元に戻す操作はありません。最後の変更は {{name}} です: {{label}}",

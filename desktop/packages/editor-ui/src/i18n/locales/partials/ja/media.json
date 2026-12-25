@@ -60,7 +60,8 @@
       "rename": "名前を変更",
       "renameInput": "メディアの表示名",
       "showInFolder": "フォルダーに表示",
-      "fileMissingOnDisk": "ファイルはもうそこにありません"
+      "fileMissingOnDisk": "ファイルはもうそこにありません",
+      "renameFailed": "新しい名前を保存できませんでした"
     },
     "compositions": {
       "compositionsGroup": "コンポジション",

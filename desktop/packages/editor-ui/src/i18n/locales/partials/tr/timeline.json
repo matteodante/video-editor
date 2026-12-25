@@ -368,7 +368,8 @@
       "springMass": "Kütle",
       "positionTooLong": "Bu konum animasyonu dönüştürülemeyecek kadar uzun: şerit başına {{count}} anahtar kare gerekir.",
       "chooseCompatibleProperty": "Uyumlu bir özellik seçin",
-      "separateInMotion": "Bu konum animasyonunun eksenlerini Motion çalışma alanında ayırın."
+      "separateInMotion": "Bu konum animasyonunun eksenlerini Motion çalışma alanında ayırın.",
+      "fitView": "Anahtar kareleri sığdır (F)"
     },
     "markerName": "İşaretçi {{index}}",
     "noTracksToRemove": "Kaldırılacak parça yok",
@@ -475,7 +476,8 @@
       "noProject": "Kare dondurmadan önce bir proje açın."
     },
     "rippleDelete": {
-      "syncLockCut": "Eşitleme kilidi açık olduğu için {{track}} üzerindeki {{count}} klip de kesildi"
+      "syncLockCut_one": "Senkron kilidi açık olduğu için {{track}} üzerindeki 1 klip de kesildi",
+      "syncLockCut_other": "Senkron kilidi açık olduğu için {{track}} üzerindeki {{count}} klip de kesildi"
     },
     "undoElsewhere": {
       "message": "Burada geri alınacak işlem yok. Son değişiklik {{name}} içindeydi: {{label}}",

@@ -300,29 +300,20 @@ export function registerWorkspaceIpc(options: {
     workspaceFs.mediaUrlForPath(absPath),
   )
 
-  ipcMain.handle(
-    FILES_SHOW_IN_FOLDER_CHANNEL,
-    async (_e, rawPath: string): Promise<ShowItemInFolderResult> => {
-      if (
-        typeof rawPath !== 'string' ||
-        rawPath.trim().length === 0 ||
-        /[\u0000-\u001f\u007f]/.test(rawPath) ||
-        !path.isAbsolute(rawPath)
-      ) {
-        return { ok: false, error: 'invalid_path' }
-      }
-      const resolved = path.resolve(rawPath)
-      try {
-        await fs.stat(resolved)
-      } catch {
-        return { ok: false, error: 'not_found' }
-      }
-      if (process.env.EDITOR_SKIP_NATIVE_SHELL !== '1') {
-        shell?.showItemInFolder(resolved)
-      }
-      return { ok: true }
-    },
-  )
+  ipcMain.handle(FILES_SHOW_IN_FOLDER_CHANNEL, async (_e, rawPath: string): Promise<ShowItemInFolderResult> => {
+    const isInvalid =
+      typeof rawPath !== 'string' || rawPath.trim().length === 0 ||
+      /[\u0000-\u001f\u007f]/.test(rawPath) || /^(\\\\|\/\/)/.test(rawPath) || !path.isAbsolute(rawPath)
+    if (isInvalid) return { ok: false, error: 'invalid_path' }
+    const resolved = path.resolve(rawPath)
+    if (/^(\\\\|\/\/)/.test(resolved)) return { ok: false, error: 'invalid_path' }
+    try { await fs.stat(resolved) } catch { return { ok: false, error: 'not_found' } }
+    if (process.env.EDITOR_SKIP_NATIVE_SHELL !== '1') {
+      if (!shell?.showItemInFolder) return { ok: false, error: 'unavailable' }
+      shell.showItemInFolder(resolved)
+    }
+    return { ok: true }
+  })
 
   return {
     dispose: () => {

@@ -368,7 +368,8 @@
       "springMass": "Massa",
       "positionTooLong": "Esta animação de posição é longa demais para converter: seriam necessários {{count}} quadros-chave por faixa.",
       "chooseCompatibleProperty": "Escolha uma propriedade compatível",
-      "separateInMotion": "Separe os eixos desta animação de posição no espaço de trabalho Motion."
+      "separateInMotion": "Separe os eixos desta animação de posição no espaço de trabalho Motion.",
+      "fitView": "Ajustar quadros-chave (F)"
     },
     "markerName": "Marcador {{index}}",
     "noTracksToRemove": "Nenhuma faixa para remover",
@@ -475,7 +476,8 @@
       "noProject": "Abra um projeto antes de inserir um quadro congelado."
     },
     "rippleDelete": {
-      "syncLockCut": "Também foram cortados {{count}} clipe(s) em {{track}} porque o bloqueio de sincronização está ativo"
+      "syncLockCut_one": "Também foi cortado 1 clipe em {{track}} porque o bloqueio de sincronização está ativado",
+      "syncLockCut_other": "Também foram cortados {{count}} clipes em {{track}} porque o bloqueio de sincronização está ativado"
     },
     "undoElsewhere": {
       "message": "Nada para desfazer aqui. A última alteração foi em {{name}}: {{label}}",

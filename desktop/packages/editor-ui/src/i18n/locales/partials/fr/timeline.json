@@ -368,7 +368,8 @@
       "springMass": "Masse",
       "positionTooLong": "Cette animation de position est trop longue à convertir : il faudrait {{count}} images clés par piste.",
       "chooseCompatibleProperty": "Choisissez une propriété compatible",
-      "separateInMotion": "Séparez les axes de cette animation de position dans l'espace de travail Motion."
+      "separateInMotion": "Séparez les axes de cette animation de position dans l'espace de travail Motion.",
+      "fitView": "Ajuster les images clés (F)"
     },
     "markerName": "Marqueur {{index}}",
     "noTracksToRemove": "Aucune piste à supprimer",
@@ -475,7 +476,8 @@
       "noProject": "Ouvrez un projet avant d’insérer un arrêt sur image."
     },
     "rippleDelete": {
-      "syncLockCut": "{{count}} clip(s) également coupé(s) sur {{track}} car le verrouillage de synchro est actif"
+      "syncLockCut_one": "1 clip également coupé sur {{track}} car le verrouillage de synchronisation est activé",
+      "syncLockCut_other": "{{count}} clips également coupés sur {{track}} car le verrouillage de synchronisation est activé"
     },
     "undoElsewhere": {
       "message": "Rien à annuler ici. La dernière modification était dans {{name}} : {{label}}",

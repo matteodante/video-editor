@@ -60,7 +60,8 @@
       "rename": "重命名",
       "renameInput": "媒体显示名称",
       "showInFolder": "在文件夹中显示",
-      "fileMissingOnDisk": "文件已不存在"
+      "fileMissingOnDisk": "文件已不存在",
+      "renameFailed": "无法保存新名称"
     },
     "compositions": {
       "compositionsGroup": "合成",

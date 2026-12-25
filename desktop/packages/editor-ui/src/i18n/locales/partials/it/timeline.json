@@ -368,7 +368,8 @@
       "springMass": "Massa",
       "positionTooLong": "Questa animazione di posizione è troppo lunga da convertire: servirebbero {{count}} keyframe per ogni asse.",
       "chooseCompatibleProperty": "Scegli una proprietà compatibile",
-      "separateInMotion": "Separa gli assi di questa animazione di posizione nell'area di lavoro Motion."
+      "separateInMotion": "Separa gli assi di questa animazione di posizione nell'area di lavoro Motion.",
+      "fitView": "Adatta i keyframe (F)"
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "Nessuna traccia da rimuovere",
@@ -475,7 +476,8 @@
       "noProject": "Apri un progetto prima di inserire un fermo immagine."
     },
     "rippleDelete": {
-      "syncLockCut": "Tagliate anche {{count}} clip su {{track}} perché il blocco sincronizzazione è attivo"
+      "syncLockCut_one": "Tagliata anche 1 clip su {{track}} perché il blocco sincronizzazione è attivo",
+      "syncLockCut_other": "Tagliate anche {{count}} clip su {{track}} perché il blocco sincronizzazione è attivo"
     },
     "undoElsewhere": {
       "message": "Niente da annullare qui. L’ultima modifica era in {{name}}: {{label}}",

@@ -368,7 +368,8 @@
       "springMass": "质量",
       "positionTooLong": "此位置动画过长，无法转换：每条轨道需要 {{count}} 个关键帧。",
       "chooseCompatibleProperty": "请选择兼容的属性",
-      "separateInMotion": "请在 Motion 工作区中分离此位置动画的轴。"
+      "separateInMotion": "请在 Motion 工作区中分离此位置动画的轴。",
+      "fitView": "适配关键帧 (F)"
     },
     "markerName": "标记 {{index}}",
     "noTracksToRemove": "没有可移除的轨道",
@@ -475,7 +476,8 @@
       "noProject": "插入定格帧前请先打开项目。"
     },
     "rippleDelete": {
-      "syncLockCut": "由于同步锁定已开启，{{track}} 上的 {{count}} 个片段也被裁切"
+      "syncLockCut_one": "由于启用了同步锁定，{{track}} 上的 1 个片段也被裁切",
+      "syncLockCut_other": "由于启用了同步锁定，{{track}} 上的 {{count}} 个片段也被裁切"
     },
     "undoElsewhere": {
       "message": "此处没有可撤销的操作。上次修改位于 {{name}}：{{label}}",

@@ -60,7 +60,8 @@
       "rename": "Renommer",
       "renameInput": "Nom affiché du média",
       "showInFolder": "Afficher dans le dossier",
-      "fileMissingOnDisk": "Le fichier n’est plus à cet emplacement"
+      "fileMissingOnDisk": "Le fichier n’est plus à cet emplacement",
+      "renameFailed": "Impossible d’enregistrer le nouveau nom"
     },
     "compositions": {
       "compositionsGroup": "Compositions",

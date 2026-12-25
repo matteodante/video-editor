@@ -60,7 +60,8 @@
       "rename": "Yeniden adlandır",
       "renameInput": "Medya görünen adı",
       "showInFolder": "Klasörde göster",
-      "fileMissingOnDisk": "Dosya artık orada değil"
+      "fileMissingOnDisk": "Dosya artık orada değil",
+      "renameFailed": "Yeni ad kaydedilemedi"
     },
     "compositions": {
       "compositionsGroup": "Kompozisyonlar",

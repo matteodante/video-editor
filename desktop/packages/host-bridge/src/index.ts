@@ -756,7 +756,7 @@ export interface WriteBinaryFileResult {
 
 export type ShowItemInFolderResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly error: 'invalid_path' | 'not_found' }
+  | { readonly ok: false; readonly error: 'invalid_path' | 'not_found' | 'unavailable' }
 
 export interface NativeFilesBridge {
   pickMediaFiles(options?: { readonly multiple?: boolean }): Promise<readonly NativeFileInfo[]>

@@ -60,7 +60,8 @@
       "rename": "이름 바꾸기",
       "renameInput": "미디어 표시 이름",
       "showInFolder": "폴더에서 보기",
-      "fileMissingOnDisk": "파일이 더 이상 그 위치에 없습니다"
+      "fileMissingOnDisk": "파일이 더 이상 그 위치에 없습니다",
+      "renameFailed": "새 이름을 저장할 수 없습니다"
     },
     "compositions": {
       "compositionsGroup": "컴포지션",

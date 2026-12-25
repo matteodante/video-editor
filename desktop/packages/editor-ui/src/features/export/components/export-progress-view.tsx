@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Clock, Film, Hourglass } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -49,13 +49,26 @@ export function ExportProgressView({
 }: ExportProgressViewProps) {
   const { t } = useTranslation()
   const etaSmootherRef = useRef(createEtaSmootherState())
-  const etaSeconds = updateSmoothedEta(etaSmootherRef.current, {
-    status,
-    elapsedSeconds,
-    renderedFrames,
-    totalFrames,
-    progress,
-  })
+  const [etaSeconds, setEtaSeconds] = useState<number | null>(() =>
+    updateSmoothedEta(createEtaSmootherState(), {
+      status,
+      elapsedSeconds,
+      renderedFrames,
+      totalFrames,
+      progress,
+    }),
+  )
+  useEffect(() => {
+    setEtaSeconds(
+      updateSmoothedEta(etaSmootherRef.current, {
+        status,
+        elapsedSeconds,
+        renderedFrames,
+        totalFrames,
+        progress,
+      }),
+    )
+  }, [status, elapsedSeconds, renderedFrames, totalFrames, progress])
 
   return (
     <div className="space-y-4 py-4 overflow-hidden">

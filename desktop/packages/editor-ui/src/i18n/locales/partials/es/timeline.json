@@ -368,7 +368,8 @@
       "springMass": "Masa",
       "positionTooLong": "Esta animación de posición es demasiado larga para convertirla: necesitaría {{count}} fotogramas clave por carril.",
       "chooseCompatibleProperty": "Elige una propiedad compatible",
-      "separateInMotion": "Separa los ejes de esta animación de posición en el espacio de trabajo Motion."
+      "separateInMotion": "Separa los ejes de esta animación de posición en el espacio de trabajo Motion.",
+      "fitView": "Ajustar fotogramas clave (F)"
     },
     "markerName": "Marcador {{index}}",
     "noTracksToRemove": "No hay pistas que eliminar",
@@ -475,7 +476,8 @@
       "noProject": "Abre un proyecto antes de insertar un fotograma congelado."
     },
     "rippleDelete": {
-      "syncLockCut": "También se cortaron {{count}} clip(s) en {{track}} porque el bloqueo de sincronización está activado"
+      "syncLockCut_one": "También se cortó 1 clip en {{track}} porque el bloqueo de sincronización está activado",
+      "syncLockCut_other": "También se cortaron {{count}} clips en {{track}} porque el bloqueo de sincronización está activado"
     },
     "undoElsewhere": {
       "message": "Nada que deshacer aquí. El último cambio fue en {{name}}: {{label}}",

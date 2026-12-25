@@ -368,7 +368,8 @@
       "springMass": "Masse",
       "positionTooLong": "Diese Positionsanimation ist zu lang zum Umwandeln: Pro Spur wären {{count}} Keyframes nötig.",
       "chooseCompatibleProperty": "Wähle eine kompatible Eigenschaft",
-      "separateInMotion": "Trenne die Achsen dieser Positionsanimation im Motion-Arbeitsbereich."
+      "separateInMotion": "Trenne die Achsen dieser Positionsanimation im Motion-Arbeitsbereich.",
+      "fitView": "Keyframes einpassen (F)"
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "Keine Spuren zum Entfernen",
@@ -475,7 +476,8 @@
       "noProject": "Öffne ein Projekt, bevor du ein Standbild einfügst."
     },
     "rippleDelete": {
-      "syncLockCut": "Außerdem {{count}} Clip(s) auf {{track}} geschnitten, da die Sync-Sperre aktiv ist"
+      "syncLockCut_one": "Außerdem 1 Clip auf {{track}} geschnitten, da die Sync-Sperre aktiv ist",
+      "syncLockCut_other": "Außerdem {{count}} Clips auf {{track}} geschnitten, da die Sync-Sperre aktiv ist"
     },
     "undoElsewhere": {
       "message": "Hier gibt es nichts rückgängig zu machen. Die letzte Änderung war in {{name}}: {{label}}",

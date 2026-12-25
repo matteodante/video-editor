@@ -60,7 +60,8 @@
       "rename": "Rename",
       "renameInput": "Media display name",
       "showInFolder": "Show in folder",
-      "fileMissingOnDisk": "The file is not there any more"
+      "fileMissingOnDisk": "The file is not there any more",
+      "renameFailed": "Could not save the new name"
     },
     "compositions": {
       "compositionsGroup": "Compositions",

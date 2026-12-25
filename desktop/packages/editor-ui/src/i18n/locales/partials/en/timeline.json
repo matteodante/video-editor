@@ -368,7 +368,8 @@
       "springMass": "Mass",
       "positionTooLong": "This position animation is too long to convert: it would need {{count}} keyframes per lane.",
       "chooseCompatibleProperty": "Choose a compatible property",
-      "separateInMotion": "Separate the axes of this position animation in the Motion workspace."
+      "separateInMotion": "Separate the axes of this position animation in the Motion workspace.",
+      "fitView": "Fit keyframes (F)"
     },
     "markerName": "Marker {{index}}",
     "noTracksToRemove": "No Tracks To Remove",
@@ -475,7 +476,8 @@
       "noProject": "Open a project before inserting a freeze frame."
     },
     "rippleDelete": {
-      "syncLockCut": "Also cut {{count}} clip(s) on {{track}} because sync lock is on"
+      "syncLockCut_one": "Also cut 1 clip on {{track}} because sync lock is on",
+      "syncLockCut_other": "Also cut {{count}} clips on {{track}} because sync lock is on"
     },
     "undoElsewhere": {
       "message": "Nothing to undo here. The last change was in {{name}}: {{label}}",

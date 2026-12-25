@@ -49,7 +49,10 @@ export async function renameMediaItem(mediaId: string, nextName: string): Promis
   try {
     await updateMedia(mediaId, { displayName: nextDisplayName, updatedAt })
   } catch {
-    // Allow store updates in environments where persistence is mocked or unavailable.
+    toast.error(
+      i18n.t('media.card.renameFailed', { defaultValue: 'Could not save the new name' }),
+    )
+    return false
   }
 
   useMediaLibraryStore.setState((state) => {
