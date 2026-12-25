@@ -27,6 +27,8 @@ interface SpeedCurveGraphProps {
   draggingIndex: number | null
   onKeyPointerDown: (start: SpeedKeyDragStart) => void
   label: string
+  sourceFramesLabel?: string
+  sourceFramesTooltip?: string
 }
 
 export function SpeedCurveGraph({
@@ -44,6 +46,8 @@ export function SpeedCurveGraph({
   draggingIndex,
   onKeyPointerDown,
   label,
+  sourceFramesLabel = 'Source frames',
+  sourceFramesTooltip = 'Source frame at each speed key and at the playhead',
 }: SpeedCurveGraphProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const totalHeight = speedGraphHeight(plotHeight)
@@ -234,31 +238,65 @@ export function SpeedCurveGraph({
         stroke="var(--border)"
         strokeWidth={1}
       />
-      {curve.keys.map((key, index) => (
-        <text
-          key={`source-${key.frame}-${index}`}
-          data-testid={`speed-key-source-${index}`}
-          x={xOfClipFrame(key.frame)}
-          y={sourceLabelY}
-          fill="var(--muted-foreground)"
-          fontSize={9}
-          textAnchor="middle"
-        >
-          {sourceFramesByKey[index] ?? ''}
-        </text>
-      ))}
-      {playheadVisible && sourceFrameAtPlayhead !== null && (
-        <text
-          data-testid="speed-playhead-source"
-          x={playheadX}
-          y={sourceLabelY}
-          fill="var(--foreground)"
-          fontSize={9}
-          textAnchor="middle"
-        >
-          {sourceFrameAtPlayhead}
-        </text>
-      )}
+      {(() => {
+        const labelPadLeft = 4
+        const estimatedLabelWidth = Math.max(48, Math.ceil(sourceFramesLabel.length * 5.6) + 12)
+        const minKeyNumberX = labelPadLeft + estimatedLabelWidth + 6
+        return (
+          <>
+            {curve.keys.map((key, index) => {
+              const rawX = xOfClipFrame(key.frame)
+              const clamped = index === 0 && rawX < minKeyNumberX
+              return (
+                <text
+                  key={`source-${key.frame}-${index}`}
+                  data-testid={`speed-key-source-${index}`}
+                  x={clamped ? minKeyNumberX : rawX}
+                  y={sourceLabelY}
+                  fill="var(--muted-foreground)"
+                  fontSize={9}
+                  textAnchor={clamped ? 'start' : 'middle'}
+                >
+                  {sourceFramesByKey[index] ?? ''}
+                </text>
+              )
+            })}
+            {playheadVisible &&
+              sourceFrameAtPlayhead !== null &&
+              playheadX >= minKeyNumberX && (
+                <text
+                  data-testid="speed-playhead-source"
+                  x={playheadX}
+                  y={sourceLabelY}
+                  fill="var(--foreground)"
+                  fontSize={9}
+                  textAnchor="middle"
+                >
+                  {sourceFrameAtPlayhead}
+                </text>
+              )}
+            <g data-testid="speed-graph-source-label" className="cursor-help">
+              <title>{sourceFramesTooltip}</title>
+              <rect
+                x={0}
+                y={plotHeight + 2}
+                width={labelPadLeft + estimatedLabelWidth}
+                height={SPEED_GRAPH_SOURCE_ROW_HEIGHT - 2}
+                fill="var(--background)"
+              />
+              <text
+                x={labelPadLeft}
+                y={sourceLabelY}
+                fill="var(--muted-foreground)"
+                fontSize={9}
+                fontWeight={500}
+              >
+                {sourceFramesLabel}
+              </text>
+            </g>
+          </>
+        )
+      })()}
 
       {/* The timeline-frame ticks, numbered like the timeline's ruler. */}
       {ticks.map((frame) => {

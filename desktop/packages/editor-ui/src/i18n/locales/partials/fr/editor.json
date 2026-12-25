@@ -340,7 +340,12 @@
         "light": "Lumière",
         "chromatic": "Chromatique",
         "custom": "Personnalisée"
-      }
+      },
+      "noSourceHandle": "Marge source insuffisante pour une transition sur cette coupe",
+      "insufficientSourceHandle": "Marge source insuffisante pour cette position et cette durée de transition",
+      "dropNoAdjacentClip": "Aucun clip adjacent sur ce bord",
+      "dropUseBridgeToReplace": "Déposez sur le pont de transition existant pour la remplacer",
+      "dropCannotApply": "Cette coupe ne peut pas recevoir de transition"
     },
     "transitionPanel": {
       "sectionTitle": "Transition",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "Trop peu d'images : {{fps}} par seconde au point le plus lent, le projet en lit {{projectFps}}. Le ralenti fluide fond les images intermédiaires.",
       "smoothEdit": "Rampe douce + zoom",
       "smoothEditTitle": "Rapide, lent, rapide avec ralenti fluide et flou de mouvement, et un zoom avant adouci sur tout le clip",
-      "lowFpsFlow": "Trop peu d'images : {{fps}} par seconde au point le plus lent, le projet en lit {{projectFps}}. Le flux optique crée les images intermédiaires à partir du mouvement."
+      "lowFpsFlow": "Trop peu d'images : {{fps}} par seconde au point le plus lent, le projet en lit {{projectFps}}. Le flux optique crée les images intermédiaires à partir du mouvement.",
+      "closeGap": "Fermer l’espace",
+      "sourceFramesTooltip": "Image source à chaque clé de vitesse et à la tête de lecture"
     },
     "shadowSection": {
       "title": "Ombre (cloud)",

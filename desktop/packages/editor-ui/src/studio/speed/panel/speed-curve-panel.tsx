@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import { Gauge, X } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
 import { Button } from '@/components/ui/button'
@@ -53,9 +52,60 @@ const DEFAULT_PANEL_HEIGHT = 200
 
 const MIN_PANEL_HEIGHT = 130
 
+const COMPACT_MIN_PANEL_HEIGHT = 82
+
+/** Minimum vertical space reserved above the speed panel (header, ruler, navigator + 2 compact rows). */
+const RESERVED_TIMELINE_HEIGHT_FOR_TWO_ROWS = 140
+
 const MAX_PANEL_RATIO = 0.45
 
 const PANEL_FOOTER_SPACE = 12
+
+export function computeSpeedPanelHeight(timelinePaneHeight: number): {
+  panelHeight: number
+  plotHeight: number
+} {
+  let targetHeight = DEFAULT_PANEL_HEIGHT
+  if (timelinePaneHeight > 0) {
+    const ratioCap = Math.floor(timelinePaneHeight * MAX_PANEL_RATIO)
+    const twoRowCap = Math.max(
+      COMPACT_MIN_PANEL_HEIGHT,
+      timelinePaneHeight - RESERVED_TIMELINE_HEIGHT_FOR_TWO_ROWS,
+    )
+    const floor = Math.min(MIN_PANEL_HEIGHT, twoRowCap)
+    targetHeight = Math.max(floor, Math.min(DEFAULT_PANEL_HEIGHT, ratioCap, twoRowCap))
+  }
+  const plotHeight = plotHeightFor(targetHeight)
+  const panelHeight =
+    HEADER_HEIGHT + plotHeight + SPEED_GRAPH_ROWS_HEIGHT + PANEL_FOOTER_SPACE
+  return { panelHeight, plotHeight }
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  )
+}
+
+function handlePanelEscape(event: ReactKeyboardEvent<HTMLDivElement>, onClose: () => void): void {
+  if (
+    event.key !== 'Escape' ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    isEditableTarget(event.target)
+  ) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  onClose()
+}
 
 function plotHeightFor(panelHeight: number): number {
   const available =
@@ -87,6 +137,7 @@ const LABELS = {
   'editor.speedCurve.atPlayhead': 'Speed at playhead',
   'editor.speedCurve.duration': 'Length',
   'editor.speedCurve.sourceFrames': 'Source frames',
+  'editor.speedCurve.sourceFramesTooltip': 'Source frame at each speed key and at the playhead',
   'editor.speedCurve.keyFrame': 'Frame',
   'editor.speedCurve.keySpeed': 'Speed',
   'editor.speedCurve.sourceFrame': 'Source frame',
@@ -186,6 +237,8 @@ function PanelNumberField({
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
           if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
             setDraft(String(value))
             event.currentTarget.blur()
           }
@@ -332,7 +385,9 @@ function SpeedCurveBlockedBody({
   return (
     <div
       data-testid="speed-curve-panel"
-      className="flex-shrink-0 border-t border-border bg-background"
+      tabIndex={-1}
+      onKeyDown={(event) => handlePanelEscape(event, onClose)}
+      className="flex-shrink-0 border-t border-border bg-background outline-none"
       style={{ height: MIN_PANEL_HEIGHT }}
     >
       <div className="flex h-9 items-center gap-2 border-b border-border px-2">
@@ -381,7 +436,6 @@ function SpeedCurvePanelBody({
     true,
     pixelsPerSecond,
   )
-  const { t } = useTranslation()
   const [peak, setPeak] = useState(DEFAULT_PEAK)
   const [rampFrames, setRampFrames] = useState(DEFAULT_RAMP_FRAMES)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -425,16 +479,7 @@ function SpeedCurvePanelBody({
   const blocked = blockedReason(item)
   if (blocked !== null) return <SpeedCurveBlockedBody reason={blocked} onClose={onClose} />
 
-  const cappedHeight =
-    timelinePaneHeight > 0
-      ? Math.max(
-          MIN_PANEL_HEIGHT,
-          Math.min(DEFAULT_PANEL_HEIGHT, Math.floor(timelinePaneHeight * MAX_PANEL_RATIO)),
-        )
-      : DEFAULT_PANEL_HEIGHT
-  const plotHeight = plotHeightFor(cappedHeight)
-  const panelHeight =
-    HEADER_HEIGHT + plotHeight + SPEED_GRAPH_ROWS_HEIGHT + PANEL_FOOTER_SPACE
+  const { panelHeight, plotHeight } = computeSpeedPanelHeight(timelinePaneHeight)
   const duration = Math.max(1, Math.round(item.durationInFrames))
   const readout = speedAtPlayhead(curve, playhead, item)
   const sourceFrames = sourceFramesUsed(curve, item, fps)
@@ -468,11 +513,6 @@ function SpeedCurvePanelBody({
 
   const applyPreset = async (preset: SpeedPresetName) => {
     await setSpeedCurve(item.id, speedPresetCurve(preset, duration, peak, rampFrames))
-    // A faster clip runs out of source: say so, or the gap after it looks like a mistake.
-    const shorterBy = duration - (useItemsStore.getState().itemById[item.id]?.durationInFrames ?? duration)
-    if (shorterBy > 0) {
-      toast.info(t('editor.speedCurve.shortened', { seconds: Number((shorterBy / fps).toFixed(2)) }))
-    }
   }
 
   const flat = () => {
@@ -483,7 +523,9 @@ function SpeedCurvePanelBody({
     <div
       ref={panelRef}
       data-testid="speed-curve-panel"
-      className="flex-shrink-0 border-t border-border bg-background"
+      tabIndex={-1}
+      onKeyDown={(event) => handlePanelEscape(event, onClose)}
+      className="flex-shrink-0 border-t border-border bg-background outline-none"
       style={{ height: panelHeight }}
     >
       <div className="flex h-9 items-center gap-2 overflow-hidden border-b border-border px-2">
@@ -605,6 +647,8 @@ function SpeedCurvePanelBody({
             duration={duration}
             fps={fps}
             label={label('editor.speedCurve.title')}
+            sourceFramesLabel={label('editor.speedCurve.sourceFrames')}
+            sourceFramesTooltip={label('editor.speedCurve.sourceFramesTooltip')}
             pixelsPerSecond={pixelsPerSecond}
             plotHeight={plotHeight}
             playhead={playhead}

@@ -340,7 +340,12 @@
         "light": "Light",
         "chromatic": "Chromatic",
         "custom": "Custom"
-      }
+      },
+      "noSourceHandle": "Not enough source handle for a transition at this cut",
+      "insufficientSourceHandle": "Not enough source handle for this transition placement and duration",
+      "dropNoAdjacentClip": "No adjacent clip on this edge",
+      "dropUseBridgeToReplace": "Drop on the existing transition bridge to replace it",
+      "dropCannotApply": "This cut cannot accept a transition"
     },
     "transitionPanel": {
       "sectionTitle": "Transition",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "Too few frames: {{fps}} a second at the slowest point, the project plays {{projectFps}}. Smooth slow motion blends the frames in between.",
       "smoothEdit": "Smooth ramp + zoom",
       "smoothEditTitle": "Fast, slow, fast with smooth slow motion and motion blur, and an eased zoom-in over the clip",
-      "lowFpsFlow": "Too few frames: {{fps}} a second at the slowest point, the project plays {{projectFps}}. Optical flow makes the frames in between from the motion."
+      "lowFpsFlow": "Too few frames: {{fps}} a second at the slowest point, the project plays {{projectFps}}. Optical flow makes the frames in between from the motion.",
+      "closeGap": "Close gap",
+      "sourceFramesTooltip": "Source frame at each speed key and at the playhead"
     },
     "shadowSection": {
       "title": "Cloud shadow",

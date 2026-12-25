@@ -340,7 +340,12 @@
         "light": "Işık",
         "chromatic": "Kromatik",
         "custom": "Özel"
-      }
+      },
+      "noSourceHandle": "Bu kesimde geçiş için yeterli kaynak payı yok",
+      "insufficientSourceHandle": "Bu geçiş konumu ve süresi için yeterli kaynak payı yok",
+      "dropNoAdjacentClip": "Bu kenarda bitişik klip yok",
+      "dropUseBridgeToReplace": "Değiştirmek için mevcut geçiş köprüsünün üzerine bırakın",
+      "dropCannotApply": "Bu kesim geçiş kabul edemiyor"
     },
     "transitionPanel": {
       "sectionTitle": "Geçiş",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "Kare sayısı az: en yavaş noktada saniyede {{fps}}, proje {{projectFps}} oynatıyor. Yumuşak ağır çekim aradaki kareleri harmanlar.",
       "smoothEdit": "Yumuşak rampa + yakınlaştırma",
       "smoothEditTitle": "Hızlı, yavaş, hızlı; yumuşak ağır çekim ve hareket bulanıklığıyla, klip boyunca yumuşak bir yakınlaştırma",
-      "lowFpsFlow": "Kare sayısı az: en yavaş noktada saniyede {{fps}}, proje {{projectFps}} oynatıyor. Optik akış aradaki kareleri hareketten oluşturur."
+      "lowFpsFlow": "Kare sayısı az: en yavaş noktada saniyede {{fps}}, proje {{projectFps}} oynatıyor. Optik akış aradaki kareleri hareketten oluşturur.",
+      "closeGap": "Boşluğu kapat",
+      "sourceFramesTooltip": "Her hız anahtarındaki ve oynatma kafasındaki kaynak kare"
     },
     "shadowSection": {
       "title": "Bulut gölge temizleme",

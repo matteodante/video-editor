@@ -340,7 +340,12 @@
         "light": "Luce",
         "chromatic": "Cromatica",
         "custom": "Personalizzata"
-      }
+      },
+      "noSourceHandle": "Margine sorgente insufficiente per una transizione su questo taglio",
+      "insufficientSourceHandle": "Margine sorgente insufficiente per questa posizione e durata della transizione",
+      "dropNoAdjacentClip": "Nessuna clip adiacente su questo bordo",
+      "dropUseBridgeToReplace": "Trascina sul ponte della transizione esistente per sostituirla",
+      "dropCannotApply": "Questo taglio non può accettare una transizione"
     },
     "transitionPanel": {
       "sectionTitle": "Transizione",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "Troppo pochi fotogrammi: {{fps}} al secondo nel punto più lento, il progetto riproduce {{projectFps}}. Lo slow motion fluido fonde i fotogrammi intermedi.",
       "smoothEdit": "Rampa fluida + zoom",
       "smoothEditTitle": "Veloce, lento, veloce con slow motion fluido e sfocatura di movimento, e uno zoom in graduale lungo la clip",
-      "lowFpsFlow": "Troppo pochi fotogrammi: {{fps}} al secondo nel punto più lento, il progetto riproduce {{projectFps}}. Il flusso ottico crea i fotogrammi intermedi a partire dal movimento."
+      "lowFpsFlow": "Troppo pochi fotogrammi: {{fps}} al secondo nel punto più lento, il progetto riproduce {{projectFps}}. Il flusso ottico crea i fotogrammi intermedi a partire dal movimento.",
+      "closeGap": "Chiudi spazio",
+      "sourceFramesTooltip": "Fotogramma sorgente su ogni chiave di velocità e sul cursore"
     },
     "shadowSection": {
       "title": "Ombra nel cloud",

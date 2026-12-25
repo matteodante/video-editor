@@ -340,7 +340,12 @@
         "light": "ライト",
         "chromatic": "色収差",
         "custom": "カスタム"
-      }
+      },
+      "noSourceHandle": "このカットにトランジションを適用するためのソース余白が不足しています",
+      "insufficientSourceHandle": "このトランジション配置と長さに対するソース余白が不足しています",
+      "dropNoAdjacentClip": "この端に隣接するクリップがありません",
+      "dropUseBridgeToReplace": "置き換えるには既存のトランジション上にドロップしてください",
+      "dropCannotApply": "このカットにはトランジションを適用できません"
     },
     "transitionPanel": {
       "sectionTitle": "トランジション",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "フレームが不足しています：最も遅い地点で毎秒{{fps}}、プロジェクトは{{projectFps}}で再生します。スムーズスローモーションが間のフレームをブレンドします。",
       "smoothEdit": "スムーズランプ＋ズーム",
       "smoothEditTitle": "速く・遅く・速く。スムーズスローモーションとモーションブラー付きで、クリップ全体にゆるやかなズームイン",
-      "lowFpsFlow": "フレームが不足しています：最も遅い地点で毎秒{{fps}}、プロジェクトは{{projectFps}}で再生します。オプティカルフローが動きから間のフレームを作ります。"
+      "lowFpsFlow": "フレームが不足しています：最も遅い地点で毎秒{{fps}}、プロジェクトは{{projectFps}}で再生します。オプティカルフローが動きから間のフレームを作ります。",
+      "closeGap": "ギャップを詰める",
+      "sourceFramesTooltip": "各スピードキーと再生ヘッド位置のソースフレーム"
     },
     "shadowSection": {
       "title": "クラウド影除去",

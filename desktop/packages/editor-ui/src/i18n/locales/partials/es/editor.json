@@ -340,7 +340,12 @@
         "light": "Luz",
         "chromatic": "Cromática",
         "custom": "Personalizada"
-      }
+      },
+      "noSourceHandle": "No hay suficiente margen de origen para una transición en este corte",
+      "insufficientSourceHandle": "No hay suficiente margen de origen para esta posición y duración de transición",
+      "dropNoAdjacentClip": "No hay ningún clip adyacente en este borde",
+      "dropUseBridgeToReplace": "Suelta sobre el puente de transición existente para reemplazarlo",
+      "dropCannotApply": "Este corte no admite una transición"
     },
     "transitionPanel": {
       "sectionTitle": "Transición",
@@ -762,7 +767,9 @@
       "lowFpsBlended": "Pocos fotogramas: {{fps}} por segundo en el punto más lento y el proyecto reproduce {{projectFps}}. La cámara lenta suave mezcla los fotogramas intermedios.",
       "smoothEdit": "Rampa suave + zoom",
       "smoothEditTitle": "Rápido, lento, rápido con cámara lenta suave y desenfoque de movimiento, y un zoom suave a lo largo del clip",
-      "lowFpsFlow": "Pocos fotogramas: {{fps}} por segundo en el punto más lento y el proyecto reproduce {{projectFps}}. El flujo óptico crea los fotogramas intermedios a partir del movimiento."
+      "lowFpsFlow": "Pocos fotogramas: {{fps}} por segundo en el punto más lento y el proyecto reproduce {{projectFps}}. El flujo óptico crea los fotogramas intermedios a partir del movimiento.",
+      "closeGap": "Cerrar hueco",
+      "sourceFramesTooltip": "Fotograma de origen en cada clave de velocidad y en el cabezal"
     },
     "shadowSection": {
       "title": "Sombra (nube)",

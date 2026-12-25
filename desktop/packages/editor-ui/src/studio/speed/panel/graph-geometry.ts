@@ -2,7 +2,7 @@ import { MAX_CURVE_SPEED, MIN_CURVE_SPEED } from '@/studio/speed'
 
 export const SPEED_GRAPH_PLOT_HEIGHT = 150
 
-export const SPEED_GRAPH_MIN_PLOT_HEIGHT = 56
+export const SPEED_GRAPH_MIN_PLOT_HEIGHT = 28
 
 const SPEED_GRAPH_PAD_Y = 8
 

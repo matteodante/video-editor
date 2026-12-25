@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n'
 import { TRANSITION_CONFIGS, type Transition } from '@/types/transition'
 import type { TimelineItem } from '@/types/timeline'
 import { areFramesAligned, getMaxTransitionDurationForHandles } from './transition-utils'
@@ -81,7 +82,9 @@ function resolveTargetForPair(
       maxDurationInFrames: 0,
       suggestedDurationInFrames: 0,
       alignment,
-      reason: 'Not enough source handle for a transition at this cut',
+      reason: i18n.t('editor.transitions.noSourceHandle', {
+        defaultValue: 'Not enough source handle for a transition at this cut',
+      }),
     }
   }
   if (!allowDurationClamp && maxDurationInFrames < preferredDurationInFrames) {
@@ -95,7 +98,9 @@ function resolveTargetForPair(
       maxDurationInFrames,
       suggestedDurationInFrames: preferredDurationInFrames,
       alignment,
-      reason: 'Not enough source handle for this transition placement and duration',
+      reason: i18n.t('editor.transitions.insufficientSourceHandle', {
+        defaultValue: 'Not enough source handle for this transition placement and duration',
+      }),
     }
   }
 

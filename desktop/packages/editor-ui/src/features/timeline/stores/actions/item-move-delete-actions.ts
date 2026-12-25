@@ -1,4 +1,6 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import type { TimelineTrack } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
@@ -123,6 +125,13 @@ export async function rippleDeleteItems(
     .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
     .map((track) => track.id)
   const transitionsBefore = useTransitionsStore.getState().transitions
+  const deletedIdSet = new Set(expandedIds)
+  const deletedTrackIds = new Set(
+    expandedIds
+      .map((id) => itemById.get(id)?.trackId)
+      .filter((trackId): trackId is string => typeof trackId === 'string'),
+  )
+  const trackNameById = new Map(tracks.map((track) => [track.id, track.name]))
 
   try {
     const delta = await useSessionStore.getState().dispatchCommand(
@@ -141,6 +150,44 @@ export async function rippleDeleteItems(
     useTimelineSettingsStore.getState().markDirty()
     reportSessionTransitionBreakages(delta, transitionsBefore)
     emitUiSound('delete')
+
+    const itemsAfterById = useItemsStore.getState().itemById
+    const splitOriginIds = new Set((delta.splitOrigins ?? []).map(([originId]) => originId))
+    let syncCutCount = 0
+    const affectedTrackNames: string[] = []
+    const seenTrackIds = new Set<string>()
+    for (const beforeItem of items) {
+      if (deletedIdSet.has(beforeItem.id) || deletedTrackIds.has(beforeItem.trackId)) {
+        continue
+      }
+      const afterItem = itemsAfterById[beforeItem.id]
+      const wasCutOrRemoved =
+        afterItem === undefined ||
+        splitOriginIds.has(beforeItem.id) ||
+        afterItem.durationInFrames < beforeItem.durationInFrames
+      if (!wasCutOrRemoved) continue
+      syncCutCount += 1
+      if (!seenTrackIds.has(beforeItem.trackId)) {
+        seenTrackIds.add(beforeItem.trackId)
+        affectedTrackNames.push(trackNameById.get(beforeItem.trackId) ?? beforeItem.trackId)
+      }
+    }
+    if (syncCutCount > 0) {
+      toast.info(
+        i18n.t('timeline.rippleDelete.syncLockCut', {
+          count: syncCutCount,
+          track: affectedTrackNames.join(', '),
+          defaultValue:
+            'Also cut {{count}} clips on {{track}} because sync lock is on',
+        }),
+        {
+          action: {
+            label: i18n.t('timeline.header.undo'),
+            onClick: () => void useSessionStore.getState().undo().catch(notifyRefusedChange),
+          },
+        },
+      )
+    }
   } catch (error) {
     if (options?.throwOnRefusal) throw error
     notifyRefusedChange(error)
