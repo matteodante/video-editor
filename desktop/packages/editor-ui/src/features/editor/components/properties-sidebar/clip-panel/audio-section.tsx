@@ -154,25 +154,8 @@ export function AudioSection({ items }: AudioSectionProps) {
           },
         })),
       )
-      queueMicrotask(() => clearPreview())
     },
-    [audioItems, clearPreview],
-  )
-
-  const previewDucking = useCallback(
-    (patch: Partial<AudioDuckingSettings>) => {
-      const previews: Record<string, { audioDucking: AudioDuckingSettings }> = {}
-      audioItems.forEach((item) => {
-        previews[item.id] = {
-          audioDucking: {
-            ...resolveItemDucking(item),
-            ...patch,
-          },
-        }
-      })
-      setPropertiesPreviewNew(previews)
-    },
-    [audioItems, setPropertiesPreviewNew],
+    [audioItems],
   )
 
   const handleVolumeLiveChange = useCallback(
@@ -570,7 +553,6 @@ export function AudioSection({ items }: AudioSectionProps) {
               <SliderInput
                 value={duckingAmount}
                 onChange={(targetGainDb) => updateDucking({ targetGainDb })}
-                onLiveChange={(targetGainDb) => previewDucking({ targetGainDb })}
                 min={-48}
                 max={0}
                 step={0.5}
@@ -583,7 +565,6 @@ export function AudioSection({ items }: AudioSectionProps) {
               <SliderInput
                 value={duckingThreshold}
                 onChange={(thresholdDb) => updateDucking({ thresholdDb })}
-                onLiveChange={(thresholdDb) => previewDucking({ thresholdDb })}
                 min={-60}
                 max={0}
                 step={0.5}
@@ -596,7 +577,6 @@ export function AudioSection({ items }: AudioSectionProps) {
               <SliderInput
                 value={duckingAttack}
                 onChange={(attackMs) => updateDucking({ attackMs })}
-                onLiveChange={(attackMs) => previewDucking({ attackMs })}
                 min={1}
                 max={500}
                 step={1}
@@ -609,7 +589,6 @@ export function AudioSection({ items }: AudioSectionProps) {
               <SliderInput
                 value={duckingRelease}
                 onChange={(releaseMs) => updateDucking({ releaseMs })}
-                onLiveChange={(releaseMs) => previewDucking({ releaseMs })}
                 min={10}
                 max={2000}
                 step={5}
