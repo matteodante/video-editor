@@ -165,6 +165,58 @@ async function saveFullScreenshot(cdp, outPath) {
   return outPath
 }
 
+async function assertTimelineCanvasesPaintedOnScreen(cdp, stageLabel) {
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+  const stats = await cdp.evalValue(`(async () => {
+    const ruler = document.querySelector('[data-main-timeline-ruler-canvas]')
+    const audioEl = document.querySelector('[data-timeline-item][data-item-id="audio-1"]')
+    const audioCanvas = audioEl?.querySelector('canvas') ?? null
+    const videoEl = document.querySelector('[data-timeline-item][data-item-id="clip-trimmed"]')
+    const videoCanvas = videoEl?.querySelector('canvas') ?? null
+    if (!ruler || !audioEl || !videoEl) return null
+    const bin = atob(${JSON.stringify(shot.data)})
+    const u8 = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i)
+    const bmp = await createImageBitmap(new Blob([u8], { type: 'image/png' }))
+    const scaleX = bmp.width / innerWidth
+    const scaleY = bmp.height / innerHeight
+    const sampleRegion = (el, pred) => {
+      const r = el.getBoundingClientRect()
+      if (r.width < 8 || r.height < 4) return 0
+      const w = Math.max(1, Math.round(r.width * scaleX))
+      const h = Math.max(1, Math.round(r.height * scaleY))
+      const oc = new OffscreenCanvas(w, h)
+      const ctx = oc.getContext('2d')
+      ctx.drawImage(bmp, r.left * scaleX, r.top * scaleY, r.width * scaleX, r.height * scaleY, 0, 0, w, h)
+      const d = ctx.getImageData(0, 0, w, h).data
+      let count = 0
+      for (let i = 0; i < d.length; i += 4) if (pred(d[i], d[i + 1], d[i + 2])) count++
+      return count
+    }
+    const rulerBrightPx = sampleRegion(ruler, (r, g, b) => r > 65 || g > 65 || b > 65)
+    const waveformBrightPx = audioCanvas
+      ? sampleRegion(audioCanvas, (r, g, b) => g > 95 && g > r + 15)
+      : 0
+    const filmstripOrangePx = videoCanvas
+      ? sampleRegion(videoCanvas, (r, g, b) => r > 170 && g > 90 && b < 80)
+      : 0
+    bmp.close()
+    return {
+      stage: ${JSON.stringify(stageLabel)},
+      rulerBrightPx,
+      hasAudioCanvas: Boolean(audioCanvas),
+      waveformBrightPx,
+      hasVideoCanvas: Boolean(videoCanvas),
+      filmstripOrangePx,
+    }
+  })()`)
+  assert(stats, `Timeline elements missing at ${stageLabel}`)
+  assert(stats.rulerBrightPx > 500, `Timeline ruler canvas blank on screen at ${stageLabel}`, stats)
+  assert(stats.hasAudioCanvas && stats.waveformBrightPx > 150, `Audio waveform blank on screen at ${stageLabel}`, stats)
+  assert(stats.hasVideoCanvas && stats.filmstripOrangePx > 200, `Video filmstrip blank on screen at ${stageLabel}`, stats)
+  return stats
+}
+
 function seedWorkspace(workspaceDir, fixtureDir) {
   const now = Date.now()
   fs.mkdirSync(fixtureDir, { recursive: true })
@@ -592,39 +644,18 @@ async function runMainPolishChecks(outDir, scratchDir) {
     await waitForEditorReady(cdp, liveLogPath)
 
     // ------------------------------------------------------------------
-    // 2. #26a Initial paint BEFORE ANY SCROLL (ruler, waveform, transitions)
+    // 2. #26a Initial paint BEFORE ANY SCROLL (ruler, waveform, filmstrip, transitions)
     // ------------------------------------------------------------------
-    await sleep(1200)
-    const initialPaint = await cdp.evalValue(`(() => {
-      const canvases = [...document.querySelectorAll('canvas')]
-      const nonEmptyCanvases = []
-      for (const c of canvases) {
-        const r = c.getBoundingClientRect()
-        if (r.width < 10 || r.height < 10) continue
-        let nonZero = -1
-        try {
-          const ctx = c.getContext('2d')
-          if (ctx) {
-            const img = ctx.getImageData(0, 0, Math.min(c.width, 400), Math.min(c.height, 120)).data
-            let count = 0
-            for (let i = 3; i < img.length; i += 4) if (img[i] > 10) count++
-            nonZero = count
-          }
-        } catch {}
-        const testId = c.closest('[data-testid]')?.getAttribute('data-testid') || c.parentElement?.className?.slice(0, 40) || ''
-        const itemId = c.closest('[data-item-id]')?.getAttribute('data-item-id') || null
-        nonEmptyCanvases.push({ w: Math.round(r.width), h: Math.round(r.height), nonZero, testId, itemId })
-      }
-      const rulerLabels = [...document.querySelectorAll('[data-testid="timeline-ruler"] *, [class*="ruler"] *')]
-        .filter((el) => !el.children.length && /\\d{2}:\\d{2}/.test((el.textContent || '').trim()))
-        .map((el) => el.textContent.trim())
-      return {
-        canvasCount: nonEmptyCanvases.length,
-        audioWaveform: nonEmptyCanvases.filter((c) => c.itemId === 'audio-1'),
-        rulerCanvases: nonEmptyCanvases.filter((c) => /ruler/i.test(c.testId) || c.h <= 36),
-        rulerLabels: rulerLabels.slice(0, 10),
-      }
-    })()`)
+    await waitFor('initial audio waveform and video filmstrip canvases before scroll', () =>
+      cdp.evalValue(`Boolean(
+        document.querySelector('[data-main-timeline-ruler-canvas]') &&
+        document.querySelector('[data-timeline-item][data-item-id="audio-1"] canvas') &&
+        document.querySelector('[data-timeline-item][data-item-id="clip-trimmed"] canvas')
+      )`),
+      15000,
+    )
+    await sleep(350)
+    const initialPaint = await assertTimelineCanvasesPaintedOnScreen(cdp, '02-initial-before-scroll')
     report.screenshots.initialPaint26a = await saveFullScreenshot(cdp, path.join(outDir, '02-initial-paint-26a.png'))
 
     // Also inspect Transitions tab initial thumbnails before scrolling
@@ -633,28 +664,36 @@ async function runMainPolishChecks(outDir, scratchDir) {
       btn?.click()
     })()`)
     await sleep(600)
-    const transitionThumbCheck = await cdp.evalValue(`(() => {
-      const cards = [...document.querySelectorAll('[data-testid*="transition"], [draggable="true"]')]
-      const canvases = [...document.querySelectorAll('aside canvas, [data-testid*="transition"] canvas, [data-testid*="sidebar"] canvas')]
-      let painted = 0
-      for (const c of canvases) {
-        const r = c.getBoundingClientRect()
-        if (r.width < 8 || r.height < 8) continue
-        try {
-          const ctx = c.getContext('2d')
-          if (!ctx) continue
-          const d = ctx.getImageData(0, 0, Math.min(c.width, 80), Math.min(c.height, 60)).data
-          let nz = 0
-          for (let i = 3; i < d.length; i += 4) if (d[i] > 10) nz++
-          if (nz > 20) painted++
-        } catch {}
+    const transitionShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    fs.writeFileSync(path.join(outDir, '02b-transitions-tab-26a.png'), Buffer.from(transitionShot.data, 'base64'))
+    const transitionThumbCheck = await cdp.evalValue(`(async () => {
+      const cards = [...document.querySelectorAll('[draggable="true"]')].filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.left < 340 && r.width >= 40 && r.height >= 40
+      })
+      const bin = atob(${JSON.stringify(transitionShot.data)})
+      const u8 = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i)
+      const bmp = await createImageBitmap(new Blob([u8], { type: 'image/png' }))
+      const sx = bmp.width / innerWidth, sy = bmp.height / innerHeight
+      let paintedCards = 0
+      for (const card of cards.slice(0, 8)) {
+        const r = card.getBoundingClientRect()
+        const w = Math.max(1, Math.round(r.width * sx)), h = Math.max(1, Math.round(r.height * sy))
+        const oc = new OffscreenCanvas(w, h)
+        const ctx = oc.getContext('2d')
+        ctx.drawImage(bmp, r.left * sx, r.top * sy, r.width * sx, r.height * sy, 0, 0, w, h)
+        const d = ctx.getImageData(0, 0, w, h).data
+        let vivid = 0
+        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[i + 2]) > 25 || d[i] > 140) vivid++
+        if (vivid > 80) paintedCards++
       }
-      const imgs = [...document.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth > 0).length
-      const svgs = [...document.querySelectorAll('[role="tabpanel"] svg, aside svg')].length
-      return { cardCount: cards.length, canvasCount: canvases.length, paintedCanvases: painted, imgs, svgs }
+      bmp.close()
+      return { cardCount: cards.length, checkedCards: Math.min(8, cards.length), paintedCards }
     })()`)
+    assert(transitionThumbCheck.paintedCards >= 4, 'Transition thumbnails must paint immediately without scrolling', transitionThumbCheck)
     report.checks.investigation26a = { initialPaint, transitionThumbCheck }
-    report.screenshots.transitionsTab26a = await saveFullScreenshot(cdp, path.join(outDir, '02b-transitions-tab-26a.png'))
+    report.screenshots.transitionsTab26a = path.join(outDir, '02b-transitions-tab-26a.png')
 
     // Switch back to Media tab
     await cdp.evalValue(`(() => {
@@ -782,6 +821,7 @@ async function runMainPolishChecks(outDir, scratchDir) {
     assert(!nullInspectorCheck.hasFit, 'Null inspector must hide Fit', nullInspectorCheck)
     assert(!nullInspectorCheck.hasBlendMode, 'Null inspector must hide Blend Mode', nullInspectorCheck)
     assert(!nullInspectorCheck.hasCornerPin, 'Null inspector must hide Corner Pin', nullInspectorCheck)
+    report.checks.investigation26a.afterNullSelect = await assertTimelineCanvasesPaintedOnScreen(cdp, '05-after-null-select')
     report.screenshots.nullInspector = await saveFullScreenshot(cdp, path.join(outDir, '05-null-inspector.png'))
     report.checks.nullInspector = { passed: true, ...nullInspectorCheck }
 
@@ -844,6 +884,7 @@ async function runMainPolishChecks(outDir, scratchDir) {
     for (const btn of alignGeometry.buttons) {
       assert(!btn.clippedRight && btn.width >= 16, `Align button clipped or zero-width: ${btn.label}`, alignGeometry)
     }
+    report.checks.investigation26a.afterSidebarResize = await assertTimelineCanvasesPaintedOnScreen(cdp, '06-after-sidebar-resize')
     report.screenshots.narrowSidebarAlign = await saveFullScreenshot(cdp, path.join(outDir, '06-narrow-sidebar-align.png'))
     report.checks.narrowSidebarAlign = { passed: true, ...alignGeometry }
 
@@ -882,8 +923,37 @@ async function runMainPolishChecks(outDir, scratchDir) {
       return { endRight: Number(eRect.right.toFixed(1)), sidebarRight: Number(sRect.right.toFixed(1)), clipped: eRect.right > sRect.right + 0.5 }
     })()`)
     assert(!cueInputClip.clipped, 'Subtitle cue end-time input must not clip at narrow sidebar width', cueInputClip)
+
+    // Also verify Subtitle cue <textarea> uses useTypedText (no per-keystroke commit, Esc reverts, blur commits once)
+    const revBeforeTextarea = await me.revision()
+    await me.write('[data-testid="properties-clip-panel-host"] textarea', 'Draft typing only')
+    await sleep(250)
+    const revDuringTextarea = await me.revision()
+    assert(revDuringTextarea === revBeforeTextarea, 'Subtitle cue textarea must not commit while typing', { revBeforeTextarea, revDuringTextarea })
+    await me.escape()
+    await sleep(200)
+    const textareaAfterEsc = await cdp.evalValue(`document.querySelector('[data-testid="properties-clip-panel-host"] textarea')?.value`)
+    assert(textareaAfterEsc === 'Hello Slice 3B' && (await me.revision()) === revBeforeTextarea, 'Esc must revert subtitle cue textarea without committing', textareaAfterEsc)
+    await me.write('[data-testid="properties-clip-panel-host"] textarea', 'Committed on blur')
+    await cdp.evalValue(`document.querySelector('[data-testid="properties-clip-panel-host"] textarea')?.blur()`)
+    await waitFor('subtitle cue textarea single commit on blur', async () => (await me.revision()) > revBeforeTextarea)
+    await sleep(250)
+    const revAfterTextareaBlur = await me.revision()
+    assert(revAfterTextareaBlur === revBeforeTextarea + 1, 'Subtitle cue textarea blur must commit exactly ONCE', { revBeforeTextarea, revAfterTextareaBlur })
+
+    report.checks.investigation26a.afterSubtitleSelect = await assertTimelineCanvasesPaintedOnScreen(cdp, '07-after-subtitle-select')
     report.screenshots.subtitleDraftInput = await saveFullScreenshot(cdp, path.join(outDir, '07-subtitle-draft-input.png'))
-    report.checks.draftInputs = { passed: true, revBeforeDraft, revWhileTyping, revAfterEsc, revAfterEnter, afterEscVal }
+    report.checks.draftInputs = {
+      passed: true,
+      revBeforeDraft,
+      revWhileTyping,
+      revAfterEsc,
+      revAfterEnter,
+      afterEscVal,
+      revBeforeTextarea,
+      revDuringTextarea,
+      revAfterTextareaBlur,
+    }
 
     // ------------------------------------------------------------------
     // 9. #14, #17, #18, #19, #4 Color workspace
@@ -1112,22 +1182,54 @@ async function runInvestigation26b(outDir, scratchDir) {
     )
     await sleep(400)
 
-    // Double-click Asking (set-terminal), then double-click Terminal (terminal) inside it
-    const layerRect = await waitFor('Asking composition card or layer in Motion', () =>
+    // Wait for Motion's initial auto-opened composition to settle first so we measure entering Terminal cleanly
+    await waitFor('Motion initial preview ready', () =>
+      cdp.evalValue(`Boolean(document.querySelector('[data-engine-preview] canvas') && window.__m3Presented)`),
+      15000,
+    )
+    await sleep(300)
+
+    // Step A: Open Asking (set-terminal) from Media Library
+    const askingRect = await waitFor('Asking composition card in Motion', () =>
       cdp.evalValue(`(() => {
-        const el = document.querySelector('[data-testid="motion-layer-name-cell-film-10"]')
-          || [...document.querySelectorAll('[data-composition-id="set-terminal"]')][0]
+        const el = document.querySelector('[data-composition-id="set-terminal"]')
         if (!el) return null
         el.scrollIntoView({ block: 'center' })
         const r = el.getBoundingClientRect()
         return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
       })()`),
     )
+    await cdp.click(askingRect.x, askingRect.y, 1)
+    await sleep(40)
+    await cdp.click(askingRect.x, askingRect.y, 2)
+    await waitFor('Asking composition layers visible (Terminal layer)', () =>
+      cdp.evalValue(`Boolean(document.querySelector('[data-testid="motion-layer-name-cell-set-terminal-0"]'))`),
+      10000,
+    )
+    await waitFor('Asking preview ready before entering Terminal', () =>
+      cdp.evalValue(`Boolean(document.querySelector('[data-engine-preview] canvas') && window.__m3Presented)`),
+      15000,
+    )
+    await sleep(250)
+
+    // Step B: Actually double-click into Terminal (terminal) from the Media Library compositions list!
+    const liveLogLinesBefore = fs.existsSync(liveLogPath)
+      ? fs.readFileSync(liveLogPath, 'utf8').trim().split('\n').length
+      : 0
+    const terminalCard = await waitFor('Terminal composition card in Media Library', () =>
+      cdp.evalValue(`(() => {
+        const el = document.querySelector('[data-composition-id="terminal"]')
+        if (!el) return null
+        el.scrollIntoView({ block: 'center', behavior: 'instant' })
+        const r = el.getBoundingClientRect()
+        return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`),
+    )
 
     const t0 = Date.now()
-    await cdp.click(layerRect.x, layerRect.y, 1)
+    await cdp.click(terminalCard.x, terminalCard.y, 1)
     await sleep(40)
-    await cdp.click(layerRect.x, layerRect.y, 2)
+    await cdp.click(terminalCard.x, terminalCard.y, 2)
 
     const samples = []
     let firstNonBlackMs = null
@@ -1137,17 +1239,15 @@ async function runInvestigation26b(outDir, scratchDir) {
       await sleep(100)
       const elapsedMs = Date.now() - t0
       const probe = await cdp.evalValue(`(() => {
-        const inTerminal = Boolean(
-          document.querySelector('[data-testid="motion-layer-name-cell-set-terminal-0"]') ||
-          document.querySelector('[data-testid="motion-layer-name-cell-terminal-0"]') ||
-          [...document.querySelectorAll('[data-testid^="motion-layer-name-cell-"]')].some((el) => /terminal/i.test((el.textContent || '').trim()))
-        )
+        const inTerminal = Boolean(document.querySelector('[data-testid="motion-layer-name-cell-terminal-0"]'))
+        const headerText = [...document.querySelectorAll('h2')].map((h) => (h.textContent || '').trim()).join(' | ')
         const loadingOverlay = document.body.textContent.includes('Loading compound clip')
         const presented = window.__m3Presented ? { n: window.__m3Presented.n, ok: window.__m3Presented.ok } : null
         const canvas = document.querySelector('[data-engine-preview] canvas')
         const r = canvas ? canvas.getBoundingClientRect() : null
         return {
           inTerminal,
+          headerText,
           loadingOverlay,
           presented,
           rect: r && r.width > 32 ? { x: r.left, y: r.top, width: r.width, height: r.height, winW: innerWidth, winH: innerHeight } : null,
@@ -1181,19 +1281,33 @@ async function runInvestigation26b(outDir, scratchDir) {
         } catch {}
       }
 
-      if (firstNonBlackMs === null && meanLuma !== null && meanLuma > 5) {
+      if (firstNonBlackMs === null && probe.inTerminal && meanLuma !== null && meanLuma > 10) {
         firstNonBlackMs = elapsedMs
       }
       samples.push({ elapsedMs, inTerminal: probe.inTerminal, loadingOverlay: probe.loadingOverlay, presented: probe.presented, meanLuma })
-      if (enteredTerminalMs !== null && firstNonBlackMs !== null && elapsedMs > enteredTerminalMs + 800) {
+      if (enteredTerminalMs !== null && firstNonBlackMs !== null && elapsedMs > firstNonBlackMs + 400) {
         break
       }
     }
 
-    assert(!sawLoadingOverlay, 'Opening composition in Motion must not leave stale Loading compound clip skim overlay over preview', samples.slice(0, 10))
+    const openEvents = fs.existsSync(liveLogPath)
+      ? fs
+          .readFileSync(liveLogPath, 'utf8')
+          .trim()
+          .split('\n')
+          .slice(liveLogLinesBefore)
+          .map((line) => {
+            try { return JSON.parse(line) } catch { return null }
+          })
+          .filter((e) => e && (e.ev === 'open.start' || e.ev === 'open.ok' || e.ev === 'ready' || e.ev === 'cmd.seek'))
+      : []
+
+    assert(enteredTerminalMs !== null, 'Must actually enter Terminal composition (terminal-0 visible)', samples.slice(0, 10))
+    assert(!sawLoadingOverlay, 'Opening Terminal in Motion must not leave stale Loading compound clip skim overlay over preview', samples.slice(0, 10))
+    assert(firstNonBlackMs !== null && firstNonBlackMs < 6000, 'Terminal composition preview must present non-black content', { enteredTerminalMs, firstNonBlackMs, samples: samples.slice(-10) })
     const screenshot = await saveFullScreenshot(cdp, path.join(outDir, '11-terminal-motion-26b.png'))
     const blackSamplesAfterEnter = samples.filter(
-      (s) => enteredTerminalMs !== null && s.elapsedMs >= enteredTerminalMs && s.meanLuma !== null && s.meanLuma <= 5,
+      (s) => enteredTerminalMs !== null && s.elapsedMs >= enteredTerminalMs && s.meanLuma !== null && s.meanLuma <= 10,
     )
     Object.assign(metrics, {
       enteredTerminalMs,
@@ -1201,6 +1315,7 @@ async function runInvestigation26b(outDir, scratchDir) {
       sawLoadingOverlay,
       blackSampleCountAfterEnter: blackSamplesAfterEnter.length,
       maxBlackDurationMs: blackSamplesAfterEnter.length * 100,
+      engineOpenBreakdown: openEvents,
       sampleCount: samples.length,
       samples: samples.slice(0, 20),
       screenshot,

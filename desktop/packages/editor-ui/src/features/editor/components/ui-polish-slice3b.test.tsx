@@ -9,6 +9,7 @@ import { copyGradeWithFeedback, pasteGradeWithFeedback } from '@/features/timeli
 import { usePuppetWarpStore } from '@/features/preview/components/puppet/puppet-store'
 import { TextAlignControls } from './properties-sidebar/clip-panel/text-align-controls'
 import { MiniTimelineRuler } from './mini-timeline/mini-timeline-ruler'
+import { runSaveAndExit } from './unsaved-changes-dialog'
 import { toast } from 'sonner'
 
 describe('Slice 3B UI polish unit regressions', () => {
@@ -105,6 +106,30 @@ describe('Slice 3B UI polish unit regressions', () => {
     // Commit on release persists once
     store.setMeshSettings({ density: 18 })
     expect(dispatchSpy).toHaveBeenCalled()
+
+    // Liquify distortion live drag does not dispatch until commit
+    dispatchSpy.mockClear()
+    store.setToolMode('liquify')
+    store.setLiquifySettings({ distortionPct: 140 }, { live: true })
+    expect(usePuppetWarpStore.getState().liquifySettings.distortionPct).toBe(140)
+    expect(dispatchSpy).not.toHaveBeenCalled()
+    store.setLiquifySettings({ distortionPct: 140 })
+    expect(dispatchSpy).toHaveBeenCalledTimes(1)
     store.stopSession()
+  })
+
+  it('#25 UnsavedChangesDialog does not close or navigate away when onSave rejects', async () => {
+    const onOpenChange = vi.fn()
+    const onNavigateProjects = vi.fn()
+    const ok = await runSaveAndExit({
+      onSave: async () => {
+        throw new Error('Save aborted')
+      },
+      onOpenChange,
+      onNavigateProjects,
+    })
+    expect(ok).toBe(false)
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(onNavigateProjects).not.toHaveBeenCalled()
   })
 })
