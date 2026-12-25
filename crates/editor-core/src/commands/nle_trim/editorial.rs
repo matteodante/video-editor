@@ -539,6 +539,7 @@ pub(super) fn plan_insert_freeze_frame<'a>(
         effects: Vec::new(),
         layer_styles: Vec::new(),
         is_guide: false,
+        enabled: true,
         auto_orient: AutoOrientMode::Off,
         time_remap: None,
         parent: None,

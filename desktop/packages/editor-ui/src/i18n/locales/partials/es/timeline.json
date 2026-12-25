@@ -156,7 +156,10 @@
       "trimStartToPlayhead": "Recortar inicio al cabezal",
       "trimEndToPlayhead": "Recortar final al cabezal",
       "movePlayheadInsideClip": "Mueve primero el cabezal dentro del clip",
-      "replaceMedia": "Reemplazar medio..."
+      "replaceMedia": "Reemplazar medio...",
+      "disableClip": "Desactivar clip",
+      "enableClip": "Activar clip",
+      "unlockTrackToToggleClip": "Desbloquea la pista para activar o desactivar este clip"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fundido de entrada del audio",

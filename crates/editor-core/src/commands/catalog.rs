@@ -103,6 +103,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setItemEnabled",
+        domain: "timeline",
+        description: "Enable or disable a clip in both preview and export (picture and sound)",
+        params: "{ itemId, enabled, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "setBlendMode",
         domain: "timeline",
         description: "Set layer compositing blend mode index",

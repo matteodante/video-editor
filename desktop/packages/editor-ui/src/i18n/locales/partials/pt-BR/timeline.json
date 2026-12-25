@@ -156,7 +156,10 @@
       "trimStartToPlayhead": "Aparar início até o cursor",
       "trimEndToPlayhead": "Aparar fim até o cursor",
       "movePlayheadInsideClip": "Mova o cursor para dentro do clipe primeiro",
-      "replaceMedia": "Substituir mídia..."
+      "replaceMedia": "Substituir mídia...",
+      "disableClip": "Desativar clipe",
+      "enableClip": "Ativar clipe",
+      "unlockTrackToToggleClip": "Desbloqueie a faixa para ativar ou desativar este clipe"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fade de entrada do áudio",

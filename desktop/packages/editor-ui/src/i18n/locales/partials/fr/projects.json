@@ -414,7 +414,8 @@
           "rippleTrimStart": "Raccorder le début à la tête de lecture",
           "rippleTrimEnd": "Raccorder la fin à la tête de lecture",
           "trimStartToPlayhead": "Couper le début à la tête de lecture",
-          "trimEndToPlayhead": "Couper la fin à la tête de lecture"
+          "trimEndToPlayhead": "Couper la fin à la tête de lecture",
+          "toggleClipEnabled": "Activer ou désactiver les clips sélectionnés"
         },
         "searchPlaceholder": "Rechercher des commandes ou raccourcis",
         "searchResults": "Résultats de recherche de raccourcis",

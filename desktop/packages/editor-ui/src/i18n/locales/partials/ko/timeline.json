@@ -156,7 +156,10 @@
       "trimStartToPlayhead": "재생 헤드까지 시작 트림",
       "trimEndToPlayhead": "재생 헤드까지 끝 트림",
       "movePlayheadInsideClip": "먼저 재생 헤드를 클립 안으로 옮기세요",
-      "replaceMedia": "미디어 교체..."
+      "replaceMedia": "미디어 교체...",
+      "disableClip": "클립 비활성화",
+      "enableClip": "클립 활성화",
+      "unlockTrackToToggleClip": "이 클립을 활성화하거나 비활성화하려면 트랙 잠금을 해제하세요"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "오디오 페이드 인 조정",

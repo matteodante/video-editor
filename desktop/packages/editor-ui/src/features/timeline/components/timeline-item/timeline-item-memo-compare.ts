@@ -36,6 +36,7 @@ export function areTimelineItemPropsEqual(
     prevItem.speed === nextItem.speed &&
     prevItem.isReversed === nextItem.isReversed &&
     prevItem.isGuide === nextItem.isGuide &&
+    prevItem.enabled === nextItem.enabled &&
     prevItem.reverseConformStatus === nextItem.reverseConformStatus &&
     prevItem.volume === nextItem.volume &&
     prevItem.effects === nextItem.effects &&

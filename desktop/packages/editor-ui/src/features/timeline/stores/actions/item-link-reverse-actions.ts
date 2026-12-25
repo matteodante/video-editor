@@ -6,11 +6,14 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { hasCleanedShadowPieces } from '@/shared/utils/reverse-conform-item'
-import { getActiveSessionCompositionId } from '../session-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import { notifyRefusedChange } from '../session-refusal'
+import { resolveEffectiveTrackStates } from '../../utils/group-utils'
 import { serializeItemPatchesForSession, submitTyped, type ItemPatchEntry } from './shared'
 import {
   canLinkSelection,
   expandSelectionWithLinkedItems,
+  filterUnlockedItemIds,
   getLinkedItemIds,
   getSynchronizedLinkedItems,
 } from '../../utils/linked-items'
@@ -299,4 +302,56 @@ export function commitPreparedReverseItems(
       },
     },
   )
+}
+
+/** Expands selected clip IDs with synchronized linked clips and skips locked tracks. */
+export function resolveEnabledToggleTargetIds(selectedIds: readonly string[]): {
+  allTargetIds: string[]
+  unlockedIds: string[]
+} {
+  const { items, tracks } = useItemsStore.getState()
+  const expanded = new Set<string>()
+  for (const id of selectedIds) {
+    expanded.add(id)
+    for (const linked of getSynchronizedLinkedItems(items, id)) {
+      expanded.add(linked.id)
+    }
+  }
+  const allTargetIds = Array.from(expanded)
+  const unlockedIds = filterUnlockedItemIds(items, resolveEffectiveTrackStates(tracks), allTargetIds)
+  return { allTargetIds, unlockedIds }
+}
+
+/** Enables or disables selected clips and their linked companions in one undo step. Locked tracks are skipped. */
+export function toggleItemsEnabled(selectedIds: readonly string[], explicitEnabled?: boolean): void {
+  const { itemById } = useItemsStore.getState()
+  const { allTargetIds, unlockedIds } = resolveEnabledToggleTargetIds(selectedIds)
+  if (allTargetIds.length === 0) return
+  if (unlockedIds.length === 0) {
+    toast.info(i18n.t('timeline.contextMenu.unlockTrackToToggleClip'))
+    return
+  }
+  const nextEnabled =
+    explicitEnabled ?? unlockedIds.every((id) => itemById[id]?.enabled === false)
+  const compositionId = getActiveSessionCompositionId()
+  const commands = unlockedIds.map((id) => ({
+    op: 'setItemEnabled' as const,
+    composition_id: compositionId,
+    item_id: id,
+    enabled: nextEnabled,
+  }))
+  const command =
+    commands.length === 1
+      ? commands[0]!
+      : { op: 'batch' as const, composition_id: compositionId, commands }
+  useSessionStore
+    .getState()
+    .dispatchCommand(command, {
+      type: 'SET_ITEM_ENABLED',
+      payload: { ids: unlockedIds, enabled: nextEnabled },
+    })
+    .then((delta) => {
+      if (delta) useTimelineSettingsStore.getState().markDirty()
+    })
+    .catch(notifyRefusedChange)
 }

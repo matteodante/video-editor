@@ -100,6 +100,7 @@ fn execute_with_depth(
         | Command::SetCrop { .. }
         | Command::SetFit { .. }
         | Command::SetGuide { .. }
+        | Command::SetItemEnabled { .. }
         | Command::SetBlendMode { .. }
         | Command::SetMotionBlur { .. }
         | Command::AddTransition { .. }
@@ -523,6 +524,7 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreCrop { .. }
         | InverseOp::RestoreFit { .. }
         | InverseOp::RestoreGuide { .. }
+        | InverseOp::RestoreItemEnabled { .. }
         | InverseOp::RestoreBlendMode { .. }
         | InverseOp::RestoreMotionBlur { .. }
         | InverseOp::RemoveTransition { .. }

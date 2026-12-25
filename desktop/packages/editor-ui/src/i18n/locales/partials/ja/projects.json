@@ -414,7 +414,8 @@
           "rippleTrimStart": "再生ヘッドまで開始をリップルトリム",
           "rippleTrimEnd": "再生ヘッドまで終了をリップルトリム",
           "trimStartToPlayhead": "再生ヘッドまで開始をトリム",
-          "trimEndToPlayhead": "再生ヘッドまで終了をトリム"
+          "trimEndToPlayhead": "再生ヘッドまで終了をトリム",
+          "toggleClipEnabled": "選択したクリップを有効または無効にする"
         },
         "searchPlaceholder": "コマンドまたはショートカットを検索",
         "searchResults": "ショートカット検索結果",

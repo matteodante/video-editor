@@ -32,6 +32,7 @@ const ENGINE_CORE_ITEM_ROOT_KEYS: &[&str] = &[
     "effects",
     "layerStyles",
     "isGuide",
+    "enabled",
     "autoOrient",
     "timeRemap",
     "transformParent",

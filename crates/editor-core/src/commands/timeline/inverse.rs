@@ -373,6 +373,64 @@ pub(in crate::commands) fn apply_inverse(
                 vec![item_id.clone()],
             ))
         }
+        InverseOp::RestoreItemEnabled {
+            composition_id,
+            item_id,
+            old_enabled,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let slot = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .map(|l| &mut l.enabled)
+                .or_else(|| {
+                    tl.audio
+                        .iter_mut()
+                        .find(|a| a.id == *item_id)
+                        .map(|a| &mut a.enabled)
+                })
+                .or_else(|| {
+                    tl.adjustments
+                        .iter_mut()
+                        .find(|a| a.id == *item_id)
+                        .map(|a| &mut a.enabled)
+                })
+                .or_else(|| {
+                    tl.masks
+                        .iter_mut()
+                        .find(|m| m.id == *item_id)
+                        .map(|m| &mut m.enabled)
+                })
+                .or_else(|| {
+                    tl.controllers
+                        .iter_mut()
+                        .find(|c| c.id == *item_id)
+                        .map(|c| &mut c.enabled)
+                })
+                .or_else(|| {
+                    tl.cameras
+                        .iter_mut()
+                        .find(|c| c.id == *item_id)
+                        .map(|c| &mut c.enabled)
+                })
+                .or_else(|| {
+                    tl.lights
+                        .iter_mut()
+                        .find(|l| l.id == *item_id)
+                        .map(|l| &mut l.enabled)
+                })
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("item `{item_id}`"),
+                })?;
+            *slot = *old_enabled;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![item_id.clone()],
+            ))
+        }
         InverseOp::RestoreBlendMode {
             composition_id,
             item_id,

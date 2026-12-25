@@ -414,7 +414,8 @@
           "rippleTrimStart": "재생 헤드까지 시작 리플 트림",
           "rippleTrimEnd": "재생 헤드까지 끝 리플 트림",
           "trimStartToPlayhead": "재생 헤드까지 시작 트림",
-          "trimEndToPlayhead": "재생 헤드까지 끝 트림"
+          "trimEndToPlayhead": "재생 헤드까지 끝 트림",
+          "toggleClipEnabled": "선택한 클립 활성화 또는 비활성화"
         },
         "searchPlaceholder": "명령 또는 단축키 검색",
         "searchResults": "단축키 검색 결과",

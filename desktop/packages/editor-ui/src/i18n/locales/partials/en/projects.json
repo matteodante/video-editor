@@ -414,7 +414,8 @@
           "rippleTrimStart": "Ripple trim start to playhead",
           "rippleTrimEnd": "Ripple trim end to playhead",
           "trimStartToPlayhead": "Trim start to playhead",
-          "trimEndToPlayhead": "Trim end to playhead"
+          "trimEndToPlayhead": "Trim end to playhead",
+          "toggleClipEnabled": "Enable or disable selected clips"
         },
         "searchPlaceholder": "Search commands or shortcuts",
         "searchResults": "Shortcut search results",

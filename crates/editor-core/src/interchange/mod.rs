@@ -1116,6 +1116,7 @@ impl ProjectBuilder {
             effects: Vec::new(),
             layer_styles: Vec::new(),
             is_guide: false,
+            enabled: true,
             collapse_transformations: false,
             auto_orient: Default::default(),
             time_remap: None,
@@ -1185,6 +1186,7 @@ impl ProjectBuilder {
             channel_map: None,
             linked_group_id: None,
             origin_id: None,
+            enabled: true,
         });
     }
 

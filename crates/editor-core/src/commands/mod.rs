@@ -145,6 +145,12 @@ pub enum Command {
         item_id: String,
         is_guide: bool,
     },
+    SetItemEnabled {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        enabled: bool,
+    },
     SetBlendMode {
         composition_id: Option<String>,
         item_id: String,

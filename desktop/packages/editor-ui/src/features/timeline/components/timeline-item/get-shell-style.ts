@@ -9,6 +9,7 @@ interface ShellStyleSignals {
   isDragging: boolean
   dragOffset: { x: number; y: number }
   shouldDimForDrag: boolean
+  itemDisabled?: boolean
   trackHidden: boolean
   trackLocked: boolean
   isCompactShell: boolean
@@ -32,11 +33,13 @@ function resolveShellDragTransform({
 
 function resolveShellOpacity({
   shouldDimForDrag,
+  itemDisabled,
   trackHidden,
   trackLocked,
 }: ShellStyleSignals): CSSProperties['opacity'] {
   if (shouldDimForDrag) return DRAG_OPACITY
   if (trackHidden) return 0.3
+  if (itemDisabled) return 0.38
   if (trackLocked) return 0.6
   return 1
 }

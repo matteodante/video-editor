@@ -505,6 +505,66 @@ pub(in crate::commands) fn exec(
                 old_guide,
             })
         }
+        Command::SetItemEnabled {
+            composition_id,
+            item_id,
+            enabled,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let slot = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .map(|l| &mut l.enabled)
+                .or_else(|| {
+                    tl.audio
+                        .iter_mut()
+                        .find(|a| a.id == *item_id)
+                        .map(|a| &mut a.enabled)
+                })
+                .or_else(|| {
+                    tl.adjustments
+                        .iter_mut()
+                        .find(|a| a.id == *item_id)
+                        .map(|a| &mut a.enabled)
+                })
+                .or_else(|| {
+                    tl.masks
+                        .iter_mut()
+                        .find(|m| m.id == *item_id)
+                        .map(|m| &mut m.enabled)
+                })
+                .or_else(|| {
+                    tl.controllers
+                        .iter_mut()
+                        .find(|c| c.id == *item_id)
+                        .map(|c| &mut c.enabled)
+                })
+                .or_else(|| {
+                    tl.cameras
+                        .iter_mut()
+                        .find(|c| c.id == *item_id)
+                        .map(|c| &mut c.enabled)
+                })
+                .or_else(|| {
+                    tl.lights
+                        .iter_mut()
+                        .find(|l| l.id == *item_id)
+                        .map(|l| &mut l.enabled)
+                })
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("item `{item_id}`"),
+                })?;
+            let old_enabled = *slot;
+            *slot = *enabled;
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreItemEnabled {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_enabled,
+            })
+        }
         Command::SetBlendMode {
             composition_id,
             item_id,

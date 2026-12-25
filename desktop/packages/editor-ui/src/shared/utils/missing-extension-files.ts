@@ -121,7 +121,14 @@ export function collectExportedMissingExtensionFiles(params: {
 
     for (const item of scopeItems) {
       const flags = item as { visible?: unknown; disabled?: unknown }
-      if (item.isGuide === true || flags.visible === false || flags.disabled === true) continue
+      if (
+        item.isGuide === true ||
+        item.enabled === false ||
+        flags.visible === false ||
+        flags.disabled === true
+      ) {
+        continue
+      }
       if (hiddenTracks.has(item.trackId)) continue
 
       const itemFrom = Number.isFinite(item.from) ? item.from : 0

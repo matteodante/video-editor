@@ -414,7 +414,8 @@
           "rippleTrimStart": "Recorte en cascada del inicio al cabezal",
           "rippleTrimEnd": "Recorte en cascada del final al cabezal",
           "trimStartToPlayhead": "Recortar inicio al cabezal",
-          "trimEndToPlayhead": "Recortar final al cabezal"
+          "trimEndToPlayhead": "Recortar final al cabezal",
+          "toggleClipEnabled": "Activar o desactivar los clips seleccionados"
         },
         "searchPlaceholder": "Buscar comandos o atajos",
         "searchResults": "Resultados de búsqueda de atajos",

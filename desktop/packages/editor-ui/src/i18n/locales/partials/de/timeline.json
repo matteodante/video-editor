@@ -156,7 +156,10 @@
       "trimStartToPlayhead": "Anfang bis Abspielkopf trimmen",
       "trimEndToPlayhead": "Ende bis Abspielkopf trimmen",
       "movePlayheadInsideClip": "Bewege zuerst den Abspielkopf in den Clip",
-      "replaceMedia": "Medium ersetzen..."
+      "replaceMedia": "Medium ersetzen...",
+      "disableClip": "Clip deaktivieren",
+      "enableClip": "Clip aktivieren",
+      "unlockTrackToToggleClip": "Entsperren Sie die Spur, um diesen Clip zu aktivieren oder zu deaktivieren"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Audio-Einblendung anpassen",

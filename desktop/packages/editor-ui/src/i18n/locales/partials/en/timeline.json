@@ -156,7 +156,10 @@
       "trimStartToPlayhead": "Trim start to playhead",
       "trimEndToPlayhead": "Trim end to playhead",
       "movePlayheadInsideClip": "Move the playhead inside the clip first",
-      "replaceMedia": "Replace media..."
+      "replaceMedia": "Replace media...",
+      "disableClip": "Disable clip",
+      "enableClip": "Enable clip",
+      "unlockTrackToToggleClip": "Unlock the track to enable or disable this clip"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Adjust audio fade in",

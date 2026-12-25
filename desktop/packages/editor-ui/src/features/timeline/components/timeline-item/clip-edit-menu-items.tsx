@@ -28,6 +28,7 @@ import {
   openReplaceMediaDialog,
   setItemsSpeed,
   splitAllItemsAtFrame,
+  toggleItemsEnabled,
   trimItemToPlayhead,
 } from '../../stores/actions'
 import { useItemsStore } from '../../stores/items-store'
@@ -98,6 +99,20 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
   const speeds = new Set(speedClips.map(getClipSpeed))
   const leftOut = selected.filter((item) => item.isGuide)
   const exported = selected.filter((item) => !item.isGuide && canLeaveOut(item))
+  const tracks = useItemsStore((s) => s.tracks)
+  const effectiveTracks = resolveEffectiveTrackStates(tracks)
+  const toggleSeedIds = selected.length > 0 ? selected.map((i) => i.id) : [itemId]
+  const toggleExpandedIds = Array.from(
+    new Set(
+      toggleSeedIds.flatMap((id) => [id, ...getSynchronizedLinkedItems(items, id).map((i) => i.id)]),
+    ),
+  )
+  const toggleUnlockedIds = filterUnlockedItemIds(items, effectiveTracks, toggleExpandedIds)
+  const canToggleEnabled = toggleUnlockedIds.length > 0
+  const allTargetsDisabled =
+    (canToggleEnabled ? toggleUnlockedIds : toggleExpandedIds).every(
+      (id) => itemById[id]?.enabled === false,
+    )
   const playheadInside = isPlayheadInside()
   const outsideReason = playheadInside
     ? undefined
@@ -209,6 +224,16 @@ export function ClipEditMenuItems({ itemId, isPlayheadInside, afterMenu }: ClipE
           </ContextMenuSubContent>
         </ContextMenuSub>
       )}
+      <div title={!canToggleEnabled ? t('timeline.contextMenu.unlockTrackToToggleClip') : undefined}>
+        <ContextMenuItem
+          data-testid="clip-menu-toggle-enabled"
+          disabled={!canToggleEnabled}
+          onClick={() => toggleItemsEnabled(toggleSeedIds, allTargetsDisabled)}
+        >
+          {t(allTargetsDisabled ? 'timeline.contextMenu.enableClip' : 'timeline.contextMenu.disableClip')}
+          <ContextMenuShortcut>{formatHotkeyBinding(hotkeys.TOGGLE_ITEM_ENABLED)}</ContextMenuShortcut>
+        </ContextMenuItem>
+      </div>
       {leftOut.length > 0 && (
         <ContextMenuItem
           data-testid="clip-menu-include-in-export"

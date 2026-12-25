@@ -778,6 +778,7 @@ fn map_clip_channels(
                 channel_map: None,
                 linked_group_id: None,
                 origin_id: None,
+                enabled: true,
             };
             (template, old)
         }

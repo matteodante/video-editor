@@ -109,6 +109,8 @@ pub(crate) struct AudioItem {
     pub linked_group_id: Option<String>,
     /// `originId`: original clip lineage id shared by split halves of one take.
     pub origin_id: Option<String>,
+    /// When `false`, the clip is silenced in both preview and export.
+    pub enabled: bool,
 }
 
 impl AudioItem {
@@ -324,6 +326,7 @@ pub struct MaskLayer {
     pub motion_modifiers: Vec<MotionModifier>,
     pub live: Option<TransformOverride>,
     pub live_path_vertices: Option<Vec<MaskVertex>>,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -337,6 +340,7 @@ pub struct Controller {
     pub motion_layers: Vec<MotionAnimationLayer>,
     pub motion_modifiers: Vec<MotionModifier>,
     pub live: Option<TransformOverride>,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -375,6 +379,8 @@ pub struct Layer {
     pub effects: Vec<Effect>,
     pub layer_styles: Vec<LayerStyle>,
     pub is_guide: bool,
+    /// When `false`, the clip produces no picture or sound in preview and export.
+    pub enabled: bool,
     pub auto_orient: AutoOrientMode,
     pub time_remap: Option<f64>,
     pub parent: Option<Binding>,
@@ -415,6 +421,7 @@ pub struct AdjustmentLayer {
     pub effects: Vec<Effect>,
     pub live_effects: Option<Vec<Effect>>,
     pub metadata: Option<MetadataValue>,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone)]

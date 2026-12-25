@@ -414,7 +414,8 @@
           "rippleTrimStart": "Anfang bis Abspielkopf ripple-trimmen",
           "rippleTrimEnd": "Ende bis Abspielkopf ripple-trimmen",
           "trimStartToPlayhead": "Anfang bis Abspielkopf trimmen",
-          "trimEndToPlayhead": "Ende bis Abspielkopf trimmen"
+          "trimEndToPlayhead": "Ende bis Abspielkopf trimmen",
+          "toggleClipEnabled": "Ausgewählte Clips aktivieren oder deaktivieren"
         },
         "searchPlaceholder": "Befehle oder Tastenkürzel suchen",
         "searchResults": "Suchergebnisse für Tastenkürzel",

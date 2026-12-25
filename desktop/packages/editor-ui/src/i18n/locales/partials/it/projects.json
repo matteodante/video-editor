@@ -414,7 +414,8 @@
           "rippleTrimStart": "Taglia inizio al cursore (ripple)",
           "rippleTrimEnd": "Taglia fine al cursore (ripple)",
           "trimStartToPlayhead": "Taglia inizio al cursore",
-          "trimEndToPlayhead": "Taglia fine al cursore"
+          "trimEndToPlayhead": "Taglia fine al cursore",
+          "toggleClipEnabled": "Attiva o disattiva le clip selezionate"
         },
         "searchPlaceholder": "Cerca comandi o scorciatoie",
         "searchResults": "Risultati della ricerca delle scorciatoie",

@@ -454,6 +454,11 @@ pub(crate) enum InverseOp {
         item_id: String,
         old_guide: bool,
     },
+    RestoreItemEnabled {
+        composition_id: Option<String>,
+        item_id: String,
+        old_enabled: bool,
+    },
     RestoreBlendMode {
         composition_id: Option<String>,
         item_id: String,

@@ -696,3 +696,112 @@ fn set_transform_preserves_aspect_ratio_locked_across_undo_redo() {
         Some(false)
     );
 }
+
+#[test]
+fn set_item_enabled_hides_picture_and_sound_in_preview_export_and_roundtrips() {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "t-enabled",
+        "name": "Enabled",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "media": { "m-a": "/tmp/a.wav" },
+        "timeline": {
+            "tracks": [
+                { "id": "t-adj", "kind": "video", "visible": true, "order": 0, "items": [] },
+                { "id": "t-vid", "kind": "video", "visible": true, "order": 1, "items": [] },
+                { "id": "t-aud", "kind": "audio", "visible": true, "order": 2, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "adj0", "trackId": "t-adj", "from": 0, "durationInFrames": 60,
+                    "type": "adjustment", "effects": []
+                },
+                {
+                    "id": "v0", "trackId": "t-vid", "from": 0, "durationInFrames": 60,
+                    "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff"
+                },
+                {
+                    "id": "a0", "trackId": "t-aud", "from": 0, "durationInFrames": 60,
+                    "type": "audio", "mediaId": "m-a", "sourceStart": 0, "volume": 0
+                }
+            ],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(doc, 1).expect("open");
+    assert_eq!(s.project().timeline.draws_at(10).len(), 2);
+    assert_eq!(s.project().timeline.draws_for_export(10).len(), 2);
+    assert_eq!(s.project().timeline.layers_at(10).len(), 1);
+    assert_eq!(s.project().audio().expect("audio").clips.len(), 1);
+    let hashes_enabled = crate::render_plan::visual_frame_hashes(
+        s.project(),
+        (1280, 720),
+        &std::collections::HashMap::new(),
+    );
+    // Absent `enabled` stays omitted in serialized JSON so existing projects stay bit-identical.
+    let initial_json = s.to_json().expect("serialize");
+    assert!(!initial_json.contains("\"enabled\""));
+
+    // Disable layer, adjustment, and audio clip in one batch.
+    s.apply(
+        Command::Batch {
+            composition_id: None,
+            cross_scope: false,
+            commands: vec![
+                Command::SetItemEnabled {
+                    composition_id: None,
+                    item_id: "v0".into(),
+                    enabled: false,
+                },
+                Command::SetItemEnabled {
+                    composition_id: None,
+                    item_id: "adj0".into(),
+                    enabled: false,
+                },
+                Command::SetItemEnabled {
+                    composition_id: None,
+                    item_id: "a0".into(),
+                    enabled: false,
+                },
+            ],
+        },
+        None,
+    )
+    .expect("disable batch");
+
+    assert!(s.project().timeline.draws_at(10).is_empty());
+    assert!(s.project().timeline.draws_for_export(10).is_empty());
+    assert!(s.project().timeline.layers_at(10).is_empty());
+    assert!(s.project().audio().expect("audio").clips.is_empty());
+
+    let hashes_disabled = crate::render_plan::visual_frame_hashes(
+        s.project(),
+        (1280, 720),
+        &std::collections::HashMap::new(),
+    );
+    assert_ne!(hashes_enabled[10], hashes_disabled[10]);
+
+    // Save -> Project::parse round-trip preserves disabled flags.
+    let saved = s.to_json().expect("serialize disabled");
+    let parsed = Project::parse(&saved).expect("reparse disabled");
+    assert!(parsed.timeline.draws_at(10).is_empty());
+    assert!(parsed.audio().expect("audio").clips.is_empty());
+    assert!(!parsed.timeline.layers[0].enabled);
+    assert!(!parsed.timeline.adjustments[0].enabled);
+    assert!(!parsed.timeline.audio[0].enabled);
+
+    // One undo restores all three items and exact hashes.
+    s.undo(None).expect("undo");
+    assert_eq!(s.project().timeline.draws_at(10).len(), 2);
+    assert_eq!(s.project().audio().expect("audio").clips.len(), 1);
+    let hashes_restored = crate::render_plan::visual_frame_hashes(
+        s.project(),
+        (1280, 720),
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(hashes_enabled, hashes_restored);
+
+    // Re-enabling omits `"enabled"` again.
+    let after_undo_json = s.to_json().expect("serialize restored");
+    assert!(!after_undo_json.contains("\"enabled\""));
+}

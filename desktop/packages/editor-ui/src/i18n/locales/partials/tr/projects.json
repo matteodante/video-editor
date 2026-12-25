@@ -414,7 +414,8 @@
           "rippleTrimStart": "Başlangıcı oynatma kafasına kaydırarak kırp",
           "rippleTrimEnd": "Bitişi oynatma kafasına kaydırarak kırp",
           "trimStartToPlayhead": "Başlangıcı oynatma kafasına kırp",
-          "trimEndToPlayhead": "Bitişi oynatma kafasına kırp"
+          "trimEndToPlayhead": "Bitişi oynatma kafasına kırp",
+          "toggleClipEnabled": "Seçili klipleri etkinleştir veya devre dışı bırak"
         },
         "searchPlaceholder": "Komutları veya kısayolları ara",
         "searchResults": "Kısayol arama sonuçları",

@@ -20,6 +20,7 @@ import {
   insertFreezeFrame,
   linkItems,
   splitAllItemsAtFrame,
+  toggleItemsEnabled,
   trimItemToPlayhead,
   unlinkItems,
 } from '../../stores/actions/item-actions'
@@ -403,6 +404,17 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     },
     HOTKEY_OPTIONS,
     [selectedItemIds, items],
+  )
+
+  useHotkeys(
+    hotkeys.TOGGLE_ITEM_ENABLED,
+    (event) => {
+      if (selectedItemIds.length === 0) return
+      event.preventDefault()
+      toggleItemsEnabled(selectedItemIds)
+    },
+    HOTKEY_OPTIONS,
+    [selectedItemIds],
   )
 
   useHotkeys(

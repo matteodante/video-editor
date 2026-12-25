@@ -148,6 +148,10 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
         keys: ["JOIN_ITEMS"],
       },
       {
+        labelKey: "projects.settings.hotkeys.items.toggleClipEnabled",
+        keys: ["TOGGLE_ITEM_ENABLED"],
+      },
+      {
         labelKey: "projects.settings.hotkeys.items.deleteSelectedItems",
         keys: ["DELETE_SELECTED", "DELETE_SELECTED_ALT"],
       },

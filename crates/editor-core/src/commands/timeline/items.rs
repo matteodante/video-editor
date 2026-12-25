@@ -38,6 +38,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
         effects: Vec::new(),
         layer_styles: Vec::new(),
         is_guide: spec.is_guide.unwrap_or(false),
+        enabled: true,
         auto_orient: AutoOrientMode::Off,
         time_remap: None,
         parent: None,
@@ -195,6 +196,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
                 effects: Vec::new(),
                 live_effects: None,
                 metadata: None,
+                enabled: true,
             });
         }
         NewLayerKind::Audio {
@@ -226,6 +228,7 @@ pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result
                 channel_map: None,
                 linked_group_id: None,
                 origin_id: None,
+                enabled: true,
             });
         }
     }

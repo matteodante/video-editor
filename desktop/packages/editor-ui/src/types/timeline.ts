@@ -58,6 +58,8 @@ type BaseTimelineItem = {
   id: string
   /** Shown in the preview and left out of the export. */
   isGuide?: boolean
+  /** When false, the clip produces no picture or sound in preview and export. */
+  enabled?: boolean
   trackId: string
   from: number
   durationInFrames: number
