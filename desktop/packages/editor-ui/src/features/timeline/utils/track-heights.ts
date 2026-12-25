@@ -94,6 +94,19 @@ export function resolveTrackHeight(trackId: string, context?: TrackAutoFitContex
   return presetHeight
 }
 
+/**
+ * Strips transient viewport auto-fit heights before saving project.json so a
+ * project's persisted track heights only reflect manual overrides or presets.
+ */
+export function withPersistedTrackHeights<T extends { id: string; height?: number }>(
+  tracks: readonly T[],
+): T[] {
+  return tracks.map((track) => {
+    const persisted = resolveTrackHeight(track.id)
+    return track.height === persisted ? track : { ...track, height: persisted }
+  })
+}
+
 export function loadTrackHeightOverrides(projectId: string): void {
   flushTrackHeightOverrides()
   activeProjectId = projectId

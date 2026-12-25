@@ -476,9 +476,22 @@ async function runReloadInCompAndAutoLabelScenario(cdp, me, projectFile, compOld
     ]),
     repairTransitions: false,
   })
+  const cliEnv = { ...process.env }
+  if (process.platform === 'win32') {
+    const roots = [path.resolve(import.meta.dirname, '../..'), path.resolve(import.meta.dirname, '../../..')]
+    const dllDirs = roots.flatMap((root) =>
+      [
+        path.join(root, 'vendor', 'ffmpeg', 'windows-x86_64', 'bin'),
+        path.join(root, 'vendor', 'dxc', 'windows-x86_64'),
+        path.join(root, 'vendor', 'onnxruntime', 'windows-x64'),
+      ].filter((dir) => fs.existsSync(dir)),
+    )
+    if (dllDirs.length > 0) cliEnv.PATH = `${dllDirs.join(path.delimiter)}${path.delimiter}${cliEnv.PATH ?? ''}`
+  }
   execFileSync(editorCli, ['apply', projectFile, '--in-place', '--command', patchCmd], {
     stdio: 'pipe',
     encoding: 'utf8',
+    env: cliEnv,
   })
 
   // Verify Rust auto-updated `inner-txt` label while preserving `inner-custom-txt`'s custom name.

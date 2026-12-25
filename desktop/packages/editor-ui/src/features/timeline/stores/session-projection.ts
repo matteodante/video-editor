@@ -18,6 +18,7 @@ import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { getDefaultActiveTrackId } from '../utils/default-active-track'
+import { withPersistedTrackHeights } from '../utils/track-heights'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { sanitizeInOutPoints } from '../utils/in-out-points'
@@ -163,7 +164,7 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
   const activeCompId = nav.activeCompositionId
   const currentSeparated = collectSeparatedVectorProperties(keyframesState.keyframes)
   const currentScope = {
-    tracks: itemsState.tracks.map((t) => ({ ...t, items: [] })),
+    tracks: withPersistedTrackHeights(itemsState.tracks).map((t) => ({ ...t, items: [] })),
     items: itemsState.items,
     transitions: transitionsState.transitions,
     keyframes: uiKeyframesToCanonical21(keyframesState.keyframes) as unknown as ItemKeyframes[],
@@ -189,7 +190,7 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
         : (nav.stashStack[0] ?? nav.mainHolder)
     const rootSep = collectSeparatedVectorProperties(rootHolder?.keyframes ?? [])
     rootTimeline = {
-      tracks: (rootHolder?.tracks ?? []).map((t) => ({ ...t, items: [] })),
+      tracks: withPersistedTrackHeights(rootHolder?.tracks ?? []).map((t) => ({ ...t, items: [] })),
       items: rootHolder?.items ?? [],
       transitions: rootHolder?.transitions ?? [],
       keyframes: uiKeyframesToCanonical21(rootHolder?.keyframes ?? []) as unknown as ItemKeyframes[],
@@ -211,6 +212,7 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
       const compSep = collectSeparatedVectorProperties(comp.keyframes ?? [])
       return {
         ...comp,
+        tracks: withPersistedTrackHeights(comp.tracks),
         ...(comp.keyframes?.length
           ? { keyframes: uiKeyframesToCanonical21(comp.keyframes) as unknown as ItemKeyframes[] }
           : {}),

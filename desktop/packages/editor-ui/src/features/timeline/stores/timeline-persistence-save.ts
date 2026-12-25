@@ -21,10 +21,8 @@ import {
   settleTimelineSnapshot,
   useSessionStore,
 } from './session-store'
-import {
-  captureConflictBackupState,
-  detectNewConflictBackups,
-} from './session-store-helpers'
+import { captureConflictBackupState, detectNewConflictBackups } from './session-store-helpers'
+import { withPersistedTrackHeights } from '../utils/track-heights'
 import type { SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -167,7 +165,7 @@ function buildTimelineFromPersistenceSnapshot(
 ): ProjectTimeline {
   const rootTimeline = snapshot.rootTimeline
   const timeline: ProjectTimeline = {
-    tracks: rootTimeline.tracks as ProjectTimeline['tracks'],
+    tracks: withPersistedTrackHeights(rootTimeline.tracks) as ProjectTimeline['tracks'],
     items: rootTimeline.items as ProjectTimeline['items'],
     ...(snapshot.busAudioEq && { busAudioEq: snapshot.busAudioEq }),
     masterBusDb: snapshot.masterBusDb,
@@ -231,7 +229,7 @@ function buildTimelineFromPersistenceSnapshot(
           name: c.name,
           editorKind: c.editorKind ?? 'sequence',
           items: c.items as ProjectTimeline['items'],
-          tracks: c.tracks as ProjectTimeline['tracks'],
+          tracks: withPersistedTrackHeights(c.tracks) as ProjectTimeline['tracks'],
           ...(c.transitions?.length && {
             transitions: c.transitions.map(
               cloneTransitionForProject,

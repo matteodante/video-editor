@@ -87,11 +87,28 @@ export async function clickTimelineItem(cdp, itemId, doubleClick = false) {
   const readRect = (scroll) => cdp.evalValue(`(() => {
     const el = document.querySelector('[data-timeline-item][data-item-id="${itemId}"]')
     if (!el) return null
-    if (${scroll}) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-    const r = el.getBoundingClientRect()
-    if (r.width <= 4 || r.height <= 4) return null
-    const x = r.left + r.width / 2, y = r.top + r.height / 2
-    return el.contains(document.elementFromPoint(x, y)) ? { ...r.toJSON(), x, y } : null
+    const hitPoint = () => {
+      const r = el.getBoundingClientRect()
+      if (r.width <= 4 || r.height <= 4) return null
+      const left = Math.max(0, r.left)
+      const right = Math.min(window.innerWidth, r.right)
+      const top = Math.max(0, r.top)
+      const bottom = Math.min(window.innerHeight, r.bottom)
+      if (right - left <= 4 || bottom - top <= 4) return null
+      const y = top + (bottom - top) / 2
+      for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const x = left + (right - left) * f
+        if (el.contains(document.elementFromPoint(x, y))) return { ...r.toJSON(), x, y }
+      }
+      return null
+    }
+    if (${scroll}) {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+      const near = hitPoint()
+      if (near) return near
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+    }
+    return hitPoint()
   })()`)
   // A workspace switch restores the track divider after the first DOM layout.
   // Wait for layout + paint to settle via rAF (never a clipped screenshot, which

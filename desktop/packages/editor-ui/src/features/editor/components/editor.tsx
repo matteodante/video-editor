@@ -62,6 +62,7 @@ import {
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { useMaskEditorStore } from '@/features/editor/deps/preview'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
 import { useEditorStore } from '@/shared/state/editor'
 import { clearPreviewAudioCache } from '@/features/editor/deps/composition-runtime'
 import { useProjectStore } from '@/features/editor/deps/projects'
@@ -693,6 +694,9 @@ const LoadedEditor = memo(function LoadedEditor({
     return () => {
       cancelled = true
       useSessionStore.getState().resetSession()
+      const cleanupSelectionStore = useSelectionStore.getState()
+      cleanupSelectionStore.clearSelection()
+      cleanupSelectionStore.setEditKeyframePanelOpen(false)
       const cleanupPlaybackStore = usePlaybackStore.getState()
       cleanupPlaybackStore.setPreviewFrame(null)
       useMediaLibraryStore.getState().setCurrentProject(null)
