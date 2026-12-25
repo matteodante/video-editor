@@ -154,7 +154,10 @@ function validateGltfBytesFallback(bytes: Uint8Array, fileName: string, mimeType
   }
 }
 
-export async function validateMediaFileContent(file: File): Promise<ValidationResult> {
+export async function validateMediaFileContent(
+  file: File,
+  filePath?: string,
+): Promise<ValidationResult> {
   const base = validateMediaFile(file)
   if (!base.valid) {
     return base
@@ -168,7 +171,7 @@ export async function validateMediaFileContent(file: File): Promise<ValidationRe
     }
   } else if (isGltfMime(mimeType)) {
     const host = typeof window !== 'undefined' ? window.editorHost : undefined
-    const absPath = host?.files?.getPathForFile(file)
+    const absPath = filePath || host?.files?.getPathForFile(file)
     if (host?.media?.probe && absPath) {
       try {
         await host.media.probe(absPath)

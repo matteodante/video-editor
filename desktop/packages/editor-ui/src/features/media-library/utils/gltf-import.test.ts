@@ -6,6 +6,7 @@ import { addItem } from '@/features/timeline/stores/actions/item-mutation-action
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { getSupportedMediaFormatLabels } from './media-file-picker'
+import { getLinkedFilePath, rememberHandleFilePath } from '../services/linked-media-source'
 import { getMediaType, getMimeType, isGltfMime, validateMediaFileContent } from './validation'
 
 afterEach(() => {
@@ -53,6 +54,10 @@ describe('glTF / GLB media import and timeline placement', () => {
     expect(missingResult.valid).toBe(false)
     expect(missingResult.error).toContain('mesh.bin')
     expect(missingResult.error).toContain('albedo.png')
+
+    const fakeHandle = {} as FileSystemFileHandle
+    rememberHandleFilePath(fakeHandle, '/models/scene.gltf')
+    expect(getLinkedFilePath(goodFile, fakeHandle)).toBe('/models/scene.gltf')
   })
 
   it('builds a 3D GltfItem and dispatches addGltfModel when dropped onto the timeline', () => {

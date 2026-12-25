@@ -1,3 +1,4 @@
+import { rememberHandleFilePath } from '../services/linked-media-source'
 import { getMediaType, getMimeType, validateMediaFileContent } from './validation'
 
 export interface ExtractedMediaFileEntry {
@@ -39,10 +40,16 @@ export async function extractValidMediaFileEntriesFromDataTransfer(
     }
   }
 
+  const host = typeof window !== 'undefined' ? window.editorHost : undefined
   const items = Array.from(dataTransfer.items)
+  // Capture native OS paths synchronously while the drop DataTransfer is live:
+  // Electron's `getPathForFile` resolves `DataTransferItem.getAsFile()` but not `handle.getFile()`.
+  const nativePaths: string[] = []
   const handlePromises: Promise<FileSystemHandle | null>[] = []
   for (const item of items) {
     if ('getAsFileSystemHandle' in item) {
+      const nativeFile = item.getAsFile()
+      nativePaths.push((nativeFile && host?.files?.getPathForFile(nativeFile)) || '')
       handlePromises.push(item.getAsFileSystemHandle())
     }
   }
@@ -51,7 +58,8 @@ export async function extractValidMediaFileEntriesFromDataTransfer(
   const entries: ExtractedMediaFileEntry[] = []
   const errors: string[] = []
 
-  for (const handle of rawHandles) {
+  for (let i = 0; i < rawHandles.length; i++) {
+    const handle = rawHandles[i]
     if (!handle) {
       continue
     }
@@ -63,9 +71,13 @@ export async function extractValidMediaFileEntriesFromDataTransfer(
     }
 
     const fileHandle = handle as FileSystemFileHandle
+    const nativePath = nativePaths[i] || undefined
+    if (nativePath) {
+      rememberHandleFilePath(fileHandle, nativePath)
+    }
     try {
       const file = await fileHandle.getFile()
-      const validation = await validateMediaFileContent(file)
+      const validation = await validateMediaFileContent(file, nativePath)
       if (!validation.valid) {
         errors.push(`${file.name}: ${validation.error}`)
         continue

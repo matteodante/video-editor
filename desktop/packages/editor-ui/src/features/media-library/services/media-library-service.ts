@@ -918,9 +918,9 @@ class MediaLibraryService {
       return this.importMediaFileToWorkspace(file, projectId)
     }
 
-    const filePath = getLinkedFilePath(file)
+    const filePath = getLinkedFilePath(file, handle)
 
-    const validationResult = await validateMediaFileContent(file)
+    const validationResult = await validateMediaFileContent(file, filePath)
     if (!validationResult.valid) {
       throw new Error(validationResult.error)
     }
@@ -1059,9 +1059,10 @@ class MediaLibraryService {
       return mediaMetadata
     }
     if (isGltfMime(resolvedMimeType)) {
+      if (!filePath) return this.importMediaFileToWorkspace(file, projectId)
       const id = crypto.randomUUID(), createdAt = Date.now()
       const mediaMetadata: MediaMetadata = {
-        id, storageType: filePath ? 'path' : 'handle', ...(filePath ? { filePath } : { fileHandle: handle }),
+        id, storageType: 'path', filePath,
         fileName: file.name, fileSize: file.size, fileLastModified: file.lastModified, mimeType: resolvedMimeType,
         duration: 0, width: 0, height: 0, fps: 30, codec: 'gltf', bitrate: 0, tags: [], createdAt, updatedAt: createdAt,
       }
