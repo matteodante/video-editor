@@ -266,6 +266,7 @@ fn parse_stabilization(
             )));
         }
     };
+    let keep_full_frame = flag(obj, "keepFullFrame", what)?.unwrap_or(false);
     Ok(Some(StabilizationSettings {
         enabled,
         method,
@@ -277,6 +278,7 @@ fn parse_stabilization(
         framing_x,
         framing_y,
         lens_profile,
+        keep_full_frame,
     }))
 }
 

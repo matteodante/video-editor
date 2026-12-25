@@ -262,6 +262,9 @@ pub struct StabilizationSettings {
     pub framing_x: Option<f64>,
     pub framing_y: Option<f64>,
     pub lens_profile: Option<String>,
+    /// When true, stabilize at the source's own (upright) aspect ratio rather than pre-cropping
+    /// to the composition canvas, leaving extra picture room when panning Position X/Y.
+    pub keep_full_frame: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

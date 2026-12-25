@@ -67,4 +67,5 @@ export interface StabilizationSettings {
   framingX?: number
   framingY?: number
   lensProfile?: string
+  keepFullFrame?: boolean
 }

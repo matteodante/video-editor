@@ -859,6 +859,9 @@ pub(super) fn hash_stabilization(h: &mut Sha256, stab: Option<&StabilizationSett
     h.option_f64(s.framing_x);
     h.option_f64(s.framing_y);
     h.option_str(s.lens_profile.as_deref());
+    if s.keep_full_frame {
+        h.u8(1);
+    }
 }
 
 pub(super) fn hash_motion_blur(h: &mut Sha256, mb: Option<&MotionBlurSpec>) {

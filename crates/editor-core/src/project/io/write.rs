@@ -336,21 +336,24 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
                 m.insert("look".into(), Value::Object(lm));
             }
             if let Some(st) = stabilization {
-                m.insert(
-                    "stabilization".into(),
-                    json!({
-                        "enabled": st.enabled,
-                        "method": st.method,
-                        "params": st.params,
-                        "fov": st.fov,
-                        "horizonLockPercent": st.horizon_lock_percent,
-                        "horizonLockRoll": st.horizon_lock_roll,
-                        "adaptiveZoomSeconds": st.adaptive_zoom_seconds,
-                        "framingX": st.framing_x,
-                        "framingY": st.framing_y,
-                        "lensProfile": st.lens_profile,
-                    }),
+                let mut sm = Map::new();
+                sm.insert("enabled".into(), Value::Bool(st.enabled));
+                sm.insert("method".into(), Value::String(st.method.clone()));
+                sm.insert("params".into(), json!(st.params));
+                sm.insert("fov".into(), json!(st.fov));
+                sm.insert("horizonLockPercent".into(), json!(st.horizon_lock_percent));
+                sm.insert("horizonLockRoll".into(), json!(st.horizon_lock_roll));
+                sm.insert(
+                    "adaptiveZoomSeconds".into(),
+                    json!(st.adaptive_zoom_seconds),
                 );
+                sm.insert("framingX".into(), json!(st.framing_x));
+                sm.insert("framingY".into(), json!(st.framing_y));
+                sm.insert("lensProfile".into(), json!(st.lens_profile));
+                if st.keep_full_frame {
+                    sm.insert("keepFullFrame".into(), Value::Bool(true));
+                }
+                m.insert("stabilization".into(), Value::Object(sm));
             }
             if let Some(mb) = motion_blur {
                 let mut mbm = Map::new();

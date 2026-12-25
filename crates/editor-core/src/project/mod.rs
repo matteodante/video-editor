@@ -239,6 +239,22 @@ impl Project {
         }
     }
 
+    /// Target output aspect/size passed to the clip stabilizer by rendering, retiming, and
+    /// prewarming. Uses the enclosing composition's canvas when `keep_full_frame` is false, or
+    /// `(0, 0)` when `keep_full_frame` is true so the stabilizer keeps the source's full upright
+    /// aspect ratio.
+    pub fn stabilization_target_size(
+        &self,
+        comp: Option<&str>,
+        settings: &StabilizationSettings,
+    ) -> (u32, u32) {
+        if settings.keep_full_frame {
+            (0, 0)
+        } else {
+            self.frame_size_of(comp)
+        }
+    }
+
     pub fn stabilized_clips(&self) -> Vec<StabilizedClip> {
         self.stabilized_clips_from(0)
     }
@@ -275,10 +291,11 @@ impl Project {
         let mut upcoming = Vec::new();
         let mut passed = Vec::new();
         for (from, end, media_id, fps, settings) in root_items {
+            let target_size = self.stabilization_target_size(None, &settings);
             if end > playhead {
-                upcoming.push((media_id, fps, self.frame_size_of(None), settings));
+                upcoming.push((media_id, fps, target_size, settings));
             } else {
-                passed.push((media_id, fps, self.frame_size_of(None), settings));
+                passed.push((media_id, fps, target_size, settings));
             }
             let _ = from;
         }
@@ -287,12 +304,12 @@ impl Project {
         let mut comp_entries: Vec<(&String, &Composition)> = self.compositions.iter().collect();
         comp_entries.sort_by(|a, b| a.0.cmp(b.0));
         for (id, comp) in comp_entries {
-            let frame_size = self.frame_size_of(Some(id));
-            upcoming.extend(
-                collect(&comp.timeline, comp.fps)
-                    .into_iter()
-                    .map(|(_, _, media_id, fps, settings)| (media_id, fps, frame_size, settings)),
-            );
+            upcoming.extend(collect(&comp.timeline, comp.fps).into_iter().map(
+                |(_, _, media_id, fps, settings)| {
+                    let target_size = self.stabilization_target_size(Some(id), &settings);
+                    (media_id, fps, target_size, settings)
+                },
+            ));
         }
         upcoming
     }
