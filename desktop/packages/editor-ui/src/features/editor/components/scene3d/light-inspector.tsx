@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Vec3Row } from '@/features/editor/deps/preview'
 import { LIGHT_AXES } from '@/features/editor/deps/keyframes'
 import { DraftNumberField, NameField, UnitColorField } from '@/shared/ui/property-controls'
@@ -66,17 +68,21 @@ export function LightInspector({
             className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
           />
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           {headerActions}
           {onRemove ? (
-            <button
+            <Button
               type="button"
+              size="icon"
+              variant="ghost"
               data-testid="light-remove-button"
+              aria-label={t('scene3dLights.light.remove')}
+              title={t('scene3dLights.light.remove')}
               onClick={() => onRemove(light.id)}
-              className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 w-6 text-muted-foreground hover:text-foreground"
             >
-              {t('scene3dLights.light.remove')}
-            </button>
+              <Trash2 className="h-3 w-3" />
+            </Button>
           ) : null}
         </div>
       </div>
