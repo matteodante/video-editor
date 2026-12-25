@@ -295,6 +295,8 @@ export const Toolbar = memo(function Toolbar({
     if (onSave) {
       try {
         await onSave()
+      } catch {
+        // runProjectSave already notified the user; keep the toolbar button click settled.
       } finally {
         finishSaveAnimation()
       }
@@ -510,6 +512,24 @@ export const Toolbar = memo(function Toolbar({
               {t('wasmAe.installDialog.title')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {hasCaptionFiles && (
+              <DropdownMenuItem
+                onClick={() => setCaptionsDialogMode('import')}
+                className="gap-2"
+                data-testid="captions-import-entry"
+              >
+                <FileInput className="h-4 w-4" />
+                {t('toolbar.importCaptions')}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onClick={() => setInterchangeMode('import')}
+              className="gap-2"
+              data-testid="toolbar-interchange-import-entry"
+            >
+              <FileInput className="h-4 w-4" />
+              {t('interchange.modes.import')}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => {
                 void handleImportAeBridge()
@@ -612,14 +632,6 @@ export const Toolbar = memo(function Toolbar({
                   <Captions className="h-4 w-4" />
                   {t('toolbar.exportCaptions')}
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => setCaptionsDialogMode('import')}
-                  className="gap-2"
-                  data-testid="captions-import-entry"
-                >
-                  <FileInput className="h-4 w-4" />
-                  {t('toolbar.importCaptions')}
-                </DropdownMenuItem>
               </>
             )}
             <DropdownMenuSeparator />
@@ -630,14 +642,6 @@ export const Toolbar = memo(function Toolbar({
             >
               <Download className="h-4 w-4" />
               {t('interchange.modes.export')}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => setInterchangeMode('import')}
-              className="gap-2"
-              data-testid="toolbar-interchange-import-entry"
-            >
-              <FileInput className="h-4 w-4" />
-              {t('interchange.modes.import')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

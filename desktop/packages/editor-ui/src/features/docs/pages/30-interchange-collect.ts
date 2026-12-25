@@ -26,7 +26,7 @@ const page = {
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Open **Interchange** from the toolbar to import or export any supported format, or run `editor interchange export|import` from the CLI.',
+          text: 'Use **Tools** in the toolbar to import timelines, captions, or After Effects compositions, and **Export** to export timelines or captions — or run `editor interchange export|import` from the CLI.',
         },
       ],
     },
