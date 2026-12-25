@@ -24,6 +24,7 @@ import {
   useSessionEvaluatedItems,
 } from '@/features/editor/deps/keyframes'
 import { PropertySection, PropertyRow, NumberInput, SliderInput } from '../components'
+import { isNullLayer } from '@/shared/timeline/null-layer'
 import { MediaFitRow } from './media-fit-row'
 import { useKeyframesByItemId } from './use-keyframes-by-item-id'
 import { demixValue } from '../utils'
@@ -612,6 +613,7 @@ export const LayoutSection = memo(function LayoutSection({
   // With the proportions locked, one size changes the other too.
   const sizeProperties = (own: 'width' | 'height') =>
     aspectLocked ? (['width', 'height'] as const) : own
+  const allNullLayers = items.length > 0 && items.every((item) => isNullLayer(item))
 
   return (
     <PropertySection title={t('editor.layoutSection.transform')} icon={Move} defaultOpen={true}>
@@ -649,80 +651,82 @@ export const LayoutSection = memo(function LayoutSection({
       </PropertyRow>
 
       {/* Dimensions */}
-      <PropertyRow label={t('editor.layoutSection.size')}>
-        <div className="flex flex-wrap gap-1 w-full">
-          <div className="flex min-w-0 grow basis-40 items-center gap-1">
-            <KeyedField itemIds={itemIds} property={sizeProperties('width')}>
-              <NumberInput
-                value={width}
-                onChange={handleWidthChange}
-                onLiveChange={handleWidthLiveChange}
-                label="W"
-                unit="px"
-                min={1}
-                max={7680}
-                step={1}
-                className="flex-1 min-w-0"
-              />
-              <KeyframeToggle
-                itemIds={itemIds}
-                property="width"
-                currentValue={demixValue(width, 100)}
-              />
-            </KeyedField>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={`h-7 w-7 flex-shrink-0 ${aspectLocked ? 'text-primary' : ''}`}
-              onClick={onAspectLockToggle}
-              title={
-                aspectLocked
-                  ? t('editor.layoutSection.unlockAspect')
-                  : t('editor.layoutSection.lockAspect')
-              }
-            >
-              {aspectLocked ? (
-                <Link2 className="w-3.5 h-3.5" />
-              ) : (
-                <Link2Off className="w-3.5 h-3.5" />
-              )}
-            </Button>
-          </div>
-          <div className="flex min-w-0 grow basis-40 items-center gap-1">
-            <KeyedField itemIds={itemIds} property={sizeProperties('height')}>
-              <NumberInput
-                value={height}
-                onChange={handleHeightChange}
-                onLiveChange={handleHeightLiveChange}
-                label="H"
-                unit="px"
-                min={1}
-                max={7680}
-                step={1}
-                className="flex-1 min-w-0"
-              />
-              <KeyframeToggle
-                itemIds={itemIds}
-                property="height"
-                currentValue={demixValue(height, 100)}
-              />
-            </KeyedField>
-            <KeyedField itemIds={itemIds} property={['width', 'height']} outerClassName="shrink-0">
+      {!allNullLayers && (
+        <PropertyRow label={t('editor.layoutSection.size')}>
+          <div className="flex flex-wrap gap-1 w-full">
+            <div className="flex min-w-0 grow basis-40 items-center gap-1">
+              <KeyedField itemIds={itemIds} property={sizeProperties('width')}>
+                <NumberInput
+                  value={width}
+                  onChange={handleWidthChange}
+                  onLiveChange={handleWidthLiveChange}
+                  label="W"
+                  unit="px"
+                  min={1}
+                  max={7680}
+                  step={1}
+                  className="flex-1 min-w-0"
+                />
+                <KeyframeToggle
+                  itemIds={itemIds}
+                  property="width"
+                  currentValue={demixValue(width, 100)}
+                />
+              </KeyedField>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 flex-shrink-0"
-                onClick={handleResetScale}
-                title={t('editor.layoutSection.resetSize')}
+                className={`h-7 w-7 flex-shrink-0 ${aspectLocked ? 'text-primary' : ''}`}
+                onClick={onAspectLockToggle}
+                title={
+                  aspectLocked
+                    ? t('editor.layoutSection.unlockAspect')
+                    : t('editor.layoutSection.lockAspect')
+                }
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                {aspectLocked ? (
+                  <Link2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Link2Off className="w-3.5 h-3.5" />
+                )}
               </Button>
-            </KeyedField>
+            </div>
+            <div className="flex min-w-0 grow basis-40 items-center gap-1">
+              <KeyedField itemIds={itemIds} property={sizeProperties('height')}>
+                <NumberInput
+                  value={height}
+                  onChange={handleHeightChange}
+                  onLiveChange={handleHeightLiveChange}
+                  label="H"
+                  unit="px"
+                  min={1}
+                  max={7680}
+                  step={1}
+                  className="flex-1 min-w-0"
+                />
+                <KeyframeToggle
+                  itemIds={itemIds}
+                  property="height"
+                  currentValue={demixValue(height, 100)}
+                />
+              </KeyedField>
+              <KeyedField itemIds={itemIds} property={['width', 'height']} outerClassName="shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 flex-shrink-0"
+                  onClick={handleResetScale}
+                  title={t('editor.layoutSection.resetSize')}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </Button>
+              </KeyedField>
+            </div>
           </div>
-        </div>
-      </PropertyRow>
+        </PropertyRow>
+      )}
 
-      <MediaFitRow items={items} />
+      {!allNullLayers && <MediaFitRow items={items} />}
 
       {/* Rotation */}
       <PropertyRow label={t('editor.layoutSection.rotation')}>

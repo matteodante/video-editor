@@ -71,7 +71,10 @@
       "duplicated_other": "已为 {{count}} 个片段创建副本",
       "transitionCopied": "已复制转场设置",
       "transitionPasted": "已粘贴转场设置",
-      "splitInTransition": "无法在转场内分割片段"
+      "splitInTransition": "无法在转场内分割片段",
+      "gradeCopied": "已复制调色",
+      "gradePasted_one": "已将调色粘贴到 {{count}} 个片段",
+      "gradePasted_other": "已将调色粘贴到 {{count}} 个片段"
     },
     "transitionsRemoved_one": "已移除 {{count}} 个转场：其片段相接处的帧数不足",
     "transitionsRemoved_other": "已移除 {{count}} 个转场：其片段相接处的帧数不足",
@@ -482,6 +485,13 @@
     "undoElsewhere": {
       "message": "此处没有可撤销的操作。上次修改位于 {{name}}：{{label}}",
       "openAndUndo": "打开并撤销"
+    },
+    "compoundClipDefaultName": "复合片段 {{number}}",
+    "clipBadge": {
+      "composition": "合成",
+      "sequence": "序列",
+      "compound": "复合",
+      "compoundClip": "复合片段"
     }
   }
 }

@@ -1,3 +1,4 @@
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { getNiceTickStep } from './dopesheet-helpers'
 
 export interface DopesheetRulerTickLayout {
@@ -32,15 +33,6 @@ export function getDopesheetRulerTickLayout({
   }
 }
 
-export function formatRulerSeconds(seconds: number): string {
-  if (seconds >= 60) {
-    const minutes = Math.floor(seconds / 60)
-    const remainder = seconds - minutes * 60
-    return `${minutes}:${remainder.toFixed(1).padStart(4, '0')}`
-  }
-  return `${seconds.toFixed(seconds < 10 ? 2 : 1)}s`
-}
-
 export function formatDopesheetRulerCanvasLabel(
   frame: number,
   fps: number,
@@ -48,5 +40,5 @@ export function formatDopesheetRulerCanvasLabel(
 ): string {
   if (rulerUnit === 'frames' || fps <= 0) return String(Math.round(frame))
 
-  return formatRulerSeconds(frame / fps)
+  return formatTimecodeCompact(Math.max(0, Math.round(frame)), fps)
 }

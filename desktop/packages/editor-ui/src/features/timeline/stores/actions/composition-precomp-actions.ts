@@ -1,4 +1,5 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import { i18n } from '@/i18n'
 import type { AudioItem, CompositionItem, TimelineItem, TimelineTrack } from '@/types/timeline'
 import {
   createClassicTrack,
@@ -303,6 +304,29 @@ function getPreCompEditorKind(
   return activeComposition?.editorKind === 'composite-2d' ? 'composite-2d' : 'sequence'
 }
 
+export function resolveDefaultPreCompName(
+  selectedItems: readonly TimelineItem[],
+  existingCompositionCount: number,
+): string {
+  if (selectedItems.length === 1) {
+    const label = selectedItems[0]?.label?.trim()
+    if (label) return label
+  } else if (selectedItems.length === 2) {
+    const [first, second] = selectedItems
+    const linked =
+      Boolean(first?.linkedGroupId) &&
+      first?.linkedGroupId === second?.linkedGroupId &&
+      (first?.type === 'audio') !== (second?.type === 'audio')
+    if (linked) {
+      const visual = first?.type === 'audio' ? second : first
+      const audio = first?.type === 'audio' ? first : second
+      const label = visual?.label?.trim() || audio?.label?.trim()
+      if (label) return label
+    }
+  }
+  return i18n.t('timeline.compoundClipDefaultName', { number: existingCompositionCount + 1 })
+}
+
 function buildPreComp(
   context: CreatePreCompContext,
   name: string | undefined,
@@ -321,9 +345,16 @@ function buildPreComp(
     subCompTracks[0]!.id,
   )
   const selectedItemIds = new Set(context.selectedIds)
+  const trimmedName = name?.trim()
   const composition: SubComposition = {
     id: crypto.randomUUID(),
-    name: name ?? `Compound Clip ${useCompositionsStore.getState().compositions.length + 1}`,
+    name:
+      trimmedName && trimmedName.length > 0
+        ? trimmedName
+        : resolveDefaultPreCompName(
+            context.selectedItems,
+            useCompositionsStore.getState().compositions.length,
+          ),
     editorKind: getPreCompEditorKind(options, context.activeCompositionId),
     items: subCompItems,
     tracks: subCompTracks,

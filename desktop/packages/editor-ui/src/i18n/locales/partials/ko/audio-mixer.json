@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "오토메이션 모드",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read: 채널이 오토메이션 레인을 재생합니다.",
-      "touchHint": "Touch: 재생 중에 페이더나 팬을 움직이면 손을 뗄 때까지 레인에 덮어써서 기록합니다.",
+      "read": "읽기",
+      "touch": "터치",
+      "readHint": "읽기: 채널이 오토메이션 레인을 재생합니다.",
+      "touchHint": "터치: 재생 중에 페이더나 팬을 움직이면 손을 뗄 때까지 레인에 덮어써서 기록합니다.",
       "volumeLocked": "볼륨 레인이 이 페이더를 제어합니다. Touch로 바꾸고 재생하면 덮어써서 기록할 수 있고, 레인을 지울 수도 있습니다.",
       "panLocked": "팬 레인이 이 컨트롤을 제어합니다. Touch로 바꾸고 재생하면 덮어써서 기록할 수 있고, 레인을 지울 수도 있습니다.",
       "clearVolume": "볼륨 오토메이션 지우기",
@@ -169,6 +169,12 @@
         "truePeakGuard": "TP 상한",
         "apply": "라우드니스 정규화"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "솔로 {{name}}",
+    "muteTrack": "음소거 {{name}}",
+    "muteMaster": "마스터 음소거",
+    "tuckMixer": "믹서 접기",
+    "noAudioTracks": "오디오 트랙 없음"
   }
 }

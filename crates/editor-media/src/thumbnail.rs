@@ -241,6 +241,99 @@ fn read_with_fallback<T>(
     }
 }
 
+fn resize_rgba8(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Result<Vec<u8>, DecodeError> {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return Err(plain_error(
+            "thumbnail",
+            format!("invalid image dimensions {src_w}x{src_h} -> {dst_w}x{dst_h}"),
+        ));
+    }
+    let expected_len = (src_w as usize)
+        .checked_mul(src_h as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| plain_error("thumbnail", "image dimensions overflow"))?;
+    if src.len() != expected_len {
+        return Err(plain_error(
+            "thumbnail",
+            format!(
+                "truncated RGBA buffer: expected {expected_len} bytes for {src_w}x{src_h}, got {}",
+                src.len()
+            ),
+        ));
+    }
+    if src_w == dst_w && src_h == dst_h {
+        return Ok(src.to_vec());
+    }
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let mut out = vec![0u8; dw * dh * 4];
+    for dy in 0..dh {
+        let sy_f = if dh > 1 {
+            (dy as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5
+        } else {
+            0.0
+        };
+        let sy0 = (sy_f.floor().max(0.0) as usize).min(sh.saturating_sub(1));
+        let sy1 = (sy0 + 1).min(sh.saturating_sub(1));
+        let fy = (sy_f - sy0 as f32).clamp(0.0, 1.0);
+        for dx in 0..dw {
+            let sx_f = if dw > 1 {
+                (dx as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5
+            } else {
+                0.0
+            };
+            let sx0 = (sx_f.floor().max(0.0) as usize).min(sw.saturating_sub(1));
+            let sx1 = (sx0 + 1).min(sw.saturating_sub(1));
+            let fx = (sx_f - sx0 as f32).clamp(0.0, 1.0);
+            let sample = |x: usize, y: usize| -> [f32; 4] {
+                let i = (y * sw + x) * 4;
+                let a = src[i + 3] as f32 / 255.0;
+                [
+                    (src[i] as f32 / 255.0) * a,
+                    (src[i + 1] as f32 / 255.0) * a,
+                    (src[i + 2] as f32 / 255.0) * a,
+                    a,
+                ]
+            };
+            let p00 = sample(sx0, sy0);
+            let p10 = sample(sx1, sy0);
+            let p01 = sample(sx0, sy1);
+            let p11 = sample(sx1, sy1);
+            let w00 = (1.0 - fx) * (1.0 - fy);
+            let w10 = fx * (1.0 - fy);
+            let w01 = (1.0 - fx) * fy;
+            let w11 = fx * fy;
+            let pr = p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11;
+            let pg = p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11;
+            let pb = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
+            let pa = (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11).clamp(0.0, 1.0);
+            let (r, g, b) = if pa > 1e-6 {
+                (
+                    (pr / pa).clamp(0.0, 1.0),
+                    (pg / pa).clamp(0.0, 1.0),
+                    (pb / pa).clamp(0.0, 1.0),
+                )
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+            let dst = (dy * dw + dx) * 4;
+            out[dst] = (r * 255.0 + 0.5) as u8;
+            out[dst + 1] = (g * 255.0 + 0.5) as u8;
+            out[dst + 2] = (b * 255.0 + 0.5) as u8;
+            out[dst + 3] = (pa * 255.0 + 0.5) as u8;
+        }
+    }
+    Ok(out)
+}
+
 pub fn extract_thumbnail(
     path: &Path,
     at_seconds: f64,
@@ -251,6 +344,21 @@ pub fn extract_thumbnail(
         let (rgba, (width, height)) = crate::svg::read_svg_fitted(path, max_width, max_height)
             .map_err(|e| plain_error("thumbnail", e))?;
         let png = encode_rgba8_png(width, height, &rgba)?;
+        return Ok(EncodedImage { width, height, png });
+    }
+    if crate::picture::is_picture(path) {
+        let (rgba, (src_w, src_h)) =
+            crate::picture::read_picture_for_target(path, Some((max_width, max_height)))
+                .map_err(|e| plain_error("thumbnail", e))?;
+        if src_w == 0 || src_h == 0 {
+            return Err(plain_error(
+                "thumbnail",
+                "decoded image has zero dimensions",
+            ));
+        }
+        let (width, height) = fit_bounds(src_w, src_h, max_width, max_height);
+        let resized = resize_rgba8(&rgba, src_w, src_h, width, height)?;
+        let png = encode_rgba8_png(width, height, &resized)?;
         return Ok(EncodedImage { width, height, png });
     }
     read_with_fallback(path, |dec| {
@@ -302,10 +410,21 @@ pub fn extract_filmstrip(
         .map(|w| (w[1].1 - w[0].1).max(0.0))
         .fold(f64::INFINITY, f64::min);
 
-    let keyframes_only = gop > 0.0 && min_gap >= gop * 1.5;
+    let keyframes_only = indexed.len() >= 2 && gop > 0.0 && min_gap >= gop * 1.5;
     read_with_fallback(path, |mut dec| {
-        dec.set_skip_nonkey(keyframes_only);
-        tiles(dec, &indexed, tile_width, tile_height, out_dir)
+        // Always decode the first requested tile accurately (single-tile exact start
+        // requests and the first tile of a trimmed strip must not snap back to a prior
+        // keyframe in a black leader or previous shot). Sparse multi-tile strips can
+        // skip non-keyframes for subsequent tiles.
+        dec.set_skip_nonkey(false);
+        tiles(
+            dec,
+            &indexed,
+            tile_width,
+            tile_height,
+            out_dir,
+            keyframes_only,
+        )
     })
 }
 
@@ -315,9 +434,13 @@ fn tiles(
     tile_width: u32,
     tile_height: u32,
     out_dir: Option<&Path>,
+    keyframes_only_after_first: bool,
 ) -> Result<Vec<FilmstripTile>, DecodeError> {
     let mut tiles = Vec::with_capacity(ascending.len());
-    for &(orig_idx, ts) in ascending {
+    for (step, &(orig_idx, ts)) in ascending.iter().enumerate() {
+        if step == 1 && keyframes_only_after_first {
+            dec.set_skip_nonkey(true);
+        }
         let Some(frame) = dec.sample_at(ts)? else {
             continue;
         };
@@ -349,6 +472,36 @@ fn tiles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resize_rgba8_rejects_zero_dimensions_and_truncated_buffers() {
+        assert!(resize_rgba8(&[], 0, 0, 1, 1).is_err());
+        assert!(resize_rgba8(&[255; 8], 2, 2, 1, 1).is_err());
+        assert!(resize_rgba8(&[255; 16], 2, 2, 0, 2).is_err());
+        let dir =
+            std::env::temp_dir().join(format!("editor-media-corrupt-png-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let corrupt = dir.join("corrupt.png");
+        std::fs::write(&corrupt, b"\x89PNG\r\n\x1a\ntruncated").expect("write");
+        assert!(extract_thumbnail(&corrupt, 0.0, 320, 320).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn single_tile_filmstrip_decodes_exact_nonkey_frame() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let at_zero = extract_thumbnail(&fixture, 0.0, 160, 90).expect("extract_thumbnail 0.0");
+        let at_mid = extract_thumbnail(&fixture, 0.3, 160, 90).expect("extract_thumbnail 0.3");
+        assert_ne!(at_zero.png, at_mid.png);
+        let tiles = extract_filmstrip(&fixture, &[0.3], 160, 90, None).expect("extract_filmstrip");
+        assert_eq!(tiles.len(), 1);
+        assert_eq!(
+            tiles[0].png, at_mid.png,
+            "single-tile filmstrip must decode exact non-keyframe instead of prior keyframe"
+        );
+    }
 
     #[test]
     fn a_stream_the_hardware_refuses_after_a_jump_still_gets_its_pictures() {
@@ -446,6 +599,45 @@ mod tests {
             left_over_tmps.is_empty(),
             "leftover tmp files: {left_over_tmps:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_image_thumbnails_preserving_alpha_and_aspect() {
+        let dir =
+            std::env::temp_dir().join(format!("editor-media-img-thumb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+
+        // 400x200 PNG: left half opaque red, right half fully transparent.
+        let mut rgba = vec![0u8; 400 * 200 * 4];
+        for y in 0..200 {
+            for x in 0..200 {
+                let i = (y * 400 + x) * 4;
+                rgba[i] = 240;
+                rgba[i + 1] = 40;
+                rgba[i + 2] = 20;
+                rgba[i + 3] = 255;
+            }
+        }
+        let png_path = dir.join("overlay.png");
+        crate::picture::write_rgba8_png(&png_path, 400, 200, &rgba).expect("write png");
+
+        let thumb = extract_thumbnail(&png_path, 0.0, 160, 160).expect("extract png thumbnail");
+        assert_eq!((thumb.width, thumb.height), (160, 80));
+        assert!(thumb.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let out_path = dir.join("decoded.png");
+        std::fs::write(&out_path, &thumb.png).expect("write thumb");
+        let (decoded, dim) = crate::picture::read_png(&out_path).expect("read thumb png");
+        assert_eq!(dim, (160, 80));
+        // Left side pixel is opaque red
+        let left_px = (40 * 160 + 20) * 4;
+        assert!(decoded[left_px] > 220 && decoded[left_px + 3] == 255);
+        // Right side pixel remains transparent
+        let right_px = (40 * 160 + 140) * 4;
+        assert_eq!(decoded[right_px + 3], 0);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

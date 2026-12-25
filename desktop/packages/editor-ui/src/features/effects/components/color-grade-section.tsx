@@ -16,9 +16,9 @@ import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
 import type { ItemEffect } from '@/types/effects'
 import {
-  copyGradeFromItem,
+  copyGradeWithFeedback,
   getActiveSessionCompositionId,
-  pasteGradeToItems,
+  pasteGradeWithFeedback,
   removeEffect,
   setItemEffects,
   toggleEffect,
@@ -339,11 +339,11 @@ export const ColorGradeSection = memo(function ColorGradeSection({
 
   const handleCopyGrade = useCallback(() => {
     const sourceItem = visualItems.find(itemHasGrade)
-    if (sourceItem) copyGradeFromItem(sourceItem.id)
+    if (sourceItem) copyGradeWithFeedback(sourceItem.id)
   }, [visualItems])
 
   const handlePasteGrade = useCallback(() => {
-    if (pasteGradeToItems(itemIds)) queueMicrotask(() => clearPreview())
+    if (pasteGradeWithFeedback(itemIds)) queueMicrotask(() => clearPreview())
   }, [clearPreview, itemIds])
 
   const wheelsDefinition = getGpuEffect('gpu-color-wheels')

@@ -697,7 +697,10 @@
       "floatMixer": "ミキサーをフロート",
       "panelMode": "パネルモード",
       "audioMeter": "オーディオメーター",
-      "audioMixer": "オーディオミキサー"
+      "audioMixer": "オーディオミキサー",
+      "idle": "待機中",
+      "scanning": "解析中",
+      "skim": "スキム"
     },
     "videoSection": {
       "cropBottom": "下をクロップ",
@@ -1129,6 +1132,78 @@
       "otherVersionKept": "もう一方のバージョンはプロジェクト「{{name}}」に保存されています",
       "reloadFailed": "ディスクからプロジェクトを再読み込みできませんでした",
       "saveConflict": "プロジェクトはディスク上で更新されています。保存前に再読み込みするか上書きを確認してください。"
+    },
+    "preview": {
+      "maskEditHint": "辺をダブルクリックしてポイントを追加。空白をドラッグして範囲選択します。",
+      "maskCorner": "コーナー",
+      "maskBezier": "ベジェ",
+      "pointCount_one": "{{count}} 点",
+      "pointCount_other": "{{count}} 点",
+      "resetScopesWidth": "カラースコープの幅をリセット"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "通常",
+        "Darken": "暗くする",
+        "Lighten": "明るくする",
+        "Contrast": "コントラスト",
+        "Inversion": "反転",
+        "Component": "コンポーネント"
+      },
+      "modes": {
+        "normal": "通常",
+        "dissolve": "ディザ合成",
+        "darken": "比較（暗）",
+        "multiply": "乗算",
+        "color-burn": "焼き込みカラー",
+        "linear-burn": "焼き込み（リニア）",
+        "lighten": "比較（明）",
+        "screen": "スクリーン",
+        "color-dodge": "覆い焼きカラー",
+        "linear-dodge": "覆い焼き（リニア・加算）",
+        "overlay": "オーバーレイ",
+        "soft-light": "ソフトライト",
+        "hard-light": "ハードライト",
+        "vivid-light": "ビビッドライト",
+        "linear-light": "リニアライト",
+        "pin-light": "ピンライト",
+        "hard-mix": "ハードミックス",
+        "difference": "差の絶対値",
+        "exclusion": "除外",
+        "subtract": "減算",
+        "divide": "除算",
+        "hue": "色相",
+        "saturation": "彩度",
+        "color": "カラー",
+        "luminosity": "輝度"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "イコライザー",
+    "windowTitle": "イコライザー - {{title}}",
+    "preset": "プリセット",
+    "custom": "カスタム",
+    "resetEq": "EQをリセット",
+    "resetBand": "{{title}}をリセット",
+    "frequency": "周波数",
+    "gain": "ゲイン",
+    "qFactor": "Q値",
+    "mixedValues": "EQ値が混在しています",
+    "curveEditorAria": "EQカーブエディター",
+    "handleAria": "{{label}} EQハンドル",
+    "turnOnTarget": "{{target}}のEQをオン",
+    "turnOffTarget": "{{target}}のEQをオフ",
+    "turnOnClip": "クリップEQをオン",
+    "turnOffClip": "クリップEQをオフ",
+    "bandNumber": "バンド {{number}}",
+    "filterType": {
+      "highPass": "ハイパス",
+      "lowPass": "ローパス",
+      "lowShelf": "ローシェルフ",
+      "highShelf": "ハイシェルフ",
+      "peak": "ピーク",
+      "notch": "ノッチ"
     }
   }
 }

@@ -21,7 +21,7 @@ export function useEditorHotkeys(callbacks: EditorHotkeyCallbacks = {}) {
         // A field keeps what was typed until it loses the focus; the save must include it.
         const field = document.activeElement
         if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
-        callbacks.onSave()
+        void Promise.resolve(callbacks.onSave()).catch(() => {})
       }
     },
     { ...HOTKEY_OPTIONS, enableOnFormTags: true },

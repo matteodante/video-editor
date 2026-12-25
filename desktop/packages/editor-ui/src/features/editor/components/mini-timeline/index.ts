@@ -1,6 +1,6 @@
 export * from './constants'
 export * from './types'
-export { resolveMiniTimelineMaxFrame, formatMiniTimelineTimecode } from './utils'
+export { resolveMiniTimelineMaxFrame } from './utils'
 export { useMiniTimelineScrub } from './use-mini-timeline-scrub'
 export { MiniTimelinePlayhead } from './mini-timeline-playhead'
 export { MiniTimelineRuler } from './mini-timeline-ruler'

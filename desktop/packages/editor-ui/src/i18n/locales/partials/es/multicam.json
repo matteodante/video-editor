@@ -45,6 +45,7 @@
       "syncing": "Sincronizando...",
       "createMulticam": "Crear multicámara",
       "flattenToTracks": "Aplanar a pistas"
-    }
+    },
+    "angleDefault": "Cám {{number}}"
   }
 }

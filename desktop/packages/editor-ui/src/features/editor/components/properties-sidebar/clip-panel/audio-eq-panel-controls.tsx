@@ -1,4 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ChevronDown, RotateCcw } from 'lucide-react'
 import {
   DropdownMenu,
@@ -154,6 +155,7 @@ export function EqOutputGainControl({
   disabled = false,
   compact = false,
 }: EqOutputGainControlProps) {
+  const { t } = useTranslation()
   const [draftValue, setDraftValue] = useState<number | null>(null)
   const resolvedValue = demixValue(value, 0)
   const displayValue = draftValue ?? resolvedValue
@@ -184,7 +186,9 @@ export function EqOutputGainControl({
         disabled && 'opacity-50',
       )}
     >
-      <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500 text-center">Gain</div>
+      <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500 text-center">
+        {t('audioEq.gain')}
+      </div>
       <div
         className={cn(
           'relative mt-1 min-h-0 flex-1 w-full touch-none select-none',
@@ -369,6 +373,7 @@ export function BandCard({
   onReset,
   children,
 }: BandCardProps) {
+  const { t } = useTranslation()
   const chrome = compact ? BAND_CARD_CHROME.compact : BAND_CARD_CHROME.full
   return (
     <section
@@ -401,8 +406,8 @@ export function BandCard({
             chrome.resetButton,
           )}
           onClick={onReset}
-          aria-label={`Reset ${title}`}
-          title={`Reset ${title}`}
+          aria-label={t('audioEq.resetBand', { title })}
+          title={t('audioEq.resetBand', { title })}
         >
           <RotateCcw className={chrome.resetIcon} />
         </button>

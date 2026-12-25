@@ -1,3 +1,5 @@
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import type { ItemEffect } from '@/types/effects'
 import {
   ANIMATION_CORE_VERSION, buildEffectAnimatableProperty, parseEffectAnimatableProperty,
@@ -100,4 +102,25 @@ export function pasteGradeToItems(itemIds: string[]): boolean {
     setItemEffects(updates)
   })
   return true
+}
+
+export function copyGradeWithFeedback(itemId: string): boolean {
+  const copied = copyGradeFromItem(itemId)
+  if (copied) {
+    toast.success(i18n.t('timeline.clipboard.gradeCopied'))
+  }
+  return copied
+}
+
+export function pasteGradeWithFeedback(itemIds: string[]): boolean {
+  const { itemById } = useItemsStore.getState()
+  const targetCount = [...new Set(itemIds)].filter((id) => {
+    const item = itemById[id]
+    return item !== undefined && item.type !== 'audio'
+  }).length
+  const pasted = pasteGradeToItems(itemIds)
+  if (pasted && targetCount > 0) {
+    toast.success(i18n.t('timeline.clipboard.gradePasted', { count: targetCount }))
+  }
+  return pasted
 }

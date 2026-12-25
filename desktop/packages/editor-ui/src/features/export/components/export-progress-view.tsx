@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Clock, Film, Hourglass } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
+import { formatDuration } from '@/shared/utils/time-utils'
 import type { ClientRenderStatus } from '../hooks/use-client-render'
-import { formatTime } from '../utils/export-format'
 import { createEtaSmootherState, updateSmoothedEta } from '../utils/export-eta'
 
 export interface ExportProgressViewProps {
@@ -99,14 +99,14 @@ export function ExportProgressView({
             <div className="flex items-center gap-2 text-sm">
               <Clock className="h-4 w-4 text-muted-foreground flex-shrink-0" />
               <span className="text-muted-foreground">{t('export.progress.elapsedLabel')}</span>
-              <span className="font-medium tabular-nums">{formatTime(elapsedSeconds)}</span>
+              <span className="font-medium tabular-nums">{formatDuration(elapsedSeconds)}</span>
             </div>
           )}
           {etaSeconds !== null && (
             <div className="flex items-center gap-2 text-sm" data-testid="export-progress-eta">
               <Hourglass className="h-4 w-4 text-muted-foreground flex-shrink-0" />
               <span className="text-muted-foreground">
-                {t('export.progress.aboutLeft', { time: formatTime(etaSeconds) })}
+                {t('export.progress.aboutLeft', { time: formatDuration(etaSeconds) })}
               </span>
             </div>
           )}

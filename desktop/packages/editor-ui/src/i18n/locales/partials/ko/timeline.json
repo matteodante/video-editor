@@ -71,7 +71,10 @@
       "duplicated_other": "클립 {{count}}개를 복제했습니다",
       "transitionCopied": "전환 설정을 복사했습니다",
       "transitionPasted": "전환 설정을 붙여넣었습니다",
-      "splitInTransition": "전환 안에서는 클립을 분할할 수 없습니다"
+      "splitInTransition": "전환 안에서는 클립을 분할할 수 없습니다",
+      "gradeCopied": "그레이딩 복사됨",
+      "gradePasted_one": "{{count}}개 클립에 그레이딩을 붙여넣었습니다",
+      "gradePasted_other": "{{count}}개 클립에 그레이딩을 붙여넣었습니다"
     },
     "transitionsRemoved_one": "전환 {{count}}개를 제거했습니다. 클립이 충분한 프레임으로 맞닿지 않습니다",
     "transitionsRemoved_other": "전환 {{count}}개를 제거했습니다. 클립이 충분한 프레임으로 맞닿지 않습니다",
@@ -482,6 +485,13 @@
     "undoElsewhere": {
       "message": "여기서는 실행 취소할 항목이 없습니다. 마지막 변경은 {{name}}에 있습니다: {{label}}",
       "openAndUndo": "열고 실행 취소"
+    },
+    "compoundClipDefaultName": "복합 클립 {{number}}",
+    "clipBadge": {
+      "composition": "컴포지션",
+      "sequence": "시퀀스",
+      "compound": "복합",
+      "compoundClip": "복합 클립"
     }
   }
 }

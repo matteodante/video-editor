@@ -1,14 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type HTMLAttributes,
-  type ReactNode,
-  type RefObject,
-} from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import {
@@ -492,7 +482,7 @@ const ChannelStrip = memo(function ChannelStrip({
                 : 'border border-transparent bg-muted/30 text-muted-foreground/60 hover:bg-secondary hover:text-foreground'
             } ${!onEqToggle ? 'pointer-events-none opacity-50' : ''}`}
             onClick={handleEqClick}
-            aria-label={`EQ ${track.name}`}
+            aria-label={t('audioMixer.eqTrack', { name: track.name })}
             aria-pressed={eqActive}
           >
             EQ
@@ -509,7 +499,7 @@ const ChannelStrip = memo(function ChannelStrip({
                 : 'bg-muted/40 text-muted-foreground/40 hover:bg-muted/70 hover:text-muted-foreground/70'
             }`}
             onClick={handleSoloClick}
-            aria-label={`Solo ${track.name}`}
+            aria-label={t('audioMixer.soloTrack', { name: track.name })}
             aria-pressed={track.solo}
           >
             S
@@ -522,7 +512,7 @@ const ChannelStrip = memo(function ChannelStrip({
                 : 'bg-muted/40 text-muted-foreground/40 hover:bg-muted/70 hover:text-muted-foreground/70'
             }`}
             onClick={handleMuteClick}
-            aria-label={`Mute ${track.name}`}
+            aria-label={t('audioMixer.muteTrack', { name: track.name })}
             aria-pressed={track.muted}
           >
             M
@@ -602,6 +592,7 @@ const BusMeter = memo(function BusMeter({
   onEqToggle,
   eqActive = false,
 }: BusMeterProps) {
+  const { t } = useTranslation()
   const leftBarRef = useRef<HTMLDivElement | null>(null)
   const rightBarRef = useRef<HTMLDivElement | null>(null)
   const dbReadoutRef = useRef<HTMLDivElement | null>(null)
@@ -794,7 +785,7 @@ const BusMeter = memo(function BusMeter({
                 : 'bg-muted/40 text-muted-foreground/40 hover:bg-muted/70 hover:text-muted-foreground/70'
             }`}
             onClick={onMuteToggle}
-            aria-label="Mute master"
+            aria-label={t('audioMixer.muteMaster')}
             aria-pressed={muted}
           >
             M
@@ -970,6 +961,7 @@ const MixerBody = memo(function MixerBody({
   onBusEqToggle,
   busEqEnabled,
 }: MixerBodyProps) {
+  const { t } = useTranslation()
   const stripPx = expanded ? 68 : 52
   const MIN_EMPTY_WIDTH = 80
   const naturalWidth = tracks.length > 0 ? tracks.length * stripPx + 2 : MIN_EMPTY_WIDTH
@@ -1024,7 +1016,7 @@ const MixerBody = memo(function MixerBody({
       {tracks.length > 0 && (
         <button
           type="button"
-          aria-label="Tuck mixer"
+          aria-label={t('audioMixer.tuckMixer')}
           aria-pressed={isTucked}
           className="w-[5px] shrink-0 flex items-center justify-center cursor-col-resize select-none group border-0 bg-transparent p-0"
           onPointerDown={handlePointerDown}
@@ -1072,7 +1064,7 @@ const MixerBody = memo(function MixerBody({
 
           {tracks.length === 0 && (
             <div className="flex-1 flex items-center justify-center text-[10px] text-muted-foreground/40">
-              No audio tracks
+              {t('audioMixer.noAudioTracks')}
             </div>
           )}
         </div>

@@ -160,11 +160,11 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
 }) {
   const mediaSkimPreviewMediaId = useEditorStore((s) => s.mediaSkimPreviewMediaId)
   const mediaSkimPreviewFrame = useEditorStore((s) => s.mediaSkimPreviewFrame)
-  const compoundClipSkimPreviewCompositionId = useEditorStore(
-    (s) => s.compoundClipSkimPreviewCompositionId,
-  )
+  const compoundClipSkimPreviewCompositionId = useEditorStore((s) => s.compoundClipSkimPreviewCompositionId)
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const compoundClipSkimPreviewFrame = useEditorStore((s) => s.compoundClipSkimPreviewFrame)
-  const skimPreviewOverlay = compoundClipSkimPreviewCompositionId ? (
+  const skimPreviewOverlay =
+    compoundClipSkimPreviewCompositionId && compoundClipSkimPreviewCompositionId !== activeCompositionId ? (
     <Suspense fallback={null}>
       <LazyInlineCompositionPreview
         compositionId={compoundClipSkimPreviewCompositionId}
@@ -798,7 +798,7 @@ export const PreviewArea = memo(function PreviewArea({
                     {t('editor.shapeSection.editPath')}
                   </span>
                   <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
-                    {displayedEditVertexCount} {displayedEditVertexCount === 1 ? 'point' : 'points'}
+                    {t('editor.preview.pointCount', { count: displayedEditVertexCount })}
                   </span>
                 </div>
                 <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -807,7 +807,7 @@ export const PreviewArea = memo(function PreviewArea({
               </div>
               <div className="flex flex-shrink-0 items-center gap-2">
                 <span className="hidden text-[11px] text-muted-foreground xl:inline">
-                  Double-click an edge to add a point. Drag empty space to box-select points.
+                  {t('editor.preview.maskEditHint')}
                 </span>
                 <span className="hidden text-[11px] text-muted-foreground 2xl:inline">
                   {selectedVertexHint}
@@ -820,7 +820,7 @@ export const PreviewArea = memo(function PreviewArea({
                   disabled={!hasSelectedVertex}
                   onClick={() => requestConvertSelectedVertex('corner')}
                 >
-                  Corner
+                  {t('editor.preview.maskCorner')}
                 </Button>
                 <Button
                   type="button"
@@ -830,7 +830,7 @@ export const PreviewArea = memo(function PreviewArea({
                   disabled={!hasSelectedVertex}
                   onClick={() => requestConvertSelectedVertex('bezier')}
                 >
-                  Bezier
+                  {t('editor.preview.maskBezier')}
                 </Button>
                 <Button
                   type="button"
@@ -884,8 +884,8 @@ export const PreviewArea = memo(function PreviewArea({
               onMouseDown={handleScopesSplitDragStart}
               onReset={handleResetScopesSplit}
               showReset={Math.abs(displayedScopesSplitPercent - scopesResetPercent) > 0.5}
-              resetLabel="Reset color scopes width"
-              resetTooltip="Reset Color Scopes Width"
+              resetLabel={t('editor.preview.resetScopesWidth')}
+              resetTooltip={t('editor.preview.resetScopesWidth')}
             />
           </InteractionLockRegion>
           <InteractionLockRegion

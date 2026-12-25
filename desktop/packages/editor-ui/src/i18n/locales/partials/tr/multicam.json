@@ -45,6 +45,7 @@
       "syncing": "Senkronize ediliyor...",
       "createMulticam": "Çoklu Kamera Oluştur",
       "flattenToTracks": "İzlere Düzleştir"
-    }
+    },
+    "angleDefault": "Kam {{number}}"
   }
 }

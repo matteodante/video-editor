@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n'
 import { createDefaultCamera3D, type Camera3DState } from '@/features/editor/deps/preview'
 import {
   LIGHT3D_KINDS,
@@ -42,7 +43,10 @@ function asFiniteNumber(raw: unknown, fallback: number): number {
 
 export function hydrateCamera3D(raw: unknown): SceneCamera | null {
   if (!isRecord(raw) || typeof raw.id !== 'string') return null
-  const name = typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : 'Camera'
+  const name =
+    typeof raw.name === 'string' && raw.name.length > 0
+      ? raw.name
+      : i18n.t('scene3d.cameraFallbackName')
   const base = createDefaultCamera3D(raw.id, name)
   const dofRaw = isRecord(raw.dof) ? raw.dof : null
   return {

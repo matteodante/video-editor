@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} Clips dupliziert",
       "transitionCopied": "Übergangseinstellungen kopiert",
       "transitionPasted": "Übergangseinstellungen eingefügt",
-      "splitInTransition": "Ein Clip kann nicht innerhalb eines Übergangs geteilt werden"
+      "splitInTransition": "Ein Clip kann nicht innerhalb eines Übergangs geteilt werden",
+      "gradeCopied": "Farbkorrektur kopiert",
+      "gradePasted_one": "Farbkorrektur auf {{count}} Clip eingefügt",
+      "gradePasted_other": "Farbkorrektur auf {{count}} Clips eingefügt"
     },
     "transitionsRemoved_one": "{{count}} Übergang entfernt: Seine Clips treffen nicht mehr mit genug Frames aufeinander",
     "transitionsRemoved_other": "{{count}} Übergänge entfernt: Ihre Clips treffen nicht mehr mit genug Frames aufeinander",
@@ -482,6 +485,13 @@
     "undoElsewhere": {
       "message": "Hier gibt es nichts rückgängig zu machen. Die letzte Änderung war in {{name}}: {{label}}",
       "openAndUndo": "Öffnen und rückgängig"
+    },
+    "compoundClipDefaultName": "Zusammengesetzter Clip {{number}}",
+    "clipBadge": {
+      "composition": "Komposition",
+      "sequence": "Sequenz",
+      "compound": "Zusammengesetzt",
+      "compoundClip": "Zusammengesetzter Clip"
     }
   }
 }

@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "自动化模式",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read：通道播放其自动化通道线。",
-      "touchHint": "Touch：播放时移动推子或声像，会在松开之前覆盖录制到通道线上。",
+      "read": "读取",
+      "touch": "触控",
+      "readHint": "读取：通道播放其自动化通道线。",
+      "touchHint": "触控：播放时移动推子或声像，会在松开之前覆盖录制到通道线上。",
       "volumeLocked": "音量自动化正在控制此推子。切换到 Touch 并播放即可覆盖录制，或清除该自动化。",
       "panLocked": "声像自动化正在控制此控件。切换到 Touch 并播放即可覆盖录制，或清除该自动化。",
       "clearVolume": "清除音量自动化",
@@ -169,6 +169,12 @@
         "truePeakGuard": "真峰值上限",
         "apply": "标准化响度"
       }
-    }
+    },
+    "eqTrack": "均衡器 {{name}}",
+    "soloTrack": "独奏 {{name}}",
+    "muteTrack": "静音 {{name}}",
+    "muteMaster": "主输出静音",
+    "tuckMixer": "收起混音器",
+    "noAudioTracks": "没有音频轨道"
   }
 }

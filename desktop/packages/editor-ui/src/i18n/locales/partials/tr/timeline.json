@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} klip çoğaltıldı",
       "transitionCopied": "Geçiş ayarları kopyalandı",
       "transitionPasted": "Geçiş ayarları yapıştırıldı",
-      "splitInTransition": "Klip bir geçişin içinde bölünemez"
+      "splitInTransition": "Klip bir geçişin içinde bölünemez",
+      "gradeCopied": "Renk düzenleme kopyalandı",
+      "gradePasted_one": "Renk düzenleme {{count}} klibe yapıştırıldı",
+      "gradePasted_other": "Renk düzenleme {{count}} klibe yapıştırıldı"
     },
     "transitionsRemoved_one": "{{count}} geçiş kaldırıldı: klipleri artık yeterli kareyle birleşmiyor",
     "transitionsRemoved_other": "{{count}} geçiş kaldırıldı: klipleri artık yeterli kareyle birleşmiyor",
@@ -482,6 +485,13 @@
     "undoElsewhere": {
       "message": "Burada geri alınacak işlem yok. Son değişiklik {{name}} içindeydi: {{label}}",
       "openAndUndo": "Aç ve geri al"
+    },
+    "compoundClipDefaultName": "Bileşik Klip {{number}}",
+    "clipBadge": {
+      "composition": "Kompozisyon",
+      "sequence": "Sekans",
+      "compound": "Bileşik",
+      "compoundClip": "Bileşik Klip"
     }
   }
 }

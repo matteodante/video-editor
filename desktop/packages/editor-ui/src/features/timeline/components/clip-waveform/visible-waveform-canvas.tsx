@@ -347,6 +347,26 @@ export const VisibleWaveformCanvas = memo(function VisibleWaveformCanvas({
     width,
   ])
 
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const forceRepaint = () => {
+      const prev = lastDrawRef.current
+      if (!prev) return
+      lastDrawRef.current = null
+      redrawGeometryRef.current({ left: prev.left, width: prev.width })
+    }
+    const handleVisibilityChange = () => {
+      if (!document.hidden) forceRepaint()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    canvas.addEventListener('contextrestored', forceRepaint)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      canvas.removeEventListener('contextrestored', forceRepaint)
+    }
+  }, [])
+
   return (
     <canvas ref={canvasRef} className="absolute top-0 pointer-events-none" aria-hidden="true" />
   )

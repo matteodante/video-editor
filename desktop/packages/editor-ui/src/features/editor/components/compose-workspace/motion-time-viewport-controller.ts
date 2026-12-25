@@ -1,3 +1,4 @@
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import {
   KEYFRAME_DIAMOND_RENDERED_WIDTH_PX,
   KEYFRAME_EDGE_INSET,
@@ -211,9 +212,7 @@ function zoomMotionTimeViewport(
 }
 
 export function formatFrameTime(frame: number, fps: number): string {
-  const seconds = frame / Math.max(1, fps)
-  if (seconds < 10) return `${seconds.toFixed(1)}s`
-  return `${Math.round(seconds)}s`
+  return formatTimecodeCompact(Math.max(0, Math.round(frame)), Math.max(1, fps))
 }
 
 export interface MotionTimeViewportControllerDeps {

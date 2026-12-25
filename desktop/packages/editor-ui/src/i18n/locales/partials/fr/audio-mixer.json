@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "Mode d'automation",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read : la tranche lit ses couloirs d’automation.",
-      "touchHint": "Touch : pendant la lecture, déplacer le fader ou le panoramique enregistre sur le couloir jusqu’à ce que vous relâchiez.",
+      "read": "Lecture",
+      "touch": "Toucher",
+      "readHint": "Lecture : la tranche lit ses couloirs d’automation.",
+      "touchHint": "Toucher : pendant la lecture, déplacer le fader ou le panoramique enregistre sur le couloir jusqu’à ce que vous relâchiez.",
       "volumeLocked": "Le couloir de volume pilote ce fader. Passez en Touch et lancez la lecture pour enregistrer par-dessus, ou effacez le couloir.",
       "panLocked": "Le couloir de panoramique pilote cette commande. Passez en Touch et lancez la lecture pour enregistrer par-dessus, ou effacez le couloir.",
       "clearVolume": "Effacer l'automation du volume",
@@ -169,6 +169,12 @@
         "truePeakGuard": "Plafond TP",
         "apply": "Normaliser la sonie"
       }
-    }
+    },
+    "eqTrack": "ÉQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Muet {{name}}",
+    "muteMaster": "Couper le master",
+    "tuckMixer": "Replier le mixeur",
+    "noAudioTracks": "Aucune piste audio"
   }
 }

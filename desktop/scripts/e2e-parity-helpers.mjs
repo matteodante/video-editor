@@ -87,18 +87,19 @@ export async function clickTimelineItem(cdp, itemId, doubleClick = false) {
   const readRect = (scroll) => cdp.evalValue(`(() => {
     const el = document.querySelector('[data-timeline-item][data-item-id="${itemId}"]')
     if (!el) return null
-    if (${scroll}) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+    if (${scroll}) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     const r = el.getBoundingClientRect()
     if (r.width <= 4 || r.height <= 4) return null
     const x = r.left + r.width / 2, y = r.top + r.height / 2
     return el.contains(document.elementFromPoint(x, y)) ? { ...r.toJSON(), x, y } : null
   })()`)
   // A workspace switch restores the track divider after the first DOM layout.
-  // Wait for that scroll to be painted before choosing the mouse coordinates.
+  // Wait for layout + paint to settle via rAF (never a clipped screenshot, which
+  // evicts Chromium GPU-accelerated 2D canvas tiles outside the clip rect).
   const rect = await waitFor(`settled timeline item ${itemId}`, async () => {
     const first = await readRect(true)
     if (!first) return null
-    await cdp.send('Page.captureScreenshot', { clip: { x: first.x, y: first.y, width: 1, height: 1, scale: 1 } })
+    await cdp.evalValue(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`)
     await sleep(80)
     const settled = await readRect(false)
     return settled && settled.x === first.x && settled.y === first.y ? settled : null

@@ -633,11 +633,11 @@ class MediaLibraryService {
     )
 
     let thumbnailBlob = thumbnail
-    if (!thumbnailBlob && resolvedMimeType === 'image/svg+xml') {
+    if (!thumbnailBlob && resolvedMimeType.startsWith('image/')) {
       try {
         thumbnailBlob = await generateThumbnail(file, { maxSize: 320, quality: 0.6 })
       } catch (error) {
-        logger.warn('Failed to generate SVG thumbnail on main thread:', error)
+        logger.warn('Failed to generate image thumbnail on main thread:', error)
       }
     }
 
@@ -1082,11 +1082,11 @@ class MediaLibraryService {
     )
 
     let thumbnailBlob = thumbnail
-    if (!thumbnailBlob && resolvedMimeType === 'image/svg+xml') {
+    if (!thumbnailBlob && resolvedMimeType.startsWith('image/')) {
       try {
         thumbnailBlob = await generateThumbnail(file, { maxSize: 320, quality: 0.6 })
       } catch (error) {
-        logger.warn('Failed to generate SVG thumbnail on main thread:', error)
+        logger.warn('Failed to generate image thumbnail on main thread:', error)
       }
     }
     if (thumbnailBlob) {

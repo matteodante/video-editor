@@ -366,6 +366,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/engine-source.ts` | `v2` | the absolute path the engine opens a media file at, for transcription, beats and scene cuts |
 | `desktop/packages/editor-ui/src/studio/{beats/mark,smooth-edit/plan}.test.ts` | `v2` | Vitest specs for beat markers and for shots cut on the bars of a song |
+| `desktop/packages/editor-ui/src/studio/looks/clip-look.test.ts` | `v2` | Vitest specs for hydrating LUT tables onto clips that carry only a look id |
 | `desktop/packages/editor-ui/src/studio/export/export-profiles.json`, `desktop/packages/editor-ui/src/studio/export/presets.test.ts` | `v2` | shared UI/CLI export profile table and preset resolution parity tests |
 | `desktop/packages/editor-ui/src/studio/ask-engine.ts` | `v2` | the one way a media file is handed to the native engine for an analysis (beats, scene cuts) |
 | `desktop/packages/editor-ui/src/studio/scenes/` | `v2` | Detect Scenes & Split: the engine's hard cuts put on the frames a clip changes picture at, whatever its trim, speed or direction, and their Vitest specs |
@@ -915,12 +916,19 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/components/replace-media-dialog.tsx` | `v2` | timeline media-replacement picker dialog host |
 | `desktop/packages/editor-ui/src/features/media-library/utils/media-display-name.ts` | `v2` | library display-name rename (preserving disk `fileName`) and native folder reveal helpers |
 | `desktop/packages/editor-ui/src/features/media-library/components/media-card-file-actions.tsx` | `v2` | media card context-menu groups, rename title field, and folder-reveal actions split from `media-card.tsx` |
+| `desktop/packages/editor-ui/src/features/media-library/utils/lazy-image-thumbnail.ts` | `v2` | lazy on-card thumbnail generation for image media added without a stored thumbnail |
+| `desktop/packages/editor-ui/src/features/media-library/utils/lazy-image-thumbnail.test.ts` | `v2` | Vitest specs for lazy image thumbnail generation and deduplication |
+| `desktop/packages/editor-ui/src/features/editor/components/mini-timeline/clip-start-frame-cache.ts` | `v2` | exact trimmed start-frame tile extractor and LRU cache for mini-timeline clips |
+| `desktop/packages/editor-ui/src/features/editor/components/mini-timeline/clip-start-frame-cache.test.ts` | `v2` | Vitest specs for exact trimmed clip start-frame extraction and fallback bounds |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-precomp-name.test.ts` | `v2` | Vitest specs for single-clip, linked A/V, and localized default compound clip names |
+| `desktop/packages/editor-ui/src/features/editor/components/ui-polish-slice3b.test.tsx` | `v2` | Vitest specs for Slice 3B UI polish (4K template, text align flex, Color ruler timecode, grade copy/paste toasts, live warp slider) |
 | `desktop/packages/editor-ui/src/features/export/utils/export-eta.ts` | `v2` | EMA-smoothed remaining-time estimator for export progress |
 | `desktop/packages/editor-ui/src/features/timeline/stores/playhead-clamp.ts` | `v2` | post-edit playhead clamping when a committed edit shortens the active timeline |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-undo-elsewhere.ts` | `v2` | cross-timeline undo target resolver, notice toast, and open-and-undo action |
 | `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux.test.tsx` | `v2` | Vitest unit and component specs for Slice 2B timeline, media, and export human UX features |
 | `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux-regressions.test.tsx` | `v2` | Vitest regression specs for linked-audio replace media, speed graph layout, sync-lock notice, ETA dedup, and cross-timeline undo |
 | `desktop/scripts/e2e-timeline-ux.mjs` | `v2` | hidden Electron CDP E2E suite for track auto-fit, go-to-time, Q/W trims, cross-timeline undo, export reveal, keyframe zoom, and speed panel UX |
+| `desktop/scripts/e2e-ui-polish.mjs` | `v2` | hidden Electron CDP E2E suite for PNG thumbnails, 4K template, Tools menu imports, Null inspector, narrow text align, draft inputs, Color UX, root project cover, and live paint/Motion checks |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-beat-model.sh` | `v2` | fetches the pinned "Beat This!" small ONNX model and its licence into `vendor/models/beat-this-small/`, checking each SHA-256 |

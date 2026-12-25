@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} 個のクリップを複製しました",
       "transitionCopied": "トランジションの設定をコピーしました",
       "transitionPasted": "トランジションの設定をペーストしました",
-      "splitInTransition": "トランジションの中ではクリップを分割できません"
+      "splitInTransition": "トランジションの中ではクリップを分割できません",
+      "gradeCopied": "グレーディングをコピーしました",
+      "gradePasted_one": "{{count}}件のクリップにグレーディングを貼り付けました",
+      "gradePasted_other": "{{count}}件のクリップにグレーディングを貼り付けました"
     },
     "transitionsRemoved_one": "{{count}} 個のトランジションを削除しました。クリップが十分なフレームで接しなくなりました",
     "transitionsRemoved_other": "{{count}} 個のトランジションを削除しました。クリップが十分なフレームで接しなくなりました",
@@ -482,6 +485,13 @@
     "undoElsewhere": {
       "message": "ここでは元に戻す操作はありません。最後の変更は {{name}} です: {{label}}",
       "openAndUndo": "開いて元に戻す"
+    },
+    "compoundClipDefaultName": "複合クリップ {{number}}",
+    "clipBadge": {
+      "composition": "コンポジション",
+      "sequence": "シーケンス",
+      "compound": "複合",
+      "compoundClip": "複合クリップ"
     }
   }
 }

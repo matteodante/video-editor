@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "Modo de automatización",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read: el canal reproduce sus carriles de automatización.",
-      "touchHint": "Touch: durante la reproducción, mover el fader o el panorama graba sobre el carril hasta que lo sueltes.",
+      "read": "Lectura",
+      "touch": "Toque",
+      "readHint": "Lectura: el canal reproduce sus carriles de automatización.",
+      "touchHint": "Toque: durante la reproducción, mover el fader o el panorama graba sobre el carril hasta que lo sueltes.",
       "volumeLocked": "El carril de volumen controla este fader. Cambia a Touch y reproduce para grabar encima, o borra el carril.",
       "panLocked": "El carril de panorama controla este control. Cambia a Touch y reproduce para grabar encima, o borra el carril.",
       "clearVolume": "Borrar la automatización de volumen",
@@ -169,6 +169,12 @@
         "truePeakGuard": "Techo TP",
         "apply": "Normalizar sonoridad"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Silenciar {{name}}",
+    "muteMaster": "Silenciar máster",
+    "tuckMixer": "Contraer mezclador",
+    "noAudioTracks": "Sin pistas de audio"
   }
 }

@@ -415,6 +415,8 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
   const pointStrokeWidth = (1.5 * pointScreenScale) / Math.max(pointScaleX, pointScaleY)
   const channelControls = (
     <div
+      role="group"
+      aria-label={t('effects.curves.channel')}
       className={cn(
         'flex items-center',
         isDock
@@ -467,10 +469,7 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
 
       {showBody &&
         (isDock ? (
-          <div className="flex h-7 shrink-0 items-center justify-between gap-1 overflow-hidden px-1.5">
-            <span className="hidden min-w-0 truncate text-[11px] text-muted-foreground 2xl:inline">
-              {t('effects.curves.channel')}
-            </span>
+          <div className="flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden px-1.5">
             {channelControls}
           </div>
         ) : (

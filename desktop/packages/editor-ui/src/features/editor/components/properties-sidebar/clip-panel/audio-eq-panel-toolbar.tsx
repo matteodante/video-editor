@@ -1,4 +1,5 @@
 import { RotateCcw } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -58,6 +59,7 @@ interface EqResetButtonProps {
 }
 
 function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
+  const { t } = useTranslation()
   if (compact) {
     return (
       <Button
@@ -69,7 +71,7 @@ function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
         )}
         onClick={onReset}
         disabled={disabled}
-        aria-label="Reset EQ"
+        aria-label={t('audioEq.resetEq')}
       >
         <RotateCcw className="h-3 w-3" />
       </Button>
@@ -86,7 +88,7 @@ function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
       onClick={onReset}
       disabled={disabled}
     >
-      Reset EQ
+      {t('audioEq.resetEq')}
     </Button>
   )
 }
@@ -110,6 +112,7 @@ export function AudioEqPanelHeader({
   onPresetChange,
   portalContainer,
 }: AudioEqPanelHeaderProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex items-center gap-3 border-b border-border px-3 py-2">
       {onEnabledChange ? (
@@ -117,16 +120,20 @@ export function AudioEqPanelHeader({
           checked={eqEnabled}
           onCheckedChange={onEnabledChange}
           className="h-5 w-9 shrink-0 shadow-none ring-offset-0"
-          aria-label={`Turn ${targetLabel} EQ ${eqEnabled ? 'off' : 'on'}`}
+          aria-label={t(eqEnabled ? 'audioEq.turnOffTarget' : 'audioEq.turnOnTarget', { target: targetLabel })}
         />
       ) : (
         <div className="h-2.5 w-2.5 rounded-full bg-primary" />
       )}
       <div className="text-sm font-medium text-foreground">
-        Equalizer{targetLabel ? ` - ${targetLabel}` : ''}
+        {targetLabel
+          ? t('audioEq.windowTitle', { title: targetLabel })
+          : t('audioEq.equalizer')}
       </div>
       <div className="ml-auto flex min-w-0 items-center gap-2">
-        <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">Preset</div>
+        <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+          {t('audioEq.preset')}
+        </div>
         <EqPresetPicker
           presetId={presetId}
           placeholder={presetPlaceholder}
@@ -162,13 +169,14 @@ export function AudioEqPanelCompactToolbar({
   onPresetChange,
   portalContainer,
 }: AudioEqPanelCompactToolbarProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex items-center gap-1.5 px-2 pt-2 pb-1">
       <Switch
         checked={clipEqEnabled}
         onCheckedChange={onClipEqEnabledChange}
         className="shrink-0"
-        aria-label={`Turn clip EQ ${clipEqEnabled ? 'off' : 'on'}`}
+        aria-label={t(clipEqEnabled ? 'audioEq.turnOffClip' : 'audioEq.turnOnClip')}
       />
       <EqPresetPicker
         presetId={presetId}

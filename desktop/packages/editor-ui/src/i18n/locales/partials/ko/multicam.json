@@ -45,6 +45,7 @@
       "syncing": "동기화 중...",
       "createMulticam": "멀티캠 만들기",
       "flattenToTracks": "트랙으로 펼치기"
-    }
+    },
+    "angleDefault": "카메라 {{number}}"
   }
 }

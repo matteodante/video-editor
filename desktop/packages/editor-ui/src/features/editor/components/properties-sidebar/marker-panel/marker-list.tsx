@@ -10,7 +10,7 @@ import {
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { cn } from '@/shared/ui/cn'
-import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { resolveMarkerNames } from '@/shared/timeline/marker-names'
 import { PropertySection } from '../components'
 
@@ -88,7 +88,7 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
                     {markerNames.get(marker.id)}
                   </span>
                   <span className="text-[10px] font-mono tabular-nums text-muted-foreground shrink-0">
-                    {formatTimecodeDotFrames(marker.frame, fps)}
+                    {formatTimecodeCompact(marker.frame, fps)}
                   </span>
                 </button>
                 <button

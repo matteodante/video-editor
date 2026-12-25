@@ -57,6 +57,7 @@ import {
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
+import { formatDuration } from '@/shared/utils/time-utils'
 import { CaptionsDialog, captionsBridge, type CaptionsDialogMode } from '@/features/captions'
 import { SecondMonitorControl } from '@/features/workspaces'
 import { useMulticamStore } from '@/features/multicam'
@@ -76,13 +77,6 @@ const SaveDirtyIndicator = memo(function SaveDirtyIndicator() {
     <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" />
   ) : null
 })
-
-function formatProjectDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  const remainingSeconds = Math.round(seconds % 60)
-  return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`
-}
 
 interface ToolbarProps {
   projectId: string
@@ -320,7 +314,7 @@ export const Toolbar = memo(function Toolbar({
     width: project?.width,
     height: project?.height,
     fps: project ? formatProjectFps(project.fps) : undefined,
-    duration: formatProjectDuration(projectSummary.durationSeconds),
+    duration: formatDuration(projectSummary.durationSeconds),
     clips: projectSummary.clipCount,
     media: projectSummary.mediaCount,
     missing: projectSummary.brokenMediaCount,
@@ -516,6 +510,24 @@ export const Toolbar = memo(function Toolbar({
               {t('wasmAe.installDialog.title')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {hasCaptionFiles && (
+              <DropdownMenuItem
+                onClick={() => setCaptionsDialogMode('import')}
+                className="gap-2"
+                data-testid="captions-import-entry"
+              >
+                <FileInput className="h-4 w-4" />
+                {t('toolbar.importCaptions')}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onClick={() => setInterchangeMode('import')}
+              className="gap-2"
+              data-testid="toolbar-interchange-import-entry"
+            >
+              <FileInput className="h-4 w-4" />
+              {t('interchange.modes.import')}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => {
                 void handleImportAeBridge()
@@ -536,7 +548,11 @@ export const Toolbar = memo(function Toolbar({
           variant="outline"
           size="icon"
           className="h-7 w-7 relative"
-          onClick={handleSave}
+          onClick={() => {
+            void handleSave().catch(() => {
+              // runProjectSave already notified the user; keep the toolbar button click settled.
+            })
+          }}
           data-testid="toolbar-save-btn"
           data-tooltip={saveTooltip}
           data-tooltip-side="bottom"
@@ -618,14 +634,6 @@ export const Toolbar = memo(function Toolbar({
                   <Captions className="h-4 w-4" />
                   {t('toolbar.exportCaptions')}
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => setCaptionsDialogMode('import')}
-                  className="gap-2"
-                  data-testid="captions-import-entry"
-                >
-                  <FileInput className="h-4 w-4" />
-                  {t('toolbar.importCaptions')}
-                </DropdownMenuItem>
               </>
             )}
             <DropdownMenuSeparator />
@@ -636,14 +644,6 @@ export const Toolbar = memo(function Toolbar({
             >
               <Download className="h-4 w-4" />
               {t('interchange.modes.export')}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => setInterchangeMode('import')}
-              className="gap-2"
-              data-testid="toolbar-interchange-import-entry"
-            >
-              <FileInput className="h-4 w-4" />
-              {t('interchange.modes.import')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

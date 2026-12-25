@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n'
 import type {
   AudioEqBand1Type,
   AudioEqBand6Type,
@@ -396,9 +397,9 @@ export function getEqPresetPlaceholder(
   hasMixedEqValues: boolean,
   selectedPresetId: AudioEqPresetId | null,
 ): string {
-  if (hasMixedEqValues) return 'Mixed'
-  if (!selectedPresetId) return 'Custom'
-  return getAudioEqPresetById(selectedPresetId)?.label ?? 'Custom'
+  if (hasMixedEqValues) return i18n.t('common.mixed')
+  if (!selectedPresetId) return i18n.t('audioEq.custom')
+  return getAudioEqPresetById(selectedPresetId)?.label ?? i18n.t('audioEq.custom')
 }
 
 export function getEqControlsDisabled(
@@ -438,6 +439,6 @@ export function roundOutputGainDb(value: number): number {
 }
 
 export function formatOutputGainDb(value: number | 'mixed'): string {
-  if (value === 'mixed') return 'Mixed'
+  if (value === 'mixed') return i18n.t('common.mixed')
   return `${value >= 0 ? '+' : ''}${value.toFixed(1)}`
 }

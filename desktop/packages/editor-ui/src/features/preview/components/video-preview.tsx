@@ -1104,9 +1104,12 @@ const PreviewBase = memo(function PreviewBase({
       }
     }
     const unsub = engine.onCacheStatus?.(handleStatus)
-    void engine.getCacheStatus?.().then((status) => {
-      if (status) handleStatus(status)
-    })
+    void engine
+      .getCacheStatus?.()
+      .then((status) => {
+        if (status) handleStatus(status)
+      })
+      .catch(() => {})
     return () => {
       disposed = true
       unsub?.()

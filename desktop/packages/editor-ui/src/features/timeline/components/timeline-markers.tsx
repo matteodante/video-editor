@@ -212,10 +212,20 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     const scrollContainer = containerRef.current.closest('.timeline-container') as HTMLElement
     if (!scrollContainer) return
 
+    const scheduleRulerRedraw = () => {
+      if (rafIdRef.current !== null) return
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null
+        syncRulerScrollRef.current?.()
+      })
+    }
+
     const updateViewport = () => {
       invalidateContainerLeft()
       scrubViewportRectRef.current = null
-      setViewportWidth(scrollContainer.clientWidth)
+      const nextWidth = scrollContainer.clientWidth
+      setViewportWidth(nextWidth)
+      scheduleRulerRedraw()
     }
 
     const updateScroll = () => {
@@ -223,14 +233,15 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       const newScrollLeft = scrollContainer.scrollLeft
       if (newScrollLeft !== scrollLeftRef.current) {
         scrollLeftRef.current = newScrollLeft
-        if (rafIdRef.current === null) {
-          rafIdRef.current = requestAnimationFrame(() => {
-            rafIdRef.current = null
-            syncRulerScrollRef.current?.()
-          })
-        }
+        scheduleRulerRedraw()
       }
     }
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) scheduleRulerRedraw()
+    }
+    const rulerCanvas = rulerCanvasRef.current
+    const handleContextRestored = () => scheduleRulerRedraw()
 
     updateViewport()
     scrollLeftRef.current = scrollContainer.scrollLeft
@@ -240,11 +251,15 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     resizeObserver.observe(containerRef.current)
     scrollContainer.addEventListener('scroll', updateScroll, { passive: true })
     window.addEventListener('resize', updateViewport)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    rulerCanvas?.addEventListener('contextrestored', handleContextRestored)
 
     return () => {
       resizeObserver.disconnect()
       scrollContainer.removeEventListener('scroll', updateScroll)
       window.removeEventListener('resize', updateViewport)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      rulerCanvas?.removeEventListener('contextrestored', handleContextRestored)
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current)
       }

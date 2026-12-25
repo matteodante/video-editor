@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/shared/ui/cn'
 import { WRITTEN_VALUE_MS } from './use-typed-text'
 import { useEditedTargetChange, usePendingDraft } from './pending-drafts'
@@ -49,6 +50,7 @@ export function NumberInput({
   onUnitClick,
   unitTitle,
 }: NumberInputProps) {
+  const { t } = useTranslation()
   const inputRef = useRef<HTMLInputElement>(null)
   const [localValue, setLocalValue] = useState(() => {
     if (value === 'mixed') return ''
@@ -238,7 +240,7 @@ export function NumberInput({
         onBlur={commitLocalValue}
         onKeyDown={handleKeyDown}
         disabled={disabled}
-        placeholder={isMixed ? 'Mixed' : placeholder}
+        placeholder={isMixed ? t('common.mixed', 'Mixed') : placeholder}
         className={cn(
           'flex-1 h-full bg-transparent text-xs font-mono tabular-nums text-foreground outline-none',
           'px-1 min-w-0 cursor-text',

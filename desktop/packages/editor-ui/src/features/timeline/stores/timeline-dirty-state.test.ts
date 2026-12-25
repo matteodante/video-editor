@@ -86,6 +86,7 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     useTimelineSettingsStore.getState().markClean()
     useItemsStore.getState().setTracks([makeTrack()])
     useItemsStore.getState().setItems([makeVideo()])
+    useSessionStore.getState().resetSession()
     useSessionStore.getState().clearHistory()
     clearPersistedProjectRevision('proj-1')
     useProjectStore.getState().setCurrentProject({
@@ -98,6 +99,7 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
       metadata: { width: 1920, height: 1080, fps: 30 },
     })
     installTestSessionBridge()
+    delete (window.editorHost as unknown as Record<string, unknown>).media
   })
 
   it('marks dirty on undo() and redo() after the project was saved clean', async () => {
@@ -200,27 +202,28 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
 
   it('re-snapshots newer in/out points and markers edited during async thumbnail capture and omits Rust-owned fields from save overlay', async () => {
     const saveProjectSpy = vi.spyOn(window.editorHost!.session!, 'saveProject')
+    let releaseRender!: () => void
     ;(window.editorHost as unknown as Record<string, unknown>).workspace = {
       resolvePath: vi.fn(async (rel: string) => `/tmp/ws/${rel}`),
     }
-
-    let releaseCapture!: () => void
-    usePreviewBridgeStore.getState().setCaptureCanvasSource(
-      () =>
-        new Promise((resolve) => {
-          releaseCapture = () => resolve(null)
-        }),
-    )
+    ;(window.editorHost as unknown as Record<string, unknown>).media = {
+      renderProjectFrame: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            releaseRender = () => resolve('data:image/png;base64,iVBORw0KGgo=')
+          }),
+      ),
+    }
 
     const savePromise = saveTimeline('proj-1')
-    await vi.waitFor(() => expect(releaseCapture).toBeTypeOf('function'))
+    await vi.waitFor(() => expect(releaseRender).toBeTypeOf('function'))
 
     setInPoint(12)
     setOutPoint(48)
     addMarker(24, '#ff0000', 'After thumb start')
     await useSessionStore.getState().flush()
 
-    releaseCapture()
+    releaseRender()
     await savePromise
 
     expect(saveProjectSpy).toHaveBeenCalledTimes(1)
@@ -237,6 +240,55 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     expect(savedTimeline?.inPoint).toBe(12)
     expect(savedTimeline?.outPoint).toBe(48)
     expect(savedTimeline?.markers?.map((m) => m.label)).toEqual(['After thumb start'])
+  })
+
+  it('renders project cover deterministically from root timeline at 1/3 duration only when content changed (#3)', async () => {
+    const captureSpy = vi.fn(async () => null)
+    usePreviewBridgeStore.getState().setCaptureCanvasSource(captureSpy)
+    const renderFrameMock = vi.fn(async () => 'data:image/png;base64,iVBORw0KGgo=')
+    ;(window.editorHost as unknown as Record<string, unknown>).workspace = {
+      resolvePath: vi.fn(async (rel: string) => `/tmp/ws/${rel}`),
+    }
+    ;(window.editorHost as unknown as Record<string, unknown>).media = {
+      renderProjectFrame: renderFrameMock,
+    }
+    // Simulate persisted project already having thumbnailId after first save
+    const storageMod = await import('@/infrastructure/storage')
+    const getProjectMock = vi.mocked(storageMod.getProject)
+    const previousImpl = getProjectMock.getMockImplementation()
+    getProjectMock.mockImplementation(async (id: string) => ({
+      id,
+      name: 'Test Project',
+      description: '',
+      duration: 0,
+      createdAt: 0,
+      updatedAt: 0,
+      thumbnailId: renderFrameMock.mock.calls.length > 0 ? `project:${id}:cover` : undefined,
+      metadata: { fps: 30, width: 1920, height: 1080 },
+    }))
+    try {
+      // Root clip has duration 60 -> 1/3 is frame 20
+      await saveTimeline('proj-1')
+      expect(captureSpy).not.toHaveBeenCalled()
+      expect(renderFrameMock).toHaveBeenCalledTimes(1)
+      expect(renderFrameMock).toHaveBeenCalledWith(expect.any(String), 20, expect.any(Object))
+
+      // Second save with unchanged content skips re-rendering cover
+      await saveTimeline('proj-1')
+      expect(renderFrameMock).toHaveBeenCalledTimes(1)
+
+      // Edit content -> next save renders updated cover
+      moveItem('vid-1', 30)
+      await useSessionStore.getState().flush()
+      await saveTimeline('proj-1')
+      expect(renderFrameMock).toHaveBeenCalledTimes(2)
+      // Root duration is now 30 + 60 = 90 -> 1/3 is frame 30
+      expect(renderFrameMock).toHaveBeenLastCalledWith(expect.any(String), 30, expect.any(Object))
+    } finally {
+      if (previousImpl) {
+        getProjectMock.mockImplementation(previousImpl)
+      }
+    }
   })
 
   it('aborts save cleanly when session revision advances while resolving project path', async () => {

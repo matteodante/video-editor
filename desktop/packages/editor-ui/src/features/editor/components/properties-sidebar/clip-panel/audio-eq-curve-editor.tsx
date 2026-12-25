@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@/i18n'
 import { cn } from '@/shared/ui/cn'
 import {
   AUDIO_EQ_HIGH_CUT_FREQUENCY_HZ,
@@ -111,9 +113,9 @@ function getAudioEqHandles(
       ? {
           id: 'band1',
           kind: 'cut',
-          label: 'Band 1',
+          label: i18n.t('audioEq.bandNumber', { number: 1 }),
           bandNumber: 1,
-          description: 'High Pass',
+          description: i18n.t('audioEq.filterType.highPass'),
           frequencyField: 'audioEqBand1FrequencyHz',
           activateField: 'audioEqBand1Enabled',
           minFrequencyHz: AUDIO_EQ_LOW_CUT_MIN_FREQUENCY_HZ,
@@ -124,14 +126,9 @@ function getAudioEqHandles(
       : {
           id: 'band1',
           kind: 'gain',
-          label: 'Band 1',
+          label: i18n.t('audioEq.bandNumber', { number: 1 }),
           bandNumber: 1,
-          description:
-            settings.band1Type === 'low-shelf'
-              ? 'Low Shelf'
-              : settings.band1Type === 'high-shelf'
-                ? 'High Shelf'
-                : 'Peak',
+          description: i18n.t(settings.band1Type === 'low-shelf' ? 'audioEq.filterType.lowShelf' : settings.band1Type === 'high-shelf' ? 'audioEq.filterType.highShelf' : 'audioEq.filterType.peak'),
           frequencyField: 'audioEqBand1FrequencyHz',
           gainField: 'audioEqBand1GainDb',
           activateField: 'audioEqBand1Enabled',
@@ -145,9 +142,9 @@ function getAudioEqHandles(
       ? {
           id: 'band2',
           kind: 'notch',
-          label: 'Band 2',
+          label: i18n.t('audioEq.bandNumber', { number: 2 }),
           bandNumber: 2,
-          description: 'Notch',
+          description: i18n.t('audioEq.filterType.notch'),
           frequencyField: 'audioEqLowFrequencyHz',
           activateField: 'audioEqLowEnabled',
           minFrequencyHz: AUDIO_EQ_LOW_MIN_FREQUENCY_HZ,
@@ -158,14 +155,9 @@ function getAudioEqHandles(
       : {
           id: 'band2',
           kind: 'gain',
-          label: 'Band 2',
+          label: i18n.t('audioEq.bandNumber', { number: 2 }),
           bandNumber: 2,
-          description:
-            settings.lowType === 'high-shelf'
-              ? 'High Shelf'
-              : settings.lowType === 'peaking'
-                ? 'Peak'
-                : 'Low Shelf',
+          description: i18n.t(settings.lowType === 'high-shelf' ? 'audioEq.filterType.highShelf' : settings.lowType === 'peaking' ? 'audioEq.filterType.peak' : 'audioEq.filterType.lowShelf'),
           frequencyField: 'audioEqLowFrequencyHz',
           gainField: 'audioEqLowGainDb',
           activateField: 'audioEqLowEnabled',
@@ -179,9 +171,9 @@ function getAudioEqHandles(
       ? {
           id: 'band3',
           kind: 'notch',
-          label: 'Band 3',
+          label: i18n.t('audioEq.bandNumber', { number: 3 }),
           bandNumber: 3,
-          description: 'Notch',
+          description: i18n.t('audioEq.filterType.notch'),
           frequencyField: 'audioEqLowMidFrequencyHz',
           activateField: 'audioEqLowMidEnabled',
           minFrequencyHz: AUDIO_EQ_LOW_MID_MIN_FREQUENCY_HZ,
@@ -192,14 +184,9 @@ function getAudioEqHandles(
       : {
           id: 'band3',
           kind: 'gain',
-          label: 'Band 3',
+          label: i18n.t('audioEq.bandNumber', { number: 3 }),
           bandNumber: 3,
-          description:
-            settings.lowMidType === 'high-shelf'
-              ? 'High Shelf'
-              : settings.lowMidType === 'peaking'
-                ? 'Peak'
-                : 'Low Shelf',
+          description: i18n.t(settings.lowMidType === 'high-shelf' ? 'audioEq.filterType.highShelf' : settings.lowMidType === 'peaking' ? 'audioEq.filterType.peak' : 'audioEq.filterType.lowShelf'),
           frequencyField: 'audioEqLowMidFrequencyHz',
           gainField: 'audioEqLowMidGainDb',
           activateField: 'audioEqLowMidEnabled',
@@ -213,9 +200,9 @@ function getAudioEqHandles(
       ? {
           id: 'band4',
           kind: 'notch',
-          label: 'Band 4',
+          label: i18n.t('audioEq.bandNumber', { number: 4 }),
           bandNumber: 4,
-          description: 'Notch',
+          description: i18n.t('audioEq.filterType.notch'),
           frequencyField: 'audioEqHighMidFrequencyHz',
           activateField: 'audioEqHighMidEnabled',
           minFrequencyHz: AUDIO_EQ_HIGH_MID_MIN_FREQUENCY_HZ,
@@ -226,14 +213,9 @@ function getAudioEqHandles(
       : {
           id: 'band4',
           kind: 'gain',
-          label: 'Band 4',
+          label: i18n.t('audioEq.bandNumber', { number: 4 }),
           bandNumber: 4,
-          description:
-            settings.highMidType === 'high-shelf'
-              ? 'High Shelf'
-              : settings.highMidType === 'peaking'
-                ? 'Peak'
-                : 'Low Shelf',
+          description: i18n.t(settings.highMidType === 'high-shelf' ? 'audioEq.filterType.highShelf' : settings.highMidType === 'peaking' ? 'audioEq.filterType.peak' : 'audioEq.filterType.lowShelf'),
           frequencyField: 'audioEqHighMidFrequencyHz',
           gainField: 'audioEqHighMidGainDb',
           activateField: 'audioEqHighMidEnabled',
@@ -247,9 +229,9 @@ function getAudioEqHandles(
       ? {
           id: 'band5',
           kind: 'notch',
-          label: 'Band 5',
+          label: i18n.t('audioEq.bandNumber', { number: 5 }),
           bandNumber: 5,
-          description: 'Notch',
+          description: i18n.t('audioEq.filterType.notch'),
           frequencyField: 'audioEqHighFrequencyHz',
           activateField: 'audioEqHighEnabled',
           minFrequencyHz: AUDIO_EQ_HIGH_MIN_FREQUENCY_HZ,
@@ -260,14 +242,9 @@ function getAudioEqHandles(
       : {
           id: 'band5',
           kind: 'gain',
-          label: 'Band 5',
+          label: i18n.t('audioEq.bandNumber', { number: 5 }),
           bandNumber: 5,
-          description:
-            settings.highType === 'low-shelf'
-              ? 'Low Shelf'
-              : settings.highType === 'peaking'
-                ? 'Peak'
-                : 'High Shelf',
+          description: i18n.t(settings.highType === 'low-shelf' ? 'audioEq.filterType.lowShelf' : settings.highType === 'peaking' ? 'audioEq.filterType.peak' : 'audioEq.filterType.highShelf'),
           frequencyField: 'audioEqHighFrequencyHz',
           gainField: 'audioEqHighGainDb',
           activateField: 'audioEqHighEnabled',
@@ -281,9 +258,9 @@ function getAudioEqHandles(
       ? {
           id: 'band6',
           kind: 'cut',
-          label: 'Band 6',
+          label: i18n.t('audioEq.bandNumber', { number: 6 }),
           bandNumber: 6,
-          description: 'Low Pass',
+          description: i18n.t('audioEq.filterType.lowPass'),
           frequencyField: 'audioEqBand6FrequencyHz',
           activateField: 'audioEqBand6Enabled',
           minFrequencyHz: AUDIO_EQ_HIGH_CUT_MIN_FREQUENCY_HZ,
@@ -294,14 +271,9 @@ function getAudioEqHandles(
       : {
           id: 'band6',
           kind: 'gain',
-          label: 'Band 6',
+          label: i18n.t('audioEq.bandNumber', { number: 6 }),
           bandNumber: 6,
-          description:
-            settings.band6Type === 'low-shelf'
-              ? 'Low Shelf'
-              : settings.band6Type === 'high-shelf'
-                ? 'High Shelf'
-                : 'Peak',
+          description: i18n.t(settings.band6Type === 'low-shelf' ? 'audioEq.filterType.lowShelf' : settings.band6Type === 'high-shelf' ? 'audioEq.filterType.highShelf' : 'audioEq.filterType.peak'),
           frequencyField: 'audioEqBand6FrequencyHz',
           gainField: 'audioEqBand6GainDb',
           activateField: 'audioEqBand6Enabled',
@@ -485,6 +457,8 @@ export function AudioEqCurveEditor({
   onLiveChange,
   onChange,
 }: AudioEqCurveEditorProps) {
+  const { t, i18n: i18nInstance } = useTranslation()
+  const language = i18nInstance.language
   const rootRef = useRef<HTMLDivElement | null>(null)
   const dragBaseSettingsRef = useRef<ResolvedAudioEqSettings | null>(null)
   const [dragState, setDragState] = useState<{
@@ -519,7 +493,10 @@ export function AudioEqCurveEditor({
         .join(' '),
     [responsePoints],
   )
-  const handles = useMemo(() => getAudioEqHandles(displayedSettings), [displayedSettings])
+  const handles = useMemo(() => {
+    void language
+    return getAudioEqHandles(displayedSettings)
+  }, [displayedSettings, language])
   const visibleHandles = useMemo(
     () => handles.filter((handle) => isHandleEnabled(displayedSettings, handle)),
     [displayedSettings, handles],
@@ -691,7 +668,7 @@ export function AudioEqCurveEditor({
           viewBox={`0 0 ${CURVE_WIDTH} ${CURVE_HEIGHT}`}
           preserveAspectRatio="none"
           className="h-full w-full"
-          aria-label="EQ curve editor"
+          aria-label={i18n.t('audioEq.curveEditorAria')}
         >
           {CURVE_GRID_LEVELS_DB.map((level) => (
             <line
@@ -768,7 +745,7 @@ export function AudioEqCurveEditor({
               key={handle.id}
               type="button"
               data-eq-band={handle.id}
-              aria-label={`${handle.label} EQ handle`}
+              aria-label={t('audioEq.handleAria', { label: handle.label })}
               className={cn(
                 'absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-background shadow-sm transition-[transform,background-color,color] focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center font-mono font-semibold leading-none',
                 isActive
@@ -801,7 +778,7 @@ export function AudioEqCurveEditor({
 
         {disabled ? (
           <div className="pointer-events-none absolute inset-x-0 top-2 text-center text-[10px] text-muted-foreground">
-            Mixed EQ values
+            {t('audioEq.mixedValues')}
           </div>
         ) : null}
       </div>

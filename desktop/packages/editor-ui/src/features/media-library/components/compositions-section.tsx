@@ -73,6 +73,9 @@ export function CompositionsSection() {
       else if (sequenceIdSet.has(comp.id)) seqs.push(comp)
       else clips.push(comp)
     }
+    const byName = (a: SubComposition, b: SubComposition) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id)
+    seqs.sort(byName); composites.sort(byName); clips.sort(byName)
     return { sequences: seqs, compositeCompositions: composites, compoundClips: clips }
   }, [compositions, sequenceIdSet])
   const orderedCompositions = useMemo(
@@ -495,13 +498,15 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
     [composition, dragDisabled],
   )
 
-  const handleDragEnd = useCallback(() => {
-    clearMediaDragData()
-  }, [])
+  const handleDragEnd = useCallback(() => clearMediaDragData(), [])
 
   const handleDoubleClick = useCallback(() => {
+    pendingSkimClientXRef.current = null
+    if (skimRafRef.current !== null) { cancelAnimationFrame(skimRafRef.current); skimRafRef.current = null }
+    setSkimProgress(null)
+    clearCompoundClipSkimPreview()
     onEnter()
-  }, [onEnter])
+  }, [clearCompoundClipSkimPreview, onEnter])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -571,10 +576,7 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
 
   const cancelScheduledSkimPreview = useCallback(() => {
     pendingSkimClientXRef.current = null
-    if (skimRafRef.current !== null) {
-      cancelAnimationFrame(skimRafRef.current)
-      skimRafRef.current = null
-    }
+    if (skimRafRef.current !== null) { cancelAnimationFrame(skimRafRef.current); skimRafRef.current = null }
   }, [])
 
   const handleThumbnailPointerMove = useCallback(

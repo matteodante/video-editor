@@ -25,6 +25,26 @@ interface UnsavedChangesDialogProps {
   projectName?: string
 }
 
+export async function runSaveAndExit({
+  onSave,
+  onOpenChange,
+  onNavigateProjects,
+}: {
+  onSave: () => Promise<void>
+  onOpenChange: (open: boolean) => void
+  onNavigateProjects: () => void
+}): Promise<boolean> {
+  try {
+    await onSave()
+    onOpenChange(false)
+    onNavigateProjects()
+    return true
+  } catch (error) {
+    logger.error('Failed to save project:', error)
+    return false
+  }
+}
+
 export function UnsavedChangesDialog({
   open,
   onOpenChange,
@@ -38,11 +58,11 @@ export function UnsavedChangesDialog({
   const handleSaveAndExit = async () => {
     setIsSaving(true)
     try {
-      await onSave()
-      onOpenChange(false)
-      navigate({ to: '/projects' })
-    } catch (error) {
-      logger.error('Failed to save project:', error)
+      await runSaveAndExit({
+        onSave,
+        onOpenChange,
+        onNavigateProjects: () => navigate({ to: '/projects' }),
+      })
     } finally {
       setIsSaving(false)
     }

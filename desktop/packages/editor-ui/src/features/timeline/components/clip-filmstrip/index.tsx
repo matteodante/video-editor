@@ -155,6 +155,10 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
     const tileStride = getFilmstripTileStride(startTile, endTile)
 
     const totalFrameCount = Math.max(1, Math.ceil(sourceDuration))
+    const minInClipIndex =
+      Math.ceil(effectiveStart) <= effectiveEnd
+        ? Math.min(totalFrameCount - 1, Math.ceil(effectiveStart))
+        : Math.max(0, Math.min(totalFrameCount - 1, Math.floor(effectiveStart)))
     const indices = new Set<number>()
     for (let slot = startTile; slot < endTile; slot += tileStride) {
       const slotCenterX = slot * tileWidth + tileWidth * tileStride * 0.5
@@ -168,7 +172,8 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
             isReversed,
             sourceOffsetAt,
           })
-      indices.add(Math.max(0, Math.min(totalFrameCount - 1, Math.floor(slotCenterTime))))
+      const floored = Math.max(0, Math.min(totalFrameCount - 1, Math.floor(slotCenterTime)))
+      indices.add(floored < effectiveStart ? minInClipIndex : floored)
     }
 
     return indices.size > 0 ? Array.from(indices).sort((a, b) => a - b) : undefined

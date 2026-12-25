@@ -71,7 +71,10 @@
       "duplicated_other": "{{count}} clip duplicate",
       "transitionCopied": "Impostazioni della transizione copiate",
       "transitionPasted": "Impostazioni della transizione incollate",
-      "splitInTransition": "Non si può dividere una clip dentro una transizione"
+      "splitInTransition": "Non si può dividere una clip dentro una transizione",
+      "gradeCopied": "Gradazione copiata",
+      "gradePasted_one": "Gradazione incollata su {{count}} clip",
+      "gradePasted_other": "Gradazione incollata su {{count}} clip"
     },
     "transitionsRemoved_one": "{{count}} transizione rimossa: le sue clip non si toccano più con abbastanza fotogrammi",
     "transitionsRemoved_other": "{{count}} transizioni rimosse: le loro clip non si toccano più con abbastanza fotogrammi",
@@ -482,6 +485,13 @@
     "undoElsewhere": {
       "message": "Niente da annullare qui. L’ultima modifica era in {{name}}: {{label}}",
       "openAndUndo": "Apri e annulla"
+    },
+    "compoundClipDefaultName": "Clip composta {{number}}",
+    "clipBadge": {
+      "composition": "Composizione",
+      "sequence": "Sequenza",
+      "compound": "Composta",
+      "compoundClip": "Clip composta"
     }
   }
 }

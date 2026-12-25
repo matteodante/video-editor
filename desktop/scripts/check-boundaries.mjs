@@ -21,7 +21,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 69
+export const LARGE_TS_FILE_CAPS_CAP = 68
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -91,7 +91,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/media-sidebar.tsx', 1416],
   ['packages/editor-ui/src/features/editor/components/particles/particle-emitter-inspector.tsx', 851],
   ['packages/editor-ui/src/features/editor/components/preview-area.tsx', 907],
-  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/audio-eq-curve-editor.tsx', 810],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/index.tsx', 1271],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 985],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/index.tsx', 839],

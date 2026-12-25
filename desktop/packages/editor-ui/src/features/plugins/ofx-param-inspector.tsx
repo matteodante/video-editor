@@ -2,9 +2,58 @@ import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, Diamond, RotateCw } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
-import { UnitColorField } from '@/shared/ui/property-controls'
+import {
+  DraftNumberField,
+  SliderInput,
+  UnitColorField,
+  useTypedText,
+} from '@/shared/ui/property-controls'
 import { defaultOfxParamValue, ofxParamPropertyKey } from './ofx-commands'
 import type { OfxEffectInstanceView, OfxParamDescriptor, OfxParamValue } from './types'
+
+function ignoreLiveChange() {}
+
+function clampOptional(value: number, min?: number | null, max?: number | null): number {
+  let out = value
+  if (typeof min === 'number' && Number.isFinite(min)) out = Math.max(min, out)
+  if (typeof max === 'number' && Number.isFinite(max)) out = Math.min(max, out)
+  return out
+}
+
+function DraftOfxStringField({
+  value,
+  disabled,
+  ariaLabel,
+  onCommit,
+}: {
+  value: string
+  disabled: boolean
+  ariaLabel: string
+  onCommit: (next: string) => void
+}) {
+  const typed = useTypedText(value, (text) => {
+    if (text === value) return false
+    onCommit(text)
+    return true
+  })
+  return (
+    <input
+      type="text"
+      disabled={disabled}
+      value={typed.draft ?? value}
+      aria-label={ariaLabel}
+      onChange={(e) => typed.type(e.currentTarget.value)}
+      onBlur={typed.leave}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key !== 'Escape') return
+        typed.drop()
+        e.currentTarget.blur()
+      }}
+      className="h-6 w-full rounded border border-input bg-background px-1.5 text-[11px]"
+    />
+  )
+}
 
 export interface OfxParamInspectorProps {
   readonly instance: OfxEffectInstanceView
@@ -71,40 +120,37 @@ const ParamRow = memo(function ParamRow({
       </div>
 
       {effective.kind === 'double' && (
-        <div className="flex items-center gap-2">
-          <input
-            type="range"
-            disabled={disabled}
-            min={param.displayMin ?? param.min ?? 0}
-            max={param.displayMax ?? param.max ?? 10}
-            step={param.increment ?? 0.01}
-            value={effective.value}
-            aria-label={param.label}
-            onChange={(e) => onChange({ kind: 'double', value: Number(e.currentTarget.value) })}
-            className="h-1.5 flex-1 accent-sky-500"
-          />
-          <input
-            type="number"
-            disabled={disabled}
-            step={param.increment ?? 0.01}
-            value={effective.value}
-            aria-label={param.label}
-            onChange={(e) => onChange({ kind: 'double', value: Number(e.currentTarget.value) })}
-            className="h-6 w-16 rounded border border-input bg-background px-1.5 font-mono tabular-nums text-[11px]"
-          />
-        </div>
+        <SliderInput
+          disabled={disabled}
+          min={param.displayMin ?? param.min ?? 0}
+          max={param.displayMax ?? param.max ?? 10}
+          inputMin={param.min ?? undefined}
+          inputMax={param.max ?? undefined}
+          step={param.increment ?? 0.01}
+          value={effective.value}
+          aria-label={param.label}
+          onLiveChange={ignoreLiveChange}
+          onChange={(next) =>
+            onChange({ kind: 'double', value: clampOptional(next, param.min, param.max) })
+          }
+          className="w-full"
+        />
       )}
 
       {effective.kind === 'int' && (
-        <input
-          type="number"
+        <DraftNumberField
           disabled={disabled}
           min={param.min ?? undefined}
           max={param.max ?? undefined}
           step={1}
           value={effective.value}
           aria-label={param.label}
-          onChange={(e) => onChange({ kind: 'int', value: Math.round(Number(e.currentTarget.value)) })}
+          onCommit={(next) =>
+            onChange({
+              kind: 'int',
+              value: Math.round(clampOptional(next, param.min, param.max)),
+            })
+          }
           className="h-6 w-24 rounded border border-input bg-background px-1.5 font-mono tabular-nums text-[11px]"
         />
       )}
@@ -135,21 +181,20 @@ const ParamRow = memo(function ParamRow({
           />
           <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <span>{t('plugins.inspector.alphaLabel')}</span>
-            <input
-              type="number"
+            <DraftNumberField
               disabled={disabled}
               min={0}
               max={1}
               step={0.05}
               value={effective.value[3]}
-              onChange={(e) =>
+              onCommit={(next) =>
                 onChange({
                   kind: 'rgba',
                   value: [
                     effective.value[0],
                     effective.value[1],
                     effective.value[2],
-                    Number(e.currentTarget.value),
+                    clampOptional(next, 0, 1),
                   ],
                 })
               }
@@ -172,15 +217,14 @@ const ParamRow = memo(function ParamRow({
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <span>{t('plugins.inspector.axisX')}</span>
-            <input
-              type="number"
+            <DraftNumberField
               disabled={disabled}
               step={0.01}
               value={effective.value[0]}
-              onChange={(e) =>
+              onCommit={(next) =>
                 onChange({
                   kind: 'double2d',
-                  value: [Number(e.currentTarget.value), effective.value[1]],
+                  value: [next, effective.value[1]],
                 })
               }
               className="h-6 w-16 rounded border border-input bg-background px-1 font-mono tabular-nums text-[11px]"
@@ -188,15 +232,14 @@ const ParamRow = memo(function ParamRow({
           </label>
           <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <span>{t('plugins.inspector.axisY')}</span>
-            <input
-              type="number"
+            <DraftNumberField
               disabled={disabled}
               step={0.01}
               value={effective.value[1]}
-              onChange={(e) =>
+              onCommit={(next) =>
                 onChange({
                   kind: 'double2d',
-                  value: [effective.value[0], Number(e.currentTarget.value)],
+                  value: [effective.value[0], next],
                 })
               }
               className="h-6 w-16 rounded border border-input bg-background px-1 font-mono tabular-nums text-[11px]"
@@ -222,13 +265,11 @@ const ParamRow = memo(function ParamRow({
       )}
 
       {effective.kind === 'string' && (
-        <input
-          type="text"
+        <DraftOfxStringField
           disabled={disabled}
           value={effective.value}
-          aria-label={param.label}
-          onChange={(e) => onChange({ kind: 'string', value: e.currentTarget.value })}
-          className="h-6 w-full rounded border border-input bg-background px-1.5 text-[11px]"
+          ariaLabel={param.label}
+          onCommit={(next) => onChange({ kind: 'string', value: next })}
         />
       )}
     </div>

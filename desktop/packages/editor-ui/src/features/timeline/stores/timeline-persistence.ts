@@ -58,6 +58,7 @@ import {
 import {
   getProjectLifecycleGeneration,
   invalidateActiveProjectLoads,
+  seedProjectCoverRenderedRevision,
   setLastPersistedProjectRevision,
 } from './timeline-persistence-save'
 
@@ -495,6 +496,9 @@ async function loadTimelineOnce(
         ? Math.min(project.revision ?? 1, sessionState.pendingRecovery.status.baseRevision)
         : (project.revision ?? 1)
     setLastPersistedProjectRevision(projectId, loadedRevision)
+    if (project.thumbnailId) {
+      seedProjectCoverRenderedRevision(projectId, loadedRevision)
+    }
 
     await reconcileSubclipsWithProjectMedia(projectId)
 

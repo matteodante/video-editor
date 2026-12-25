@@ -45,6 +45,7 @@
       "syncing": "Sincronizando...",
       "createMulticam": "Criar multicâmera",
       "flattenToTracks": "Achatar para faixas"
-    }
+    },
+    "angleDefault": "Câm {{number}}"
   }
 }

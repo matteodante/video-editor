@@ -4,8 +4,9 @@ import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import type { ExportMode } from '@/types/export'
+import { formatDuration } from '@/shared/utils/time-utils'
 import { ExportPreviewPlayer } from './export-preview-player'
-import { formatFileSize, formatTime } from '../utils/export-format'
+import { formatFileSize } from '../utils/export-format'
 
 export interface ExportCompleteViewProps {
   mode: ExportMode
@@ -75,7 +76,7 @@ export function ExportCompleteView({
           <div className="flex items-center gap-2 text-sm">
             <Clock className="h-4 w-4 text-muted-foreground" />
             <span className="text-muted-foreground">{t('export.complete.timeTakenLabel')}</span>
-            <span className="font-medium">{formatTime(elapsedSeconds)}</span>
+            <span className="font-medium">{formatDuration(elapsedSeconds)}</span>
           </div>
         )}
       </div>

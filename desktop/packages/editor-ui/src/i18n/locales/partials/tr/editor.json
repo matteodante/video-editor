@@ -697,7 +697,10 @@
       "floatMixer": "Mikseri Ayır",
       "panelMode": "Panel modu",
       "audioMeter": "Ses sayacı",
-      "audioMixer": "Ses mikseri"
+      "audioMixer": "Ses mikseri",
+      "idle": "Boşta",
+      "scanning": "Taranıyor",
+      "skim": "Gezinme"
     },
     "videoSection": {
       "cropBottom": "Altı kırp",
@@ -1129,6 +1132,78 @@
       "otherVersionKept": "Diğer sürüm \"{{name}}\" projesi olarak saklandı",
       "reloadFailed": "Proje diskten yeniden yüklenemedi",
       "saveConflict": "Proje diskte güncellendi. Kaydetmeden önce diskten yeniden yükleyin veya üzerine yazmayı onaylayın."
+    },
+    "preview": {
+      "maskEditHint": "Nokta eklemek için bir kenara çift tıklayın. Noktaları kutu seçmek için boş alana sürükleyin.",
+      "maskCorner": "Köşe",
+      "maskBezier": "Bézier",
+      "pointCount_one": "{{count}} nokta",
+      "pointCount_other": "{{count}} nokta",
+      "resetScopesWidth": "Renk skopları genişliğini sıfırla"
+    },
+    "blendModes": {
+      "groups": {
+        "Normal": "Normal",
+        "Darken": "Koyulaştır",
+        "Lighten": "Aydınlat",
+        "Contrast": "Kontrast",
+        "Inversion": "Ters Çevirme",
+        "Component": "Bileşen"
+      },
+      "modes": {
+        "normal": "Normal",
+        "dissolve": "Çözülme",
+        "darken": "Koyulaştır",
+        "multiply": "Çarp",
+        "color-burn": "Renk Yakma",
+        "linear-burn": "Doğrusal Yakma",
+        "lighten": "Aydınlat",
+        "screen": "Ekran",
+        "color-dodge": "Renk Soldurma",
+        "linear-dodge": "Doğrusal Soldurma (Ekle)",
+        "overlay": "Kaplama",
+        "soft-light": "Yumuşak Işık",
+        "hard-light": "Sert Işık",
+        "vivid-light": "Canlı Işık",
+        "linear-light": "Doğrusal Işık",
+        "pin-light": "Nokta Işık",
+        "hard-mix": "Sert Karışım",
+        "difference": "Fark",
+        "exclusion": "Dışlama",
+        "subtract": "Çıkar",
+        "divide": "Böl",
+        "hue": "Ton",
+        "saturation": "Doygunluk",
+        "color": "Renk",
+        "luminosity": "Parlaklık"
+      }
+    }
+  },
+  "audioEq": {
+    "equalizer": "Ekolayzer",
+    "windowTitle": "Ekolayzer - {{title}}",
+    "preset": "Ön ayar",
+    "custom": "Özel",
+    "resetEq": "EQ Sıfırla",
+    "resetBand": "{{title}} sıfırla",
+    "frequency": "Frekans",
+    "gain": "Kazanç",
+    "qFactor": "Q Faktörü",
+    "mixedValues": "Karışık EQ değerleri",
+    "curveEditorAria": "EQ eğrisi düzenleyici",
+    "handleAria": "{{label}} EQ tutamacı",
+    "turnOnTarget": "{{target}} EQ aç",
+    "turnOffTarget": "{{target}} EQ kapat",
+    "turnOnClip": "Klip EQ aç",
+    "turnOffClip": "Klip EQ kapat",
+    "bandNumber": "Bant {{number}}",
+    "filterType": {
+      "highPass": "Yüksek Geçiren",
+      "lowPass": "Alçak Geçiren",
+      "lowShelf": "Alt Raf",
+      "highShelf": "Üst Raf",
+      "peak": "Tepe",
+      "notch": "Çentik"
     }
   }
 }

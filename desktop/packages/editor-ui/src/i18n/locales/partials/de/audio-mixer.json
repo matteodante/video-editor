@@ -32,10 +32,10 @@
     },
     "automation": {
       "mode": "Automationsmodus",
-      "read": "Read",
-      "touch": "Touch",
-      "readHint": "Read: Der Kanalzug spielt seine Automationsspuren ab.",
-      "touchHint": "Touch: Während der Wiedergabe zeichnet das Bewegen von Fader oder Panorama über die Spur auf, bis du loslässt.",
+      "read": "Lesen",
+      "touch": "Berühren",
+      "readHint": "Lesen: Der Kanalzug spielt seine Automationsspuren ab.",
+      "touchHint": "Berühren: Während der Wiedergabe zeichnet das Bewegen von Fader oder Panorama über die Spur auf, bis du loslässt.",
       "volumeLocked": "Die Lautstärke-Automation steuert diesen Fader. Wechsle zu Touch und starte die Wiedergabe, um darüber aufzuzeichnen, oder lösche die Automation.",
       "panLocked": "Die Panorama-Automation steuert dieses Bedienelement. Wechsle zu Touch und starte die Wiedergabe, um darüber aufzuzeichnen, oder lösche die Automation.",
       "clearVolume": "Lautstärke-Automation löschen",
@@ -169,6 +169,12 @@
         "truePeakGuard": "TP-Limit",
         "apply": "Lautheit normalisieren"
       }
-    }
+    },
+    "eqTrack": "EQ {{name}}",
+    "soloTrack": "Solo {{name}}",
+    "muteTrack": "Stumm {{name}}",
+    "muteMaster": "Master stummschalten",
+    "tuckMixer": "Mixer einklappen",
+    "noAudioTracks": "Keine Audiospuren"
   }
 }

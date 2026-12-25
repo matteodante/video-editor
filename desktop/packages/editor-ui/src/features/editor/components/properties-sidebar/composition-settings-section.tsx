@@ -17,7 +17,7 @@ import {
   DEFAULT_PROJECT_WIDTH,
 } from '@/shared/projects/defaults'
 import { NameField } from '@/shared/ui/property-controls'
-import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
+import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { ColorPicker, LinkedDimensions, NumberInput, PropertyRow, PropertySection } from './components'
 
 const COMPOSITION_SIZE_LIMITS = {
@@ -159,7 +159,7 @@ export function CompositionSettingsSection({ compositionId }: { compositionId: s
 
         <PropertyRow label={t('editor.canvasPanel.timecode')}>
           <span className="text-xs tabular-nums text-muted-foreground">
-            {formatTimecodeDotFrames(durationInFrames, fps)}
+            {formatTimecodeCompact(durationInFrames, fps)}
           </span>
         </PropertyRow>
 

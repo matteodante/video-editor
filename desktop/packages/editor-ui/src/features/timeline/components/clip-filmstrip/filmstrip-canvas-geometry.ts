@@ -157,8 +157,20 @@ export function computeFilmstripCanvasTiles({
   const tileStride = getFilmstripTileStride(startTile, endTile)
   const pixelsPerSourceSecond = pixelsPerSecond / Math.max(0.0001, speed)
 
+  const minInClipIndex =
+    Math.ceil(effectiveStart) <= effectiveEnd
+      ? Math.ceil(effectiveStart)
+      : Math.floor(effectiveStart)
+  let firstInClipPos = 0
+  while (firstInClipPos < frames.length && frames[firstInClipPos]!.index < minInClipIndex) {
+    firstInClipPos += 1
+  }
+  const hasInClipFrame =
+    firstInClipPos < frames.length && frames[firstInClipPos]!.index <= effectiveEnd + 1e-6
+  const searchStart = hasInClipFrame ? firstInClipPos : 0
+
   const findClosestFrame = (targetTime: number): FilmstripFrame | null => {
-    let lo = 0
+    let lo = searchStart
     let hi = frames.length
     while (lo < hi) {
       const mid = (lo + hi) >> 1
@@ -170,7 +182,7 @@ export function computeFilmstripCanvasTiles({
       }
     }
     const after = frames[Math.min(lo, frames.length - 1)]!
-    const before = frames[Math.max(0, lo - 1)]!
+    const before = frames[Math.max(searchStart, lo - 1)]!
     return Math.abs(before.index - targetTime) <= Math.abs(after.index - targetTime)
       ? before
       : after

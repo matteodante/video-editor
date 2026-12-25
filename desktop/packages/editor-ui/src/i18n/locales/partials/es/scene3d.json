@@ -74,6 +74,8 @@
       "aperture": "Apertura",
       "blurLevel": "Nivel de desenfoque",
       "fStop": "Número F"
-    }
+    },
+    "cameraDefaultName": "Cámara {{number}}",
+    "cameraFallbackName": "Cámara"
   }
 }

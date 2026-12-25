@@ -285,8 +285,15 @@ export class EngineHostTransportBase extends EngineHostViewersBase {
     if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
       return this.emptyCacheStatus()
     }
-    const res = await this.sendWorkerRequest(this.child, { type: 'cacheStatus' }, 5000)
-    return (res.status as RamCacheStatus) ?? this.emptyCacheStatus()
+    try {
+      const res = await this.sendWorkerRequest(this.child, { type: 'cacheStatus' }, 5000)
+      return (res.status as RamCacheStatus) ?? this.emptyCacheStatus()
+    } catch (error) {
+      this.options.onDiag?.('engine', 'cmd.cacheStatus.fallback', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return this.emptyCacheStatus()
+    }
   }
 
   async clearRamCache(): Promise<void> {
