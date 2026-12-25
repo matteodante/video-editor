@@ -23,6 +23,13 @@ export async function runMixerCommand(command: EditorCommand, label: string): Pr
   }
 }
 
+/** Dispatches a single command or an atomic batch of mixer commands as one undo step. */
+export function runMixerCommands(commands: readonly EditorCommand[], label: string): Promise<boolean> {
+  if (commands.length === 0) return Promise.resolve(true)
+  if (commands.length === 1) return runMixerCommand(commands[0]!, label)
+  return runMixerCommand({ op: 'batch', commands: [...commands] }, label)
+}
+
 /** Dispatches a typed channel-strip DSP command through the authoritative Rust session. */
 export function runDspCommand(command: StripDspCommand, label: string): Promise<boolean> {
   return runMixerCommand(command as unknown as EditorCommand, label)

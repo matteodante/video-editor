@@ -1,10 +1,13 @@
-import type { EditorCommand } from '@editor/host-bridge'
+import type { AudioPluginDescriptor, AudioPluginScanReport, EditorCommand } from '@editor/host-bridge'
 import { runMixerCommand } from '../../mixer-commands'
 import type {
   AddAudioPluginCommand,
+  AudioPluginFormat,
   AudioPluginSessionCommand,
+  AudioPluginSlotRuntimeState,
   AudioPluginSlotView,
   BypassAudioPluginCommand,
+  PluginScanSummary,
   RemoveAudioPluginCommand,
   ReorderAudioPluginsCommand,
   ScannedAudioPlugin,
@@ -138,4 +141,126 @@ export function dispatchAudioPluginCommand(
   label: string,
 ): Promise<boolean> {
   return runMixerCommand(command as EditorCommand, label)
+}
+
+export interface SlotUiMetadata {
+  readonly guiOpen?: boolean
+  readonly runtimeState?: AudioPluginSlotRuntimeState
+}
+
+export function slotUiKey(stripId: string, slotId: string): string {
+  return `${stripId}\0${slotId}`
+}
+
+function normalizeAudioPluginFormat(raw: string): AudioPluginFormat {
+  const lower = raw.toLowerCase()
+  if (lower === 'vst3') return 'vst3'
+  if (lower === 'audiounit' || lower === 'au') return 'audioUnit'
+  if (lower === 'builtintest' || lower === 'builtin') return 'builtinTest'
+  return 'clap'
+}
+
+export function mapHostScanReport(report: AudioPluginScanReport): PluginScanSummary {
+  const mapHostDescriptor = (desc: AudioPluginDescriptor): ScannedAudioPlugin => ({
+    id: desc.id,
+    name: desc.name,
+    vendor: desc.vendor,
+    version: desc.version,
+    format: normalizeAudioPluginFormat(desc.format),
+    path: desc.path,
+    category: desc.category,
+    hasGui: desc.hasGui,
+    initialLatencySamples: desc.initialLatencySamples,
+    parameters: desc.parameters.map((p) => ({
+      id: p.id,
+      name: p.name,
+      min: p.min,
+      max: p.max,
+      defaultValue: p.defaultValue,
+      unit: p.unit,
+      automatable: p.automatable,
+    })),
+  })
+  return {
+    plugins: report.plugins.map(mapHostDescriptor),
+    scannedPaths: report.scannedPaths,
+    failedPaths: report.failedPaths,
+    elapsedMs: report.elapsedMs,
+  }
+}
+
+interface RawProjectedPluginSlot {
+  readonly id?: unknown
+  readonly pluginId?: unknown
+  readonly name?: unknown
+  readonly format?: unknown
+  readonly path?: unknown
+  readonly bypassed?: unknown
+  readonly reportedLatencySamples?: unknown
+  readonly parameters?: unknown
+}
+
+function parseProjectedSlotParameters(raw: unknown): Record<number, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<number, number> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(key)
+    if (Number.isInteger(id) && id >= 0 && typeof value === 'number' && Number.isFinite(value)) {
+      out[id] = value
+    }
+  }
+  return out
+}
+
+export function extractProjectedPluginSlots(
+  stripId: string,
+  source: unknown,
+  uiMetaByKey: Readonly<Record<string, SlotUiMetadata>>,
+  catalogByPluginId: ReadonlyMap<string, ScannedAudioPlugin>,
+): AudioPluginSlotView[] {
+  if (!source || typeof source !== 'object') return []
+  const record = source as {
+    readonly plugins?: unknown
+    readonly routing?: { readonly plugins?: unknown }
+  }
+  const rawList = Array.isArray(record.plugins)
+    ? record.plugins
+    : Array.isArray(record.routing?.plugins)
+      ? record.routing.plugins
+      : null
+  if (!rawList || rawList.length === 0) return []
+
+  const slots: AudioPluginSlotView[] = []
+  for (const entry of rawList) {
+    if (!entry || typeof entry !== 'object') continue
+    const raw = entry as RawProjectedPluginSlot
+    const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : null
+    const pluginId = typeof raw.pluginId === 'string' && raw.pluginId.length > 0 ? raw.pluginId : null
+    if (!id || !pluginId) continue
+    const name = typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : pluginId
+    const format = normalizeAudioPluginFormat(typeof raw.format === 'string' ? raw.format : 'clap')
+    const path = typeof raw.path === 'string' ? raw.path : ''
+    const bypassed = Boolean(raw.bypassed)
+    const reportedLatencySamples =
+      typeof raw.reportedLatencySamples === 'number' && Number.isFinite(raw.reportedLatencySamples)
+        ? Math.max(0, Math.round(raw.reportedLatencySamples))
+        : 0
+    const parameters = parseProjectedSlotParameters(raw.parameters)
+    const uiMeta = uiMetaByKey[slotUiKey(stripId, id)]
+    const catalogMatch = catalogByPluginId.get(pluginId)
+    slots.push({
+      id,
+      pluginId,
+      name,
+      format,
+      path,
+      bypassed,
+      reportedLatencySamples,
+      parameters,
+      ...(catalogMatch ? { paramDescriptors: catalogMatch.parameters } : {}),
+      ...(uiMeta?.runtimeState ? { runtimeState: uiMeta.runtimeState } : {}),
+      guiOpen: uiMeta?.guiOpen ?? false,
+    })
+  }
+  return slots
 }

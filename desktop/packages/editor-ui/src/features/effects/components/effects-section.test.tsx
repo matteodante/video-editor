@@ -1,0 +1,155 @@
+import { describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
+import { EffectsSection } from './effects-section'
+import { GpuEffectPanel } from './panels/gpu-effect-panel'
+import { RotoKeyerSection } from '@/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section'
+import type { VideoItem } from '@/types/timeline'
+import type { ItemEffect } from '@/types/effects'
+
+function makeVideoItem(effects: ItemEffect[]): VideoItem {
+  return {
+    id: 'clip-1',
+    type: 'video',
+    trackId: 'track-1',
+    from: 0,
+    durationInFrames: 90,
+    label: 'Test Clip',
+    src: '',
+    effects,
+  }
+}
+
+describe('Luma Key, Warp rows, and effect slider precision', () => {
+  it('registers gpu-luma-key with uniforms matching Rust and avoids duplication with RotoKeyerSection', () => {
+    const def = getGpuEffect('gpu-luma-key')
+    expect(def).toBeDefined()
+    expect(def?.category).toBe('keying')
+    expect(def?.entryPoint).toBe('lumaKeyFragment')
+    expect(def?.uniformSize).toBe(32)
+
+    const defaults = getGpuEffectDefaultParams('gpu-luma-key')
+    expect(defaults).toEqual({
+      thresholdLow: 0.1,
+      thresholdHigh: 0.4,
+      softness: 0.1,
+      invert: false,
+      clipBlack: 0,
+      clipWhite: 1,
+      edgeChoke: 0,
+      viewMode: 'final',
+    })
+
+    const packed = def?.packUniforms(
+      {
+        thresholdLow: 0.2,
+        thresholdHigh: 0.7,
+        softness: 0.15,
+        invert: true,
+        clipBlack: 0.05,
+        clipWhite: 0.95,
+        edgeChoke: -0.25,
+        viewMode: 'status',
+      },
+      1920,
+      1080,
+    )
+    expect(Array.from(packed ?? [])).toEqual([
+      expect.closeTo(0.2, 5),
+      expect.closeTo(0.7, 5),
+      expect.closeTo(0.15, 5),
+      1,
+      expect.closeTo(0.05, 5),
+      expect.closeTo(0.95, 5),
+      expect.closeTo(-0.25, 5),
+      2,
+    ])
+
+    const clip = makeVideoItem([
+      {
+        id: 'fx-luma',
+        enabled: true,
+        effect: { type: 'gpu-effect', gpuEffectType: 'gpu-luma-key', params: defaults },
+      },
+    ])
+
+    const effectsHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <EffectsSection items={[clip]} />
+      </TooltipProvider>,
+    )
+    expect(effectsHtml).toContain('Luma Key')
+    expect(effectsHtml).toContain('Low threshold')
+    expect(effectsHtml).toContain('High threshold')
+
+    expect(renderToStaticMarkup(<RotoKeyerSection items={[clip]} hideLumaKey />)).toBe('')
+  })
+
+  it('renders compact rows for warp and unknown effects while excluding ofx/wasm plugins', () => {
+    const clip = makeVideoItem([
+      {
+        id: 'fx-mesh',
+        enabled: true,
+        effect: { type: 'gpu-effect', gpuEffectType: 'gpu-mesh-warp', params: { rows: 4, cols: 4 } },
+      },
+      {
+        id: 'fx-custom',
+        enabled: true,
+        effect: { type: 'gpu-effect', gpuEffectType: 'gpu-future-custom', params: {} },
+      },
+      {
+        id: 'fx-ofx',
+        enabled: true,
+        effect: { type: 'gpu-effect', gpuEffectType: 'ofx.org.editor.gain', params: {} },
+      },
+    ])
+
+    const html = renderToStaticMarkup(
+      <EffectsSection items={[clip]} onEditInWarp={vi.fn()} />,
+    )
+    expect(html).toContain('data-testid="warp-effect-row-gpu-mesh-warp"')
+    expect(html).toContain('data-testid="edit-in-warp-btn-fx-mesh"')
+    expect(html).toContain('Edit in Tracking &amp; Warp')
+    expect(html).toContain('data-testid="unknown-effect-row-gpu-future-custom"')
+    expect(html).toContain('gpu-future-custom')
+    expect(html).not.toContain('unknown-effect-row-ofx.org.editor.gain')
+  })
+
+  it('preserves finer typed precision on continuous GPU params while keeping integer steps on counts', () => {
+    const blurDef = getGpuEffect('gpu-gaussian-blur')!
+    const effect: ItemEffect = {
+      id: 'fx-blur',
+      enabled: true,
+      effect: {
+        type: 'gpu-effect',
+        gpuEffectType: 'gpu-gaussian-blur',
+        params: { radius: 12.25, samples: 8 },
+      },
+    }
+
+    const html = renderToStaticMarkup(
+      <GpuEffectPanel
+        itemIds={['clip-1']}
+        effect={effect}
+        gpuEffect={effect.effect}
+        definition={blurDef}
+        getKeyframeProperty={() => null}
+        onParamChange={vi.fn()}
+        onParamLiveChange={vi.fn()}
+        onReset={vi.fn()}
+        onToggle={vi.fn()}
+        onRemove={vi.fn()}
+        onMove={vi.fn()}
+        canMoveUp={false}
+        canMoveDown={false}
+      />,
+    )
+    // Continuous param (radius, step=1 -> typedStep=0.01) displays 12.25 without rounding to 12.
+    expect(html).toContain('12.25')
+    // Integer count param (samples, quality: true) stays integer.
+    expect(blurDef.params.samples?.quality).toBe(true)
+    expect(getGpuEffect('gpu-posterize')?.params.levels?.integer).toBe(true)
+    expect(getGpuEffect('gpu-kaleidoscope')?.params.segments?.integer).toBe(true)
+  })
+})

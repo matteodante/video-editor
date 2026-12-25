@@ -121,7 +121,7 @@ pub const STATIC_DESCRIPTORS: &[PropertyDescriptor] = &[
         K::Scalar,
         true,
         Some(0.0),
-        Some(1.0),
+        Some(100.0),
     ),
     p(
         "trimPathEnd",
@@ -129,7 +129,7 @@ pub const STATIC_DESCRIPTORS: &[PropertyDescriptor] = &[
         K::Scalar,
         true,
         Some(0.0),
-        Some(1.0),
+        Some(100.0),
     ),
     p("trimPathOffset", D::Shape, K::Scalar, true, None, None),
     p(

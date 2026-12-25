@@ -287,14 +287,34 @@ export const PROPERTY_VALUE_RANGES = new Proxy<Record<string, PropertyValueRange
   },
 ) as Record<AnimatableProperty, PropertyValueRange>
 
-/** Places and turns have no limit: their range is only what an empty graph shows. */
+/** Properties without hard engine limits: their `PROPERTY_VALUE_RANGES` are only graph defaults. */
 const UNLIMITED_PROPERTIES: ReadonlySet<AnimatableProperty> = new Set<AnimatableProperty>([
   'x',
   'y',
   'z',
+  'anchorX',
+  'anchorY',
+  'anchorZ',
+  'scaleX',
+  'scaleY',
+  'scaleZ',
+  'rotation',
   'rotationX',
   'rotationY',
   'rotationZ',
+  'cropLeft',
+  'cropRight',
+  'cropTop',
+  'cropBottom',
+  'cropSoftness',
+  'textShadowOffsetX',
+  'textShadowOffsetY',
+  'textPathFirstMargin',
+  'textPathLastMargin',
+  'trimPathOffset',
+  'maskExpansion',
+  'framingX',
+  'framingY',
   'pointOfInterestX',
   'pointOfInterestY',
   'pointOfInterestZ',
@@ -304,18 +324,63 @@ const UNLIMITED_PROPERTIES: ReadonlySet<AnimatableProperty> = new Set<Animatable
   'lightDirectionX',
   'lightDirectionY',
   'lightDirectionZ',
+  'particleVelocity',
+  'particleGravity',
+  'particleSeed',
 ])
 
-/** What an edit may write, `undefined` where any number goes. */
+/** Authoritative edit limits matching `crates/editor-core/src/property_descriptors.rs`. */
+const ENGINE_VALUE_LIMITS: Partial<
+  Record<BuiltInAnimatableProperty, { min?: number; max?: number }>
+> = {
+  width: { min: 0 },
+  height: { min: 0 },
+  opacity: { min: 0, max: 1 },
+  cornerRadius: { min: 0 },
+  volume: { min: -100, max: 24 },
+  textStyleScale: { min: 0.01 },
+  fontSize: { min: 1 },
+  lineHeight: { min: 0.1 },
+  textPadding: { min: 0 },
+  backgroundRadius: { min: 0 },
+  textShadowBlur: { min: 0 },
+  strokeWidth: { min: 0 },
+  trimPathStart: { min: 0, max: 100 },
+  trimPathEnd: { min: 0, max: 100 },
+  taperStartWidth: { min: 0 },
+  taperEndWidth: { min: 0 },
+  taperStartLength: { min: 0 },
+  taperEndLength: { min: 0 },
+  cameraZoom: { min: 1 },
+  cameraFocusDistance: { min: 1 },
+  cameraAperture: { min: 0 },
+  cameraBlurLevel: { min: 0 },
+  lightIntensity: { min: 0 },
+  lightConeAngle: { min: 0, max: 180 },
+  lightConeFeather: { min: 0, max: 1 },
+  particleBirthRate: { min: 0 },
+  particleLongevity: { min: 0.01 },
+  particleSize: { min: 0 },
+}
+
+/** What an edit may write, `undefined` where any finite number goes. */
 export function getPropertyValueLimits(
   property: AnimatableProperty,
-): { min: number; max: number } | undefined {
-  return UNLIMITED_PROPERTIES.has(property) ? undefined : PROPERTY_VALUE_RANGES[property]
+): { min?: number; max?: number } | undefined {
+  if (UNLIMITED_PROPERTIES.has(property)) return undefined
+  if (property === 'timeRemap') return { min: 0 }
+  if (isBuiltInAnimatableProperty(property) && ENGINE_VALUE_LIMITS[property]) {
+    return ENGINE_VALUE_LIMITS[property]
+  }
+  return PROPERTY_VALUE_RANGES[property]
 }
 
 export function clampPropertyValue(property: AnimatableProperty, value: number): number {
   const limits = getPropertyValueLimits(property)
-  return limits ? Math.max(limits.min, Math.min(limits.max, value)) : value
+  if (!limits) return value
+  const min = limits.min ?? Number.NEGATIVE_INFINITY
+  const max = limits.max ?? Number.POSITIVE_INFINITY
+  return Math.max(min, Math.min(max, value))
 }
 
 export function isColorAnimatableProperty(property: AnimatableProperty): boolean {

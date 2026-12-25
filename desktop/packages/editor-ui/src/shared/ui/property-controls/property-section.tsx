@@ -21,6 +21,10 @@ export function PropertySection({
   const [open, setOpen] = useState(defaultOpen)
 
   useEffect(() => {
+    if (defaultOpen) setOpen(true)
+  }, [defaultOpen])
+
+  useEffect(() => {
     openStateSubscribers.add(setOpen)
     return () => {
       openStateSubscribers.delete(setOpen)

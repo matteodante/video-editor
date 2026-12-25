@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { getHostBridge } from '@/studio/desktop/bridge'
-import type { ColorManagement } from '@/types/project'
+import type { ColorManagement, WorkingFormat } from '@/types/project'
 import { useProjectStore, useSessionStore } from '../deps/project-session'
 import {
   CUSTOM_CONFIG_VALUE,
@@ -49,6 +49,13 @@ async function applyColorManagement(next: ColorManagement | null): Promise<void>
   )
 }
 
+async function applyWorkingFormat(next: WorkingFormat): Promise<void> {
+  await useSessionStore.getState().dispatchCommand(
+    { op: 'setProjectMetadata', working_format: next },
+    { type: 'UPDATE_PROJECT_METADATA', payload: { fields: ['workingFormat'] } },
+  )
+}
+
 /** Whether this host can colour manage a project; the settings dialog lists the section only then. */
 export function hasColorManagementHost(): boolean {
   return Boolean(getHostBridge()?.color)
@@ -71,6 +78,9 @@ function ColorManagementSection({
 }) {
   const { t } = useTranslation()
   const settings = useProjectStore((state) => state.currentProject?.metadata.colorManagement ?? null)
+  const workingFormat = useProjectStore(
+    (state) => state.currentProject?.metadata.workingFormat ?? 'float16',
+  )
   const [builtins, setBuiltins] = useState<readonly string[]>([])
   const [descriptions, setDescriptions] = useState<Readonly<Record<string, ConfigDescriptionState>>>({})
   const [pending, setPending] = useState(false)
@@ -141,11 +151,13 @@ function ColorManagementSection({
   return (
     <ColorManagementFields
       settings={settings}
+      workingFormat={workingFormat}
       builtins={builtins}
       described={settings ? (descriptions[settings.config] ?? LOADING) : null}
       pending={pending}
       error={error}
       onApply={(next) => void run(() => applyColorManagement(next))}
+      onWorkingFormat={(next) => void run(() => applyWorkingFormat(next))}
       onConfig={(target) => void run(() => switchConfig(target))}
       onPickConfigFile={
         files
@@ -164,6 +176,7 @@ function ColorManagementSection({
 
 export interface ColorManagementFieldsProps {
   readonly settings: ColorManagement | null
+  readonly workingFormat?: WorkingFormat
   readonly builtins: readonly string[]
   /** The description of `settings.config`; `null` while colour management is off. */
   readonly described: ConfigDescriptionState | null
@@ -171,6 +184,8 @@ export interface ColorManagementFieldsProps {
   readonly error: string | null
   /** Settings the engine accepts, or `null` to turn colour management off. */
   readonly onApply: (next: ColorManagement | null) => void
+  /** Switches the project's GPU working precision (`float16` or `float32`). */
+  readonly onWorkingFormat?: (next: WorkingFormat) => void
   /** Moves the project to another config (turning colour management on from off). */
   readonly onConfig: (config: string) => void
   /** Absent where the host cannot pick a file, which hides the custom config item. */
@@ -181,17 +196,21 @@ type ResolvedField = Exclude<keyof ColorManagement, 'config'>
 
 export function ColorManagementFields({
   settings,
+  workingFormat = 'float16',
   builtins,
   described,
   pending,
   error,
   onApply,
+  onWorkingFormat,
   onConfig,
   onPickConfigFile,
 }: ColorManagementFieldsProps) {
   const { t } = useTranslation()
   const description = described?.state === 'ready' ? described.description : null
   const hdrViews = description ? hdrViewOptions(description) : null
+  const effectiveWorkingFormat: WorkingFormat = settings !== null ? 'float32' : workingFormat
+  const workingFormatLocked = settings !== null
 
   const change = (field: ResolvedField, value: string) => {
     if (!settings || !description) return
@@ -216,6 +235,36 @@ export function ColorManagementFields({
           disabled={pending}
           onCheckedChange={(on) => (on ? onConfig(DEFAULT_COLOR_MANAGEMENT.config) : onApply(null))}
         />
+      </div>
+
+      <div className="space-y-1">
+        <SettingSelect
+          label={t('colorManagement.workingFormat.label')}
+          testId="color-management-working-format-select"
+          value={effectiveWorkingFormat}
+          disabled={pending || workingFormatLocked}
+          options={[
+            { value: 'float16', label: t('colorManagement.workingFormat.float16') },
+            { value: 'float32', label: t('colorManagement.workingFormat.float32') },
+          ]}
+          onValueChange={(value) => {
+            if (value === 'float16' || value === 'float32') onWorkingFormat?.(value)
+          }}
+        />
+        {workingFormatLocked ? (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="color-management-working-format-locked"
+          >
+            {t('colorManagement.workingFormat.lockedByColorManagement')}
+          </p>
+        ) : null}
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="color-management-working-format-fallback"
+        >
+          {t('colorManagement.workingFormat.gpuFallback')}
+        </p>
       </div>
 
       {settings && (

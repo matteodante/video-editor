@@ -397,7 +397,6 @@ fn sixteen_tracks_with_eight_active_dsp_strips_and_voice_isolation_mix_within_bu
             target_lufs: -14.0,
             true_peak_limit_dbtp: -1.0,
             measured_lufs: Some(-20.0),
-            measured_true_peak_dbtp: Some(-4.0),
         },
         ..ChannelStripDsp::default()
     };

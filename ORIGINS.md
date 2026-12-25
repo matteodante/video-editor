@@ -887,6 +887,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `docs/media/` | `v2` | VE artwork, editor captures, demo film, frame strip and waveform derived from the film. Anton and Space Grotesk under the OFL in `fonts/` |
 | `desktop/packages/editor-ui/src/features/editor/components/ux-panels-regression.test.tsx` | `v2` | Vitest regression specs for clip inspector sections, toolbar dialogs, and VFX panels |
 | `desktop/packages/editor-ui/src/features/effects/components/ofx-effects-host.tsx` | `v2` | OpenFX effect parameter inspector host in the Effects panel |
+| `desktop/packages/editor-ui/src/features/effects/components/effects-section.test.tsx` | `v2` | Vitest specs for Luma Key registration, compact warp/unknown effect rows, and typed slider precision |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/master-strip.tsx` | `v2` | Root-timeline Master strip with PeakMeter, vertical Master fader, and loudness readouts |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/transition-bezier-popover.tsx` | `v2` | Custom cubic-bezier curve popover for transition timing |
 | `desktop/packages/editor-ui/src/features/effects/deps/projects-contract.ts` | `v2` | effects feature dependency contract for current project store access |
 | `desktop/packages/editor-ui/src/features/effects/stores/color-match-reference-store.ts` | `v2` | reactive store holding Shot Color Match reference clip/frame selection |
 | `desktop/packages/editor-ui/src/features/effects/utils/native-shot-color-match.ts` | `v2` | HostBridge adapter for native Rust Shot Color Match |
@@ -929,6 +932,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux-regressions.test.tsx` | `v2` | Vitest regression specs for linked-audio replace media, speed graph layout, sync-lock notice, ETA dedup, and cross-timeline undo |
 | `desktop/scripts/e2e-timeline-ux.mjs` | `v2` | hidden Electron CDP E2E suite for track auto-fit, go-to-time, Q/W trims, cross-timeline undo, export reveal, keyframe zoom, and speed panel UX |
 | `desktop/scripts/e2e-ui-polish.mjs` | `v2` | hidden Electron CDP E2E suite for PNG thumbnails, 4K template, Tools menu imports, Null inspector, narrow text align, draft inputs, Color UX, root project cover, and live paint/Motion checks |
+| `desktop/scripts/e2e-effects-mixer-parity.mjs` | `v2` | hidden Electron CDP E2E suite for Luma Key, Warp rows, Audio Ducking, Audio Mixer UX, custom transition bezier, text spanLayout, workingFormat, and multicam cut rolling |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/transition-bezier-popover.test.tsx` | `v2` | Vitest specs for TransitionBezierPopover drag-end commit, close flush, and toolbar-safe popover layout |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/master-strip.test.tsx` | `v2` | Vitest specs for MasterStrip pointercancel pre-drag restoration and single-commit release |
+| `desktop/packages/editor-ui/src/studio/sdk/namespaces/keyframes.test.ts` | `v2` | Vitest specs for studio.keyframes value range validation aligned with Rust property descriptors |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-beat-model.sh` | `v2` | fetches the pinned "Beat This!" small ONNX model and its licence into `vendor/models/beat-this-small/`, checking each SHA-256 |

@@ -12,6 +12,7 @@ import {
 
 interface RotoKeyerSectionProps {
   readonly items: readonly TimelineItem[]
+  readonly hideLumaKey?: boolean
 }
 
 function asNumber(val: number | boolean | string | undefined, fallback: number): number {
@@ -23,7 +24,10 @@ function asViewMode(val: number | boolean | string | undefined): KeyerViewMode {
   return 'final'
 }
 
-export const RotoKeyerSection = memo(function RotoKeyerSection({ items }: RotoKeyerSectionProps) {
+export const RotoKeyerSection = memo(function RotoKeyerSection({
+  items,
+  hideLumaKey = false,
+}: RotoKeyerSectionProps) {
   const primary = items[0]
 
   const effects = primary?.effects ?? []
@@ -88,7 +92,8 @@ export const RotoKeyerSection = memo(function RotoKeyerSection({ items }: RotoKe
     [lumaKeyEffect, primary],
   )
 
-  if (!primary || (!chromaKeyEffect && !lumaKeyEffect)) return null
+  const showLumaKey = !hideLumaKey && lumaKeyEffect !== null
+  if (!primary || (!chromaKeyEffect && !showLumaKey)) return null
 
   return (
     <div className="space-y-2" data-testid="clip-roto-keyer-section">
@@ -107,7 +112,7 @@ export const RotoKeyerSection = memo(function RotoKeyerSection({ items }: RotoKe
         />
       )}
 
-      {lumaKeyEffect && (
+      {showLumaKey && lumaKeyEffect && (
         <LumaKeyPanel
           settings={{
             thresholdLow: asNumber(lumaKeyEffect.effect.params.thresholdLow, 0.1),

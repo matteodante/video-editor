@@ -292,6 +292,8 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
 
             if (param.type === 'number') {
               const keyframeProperty = getKeyframeProperty(effect.id, key)
+              const dragStep = param.step ?? 0.01
+              const typedStep = param.integer || param.quality ? dragStep : dragStep / 100
               return (
                 <PropertyRow
                   key={key}
@@ -305,7 +307,8 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
                       onLiveChange={(v) => onParamLiveChange(effect.id, key, v)}
                       min={param.min ?? 0}
                       max={param.max ?? 1}
-                      step={param.step ?? 0.01}
+                      step={dragStep}
+                      typedStep={typedStep}
                       disabled={!paramEnabled}
                       className="flex-1 min-w-0"
                     />

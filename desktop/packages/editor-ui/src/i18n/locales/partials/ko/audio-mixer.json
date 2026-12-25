@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "목표치",
         "truePeakGuard": "TP 상한",
-        "apply": "라우드니스 정규화"
+        "apply": "라우드니스 정규화",
+        "measured": "측정값: {{lufs}} LUFS",
+        "measureFirst": "노멀라이즈하기 전에 먼저 이 트랙을 재생해 라우드니스를 측정하세요."
       }
     },
     "eqTrack": "EQ {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "음소거 {{name}}",
     "muteMaster": "마스터 음소거",
     "tuckMixer": "믹서 접기",
-    "noAudioTracks": "오디오 트랙 없음"
+    "noAudioTracks": "오디오 트랙 없음",
+    "masterFader": "마스터 볼륨",
+    "busSoloEmpty": "솔로로 들으려면 이 버스에 최소 한 개의 트랙을 라우팅하세요"
   }
 }

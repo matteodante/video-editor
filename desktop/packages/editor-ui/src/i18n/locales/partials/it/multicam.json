@@ -37,7 +37,10 @@
       "emptyAngle": "Inquadratura {{number}} (Vuota)",
       "programBadge": "PGM",
       "shortcutHint": "Premi 1–9 o clicca una cella per cambiare camera in diretta",
-      "activeAngleStatus": "Attiva: Cam {{number}} {{label}}"
+      "activeAngleStatus": "Attiva: Cam {{number}} {{label}}",
+      "cutStripLabel": "Tagli",
+      "rollCutHint": "Trascina un taglio per spostarlo",
+      "rollCutHandle": "Sposta taglio {{index}} (fotogramma {{frame}})"
     },
     "actions": {
       "cancel": "Annulla",

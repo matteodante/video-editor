@@ -633,11 +633,11 @@ const timelineItemSchema = z
     audioEqHighCutSlopeDbPerOct: audioEqCutSlopeSchema.optional(),
     audioDucking: z
       .object({
-        duckOthersDb: z.number().min(-60).max(0),
-        attackSec: z.number().min(0).max(5).optional(),
-        releaseSec: z.number().min(0).max(5).optional(),
-        targetTrackIds: z.array(z.string().min(1)).optional(),
+        enabled: z.boolean().optional(), targetGainDb: z.number().min(-60).max(0).optional(),
+        thresholdDb: z.number().min(-80).max(0).optional(), attackMs: z.number().min(1).max(2000).optional(),
+        releaseMs: z.number().min(5).max(5000).optional(), triggerTrackIds: z.array(z.string().min(1)).optional(),
       })
+      .passthrough()
       .optional(),
     fadeIn: z.number().min(0).optional(),
     fadeOut: z.number().min(0).optional(),

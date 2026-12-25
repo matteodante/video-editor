@@ -47,11 +47,13 @@ interface TimelineTranscriptCaptions {
   style?: TimelineTranscriptCaptionStyle
 }
 
-interface AudioDuckingSettings {
-  duckOthersDb: number
-  attackSec?: number
-  releaseSec?: number
-  targetTrackIds?: string[]
+export interface AudioDuckingSettings {
+  enabled: boolean
+  targetGainDb: number
+  thresholdDb: number
+  attackMs: number
+  releaseMs: number
+  triggerTrackIds: string[]
 }
 
 type BaseTimelineItem = {

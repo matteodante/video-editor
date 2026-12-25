@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Hedef",
         "truePeakGuard": "TP Tavanı",
-        "apply": "Ses yüksekliğini normalleştir"
+        "apply": "Ses yüksekliğini normalleştir",
+        "measured": "Ölçülen: {{lufs}} LUFS",
+        "measureFirst": "Normalleştirmeden önce ses yüksekliğini ölçmek için bu kanalı oynatın."
       }
     },
     "eqTrack": "EQ {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "Sessize al {{name}}",
     "muteMaster": "Master sessize al",
     "tuckMixer": "Mikseri daralt",
-    "noAudioTracks": "Ses parçası yok"
+    "noAudioTracks": "Ses parçası yok",
+    "masterFader": "Ana ses seviyesi",
+    "busSoloEmpty": "Solo yapmak için bu veri yoluna en az bir kanal yönlendirin"
   }
 }

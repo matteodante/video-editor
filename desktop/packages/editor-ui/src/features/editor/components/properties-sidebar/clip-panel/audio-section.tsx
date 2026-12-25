@@ -1,8 +1,16 @@
 import { useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Music, RotateCcw, Volume2 } from 'lucide-react'
+import { Music, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { TimelineItem } from '@/types/timeline'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import type { AudioDuckingSettings, TimelineItem } from '@/types/timeline'
 import {
   storeTypedValue,
   updateItems,
@@ -35,6 +43,30 @@ interface AudioSectionProps {
 const AUDIO_GAIN_DB_MIN = -60
 const AUDIO_GAIN_DB_MAX = 12
 const AUDIO_PITCH_LIVE_THROTTLE_MS = 50
+const ALL_OTHER_TRACKS = '__all_other_tracks__'
+const MULTI_TRIGGER_TRACKS = '__multi_trigger_tracks__'
+
+const DEFAULT_AUDIO_DUCKING: AudioDuckingSettings = {
+  enabled: false,
+  targetGainDb: -12,
+  thresholdDb: -30,
+  attackMs: 40,
+  releaseMs: 250,
+  triggerTrackIds: [],
+}
+
+function resolveItemDucking(item: TimelineItem): AudioDuckingSettings {
+  const d = item.audioDucking
+  if (!d) return DEFAULT_AUDIO_DUCKING
+  return {
+    enabled: d.enabled ?? true,
+    targetGainDb: typeof d.targetGainDb === 'number' && Number.isFinite(d.targetGainDb) ? d.targetGainDb : -12,
+    thresholdDb: typeof d.thresholdDb === 'number' && Number.isFinite(d.thresholdDb) ? d.thresholdDb : -30,
+    attackMs: typeof d.attackMs === 'number' && Number.isFinite(d.attackMs) ? d.attackMs : 40,
+    releaseMs: typeof d.releaseMs === 'number' && Number.isFinite(d.releaseMs) ? d.releaseMs : 250,
+    triggerTrackIds: Array.isArray(d.triggerTrackIds) ? d.triggerTrackIds : [],
+  }
+}
 
 export function AudioSection({ items }: AudioSectionProps) {
   const { t } = useTranslation()
@@ -85,6 +117,47 @@ export function AudioSection({ items }: AudioSectionProps) {
   const fadeOut = getMixedValue(audioItems, (item) => item.audioFadeOut, 0)
   const pitchSemitones = getMixedValue(audioItems, (item) => item.audioPitchSemitones ?? 0, 0)
   const pitchCents = getMixedValue(audioItems, (item) => item.audioPitchCents ?? 0, 0)
+  const tracks = useItemsStore((s) => s.tracks)
+
+  const primaryDucking = useMemo(
+    () => (audioItems[0] ? resolveItemDucking(audioItems[0]) : DEFAULT_AUDIO_DUCKING),
+    [audioItems],
+  )
+  const duckingEnabled = audioItems.some((item) => resolveItemDucking(item).enabled)
+  const duckingAmount = getMixedValue(audioItems, (item) => resolveItemDucking(item).targetGainDb, -12)
+  const duckingThreshold = getMixedValue(audioItems, (item) => resolveItemDucking(item).thresholdDb, -30)
+  const duckingAttack = getMixedValue(audioItems, (item) => resolveItemDucking(item).attackMs, 40)
+  const duckingRelease = getMixedValue(audioItems, (item) => resolveItemDucking(item).releaseMs, 250)
+  const duckingTrackOptions = useMemo(() => {
+    const selectedTrackIds = new Set(audioItems.map((item) => item.trackId))
+    return tracks.filter((track) => !track.isGroup && !selectedTrackIds.has(track.id))
+  }, [audioItems, tracks])
+  const validTriggerTrackIds = useMemo(() => {
+    const available = new Set(duckingTrackOptions.map((track) => track.id))
+    return primaryDucking.triggerTrackIds.filter((id) => available.has(id))
+  }, [duckingTrackOptions, primaryDucking.triggerTrackIds])
+  const duckingTriggerSelectValue = useMemo(() => {
+    if (validTriggerTrackIds.length === 0) return ALL_OTHER_TRACKS
+    if (validTriggerTrackIds.length === 1) return validTriggerTrackIds[0]!
+    return MULTI_TRIGGER_TRACKS
+  }, [validTriggerTrackIds])
+
+  const updateDucking = useCallback(
+    (patch: Partial<AudioDuckingSettings>) => {
+      updateItems(
+        audioItems.map((item) => ({
+          id: item.id,
+          updates: {
+            audioDucking: {
+              ...resolveItemDucking(item),
+              ...patch,
+            },
+          },
+        })),
+      )
+    },
+    [audioItems],
+  )
 
   const handleVolumeLiveChange = useCallback(
     (value: number) => {
@@ -413,6 +486,119 @@ export function AudioSection({ items }: AudioSectionProps) {
             </Button>
           </div>
         </PropertyRow>
+      </PropertySection>
+
+      <PropertySection title={t('editor.audioSection.ducking')} icon={VolumeX} defaultOpen={true}>
+        <PropertyRow label={t('editor.audioSection.duckingEnable')}>
+          <div className="flex items-center justify-between w-full">
+            <Switch
+              checked={duckingEnabled}
+              onCheckedChange={(enabled) => updateDucking({ enabled })}
+              aria-label={t('editor.audioSection.duckingEnable')}
+              data-testid="clip-ducking-switch"
+            />
+            {duckingEnabled ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 flex-shrink-0"
+                onClick={() => updateDucking({ ...DEFAULT_AUDIO_DUCKING, enabled: true })}
+                title={t('editor.audioSection.duckingReset')}
+                aria-label={t('editor.audioSection.duckingReset')}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </Button>
+            ) : null}
+          </div>
+        </PropertyRow>
+
+        {duckingEnabled ? (
+          <>
+            <PropertyRow label={t('editor.audioSection.duckingLowerUnder')}>
+              <Select
+                value={duckingTriggerSelectValue}
+                onValueChange={(value) => {
+                  if (value === MULTI_TRIGGER_TRACKS) return
+                  updateDucking({
+                    triggerTrackIds: value === ALL_OTHER_TRACKS ? [] : [value],
+                  })
+                }}
+              >
+                <SelectTrigger
+                  className="h-7 text-xs flex-1 min-w-0"
+                  data-testid="clip-ducking-trigger-select"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_OTHER_TRACKS}>
+                    {t('editor.audioSection.duckingAllOtherTracks')}
+                  </SelectItem>
+                  {duckingTriggerSelectValue === MULTI_TRIGGER_TRACKS ? (
+                    <SelectItem value={MULTI_TRIGGER_TRACKS}>
+                      {t('editor.audioSection.duckingSelectedTracks', {
+                        count: validTriggerTrackIds.length,
+                      })}
+                    </SelectItem>
+                  ) : null}
+                  {duckingTrackOptions.map((track) => (
+                    <SelectItem key={track.id} value={track.id}>
+                      {track.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </PropertyRow>
+
+            <PropertyRow label={t('editor.audioSection.duckingAmount')}>
+              <SliderInput
+                value={duckingAmount}
+                onChange={(targetGainDb) => updateDucking({ targetGainDb })}
+                min={-48}
+                max={0}
+                step={0.5}
+                unit="dB"
+                className="flex-1 min-w-0"
+              />
+            </PropertyRow>
+
+            <PropertyRow label={t('editor.audioSection.duckingThreshold')}>
+              <SliderInput
+                value={duckingThreshold}
+                onChange={(thresholdDb) => updateDucking({ thresholdDb })}
+                min={-60}
+                max={0}
+                step={0.5}
+                unit="dB"
+                className="flex-1 min-w-0"
+              />
+            </PropertyRow>
+
+            <PropertyRow label={t('editor.audioSection.duckingAttack')}>
+              <SliderInput
+                value={duckingAttack}
+                onChange={(attackMs) => updateDucking({ attackMs })}
+                min={1}
+                max={500}
+                step={1}
+                unit="ms"
+                className="flex-1 min-w-0"
+              />
+            </PropertyRow>
+
+            <PropertyRow label={t('editor.audioSection.duckingRelease')}>
+              <SliderInput
+                value={duckingRelease}
+                onChange={(releaseMs) => updateDucking({ releaseMs })}
+                min={10}
+                max={2000}
+                step={5}
+                unit="ms"
+                className="flex-1 min-w-0"
+              />
+            </PropertyRow>
+          </>
+        ) : null}
       </PropertySection>
 
       <PropertySection title={t('editor.audioSection.equalizer')} defaultOpen={true}>

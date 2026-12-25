@@ -21,7 +21,14 @@
       "remove": "제거: {{name}}",
       "sizeFollows": "제목 크기에 애니메이션이 있습니다. 여기에 크기를 입력하면 이 줄의 애니메이션이 멈춥니다.",
       "sizeFixed": "이 줄은 자체 크기가 있어 제목의 애니메이션 크기가 적용되지 않습니다.",
-      "followTitle": "제목 따라가기"
+      "followTitle": "제목 따라가기",
+      "layoutLabel": "텍스트 부분 배치",
+      "layoutStacked": "여러 줄",
+      "layoutInline": "한 줄에",
+      "addPart": "부분 추가",
+      "newPart": "새 부분",
+      "partLabel": "부분 {{count}}",
+      "partPlaceholder": "부분 {{count}} 텍스트"
     },
     "clipTiming": {
       "start": "시작",

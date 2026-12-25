@@ -117,7 +117,8 @@ export function TextSpanEditors({
   const { t } = useTranslation()
   const clearPreview = useGizmoStore((s) => s.clearPreview)
   const keyframesByItemId = useKeyframesByItemId(itemIds)
-  const spanEditorConfigs = getSpanEditorConfigs(spans.length, t)
+  const isInline = items.length > 0 && items.every((item) => item.spanLayout === 'inline')
+  const spanEditorConfigs = getSpanEditorConfigs(spans.length, t, isInline)
   const mixed = t('editor.textSection.mixed')
   const titleSizeIds = items
     .filter((item) => isTitleSize(item, keyframesByItemId.get(item.id)))

@@ -21,7 +21,14 @@
       "remove": "移除：{{name}}",
       "sizeFollows": "标题大小带有动画。在此输入大小会停止该行的动画。",
       "sizeFixed": "该行有自己的大小，因此标题的动画大小不会作用于它。",
-      "followTitle": "跟随标题"
+      "followTitle": "跟随标题",
+      "layoutLabel": "文本片段排列",
+      "layoutStacked": "堆叠换行",
+      "layoutInline": "单行排列",
+      "addPart": "添加片段",
+      "newPart": "新片段",
+      "partLabel": "片段 {{count}}",
+      "partPlaceholder": "片段 {{count}} 文本"
     },
     "clipTiming": {
       "start": "开始",

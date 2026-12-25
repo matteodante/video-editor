@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Zielwert",
         "truePeakGuard": "TP-Limit",
-        "apply": "Lautheit normalisieren"
+        "apply": "Lautheit normalisieren",
+        "measured": "Gemessen: {{lufs}} LUFS",
+        "measureFirst": "Spiele diese Spur zuerst ab, um ihre Lautheit vor dem Normalisieren zu messen."
       }
     },
     "eqTrack": "EQ {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "Stumm {{name}}",
     "muteMaster": "Master stummschalten",
     "tuckMixer": "Mixer einklappen",
-    "noAudioTracks": "Keine Audiospuren"
+    "noAudioTracks": "Keine Audiospuren",
+    "masterFader": "Master-Lautstärke",
+    "busSoloEmpty": "Leite mindestens eine Spur auf diesen Bus, um ihn solo zu schalten"
   }
 }

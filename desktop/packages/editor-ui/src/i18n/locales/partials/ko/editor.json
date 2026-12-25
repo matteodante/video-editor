@@ -381,7 +381,9 @@
       "directionTop": "위",
       "directionBottom": "아래",
       "resetParam": "{{label}} 재설정",
-      "paramColorAria": "{{label}} 색상"
+      "paramColorAria": "{{label}} 색상",
+      "easeCustom": "사용자 지정",
+      "customCurveTitle": "사용자 지정 전환 곡선"
     },
     "propertiesSidebar": {
       "title": "속성",
@@ -633,7 +635,18 @@
       "resetSemitones": "반음 피치 재설정",
       "cents": "센트",
       "resetCents": "센트 피치 재설정",
-      "equalizer": "이퀄라이저"
+      "equalizer": "이퀄라이저",
+      "ducking": "더킹",
+      "duckingEnable": "자동 더킹",
+      "duckingLowerUnder": "기준 트랙",
+      "duckingAllOtherTracks": "다른 모든 트랙",
+      "duckingSelectedTracks": "{{count}}개 트랙",
+      "duckingAmount": "감쇠량",
+      "duckingThreshold": "임계값",
+      "duckingAttack": "어택",
+      "duckingRelease": "릴리스",
+      "duckingReset": "더킹 기본값 복원",
+      "mixedEqValues": "혼합된 EQ 값"
     },
     "captionStyleControls": {
       "stylePreset": "스타일 프리셋",

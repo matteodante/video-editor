@@ -2,7 +2,6 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ExternalLink, PanelBottom, Plug, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
-import type { AudioPluginDescriptor, AudioPluginScanReport } from '@editor/host-bridge'
 import {
   Dialog,
   DialogContent,
@@ -17,18 +16,25 @@ import { getHostBridge } from '@/studio/desktop/bridge'
 import type { MediaMetadata } from '@/types/storage'
 import { useMediaLibraryStore } from '../deps/media-library'
 import {
+  getCompositionOwnedAudioSources,
   useCompositionNavigationStore,
   useCompositionsStore,
   useItemsStore,
   useTimelineSettingsStore,
 } from '../deps/timeline'
 import { useMixerTelemetryFeed } from '../hooks/mixer-telemetry'
-import { runMixerCommand } from '../mixer-commands'
-import { buildMixerStrips, generateBusId, isAudioCapableTrack } from '../model/mixer-model'
+import { runMixerCommand, runMixerCommands } from '../mixer-commands'
+import {
+  buildBusSoloUpdates,
+  buildMixerStrips,
+  generateBusId,
+  isAudioCapableTrack,
+  isBusSoloActive,
+  tracksFeedingBus,
+} from '../model/mixer-model'
 import { useMixerStore } from '../stores/mixer-store'
-import { LoudnessReadout, type LoudnessField } from './loudness-readout'
+import { MasterStrip } from './master-strip'
 import { MixerStrip } from './mixer-strip'
-import { PeakMeter } from './peak-meter'
 import {
   PluginCrashBanner,
   PluginScannerDialog,
@@ -39,12 +45,15 @@ import {
   buildReorderAudioPluginsCommand,
   buildSetAudioPluginParamCommand,
   dispatchAudioPluginCommand,
+  extractProjectedPluginSlots,
+  mapHostScanReport,
+  slotUiKey,
   type AudioPluginCrashEvent,
   type AudioPluginFormat,
-  type AudioPluginSlotRuntimeState,
   type AudioPluginSlotView,
   type PluginScanSummary,
   type ScannedAudioPlugin,
+  type SlotUiMetadata,
 } from './plugins'
 
 const logger = createLogger('TrackMixer')
@@ -72,131 +81,6 @@ function getClampedFloatingBounds() {
   }
 }
 
-function normalizeAudioPluginFormat(raw: string): AudioPluginFormat {
-  const lower = raw.toLowerCase()
-  if (lower === 'vst3') return 'vst3'
-  if (lower === 'audiounit' || lower === 'au') return 'audioUnit'
-  if (lower === 'builtintest' || lower === 'builtin') return 'builtinTest'
-  return 'clap'
-}
-
-function mapHostDescriptor(desc: AudioPluginDescriptor): ScannedAudioPlugin {
-  return {
-    id: desc.id,
-    name: desc.name,
-    vendor: desc.vendor,
-    version: desc.version,
-    format: normalizeAudioPluginFormat(desc.format),
-    path: desc.path,
-    category: desc.category,
-    hasGui: desc.hasGui,
-    initialLatencySamples: desc.initialLatencySamples,
-    parameters: desc.parameters.map((p) => ({
-      id: p.id,
-      name: p.name,
-      min: p.min,
-      max: p.max,
-      defaultValue: p.defaultValue,
-      unit: p.unit,
-      automatable: p.automatable,
-    })),
-  }
-}
-
-function mapHostScanReport(report: AudioPluginScanReport): PluginScanSummary {
-  return {
-    plugins: report.plugins.map(mapHostDescriptor),
-    scannedPaths: report.scannedPaths,
-    failedPaths: report.failedPaths,
-    elapsedMs: report.elapsedMs,
-  }
-}
-
-interface RawProjectedPluginSlot {
-  readonly id?: unknown
-  readonly pluginId?: unknown
-  readonly name?: unknown
-  readonly format?: unknown
-  readonly path?: unknown
-  readonly bypassed?: unknown
-  readonly reportedLatencySamples?: unknown
-  readonly parameters?: unknown
-}
-
-interface SlotUiMetadata {
-  readonly guiOpen?: boolean
-  readonly runtimeState?: AudioPluginSlotRuntimeState
-}
-
-function slotUiKey(stripId: string, slotId: string): string {
-  return `${stripId}\0${slotId}`
-}
-
-function parseProjectedSlotParameters(raw: unknown): Record<number, number> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const out: Record<number, number> = {}
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    const id = Number(key)
-    if (Number.isInteger(id) && id >= 0 && typeof value === 'number' && Number.isFinite(value)) {
-      out[id] = value
-    }
-  }
-  return out
-}
-
-function extractProjectedPluginSlots(
-  stripId: string,
-  source: unknown,
-  uiMetaByKey: Readonly<Record<string, SlotUiMetadata>>,
-  catalogByPluginId: ReadonlyMap<string, ScannedAudioPlugin>,
-): AudioPluginSlotView[] {
-  if (!source || typeof source !== 'object') return []
-  const record = source as {
-    readonly plugins?: unknown
-    readonly routing?: { readonly plugins?: unknown }
-  }
-  const rawList = Array.isArray(record.plugins)
-    ? record.plugins
-    : Array.isArray(record.routing?.plugins)
-      ? record.routing.plugins
-      : null
-  if (!rawList || rawList.length === 0) return []
-
-  const slots: AudioPluginSlotView[] = []
-  for (const entry of rawList) {
-    if (!entry || typeof entry !== 'object') continue
-    const raw = entry as RawProjectedPluginSlot
-    const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : null
-    const pluginId = typeof raw.pluginId === 'string' && raw.pluginId.length > 0 ? raw.pluginId : null
-    if (!id || !pluginId) continue
-    const name = typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : pluginId
-    const format = normalizeAudioPluginFormat(typeof raw.format === 'string' ? raw.format : 'clap')
-    const path = typeof raw.path === 'string' ? raw.path : ''
-    const bypassed = Boolean(raw.bypassed)
-    const reportedLatencySamples =
-      typeof raw.reportedLatencySamples === 'number' && Number.isFinite(raw.reportedLatencySamples)
-        ? Math.max(0, Math.round(raw.reportedLatencySamples))
-        : 0
-    const parameters = parseProjectedSlotParameters(raw.parameters)
-    const uiMeta = uiMetaByKey[slotUiKey(stripId, id)]
-    const catalogMatch = catalogByPluginId.get(pluginId)
-    slots.push({
-      id,
-      pluginId,
-      name,
-      format,
-      path,
-      bypassed,
-      reportedLatencySamples,
-      parameters,
-      ...(catalogMatch ? { paramDescriptors: catalogMatch.parameters } : {}),
-      ...(uiMeta?.runtimeState ? { runtimeState: uiMeta.runtimeState } : {}),
-      guiOpen: uiMeta?.guiOpen ?? false,
-    })
-  }
-  return slots
-}
-
 /** Whether a media file carries sound; unknown media counts as sound so its strip is not hidden. */
 function mediaHasAudio(media: MediaMetadata | undefined): boolean {
   return (
@@ -217,6 +101,7 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
   const workspace = useEditorStore((s) => s.workspace)
   const tracks = useItemsStore((s) => s.tracks)
   const itemsByTrackId = useItemsStore((s) => s.itemsByTrackId)
+  const compositionById = useCompositionsStore((s) => s.compositionById)
   const mediaById = useMediaLibraryStore((s) => s.mediaById)
   const buses = useMixerStore((s) => s.buses)
   const signalOrder = useMixerStore((s) => s.signalOrder)
@@ -312,6 +197,21 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
     }
   }, [])
 
+  const compositionHasAudio = useCallback(
+    (compositionId: string): boolean => {
+      const comp = compositionById[compositionId]
+      if (!comp) return false
+      const sources = getCompositionOwnedAudioSources({
+        items: comp.items,
+        tracks: comp.tracks,
+        fps: comp.fps,
+        compositionById,
+      })
+      return sources.some((src) => mediaHasAudio(mediaById[src.mediaId]))
+    },
+    [compositionById, mediaById],
+  )
+
   const strips = useMemo(
     () =>
       buildMixerStrips({
@@ -320,9 +220,30 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
         // The engine's strip order while it plays; store order when idle.
         signalOrder: playing ? signalOrder : undefined,
         isAudioCapable: (track) =>
-          isAudioCapableTrack(track, itemsByTrackId[track.id] ?? [], (id) => mediaHasAudio(mediaById[id])),
+          isAudioCapableTrack(
+            track,
+            itemsByTrackId[track.id] ?? [],
+            (id) => mediaHasAudio(mediaById[id]),
+            compositionHasAudio,
+          ),
       }),
-    [buses, itemsByTrackId, mediaById, playing, signalOrder, tracks],
+    [buses, compositionHasAudio, itemsByTrackId, mediaById, playing, signalOrder, tracks],
+  )
+
+  const handleToggleBusSolo = useCallback(
+    (busId: string) => {
+      const updates = buildBusSoloUpdates(busId, tracks, buses)
+      if (updates.length === 0) return
+      void runMixerCommands(
+        updates.map(({ stripId, solo }) => ({
+          op: 'updateMixerStrip',
+          strip_id: stripId,
+          solo,
+        })),
+        'SET_BUS_SOLO',
+      )
+    },
+    [buses, tracks],
   )
 
   useEffect(() => {
@@ -557,28 +478,6 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
     setCrashEvents((prev) => prev.filter((ev) => !(ev.stripId === stripId && ev.slotId === slotId)))
   }, [])
 
-  const masterFields = useMemo<LoudnessField[]>(() => {
-    const field = (
-      key: 'momentary' | 'shortTerm' | 'integrated' | 'momentaryMax' | 'shortTermMax' | 'truePeak',
-      unit: string,
-      read: LoudnessField['read'],
-    ): LoudnessField => ({
-      key,
-      unit,
-      read,
-      label: t(`audioMixer.loudness.${key}`),
-      title: t(`audioMixer.loudness.${key}Title`),
-    })
-    return [
-      field('momentary', 'LUFS', (x) => x.loudness.momentary),
-      field('shortTerm', 'LUFS', (x) => x.loudness.shortTerm),
-      field('integrated', 'LUFS', (x) => x.loudness.integrated),
-      field('momentaryMax', 'LUFS', (x) => x.loudness.momentaryMax),
-      field('shortTermMax', 'LUFS', (x) => x.loudness.shortTermMax),
-      field('truePeak', 'dBTP', (x) => x.loudness.truePeakDb),
-    ]
-  }, [t])
-
   const addBus = () => {
     const taken = [
       ...tracks.map((track) => track.id),
@@ -593,18 +492,7 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
   }
 
   const headerControls = onMainTimeline ? (
-    <div className="flex items-center gap-0.5">
-      <button
-        type="button"
-        onClick={() => setScannerOpen(true)}
-        data-testid="audio-mixer-plugin-scanner-trigger"
-        title={t('audioPlugins.scanner.title')}
-        data-tooltip={t('audioPlugins.scanner.title')}
-        aria-label={t('audioPlugins.scanner.title')}
-        className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
-      >
-        <Plug className="h-3.5 w-3.5" />
-      </button>
+    <div className="flex items-center gap-1 shrink-0">
       <button
         type="button"
         onClick={addBus}
@@ -612,9 +500,21 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
         title={t('audioMixer.addBus')}
         data-tooltip={t('audioMixer.addBus')}
         aria-label={t('audioMixer.addBus')}
-        className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+        className="flex h-6 items-center gap-1 rounded border border-border/70 bg-muted/40 px-2 text-[11px] font-medium text-foreground hover:bg-muted/80 transition-colors shrink-0"
       >
-        <Plus className="h-3.5 w-3.5" />
+        <Plus className="h-3 w-3 shrink-0" />
+        <span className="whitespace-nowrap">{t('audioMixer.addBus')}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setScannerOpen(true)}
+        data-testid="audio-mixer-plugin-scanner-trigger"
+        title={t('audioPlugins.scanner.title')}
+        data-tooltip={t('audioPlugins.scanner.title')}
+        aria-label={t('audioPlugins.scanner.title')}
+        className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors shrink-0"
+      >
+        <Plug className="h-3.5 w-3.5" />
       </button>
     </div>
   ) : null
@@ -633,52 +533,41 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
           {strips.length > 0 ? (
-            strips.map((strip) => (
-              <MixerStrip
-                key={strip.id}
-                strip={strip}
-                buses={buses}
-                allStrips={stripOptions}
-                playing={playing}
-                fps={fps}
-                pluginSlots={slotsByStrip[strip.id] ?? []}
-                pluginCatalog={scanSummary?.plugins ?? []}
-                compensatedLatencySamples={pdcByStrip[strip.id]}
-                onAddPlugin={handleAddPlugin}
-                onRemovePlugin={handleRemovePlugin}
-                onTogglePluginBypass={handleTogglePluginBypass}
-                onReorderPlugins={handleReorderPlugins}
-                onChangePluginParam={handleChangePluginParam}
-                onTogglePluginGui={handleTogglePluginGui}
-                onReloadPluginSlot={handleReloadPluginSlot}
-                onOpenPluginScanner={() => setScannerOpen(true)}
-              />
-            ))
+            strips.map((strip) => {
+              const isBus = strip.kind === 'bus'
+              const feeders = isBus ? tracksFeedingBus(strip.id, tracks, buses) : []
+              return (
+                <MixerStrip
+                  key={strip.id}
+                  strip={strip}
+                  buses={buses}
+                  allStrips={stripOptions}
+                  playing={playing}
+                  fps={fps}
+                  busSoloActive={isBus && isBusSoloActive(strip.id, tracks, buses)}
+                  busSoloDisabled={isBus && feeders.length === 0}
+                  onToggleBusSolo={handleToggleBusSolo}
+                  pluginSlots={slotsByStrip[strip.id] ?? []}
+                  pluginCatalog={scanSummary?.plugins ?? []}
+                  compensatedLatencySamples={pdcByStrip[strip.id]}
+                  onAddPlugin={handleAddPlugin}
+                  onRemovePlugin={handleRemovePlugin}
+                  onTogglePluginBypass={handleTogglePluginBypass}
+                  onReorderPlugins={handleReorderPlugins}
+                  onChangePluginParam={handleChangePluginParam}
+                  onTogglePluginGui={handleTogglePluginGui}
+                  onReloadPluginSlot={handleReloadPluginSlot}
+                  onOpenPluginScanner={() => setScannerOpen(true)}
+                />
+              )
+            })
           ) : (
             <p className="m-auto max-w-[260px] text-center text-xs text-muted-foreground">
               {t('audioMixer.noStrips')}
             </p>
           )}
         </div>
-        <section
-          className="flex w-[144px] shrink-0 flex-col gap-1.5 overflow-y-auto border-l border-border bg-black/20 p-2 text-[10px]"
-          aria-label={t('audioMixer.master')}
-          data-mixer-master="true"
-        >
-          <div className="text-xs font-medium text-muted-foreground">
-            {t('audioMixer.master')}
-          </div>
-          <div className="flex min-h-[56px] flex-1 justify-center">
-            <PeakMeter className="w-[22px]" />
-          </div>
-          <LoudnessReadout fields={masterFields} className="flex flex-col gap-0.5" />
-          <p
-            className="text-[9px] leading-tight text-muted-foreground/80"
-            title={t('audioMixer.loudness.standardDetail')}
-          >
-            {t('audioMixer.loudness.standard')}
-          </p>
-        </section>
+        <MasterStrip />
       </div>
     </div>
   ) : (

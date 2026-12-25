@@ -50,7 +50,9 @@ vi.mock('@/components/ui/switch', () => ({
 // Server rendering reads a zustand store's initial state, so the open project and the session
 // come from fixed values instead of the live stores.
 const dispatchCommand = vi.fn<(command: unknown, meta?: unknown) => Promise<null>>(async () => null)
-const project: { current: { metadata: { colorManagement?: ColorManagement } } | null } = { current: null }
+const project: {
+  current: { metadata: { colorManagement?: ColorManagement; workingFormat?: 'float16' | 'float32' } } | null
+} = { current: null }
 vi.mock('../deps/project-session', () => ({
   useProjectStore: (selector: (state: { currentProject: unknown }) => unknown) =>
     selector({ currentProject: project.current }),
@@ -91,11 +93,13 @@ function renderFields(overrides: Partial<ColorManagementFieldsProps> = {}) {
   switches.length = 0
   const props: ColorManagementFieldsProps = {
     settings: DEFAULT_COLOR_MANAGEMENT,
+    workingFormat: 'float16',
     builtins: [STUDIO, CG],
     described: ready(studio),
     pending: false,
     error: null,
     onApply: vi.fn(),
+    onWorkingFormat: vi.fn(),
     onConfig: vi.fn(),
     onPickConfigFile: vi.fn(),
     ...overrides,
@@ -104,13 +108,20 @@ function renderFields(overrides: Partial<ColorManagementFieldsProps> = {}) {
 }
 
 describe('ColorManagementFields', () => {
-  it('shows only the switch while the project is not colour managed, and turns it on with the default config', () => {
+  it('shows the switch and unlocked working precision while not colour managed, and turns it on with the default config', () => {
     const { html, props } = renderFields({ settings: null, described: null })
 
     expect(html).toContain('data-testid="color-management-switch"')
+    expect(html).toContain('data-testid="color-management-working-format-select"')
+    expect(html).toContain('data-testid="color-management-working-format-fallback"')
+    expect(html).not.toContain('data-testid="color-management-working-format-locked"')
     expect(html).toContain('colorManagement.description')
     expect(html).toContain('colorManagement.hdrHint')
-    expect(selects).toHaveLength(0)
+    expect(selects).toHaveLength(1)
+    expect(selects[0]!.value).toBe('float16')
+    expect(selects[0]!.disabled).toBe(false)
+    selects[0]!.onValueChange('float32')
+    expect(props.onWorkingFormat).toHaveBeenCalledWith('float32')
     expect(switches[0]!.checked).toBe(false)
 
     switches[0]!.onCheckedChange(true)
@@ -124,17 +135,21 @@ describe('ColorManagementFields', () => {
     expect(props.onApply).toHaveBeenCalledWith(null)
   })
 
-  it('fills config, working space, display, view and HDR view from the description', () => {
+  it('fills working precision (locked at 32-bit), config, working space, display, view and HDR view from the description', () => {
     const { html } = renderFields()
 
     expect(selects.map((select) => select.value)).toEqual([
+      'float32',
       STUDIO,
       'ACEScg',
       'sRGB - Display',
       'ACES 2.0 - SDR 100 nits (Rec.709)',
       'ACES 2.0 - HDR 1000 nits (P3 D65)',
     ])
+    expect(selects[0]!.disabled).toBe(true)
+    expect(html).toContain('data-testid="color-management-working-format-locked"')
     for (const testId of [
+      'color-management-working-format-select',
       'color-management-config-select',
       'color-management-working-space-select',
       'color-management-display-select',
@@ -153,7 +168,7 @@ describe('ColorManagementFields', () => {
 
   it('applies a display change with all five fields, keeping the view the new display has', () => {
     const { props } = renderFields({ settings: { ...DEFAULT_COLOR_MANAGEMENT, view: 'Un-tone-mapped' } })
-    selects[2]!.onValueChange('Display P3 - Display')
+    selects[3]!.onValueChange('Display P3 - Display')
     expect(props.onApply).toHaveBeenCalledWith({
       ...DEFAULT_COLOR_MANAGEMENT,
       display: 'Display P3 - Display',
@@ -163,7 +178,7 @@ describe('ColorManagementFields', () => {
 
   it('applies a display change that takes the new display first view when the old one is missing', () => {
     const { props } = renderFields()
-    selects[2]!.onValueChange('Display P3 - Display')
+    selects[3]!.onValueChange('Display P3 - Display')
     expect(props.onApply).toHaveBeenCalledWith({
       ...DEFAULT_COLOR_MANAGEMENT,
       display: 'Display P3 - Display',
@@ -173,9 +188,9 @@ describe('ColorManagementFields', () => {
 
   it('applies working space, view and HDR view changes as whole settings', () => {
     const { props } = renderFields()
-    selects[1]!.onValueChange('ACEScct')
-    selects[3]!.onValueChange('Un-tone-mapped')
-    selects[4]!.onValueChange(PQ_VIEWS[0]!)
+    selects[2]!.onValueChange('ACEScct')
+    selects[4]!.onValueChange('Un-tone-mapped')
+    selects[5]!.onValueChange(PQ_VIEWS[0]!)
     expect(vi.mocked(props.onApply).mock.calls).toEqual([
       [{ ...DEFAULT_COLOR_MANAGEMENT, workingSpace: 'ACEScct' }],
       [{ ...DEFAULT_COLOR_MANAGEMENT, view: 'Un-tone-mapped' }],
@@ -185,8 +200,8 @@ describe('ColorManagementFields', () => {
 
   it('moves to another built-in through onConfig and opens the file picker for the custom item', () => {
     const { props } = renderFields()
-    selects[0]!.onValueChange(CG)
-    selects[0]!.onValueChange(CUSTOM_CONFIG_VALUE)
+    selects[1]!.onValueChange(CG)
+    selects[1]!.onValueChange(CUSTOM_CONFIG_VALUE)
     expect(props.onConfig).toHaveBeenCalledTimes(1)
     expect(props.onConfig).toHaveBeenCalledWith(CG)
     expect(props.onPickConfigFile).toHaveBeenCalledTimes(1)
@@ -210,21 +225,21 @@ describe('ColorManagementFields', () => {
     expect(html).toContain(`data-item="${sdrOnly.config}"`)
     expect(html).toContain('data-testid="color-management-config-path"')
     expect(html).toContain('data-testid="color-management-no-hdr"')
-    expect(selects).toHaveLength(4)
+    expect(selects).toHaveLength(5)
 
-    selects[3]!.onValueChange('Raw')
+    selects[4]!.onValueChange('Raw')
     expect(props.onApply).toHaveBeenCalledWith({ ...settings, view: 'Raw', hdrView: 'Raw' })
   })
 
   it('shows loading and read errors in place of the fields', () => {
     const loading = renderFields({ described: { state: 'loading' } })
     expect(loading.html).toContain('data-testid="color-management-loading"')
-    expect(selects).toHaveLength(1)
+    expect(selects).toHaveLength(2)
 
     const failed = renderFields({ described: { state: 'error', message: 'no such file' } })
     expect(failed.html).toContain('data-testid="color-management-config-error"')
     expect(failed.html).toContain('colorManagement.errors.describe')
-    expect(selects).toHaveLength(1)
+    expect(selects).toHaveLength(2)
   })
 
   it('shows an apply error and disables every control while a change is pending', () => {
@@ -293,7 +308,7 @@ describe('ColorManagementPanel', () => {
   it('moves to a picked config file with settings resolved against that file', async () => {
     project.current = { metadata: { colorManagement: DEFAULT_COLOR_MANAGEMENT } }
     renderPanel()
-    selects[0]!.onValueChange(CUSTOM_CONFIG_VALUE)
+    selects[1]!.onValueChange(CUSTOM_CONFIG_VALUE)
     await vi.waitFor(() => expect(dispatchCommand).toHaveBeenCalledTimes(1))
     expect(host.files!.pickOpenFile).toHaveBeenCalledWith({
       filters: [{ name: 'colorManagement.config.fileFilter', extensions: ['ocio'] }],
@@ -308,6 +323,17 @@ describe('ColorManagementPanel', () => {
         hdrView: 'Film',
       },
     })
+  })
+
+  it('dispatches setProjectMetadata working_format when changing precision', async () => {
+    project.current = { metadata: { workingFormat: 'float32' } }
+    renderPanel()
+    selects[0]!.onValueChange('float16')
+    await vi.waitFor(() => expect(dispatchCommand).toHaveBeenCalledTimes(1))
+    expect(dispatchCommand).toHaveBeenCalledWith(
+      { op: 'setProjectMetadata', working_format: 'float16' },
+      { type: 'UPDATE_PROJECT_METADATA', payload: { fields: ['workingFormat'] } },
+    )
   })
 
   it('sends nothing when the config cannot be read', async () => {

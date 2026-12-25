@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Objetivo",
         "truePeakGuard": "Techo TP",
-        "apply": "Normalizar sonoridad"
+        "apply": "Normalizar sonoridad",
+        "measured": "Medido: {{lufs}} LUFS",
+        "measureFirst": "Reproduce esta pista primero para medir su sonoridad antes de normalizar."
       }
     },
     "eqTrack": "EQ {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "Silenciar {{name}}",
     "muteMaster": "Silenciar máster",
     "tuckMixer": "Contraer mezclador",
-    "noAudioTracks": "Sin pistas de audio"
+    "noAudioTracks": "Sin pistas de audio",
+    "masterFader": "Volumen Master",
+    "busSoloEmpty": "Dirige al menos una pista a este bus para ponerlo en solo"
   }
 }

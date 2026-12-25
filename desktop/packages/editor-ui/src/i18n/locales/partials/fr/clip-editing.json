@@ -21,7 +21,14 @@
       "remove": "Supprimer : {{name}}",
       "sizeFollows": "La taille du titre est animée. Une taille saisie ici arrête l’animation sur cette ligne.",
       "sizeFixed": "Cette ligne a sa propre taille : la taille animée du titre ne s’y applique pas.",
-      "followTitle": "Suivre le titre"
+      "followTitle": "Suivre le titre",
+      "layoutLabel": "Disposition des parties du texte",
+      "layoutStacked": "Empilées",
+      "layoutInline": "Sur une ligne",
+      "addPart": "Ajouter une partie",
+      "newPart": "Nouvelle partie",
+      "partLabel": "Partie {{count}}",
+      "partPlaceholder": "Texte de la partie {{count}}"
     },
     "clipTiming": {
       "start": "Début",

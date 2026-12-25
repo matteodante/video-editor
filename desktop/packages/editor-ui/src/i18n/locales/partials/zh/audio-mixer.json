@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "目标响度",
         "truePeakGuard": "真峰值上限",
-        "apply": "标准化响度"
+        "apply": "标准化响度",
+        "measured": "已测量：{{lufs}} LUFS",
+        "measureFirst": "请先播放此轨道以测量响度，然后再进行响度标准化。"
       }
     },
     "eqTrack": "均衡器 {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "静音 {{name}}",
     "muteMaster": "主输出静音",
     "tuckMixer": "收起混音器",
-    "noAudioTracks": "没有音频轨道"
+    "noAudioTracks": "没有音频轨道",
+    "masterFader": "主音量",
+    "busSoloEmpty": "请至少将一条轨道路由到此总线后再独奏"
   }
 }

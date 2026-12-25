@@ -19,7 +19,8 @@
     "resetToDefaults": "重置为默认值",
     "moveUp": "上移效果",
     "moveDown": "下移效果",
-    "editInColor": "在调色中编辑"
+    "editInColor": "在调色中编辑",
+    "editInWarp": "在跟踪与变形中编辑"
   },
   "section": {
     "addEffect": "添加效果",
@@ -286,7 +287,8 @@
   },
   "names": {
     "gpu-hue-curves": "色相曲线",
-    "gpu-color-match": "镜头色彩匹配"
+    "gpu-color-match": "镜头色彩匹配",
+    "gpu-luma-key": "亮度键"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "矢量色相曲线",
@@ -322,5 +324,24 @@
     "captureReferenceFirst": "请先捕获参考帧",
     "captureUnavailable": "无法捕获预览画面",
     "matchFailed": "无法计算色彩匹配"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "低阈值",
+      "thresholdHigh": "高阈值",
+      "softness": "柔和度",
+      "invert": "反转遮罩",
+      "clipBlack": "黑场裁切",
+      "clipWhite": "白场裁切",
+      "edgeChoke": "边缘收缩",
+      "viewMode": "遮罩视图"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "最终画面",
+      "screenMatte": "屏幕遮罩",
+      "status": "状态诊断"
+    }
   }
 }

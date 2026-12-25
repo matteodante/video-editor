@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Target",
         "truePeakGuard": "TP Ceiling",
-        "apply": "Normalize loudness"
+        "apply": "Normalize loudness",
+        "measured": "Measured: {{lufs}} LUFS",
+        "measureFirst": "Play this track first to measure its loudness before normalizing."
       }
     },
     "eqTrack": "EQ {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "Mute {{name}}",
     "muteMaster": "Mute master",
     "tuckMixer": "Tuck mixer",
-    "noAudioTracks": "No audio tracks"
+    "noAudioTracks": "No audio tracks",
+    "masterFader": "Master volume",
+    "busSoloEmpty": "Route at least one track to this bus to solo it"
   }
 }

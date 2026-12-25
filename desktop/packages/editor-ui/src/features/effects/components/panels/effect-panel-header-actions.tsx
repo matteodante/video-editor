@@ -10,8 +10,8 @@ const EFFECT_HEADER_CLASS =
 interface EffectPanelHeaderActionsProps extends EffectMoveProps {
   effectId: string
   enabled: boolean
-  isDefault: boolean
-  onReset: (effectId: string) => void
+  isDefault?: boolean
+  onReset?: (effectId: string) => void
   onToggle: (effectId: string) => void
   onRemove: (effectId: string) => void
   onEditInColor?: () => void
@@ -20,7 +20,7 @@ interface EffectPanelHeaderActionsProps extends EffectMoveProps {
 function EffectPanelHeaderActions({
   effectId,
   enabled,
-  isDefault,
+  isDefault = true,
   onReset,
   onToggle,
   onRemove,
@@ -56,17 +56,19 @@ function EffectPanelHeaderActions({
         canMoveUp={canMoveUp}
         canMoveDown={canMoveDown}
       />
-      <Button
-        variant="ghost"
-        size="icon"
-        className={`h-6 w-6 flex-shrink-0 ${isDefault ? 'opacity-30' : ''}`}
-        onClick={() => onReset(effectId)}
-        title={resetLabel}
-        aria-label={resetLabel}
-        disabled={isDefault || isPlaceholder}
-      >
-        <RotateCcw className="w-3 h-3" />
-      </Button>
+      {onReset ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className={`h-6 w-6 flex-shrink-0 ${isDefault ? 'opacity-30' : ''}`}
+          onClick={() => onReset(effectId)}
+          title={resetLabel}
+          aria-label={resetLabel}
+          disabled={isDefault || isPlaceholder}
+        >
+          <RotateCcw className="w-3 h-3" />
+        </Button>
+      ) : null}
       <Button
         variant="ghost"
         size="icon"

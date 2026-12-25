@@ -509,12 +509,10 @@ pub(super) fn exec(
             target_lufs,
             measured_lufs,
             true_peak_limit_dbtp,
-            measured_true_peak_dbtp,
         } => {
             let target = finite(*target_lufs, "targetLufs")?;
             let measured = finite(*measured_lufs, "measuredLufs")?;
             let tp_limit = finite_opt(*true_peak_limit_dbtp, "truePeakLimitDbtp")?;
-            let measured_tp = finite_opt(*measured_true_peak_dbtp, "measuredTruePeakDbtp")?;
             edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
                 let ln = &mut routing.dsp.loudness_normalizer;
                 ln.enabled = true;
@@ -522,9 +520,6 @@ pub(super) fn exec(
                 ln.measured_lufs = Some(measured);
                 if let Some(lim) = tp_limit {
                     ln.true_peak_limit_dbtp = lim;
-                }
-                if let Some(tp) = measured_tp {
-                    ln.measured_true_peak_dbtp = Some(tp);
                 }
                 ln.sanitize();
                 Ok(())

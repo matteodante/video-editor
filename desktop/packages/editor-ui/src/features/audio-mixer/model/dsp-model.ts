@@ -80,7 +80,6 @@ export interface LoudnessNormalizerConfig {
   targetLufs: number
   truePeakLimitDbtp: number
   measuredLufs?: number
-  measuredTruePeakDbtp?: number
 }
 
 export interface ChannelStripDsp {
@@ -135,7 +134,6 @@ export type StripDspCommand =
       readonly target_lufs: number
       readonly measured_lufs: number
       readonly true_peak_limit_dbtp?: number
-      readonly measured_true_peak_dbtp?: number
     }
 
 export const DEFAULT_DSP_ORDER: readonly DspProcessorKind[] = [
@@ -256,11 +254,6 @@ export function clampChannelStripDsp(raw: Partial<ChannelStripDsp> | undefined):
     Number.isFinite(raw.loudnessNormalizer.measuredLufs)
       ? clampFinite(raw.loudnessNormalizer.measuredLufs, -70, 6, -14)
       : undefined
-  const measuredTp =
-    raw.loudnessNormalizer?.measuredTruePeakDbtp !== undefined &&
-    Number.isFinite(raw.loudnessNormalizer.measuredTruePeakDbtp)
-      ? clampFinite(raw.loudnessNormalizer.measuredTruePeakDbtp, -70, 24, -1)
-      : undefined
 
   return {
     bypass: Boolean(raw.bypass),
@@ -313,7 +306,6 @@ export function clampChannelStripDsp(raw: Partial<ChannelStripDsp> | undefined):
       targetLufs: clampFinite(raw.loudnessNormalizer?.targetLufs, -36, -5, -14),
       truePeakLimitDbtp: clampFinite(raw.loudnessNormalizer?.truePeakLimitDbtp, -6, 0, -1),
       ...(measuredLufs !== undefined ? { measuredLufs } : {}),
-      ...(measuredTp !== undefined ? { measuredTruePeakDbtp: measuredTp } : {}),
     },
   }
 }

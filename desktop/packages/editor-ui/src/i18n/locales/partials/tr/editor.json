@@ -381,7 +381,9 @@
       "directionTop": "Üst",
       "directionBottom": "Alt",
       "resetParam": "{{label}} sıfırla",
-      "paramColorAria": "{{label}} rengi"
+      "paramColorAria": "{{label}} rengi",
+      "easeCustom": "Özel",
+      "customCurveTitle": "Özel geçiş eğrisi"
     },
     "propertiesSidebar": {
       "title": "Özellikler",
@@ -633,7 +635,18 @@
       "resetSemitones": "Yarım ses perdesini sıfırla",
       "cents": "Sent",
       "resetCents": "Sent perdesini sıfırla",
-      "equalizer": "Ekolayzer"
+      "equalizer": "Ekolayzer",
+      "ducking": "Ses Kısma (Ducking)",
+      "duckingEnable": "Otomatik kısma",
+      "duckingLowerUnder": "Altında kıs",
+      "duckingAllOtherTracks": "Diğer tüm kanallar",
+      "duckingSelectedTracks": "{{count}} kanal",
+      "duckingAmount": "Azaltma",
+      "duckingThreshold": "Eşik",
+      "duckingAttack": "Atak",
+      "duckingRelease": "Bırakma",
+      "duckingReset": "Ducking ayarlarını sıfırla",
+      "mixedEqValues": "Karışık EQ değerleri"
     },
     "captionStyleControls": {
       "stylePreset": "Stil ön ayarı",

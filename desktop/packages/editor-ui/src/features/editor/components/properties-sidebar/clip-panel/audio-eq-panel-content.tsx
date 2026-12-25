@@ -404,6 +404,7 @@ export function AudioEqPanelContent({
           settings={eqCurveSettings}
           outputGainDb={eqOutputGainDb}
           disabled={eqControlsDisabled}
+          mixed={hasMixedEqValues}
           detached={isDetachedLayout}
           compact={isCompactLayout}
           trackMode={isTrackMode}

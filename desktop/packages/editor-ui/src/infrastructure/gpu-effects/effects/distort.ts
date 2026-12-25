@@ -532,13 +532,7 @@ fn kaleidoscopeFragment(input: VertexOutput) -> @location(0) vec4f {
 }`,
   params: {
     segments: {
-      type: 'number',
-      label: 'Segments',
-      default: 6,
-      min: 2,
-      max: 16,
-      step: 1,
-      animatable: true,
+      type: 'number', label: 'Segments', default: 6, min: 2, max: 16, step: 1, integer: true, animatable: true,
     },
     rotation: {
       type: 'number',

@@ -70,6 +70,7 @@ const GPU_EFFECT_SEARCH_ALIASES: Record<string, readonly string[]> = {
   'gpu-crt': ['crt', 'retro', 'scanlines', 'vhs'],
   'gpu-vhs': ['vhs', 'retro', 'tape', 'glitch'],
   'gpu-chroma-key': ['chroma key', 'keying', 'green screen', 'matte'],
+  'gpu-luma-key': ['luma key', 'keying', 'luminance', 'matte', 'alpha'],
   'gpu-displacement-map': ['displacement', 'displace', 'warp', 'layer', 'map'],
   'gpu-set-matte': ['set matte', 'matte', 'track matte', 'alpha', 'layer'],
   'gpu-compound-blur': ['compound blur', 'blur', 'depth of field', 'layer'],

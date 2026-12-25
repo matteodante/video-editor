@@ -7,3 +7,4 @@ export { useTimelineZoomContext } from '@/features/timeline/contexts/timeline-zo
 export { getNextClassicTrackName } from '@/features/timeline/utils/classic-tracks'
 export { DEFAULT_TRACK_HEIGHT } from '@/features/timeline/constants'
 export { captureUiDisplayMeta } from '@/features/timeline/stores/session-projection'
+export { getCompositionOwnedAudioSources } from '@/features/timeline/utils/composition-clip-summary'

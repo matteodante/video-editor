@@ -19,7 +19,8 @@
     "resetToDefaults": "デフォルトにリセット",
     "moveUp": "エフェクトを上へ移動",
     "moveDown": "エフェクトを下へ移動",
-    "editInColor": "カラーで編集"
+    "editInColor": "カラーで編集",
+    "editInWarp": "トラッキング＆ワープで編集"
   },
   "section": {
     "addEffect": "エフェクトを追加",
@@ -286,7 +287,8 @@
   },
   "names": {
     "gpu-hue-curves": "色相カーブ",
-    "gpu-color-match": "ショットカラーマッチ"
+    "gpu-color-match": "ショットカラーマッチ",
+    "gpu-luma-key": "ルマキー"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "ベクトル色相カーブ",
@@ -322,5 +324,24 @@
     "captureReferenceFirst": "先にリファレンスフレームを取得してください",
     "captureUnavailable": "プレビューフレームを取得できません",
     "matchFailed": "カラーマッチを計算できませんでした"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "下限しきい値",
+      "thresholdHigh": "上限しきい値",
+      "softness": "ソフトネス",
+      "invert": "マット反転",
+      "clipBlack": "黒クリップ",
+      "clipWhite": "白クリップ",
+      "edgeChoke": "エッジチョーク",
+      "viewMode": "マット表示"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "最終結果",
+      "screenMatte": "スクリーンマット",
+      "status": "ステータス"
+    }
   }
 }

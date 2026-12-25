@@ -19,7 +19,8 @@
     "resetToDefaults": "Auf Standard zurücksetzen",
     "moveUp": "Effekt nach oben verschieben",
     "moveDown": "Effekt nach unten verschieben",
-    "editInColor": "In Color bearbeiten"
+    "editInColor": "In Color bearbeiten",
+    "editInWarp": "In Tracking & Verkrümmen bearbeiten"
   },
   "section": {
     "addEffect": "Effekt hinzufügen",
@@ -285,7 +286,8 @@
   },
   "names": {
     "gpu-hue-curves": "Farbtonkurven",
-    "gpu-color-match": "Farbabgleich"
+    "gpu-color-match": "Farbabgleich",
+    "gpu-luma-key": "Luma-Key"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "Vektor-Farbtonkurven",
@@ -321,5 +323,24 @@
     "captureReferenceFirst": "Zuerst ein Referenzbild erfassen",
     "captureUnavailable": "Vorschaubild-Erfassung nicht verfügbar",
     "matchFailed": "Farbabgleich konnte nicht berechnet werden"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "Untere Schwelle",
+      "thresholdHigh": "Obere Schwelle",
+      "softness": "Weichheit",
+      "invert": "Maske umkehren",
+      "clipBlack": "Schwarz-Clip",
+      "clipWhite": "Weiß-Clip",
+      "edgeChoke": "Kantenverengung",
+      "viewMode": "Maskenansicht"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "Final",
+      "screenMatte": "Screen-Maske",
+      "status": "Status"
+    }
   }
 }

@@ -21,7 +21,14 @@
       "remove": "Entfernen: {{name}}",
       "sizeFollows": "Die Größe des Titels ist animiert. Eine hier eingegebene Größe beendet die Animation in dieser Zeile.",
       "sizeFixed": "Diese Zeile hat eine eigene Größe, daher wirkt die animierte Größe des Titels hier nicht.",
-      "followTitle": "Titel folgen"
+      "followTitle": "Titel folgen",
+      "layoutLabel": "Anordnung der Textteile",
+      "layoutStacked": "Gestapelt",
+      "layoutInline": "In einer Zeile",
+      "addPart": "Teil hinzufügen",
+      "newPart": "Neuer Teil",
+      "partLabel": "Teil {{count}}",
+      "partPlaceholder": "Text für Teil {{count}}"
     },
     "clipTiming": {
       "start": "Start",

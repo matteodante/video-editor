@@ -5,9 +5,13 @@ export {
   buildReorderAudioPluginsCommand,
   buildSetAudioPluginParamCommand,
   dispatchAudioPluginCommand,
+  extractProjectedPluginSlots,
   formatPdcLatencyMs,
+  mapHostScanReport,
   moveSlotInOrder,
+  slotUiKey,
   totalActiveStripLatency,
+  type SlotUiMetadata,
 } from './plugin-commands'
 export { PluginCrashBanner } from './plugin-crash-banner'
 export { PluginInsertRack } from './plugin-insert-rack'

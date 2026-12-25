@@ -381,7 +381,9 @@
       "directionTop": "Oben",
       "directionBottom": "Unten",
       "resetParam": "{{label}} zurücksetzen",
-      "paramColorAria": "Farbe von {{label}}"
+      "paramColorAria": "Farbe von {{label}}",
+      "easeCustom": "Benutzerdefiniert",
+      "customCurveTitle": "Eigene Übergangskurve"
     },
     "propertiesSidebar": {
       "title": "Eigenschaften",
@@ -633,7 +635,18 @@
       "resetSemitones": "Tonhöhe (Halbtöne) zurücksetzen",
       "cents": "Cent",
       "resetCents": "Tonhöhe (Cent) zurücksetzen",
-      "equalizer": "Equalizer"
+      "equalizer": "Equalizer",
+      "ducking": "Ducking",
+      "duckingEnable": "Auto-Ducking",
+      "duckingLowerUnder": "Absenken unter",
+      "duckingAllOtherTracks": "Alle anderen Spuren",
+      "duckingSelectedTracks": "{{count}} Spuren",
+      "duckingAmount": "Absenkung",
+      "duckingThreshold": "Schwellenwert",
+      "duckingAttack": "Attack",
+      "duckingRelease": "Release",
+      "duckingReset": "Ducking zurücksetzen",
+      "mixedEqValues": "Gemischte EQ-Werte"
     },
     "captionStyleControls": {
       "stylePreset": "Stil-Voreinstellung",

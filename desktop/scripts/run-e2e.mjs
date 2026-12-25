@@ -31,6 +31,7 @@ const SUITES = [
   { name: 'cli-library-beats', script: 'e2e-cli-library-beats.mjs' },
   { name: 'timeline-ux', script: 'e2e-timeline-ux.mjs' },
   { name: 'ui-polish', script: 'e2e-ui-polish.mjs' },
+  { name: 'effects-mixer-parity', script: 'e2e-effects-mixer-parity.mjs' },
 ]
 
 function parseArgs(argv) {

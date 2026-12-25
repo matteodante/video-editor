@@ -217,13 +217,7 @@ fn posterizeFragment(input: VertexOutput) -> @location(0) vec4f {
 }`,
   params: {
     levels: {
-      type: 'number',
-      label: 'Levels',
-      default: 6,
-      min: 2,
-      max: 32,
-      step: 1,
-      animatable: true,
+      type: 'number', label: 'Levels', default: 6, min: 2, max: 32, step: 1, integer: true, animatable: true,
     },
   },
   packUniforms: (p) => new Float32Array([(p.levels as number) ?? 6, 0, 0, 0]),

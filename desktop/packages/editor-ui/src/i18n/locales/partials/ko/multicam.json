@@ -37,7 +37,10 @@
       "emptyAngle": "앵글 {{number}} (비어 있음)",
       "programBadge": "PGM",
       "shortcutHint": "1–9 키를 누르거나 셀을 클릭해 실시간 컷 전환",
-      "activeAngleStatus": "활성: Cam {{number}} {{label}}"
+      "activeAngleStatus": "활성: Cam {{number}} {{label}}",
+      "cutStripLabel": "컷",
+      "rollCutHint": "컷 경계를 드래그해 롤 편집",
+      "rollCutHandle": "컷 {{index}} 롤 편집 (프레임 {{frame}})"
     },
     "actions": {
       "cancel": "취소",

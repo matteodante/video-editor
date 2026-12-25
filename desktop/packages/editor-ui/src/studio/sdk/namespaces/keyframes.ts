@@ -26,8 +26,7 @@ import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import { getAnimatablePropertiesForItem } from '@/features/keyframes/utils/animatable-properties'
 import { isFrameInTransitionRegion } from '@/features/keyframes/utils/transition-region'
-import { PROPERTY_VALUE_RANGES } from '@/features/keyframes/property-value-ranges'
-import { useProjectStore } from '@/features/projects/stores/project-store'
+import { getPropertyValueLimits } from '@/features/keyframes/property-value-ranges'
 import { requireClip, requireFrame } from '../context'
 import { invalidArgumentError, notFoundError, studioError } from '../errors'
 import { transaction } from '../transaction'
@@ -54,12 +53,6 @@ const EASINGS: readonly Easing[] = [
   'cubic-bezier',
   'spring',
 ]
-
-/** The value bounds the editor uses for a property (`PropertyValueRange`). */
-interface ValueRange {
-  min: number
-  max: number
-}
 
 /** One keyframe as the keyframe store holds it, with the lane that owns it. */
 interface FoundKeyframe {
@@ -248,43 +241,9 @@ function requireEasing(value: unknown, method: string): Easing {
   })
 }
 
-/** The properties measured in canvas pixels, whose bounds follow the project's frame. */
-const CANVAS_PIXEL_PROPERTIES: ReadonlySet<string> = new Set([
-  'x',
-  'y',
-  'width',
-  'height',
-  'anchorX',
-  'anchorY',
-  'cropLeft',
-  'cropRight',
-  'cropTop',
-  'cropBottom',
-])
-
-/**
- * The graph's bounds were drawn for a 1080p canvas (0..2000 for a width): a 2K or 4K project's own frame is past them,
- * so a zoom on a 1440x2560 clip could not be keyframed (19 Nov 2026). A canvas-pixel property may reach four times
- * the project's longer side either way, and never less than the graph's own bounds.
- */
-function projectRange(
-  property: KeyframeProperty,
-  range: ValueRange | undefined,
-): ValueRange | undefined {
-  if (!range || !CANVAS_PIXEL_PROPERTIES.has(property)) return range
-  const metadata = useProjectStore.getState().currentProject?.metadata
-  if (!metadata) return range
-  const reach = 4 * Math.max(metadata.width, metadata.height)
-  return {
-    min: range.min < 0 ? Math.min(range.min, -reach) : range.min,
-    max: Math.max(range.max, reach),
-  }
-}
-
 /**
  * The value, or `INVALID_ARGUMENT`: it must be a finite number inside the
- * property's range (`PROPERTY_VALUE_RANGES`, the bounds the value graph and the
- * dopesheet clamp to; a canvas-pixel property's follow the project, `projectRange`).
+ * authoritative edit limits (`getPropertyValueLimits`, aligned with Rust `property_descriptors.rs`).
  */
 function requireValue(value: unknown, property: KeyframeProperty, method: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -295,17 +254,24 @@ function requireValue(value: unknown, property: KeyframeProperty, method: string
       value,
     })
   }
-  const range = projectRange(
-    property,
-    PROPERTY_VALUE_RANGES[property as AnimatableProperty] as ValueRange | undefined,
-  )
-  if (range && (value < range.min || value > range.max)) {
-    throw invalidArgumentError({
-      method,
-      argument: 'value',
-      expectation: `a number from ${range.min} to ${range.max} for property ${JSON.stringify(property)}`,
-      value,
-    })
+  const limits = getPropertyValueLimits(property as AnimatableProperty)
+  if (limits) {
+    const belowMin = limits.min !== undefined && value < limits.min
+    const aboveMax = limits.max !== undefined && value > limits.max
+    if (belowMin || aboveMax) {
+      const expectation =
+        limits.min !== undefined && limits.max !== undefined
+          ? `a number from ${limits.min} to ${limits.max} for property ${JSON.stringify(property)}`
+          : limits.min !== undefined
+            ? `a number >= ${limits.min} for property ${JSON.stringify(property)}`
+            : `a number <= ${limits.max} for property ${JSON.stringify(property)}`
+      throw invalidArgumentError({
+        method,
+        argument: 'value',
+        expectation,
+        value,
+      })
+    }
   }
   return value
 }

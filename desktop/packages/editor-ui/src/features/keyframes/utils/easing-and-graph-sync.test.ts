@@ -12,6 +12,8 @@ import {
 } from '@/features/timeline/components/keyframe-graph-panel-model'
 import { pasteVectorKeyframePayload } from '@/features/timeline/components/paste-keyframes'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { easeStoredKeyframes } from '@/features/timeline/stores/stored-keyframes'
+import { getEditorVectorKeyframeId } from './vector-proxy'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
@@ -285,6 +287,55 @@ describe('UI-6 & KFRM-1/2 TS easing and keyframe graph editor sync', () => {
 
     const evaluated = interpolateVectorPropertyValue('position', updated, 7.5, { x: 0, y: 0 }, 30)
     expect(evaluated.x).toBeCloseTo(cubicBezier(0.25, customBezier) * 300, 3)
+  })
+
+  it('easeStoredKeyframes clears segment temporalEase handles across multiple consecutive vector keys', () => {
+    const k0: VectorKeyframe = {
+      id: 'vk-0',
+      frame: 0,
+      value: { x: 0, y: 0 },
+      easing: 'linear',
+      temporalEase: { in: { speed: 5, influence: 30 }, out: { speed: 10, influence: 80 } },
+    }
+    const k1: VectorKeyframe = {
+      id: 'vk-1',
+      frame: 30,
+      value: { x: 200, y: 0 },
+      easing: 'linear',
+      temporalEase: { in: { speed: 15, influence: 70 }, out: { speed: 20, influence: 60 } },
+    }
+    const k2: VectorKeyframe = {
+      id: 'vk-2',
+      frame: 60,
+      value: { x: 400, y: 0 },
+      easing: 'linear',
+      temporalEase: { in: { speed: 25, influence: 50 }, out: { speed: 30, influence: 40 } },
+    }
+    useKeyframesStore.getState().setKeyframes([
+      {
+        itemId: 'vid-1',
+        properties: [],
+        vectorProperties: [{ property: 'position', keyframes: [k0, k1, k2] }],
+      },
+    ])
+
+    easeStoredKeyframes(
+      [
+        { itemId: 'vid-1', property: 'x', keyframeId: getEditorVectorKeyframeId('vk-0', 'x') },
+        { itemId: 'vid-1', property: 'x', keyframeId: getEditorVectorKeyframeId('vk-1', 'x') },
+      ],
+      'ease-in-out',
+    )
+
+    const after = useKeyframesStore.getState().getVectorKeyframesForProperty('vid-1', 'position')
+    // k0 keeps its incoming handle (previous segment), clears out.
+    expect(after[0]!.easing).toBe('ease-in-out')
+    expect(after[0]!.temporalEase).toEqual({ in: { speed: 5, influence: 30 } })
+    // k1 had in cleared by easing k0 and out cleared by easing k1 -> both handles cleared (fresh state read!).
+    expect(after[1]!.easing).toBe('ease-in-out')
+    expect(after[1]!.temporalEase).toBeUndefined()
+    // k2 had in cleared by easing k1, keeps its outgoing handle (next segment).
+    expect(after[2]!.temporalEase).toEqual({ out: { speed: 30, influence: 40 } })
   })
 
   it('leaves Delete and the arrows to a field inside the graph pane', () => {

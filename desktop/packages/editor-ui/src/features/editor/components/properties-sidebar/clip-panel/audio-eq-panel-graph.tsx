@@ -7,6 +7,7 @@ interface AudioEqPanelGraphProps {
   settings: ResolvedAudioEqSettings
   outputGainDb: number | 'mixed'
   disabled: boolean
+  mixed: boolean
   detached: boolean
   compact: boolean
   trackMode: boolean
@@ -23,6 +24,7 @@ export function AudioEqPanelGraph({
   settings,
   outputGainDb,
   disabled,
+  mixed,
   detached,
   compact,
   trackMode,
@@ -43,6 +45,7 @@ export function AudioEqPanelGraph({
           <AudioEqCurveEditor
             settings={settings}
             disabled={disabled}
+            mixed={mixed}
             className="text-zinc-300"
             graphClassName={cn(
               'bg-background',

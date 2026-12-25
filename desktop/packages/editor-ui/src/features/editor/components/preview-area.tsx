@@ -28,7 +28,7 @@ import {
   useCompositionNavigationStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
-import { MulticamGridMonitor, useMulticamStore } from '@/features/multicam'
+import { MulticamGridMonitor, useMulticamStore, type MulticamSequence } from '@/features/multicam'
 import { useSelectionStore } from '@/shared/state/selection'
 import { ParticleEmitterOverlay } from './particles'
 import { useParticleEmitterUiStore } from './properties-sidebar/clip-panel/particles-section'
@@ -343,10 +343,13 @@ export const PreviewArea = memo(function PreviewArea({
 
   const multicamItemId = useMulticamStore((s) => s.activeItemId)
   const multicamSequence = useMulticamStore((s) => s.sequence)
+  const multicamItem = useItemsStore((s) => (multicamItemId ? s.itemById[multicamItemId] : undefined))
+  const itemMulticam = (multicamItem as { metadata?: { multicam?: MulticamSequence } } | undefined)?.metadata?.multicam
+  const effectiveMulticamSequence = Array.isArray(itemMulticam?.cuts) ? itemMulticam : multicamSequence
   const multicamLayout = useMulticamStore((s) => s.layout)
   const multicamMonitorOpen = useMulticamStore((s) => s.isMonitorOpen)
   const multicamLiveCutArmed = useMulticamStore((s) => s.liveCutArmed)
-  const isMulticamActive = Boolean(multicamMonitorOpen && multicamSequence && multicamItemId)
+  const isMulticamActive = Boolean(multicamMonitorOpen && effectiveMulticamSequence && multicamItemId)
   const multicamViewActiveRef = useRef(false)
 
   useEffect(() => {
@@ -636,38 +639,36 @@ export const PreviewArea = memo(function PreviewArea({
             className="flex-1 min-h-0 relative overflow-hidden"
             aria-label={t('preview.stage.videoPreview')}
           >
-            {multicamMonitorOpen && multicamSequence && multicamItemId ? (
+            {multicamMonitorOpen && effectiveMulticamSequence && multicamItemId ? (
               <div className="relative h-full w-full" data-testid="preview-multicam-grid-host">
                 <MulticamGridMonitor
                   itemId={multicamItemId}
                   compositionId={activeCompositionId ?? undefined}
-                  sequence={multicamSequence}
+                  sequence={effectiveMulticamSequence}
                   layout={multicamLayout}
                   currentFrame={currentFrame}
+                  clipFrom={multicamItem?.from ?? 0}
+                  clipDurationFrames={multicamItem?.durationInFrames}
                   isPlaying={isPlaying}
                   liveCutArmed={multicamLiveCutArmed}
                   onClose={() => useMulticamStore.getState().closeMonitor()}
                   onLayoutChange={(nextLayout) => useMulticamStore.getState().setLayout(nextLayout)}
                   onSwitchAngle={(cmd) => {
-                    if (typeof cmd.angleIndex === 'number') {
-                      useMulticamStore.getState().recordCutLocal(cmd.timelineFrame, cmd.angleIndex)
-                    }
+                    if (typeof cmd.rollCutIndex === 'number') useMulticamStore.getState().rollCutLocal(cmd.rollCutIndex, cmd.timelineFrame)
+                    else if (typeof cmd.angleIndex === 'number') useMulticamStore.getState().recordCutLocal(cmd.timelineFrame, cmd.angleIndex)
                     const typed: EditorCommand = {
                       op: 'switchMulticamAngle',
                       composition_id: cmd.compositionId,
                       item_id: cmd.itemId,
                       timeline_frame: cmd.timelineFrame,
                       angle_index: cmd.angleIndex,
+                      roll_cut_index: cmd.rollCutIndex,
                       audio_mode: cmd.audioMode,
                     }
-                    void useSessionStore
-                      .getState()
-                      .dispatchCommand(typed, { type: 'SWITCH_MULTICAM_ANGLE' })
+                    void useSessionStore.getState().dispatchCommand(typed, { type: 'SWITCH_MULTICAM_ANGLE' })
                   }}
                   onAudioModeChange={(cmd) => {
-                    if (cmd.audioMode) {
-                      useMulticamStore.getState().setAudioMode(cmd.audioMode)
-                    }
+                    if (cmd.audioMode) useMulticamStore.getState().setAudioMode(cmd.audioMode)
                     const typed: EditorCommand = {
                       op: 'switchMulticamAngle',
                       composition_id: cmd.compositionId,
@@ -676,9 +677,7 @@ export const PreviewArea = memo(function PreviewArea({
                       angle_index: cmd.angleIndex,
                       audio_mode: cmd.audioMode,
                     }
-                    void useSessionStore
-                      .getState()
-                      .dispatchCommand(typed, { type: 'SET_MULTICAM_AUDIO_MODE' })
+                    void useSessionStore.getState().dispatchCommand(typed, { type: 'SET_MULTICAM_AUDIO_MODE' })
                   }}
                   onFlatten={(cmd) => {
                     const typed: EditorCommand = {
@@ -688,9 +687,7 @@ export const PreviewArea = memo(function PreviewArea({
                       video_track_id: cmd.videoTrackId,
                       audio_track_id: cmd.audioTrackId,
                     }
-                    void useSessionStore
-                      .getState()
-                      .dispatchCommand(typed, { type: 'FLATTEN_MULTICAM' })
+                    void useSessionStore.getState().dispatchCommand(typed, { type: 'FLATTEN_MULTICAM' })
                     useMulticamStore.getState().closeMonitor()
                   }}
                 >

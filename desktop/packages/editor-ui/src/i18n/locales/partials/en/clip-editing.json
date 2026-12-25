@@ -21,7 +21,14 @@
       "remove": "Remove: {{name}}",
       "sizeFollows": "The size of the title is animated. A size typed here stops the animation on this line.",
       "sizeFixed": "This line has a size of its own, so the animated size of the title does not reach it.",
-      "followTitle": "Follow the title"
+      "followTitle": "Follow the title",
+      "layoutLabel": "Text parts layout",
+      "layoutStacked": "Stacked",
+      "layoutInline": "On one line",
+      "addPart": "Add part",
+      "newPart": "New part",
+      "partLabel": "Part {{count}}",
+      "partPlaceholder": "Part {{count}} text"
     },
     "clipTiming": {
       "start": "Start",

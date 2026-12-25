@@ -50,7 +50,7 @@ import type { SelectionState, SelectionActions } from '@/shared/state/selection'
 import type { TransformProperties } from '@/types/transform'
 import type { TimelineItem, VideoItem, CompositionItem } from '@/types/timeline'
 import { getLinkedAudioCompanion } from '@/shared/utils/linked-media'
-import { useGizmoStore } from '@/features/editor/deps/preview'
+import { useGizmoStore, usePuppetWarpStore } from '@/features/editor/deps/preview'
 import {
   useMulticamStore,
   type MulticamAngle,
@@ -914,6 +914,23 @@ const ClipPanelCore = memo(function ClipPanelCore({
     useMulticamStore.getState().openMonitor(primaryItem.id, primaryMulticamSequence)
   }, [primaryItem, primaryMulticamSequence])
 
+  const handleEditInWarp = useCallback(
+    (gpuEffectType: string) => {
+      handleTabChange('vfx3d')
+      if (!primaryVisualItem) return
+      const mode =
+        gpuEffectType === 'gpu-mesh-warp'
+          ? 'mesh-warp'
+          : gpuEffectType === 'gpu-bezier-warp'
+            ? 'bezier-warp'
+            : gpuEffectType === 'gpu-liquify'
+              ? 'liquify'
+              : 'puppet'
+      usePuppetWarpStore.getState().startSession(primaryVisualItem.id, mode)
+    },
+    [handleTabChange, primaryVisualItem],
+  )
+
   const getTabMeta = (
     value: InspectorIconTab,
   ): { label: string; icon: ComponentType<{ className?: string }> } => {
@@ -1170,10 +1187,14 @@ const ClipPanelCore = memo(function ClipPanelCore({
                     <MotionBlurRows items={visualItems} />
                   </div>
                 )}
-                <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />
+                <EffectsSection
+                  items={visualItems}
+                  onEditInColor={handleEditInColor}
+                  onEditInWarp={handleEditInWarp}
+                />
                 <LooksSection items={videoItems} />
                 <LayerStylesSection items={selectedItems} />
-                <RotoKeyerSection items={visualItems} />
+                <RotoKeyerSection items={visualItems} hideLumaKey />
                 {hasTextItems && !isOnlyText && <Separator />}
               </>
             )}

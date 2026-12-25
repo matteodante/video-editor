@@ -381,7 +381,9 @@
       "directionTop": "Haut",
       "directionBottom": "Bas",
       "resetParam": "Réinitialiser {{label}}",
-      "paramColorAria": "Couleur de {{label}}"
+      "paramColorAria": "Couleur de {{label}}",
+      "easeCustom": "Personnalisée",
+      "customCurveTitle": "Courbe de transition personnalisée"
     },
     "propertiesSidebar": {
       "title": "Propriétés",
@@ -633,7 +635,18 @@
       "resetSemitones": "Réinitialiser la hauteur (demi-tons)",
       "cents": "Centièmes",
       "resetCents": "Réinitialiser la hauteur (centièmes)",
-      "equalizer": "Égaliseur"
+      "equalizer": "Égaliseur",
+      "ducking": "Ducking",
+      "duckingEnable": "Atténuation auto",
+      "duckingLowerUnder": "Baisser sous",
+      "duckingAllOtherTracks": "Toutes les autres pistes",
+      "duckingSelectedTracks": "{{count}} pistes",
+      "duckingAmount": "Atténuation",
+      "duckingThreshold": "Seuil",
+      "duckingAttack": "Attaque",
+      "duckingRelease": "Relâchement",
+      "duckingReset": "Réinitialiser le ducking",
+      "mixedEqValues": "Valeurs d’égaliseur mixtes"
     },
     "captionStyleControls": {
       "stylePreset": "Préréglage de style",

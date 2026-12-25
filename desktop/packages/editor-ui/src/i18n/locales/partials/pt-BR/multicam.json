@@ -37,7 +37,10 @@
       "emptyAngle": "Ângulo {{number}} (Vazio)",
       "programBadge": "PGM",
       "shortcutHint": "Pressione 1–9 ou clique em uma câmera para cortar ao vivo",
-      "activeAngleStatus": "Ativa: Cam {{number}} {{label}}"
+      "activeAngleStatus": "Ativa: Cam {{number}} {{label}}",
+      "cutStripLabel": "Cortes",
+      "rollCutHint": "Arraste um corte para deslocá-lo",
+      "rollCutHandle": "Deslocar corte {{index}} (quadro {{frame}})"
     },
     "actions": {
       "cancel": "Cancelar",

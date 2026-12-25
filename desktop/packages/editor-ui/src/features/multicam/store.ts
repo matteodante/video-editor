@@ -34,6 +34,7 @@ export interface MulticamStoreState {
   setLiveCutArmed: (armed: boolean) => void
   setAudioMode: (mode: MulticamAudioMode) => void
   recordCutLocal: (timelineFrame: number, angleIndex: number) => void
+  rollCutLocal: (cutIndex: number, newTimelineFrame: number) => void
   setCuts: (cuts: MulticamCut[]) => void
   updateAngles: (angles: MulticamAngle[]) => void
   reset: () => void
@@ -100,6 +101,16 @@ export const useMulticamStore = create<MulticamStoreState>((set) => ({
           cuts: upsertMulticamCut(state.sequence.cuts, timelineFrame, angleIndex),
         },
       }
+    }),
+
+  rollCutLocal: (cutIndex, newTimelineFrame) =>
+    set((state) => {
+      if (!state.sequence) return state
+      if (cutIndex < 0 || cutIndex >= state.sequence.cuts.length) return state
+      const cuts = state.sequence.cuts.map((cut, index) =>
+        index === cutIndex ? { ...cut, timelineFrame: newTimelineFrame } : cut,
+      )
+      return { sequence: { ...state.sequence, cuts } }
     }),
 
   setCuts: (cuts) =>

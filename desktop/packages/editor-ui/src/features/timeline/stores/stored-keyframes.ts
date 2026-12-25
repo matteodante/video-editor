@@ -71,6 +71,47 @@ export function resolveStoredKeyframes(refs: readonly KeyframeRef[]): StoredKeyf
   return [...found.values()]
 }
 
+/**
+ * Applies segment easing to a stored vector keyframe and clears the segment's temporal-ease
+ * handles (this key's `out` and the next key's `in`), while preserving neighboring segment
+ * handles (`this.in` and `next.out`). Reads fresh state so easing multiple consecutive keys works.
+ */
+export function easeVectorSegment(
+  itemId: string,
+  property: VectorAnimatableProperty,
+  keyframeId: string,
+  updates: Pick<VectorKeyframe, 'easing'> & Partial<Pick<VectorKeyframe, 'easingConfig'>>,
+): void {
+  const store = useKeyframesStore.getState()
+  const sorted = store
+    .getVectorKeyframesForProperty(itemId, property)
+    .toSorted((left, right) => left.frame - right.frame)
+  const index = sorted.findIndex((candidate) => candidate.id === keyframeId)
+  if (index < 0) return
+
+  const keyframe = sorted[index]!
+  const preservedIn = keyframe.temporalEase?.in
+  store._updateVectorKeyframe(itemId, property, keyframe.id, {
+    ...updates,
+    temporalEase: preservedIn ? { in: preservedIn } : undefined,
+  })
+
+  const freshSorted = useKeyframesStore
+    .getState()
+    .getVectorKeyframesForProperty(itemId, property)
+    .toSorted((left, right) => left.frame - right.frame)
+  const freshIndex = freshSorted.findIndex((candidate) => candidate.id === keyframe.id)
+  const nextKeyframe = freshIndex >= 0 ? freshSorted[freshIndex + 1] : undefined
+  if (nextKeyframe?.temporalEase?.in) {
+    const preservedOut = nextKeyframe.temporalEase.out
+    useKeyframesStore
+      .getState()
+      ._updateVectorKeyframe(itemId, property, nextKeyframe.id, {
+        temporalEase: preservedOut ? { out: preservedOut } : undefined,
+      })
+  }
+}
+
 /** For use inside a keyframes mutation, which makes one undo step of keys on any number of clips. */
 export function easeStoredKeyframes(
   refs: readonly KeyframeRef[],
@@ -86,7 +127,7 @@ export function easeStoredKeyframes(
       easingConfig: easingConfig ?? buildEasingConfig(easing, key.keyframe.easingConfig),
     }
     if (key.kind === 'vector') {
-      store._updateVectorKeyframe(key.ref.itemId, key.property, key.keyframe.id, updates)
+      easeVectorSegment(key.ref.itemId, key.property, key.keyframe.id, updates)
     } else {
       scalarUpdates.push({ ...key.ref, updates })
     }

@@ -37,7 +37,10 @@
       "emptyAngle": "Açı {{number}} (Boş)",
       "programBadge": "PGM",
       "shortcutHint": "Canlı kesim için 1–9 tuşlarına basın veya bir kameraya tıklayın",
-      "activeAngleStatus": "Aktif: Cam {{number}} {{label}}"
+      "activeAngleStatus": "Aktif: Cam {{number}} {{label}}",
+      "cutStripLabel": "Kesimler",
+      "rollCutHint": "Kaydırmak için bir kesimi sürükleyin",
+      "rollCutHandle": "Kesim {{index}} kaydır (kare {{frame}})"
     },
     "actions": {
       "cancel": "İptal",

@@ -3,6 +3,7 @@ export {
 } from './components/multicam-sync-dialog'
 export {
   MulticamGridMonitor,
+  clampRollCutFrame,
   createMulticamKeyDownHandler,
 } from './components/multicam-grid-monitor'
 export { useMulticamStore } from './store'

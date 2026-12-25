@@ -167,7 +167,9 @@
       "loudnessNormalizer": {
         "target": "Cible",
         "truePeakGuard": "Plafond TP",
-        "apply": "Normaliser la sonie"
+        "apply": "Normaliser la sonie",
+        "measured": "Mesuré : {{lufs}} LUFS",
+        "measureFirst": "Lisez cette piste d’abord pour mesurer son volume avant de normaliser."
       }
     },
     "eqTrack": "ÉQ {{name}}",
@@ -175,6 +177,8 @@
     "muteTrack": "Muet {{name}}",
     "muteMaster": "Couper le master",
     "tuckMixer": "Replier le mixeur",
-    "noAudioTracks": "Aucune piste audio"
+    "noAudioTracks": "Aucune piste audio",
+    "masterFader": "Volume Master",
+    "busSoloEmpty": "Dirigez au moins une piste vers ce bus pour le mettre en solo"
   }
 }

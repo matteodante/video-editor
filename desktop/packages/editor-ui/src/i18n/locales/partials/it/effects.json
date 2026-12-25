@@ -19,7 +19,8 @@
     "resetToDefaults": "Ripristina predefiniti",
     "moveUp": "Sposta effetto su",
     "moveDown": "Sposta effetto giù",
-    "editInColor": "Modifica in Colore"
+    "editInColor": "Modifica in Colore",
+    "editInWarp": "Modifica in Tracking e Deformazione"
   },
   "section": {
     "addEffect": "Aggiungi effetto",
@@ -284,7 +285,8 @@
   },
   "names": {
     "gpu-hue-curves": "Curve di tonalità",
-    "gpu-color-match": "Corrispondenza colore"
+    "gpu-color-match": "Corrispondenza colore",
+    "gpu-luma-key": "Luma Key"
   },
   "hueCurves": {
     "curveTabsAriaLabel": "Curve vettoriali di tonalità",
@@ -320,5 +322,24 @@
     "captureReferenceFirst": "Acquisisci prima un fotogramma di riferimento",
     "captureUnavailable": "Acquisizione anteprima non disponibile",
     "matchFailed": "Impossibile calcolare la corrispondenza colore"
+  },
+  "paramsFor": {
+    "gpu-luma-key": {
+      "thresholdLow": "Soglia bassa",
+      "thresholdHigh": "Soglia alta",
+      "softness": "Morbidezza",
+      "invert": "Inverti maschera",
+      "clipBlack": "Taglio nero",
+      "clipWhite": "Taglio bianco",
+      "edgeChoke": "Contrazione bordo",
+      "viewMode": "Vista maschera"
+    }
+  },
+  "optionsFor": {
+    "gpu-luma-key": {
+      "final": "Finale",
+      "screenMatte": "Maschera schermo",
+      "status": "Stato"
+    }
   }
 }

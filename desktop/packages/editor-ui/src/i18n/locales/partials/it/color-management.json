@@ -36,6 +36,13 @@
       "pq": "HDR PQ (Rec.2100, HEVC a 10 bit)",
       "hlg": "HDR HLG (Rec.2100, HEVC a 10 bit)",
       "needsConfig": "L'esportazione HDR richiede un progetto con gestione del colore la cui configurazione abbia un display Rec.2100."
+    },
+    "workingFormat": {
+      "label": "Precisione di lavoro",
+      "float16": "Float 16 bit",
+      "float32": "Float 32 bit",
+      "lockedByColorManagement": "La gestione del colore richiede precisione float a 32 bit. Disattivala per tornare a 16 bit.",
+      "gpuFallback": "Se la GPU non supporta il filtraggio float a 32 bit, il motore torna automaticamente a 16 bit."
     }
   }
 }
