@@ -20,6 +20,7 @@ pub mod audio;
 pub mod camera_track;
 mod catalog;
 pub mod composition;
+mod composition_fps;
 pub(crate) mod dispatch;
 pub mod effects;
 mod io;

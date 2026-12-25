@@ -28,6 +28,7 @@ pub(crate) fn command_can_add_ui_meta(cmd: &Command) -> bool {
         | Command::SetTracks { .. }
         | Command::InsertItems { .. }
         | Command::PatchItems { .. }
+        | Command::UpdateComposition { fps: Some(_), .. }
         | Command::UpsertComposition { .. }
         | Command::ImportTemplatePackage { .. } => true,
         Command::InsertEdit(args) | Command::OverwriteEdit(args) => !args.new_tracks.is_empty(),
@@ -162,6 +163,57 @@ pub(crate) fn apply_ui_meta_step(
                 composition_id.as_deref(),
                 patches_json,
             );
+        }
+        Command::UpdateComposition {
+            id,
+            fps: Some(new_fps),
+            ..
+        } => {
+            if let InverseOp::RestoreCompositionMeta { fps: old_fps, .. } = undo_op
+                && (*new_fps - *old_fps).abs() > 1e-6
+                && *old_fps > 0.0
+            {
+                let ratio = *new_fps / *old_fps;
+                if let Some(cmeta) = ui_meta.compositions.get_mut(id) {
+                    if let Some(p) = &mut cmeta.in_out.in_point {
+                        *p = ((*p as f64) * ratio).round().max(0.0) as i64;
+                    }
+                    if let Some(p) = &mut cmeta.in_out.out_point {
+                        *p = ((*p as f64) * ratio).round().max(0.0) as i64;
+                    }
+                }
+                if let Some(comp) = project.compositions.get(id) {
+                    let dur = comp.duration_in_frames as f64;
+                    let mut sync_wrappers =
+                        |scope: Option<String>, tl: &crate::project::Timeline| {
+                            for layer in &tl.layers {
+                                if matches!(&layer.content, crate::project::Content::Composition { id: cid, .. } if cid == id)
+                                {
+                                    ui_meta
+                                        .items
+                                        .entry((scope.clone(), layer.id.clone()))
+                                        .or_default()
+                                        .source_duration = Some(dur);
+                                }
+                            }
+                            for aud in &tl.audio {
+                                if aud.composition_id.as_deref() == Some(id.as_str()) {
+                                    ui_meta
+                                        .items
+                                        .entry((scope.clone(), aud.id.clone()))
+                                        .or_default()
+                                        .source_duration = Some(dur);
+                                }
+                            }
+                        };
+                    sync_wrappers(None, &project.timeline);
+                    for (parent_id, parent_comp) in &project.compositions {
+                        if parent_id != id {
+                            sync_wrappers(Some(parent_id.clone()), &parent_comp.timeline);
+                        }
+                    }
+                }
+            }
         }
         Command::UpsertComposition {
             composition_json, ..

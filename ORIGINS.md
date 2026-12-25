@@ -34,6 +34,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
+| `crates/editor-core/src/commands/composition_fps.rs` | `v2` | rescales composition items, keyframes, transitions, markers, speed curves, and parent wrappers when composition fps changes |
 | `crates/editor-core/src/commands/effects/animation.rs` | `v2` | remove animation targets with a deleted effect and restore them on undo |
 | `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |
 | `crates/editor-core/src/commands/timeline/` | `v2` | timeline track, layer, split, trim, transform, and transition commands, inverse undo/redo handlers, and unit tests (`mod.rs`, `exec.rs`, `inverse.rs`, `items.rs`, `split.rs`, `transitions.rs`, `tests.rs`) |

@@ -784,7 +784,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "updateComposition",
         domain: "composition",
-        description: "Update fps, durationInFrames, width, height, or background color on a nested composition",
+        description: "Update fps, durationInFrames, width, height, or background color on a nested composition. Changing fps rescales all frame-timed items, keyframes, transitions, markers, In/Out, speed curves, duration, and parent wrapper source timing to preserve real-time seconds",
         params: "{ id, fps?, durationInFrames?, width?, height?, background?: [r,g,b] | null, compositionId? }",
         mutates_timeline: false,
     },

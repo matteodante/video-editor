@@ -66,4 +66,14 @@ describe('composition settings edited from the main timeline', () => {
     expect(composition()).toMatchObject({ width: 1080, height: 1920 })
     expect(useSessionStore.getState().undoDepth).toBe(depth + 1)
   })
+
+  it('changes frame rate with one updateComposition command and one undo step', async () => {
+    const sent = recordCommands()
+    const depth = useSessionStore.getState().undoDepth
+    setCompositionCanvasSettings('intro', { fps: 60 })
+    await useSessionStore.getState().flush()
+    expect(sent).toEqual([{ op: 'updateComposition', id: 'intro', fps: 60 }])
+    expect(composition()?.fps).toBe(60)
+    expect(useSessionStore.getState().undoDepth).toBe(depth + 1)
+  })
 })

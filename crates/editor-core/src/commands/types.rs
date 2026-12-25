@@ -376,6 +376,17 @@ pub(crate) struct CompositionWrapperDimsSnapshot {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct CompositionWrapperTimingSnapshot {
+    pub scope: Option<String>,
+    pub item_id: String,
+    pub is_audio: bool,
+    pub source_start: i64,
+    pub source_start_exact: f64,
+    pub remainder: Option<crate::timeline::position::Remainder>,
+    pub source_fps: Option<f64>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum InverseOp {
     RemoveTrack {
         composition_id: Option<String>,
@@ -534,6 +545,8 @@ pub(crate) enum InverseOp {
         height: f64,
         background: Option<[u8; 3]>,
         wrappers: Vec<CompositionWrapperDimsSnapshot>,
+        old_comp: Option<Box<Composition>>,
+        timing_wrappers: Vec<CompositionWrapperTimingSnapshot>,
     },
     RestoreUpsertedComposition {
         id: String,
