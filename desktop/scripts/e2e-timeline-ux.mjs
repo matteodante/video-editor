@@ -821,28 +821,47 @@ async function run() {
             document.querySelector('[data-testid="speed-graph-source-label"]')
           )`),
         )
-        const speedLabelCheck = await cdp.evalValue(`(() => {
-          const lbl = document.querySelector('[data-testid="speed-graph-source-label"]');
-          const k0 = document.querySelector('[data-testid="speed-key-source-0"]');
-          const keysPane = document.querySelector('[data-testid="speed-curve-keys"]');
-          const graph = document.querySelector('[data-testid="speed-curve-graph"]');
-          const rLbl = lbl?.getBoundingClientRect();
-          const rK0 = k0?.getBoundingClientRect();
-          const rKeys = keysPane?.getBoundingClientRect();
-          const plotHeight = Number(graph?.getAttribute('data-plot-height') || 0);
-          const hasOneX = Array.from(graph?.querySelectorAll('text') || []).some(
-            (t) => (t.textContent || '').trim() === '1×',
-          );
-          return {
-            text: (lbl?.textContent || '').trim(),
-            lblRight: rLbl ? Math.round(rLbl.right) : 0,
-            k0Left: rK0 ? Math.round(rK0.left) : 0,
-            overlap: Boolean(rLbl && rK0 && rLbl.right > rK0.left),
-            keysPaneHeight: rKeys ? Math.round(rKeys.height) : 0,
-            plotHeight,
-            hasOneX,
-          };
-        })()`)
+        const speedLabelCheck = await waitFor('settled compact speed panel layout', async () => {
+          const info = await cdp.evalValue(`(() => {
+            const lbl = document.querySelector('[data-testid="speed-graph-source-label"]');
+            const k0 = document.querySelector('[data-testid="speed-key-source-0"]');
+            const keysPane = document.querySelector('[data-testid="speed-curve-keys"]');
+            const compactReadout = document.querySelector('[data-testid="speed-compact-readout"]');
+            const graph = document.querySelector('[data-testid="speed-curve-graph"]');
+            const rLbl = lbl?.getBoundingClientRect();
+            const rK0 = k0?.getBoundingClientRect();
+            const rKeys = keysPane?.getBoundingClientRect();
+            const rReadout = compactReadout?.getBoundingClientRect();
+            const plotHeight = Number(graph?.getAttribute('data-plot-height') || 0);
+            const hasOneX = Array.from(graph?.querySelectorAll('text') || []).some(
+              (t) => (t.textContent || '').trim() === '1×',
+            );
+            const keyRows = Array.from(document.querySelectorAll('[data-testid^="speed-key-row-"]'));
+            let slicedRows = 0;
+            let visibleCompleteRows = 0;
+            if (rKeys) {
+              for (const row of keyRows) {
+                const rr = row.getBoundingClientRect();
+                if (rr.height <= 0) continue;
+                if (rr.top < rKeys.bottom - 1 && rr.bottom > rKeys.bottom + 1) slicedRows++;
+                if (rr.top >= rKeys.top - 1 && rr.bottom <= rKeys.bottom + 1) visibleCompleteRows++;
+              }
+            }
+            return {
+              text: (lbl?.textContent || '').trim(),
+              lblRight: rLbl ? Math.round(rLbl.right) : 0,
+              k0Left: rK0 ? Math.round(rK0.left) : 0,
+              overlap: Boolean(rLbl && rK0 && rLbl.right > rK0.left),
+              keysPaneHeight: rKeys ? Math.round(rKeys.height) : 0,
+              compactReadoutHeight: rReadout ? Math.round(rReadout.height) : 0,
+              plotHeight,
+              hasOneX,
+              slicedRows,
+              visibleCompleteRows,
+            };
+          })()`)
+          return info && info.plotHeight > 0 && info.plotHeight < 48 ? info : null
+        })
         assert(
           speedLabelCheck.text.includes('Source frames'),
           `Expected "Source frames" label, got ${speedLabelCheck.text}`,
@@ -852,12 +871,17 @@ async function run() {
           `Source frames label (right=${speedLabelCheck.lblRight}) overlaps key 0 (left=${speedLabelCheck.k0Left})`,
         )
         assert(
-          speedLabelCheck.keysPaneHeight >= 44,
-          `Expected scrollable speed-curve-keys pane height >= 44px, got ${speedLabelCheck.keysPaneHeight}`,
+          speedLabelCheck.plotHeight < 48 && !speedLabelCheck.hasOneX,
+          `Expected compact plotHeight < 48 without 1× label, got plotHeight=${speedLabelCheck.plotHeight}, hasOneX=${speedLabelCheck.hasOneX}`,
         )
-        if (speedLabelCheck.plotHeight > 0 && speedLabelCheck.plotHeight < 48) {
-          assert(!speedLabelCheck.hasOneX, 'Expected 1× Y-axis label omitted when plotHeight < 48')
-        }
+        assert(
+          speedLabelCheck.visibleCompleteRows >= 1 && speedLabelCheck.slicedRows === 0,
+          `Expected >= 1 complete key row and 0 sliced rows, got complete=${speedLabelCheck.visibleCompleteRows}, sliced=${speedLabelCheck.slicedRows}`,
+        )
+        assert(
+          speedLabelCheck.compactReadoutHeight >= 14,
+          `Expected compact readout rendered cleanly in footer, got height=${speedLabelCheck.compactReadoutHeight}`,
+        )
         await cdp.capturePng('07-speed-graph-source-label.png')
 
         // Focus inside speed panel (graph SVG) and press Esc -> closes panel

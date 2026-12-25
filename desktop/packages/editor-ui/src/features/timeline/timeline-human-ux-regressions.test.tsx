@@ -163,6 +163,41 @@ describe('Slice 2B adversarial review regressions', () => {
       expect(afterVideo?.linkedGroupId).toBeUndefined()
     })
 
+    it('refuses replacing a locked anchor clip without mutating an unlocked linked partner', () => {
+      const mOld = makeMedia('m-old', { fileName: 'take1.mp4', mimeType: 'video/mp4', duration: 10 })
+      const mNew = makeMedia('m-new', { fileName: 'take2.mp4', mimeType: 'video/mp4', duration: 10 })
+      useMediaLibraryStore.setState({
+        mediaItems: [mOld, mNew],
+        mediaById: { 'm-old': mOld, 'm-new': mNew },
+      })
+      useItemsStore.getState().setTracks([
+        makeTrack('t-v1', 'video', 0, { locked: true }),
+        makeTrack('t-a1', 'audio', 1, { locked: false }),
+      ])
+      const v1 = makeVideo('v1', { mediaId: 'm-old', linkedGroupId: 'grp-lock' })
+      const a1 = {
+        id: 'a1',
+        type: 'audio',
+        trackId: 't-a1',
+        from: 0,
+        durationInFrames: 90,
+        label: 'take1.mp4',
+        mediaId: 'm-old',
+        src: 'blob:old',
+        sourceStart: 0,
+        sourceEnd: 90,
+        sourceDuration: 300,
+        sourceFps: 30,
+        speed: 1,
+        linkedGroupId: 'grp-lock',
+      } as TimelineItem
+      useItemsStore.getState().setItems([v1, a1])
+
+      expect(replaceClipMedia('v1', 'm-new')).toBe(false)
+      expect(useItemsStore.getState().itemById['v1']?.mediaId).toBe('m-old')
+      expect(useItemsStore.getState().itemById['a1']?.mediaId).toBe('m-old')
+    })
+
     it('computes used source range accurately for speed-ramped and reversed clips', () => {
       const ramped = makeVideo('v-ramp', {
         durationInFrames: 60,

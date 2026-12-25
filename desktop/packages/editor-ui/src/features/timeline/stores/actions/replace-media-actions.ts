@@ -191,7 +191,7 @@ export function replaceClipMedia(itemId: string, newMediaId: string): boolean {
     effectiveTracks,
     compatibleTargets.map((candidate) => candidate.id),
   )
-  if (unlockedIds.length === 0) return false
+  if (!unlockedIds.includes(anchor.id)) return false
 
   const timelineFps = useTimelineSettingsStore.getState().fps
   const oldMedia = mediaState.mediaById[anchor.mediaId]

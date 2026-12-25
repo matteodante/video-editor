@@ -205,7 +205,7 @@ export function DopesheetClassicPresentation({
         </div>
         {classicZoomControls && (
           <div
-            className="flex shrink-0 items-center gap-1 rounded-md border border-border/70 bg-background/85 px-1 py-0.5"
+            className="flex shrink-0 items-center gap-1"
             data-testid="dopesheet-classic-zoom-controls"
           >
             <MiniZoomControl

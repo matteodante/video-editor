@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Gauge, X } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
@@ -203,6 +203,7 @@ function PanelNumberField({
   max,
   step,
   disabled,
+  compact = false,
   onCommit,
 }: {
   label: string
@@ -211,6 +212,7 @@ function PanelNumberField({
   max: number
   step: number
   disabled?: boolean
+  compact?: boolean
   onCommit: (value: number) => void
 }) {
   const [draft, setDraft] = useState(() => String(value))
@@ -223,7 +225,9 @@ function PanelNumberField({
     else setDraft(String(value))
   }
   return (
-    <label className="flex h-6 shrink-0 items-center rounded border border-border/60 bg-background/80 px-1 text-[9px] text-muted-foreground">
+    <label
+      className={`flex ${compact ? 'h-5' : 'h-6'} shrink-0 items-center rounded border border-border/60 bg-background/80 px-1 text-[9px] text-muted-foreground`}
+    >
       <span className="shrink-0">{label}</span>
       <input
         aria-label={label}
@@ -280,7 +284,7 @@ function FrameRateReadout({
       </div>
       {tooFew && (
         <p
-          className="mt-0.5 text-[10px] leading-3 text-amber-500"
+          className="col-span-2 mt-0.5 text-[10px] leading-3 text-amber-500"
           data-testid="speed-low-fps-warning"
           role="status"
         >
@@ -302,6 +306,7 @@ function CurveKeyRow({
   pinned,
   ease,
   last,
+  compact = false,
   onFrameCommit,
   onSpeedCommit,
   onEaseCommit,
@@ -313,6 +318,7 @@ function CurveKeyRow({
   pinned: boolean
   ease: SpeedEase
   last: boolean
+  compact?: boolean
   onFrameCommit: (frame: number) => void
   onSpeedCommit: (speed: number) => void
   onEaseCommit: (ease: SpeedEase) => void
@@ -323,7 +329,8 @@ function CurveKeyRow({
   return (
     <div
       data-testid={`speed-key-row-${index}`}
-      className="flex items-center gap-1 border-b border-border/40 px-2 py-0.5 text-[10px] text-muted-foreground"
+      className={`flex items-center gap-1 border-b border-border/40 px-2 ${compact ? 'h-[21px] py-0' : 'py-0.5'} text-[10px] text-muted-foreground`}
+      style={compact ? { scrollSnapAlign: 'start' } : undefined}
     >
       <span className="w-3 shrink-0 tabular-nums">{index + 1}</span>
       <PanelNumberField
@@ -333,6 +340,7 @@ function CurveKeyRow({
         max={1_000_000}
         step={1}
         disabled={pinned}
+        compact={compact}
         onCommit={onFrameCommit}
       />
       <PanelNumberField
@@ -341,11 +349,12 @@ function CurveKeyRow({
         min={MIN_CURVE_SPEED}
         max={MAX_CURVE_SPEED}
         step={0.01}
+        compact={compact}
         onCommit={onSpeedCommit}
       />
       <select
         aria-label={`${label('editor.speedCurve.ease')} ${index + 1}`}
-        className="h-6 w-[4.5rem] min-w-0 shrink rounded border border-border/60 bg-background/80 px-0.5 text-[10px] text-foreground outline-none disabled:opacity-40"
+        className={`${compact ? 'h-5' : 'h-6'} w-[4.5rem] min-w-0 shrink rounded border border-border/60 bg-background/80 px-0.5 text-[10px] text-foreground outline-none disabled:opacity-40`}
         data-testid={`speed-key-ease-${index}`}
         disabled={last}
         title={label('editor.speedCurve.easeTitle')}
@@ -442,11 +451,12 @@ function SpeedCurvePanelBody({
   const panelRef = useRef<HTMLDivElement>(null)
   const [timelinePaneHeight, setTimelinePaneHeight] = useState(0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const parent = panelRef.current?.parentElement
     if (!parent) return
     const update = () => setTimelinePaneHeight(parent.clientHeight)
     update()
+    if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(update)
     observer.observe(parent)
     return () => observer.disconnect()
@@ -587,77 +597,140 @@ function SpeedCurvePanelBody({
       </div>
 
       <div className="flex" style={{ height: panelHeight - HEADER_HEIGHT }}>
-        <div
-          className="flex min-h-0 flex-col border-r border-border"
-          style={{ width: propertyColumnWidth }}
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto" data-testid="speed-curve-keys">
+        {(() => {
+          const compactMode = panelHeight < 150
+          const footerHeight = SPEED_GRAPH_ROWS_HEIGHT + PANEL_FOOTER_SPACE - 4
+          const keysAvailableHeight = Math.max(0, panelHeight - HEADER_HEIGHT - footerHeight)
+          const compactRowHeight = 21
+          const snappedCompactHeight = compactMode
+            ? Math.max(
+                compactRowHeight,
+                Math.floor(keysAvailableHeight / compactRowHeight) * compactRowHeight,
+              )
+            : undefined
+          const delivered = item.type === 'video' ? slowestFrameRate(curve, item, fps) : null
+          const tooFew = delivered !== null && isBelowProjectRate(delivered, fps)
+          return (
             <div
-              className={
-                panelHeight < 150
-                  ? 'grid grid-cols-2 gap-x-2 gap-y-0.5 border-b border-border/60 px-2 py-1 text-[10px] leading-3.5 text-muted-foreground'
-                  : 'border-b border-border/60 px-2 py-1 text-[10px] leading-4 text-muted-foreground'
-              }
+              className="flex min-h-0 flex-col justify-between border-r border-border"
+              style={{ width: propertyColumnWidth }}
             >
-              <div className="flex items-center justify-between gap-1.5 min-w-0">
-                <span className="truncate">{label('editor.speedCurve.atPlayhead')}</span>
-                <output
-                  className="shrink-0 font-mono tabular-nums text-foreground"
-                  data-testid="speed-readout-speed"
-                >
-                  {`${readout.speed.toFixed(2)}×`}
-                </output>
+              <div
+                className="min-h-0 overflow-y-auto"
+                style={
+                  compactMode
+                    ? { maxHeight: snappedCompactHeight, scrollSnapType: 'y mandatory' }
+                    : { flex: 1 }
+                }
+                data-testid="speed-curve-keys"
+              >
+                {!compactMode && (
+                  <div className="border-b border-border/60 px-2 py-1 text-[10px] leading-4 text-muted-foreground">
+                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                      <span className="truncate">{label('editor.speedCurve.atPlayhead')}</span>
+                      <output
+                        className="shrink-0 font-mono tabular-nums text-foreground"
+                        data-testid="speed-readout-speed"
+                      >
+                        {`${readout.speed.toFixed(2)}×`}
+                      </output>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                      <span className="truncate">{label('editor.speedCurve.duration')}</span>
+                      <output
+                        className="shrink-0 font-mono tabular-nums text-foreground"
+                        data-testid="speed-readout-duration"
+                      >
+                        {duration}
+                      </output>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                      <span className="truncate">{label('editor.speedCurve.sourceFrames')}</span>
+                      <output
+                        className="shrink-0 font-mono tabular-nums text-foreground"
+                        data-testid="speed-readout-source"
+                      >
+                        {sourceFrames}
+                      </output>
+                    </div>
+                    <FrameRateReadout curve={curve} item={item} fps={fps} label={label} />
+                  </div>
+                )}
+                {rows.map((row, index) => (
+                  <CurveKeyRow
+                    key={`${row.frame}-${index}`}
+                    frame={row.frame}
+                    index={index}
+                    pinned={row.pinned}
+                    sourceFrame={row.sourceFrame}
+                    speed={row.speed}
+                    ease={row.ease}
+                    last={index === rows.length - 1}
+                    compact={compactMode}
+                    onFrameCommit={(frame) => commitFrame(index, frame)}
+                    onSpeedCommit={(speed) => commitSpeed(index, speed)}
+                    onEaseCommit={(ease) => commitEase(index, ease)}
+                  />
+                ))}
               </div>
-              <div className="flex items-center justify-between gap-1.5 min-w-0">
-                <span className="truncate">{label('editor.speedCurve.duration')}</span>
-                <output
-                  className="shrink-0 font-mono tabular-nums text-foreground"
-                  data-testid="speed-readout-duration"
+              <div
+                className="shrink-0 border-t border-border bg-background overflow-hidden"
+                style={{ height: footerHeight }}
+              >
+                <div
+                  data-testid="speed-graph-source-label"
+                  title={label('editor.speedCurve.sourceFramesTooltip')}
+                  className="flex cursor-help items-center justify-end px-2 text-[9px] font-medium text-muted-foreground"
+                  style={{ height: SPEED_GRAPH_SOURCE_ROW_HEIGHT }}
                 >
-                  {duration}
-                </output>
+                  <span className="truncate">{label('editor.speedCurve.sourceFrames')}</span>
+                </div>
+                {compactMode && (
+                  <div
+                    data-testid="speed-compact-readout"
+                    className="flex items-center justify-between gap-1 border-t border-border/50 px-2 text-[9px] leading-4 text-muted-foreground"
+                    style={{ height: footerHeight - SPEED_GRAPH_SOURCE_ROW_HEIGHT - 1 }}
+                  >
+                    <output
+                      className="font-mono tabular-nums text-foreground"
+                      data-testid="speed-readout-speed"
+                      title={label('editor.speedCurve.atPlayhead')}
+                    >
+                      {`${readout.speed.toFixed(2)}×`}
+                    </output>
+                    <span className="truncate font-mono tabular-nums">
+                      <output
+                        className="text-foreground"
+                        data-testid="speed-readout-duration"
+                        title={label('editor.speedCurve.duration')}
+                      >
+                        {duration}
+                      </output>
+                      {'/'}
+                      <output
+                        className="text-foreground"
+                        data-testid="speed-readout-source"
+                        title={label('editor.speedCurve.sourceFrames')}
+                      >
+                        {sourceFrames}
+                      </output>
+                      {'f'}
+                    </span>
+                    {delivered !== null && (
+                      <output
+                        className={`shrink-0 font-mono tabular-nums ${tooFew ? 'text-amber-500' : 'text-foreground'}`}
+                        data-testid="speed-readout-fps"
+                        title={label('editor.speedCurve.deliveredFpsTitle')}
+                      >
+                        {`${formatFps(delivered)} fps`}
+                      </output>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="flex items-center justify-between gap-1.5 min-w-0">
-                <span className="truncate">{label('editor.speedCurve.sourceFrames')}</span>
-                <output
-                  className="shrink-0 font-mono tabular-nums text-foreground"
-                  data-testid="speed-readout-source"
-                >
-                  {sourceFrames}
-                </output>
-              </div>
-              <FrameRateReadout curve={curve} item={item} fps={fps} label={label} />
             </div>
-            {rows.map((row, index) => (
-              <CurveKeyRow
-                key={`${row.frame}-${index}`}
-                frame={row.frame}
-                index={index}
-                pinned={row.pinned}
-                sourceFrame={row.sourceFrame}
-                speed={row.speed}
-                ease={row.ease}
-                last={index === rows.length - 1}
-                onFrameCommit={(frame) => commitFrame(index, frame)}
-                onSpeedCommit={(speed) => commitSpeed(index, speed)}
-                onEaseCommit={(ease) => commitEase(index, ease)}
-              />
-            ))}
-          </div>
-          <div
-            className="shrink-0 border-t border-border bg-background"
-            style={{ height: SPEED_GRAPH_ROWS_HEIGHT + PANEL_FOOTER_SPACE - 4 }}
-          >
-            <div
-              data-testid="speed-graph-source-label"
-              title={label('editor.speedCurve.sourceFramesTooltip')}
-              className="flex cursor-help items-center justify-end px-2 text-[9px] font-medium text-muted-foreground"
-              style={{ height: SPEED_GRAPH_SOURCE_ROW_HEIGHT }}
-            >
-              <span className="truncate">{label('editor.speedCurve.sourceFrames')}</span>
-            </div>
-          </div>
-        </div>
+          )
+        })()}
 
         <div className="min-w-0 flex-1 overflow-hidden pt-1">
           <SpeedCurveGraph
