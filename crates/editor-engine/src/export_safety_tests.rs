@@ -708,3 +708,104 @@ fn motion_blur_strict_export_fails_on_unreadable_shadow_piece_while_preview_succ
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn validate_strict_export_skips_disabled_track_matte_and_short_circuits_alpha_matted_inputs() {
+    let hooks = ExportHooks::default();
+    let files = HashMap::new();
+
+    // 1. AlphaInverted mode with a disabled matte that has missing stabilization, unregistered
+    //    inputColor, and missing shadow piece: the disabled matte is never drawn, so strict
+    //    preflight succeeds.
+    let inverted_doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p-matte-inv",
+        "name": "Disabled Matte Inverted",
+        "metadata": { "width": 64, "height": 64, "fps": 30 },
+        "media": { "v-matte": "matte.mp4" },
+        "timeline": {
+            "tracks": [
+                { "id": "t-matte", "name": "Matte", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false },
+                { "id": "t-fill", "name": "Fill", "kind": "video", "order": 1, "visible": true, "muted": false, "solo": false }
+            ],
+            "items": [
+                {
+                    "id": "matte-clip", "type": "video", "trackId": "t-matte", "mediaId": "v-matte",
+                    "from": 0, "durationInFrames": 10, "sourceStart": 0, "sourceEnd": 10, "sourceFps": 30,
+                    "enabled": false,
+                    "inputColor": "unregistered-log",
+                    "stabilization": { "enabled": true, "method": "Default", "fov": 1.0 },
+                    "shadowRemoval": {
+                        "pieces": [{ "jobId": "j-miss", "startFrame": 0, "frames": 10, "path": "shadow/missing.mp4" }],
+                        "ranges": [{ "jobId": "j-miss", "startFrame": 0, "endFrame": 10 }]
+                    }
+                },
+                {
+                    "id": "fill-shape", "type": "shape", "trackId": "t-fill",
+                    "shapeType": "rectangle", "fillColor": "#ffffff",
+                    "from": 0, "durationInFrames": 10,
+                    "trackMatte": { "layerId": "matte-clip", "mode": "alphaInverted" }
+                }
+            ]
+        }
+    })
+    .to_string();
+    let inverted_proj = RenderProject::parse(&inverted_doc).unwrap();
+    validate_strict_export(&inverted_proj, 0..5, &files, &hooks)
+        .expect("disabled matte must not block strict export");
+
+    // 2. Alpha mode with a disabled matte AND a cross-layer effect on the matted layer pointing
+    //    at a broken video source: because the matte is disabled, Alpha matte clips the layer to
+    //    nothing and returns early without requiring the cross-layer effect input.
+    let alpha_doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p-matte-alpha",
+        "name": "Disabled Matte Alpha",
+        "metadata": { "width": 64, "height": 64, "fps": 30 },
+        "media": { "v-matte": "matte.mp4", "v-disp": "disp.mp4" },
+        "timeline": {
+            "tracks": [
+                { "id": "t-matte", "name": "Matte", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false },
+                { "id": "t-fill", "name": "Fill", "kind": "video", "order": 1, "visible": true, "muted": false, "solo": false },
+                { "id": "t-ref", "name": "Ref", "kind": "video", "order": 2, "visible": false, "muted": false, "solo": false }
+            ],
+            "items": [
+                {
+                    "id": "matte-clip", "type": "video", "trackId": "t-matte", "mediaId": "v-matte",
+                    "from": 0, "durationInFrames": 10, "sourceStart": 0, "sourceEnd": 10, "sourceFps": 30,
+                    "enabled": false,
+                    "stabilization": { "enabled": true, "method": "Default", "fov": 1.0 }
+                },
+                {
+                    "id": "fill-shape", "type": "shape", "trackId": "t-fill",
+                    "shapeType": "rectangle", "fillColor": "#ffffff",
+                    "from": 0, "durationInFrames": 10,
+                    "trackMatte": { "layerId": "matte-clip", "mode": "alpha" },
+                    "effects": [{
+                        "id": "fx-disp", "enabled": true,
+                        "effect": {
+                            "type": "gpu-effect", "gpuEffectType": "gpu-displacement-map",
+                            "params": { "layer": "disp-src", "maxHorizontal": 10, "maxVertical": 10 }
+                        }
+                    }]
+                },
+                {
+                    "id": "disp-src", "type": "video", "trackId": "t-ref", "mediaId": "v-disp",
+                    "from": 0, "durationInFrames": 10, "sourceStart": 0, "sourceEnd": 10, "sourceFps": 30,
+                    "inputColor": "unregistered-log"
+                }
+            ]
+        }
+    })
+    .to_string();
+    let alpha_proj = RenderProject::parse(&alpha_doc).unwrap();
+    validate_strict_export(&alpha_proj, 0..5, &files, &hooks)
+        .expect("Alpha matte disabled must short-circuit cross-layer effect inputs");
+
+    // Control: enabling the matte must fail strict export on the matte's missing stabilization.
+    let enabled_alpha_doc = alpha_doc.replace("\"enabled\":false", "\"enabled\":true");
+    let enabled_alpha_proj = RenderProject::parse(&enabled_alpha_doc).unwrap();
+    let err = validate_strict_export(&enabled_alpha_proj, 0..5, &files, &hooks)
+        .expect_err("enabled matte with missing stabilization must fail strict export");
+    assert!(err.contains("matte-clip"));
+}

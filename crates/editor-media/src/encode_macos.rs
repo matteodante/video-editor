@@ -100,8 +100,14 @@ pub(super) unsafe fn create_hw_device_ctx(
     }
 }
 
-/// Applies macOS encoder-specific parameters before `avcodec_open2` (e.g. explicit H.264 level on
-/// `AVCodecContext` for VideoToolbox).
+/// Platform-specific codec configuration outcome captured before `avcodec_open2`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct PlatformCodecSetup {
+    pub reorder_delay_applied: bool,
+}
+
+/// Applies macOS encoder-specific private options before `avcodec_open2` (`h264_videotoolbox`
+/// profile, level, and B-frame `reorder_delay`).
 ///
 /// # Safety
 /// `codec` must be a freshly allocated, unopened `AVCodecContext`.
@@ -109,27 +115,52 @@ pub(super) unsafe fn configure_codec_context(
     codec: *mut ff::AVCodecContext,
     settings: &EncodeSettings,
     encoder_name: &str,
-) {
-    if settings.codec == EncodeCodec::H264Nv12 {
-        let level = super::io::h264_level(
-            settings.width,
-            settings.height,
-            settings.frame_rate,
-            settings.bit_rate,
-        );
+) -> PlatformCodecSetup {
+    let mut setup = PlatformCodecSetup::default();
+    if settings.codec == EncodeCodec::H264Nv12 && encoder_name == "h264_videotoolbox" {
         // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
         unsafe {
-            (*codec).level = level;
-            if encoder_name == "h264_videotoolbox" && !(*codec).priv_data.is_null() && level <= 52 {
-                ff::av_opt_set(
-                    (*codec).priv_data,
-                    c"level".as_ptr(),
-                    super::io::h264_level_cstr(level).as_ptr(),
-                    0,
-                );
+            let level = (*codec).level;
+            let _ = super::io::set_priv_opt(codec, c"profile", c"high");
+            if level <= 52 {
+                let _ = super::io::set_priv_opt(codec, c"level", super::io::h264_level_cstr(level));
+            }
+            if (*codec).max_b_frames > 0 {
+                setup.reorder_delay_applied =
+                    super::io::set_priv_opt(codec, c"reorder_delay", c"2");
             }
         }
     }
+    setup
+}
+
+/// Compensates `h264_videotoolbox` after `avcodec_open2` when FFmpeg's `videotoolboxenc.c`
+/// reports `has_b_frames = 1` without `reorder_delay=2`, preventing `pts < dts` on Apple Silicon
+/// depth-2 B-pyramid streams.
+///
+/// # Safety
+/// `codec` must be an opened `AVCodecContext` before `avcodec_parameters_from_context`.
+pub(super) unsafe fn post_open_video_dts_shift(
+    codec: *mut ff::AVCodecContext,
+    settings: &EncodeSettings,
+    encoder_name: &str,
+    setup: PlatformCodecSetup,
+) -> i64 {
+    if encoder_name != "h264_videotoolbox" {
+        return 0;
+    }
+    // SAFETY: `codec` is an opened `AVCodecContext` owned by the caller.
+    unsafe {
+        if let Some((has_b_frames, dts_shift)) = super::io::h264_vt_reorder_compensation(
+            settings.max_b_frames,
+            (*codec).has_b_frames,
+            setup.reorder_delay_applied,
+        ) {
+            (*codec).has_b_frames = has_b_frames;
+            return dts_shift;
+        }
+    }
+    0
 }
 
 /// Tags HDR PQ/HLG VideoToolbox pixel buffers with their colour attachments before encoding.

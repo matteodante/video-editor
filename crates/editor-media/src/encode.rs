@@ -291,6 +291,7 @@ pub struct VideoEncoder {
     final_path: Option<PathBuf>,
     frames: i64,
     packets: i64,
+    video_dts_shift: i64,
     audio_samples: i64,
     audio_packets: i64,
     header_written: bool,
@@ -487,16 +488,7 @@ pub fn has_encoder(name: &str) -> bool {
     unsafe { !ff::avcodec_find_encoder_by_name(c_name.as_ptr()).is_null() }
 }
 
-unsafe fn set_priv_opt(c: *mut ff::AVCodecContext, key: &std::ffi::CStr, val: &std::ffi::CStr) {
-    // SAFETY: caller ensures `c` is a valid allocated codec context.
-    unsafe {
-        if !(*c).priv_data.is_null() {
-            ff::av_opt_set((*c).priv_data, key.as_ptr(), val.as_ptr(), 0);
-        }
-    }
-}
-
-use io::format_name_for;
+use io::{format_name_for, set_priv_opt};
 
 impl VideoEncoder {
     pub fn create(path: &Path, settings: &EncodeSettings) -> Result<Self, Error> {
@@ -602,6 +594,7 @@ impl VideoEncoder {
             final_path: None,
             frames: 0,
             packets: 0,
+            video_dts_shift: 0,
             audio_samples: 0,
             audio_packets: 0,
             header_written: false,
@@ -803,11 +796,21 @@ impl VideoEncoder {
             if (*(*enc.output).oformat).flags & ff::AVFMT_GLOBALHEADER as i32 != 0 {
                 (*c).flags |= ff::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
             }
-            platform::configure_codec_context(c, settings, encoder_name);
+            if settings.codec == EncodeCodec::H264Nv12 {
+                (*c).level = io::h264_level(
+                    settings.width,
+                    settings.height,
+                    settings.frame_rate,
+                    settings.bit_rate,
+                );
+            }
+            let platform_setup = platform::configure_codec_context(c, settings, encoder_name);
             let r = ff::avcodec_open2(c, codec, ptr::null_mut());
             if r < 0 {
                 return Err(err("avcodec_open2", r));
             }
+            enc.video_dts_shift =
+                platform::post_open_video_dts_shift(c, settings, encoder_name, platform_setup);
             let r = ff::avcodec_parameters_from_context((*enc.stream).codecpar, c);
             if r < 0 {
                 return Err(err("avcodec_parameters_from_context", r));
@@ -1004,6 +1007,7 @@ impl VideoEncoder {
                 self.packet,
                 &mut count,
                 0,
+                self.video_dts_shift,
             )?
         };
         self.packets += count;
@@ -1099,13 +1103,15 @@ impl VideoEncoder {
                     if r < 0 && r != ff::AVERROR_EOF {
                         return Err(err("avcodec_send_frame(audio flush)", r));
                     }
+                    let shift = audio.priming.pts_shift();
                     io::drain_stream(
                         self.output,
                         audio.codec,
                         audio.stream,
                         self.packet,
                         &mut packets,
-                        audio.priming.pts_shift(),
+                        shift,
+                        shift,
                     )?;
                 }
                 Ok(())
@@ -1309,13 +1315,15 @@ unsafe fn encode_audio_chunk(
         if r < 0 {
             return Err(err("avcodec_send_frame(audio)", r));
         }
+        let shift = audio.priming.pts_shift();
         io::drain_stream(
             output,
             audio.codec,
             audio.stream,
             packet,
             packets,
-            audio.priming.pts_shift(),
+            shift,
+            shift,
         )?;
         audio.pending_f32.drain(..nb_samples * audio.channels);
         Ok(())

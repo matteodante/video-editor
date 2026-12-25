@@ -767,3 +767,65 @@ fn session_on(track: &str) -> Session {
     project.timeline.cameras[0].track_id = track.to_owned();
     Session::new(project, 0)
 }
+
+#[test]
+fn steer_camera_undo_and_rollback_preserve_disabled_expressions_and_links() {
+    let disabled_kf = r#"{
+        "itemId": "eye",
+        "lanes": [],
+        "expressions": [
+            {"type": "expression", "targetProperty": "y", "source": "500", "enabled": false, "language": "ae"}
+        ],
+        "links": [
+            {"type": "link", "sourceItemId": "card", "sourceProperty": "x", "targetProperty": "x", "enabled": false, "timeOffsetFrames": 0}
+        ]
+    }"#;
+    let mut s = session(FRONT, disabled_kf);
+    let before_kf = s
+        .project()
+        .timeline
+        .keyframes
+        .get("eye")
+        .cloned()
+        .expect("kf");
+    assert_eq!(before_kf.expressions.len(), 1);
+    assert_eq!(before_kf.links.len(), 1);
+    // `timeline.keyframes("eye")` returns None because every expression/link is disabled.
+    assert!(s.project().timeline.keyframes("eye").is_none());
+
+    s.apply(steer_keyed(20, look(10.0, 0.0, None), &["rotationY"]), None)
+        .expect("steer camera");
+    s.undo(None).expect("undo steer camera");
+    assert_eq!(
+        s.project().timeline.keyframes.get("eye"),
+        Some(&before_kf),
+        "undo must preserve disabled expressions and links on camera"
+    );
+
+    // Also verify rollback when another lane has an enabled expression.
+    let mixed_kf = r#"{
+        "itemId": "eye",
+        "lanes": [],
+        "expressions": [
+            {"type": "expression", "targetProperty": "y", "source": "500", "enabled": false, "language": "ae"},
+            {"type": "expression", "targetProperty": "x", "source": "25", "enabled": true, "language": "ae"}
+        ]
+    }"#;
+    let mut s_rb = session(FRONT, mixed_kf);
+    let before_rb = s_rb
+        .project()
+        .timeline
+        .keyframes
+        .get("eye")
+        .cloned()
+        .expect("kf");
+    assert!(
+        s_rb.apply(steer(20, orbit(90.0, 0.0, Some([0.0; 3]))), None)
+            .is_err()
+    );
+    assert_eq!(
+        s_rb.project().timeline.keyframes.get("eye"),
+        Some(&before_rb),
+        "rollback must preserve disabled expressions on camera"
+    );
+}

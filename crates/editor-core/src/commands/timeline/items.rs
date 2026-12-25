@@ -21,6 +21,55 @@ pub(in crate::commands) fn has_item_id(tl: &Timeline, id: &str) -> bool {
         || tl.lights.iter().any(|l| l.id == id)
 }
 
+pub(in crate::commands) fn item_enabled_mut<'a>(
+    tl: &'a mut Timeline,
+    item_id: &str,
+) -> Result<&'a mut bool, SessionError> {
+    tl.layers
+        .iter_mut()
+        .find(|l| l.id == item_id)
+        .map(|l| &mut l.enabled)
+        .or_else(|| {
+            tl.audio
+                .iter_mut()
+                .find(|a| a.id == item_id)
+                .map(|a| &mut a.enabled)
+        })
+        .or_else(|| {
+            tl.adjustments
+                .iter_mut()
+                .find(|a| a.id == item_id)
+                .map(|a| &mut a.enabled)
+        })
+        .or_else(|| {
+            tl.masks
+                .iter_mut()
+                .find(|m| m.id == item_id)
+                .map(|m| &mut m.enabled)
+        })
+        .or_else(|| {
+            tl.controllers
+                .iter_mut()
+                .find(|c| c.id == item_id)
+                .map(|c| &mut c.enabled)
+        })
+        .or_else(|| {
+            tl.cameras
+                .iter_mut()
+                .find(|c| c.id == item_id)
+                .map(|c| &mut c.enabled)
+        })
+        .or_else(|| {
+            tl.lights
+                .iter_mut()
+                .find(|l| l.id == item_id)
+                .map(|l| &mut l.enabled)
+        })
+        .ok_or_else(|| SessionError::NotFound {
+            what: format!("item `{item_id}`"),
+        })
+}
+
 pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), SessionError> {
     let base_layer = |content: Content| Layer {
         id: spec.id.clone(),

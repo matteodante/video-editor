@@ -516,7 +516,8 @@ where
         return Ok(false);
     }
     if let Some((matte, mode)) = scene.timeline.track_matte_of(layer) {
-        let matte_draws = (matte.from..matte.from + matte.duration_in_frames).contains(&frame)
+        let matte_draws = matte.enabled
+            && (matte.from..matte.from + matte.duration_in_frames).contains(&frame)
             && visit_layer_body(scene, matte, frame, false, reading, visit)?;
         if matte_draws {
             let effects = layer_raw_effects(matte);

@@ -419,7 +419,7 @@ pub(super) fn exec_update_light(
             .unwrap_or_default();
         (
             light.clone(),
-            scene.timeline.keyframes(light_id).cloned(),
+            scene.timeline.keyframes.get(light_id).cloned(),
             scene.timeline.last_end,
             validated,
             old_vals,

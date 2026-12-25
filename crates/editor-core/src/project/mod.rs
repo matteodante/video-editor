@@ -265,6 +265,9 @@ impl Project {
          -> Vec<(i64, i64, String, f64, StabilizationSettings)> {
             let mut items = Vec::new();
             for layer in &timeline.layers {
+                if !layer.enabled {
+                    continue;
+                }
                 if let Content::Video {
                     media_id,
                     clip,
@@ -376,7 +379,7 @@ impl Project {
         };
 
         for layer in &timeline.layers {
-            if !visible_tracks.contains(layer.track_id.as_str()) {
+            if !layer.enabled || !visible_tracks.contains(layer.track_id.as_str()) {
                 continue;
             }
             let layer_end = layer.from.saturating_add(layer.duration_in_frames);
@@ -512,5 +515,48 @@ impl Project {
         effective_media: &HashMap<String, PathBuf>,
     ) -> Vec<u64> {
         crate::render_plan::visual_frame_hashes(self, render_size, effective_media)
+    }
+}
+
+#[cfg(test)]
+mod enabled_prewarm_tests {
+    use super::*;
+
+    #[test]
+    fn upcoming_and_stabilized_clips_skip_disabled_layers() {
+        let json = format!(
+            r#"{{
+                "schemaVersion": "{SCHEMA_VERSION}",
+                "metadata": {{"width": 1920, "height": 1080, "fps": 30}},
+                "media": {{"m1": "a.mp4", "m2": "b.mp4"}},
+                "timeline": {{
+                    "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "visible": true, "items": []}}],
+                    "items": [
+                        {{
+                            "id": "v-disabled", "type": "video", "trackId": "t0", "from": 10, "durationInFrames": 30,
+                            "mediaId": "m1", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "enabled": false,
+                            "stabilization": {{"enabled": true, "method": "Default", "fov": 1.0}}
+                        }},
+                        {{
+                            "id": "v-enabled", "type": "video", "trackId": "t0", "from": 45, "durationInFrames": 30,
+                            "mediaId": "m2", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "enabled": true,
+                            "stabilization": {{"enabled": true, "method": "Default", "fov": 1.0}}
+                        }}
+                    ],
+                    "transitions": [],
+                    "keyframes": []
+                }}
+            }}"#
+        );
+        let project = Project::parse(&json).expect("parse");
+
+        let upcoming = project.upcoming_video_clips(0, 90, 4);
+        assert_eq!(upcoming.len(), 1);
+        assert_eq!(upcoming[0].layer_id, "v-enabled");
+        assert_eq!(upcoming[0].media_id, "m2");
+
+        let stabilized = project.stabilized_clips_from(0);
+        assert_eq!(stabilized.len(), 1);
+        assert_eq!(stabilized[0].0, "m2");
     }
 }

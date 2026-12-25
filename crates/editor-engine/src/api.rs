@@ -371,6 +371,29 @@ impl EngineApi {
         )
     }
 
+    fn with_session_lookups<R>(
+        &mut self,
+        f: impl FnOnce(&mut Session, editor_core::compose::SceneLookups<'_>) -> R,
+    ) -> R {
+        let bounds = crate::gltf_side_files::MediaBoundsLookup::from_project(
+            self.session.project(),
+            &self.media_files,
+            Arc::clone(&self.gltf_bounds_cache),
+        );
+        let font_book = self
+            .font_book
+            .as_ref()
+            .unwrap_or_else(|| BundledFontBook::shared());
+        let measurer = crate::scene::FontMeasurer(font_book);
+        f(
+            &mut self.session,
+            editor_core::compose::SceneLookups {
+                measurer: Some(&measurer),
+                model_bounds: Some(&bounds),
+            },
+        )
+    }
+
     /// The project as `cmd` would leave it; nothing of it is kept or written to the journal.
     pub fn preview(&self, cmd: &Command) -> Result<Project, SessionError> {
         let measurer = crate::scene::FontMeasurer(self.resolved_font_book());
@@ -529,20 +552,9 @@ impl EngineApi {
         let scope = cmd.composition_id().map(str::to_owned);
         let cmd_for_journal = cmd.clone();
         let snapshot = (self.journal_path.is_some() || may_change_cm).then(|| self.session.clone());
-        let bounds = self.model_bounds_lookup(self.session.project());
-        let font_book: &dyn crate::text::FontBook = self
-            .font_book
-            .as_ref()
-            .unwrap_or_else(|| crate::fonts::BundledFontBook::shared());
-        let measurer = crate::scene::FontMeasurer(font_book);
-        let delta = self.session.apply_with_lookups(
-            cmd,
-            base_revision,
-            editor_core::compose::SceneLookups {
-                measurer: Some(&measurer),
-                model_bounds: Some(&bounds),
-            },
-        )?;
+        let delta = self.with_session_lookups(|session, lookups| {
+            session.apply_with_lookups(cmd, base_revision, lookups)
+        })?;
         if may_change_cm
             && let Some(settings) = &self.session.project().color_management
             && prev_cm.as_ref() != Some(settings)
@@ -627,19 +639,9 @@ impl EngineApi {
         self.ensure_journal_writable()?;
         let scope = composition_id.map(str::to_owned);
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
-        let bounds = self.model_bounds_lookup(self.session.project());
-        let font_book: &dyn crate::text::FontBook = self
-            .font_book
-            .as_ref()
-            .unwrap_or_else(|| crate::fonts::BundledFontBook::shared());
-        let measurer = crate::scene::FontMeasurer(font_book);
-        let delta = self.session.redo_with_lookups(
-            composition_id,
-            editor_core::compose::SceneLookups {
-                measurer: Some(&measurer),
-                model_bounds: Some(&bounds),
-            },
-        )?;
+        let delta = self.with_session_lookups(|session, lookups| {
+            session.redo_with_lookups(composition_id, lookups)
+        })?;
         if let Some(path) = self.journal_path.clone() {
             let next_seq = self.journal_seq.saturating_add(1);
             let post_depth = self

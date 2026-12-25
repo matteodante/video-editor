@@ -442,3 +442,112 @@ fn cone_feather_descriptor_matches_evaluator_zero_to_one_range() {
     assert_eq!(desc.min, Some(0.0));
     assert_eq!(desc.max, Some(1.0));
 }
+
+#[test]
+fn update_light_undo_and_rollback_preserve_disabled_expressions_and_links() {
+    let json = format!(
+        r#"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "metadata": {{"width": 1280, "height": 720, "fps": 30}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "items": [{{"id": "ctrl", "type": "null", "trackId": "t0", "from": 0, "durationInFrames": 60}}],
+                "lights": [
+                    {{"id": "spot", "name": "Spot", "trackId": "t0", "from": 0, "durationInFrames": 60, "kind": "spot", "intensity": 2.0, "position": [0.0, 0.0, -300.0]}}
+                ],
+                "transitions": [],
+                "keyframes": [
+                    {{"itemId": "spot", "lanes": [],
+                      "expressions": [
+                        {{"type": "expression", "targetProperty": "lightIntensity", "source": "4", "enabled": false, "language": "ae"}}
+                      ],
+                      "links": [
+                        {{"type": "link", "sourceItemId": "ctrl", "sourceProperty": "x", "targetProperty": "x", "enabled": false, "timeOffsetFrames": 0}}
+                      ]
+                    }}
+                ]
+            }}
+        }}"#
+    );
+    let mut s = Session::new(Project::parse(&json).expect("parse"), 0);
+    let before_kf = s
+        .project()
+        .timeline
+        .keyframes
+        .get("spot")
+        .cloned()
+        .expect("kf");
+    assert!(s.project().timeline.keyframes("spot").is_none());
+
+    s.apply(
+        Command::UpdateLight3d {
+            composition_id: None,
+            light_id: "spot".into(),
+            patch: Box::new(Light3dPatch {
+                intensity: Some(5.0),
+                ..Default::default()
+            }),
+            frame: Some(10),
+            keyed: vec!["lightIntensity".into()],
+        },
+        None,
+    )
+    .expect("update light");
+    s.undo(None).expect("undo update light");
+    assert_eq!(
+        s.project().timeline.keyframes.get("spot"),
+        Some(&before_kf),
+        "undo must preserve disabled expressions and links on light"
+    );
+
+    // Also verify rollback when another property has an active expression.
+    let rb_json = format!(
+        r#"{{
+            "schemaVersion": "{SCHEMA_VERSION}",
+            "metadata": {{"width": 1280, "height": 720, "fps": 30}},
+            "timeline": {{
+                "tracks": [{{"id": "t0", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "items": [],
+                "lights": [
+                    {{"id": "spot", "name": "Spot", "trackId": "t0", "from": 0, "durationInFrames": 60, "kind": "spot", "intensity": 2.0, "position": [0.0, 0.0, -300.0]}}
+                ],
+                "transitions": [],
+                "keyframes": [
+                    {{"itemId": "spot", "lanes": [], "expressions": [
+                        {{"type": "expression", "targetProperty": "lightConeAngle", "source": "30", "enabled": false, "language": "ae"}},
+                        {{"type": "expression", "targetProperty": "lightIntensity", "source": "4", "enabled": true, "language": "ae"}}
+                    ]}}
+                ]
+            }}
+        }}"#
+    );
+    let mut s_rb = Session::new(Project::parse(&rb_json).expect("parse"), 0);
+    let before_rb = s_rb
+        .project()
+        .timeline
+        .keyframes
+        .get("spot")
+        .cloned()
+        .expect("kf");
+    assert!(
+        s_rb.apply(
+            Command::UpdateLight3d {
+                composition_id: None,
+                light_id: "spot".into(),
+                patch: Box::new(Light3dPatch {
+                    intensity: Some(9.0),
+                    ..Default::default()
+                }),
+                frame: Some(10),
+                keyed: vec![],
+            },
+            None,
+        )
+        .is_err()
+    );
+    assert_eq!(
+        s_rb.project().timeline.keyframes.get("spot"),
+        Some(&before_rb),
+        "rollback must preserve disabled expressions on light"
+    );
+}

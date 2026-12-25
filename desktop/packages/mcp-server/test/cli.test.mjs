@@ -9,7 +9,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { findBeatModel } from '../src/beat-model.mjs'
 import { runCli } from '../src/cli.mjs'
-import { MCP_TOOLS, handleToolCall } from '../src/tools.mjs'
+import { MCP_TOOLS, handleToolCall, resolveExportProfile, shouldUseMcpNoEditList } from '../src/tools.mjs'
 
 const fixtureClip = fileURLToPath(
   new URL('../../../../crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4', import.meta.url),
@@ -724,6 +724,65 @@ test('frame CLI fallback uses --export semantics (omits guide layers) matching e
       framePng,
       exportPng,
       'MCP frame CLI fallback must match export PNG (guide layers omitted via --export)',
+    )
+  })
+})
+
+test('resolveExportProfile same-as-source skips disabled video clips and noEditList matches UI/Rust gates', async () => {
+  await withLibraries(1, async ({ dir, clip }) => {
+    const projectDoc = {
+      schemaVersion: '2.1',
+      metadata: { width: 256, height: 144, fps: 30 },
+      media: {
+        disabledMedia: path.join(dir, 'does-not-exist.mp4'),
+        activeMedia: clip,
+      },
+      timeline: {
+        items: [
+          { id: 'v-off', type: 'video', enabled: false, mediaId: 'disabledMedia' },
+          { id: 'v-on', type: 'video', enabled: true, mediaId: 'activeMedia' },
+        ],
+      },
+    }
+    const resolved = await resolveExportProfile('same-as-source', projectDoc, dir)
+    assert.equal(resolved.width, 256)
+    assert.equal(resolved.height, 144)
+
+    const allDisabledDoc = {
+      ...projectDoc,
+      timeline: {
+        items: [{ id: 'v-off', type: 'video', enabled: false, mediaId: 'activeMedia' }],
+      },
+    }
+    await assert.rejects(
+      () => resolveExportProfile('same-as-source', allDisabledDoc, dir),
+      /same-as-source/,
+    )
+
+    const igProfile = { noEditList: true }
+    assert.equal(
+      shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'h264', outPath: '/tmp/reel.mp4' }),
+      true,
+    )
+    assert.equal(
+      shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'hevc', outPath: '/tmp/reel.mp4' }),
+      false,
+    )
+    assert.equal(
+      shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'h264', hdr: 'pq', outPath: '/tmp/reel.mp4' }),
+      false,
+    )
+    assert.equal(
+      shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'h264', outPath: '/tmp/reel.mkv' }),
+      false,
+    )
+    assert.equal(
+      shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'h264', outPath: '/tmp/reel.webm' }),
+      false,
+    )
+    assert.equal(
+      shouldUseMcpNoEditList({ resolvedProfile: igProfile, normalizedCodec: 'h264', isSequence: true, outPath: '/tmp/seq' }),
+      false,
     )
   })
 })

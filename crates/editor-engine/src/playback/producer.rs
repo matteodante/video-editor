@@ -1142,6 +1142,22 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         })
     }
 
+    fn log_slow_render(&self, kind: &str, n: usize, render_ms: u128) {
+        if render_ms <= 100 {
+            return;
+        }
+        let pw = self.maker.prewarm_stats();
+        eprintln!(
+            "[rust-diag] slow_render kind={kind} n={n} ms={render_ms} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
+            self.maker.reseeks(),
+            pw.hits,
+            pw.waits,
+            pw.misses,
+            pw.errors,
+            self.request,
+        );
+    }
+
     fn play(&mut self, n: usize, tick: u64) -> Result<(), Gone> {
         let Some(target) = self.acquire()? else {
             return Ok(());
@@ -1168,21 +1184,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                     )
                     .map_err(|e| e.to_string())
             });
-        let render_ms = render_start.elapsed().as_millis();
-        if render_ms > 100 {
-            let pw = self.maker.prewarm_stats();
-            eprintln!(
-                "[rust-diag] slow_render kind=play n={} ms={} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
-                n,
-                render_ms,
-                self.maker.reseeks(),
-                pw.hits,
-                pw.waits,
-                pw.misses,
-                pw.errors,
-                self.request,
-            );
-        }
+        self.log_slow_render("play", n, render_start.elapsed().as_millis());
         if let Err(e) = drawn {
             self.fail(format!("frame {n}: {e}"), Some(target.slot));
             return Ok(());
@@ -1273,21 +1275,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                     )
                     .map_err(|e| e.to_string())
             });
-        let render_ms = render_start.elapsed().as_millis();
-        if render_ms > 100 {
-            let pw = self.maker.prewarm_stats();
-            eprintln!(
-                "[rust-diag] slow_render kind=ram_preview n={} ms={} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
-                n,
-                render_ms,
-                self.maker.reseeks(),
-                pw.hits,
-                pw.waits,
-                pw.misses,
-                pw.errors,
-                self.request,
-            );
-        }
+        self.log_slow_render("ram_preview", n, render_start.elapsed().as_millis());
         if let Err(e) = drawn {
             self.fail(format!("frame {n}: {e}"), None);
             return Ok(());
@@ -1363,20 +1351,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             }
             Ok(RenderOutcome::Rendered) => {}
         }
-        if render_ms > 100 {
-            let pw = self.maker.prewarm_stats();
-            eprintln!(
-                "[rust-diag] slow_render kind=still n={} ms={} reseeks={} prewarm_hits={} prewarm_waits={} prewarm_misses={} prewarm_errors={} request={}",
-                n,
-                render_ms,
-                self.maker.reseeks(),
-                pw.hits,
-                pw.waits,
-                pw.misses,
-                pw.errors,
-                self.request,
-            );
-        }
+        self.log_slow_render("still", n, render_ms);
         self.gpu.queue.submit([encoder.finish()]);
         self.maker.submitted(&self.gpu.queue);
         self.note_reseeks();

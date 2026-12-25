@@ -218,7 +218,12 @@ impl MemoryBudget {
         } else {
             (1536 * MIB) as u64
         };
-        let idle_budget = desired.min(cap).max(self.export_texture_pool_bytes);
+        // Keep `idle_budget` strictly below `live_wait_ceiling` (= `cap`) when `desired >= cap`
+        // so full idle reuse headroom never forces in-flight encoder frames to drain to 0.
+        let idle_cap = cap
+            .saturating_sub(scratch_headroom)
+            .max(self.export_texture_pool_bytes);
+        let idle_budget = desired.min(idle_cap).max(self.export_texture_pool_bytes);
         let live_wait_ceiling = cap.max(idle_budget);
         (idle_budget, live_wait_ceiling)
     }
@@ -675,6 +680,50 @@ mod tests {
 
         let default_budget = MemoryBudget::default();
         assert!(default_budget.ram_cache_bytes <= 768 * MIB);
+    }
+
+    #[test]
+    fn export_pool_budget_keeps_live_wait_ceiling_above_idle_budget_when_desired_exceeds_cap() {
+        let doc = serde_json::json!({
+            "schemaVersion": editor_core::project::SCHEMA_VERSION,
+            "id": "huge-nested",
+            "name": "Huge Nested",
+            "metadata": { "width": 3840, "height": 2160, "fps": 30, "workingFormat": "float32" },
+            "timeline": {
+                "tracks": [],
+                "items": [],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [{
+                    "id": "big",
+                    "name": "Big 8K",
+                    "fps": 30,
+                    "width": 7680,
+                    "height": 4320,
+                    "durationInFrames": 30,
+                    "tracks": [],
+                    "items": [],
+                    "transitions": [],
+                    "keyframes": []
+                }]
+            }
+        })
+        .to_string();
+        let project = editor_core::project::Project::parse(&doc).expect("parse");
+        for (ram, cap_mib) in [(8 * GIB, 1024u64), (16 * GIB, 1536), (32 * GIB, 2048)] {
+            let budget = MemoryBudget::for_host_bytes(Some(ram), Some(ram));
+            let (idle, live_ceiling) = budget.export_pool_budget_for_project(
+                &project,
+                (3840, 2160),
+                wgpu::TextureFormat::Rgba32Float,
+                Some(ram),
+            );
+            assert_eq!(live_ceiling, cap_mib * MIB as u64);
+            assert!(
+                idle < live_ceiling,
+                "idle_budget ({idle}) must stay strictly below live_wait_ceiling ({live_ceiling}) to avoid serializing export pipelining"
+            );
+        }
     }
 
     #[test]

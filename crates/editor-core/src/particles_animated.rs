@@ -73,17 +73,9 @@ pub fn base_particle_color(spec: &ParticleSystemSpec) -> [f32; 4] {
 /// Returns true when `layer_id` has any non-empty lane, enabled link, or enabled expression on a
 /// `PropertyId::Particle*` property.
 pub fn has_animated_particle_lanes(scene: &Scene<'_>, layer_id: &str) -> bool {
-    let Some(kf) = scene.timeline.keyframes(layer_id) else {
-        return false;
-    };
-    PARTICLE_PROPERTIES.iter().any(|prop| {
-        !kf.lane(prop).is_empty()
-            || kf.links.iter().any(|l| l.enabled && &l.target == prop)
-            || kf
-                .expressions
-                .iter()
-                .any(|e| e.enabled && &e.target == prop)
-    })
+    PARTICLE_PROPERTIES
+        .iter()
+        .any(|p| lane_active(scene, layer_id, p))
 }
 
 fn lane_active(scene: &Scene<'_>, layer_id: &str, prop: &PropertyId) -> bool {

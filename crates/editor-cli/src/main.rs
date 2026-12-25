@@ -1576,15 +1576,12 @@ fn apply_commands_to_file_detailed(
         } else {
             Some(session.revision())
         };
-        let mut working_media = session.project().media.clone();
-        let resolved_val = resolve::resolve_command_json(
+        let resolved_val = resolve::resolve_project_command_json(
             item_val,
             session.project(),
             project_dir,
-            &mut working_media,
             &mut probe_cache,
             &mut cli_warnings,
-            None,
         )
         .map_err(structured_session_error)?;
         let cmd: Command =

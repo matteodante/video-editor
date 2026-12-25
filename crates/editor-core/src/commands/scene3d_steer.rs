@@ -160,7 +160,7 @@ pub(super) fn exec(
     let old = Steered {
         composition_id: composition_id.clone(),
         camera: camera.clone(),
-        keyframes: scene.timeline.keyframes(camera_id).cloned(),
+        keyframes: scene.timeline.keyframes.get(camera_id).cloned(),
     };
     let canvas_width = scene.logical.0;
     let tl = timeline_mut(project, scope)?;

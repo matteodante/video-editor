@@ -34,13 +34,42 @@ impl MediaProbeCache {
     }
 }
 
+/// Resolves a top-level command JSON value against `project`, tracking temporary media and
+/// composition FPS changes across subcommands inside a `batch`.
+pub fn resolve_project_command_json(
+    val: Value,
+    project: &Project,
+    project_dir: &Path,
+    probe_cache: &mut MediaProbeCache,
+    warnings: &mut Vec<String>,
+) -> Result<Value, SessionError> {
+    let mut media = project.media.clone();
+    let mut comp_fps: HashMap<String, f64> = project
+        .compositions
+        .iter()
+        .map(|(id, c)| (id.clone(), c.fps))
+        .collect();
+    resolve_command_json(
+        val,
+        project,
+        project_dir,
+        &mut media,
+        &mut comp_fps,
+        probe_cache,
+        warnings,
+        None,
+    )
+}
+
 /// Resolves `source.path` and fills missing source facts (`sourceFps`, `sourceSize`,
 /// `sourceDuration`, `hasAudio`) on `insertEdit` / `overwriteEdit` (including inside `batch`).
+#[allow(clippy::too_many_arguments)]
 pub fn resolve_command_json(
     mut val: Value,
     project: &Project,
     project_dir: &Path,
     media: &mut HashMap<String, String>,
+    comp_fps: &mut HashMap<String, f64>,
     probe_cache: &mut MediaProbeCache,
     warnings: &mut Vec<String>,
     inherited_comp_id: Option<&str>,
@@ -68,6 +97,33 @@ pub fn resolve_command_json(
             }
             Ok(val)
         }
+        "createComposition" | "updateComposition" => {
+            if let (Some(id), Some(fps)) = (
+                get_non_empty_str(obj, "id", "id"),
+                get_positive_f64(obj, "fps", "fps"),
+            ) {
+                comp_fps.insert(id.to_owned(), fps);
+            }
+            Ok(val)
+        }
+        "upsertComposition" => {
+            if let Some(raw_json) = get_non_empty_str(obj, "compositionJson", "composition_json")
+                && let Ok(Value::Object(comp_obj)) = serde_json::from_str::<Value>(raw_json)
+                && let (Some(id), Some(fps)) = (
+                    get_non_empty_str(&comp_obj, "id", "id"),
+                    get_positive_f64(&comp_obj, "fps", "fps"),
+                )
+            {
+                comp_fps.insert(id.to_owned(), fps);
+            }
+            Ok(val)
+        }
+        "deleteComposition" => {
+            if let Some(id) = get_non_empty_str(obj, "id", "id") {
+                comp_fps.remove(id);
+            }
+            Ok(val)
+        }
         "batch" => {
             let batch_comp = get_non_empty_str(obj, "compositionId", "composition_id")
                 .map(str::to_owned)
@@ -80,6 +136,7 @@ pub fn resolve_command_json(
                         project,
                         project_dir,
                         media,
+                        comp_fps,
                         probe_cache,
                         warnings,
                         batch_comp.as_deref(),
@@ -94,8 +151,12 @@ pub fn resolve_command_json(
                 .or_else(|| inherited_comp_id.map(str::to_owned));
             let target_fps = target_comp
                 .as_deref()
-                .and_then(|cid| project.compositions.get(cid))
-                .map(|c| c.fps)
+                .and_then(|cid| {
+                    comp_fps
+                        .get(cid)
+                        .copied()
+                        .or_else(|| project.compositions.get(cid).map(|c| c.fps))
+                })
                 .unwrap_or(project.fps);
             if let Some(source) = obj.get_mut("source").and_then(Value::as_object_mut) {
                 resolve_edit_source(

@@ -58,14 +58,7 @@ pub(super) fn uses_faststart(codec: EncodeCodec, path: &Path) -> bool {
 /// Returns true only when `no_edit_list` is requested on an MP4/MOV-compatible faststart container
 /// (never on `.mkv` or `.webm`), so priming trim and `use_editlist=0` always stay in lockstep.
 pub(super) fn applies_no_edit_list(codec: EncodeCodec, path: &Path, no_edit_list: bool) -> bool {
-    if !no_edit_list || !uses_faststart(codec, path) {
-        return false;
-    }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase());
-    !matches!(ext.as_deref(), Some("mkv" | "webm"))
+    no_edit_list && uses_faststart(codec, path)
 }
 
 /// Computes the lowest ITU-T H.264 Annex A level (in FFmpeg `level_idc` units, e.g. `42` = 4.2)
@@ -175,6 +168,48 @@ impl AudioPrimingState {
     }
 }
 
+pub(super) unsafe fn set_priv_opt(c: *mut ff::AVCodecContext, key: &CStr, val: &CStr) -> bool {
+    // SAFETY: caller ensures `c` is a valid allocated codec context.
+    unsafe {
+        !(*c).priv_data.is_null()
+            && ff::av_opt_set((*c).priv_data, key.as_ptr(), val.as_ptr(), 0) >= 0
+    }
+}
+
+/// Applies explicit codec-timebase PTS and DTS shifts to an encoded packet before rescaling.
+pub(super) fn shift_packet_timestamps(
+    pts: &mut i64,
+    dts: &mut i64,
+    pts_shift: i64,
+    dts_shift: i64,
+) {
+    if pts_shift != 0 && *pts != ff::AV_NOPTS_VALUE {
+        *pts += pts_shift;
+    }
+    if dts_shift != 0 && *dts != ff::AV_NOPTS_VALUE {
+        *dts += dts_shift;
+    }
+}
+
+/// Computes the post-open `(has_b_frames, video_dts_shift)` compensation for macOS
+/// `h264_videotoolbox`. Apple Silicon H.264 hardware encoders emit depth-2 B-pyramid reordering
+/// (`pts = 0, 4, 2, 1, 3`) when `AllowFrameReordering` is enabled, while FFmpeg's
+/// `videotoolboxenc.c` hardcodes `has_b_frames = 1` (so `dts_delta = 1` instead of `2`) unless
+/// the `reorder_delay` private option is accepted. Without a `-1` DTS shift, frame `pts = 1`
+/// arrives with `dts = 2` (`pts < dts` -> `-EINVAL` in `av_interleaved_write_frame`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn h264_vt_reorder_compensation(
+    max_b_frames: Option<i32>,
+    reported_has_b_frames: i32,
+    reorder_delay_applied: bool,
+) -> Option<(i32, i64)> {
+    if !reorder_delay_applied && max_b_frames.unwrap_or(0) > 0 && reported_has_b_frames == 1 {
+        Some((2, -1))
+    } else {
+        None
+    }
+}
+
 /// Receives encoded packets from `codec`, optionally shifts PTS/DTS before rescaling, and writes
 /// them into `output`.
 ///
@@ -187,6 +222,7 @@ pub(super) unsafe fn drain_stream(
     packet: *mut ff::AVPacket,
     packets: &mut i64,
     pts_shift: i64,
+    dts_shift: i64,
 ) -> Result<(), Error> {
     // SAFETY: caller guarantees live FFmpeg encoder/muxer contexts and packet.
     unsafe {
@@ -198,14 +234,7 @@ pub(super) unsafe fn drain_stream(
             if r < 0 {
                 return Err(crate::encode::err("avcodec_receive_packet", r));
             }
-            if pts_shift != 0 {
-                if (*packet).pts != ff::AV_NOPTS_VALUE {
-                    (*packet).pts += pts_shift;
-                }
-                if (*packet).dts != ff::AV_NOPTS_VALUE {
-                    (*packet).dts += pts_shift;
-                }
-            }
+            shift_packet_timestamps(&mut (*packet).pts, &mut (*packet).dts, pts_shift, dts_shift);
             ff::av_packet_rescale_ts(packet, (*codec).time_base, (*stream).time_base);
             (*packet).stream_index = (*stream).index;
             let r = ff::av_interleaved_write_frame(output, packet);
@@ -604,5 +633,42 @@ mod tests {
         let mut off = AudioPrimingState::new(false, AudioEncodeCodec::Aac, 1024);
         assert_eq!(off.pts_shift(), 0);
         assert_eq!(off.trim_input(&chunk1, 2), &chunk1);
+    }
+
+    #[test]
+    fn h264_videotoolbox_reorder_compensation_fixes_depth2_b_pyramid_pts_lt_dts() {
+        // Depth-2 B-pyramid emitted by Apple Silicon H.264 VideoToolbox when FFmpeg subtracts
+        // only dts_delta = 1 (`has_b_frames = 1`): packet 3 has pts=1 < dts=2.
+        let mut raw_packets = [(0_i64, -1_i64), (4, 0), (2, 1), (1, 2), (3, 3)];
+        let (has_b, dts_shift) =
+            h264_vt_reorder_compensation(Some(2), 1, false).expect("compensation expected");
+        assert_eq!((has_b, dts_shift), (2, -1));
+
+        let mut prev_dts = i64::MIN;
+        let mut reordered = 0usize;
+        for (pts, dts) in &mut raw_packets {
+            let orig_pts = *pts;
+            shift_packet_timestamps(pts, dts, 0, dts_shift);
+            assert_eq!(*pts, orig_pts, "PTS must stay unchanged");
+            assert!(*pts >= *dts, "shifted packet must satisfy pts >= dts");
+            assert!(*dts > prev_dts, "DTS must remain strictly monotonic");
+            if *pts != *dts {
+                reordered += 1;
+            }
+            prev_dts = *dts;
+        }
+        assert_eq!(raw_packets, [(0, -2), (4, -1), (2, 0), (1, 1), (3, 2)]);
+        assert!(reordered > 0, "B-frame reordering must be preserved");
+
+        // No double compensation when FFmpeg accepted `reorder_delay`, or when B-frames are off.
+        assert_eq!(h264_vt_reorder_compensation(Some(2), 1, true), None);
+        assert_eq!(h264_vt_reorder_compensation(Some(2), 2, false), None);
+        assert_eq!(h264_vt_reorder_compensation(None, 1, false), None);
+        assert_eq!(h264_vt_reorder_compensation(Some(0), 1, false), None);
+
+        // Audio shift leaves AV_NOPTS_VALUE untouched.
+        let (mut p, mut d) = (ff::AV_NOPTS_VALUE, 100);
+        shift_packet_timestamps(&mut p, &mut d, 1024, 1024);
+        assert_eq!((p, d), (ff::AV_NOPTS_VALUE, 1124));
     }
 }

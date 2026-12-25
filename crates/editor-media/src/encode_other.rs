@@ -46,27 +46,33 @@ pub(super) unsafe fn create_hw_device_ctx(
     ))
 }
 
-/// Applies codec-level defaults before `avcodec_open2`.
+/// Platform-specific codec configuration outcome captured before `avcodec_open2`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct PlatformCodecSetup;
+
+/// Applies platform-specific private options before `avcodec_open2` (none on generic targets).
 ///
 /// # Safety
 /// `codec` must be a freshly allocated, unopened `AVCodecContext`.
 pub(super) unsafe fn configure_codec_context(
-    codec: *mut ff::AVCodecContext,
-    settings: &EncodeSettings,
+    _codec: *mut ff::AVCodecContext,
+    _settings: &EncodeSettings,
     _encoder_name: &str,
-) {
-    if settings.codec == EncodeCodec::H264Nv12 {
-        let level = super::io::h264_level(
-            settings.width,
-            settings.height,
-            settings.frame_rate,
-            settings.bit_rate,
-        );
-        // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
-        unsafe {
-            (*codec).level = level;
-        }
-    }
+) -> PlatformCodecSetup {
+    PlatformCodecSetup
+}
+
+/// No post-open DTS compensation is needed on generic targets.
+///
+/// # Safety
+/// `codec` must be an opened `AVCodecContext`.
+pub(super) unsafe fn post_open_video_dts_shift(
+    _codec: *mut ff::AVCodecContext,
+    _settings: &EncodeSettings,
+    _encoder_name: &str,
+    _setup: PlatformCodecSetup,
+) -> i64 {
+    0
 }
 
 /// # Safety

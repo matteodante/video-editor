@@ -1596,7 +1596,11 @@ export async function resolveExportProfile(profileId, projectDoc, projectDir) {
 
   if (profile.sizing === 'same-as-source') {
     const firstVideo = (projectDoc?.timeline?.items ?? []).find(
-      (item) => item?.type === 'video' && typeof item.mediaId === 'string' && item.mediaId.length > 0,
+      (item) =>
+        item?.type === 'video' &&
+        item.enabled !== false &&
+        typeof item.mediaId === 'string' &&
+        item.mediaId.length > 0,
     )
     const rawMedia = firstVideo ? projectDoc?.media?.[firstVideo.mediaId] : null
     const mediaPath =
@@ -1649,6 +1653,16 @@ export async function resolveExportProfile(profileId, projectDoc, projectDir) {
     audioBitRate,
     noEditList: Boolean(profile.noEditList),
   }
+}
+
+export function shouldUseMcpNoEditList({ resolvedProfile, normalizedCodec, isSequence = false, hdr, outPath }) {
+  return (
+    Boolean(resolvedProfile?.noEditList) &&
+    !isSequence &&
+    !hdr &&
+    normalizedCodec === 'h264' &&
+    !/\.(mkv|webm)$/i.test(String(outPath ?? ''))
+  )
 }
 
 export const MCP_TOOLS = [
@@ -2483,10 +2497,6 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         args.audioBitRate !== undefined
           ? parseBitrateBps(args.audioBitRate, 'audioBitRate')
           : resolvedProfile?.audioBitRate
-      const noEditList =
-        Boolean(resolvedProfile?.noEditList) &&
-        !isSequence &&
-        (normalizedCodec === 'h264' || normalizedCodec.startsWith('hevc'))
       const ext =
         normalizedCodec.startsWith('prores') || normalizedCodec.startsWith('dnxhr')
           ? '.mov'
@@ -2498,6 +2508,13 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
       const outPath = args.outPath
         ? path.resolve(String(args.outPath))
         : path.join(path.dirname(projectPath), 'exports', `export-${Date.now()}${ext}`)
+      const noEditList = shouldUseMcpNoEditList({
+        resolvedProfile,
+        normalizedCodec,
+        isSequence,
+        hdr: args.hdr,
+        outPath,
+      })
       const hasAddonExport = Boolean(addon?.startExport && addon?.exportProgress)
       if (!hasAddonExport) {
         assertGenericCliFallbackAllowed(projectJson, 'export')

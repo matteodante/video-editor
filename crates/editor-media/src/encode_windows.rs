@@ -79,8 +79,12 @@ pub(super) unsafe fn create_hw_device_ctx(
     }
 }
 
-/// Applies Windows encoder-specific parameters before `avcodec_open2` (e.g. explicit H.264 level
-/// on both `AVCodecContext` and `h264_nvenc`'s private `level` option).
+/// Platform-specific codec configuration outcome captured before `avcodec_open2`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct PlatformCodecSetup;
+
+/// Applies Windows encoder-specific private options before `avcodec_open2` (explicit `h264_nvenc`
+/// private `level` option matching `(*codec).level`).
 ///
 /// # Safety
 /// `codec` must be a freshly allocated, unopened `AVCodecContext`.
@@ -88,27 +92,31 @@ pub(super) unsafe fn configure_codec_context(
     codec: *mut ff::AVCodecContext,
     settings: &EncodeSettings,
     encoder_name: &str,
-) {
-    if settings.codec == EncodeCodec::H264Nv12 {
-        let level = super::io::h264_level(
-            settings.width,
-            settings.height,
-            settings.frame_rate,
-            settings.bit_rate,
-        );
+) -> PlatformCodecSetup {
+    if settings.codec == EncodeCodec::H264Nv12 && encoder_name == "h264_nvenc" {
         // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
         unsafe {
-            (*codec).level = level;
-            if encoder_name == "h264_nvenc" && !(*codec).priv_data.is_null() {
-                ff::av_opt_set(
-                    (*codec).priv_data,
-                    c"level".as_ptr(),
-                    super::io::h264_level_cstr(level).as_ptr(),
-                    0,
-                );
-            }
+            let _ = super::io::set_priv_opt(
+                codec,
+                c"level",
+                super::io::h264_level_cstr((*codec).level),
+            );
         }
     }
+    PlatformCodecSetup
+}
+
+/// No post-open DTS compensation is needed on Windows NVENC.
+///
+/// # Safety
+/// `codec` must be an opened `AVCodecContext`.
+pub(super) unsafe fn post_open_video_dts_shift(
+    _codec: *mut ff::AVCodecContext,
+    _settings: &EncodeSettings,
+    _encoder_name: &str,
+    _setup: PlatformCodecSetup,
+) -> i64 {
+    0
 }
 
 /// No per-frame platform attachment hook is needed on Windows NVENC.

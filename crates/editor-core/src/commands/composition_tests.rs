@@ -519,8 +519,8 @@ fn update_composition_fps_rejects_extreme_fps_invalidates_parent_redo_folds_rema
 
     // 3. Downscale 60 -> 12 fps (ratio = 0.2):
     //    - In/Out [10, 11] would both round to 2 -> must clamp outPoint >= inPoint + 1 (= 3).
-    //    - Video remainder 1/2 folds into (10 + 0.5) * 0.2 = 2.1 and clears remainder.
-    //    - Inner audio sourceDuration (implicit fps) rescales 120 * 0.2 = 24.
+    //    - Video with implicit fps pins sourceFps=60 and preserves exact sourceStart + remainder.
+    //    - Inner audio with implicit fps pins sourceFps=60 and keeps sourceDuration=120 in 60fps units.
     session
         .apply(
             Command::UpdateComposition {
@@ -546,12 +546,33 @@ fn update_composition_fps_rejects_extreme_fps_invalidates_parent_redo_folds_rema
         .timeline
         .layer("iv")
         .expect("iv");
-    if let crate::project::Content::Video { clip, .. } = &iv.content {
-        assert!(clip.timing.remainder.is_none());
-        assert!((clip.timing.source_start.unwrap_or(0.0) - 2.1).abs() < 1e-6);
+    if let crate::project::Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &iv.content
+    {
+        assert_eq!(clip.source_fps, Some(60.0));
+        assert_eq!(clip.timing.source_rate, Some(crate::time::to_rate(60.0)));
+        assert_eq!(
+            clip.timing.remainder,
+            Some(crate::timeline::position::Remainder { num: 1, den: 2 })
+        );
+        assert_eq!(clip.timing.source_start, Some(10.0));
+        assert_eq!(clip.source_duration, Some(120.0));
+        assert_eq!(embedded_audio.source_fps, Some(60.0));
+        assert_eq!(embedded_audio.source_start_exact, 10.5);
     } else {
         panic!("expected video");
     }
+    let ia = session.project().compositions["c1"]
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == "ia")
+        .expect("ia");
+    assert_eq!(ia.source_fps, Some(60.0));
+    assert_eq!(ia.source_start, 10);
 
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -586,7 +607,7 @@ fn update_composition_fps_rejects_extreme_fps_invalidates_parent_redo_folds_rema
         .iter()
         .find(|i| i.id == "ia")
         .expect("ia");
-    assert_eq!(ia_probe.source_duration, Some(24.0));
+    assert_eq!(ia_probe.source_duration, Some(120.0));
 
     // 4. Merging with prior disk JSON must NOT resurrect stale `sourceEnd: 60` on wrapper `wrap`.
     let merged = crate::project::io::saved_project_json(
@@ -602,4 +623,263 @@ fn update_composition_fps_rejects_extreme_fps_invalidates_parent_redo_folds_rema
         "stale composition wrapper sourceEnd must not survive save merge"
     );
     assert_eq!(merged_doc.timeline.items[0].source_duration, Some(12.0));
+}
+
+#[test]
+fn update_composition_fps_preserves_reversed_remainder_embedded_audio_shadow_and_rescales_multicam_and_clamped_in_out()
+ {
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "comp-fps-full",
+        "name": "Comp FPS Full",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "media": { "mv": "/tmp/v.mp4", "ma": "/tmp/a.mp4" },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+                {
+                    "id": "c-main",
+                    "name": "Main Comp",
+                    "fps": 30,
+                    "width": 1280,
+                    "height": 720,
+                    "durationInFrames": 90,
+                    "inPoint": 10,
+                    "outPoint": 80,
+                    "tracks": [
+                        { "id": "cv1", "kind": "video", "visible": true, "order": 0, "items": [] },
+                        { "id": "cv2", "kind": "video", "visible": true, "order": 1, "items": [] }
+                    ],
+                    "items": [
+                        {
+                            "id": "rev-shadow",
+                            "type": "video",
+                            "trackId": "cv1",
+                            "from": 0,
+                            "durationInFrames": 30,
+                            "mediaId": "mv",
+                            "sourceStart": 10,
+                            "sourceEnd": 40,
+                            "sourceDuration": 90,
+                            "reversed": true,
+                            "sourceFrameOffset": { "num": 1, "den": 4 },
+                            "speed": 1,
+                            "shadowRemoval": {
+                                "pieces": [{ "jobId": "j1", "startFrame": 10, "frames": 30, "path": "shadow/clean.mp4" }],
+                                "ranges": [{ "jobId": "j1", "startFrame": 10, "endFrame": 40 }]
+                            }
+                        },
+                        {
+                            "id": "mc-layer",
+                            "type": "composition",
+                            "trackId": "cv2",
+                            "from": 0,
+                            "durationInFrames": 60,
+                            "compositionId": "mc-sub",
+                            "compositionWidth": 1280,
+                            "compositionHeight": 720,
+                            "sourceStart": 0,
+                            "speed": 1,
+                            "metadata": {
+                                "multicam": {
+                                    "id": "mc-sub",
+                                    "name": "Multicam",
+                                    "activeAngle": 0,
+                                    "syncMethod": "manual",
+                                    "audioMode": { "mode": "followVideo" },
+                                    "angles": [
+                                        { "angleIndex": 0, "label": "A", "mediaId": "mv", "syncOffsetFrames": 0, "sourceStartFrames": 0, "audioEnabled": true },
+                                        { "angleIndex": 1, "label": "B", "mediaId": "ma", "syncOffsetFrames": 0, "sourceStartFrames": 0, "audioEnabled": true }
+                                    ],
+                                    "cuts": [
+                                        { "timelineFrame": 10, "angleIndex": 1 },
+                                        { "timelineFrame": 11, "angleIndex": 0 },
+                                        { "timelineFrame": 40, "angleIndex": 1 }
+                                    ]
+                                }
+                            }
+                        }
+                    ],
+                    "transitions": [],
+                    "keyframes": []
+                },
+                {
+                    "id": "mc-sub",
+                    "name": "MC Sub",
+                    "fps": 30,
+                    "width": 1280,
+                    "height": 720,
+                    "durationInFrames": 60,
+                    "tracks": [],
+                    "items": [],
+                    "transitions": [],
+                    "keyframes": []
+                }
+            ]
+        }
+    }"##;
+    let mut session = Session::from_json(doc, 1).expect("parse");
+
+    // Simulate independent embedded_audio.source_fps = None while clip.source_fps = Some(24.0) on a second clip,
+    // plus verify our primary reversed+shadow clip starts with source_fps = None.
+    let before_mid_src_sec = {
+        let layer = session.project().compositions["c-main"]
+            .timeline
+            .layer("rev-shadow")
+            .expect("rev-shadow");
+        let Content::Video { clip, .. } = &layer.content else {
+            panic!("expected video");
+        };
+        assert_eq!(clip.source_fps, None);
+        // Frame 15 of 30fps is t = 0.5s.
+        crate::timeline::video::source_seconds(clip, 15, 30.0)
+    };
+    let before_comp = session.project().compositions["c-main"].clone();
+
+    // Also decouple embedded_audio.source_fps from clip.source_fps on a copy to verify independent pinning.
+    {
+        let mut proj = session.project().clone();
+        if let Some(layer) = proj
+            .compositions
+            .get_mut("c-main")
+            .and_then(|c| c.timeline.layers.iter_mut().find(|l| l.id == "rev-shadow"))
+            && let Content::Video {
+                clip,
+                embedded_audio,
+                ..
+            } = &mut layer.content
+        {
+            clip.source_fps = Some(24.0);
+            clip.timing.source_rate = Some(crate::time::to_rate(24.0));
+            embedded_audio.source_fps = None;
+        }
+        let mut s_indep = Session::new(proj, 1);
+        s_indep
+            .apply(
+                Command::UpdateComposition {
+                    composition_id: Some("c-main".into()),
+                    id: "c-main".into(),
+                    fps: Some(60.0),
+                    duration_in_frames: None,
+                    width: None,
+                    height: None,
+                    background: None,
+                },
+                None,
+            )
+            .expect("rescale independent");
+        let layer = s_indep.project().compositions["c-main"]
+            .timeline
+            .layer("rev-shadow")
+            .expect("rev-shadow");
+        let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &layer.content
+        else {
+            panic!("expected video");
+        };
+        assert_eq!(clip.source_fps, Some(24.0));
+        assert_eq!(embedded_audio.source_fps, Some(30.0));
+    }
+
+    // 1. Downscale 30 -> 6 fps (ratio = 0.2) with explicit duration = 10:
+    //    - In/Out [10, 80] rescales to [2, 16] and clamps to new duration 10 -> [2, 10].
+    //    - Multicam cuts [10->1, 11->0, 40->1] rescale to [2->1, 2->0, 8->1] -> deduplicated to [2->0, 8->1].
+    //    - Reversed clip pins source_fps=30, keeping remainder 1/4, shadow_ranges [10..40], and exact source_seconds at t=0.5s (frame 3 @ 6fps).
+    session
+        .apply(
+            Command::UpdateComposition {
+                composition_id: Some("c-main".into()),
+                id: "c-main".into(),
+                fps: Some(6.0),
+                duration_in_frames: Some(10),
+                width: None,
+                height: None,
+                background: None,
+            },
+            None,
+        )
+        .expect("rescale 30->6");
+
+    let comp = &session.project().compositions["c-main"];
+    let rev = comp.timeline.layer("rev-shadow").expect("rev-shadow");
+    if let Content::Video {
+        clip,
+        shadow_pieces,
+        shadow_ranges,
+        ..
+    } = &rev.content
+    {
+        assert_eq!(clip.source_fps, Some(30.0));
+        assert_eq!(clip.timing.source_rate, Some(crate::time::to_rate(30.0)));
+        assert_eq!(
+            clip.timing.remainder,
+            Some(crate::timeline::position::Remainder { num: 1, den: 4 })
+        );
+        let after_mid_src_frame = crate::timeline::video::source_frame(clip, 3, 6.0);
+        let after_mid_src_sec = crate::timeline::video::source_seconds(clip, 3, 6.0);
+        assert!(
+            (after_mid_src_sec - before_mid_src_sec).abs() < 1e-6,
+            "reversed clip source time drifted: before={before_mid_src_sec}, after={after_mid_src_sec}"
+        );
+        assert!(
+            (shadow_ranges[0].start_frame..shadow_ranges[0].end_frame)
+                .contains(&after_mid_src_frame),
+            "shadow range {:?} must still cover source frame {after_mid_src_frame}",
+            shadow_ranges[0]
+        );
+        assert_eq!(shadow_pieces[0].start_frame, 10);
+    } else {
+        panic!("expected video");
+    }
+
+    let mc_layer = comp.timeline.layer("mc-layer").expect("mc-layer");
+    let mc = crate::multicam::MulticamSequence::from_layer_metadata(mc_layer.metadata.as_ref())
+        .expect("parse mc")
+        .expect("mc present");
+    assert_eq!(
+        mc.cuts,
+        vec![
+            crate::multicam::MulticamCut {
+                timeline_frame: 2,
+                angle_index: 0,
+            },
+            crate::multicam::MulticamCut {
+                timeline_frame: 8,
+                angle_index: 1,
+            },
+        ]
+    );
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct InOutCompProbe {
+        in_point: Option<i64>,
+        out_point: Option<i64>,
+    }
+    #[derive(serde::Deserialize)]
+    struct InOutTlProbe {
+        compositions: Vec<InOutCompProbe>,
+    }
+    #[derive(serde::Deserialize)]
+    struct InOutDocProbe {
+        timeline: InOutTlProbe,
+    }
+    let after_doc: InOutDocProbe =
+        serde_json::from_str(&session.to_json().expect("json")).expect("parse json");
+    assert_eq!(after_doc.timeline.compositions[0].in_point, Some(2));
+    assert_eq!(after_doc.timeline.compositions[0].out_point, Some(10));
+
+    // 2. Undo restores exact original composition (including source_fps: None, multicam cuts, and In/Out [10, 80]).
+    session.undo(Some("c-main")).expect("undo");
+    assert_eq!(session.project().compositions["c-main"], before_comp);
+    let undone_doc: InOutDocProbe =
+        serde_json::from_str(&session.to_json().expect("json")).expect("parse json");
+    assert_eq!(undone_doc.timeline.compositions[0].in_point, Some(10));
+    assert_eq!(undone_doc.timeline.compositions[0].out_point, Some(80));
 }

@@ -635,3 +635,172 @@ fn snake_case_null_fields_and_normalized_source_paths_resolve_without_duplicate_
         30
     );
 }
+
+#[test]
+fn batch_tracks_comp_fps_across_create_update_and_upsert_for_subsequent_insert_edit() {
+    let tmp = TempDir::new("batch-comp-fps");
+    let wav_path = tmp.0.join("tone2s.wav");
+    write_wav(&wav_path, 2);
+
+    // Root project is 30 fps; batch creates a 60 fps comp, updates another to 24 fps,
+    // and upserts a third at 48 fps, then inserts a 2s audio-only clip into each.
+    let project_path = write_project(
+        &tmp.0,
+        30.0,
+        json!({ "a0": wav_path.to_string_lossy() }),
+        json!([
+            {
+                "id": "comp-upd",
+                "name": "Upd",
+                "width": 1280,
+                "height": 720,
+                "fps": 30,
+                "durationInFrames": 90,
+                "tracks": [
+                    { "id": "ua1", "kind": "audio", "visible": true, "solo": false, "muted": false, "order": 0, "items": [] }
+                ],
+                "items": [],
+                "transitions": [],
+                "keyframes": []
+            }
+        ]),
+    );
+
+    let upsert_json = json!({
+        "id": "comp-ups",
+        "name": "Ups",
+        "width": 1280,
+        "height": 720,
+        "fps": 48,
+        "durationInFrames": 200,
+        "tracks": [
+            { "id": "sa1", "kind": "audio", "visible": true, "solo": false, "muted": false, "order": 0, "items": [] }
+        ],
+        "items": [],
+        "transitions": [],
+        "keyframes": []
+    })
+    .to_string();
+
+    let batch_cmd = json!({
+        "op": "batch",
+        "crossScope": true,
+        "commands": [
+            {
+                "op": "createComposition",
+                "id": "comp-60",
+                "fps": 60,
+                "durationInFrames": 240,
+                "width": 1280,
+                "height": 720
+            },
+            {
+                "op": "addTrack",
+                "compositionId": "comp-60",
+                "id": "ca1",
+                "kind": "audio",
+                "name": "A1",
+                "order": 0,
+                "visible": true,
+                "solo": false,
+                "muted": false,
+                "volume": 0.0
+            },
+            {
+                "op": "insertEdit",
+                "compositionId": "comp-60",
+                "source": { "mediaId": "a0", "kind": "audio", "sourceIn": 0, "sourceOut": 110 },
+                "recordIn": 0,
+                "audioTrackId": "ca1",
+                "audioItemId": "aud-60"
+            },
+            {
+                "op": "upsertComposition",
+                "compositionJson": upsert_json
+            },
+            {
+                "op": "insertEdit",
+                "compositionId": "comp-ups",
+                "source": { "mediaId": "a0", "kind": "audio", "sourceIn": 0, "sourceOut": 90 },
+                "recordIn": 0,
+                "audioTrackId": "sa1",
+                "audioItemId": "aud-48"
+            }
+        ]
+    });
+
+    // 1. Both sourceOut=110 (comp-60, sourceDuration=120) and sourceOut=90 (comp-ups, sourceDuration=96)
+    //    only succeed when comp_fps is tracked across createComposition/upsertComposition (at root 30fps
+    //    sourceDuration would be 60 and both edits would be rejected).
+    let out = run_apply(&project_path, &batch_cmd);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read")).expect("json");
+    let comps = saved["timeline"]["compositions"]
+        .as_array()
+        .expect("compositions");
+    let find_dur = |cid: &str, item_id: &str| -> Option<i64> {
+        comps
+            .iter()
+            .find(|c| c["id"] == cid)?
+            .get("items")?
+            .as_array()?
+            .iter()
+            .find(|i| i["id"] == item_id)?
+            .get("durationInFrames")?
+            .as_i64()
+    };
+    assert_eq!(find_dur("comp-60", "aud-60"), Some(110));
+    assert_eq!(find_dur("comp-ups", "aud-48"), Some(90));
+
+    // 2. Updating comp-upd from 30fps -> 24fps in a batch reduces the 2s wav's sourceDuration
+    //    from 60 to 48, so sourceOut=55 must be rejected while sourceOut=48 succeeds.
+    let bad_upd_batch = json!({
+        "op": "batch",
+        "crossScope": true,
+        "commands": [
+            { "op": "updateComposition", "id": "comp-upd", "fps": 24 },
+            {
+                "op": "insertEdit",
+                "compositionId": "comp-upd",
+                "source": { "mediaId": "a0", "kind": "audio", "sourceIn": 0, "sourceOut": 55 },
+                "recordIn": 0,
+                "audioTrackId": "ua1",
+                "audioItemId": "aud-24-over"
+            }
+        ]
+    });
+    let out_bad = run_apply(&project_path, &bad_upd_batch);
+    assert_eq!(
+        out_bad.status.code(),
+        Some(1),
+        "sourceOut=55 must be rejected once updateComposition lowered comp-upd to 24fps (sourceDuration=48)"
+    );
+
+    let ok_upd_batch = json!({
+        "op": "batch",
+        "crossScope": true,
+        "commands": [
+            { "op": "updateComposition", "id": "comp-upd", "fps": 24 },
+            {
+                "op": "insertEdit",
+                "compositionId": "comp-upd",
+                "source": { "mediaId": "a0", "kind": "audio", "sourceIn": 0, "sourceOut": 48 },
+                "recordIn": 0,
+                "audioTrackId": "ua1",
+                "audioItemId": "aud-24"
+            }
+        ]
+    });
+    let out_ok = run_apply(&project_path, &ok_upd_batch);
+    assert!(
+        out_ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out_ok.stderr)
+    );
+}

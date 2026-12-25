@@ -1292,6 +1292,7 @@ pub fn export_project_with_alpha_hooks(
             }
             while in_flight.len() >= platform::DEPTH
                 || (!in_flight.is_empty()
+                    && compositor.pool().live_bytes() > 0
                     && compositor
                         .pool()
                         .live_bytes()

@@ -12,7 +12,7 @@ use crate::ui_meta::SessionUiMeta;
 
 const MAX_SCALED_FRAME: f64 = (i64::MAX / 4) as f64;
 
-fn scale_frame_i64(frame: i64, ratio: f64) -> i64 {
+pub(crate) fn scale_frame_i64(frame: i64, ratio: f64) -> i64 {
     let scaled = (frame as f64) * ratio;
     if !scaled.is_finite() {
         return 0;
@@ -62,7 +62,6 @@ fn scale_text_motion_effect(effect: &mut TextMotionEffect, ratio: f64) {
 #[derive(Clone)]
 struct SpanEntry {
     id: String,
-    track_id: String,
     old_from: i64,
     old_dur: i64,
     new_from: i64,
@@ -80,7 +79,6 @@ fn resolve_rescaled_spans(tl: &Timeline, ratio: f64) -> HashMap<String, (i64, i6
             .or_default()
             .push(SpanEntry {
                 id: id.to_owned(),
-                track_id: track_id.to_owned(),
                 old_from: from,
                 old_dur: dur,
                 new_from,
@@ -134,14 +132,13 @@ fn resolve_rescaled_spans(tl: &Timeline, ratio: f64) -> HashMap<String, (i64, i6
             i += 1;
         }
         for entry in entries {
-            let _ = &entry.track_id;
             resolved.insert(entry.id, (entry.old_dur, entry.new_from, entry.new_dur));
         }
     }
     resolved
 }
 
-fn rescale_timeline_contents(tl: &mut Timeline, ratio: f64) {
+fn rescale_timeline_contents(tl: &mut Timeline, old_fps: f64, ratio: f64) {
     let spans = resolve_rescaled_spans(tl, ratio);
 
     for layer in &mut tl.layers {
@@ -172,26 +169,28 @@ fn rescale_timeline_contents(tl: &mut Timeline, ratio: f64) {
                     clip.timing.speed_curve = Some(scaled);
                 }
                 if clip.source_fps.is_none() {
-                    let rem_frac = clip
-                        .timing
-                        .remainder
-                        .take()
-                        .map_or(0.0, |r| r.num as f64 / r.den as f64);
-                    if let Some(ss) = &mut clip.timing.source_start {
-                        *ss = ((*ss + rem_frac) * ratio).max(0.0);
-                    } else if rem_frac != 0.0 {
-                        clip.timing.source_start = Some((rem_frac * ratio).max(0.0));
+                    clip.source_fps = Some(old_fps);
+                    clip.timing.source_rate = Some(crate::time::to_rate(old_fps));
+                }
+                if embedded_audio.source_fps.is_none() {
+                    embedded_audio.source_fps = Some(old_fps);
+                }
+            }
+            Content::Composition { .. } => {
+                if let Ok(Some(mut mc)) =
+                    crate::multicam::MulticamSequence::from_layer_metadata(layer.metadata.as_ref())
+                    && !mc.cuts.is_empty()
+                {
+                    for cut in &mut mc.cuts {
+                        cut.timeline_frame = scale_frame_i64(cut.timeline_frame, ratio);
                     }
-                    if let Some(se) = &mut clip.timing.source_end {
-                        let min_end = clip.timing.source_start.unwrap_or(0.0) + 1.0;
-                        *se = (*se * ratio).max(min_end);
+                    mc.normalize_cuts();
+                    if let Some(crate::project::MetadataValue::Object(map)) = &mut layer.metadata {
+                        map.insert(
+                            crate::multicam::MULTICAM_METADATA_KEY.to_owned(),
+                            mc.to_metadata(),
+                        );
                     }
-                    if let Some(sd) = &mut clip.source_duration {
-                        *sd = (*sd * ratio).max(1.0);
-                    }
-                    clip.span_source_start = ((clip.span_source_start + rem_frac) * ratio).max(0.0);
-                    embedded_audio.source_start_exact =
-                        (embedded_audio.source_start_exact * ratio).max(0.0);
                 }
             }
             Content::Text(ts) => {
@@ -248,8 +247,7 @@ fn rescale_timeline_contents(tl: &mut Timeline, ratio: f64) {
             aud.duration_in_frames = new_dur;
         }
         if aud.source_fps.is_none() && aud.composition_id.is_none() {
-            aud.source_start_exact = (aud.source_start_exact * ratio).max(0.0);
-            aud.source_start = aud.source_start_exact.floor() as i64;
+            aud.source_fps = Some(old_fps);
         }
     }
 
@@ -403,7 +401,7 @@ pub(super) fn rescale_composition_for_fps(
         } else if comp.duration_in_frames > 0 {
             comp.duration_in_frames = scale_frame_i64(comp.duration_in_frames, ratio).max(1);
         }
-        rescale_timeline_contents(&mut comp.timeline, ratio);
+        rescale_timeline_contents(&mut comp.timeline, old_fps, ratio);
     }
     let timing_wrappers = sync_wrappers_for_fps(project, id, new_fps, ratio);
     delta.changes.push(ChangeKind::Items);

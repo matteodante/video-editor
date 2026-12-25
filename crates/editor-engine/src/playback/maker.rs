@@ -756,7 +756,7 @@ impl ProjectMaker<'_> {
             let max_from = frame.saturating_add(lookahead_frames);
             let fps = self.project.fps.max(1.0);
             for layer in self.project.timeline.layers() {
-                if !self.project.timeline.track_visible(&layer.track_id) {
+                if !layer.enabled || !self.project.timeline.track_visible(&layer.track_id) {
                     continue;
                 }
                 let end = layer.from.saturating_add(layer.duration_in_frames);
