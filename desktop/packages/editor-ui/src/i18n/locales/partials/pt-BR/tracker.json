@@ -32,7 +32,7 @@
       "pyramidLevels": "Níveis de pirâmide",
       "maxIterations": "Iterações máx.",
       "minConfidence": "Confiança mín.",
-      "forwardBackwardThreshold": "Limite de erro I/V",
+      "forwardBackwardThreshold": "Limite de deriva",
       "updateTemplate": "Atualizar modelo ao rastrear",
       "gridCols": "Colunas da grade",
       "gridRows": "Linhas da grade",
@@ -47,6 +47,8 @@
       "trackForward": "Rastrear para frente",
       "perspectiveGrid": "Grade",
       "apply": "Aplicar",
+      "applyDisabledNoSamples": "Rastreie ao menos um quadro antes de aplicar",
+      "applyDisabledNoEffect": "Adicione primeiro um efeito compatível (Redemoinho, Saliência…)",
       "reset": "Redefinir",
       "close": "Concluir"
     },

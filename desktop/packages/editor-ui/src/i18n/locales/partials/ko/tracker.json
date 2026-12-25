@@ -32,7 +32,7 @@
       "pyramidLevels": "피라미드 단계",
       "maxIterations": "최대 반복 횟수",
       "minConfidence": "최소 신뢰도",
-      "forwardBackwardThreshold": "왕복 오차 한계",
+      "forwardBackwardThreshold": "드리프트 한도",
       "updateTemplate": "트래킹 중 템플릿 업데이트",
       "gridCols": "격자 열",
       "gridRows": "격자 행",
@@ -47,6 +47,8 @@
       "trackForward": "정방향 트래킹",
       "perspectiveGrid": "격자",
       "apply": "적용",
+      "applyDisabledNoSamples": "적용하기 전에 최소 한 프레임을 트래킹하세요",
+      "applyDisabledNoEffect": "적용하기 전에 호환 효과를 추가하세요 (소용돌이, 볼록 등)",
       "reset": "재설정",
       "close": "완료"
     },

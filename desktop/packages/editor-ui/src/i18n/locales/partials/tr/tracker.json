@@ -32,7 +32,7 @@
       "pyramidLevels": "Piramit düzeyi",
       "maxIterations": "Maks. yineleme",
       "minConfidence": "Min. güven",
-      "forwardBackwardThreshold": "İleri-geri hata sınırı",
+      "forwardBackwardThreshold": "Kayma sınırı",
       "updateTemplate": "İzlerken şablonu güncelle",
       "gridCols": "Izgara sütunları",
       "gridRows": "Izgara satırları",
@@ -47,6 +47,8 @@
       "trackForward": "İleri İzle",
       "perspectiveGrid": "Izgara",
       "apply": "Uygula",
+      "applyDisabledNoSamples": "Uygulamadan önce en az bir kare izleyin",
+      "applyDisabledNoEffect": "Uygulamadan önce uyumlu bir efekt ekleyin (Girdap, Kabartma…)",
       "reset": "Sıfırla",
       "close": "Tamam"
     },

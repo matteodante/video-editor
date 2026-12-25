@@ -32,7 +32,7 @@
       "pyramidLevels": "Pyramid levels",
       "maxIterations": "Max iterations",
       "minConfidence": "Min confidence",
-      "forwardBackwardThreshold": "FB error limit",
+      "forwardBackwardThreshold": "Drift limit",
       "updateTemplate": "Update template while tracking",
       "gridCols": "Grid columns",
       "gridRows": "Grid rows",
@@ -47,6 +47,8 @@
       "trackForward": "Track Forward",
       "perspectiveGrid": "Grid",
       "apply": "Apply",
+      "applyDisabledNoSamples": "Track at least one frame before applying",
+      "applyDisabledNoEffect": "Add a compatible effect (Twirl, Bulge…) before applying",
       "reset": "Reset",
       "close": "Done"
     },

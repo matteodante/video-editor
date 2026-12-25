@@ -32,7 +32,7 @@
       "pyramidLevels": "ピラミッド階層",
       "maxIterations": "最大反復数",
       "minConfidence": "最小信頼度",
-      "forwardBackwardThreshold": "往復誤差上限",
+      "forwardBackwardThreshold": "ドリフト上限",
       "updateTemplate": "トラッキング中にテンプレートを更新",
       "gridCols": "グリッド列数",
       "gridRows": "グリッド行数",
@@ -47,6 +47,8 @@
       "trackForward": "順方向トラック",
       "perspectiveGrid": "グリッド",
       "apply": "適用",
+      "applyDisabledNoSamples": "適用する前に1フレーム以上トラッキングしてください",
+      "applyDisabledNoEffect": "適用前に対応するエフェクトを追加してください（渦巻き、膨張など）",
       "reset": "リセット",
       "close": "完了"
     },

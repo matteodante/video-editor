@@ -32,7 +32,7 @@
       "pyramidLevels": "Pyramidenstufen",
       "maxIterations": "Max. Iterationen",
       "minConfidence": "Min. Konfidenz",
-      "forwardBackwardThreshold": "FB-Fehlergrenze",
+      "forwardBackwardThreshold": "Drift-Limit",
       "updateTemplate": "Vorlage beim Tracken aktualisieren",
       "gridCols": "Rasterspalten",
       "gridRows": "Rasterzeilen",
@@ -47,6 +47,8 @@
       "trackForward": "Vorwärts tracken",
       "perspectiveGrid": "Raster",
       "apply": "Anwenden",
+      "applyDisabledNoSamples": "Mindestens ein Bild vor dem Anwenden tracken",
+      "applyDisabledNoEffect": "Zuerst einen passenden Effekt hinzufügen (Strudel, Wölbung…)",
       "reset": "Zurücksetzen",
       "close": "Fertig"
     },

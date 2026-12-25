@@ -393,6 +393,7 @@ describe('TrackerControls & 10-locale completeness', () => {
     const withEffectHtml = renderToStaticMarkup(
       <TrackerControls
         projectSize={{ width: 1920, height: 1080 }}
+        defaultSettingsOpen
         spatialEffects={[
           {
             id: 'fx-twirl',
@@ -410,6 +411,84 @@ describe('TrackerControls & 10-locale completeness', () => {
     expect(withEffectHtml).toContain('data-testid="tracker-effect-target"')
     expect(withEffectHtml).toContain('Twirl')
     expect(withEffectHtml).not.toContain('data-testid="tracker-effect-target-hint"')
+
+    // Vertical hierarchy: Apply to -> Effect -> Settings toggle -> Settings panel -> Apply action bar
+    const bindIdx = withEffectHtml.indexOf('data-testid="tracker-bind-target"')
+    const effectIdx = withEffectHtml.indexOf('data-testid="tracker-effect-target"')
+    const settingsToggleIdx = withEffectHtml.indexOf('data-testid="tracker-settings-toggle"')
+    const settingsPanelIdx = withEffectHtml.indexOf('data-testid="tracker-settings-panel"')
+    const applyIdx = withEffectHtml.indexOf('data-testid="tracker-apply"')
+    expect(bindIdx).toBeLessThan(effectIdx)
+    expect(effectIdx).toBeLessThan(settingsToggleIdx)
+    expect(settingsToggleIdx).toBeLessThan(settingsPanelIdx)
+    expect(settingsPanelIdx).toBeLessThan(applyIdx)
+  })
+
+  it('filters Apply to options by mode and explains why Apply is disabled', () => {
+    // Point mode only offers transform, stabilize, effect-point (not corner-pin / mask-path)
+    useTrackerStore.getState().setMode('point')
+    useTrackerStore.getState().clearSamples()
+    const pointNoSamplesHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(pointNoSamplesHtml).toContain('value="transform"')
+    expect(pointNoSamplesHtml).toContain('value="stabilize"')
+    expect(pointNoSamplesHtml).toContain('value="effect-point"')
+    expect(pointNoSamplesHtml).not.toContain('value="corner-pin"')
+    expect(pointNoSamplesHtml).not.toContain('value="mask-path"')
+    expect(pointNoSamplesHtml).toContain('title="tracker.actions.applyDisabledNoSamples"')
+
+    // Effect-point with no compatible effect explains missing effect
+    useTrackerStore.getState().setBindTarget('effect-point')
+    const pointNoEffectHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        spatialEffects={[]}
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(pointNoEffectHtml).toContain('title="tracker.actions.applyDisabledNoEffect"')
+
+    // Planar mode only offers corner-pin; Mask mode only offers mask-path
+    useTrackerStore.getState().setMode('planar')
+    const planarHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(planarHtml).toContain('value="corner-pin"')
+    expect(planarHtml).not.toContain('value="effect-point"')
+
+    useTrackerStore.getState().setMode('mask')
+    const maskHtml = renderToStaticMarkup(
+      <TrackerControls
+        projectSize={{ width: 1920, height: 1080 }}
+        onTrack={vi.fn()}
+        onStep={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(maskHtml).toContain('value="mask-path"')
+    expect(maskHtml).not.toContain('value="corner-pin"')
+  })
+
+  it('commits multi-digit point and planar tracker settings cleanly', () => {
+    useTrackerStore.getState().startSession('clip-1', { width: 1280, height: 720 }, 'point')
+    useTrackerStore.getState().updatePointSettings({ searchRadius: 48 })
+    expect(useTrackerStore.getState().pointSettings.searchRadius).toBe(48)
+
+    useTrackerStore.getState().updatePlanarSettings({ ransacIterations: 256 })
+    expect(useTrackerStore.getState().planarSettings.ransacIterations).toBe(256)
   })
 
   it('ships complete, identical tracker.json translations across all 10 locales', () => {
@@ -423,10 +502,14 @@ describe('TrackerControls & 10-locale completeness', () => {
     }
     expect([...byLocale.keys()].sort()).toEqual(expectedLocales)
     const enKeys = flattenKeys(byLocale.get('en')!)
-    expect(enKeys.length).toBeGreaterThanOrEqual(20)
+    expect(enKeys.length).toBeGreaterThanOrEqual(22)
     for (const locale of expectedLocales) {
       const tree = byLocale.get(locale)!
       expect(flattenKeys(tree)).toEqual(enKeys)
     }
+    const enTracker = (byLocale.get('en') as { tracker: { settings: { forwardBackwardThreshold: string } } }).tracker
+    const itTracker = (byLocale.get('it') as { tracker: { settings: { forwardBackwardThreshold: string } } }).tracker
+    expect(enTracker.settings.forwardBackwardThreshold).toBe('Drift limit')
+    expect(itTracker.settings.forwardBackwardThreshold).toBe('Limite deriva')
   })
 })

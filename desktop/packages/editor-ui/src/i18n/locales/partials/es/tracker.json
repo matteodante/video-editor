@@ -32,7 +32,7 @@
       "pyramidLevels": "Niveles de pirámide",
       "maxIterations": "Iteraciones máx.",
       "minConfidence": "Confianza mín.",
-      "forwardBackwardThreshold": "Límite de error I/V",
+      "forwardBackwardThreshold": "Límite de deriva",
       "updateTemplate": "Actualizar plantilla al rastrear",
       "gridCols": "Columnas de cuadrícula",
       "gridRows": "Filas de cuadrícula",
@@ -47,6 +47,8 @@
       "trackForward": "Rastrear adelante",
       "perspectiveGrid": "Cuadrícula",
       "apply": "Aplicar",
+      "applyDisabledNoSamples": "Rastrea al menos un fotograma antes de aplicar",
+      "applyDisabledNoEffect": "Añade primero un efecto compatible (Remolino, Abombamiento…)",
       "reset": "Restablecer",
       "close": "Listo"
     },

@@ -32,7 +32,7 @@
       "pyramidLevels": "Livelli piramide",
       "maxIterations": "Iterazioni max",
       "minConfidence": "Confidenza min",
-      "forwardBackwardThreshold": "Limite errore A/R",
+      "forwardBackwardThreshold": "Limite deriva",
       "updateTemplate": "Aggiorna modello durante il tracciamento",
       "gridCols": "Colonne griglia",
       "gridRows": "Righe griglia",
@@ -47,6 +47,8 @@
       "trackForward": "Traccia avanti",
       "perspectiveGrid": "Griglia",
       "apply": "Applica",
+      "applyDisabledNoSamples": "Traccia almeno un fotogramma prima di applicare",
+      "applyDisabledNoEffect": "Aggiungi prima un effetto compatibile (Vortice, Rigonfiamento…)",
       "reset": "Reimposta",
       "close": "Fine"
     },

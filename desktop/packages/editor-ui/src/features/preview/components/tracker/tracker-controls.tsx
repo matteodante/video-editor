@@ -1,6 +1,7 @@
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { DraftNumberField } from '@/shared/ui/property-controls'
 import { useTrackerStore } from './tracker-store'
 import {
   PLANAR_TRACK_LIMITS,
@@ -22,13 +23,12 @@ export interface TrackerControlsProps {
 }
 
 const MODES: readonly TrackerMode[] = ['point', 'two-point', 'planar', 'mask']
-const BIND_TARGETS: readonly TrackerBindTarget[] = [
-  'transform',
-  'stabilize',
-  'corner-pin',
-  'mask-path',
-  'effect-point',
-]
+const BIND_TARGETS_BY_MODE: Record<TrackerMode, readonly TrackerBindTarget[]> = {
+  point: ['transform', 'stabilize', 'effect-point'],
+  'two-point': ['transform', 'stabilize', 'effect-point'],
+  planar: ['corner-pin'],
+  mask: ['mask-path'],
+}
 
 function NumberField({
   label,
@@ -57,8 +57,7 @@ function NumberField({
         {label}
         {unit ? ` (${unit})` : ''}
       </span>
-      <input
-        type="number"
+      <DraftNumberField
         data-testid={testId}
         value={value}
         min={min}
@@ -66,10 +65,7 @@ function NumberField({
         step={step}
         disabled={disabled}
         className="h-6 w-full rounded border border-border bg-background px-1.5 text-[11px] tabular-nums text-foreground disabled:opacity-50"
-        onChange={(e) => {
-          const parsed = Number(e.target.value)
-          if (Number.isFinite(parsed)) onChange(parsed)
-        }}
+        onCommit={onChange}
       />
     </label>
   )
@@ -127,9 +123,20 @@ export const TrackerControls = memo(function TrackerControls({
   }
 
   const isPointMode = mode === 'point' || mode === 'two-point'
+  const availableBindTargets = BIND_TARGETS_BY_MODE[mode]
+  const effectiveBindTarget = availableBindTargets.includes(bindTarget)
+    ? bindTarget
+    : availableBindTargets[0]!
   const effectiveEffectId =
     spatialEffects.find((fx) => fx.id === selectedEffectId)?.id ?? spatialEffects[0]?.id ?? ''
-  const effectPointUnavailable = bindTarget === 'effect-point' && spatialEffects.length === 0
+  const effectPointUnavailable =
+    effectiveBindTarget === 'effect-point' && spatialEffects.length === 0
+  const applyDisabledReason = effectPointUnavailable
+    ? t('tracker.actions.applyDisabledNoEffect')
+    : sampleCount === 0
+      ? t('tracker.actions.applyDisabledNoSamples')
+      : null
+  const applyDisabled = isTracking || applyDisabledReason !== null
 
   const handleClose = () => {
     stopSession()
@@ -141,10 +148,10 @@ export const TrackerControls = memo(function TrackerControls({
       data-testid="tracker-controls-bar"
       className="flex flex-col gap-2 rounded-md border border-border bg-background/95 px-2.5 py-2 text-xs shadow-lg backdrop-blur"
     >
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Mode row */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className="font-medium text-foreground">{t('tracker.title')}</span>
-
-        <div className="flex items-center gap-1" role="group" aria-label={t('tracker.modeLabel')}>
+        <div className="flex items-center gap-0.5" role="group" aria-label={t('tracker.modeLabel')}>
           {MODES.map((m) => (
             <button
               key={m}
@@ -152,7 +159,7 @@ export const TrackerControls = memo(function TrackerControls({
               data-testid={`tracker-mode-${m}`}
               aria-pressed={mode === m}
               disabled={isTracking}
-              className={`rounded px-2 py-0.5 transition-colors ${
+              className={`rounded px-1.5 py-0.5 transition-colors ${
                 mode === m
                   ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/60'
                   : 'text-muted-foreground hover:bg-muted'
@@ -163,77 +170,56 @@ export const TrackerControls = memo(function TrackerControls({
             </button>
           ))}
         </div>
+      </div>
 
-        <div
-          className="flex items-center gap-1 border-l border-border pl-2"
-          role="group"
-          aria-label={t('tracker.transportLabel')}
+      {/* Transport row */}
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('tracker.transportLabel')}>
+        <button
+          type="button"
+          data-testid="tracker-track-backward"
+          disabled={isTracking}
+          title={t('tracker.actions.trackBackward')}
+          className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+          onClick={() => onTrack('backward')}
         >
-          <button
-            type="button"
-            data-testid="tracker-track-backward"
-            disabled={isTracking}
-            title={t('tracker.actions.trackBackward')}
-            className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-50"
-            onClick={() => onTrack('backward')}
-          >
-            {t('tracker.actions.trackBackward')}
-          </button>
-          <button
-            type="button"
-            data-testid="tracker-step-backward"
-            disabled={isTracking}
-            title={t('tracker.actions.stepBackward')}
-            className="rounded border border-border px-1.5 py-0.5 hover:bg-muted disabled:opacity-50"
-            onClick={() => onStep(-1)}
-          >
-            {t('tracker.actions.stepBackward')}
-          </button>
-          <button
-            type="button"
-            data-testid="tracker-step-forward"
-            disabled={isTracking}
-            title={t('tracker.actions.stepForward')}
-            className="rounded border border-border px-1.5 py-0.5 hover:bg-muted disabled:opacity-50"
-            onClick={() => onStep(1)}
-          >
-            {t('tracker.actions.stepForward')}
-          </button>
-          <button
-            type="button"
-            data-testid="tracker-track-forward"
-            disabled={isTracking}
-            title={t('tracker.actions.trackForward')}
-            className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-50"
-            onClick={() => onTrack('forward')}
-          >
-            {t('tracker.actions.trackForward')}
-          </button>
-        </div>
-
-        <label className="flex items-center gap-1.5 border-l border-border pl-2">
-          <span className="text-muted-foreground">{t('tracker.bindTargetLabel')}</span>
-          <select
-            data-testid="tracker-bind-target"
-            value={bindTarget}
-            disabled={isTracking}
-            className="rounded border border-border bg-background px-1.5 py-0.5 text-foreground"
-            onChange={(e) => setBindTarget(e.target.value as TrackerBindTarget)}
-          >
-            {BIND_TARGETS.map((target) => (
-              <option key={target} value={target}>
-                {t(targetLabelKey[target])}
-              </option>
-            ))}
-          </select>
-        </label>
-
+          {t('tracker.actions.trackBackward')}
+        </button>
+        <button
+          type="button"
+          data-testid="tracker-step-backward"
+          disabled={isTracking}
+          title={t('tracker.actions.stepBackward')}
+          className="rounded border border-border px-1.5 py-0.5 hover:bg-muted disabled:opacity-50"
+          onClick={() => onStep(-1)}
+        >
+          {t('tracker.actions.stepBackward')}
+        </button>
+        <button
+          type="button"
+          data-testid="tracker-step-forward"
+          disabled={isTracking}
+          title={t('tracker.actions.stepForward')}
+          className="rounded border border-border px-1.5 py-0.5 hover:bg-muted disabled:opacity-50"
+          onClick={() => onStep(1)}
+        >
+          {t('tracker.actions.stepForward')}
+        </button>
+        <button
+          type="button"
+          data-testid="tracker-track-forward"
+          disabled={isTracking}
+          title={t('tracker.actions.trackForward')}
+          className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+          onClick={() => onTrack('forward')}
+        >
+          {t('tracker.actions.trackForward')}
+        </button>
         {(mode === 'planar' || mode === 'mask') && (
           <button
             type="button"
             data-testid="tracker-toggle-grid"
             aria-pressed={showPerspectiveGrid}
-            className={`rounded border px-2 py-0.5 ${
+            className={`ml-auto rounded border px-2 py-0.5 ${
               showPerspectiveGrid
                 ? 'border-cyan-500/60 text-cyan-300'
                 : 'border-border text-muted-foreground'
@@ -243,13 +229,71 @@ export const TrackerControls = memo(function TrackerControls({
             {t('tracker.actions.perspectiveGrid')}
           </button>
         )}
+      </div>
 
+      {/* Target + contiguous Effect selector */}
+      <div className="flex flex-col gap-1.5 border-t border-border/60 pt-1.5">
+        <label className="flex items-center gap-2">
+          <span className="shrink-0 text-muted-foreground">{t('tracker.bindTargetLabel')}</span>
+          <select
+            data-testid="tracker-bind-target"
+            value={effectiveBindTarget}
+            disabled={isTracking}
+            className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 text-foreground"
+            onChange={(e) => setBindTarget(e.target.value as TrackerBindTarget)}
+          >
+            {availableBindTargets.map((target) => (
+              <option key={target} value={target}>
+                {t(targetLabelKey[target])}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {effectiveBindTarget === 'effect-point' && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2">
+              <span className="shrink-0 text-muted-foreground">
+                {t('tracker.effectTarget.label')}
+              </span>
+              <select
+                data-testid="tracker-effect-target"
+                value={effectiveEffectId}
+                disabled={isTracking || spatialEffects.length === 0}
+                className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 text-foreground disabled:opacity-50"
+                onChange={(e) => setSelectedEffectId(e.target.value || null)}
+              >
+                {spatialEffects.length === 0 ? (
+                  <option value="">{t('tracker.effectTarget.noneOption')}</option>
+                ) : (
+                  spatialEffects.map((fx) => (
+                    <option key={fx.id} value={fx.id}>
+                      {fx.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            {spatialEffects.length === 0 && (
+              <p
+                data-testid="tracker-effect-target-hint"
+                className="text-[11px] leading-snug text-muted-foreground"
+              >
+                {t('tracker.effectTarget.emptyHint')}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Settings disclosure contiguous with its panel */}
+      <div className="flex flex-col gap-1.5 border-t border-border/60 pt-1.5">
         <button
           type="button"
           data-testid="tracker-settings-toggle"
           aria-expanded={settingsOpen}
           disabled={isTracking}
-          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 transition-colors disabled:opacity-50 ${
+          className={`inline-flex w-fit items-center gap-1 rounded border px-2 py-0.5 transition-colors disabled:opacity-50 ${
             settingsOpen
               ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-300'
               : 'border-border text-muted-foreground hover:bg-muted'
@@ -261,100 +305,28 @@ export const TrackerControls = memo(function TrackerControls({
           {settingsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         </button>
 
-        <div className="flex items-center gap-1 border-l border-border pl-2">
-          <button
-            type="button"
-            data-testid="tracker-apply"
-            disabled={isTracking || sampleCount === 0 || effectPointUnavailable}
-            className="rounded bg-cyan-600 px-2.5 py-0.5 font-medium text-white hover:bg-cyan-500 disabled:opacity-50"
-            onClick={() => onApply(bindTarget)}
+        {settingsOpen && (
+          <div
+            data-testid="tracker-settings-panel"
+            className="flex flex-col gap-2 rounded border border-border/70 bg-muted/20 p-2"
           >
-            {t('tracker.actions.apply')}
-          </button>
-          <button
-            type="button"
-            data-testid="tracker-reset"
-            disabled={isTracking}
-            className="rounded border border-border px-2 py-0.5 text-muted-foreground hover:bg-muted"
-            onClick={() => {
-              clearSamples()
-              resetRegions(projectSize)
-            }}
-          >
-            {t('tracker.actions.reset')}
-          </button>
-          <button
-            type="button"
-            data-testid="tracker-close"
-            className="rounded border border-border px-2 py-0.5 text-muted-foreground hover:bg-muted"
-            onClick={handleClose}
-          >
-            {t('tracker.actions.close')}
-          </button>
-        </div>
-
-        {lastConfidence !== null && (
-          <span data-testid="tracker-confidence" className="text-muted-foreground">
-            {t('tracker.status.confidence', { percent: Math.round(lastConfidence * 100) })}
-          </span>
-        )}
-      </div>
-
-      {bindTarget === 'effect-point' && (
-        <div className="flex flex-col gap-1 border-t border-border/60 pt-1.5">
-          <label className="flex items-center gap-2">
-            <span className="shrink-0 text-muted-foreground">{t('tracker.effectTarget.label')}</span>
-            <select
-              data-testid="tracker-effect-target"
-              value={effectiveEffectId}
-              disabled={isTracking || spatialEffects.length === 0}
-              className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 text-foreground disabled:opacity-50"
-              onChange={(e) => setSelectedEffectId(e.target.value || null)}
-            >
-              {spatialEffects.length === 0 ? (
-                <option value="">{t('tracker.effectTarget.noneOption')}</option>
-              ) : (
-                spatialEffects.map((fx) => (
-                  <option key={fx.id} value={fx.id}>
-                    {fx.label}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-          {spatialEffects.length === 0 && (
-            <p
-              data-testid="tracker-effect-target-hint"
-              className="text-[11px] leading-snug text-muted-foreground"
-            >
-              {t('tracker.effectTarget.emptyHint')}
-            </p>
-          )}
-        </div>
-      )}
-
-      {settingsOpen && (
-        <div
-          data-testid="tracker-settings-panel"
-          className="flex flex-col gap-2 rounded border border-border/70 bg-muted/20 p-2"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-foreground">
-              {isPointMode
-                ? t('tracker.settings.pointHeading')
-                : t('tracker.settings.planarHeading')}
-            </span>
-            <button
-              type="button"
-              data-testid="tracker-settings-reset"
-              disabled={isTracking}
-              className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted disabled:opacity-50"
-              onClick={resetSettings}
-            >
-              <RotateCcw className="h-3 w-3" />
-              {t('tracker.settings.resetDefaults')}
-            </button>
-          </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-[11px] font-medium text-foreground">
+                {isPointMode
+                  ? t('tracker.settings.pointHeading')
+                  : t('tracker.settings.planarHeading')}
+              </span>
+              <button
+                type="button"
+                data-testid="tracker-settings-reset"
+                disabled={isTracking}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted disabled:opacity-50"
+                onClick={resetSettings}
+              >
+                <RotateCcw className="h-3 w-3 shrink-0" />
+                {t('tracker.settings.resetDefaults')}
+              </button>
+            </div>
 
           {isPointMode ? (
             <>
@@ -512,8 +484,54 @@ export const TrackerControls = memo(function TrackerControls({
               />
             </div>
           )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom action bar */}
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-1.5">
+        <span
+          data-testid="tracker-apply-wrapper"
+          title={applyDisabledReason ?? undefined}
+          data-tooltip={applyDisabledReason ?? undefined}
+          className={applyDisabled ? 'inline-flex cursor-not-allowed' : 'inline-flex'}
+        >
+          <button
+            type="button"
+            data-testid="tracker-apply"
+            disabled={applyDisabled}
+            className="rounded bg-cyan-600 px-2.5 py-0.5 font-medium text-white hover:bg-cyan-500 disabled:pointer-events-none disabled:opacity-50"
+            onClick={() => onApply(effectiveBindTarget)}
+          >
+            {t('tracker.actions.apply')}
+          </button>
+        </span>
+        <button
+          type="button"
+          data-testid="tracker-reset"
+          disabled={isTracking}
+          className="rounded border border-border px-2 py-0.5 text-muted-foreground hover:bg-muted"
+          onClick={() => {
+            clearSamples()
+            resetRegions(projectSize)
+          }}
+        >
+          {t('tracker.actions.reset')}
+        </button>
+        <button
+          type="button"
+          data-testid="tracker-close"
+          className="rounded border border-border px-2 py-0.5 text-muted-foreground hover:bg-muted"
+          onClick={handleClose}
+        >
+          {t('tracker.actions.close')}
+        </button>
+        {lastConfidence !== null && (
+          <span data-testid="tracker-confidence" className="ml-auto text-muted-foreground">
+            {t('tracker.status.confidence', { percent: Math.round(lastConfidence * 100) })}
+          </span>
+        )}
+      </div>
     </div>
   )
 })

@@ -32,7 +32,7 @@
       "pyramidLevels": "金字塔层级",
       "maxIterations": "最大迭代次数",
       "minConfidence": "最小置信度",
-      "forwardBackwardThreshold": "往返误差上限",
+      "forwardBackwardThreshold": "漂移上限",
       "updateTemplate": "跟踪时更新模板",
       "gridCols": "网格列数",
       "gridRows": "网格行数",
@@ -47,6 +47,8 @@
       "trackForward": "向前跟踪",
       "perspectiveGrid": "网格",
       "apply": "应用",
+      "applyDisabledNoSamples": "应用前请先至少跟踪一帧",
+      "applyDisabledNoEffect": "应用前请先添加兼容效果（旋转扭曲、凸出等）",
       "reset": "重置",
       "close": "完成"
     },
