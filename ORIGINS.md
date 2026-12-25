@@ -257,6 +257,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/e2e-agent-project.mjs` | `v2` | CDP live check that a person can take over an agent-made project: camera keys, 3D layers, nested compositions and titles edited with mouse and keyboard, each one undo step, then save and reopen |
 | `desktop/scripts/e2e-rebuild-by-hand.mjs` | `v2` | CDP live check that a person can make again by hand a 3D scene an agent made: same values, same pictures |
 | `desktop/scripts/e2e-hand-preview.mjs` | `v2` | CDP live check that the preview shows what is stored during and after edits by hand, and during playback |
+| `desktop/scripts/e2e-3d-parity.mjs` | `v2` | CDP live check for 3D scene parity: glTF import and mesh-bounds picking, Camera Roll, live inspector readouts during drags, keyed lights, animated particle lanes, and tracker settings / effect-point binding |
 | `desktop/scripts/e2e-hand-preview-project.mjs` | `v2` | The project `e2e-hand-preview.mjs` opens |
 | `desktop/scripts/e2e-rebuild-reference.mjs` | `v2` | the scene of that check, taken from the shipped example film, and its terms of comparison |
 | `desktop/scripts/e2e-rebuild-steps.mjs` | `v2` | the gestures of that check, one function per part of the scene |
