@@ -6,7 +6,7 @@
 
 | Component | Where | License | Notice |
 |---|---|---|---|
-| FreeCut (`walterlow/freecut`) | `desktop/packages/editor-ui/src/` | MIT | `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt` (`Copyright (c) 2025 FreeCut`) |
+| FreeCut (`walterlow/freecut`) | `desktop/packages/editor-ui/src/` and `desktop/packages/editor-ui/public/moss-tts/` | MIT | `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt` (`Copyright (c) 2025 FreeCut`) |
 | Electron | Desktop runtime (`45.3.4`) | MIT | `LICENSE.electron.txt` / `LICENSES.chromium.html` in Electron dist |
 | wgpu / naga / glow | Rust GPU stack | MIT OR Apache-2.0 | Standard Cargo dependency notices |
 | cpal / rustfft | Rust audio & FFT | Apache-2.0 / MIT | Standard Cargo dependency notices |
@@ -18,6 +18,12 @@
 | "Beat This!" small (`beat_this_small.onnx`, `mel_spectrogram.onnx`) | Finds the beats and bars of a song in `editor-vision`, fetched by `scripts/fetch-beat-model.sh` (SHA-256 of each file pinned there) from `github.com/danigb/beat-this-rs`; `beat_this.rs` follows the windows and peak picking of that port | MIT (`Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria`; `Copyright (c) 2025 danigb`) | `LICENSE` copied beside the model in the app's `Resources/models/beat-this-small/` (`resources/models/beat-this-small/` on Windows) |
 | `ort` / `ort-sys` (`2.0.0-rc.15`) | Rust bindings to ONNX Runtime in `editor-vision`, built without download features (`load-dynamic`) | MIT OR Apache-2.0 | Standard Cargo dependency notices |
 | onnxruntime-web / `@huggingface/transformers` | In-browser ONNX inference in `editor-ui` | MIT / Apache-2.0 | Packaged headers; their Node-only `onnxruntime-node` and native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) are not in app bundles |
+
+## MOSS-TTS tokenizer
+
+The third-party components embedded in `desktop/packages/editor-ui/public/moss-tts/tokenizer_sandbox.js` retain their own terms. The bundle identifies `base64-js`, `ieee754`, `buffer` and the `@sctg/sentencepiece-js` wrapper. Its inline notices identify BSD-3-Clause for `ieee754` and MIT for `buffer`.
+
+The wrapper embeds a separate SentencePiece WebAssembly binary (486,317 bytes, SHA-256 `762f35161c22bb6561c2300dd6f32e5ab682025dc718fd6568c71d1730283619`). Multiple wrapper releases contain the same binary, so its digest alone cannot identify the wrapper version.
 
 ## Weak Copyleft / Shared Native Dependencies
 

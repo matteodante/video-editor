@@ -233,6 +233,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-types/` | `v2` | |
 | `crates/editor-types/src/blend.rs` | `freecut` | `studio/src/types/blend-modes.ts` (the names and their indices) |
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
+| `desktop/packages/editor-ui/public/moss-tts/` | `freecut` | Seven browser speech resources from FreeCut's `public/moss-tts/`. Local edits to `browser_model_store.js` and `moss_tts.worker.js` added download cancellation, progress reporting, cache checks and cleanup. See `THIRD_PARTY_NOTICES.md` for the upstream MIT notice and embedded tokenizer components. |
 | `desktop/apps/standalone/src/fonts/` | `v2` | Space Grotesk UI subset, SIL OFL 1.1 in the same folder |
 | `desktop/packages/electron-main/src/workspace-startup.ts` | `v2` | Workspace startup and bundled library selection |
 | `desktop/packages/electron-main/src/example-projects.ts`, `desktop/packages/electron-main/src/example-projects.test.ts` | `v2` | Staged example library installation, collision handling and recovery tests |
