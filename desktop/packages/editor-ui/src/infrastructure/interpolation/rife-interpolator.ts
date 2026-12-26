@@ -24,15 +24,12 @@
  * through verbatim and never synthesized. Only `0 < t < 1` is meaningful.
  */
 import { createLogger } from '@/shared/logging/logger'
-import { fetchOnnxModelBytes } from '@/shared/utils/onnx-model-cache'
+import { fetchOnnxModelBytes, RIFE_MODEL_URL } from '@/shared/utils/onnx-model-cache'
 import { getOrt, type OrtModule, type OrtSession } from '@/shared/utils/ort-runtime'
 import { planarRgbLength } from '@/shared/utils/planar-rgb'
 import { concatPlanarPair } from './frame-tensor'
 
 const logger = createLogger('RifeInterpolator')
-
-const RIFE_MODEL_URL =
-  'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/main/RIFE_fp32_timestep.onnx'
 
 const RIFE_MAX_RENDER_PIXELS = 1920 * 1088
 

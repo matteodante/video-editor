@@ -1,4 +1,12 @@
 export const ONNX_MODEL_CACHE_NAME = 'onnx-model-cache'
+export const RIFE_MODEL_URL =
+  'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/main/RIFE_fp32_timestep.onnx'
+export const SUPERTONIC_ASSETS_URL =
+  'https://huggingface.co/spaces/Supertone/supertonic-3/resolve/main/assets'
+
+export function isSupertonicAsset(url: string): boolean {
+  return url.startsWith(`${SUPERTONIC_ASSETS_URL}/`)
+}
 
 function getCacheStorage(): CacheStorage | null {
   if (typeof globalThis === 'undefined' || !('caches' in globalThis)) {

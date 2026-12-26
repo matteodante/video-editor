@@ -9,6 +9,8 @@ import {
   fetchOnnxModelBytes,
   fetchOnnxModelJson,
   ONNX_MODEL_CACHE_NAME,
+  SUPERTONIC_ASSETS_URL as MODEL_BASE_URL,
+  isSupertonicAsset,
 } from '@/shared/utils/onnx-model-cache'
 import { ORT_WASM_PATHS } from '@/shared/utils/ort-runtime'
 import { deleteCachedModelEntries } from '@/shared/utils/local-model-cache'
@@ -76,10 +78,8 @@ interface VoiceStyleTensors {
 const MODEL_LABEL = 'Supertonic 3'
 const MODEL_KEY = 'supertonic-3'
 const ESTIMATED_BYTES = 398_000_000
-const MODEL_BASE_URL = 'https://huggingface.co/spaces/Supertone/supertonic-3/resolve/main/assets'
 const ONNX_BASE_URL = `${MODEL_BASE_URL}/onnx`
 const VOICE_STYLE_BASE_URL = `${MODEL_BASE_URL}/voice_styles`
-const SUPERTONIC_MODEL_CACHE_FRAGMENT = '/supertonic-3/'
 const SUPERTONIC_ONNX_FILES = [
   'duration_predictor.onnx',
   'text_encoder.onnx',
@@ -581,9 +581,9 @@ class SupertonicTtsService {
 
       const cache = await cacheStorage.open(ONNX_MODEL_CACHE_NAME)
       const keys = await cache.keys()
-      const urls = keys.map((request) => request.url.toLowerCase())
+      const cachedUrls = new Set(keys.map((request) => request.url))
       return [...SUPERTONIC_ONNX_FILES, ...SUPERTONIC_ASSET_FILES].every((file) =>
-        urls.some((url) => url.endsWith(`/${file}`)),
+        cachedUrls.has(`${ONNX_BASE_URL}/${file}`),
       )
     } catch {
       return false
@@ -593,9 +593,7 @@ class SupertonicTtsService {
   private async deleteIncompleteModelCache(): Promise<void> {
     if (await this.isModelCached()) return
 
-    const removed = await deleteCachedModelEntries(ONNX_MODEL_CACHE_NAME, [
-      SUPERTONIC_MODEL_CACHE_FRAGMENT,
-    ])
+    const removed = await deleteCachedModelEntries(ONNX_MODEL_CACHE_NAME, isSupertonicAsset)
     if (removed > 0) {
       logger.info(`Removed ${removed} cached file(s) of the cancelled Supertonic download`)
     }

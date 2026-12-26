@@ -361,6 +361,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.test.ts` | `v2` | Vitest specs for the `layer` param picker |
 | `desktop/packages/editor-ui/src/features/effects/utils/effect-i18n.test.ts` | `v2` | Vitest specs for scoped effect labels and cross-layer effect locale completeness |
 | `desktop/packages/editor-ui/src/features/effects/components/layer-styles/` | `v2` | Layer Styles section: add menu of absent kinds, per-style switch, remove, colour, position and keyframable number rows, with render and locale specs |
+| `desktop/packages/editor-ui/src/shared/utils/test-model-cache-utils.ts` | `v2` | shared in-memory model cache fixture |
+| `desktop/packages/editor-ui/src/shared/utils/local-model-cache.test.ts` | `v2` | model cache inspection and scoped removal tests |
+| `desktop/packages/editor-ui/src/features/editor/services/supertonic-tts-service.test.ts` | `v2` | speech model availability and cancellation tests |
 | `desktop/packages/editor-ui/src/shared/utils/native-transcript.ts` | `v2` | stored transcripts as the engine reads them, engine pauses, and the transcription error kinds |
 | `desktop/packages/editor-ui/src/shared/utils/native-transcript.test.ts` | `v2` | Vitest specs for the transcript conversion and error kinds |
 | `desktop/packages/editor-ui/src/shared/utils/matroska-subtitles.test.ts` | `v2` | Vitest specs for Matroska unknown-size EBML streaming subtitle extraction |

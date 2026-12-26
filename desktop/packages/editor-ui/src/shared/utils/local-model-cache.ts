@@ -3,7 +3,7 @@ import {
   getMusicgenModelDefinition,
   type MusicgenModelId,
 } from './musicgen-models'
-import { ONNX_MODEL_CACHE_NAME } from './onnx-model-cache'
+import { isSupertonicAsset, ONNX_MODEL_CACHE_NAME, RIFE_MODEL_URL } from './onnx-model-cache'
 
 export const TRANSFORMERS_CACHE_NAME = 'transformers-cache'
 const WHISPER_CACHE_MATCH_FRAGMENTS = ['/onnx-community/whisper-']
@@ -21,12 +21,14 @@ type LocalModelCacheId =
   | 'rife'
   | `native:${string}`
 
+type ModelCacheMatcher = readonly string[] | ((url: string) => boolean)
+
 export interface LocalModelCacheDefinition {
   id: LocalModelCacheId
   label: string
   description: string
   cacheName: string
-  matchPathFragments?: string[]
+  match?: ModelCacheMatcher
   /** A browser copy only earlier versions downloaded; listed while it still takes space, so it can be cleared. */
   legacy?: boolean
 }
@@ -54,7 +56,7 @@ const MUSICGEN_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = MUSICGEN_M
       label: definition.label,
       description: `${definition.label} model files and tokenizers.`,
       cacheName: TRANSFORMERS_CACHE_NAME,
-      matchPathFragments: [...definition.cacheMatchFragments],
+      match: [...definition.cacheMatchFragments],
     }
   },
 )
@@ -65,7 +67,7 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     label: 'Whisper',
     description: 'Whisper ONNX files the browser transcription of earlier versions downloaded.',
     cacheName: TRANSFORMERS_CACHE_NAME,
-    matchPathFragments: WHISPER_CACHE_MATCH_FRAGMENTS,
+    match: WHISPER_CACHE_MATCH_FRAGMENTS,
     legacy: true,
   },
   {
@@ -73,14 +75,14 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     label: 'LFM',
     description: 'LFM 2.5 VL scene-captioning ONNX model files and processor assets.',
     cacheName: TRANSFORMERS_CACHE_NAME,
-    matchPathFragments: LFM_CACHE_MATCH_FRAGMENTS,
+    match: LFM_CACHE_MATCH_FRAGMENTS,
   },
   {
     id: 'gemma',
     label: 'Gemma',
     description: 'Gemma files the scene detection of earlier versions downloaded.',
     cacheName: TRANSFORMERS_CACHE_NAME,
-    matchPathFragments: ['/onnx-community/gemma-4-e4b-it-onnx/'],
+    match: ['/onnx-community/gemma-4-e4b-it-onnx/'],
     legacy: true,
   },
   ...MUSICGEN_MODEL_CACHE_DEFINITIONS,
@@ -89,14 +91,14 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     label: 'Kokoro TTS',
     description: 'Kokoro ONNX model weights and tokenizer files.',
     cacheName: TRANSFORMERS_CACHE_NAME,
-    matchPathFragments: KOKORO_TTS_CACHE_MATCH_FRAGMENTS,
+    match: KOKORO_TTS_CACHE_MATCH_FRAGMENTS,
   },
   {
     id: 'parakeet',
     label: 'Parakeet',
     description: 'Parakeet files the browser transcription of earlier versions downloaded.',
     cacheName: ONNX_MODEL_CACHE_NAME,
-    matchPathFragments: ['/parakeet-tdt-0.6b-v3-optimized-onnx/'],
+    match: ['/parakeet-tdt-0.6b-v3-optimized-onnx/'],
     legacy: true,
   },
   {
@@ -104,14 +106,14 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     label: 'Supertonic TTS',
     description: 'Supertonic TTS ONNX models, tokenizer configs, and voice styles.',
     cacheName: ONNX_MODEL_CACHE_NAME,
-    matchPathFragments: ['/supertonic-3/'],
+    match: isSupertonicAsset,
   },
   {
     id: 'rife',
     label: 'RIFE',
     description: 'RIFE frame interpolation model, used to render higher-frame-rate video.',
     cacheName: ONNX_MODEL_CACHE_NAME,
-    matchPathFragments: ['/RIFE_fp32_timestep/'],
+    match: (url) => url === RIFE_MODEL_URL,
   },
 ]
 
@@ -179,9 +181,15 @@ export function supportsLocalModelCacheInspection(): boolean {
   return getCacheStorage() !== null || Boolean(window.editorHost?.ai?.models)
 }
 
+function matchesCacheEntry(url: string, match: ModelCacheMatcher): boolean {
+  if (typeof match === 'function') return match(url)
+  const pathname = new URL(url).pathname.toLowerCase()
+  return match.some((fragment) => fragment.length > 0 && pathname.includes(fragment.toLowerCase()))
+}
+
 export async function hasCachedModelEntries(
   cacheName: string,
-  matchPathFragments: readonly string[],
+  match: readonly string[],
 ): Promise<boolean> {
   const cacheStorage = getCacheStorage()
   if (!cacheStorage) return false
@@ -195,10 +203,7 @@ export async function hasCachedModelEntries(
 
     const cache = await cacheStorage.open(cacheName)
     const requests = await cache.keys()
-    return requests.some((request) => {
-      const requestUrl = request.url.toLowerCase()
-      return matchPathFragments.some((fragment) => requestUrl.includes(fragment))
-    })
+    return requests.some((request) => matchesCacheEntry(request.url, match))
   } catch {
     return false
   }
@@ -206,7 +211,7 @@ export async function hasCachedModelEntries(
 
 export async function deleteCachedModelEntries(
   cacheName: string,
-  matchPathFragments: readonly string[],
+  match: ModelCacheMatcher,
 ): Promise<number> {
   const cacheStorage = getCacheStorage()
   if (!cacheStorage) return 0
@@ -220,10 +225,9 @@ export async function deleteCachedModelEntries(
 
     const cache = await cacheStorage.open(cacheName)
     const requests = await cache.keys()
-    const matchingRequests = requests.filter((request) => {
-      const requestUrl = request.url.toLowerCase()
-      return matchPathFragments.some((fragment) => requestUrl.includes(fragment))
-    })
+    const matchingRequests = requests.filter((request) =>
+      matchesCacheEntry(request.url, match),
+    )
 
     const results = await Promise.all(matchingRequests.map((request) => cache.delete(request)))
     return results.filter(Boolean).length
@@ -236,12 +240,7 @@ function matchesDefinitionRequest(
   definition: LocalModelCacheDefinition,
   request: Request,
 ): boolean {
-  if (!definition.matchPathFragments || definition.matchPathFragments.length === 0) {
-    return true
-  }
-
-  const requestUrl = request.url.toLowerCase()
-  return definition.matchPathFragments.some((fragment) => requestUrl.includes(fragment))
+  return definition.match !== undefined && matchesCacheEntry(request.url, definition.match)
 }
 
 async function inspectLocalModelCache(
@@ -413,10 +412,6 @@ export async function clearLocalModelCache(
   const cacheStorage = getCacheStorage()
   if (!cacheStorage) {
     return false
-  }
-
-  if (!definition.matchPathFragments || definition.matchPathFragments.length === 0) {
-    return cacheStorage.delete(definition.cacheName)
   }
 
   const hasMethod = 'has' in cacheStorage && typeof cacheStorage.has === 'function'
