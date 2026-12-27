@@ -145,6 +145,7 @@ pub(in crate::commands) fn apply_inverse(
             old_from,
             old_duration,
             old_clip,
+            old_audio_speed,
             old_embedded_audio_source_start,
             old_audio_source_start,
         } => {
@@ -155,6 +156,7 @@ pub(in crate::commands) fn apply_inverse(
                 *old_from,
                 *old_duration,
                 old_clip.as_deref(),
+                *old_audio_speed,
                 *old_embedded_audio_source_start,
                 *old_audio_source_start,
             )?;

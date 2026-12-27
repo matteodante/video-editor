@@ -393,7 +393,7 @@ export const AiPanel = memo(function AiPanel() {
   }, [musicModel, t, isMusicGenerating])
 
   useEffect(() => {
-    setStoredTtsEngine(ttsEngine)
+    if (hasTtsEngine()) setStoredTtsEngine(ttsEngine)
   }, [ttsEngine])
 
   const isKokoroSupported = kokoroTtsService.isSupported()

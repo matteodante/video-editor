@@ -1,4 +1,4 @@
-import { featureEnabled, configureTransformers } from '@/shared/utils/host-policy'
+import { featureEnabled, configureTransformers, offlineOnly } from '@/shared/utils/host-policy'
 import {
   DEFAULT_MUSICGEN_MODEL,
   getMusicgenMaxNewTokens,
@@ -173,7 +173,8 @@ class MusicgenService {
       const module = await this.getModule()
       const config = getMusicgenModelDefinition(model)
       const cached = await this.isModelCached(model)
-      const loadVerb = cached ? 'Loading' : 'Downloading'
+      const offline = offlineOnly()
+      const loadVerb = cached || offline ? 'Loading' : 'Downloading'
       const downloadCache: DownloadProgressCache = new Map()
 
       onProgress?.('Loading MusicGen tokenizer...')
@@ -182,7 +183,9 @@ class MusicgenService {
       onProgress?.(
         cached
           ? `Loading ${config.label} from cache...`
-          : `Downloading ${config.label} (${config.downloadLabel})...`,
+          : offline
+            ? `Loading ${config.label}...`
+            : `Downloading ${config.label} (${config.downloadLabel})...`,
       )
       const runtimeModel = await module.MusicgenForConditionalGeneration.from_pretrained(
         config.modelId,

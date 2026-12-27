@@ -443,3 +443,262 @@ fn trim_item_nested_rate_bounds_speed_curve_rejection_and_rollback() {
     }
     assert_eq!(ramp.to_json().expect("ramp unchanged"), ramp_snap);
 }
+
+#[test]
+fn trim_item_reverse_step_gt_1_to_frame_zero_and_shrinking_oob_clips() {
+    // 1. Reverse clip with step = 2 (60fps in 30fps): extending tail or slipping down to
+    // rendered frame 0 (last_pos = 1 > 0 even though next_bottom = -1 < 0) succeeds.
+    let step2_doc = r#"{
+        "schemaVersion": "2.1", "id": "p-rev-step2", "name": "RevStep2",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t", "kind": "video", "order": 0, "visible": true }],
+            "items": [{
+                "id": "v", "type": "video", "trackId": "t", "mediaId": "m",
+                "sourceWidth": 640, "sourceHeight": 360, "sourceFps": 60,
+                "sourceDuration": 100, "sourceStart": 1, "sourceEnd": 11,
+                "from": 10, "durationInFrames": 5, "isReversed": true,
+                "embeddedAudioMuted": true
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let frames_of = |p: &Project, from: i64, dur: i64| -> Vec<i64> {
+        let Content::Video { clip, .. } = &p.timeline.layer("v").expect("v").content else {
+            panic!("video");
+        };
+        (from..from + dur)
+            .map(|t| source_frame(clip, t, p.fps))
+            .collect()
+    };
+
+    let mut ext = Session::from_json(step2_doc, 1).expect("open step2");
+    assert_eq!(frames_of(ext.project(), 10, 5), vec![10, 8, 6, 4, 2]);
+    ext.apply(trim_cmd(None, "v", 10, 6, -2.0), None)
+        .expect("reverse tail extend to frame 0");
+    assert_eq!(frames_of(ext.project(), 10, 6), vec![10, 8, 6, 4, 2, 0]);
+    let saved = ext.saved_project_json(None, None).expect("save");
+    assert_eq!(
+        frames_of(&Project::parse(&saved).expect("parse"), 10, 6),
+        vec![10, 8, 6, 4, 2, 0]
+    );
+    ext.undo(None).expect("undo");
+    assert_eq!(frames_of(ext.project(), 10, 5), vec![10, 8, 6, 4, 2]);
+
+    // Extending one more frame past frame 0 (last_pos = -1 <= 0) must still reject.
+    assert!(matches!(
+        ext.apply(trim_cmd(None, "v", 10, 7, -4.0), None),
+        Err(SessionError::Invalid { .. })
+    ));
+
+    // Slip down by -2.0 to render frame 0 as the last frame.
+    let mut slip = Session::from_json(step2_doc, 1).expect("open slip");
+    slip.apply(trim_cmd(None, "v", 10, 5, -2.0), None)
+        .expect("reverse slip to frame 0");
+    assert_eq!(frames_of(slip.project(), 10, 5), vec![8, 6, 4, 2, 0]);
+    slip.undo(None).expect("undo slip");
+    assert_eq!(frames_of(slip.project(), 10, 5), vec![10, 8, 6, 4, 2]);
+
+    // 2. Shrinking already-OOB reverse clips (both tail-OOB and head-OOB) succeeds,
+    // while extending further out of bounds still rejects.
+    let tail_oob_doc = r#"{
+        "schemaVersion": "2.1", "id": "p-tail-oob", "name": "TailOob",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t", "kind": "video", "order": 0, "visible": true }],
+            "items": [{
+                "id": "v", "type": "video", "trackId": "t", "mediaId": "m",
+                "sourceWidth": 640, "sourceHeight": 360, "sourceFps": 30,
+                "sourceDuration": 100, "sourceStart": 0, "sourceEnd": 5,
+                "from": 0, "durationInFrames": 10, "isReversed": true,
+                "embeddedAudioMuted": true
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let mut tail_oob = Session::from_json(tail_oob_doc, 1).expect("open tail oob");
+    assert!(matches!(
+        tail_oob.apply(trim_cmd(None, "v", 0, 11, -1.0), None),
+        Err(SessionError::Invalid { .. })
+    ));
+    tail_oob
+        .apply(trim_cmd(None, "v", 0, 7, 3.0), None)
+        .expect("shrink tail of already tail-OOB reverse clip");
+    assert_eq!(video_timing(&tail_oob, "v"), (Some(0.0), Some(5.0)));
+    tail_oob
+        .apply(trim_cmd(None, "v", 1, 6, 0.0), None)
+        .expect("shrink head of already tail-OOB reverse clip");
+    assert_eq!(video_timing(&tail_oob, "v"), (Some(0.0), Some(4.0)));
+
+    let head_oob_doc = r#"{
+        "schemaVersion": "2.1", "id": "p-head-oob", "name": "HeadOob",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t", "kind": "video", "order": 0, "visible": true }],
+            "items": [{
+                "id": "v", "type": "video", "trackId": "t", "mediaId": "m",
+                "sourceWidth": 640, "sourceHeight": 360, "sourceFps": 30,
+                "sourceDuration": 100, "sourceStart": 90, "sourceEnd": 110,
+                "from": 0, "durationInFrames": 20, "isReversed": true,
+                "embeddedAudioMuted": true
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let mut head_oob = Session::from_json(head_oob_doc, 1).expect("open head oob");
+    assert!(matches!(
+        head_oob.apply(trim_cmd(None, "v", 0, 22, 0.0), None),
+        Err(SessionError::Invalid { .. })
+    ));
+    head_oob
+        .apply(trim_cmd(None, "v", 5, 15, 0.0), None)
+        .expect("shrink head of already head-OOB reverse clip");
+    assert_eq!(video_timing(&head_oob, "v"), (Some(90.0), Some(105.0)));
+    head_oob
+        .apply(trim_cmd(None, "v", 5, 12, 3.0), None)
+        .expect("shrink tail of already head-OOB reverse clip");
+    assert_eq!(video_timing(&head_oob, "v"), (Some(93.0), Some(105.0)));
+}
+
+#[test]
+fn trim_item_constant_speed_curve_and_audio_item_bounds_round_trip() {
+    // 1. Constant-speed speedCurve normalizes to plain speed & clears speedCurve, using
+    // the curve's constant speed for step and restoring cleanly on undo/redo.
+    let const_curve_doc = r#"{
+        "schemaVersion": "2.1", "id": "p-const-curve", "name": "ConstCurve",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "media": { "m": "clip.mp4" },
+        "timeline": {
+            "tracks": [{ "id": "t", "kind": "video", "order": 0, "visible": true }],
+            "items": [{
+                "id": "v", "type": "video", "trackId": "t", "mediaId": "m",
+                "src": "clip.mp4", "audioSrc": "embedded", "embeddedAudioMuted": true,
+                "sourceWidth": 640, "sourceHeight": 360, "sourceFps": 30,
+                "sourceDuration": 300, "sourceStart": 10, "sourceEnd": 130, "speed": 1.0,
+                "from": 0, "durationInFrames": 60,
+                "speedCurve": { "keys": [{ "frame": 0, "speed": 2.0 }, { "frame": 60, "speed": 2.0 }] }
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let mut cs = Session::from_json(const_curve_doc, 1).expect("open const curve");
+    let before_json = cs.saved_project_json(None, None).expect("save before");
+    cs.apply(trim_cmd(None, "v", 0, 30, 4.0), None)
+        .expect("trim constant-speed curve");
+    let inspect = |p: &Project| {
+        let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &p.timeline.layer("v").expect("v").content
+        else {
+            panic!("video");
+        };
+        (
+            clip.timing.source_start,
+            clip.timing.source_end,
+            clip.timing.speed,
+            clip.timing.speed_curve.is_some(),
+            embedded_audio.speed,
+            embedded_audio.source_start_exact,
+        )
+    };
+    let after = inspect(cs.project());
+    assert_eq!(after, (Some(14.0), Some(74.0), Some(2.0), false, 2.0, 14.0));
+    let saved_after = cs.saved_project_json(None, None).expect("save after");
+    assert_eq!(
+        inspect(&Project::parse(&saved_after).expect("parse")),
+        after
+    );
+
+    cs.undo(None).expect("undo const curve");
+    let restored = inspect(cs.project());
+    assert_eq!(
+        restored,
+        (Some(10.0), Some(130.0), Some(1.0), true, 1.0, 10.0)
+    );
+    assert_eq!(
+        inspect(&Project::parse(&before_json).expect("parse before")),
+        restored
+    );
+    cs.redo(None).expect("redo const curve");
+    assert_eq!(inspect(cs.project()), after);
+
+    // 2. AudioItem: forward, reverse, bounds, FRAME_LIMIT, save/reload, undo/redo.
+    let audio_doc = r#"{
+        "schemaVersion": "2.1", "id": "p-audio", "name": "AudioTrim",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "media": { "m": "track.wav" },
+        "timeline": {
+            "tracks": [{ "id": "a1", "kind": "audio", "order": 0, "visible": true }],
+            "items": [
+                {
+                    "id": "af", "type": "audio", "trackId": "a1", "mediaId": "m",
+                    "src": "track.wav", "sourceFps": 30, "sourceStart": 10,
+                    "from": 5, "durationInFrames": 20, "isReversed": false
+                },
+                {
+                    "id": "ar", "type": "audio", "trackId": "a1", "mediaId": "m",
+                    "src": "track.wav", "sourceFps": 30, "sourceStart": 10,
+                    "from": 40, "durationInFrames": 20, "isReversed": true
+                }
+            ],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let mut audio = Session::from_json(audio_doc, 1).expect("open audio");
+    let read_audio = |p: &Project, id: &str| {
+        let a = p.timeline.audio.iter().find(|x| x.id == id).expect("audio");
+        (
+            a.from,
+            a.duration_in_frames,
+            a.source_start,
+            a.source_start_exact,
+        )
+    };
+
+    // Forward head trim with fractional delta + undo/redo + save/parse.
+    audio
+        .apply(trim_cmd(None, "af", 8, 17, 2.5), None)
+        .expect("forward audio trim");
+    assert_eq!(read_audio(audio.project(), "af"), (8, 17, 12, 12.5));
+    let saved_audio = audio.saved_project_json(None, None).expect("save audio");
+    assert_eq!(
+        read_audio(&Project::parse(&saved_audio).expect("parse audio"), "af"),
+        (8, 17, 12, 12.5)
+    );
+    audio.undo(None).expect("undo af");
+    assert_eq!(read_audio(audio.project(), "af"), (5, 20, 10, 10.0));
+    audio.redo(None).expect("redo af");
+    assert_eq!(read_audio(audio.project(), "af"), (8, 17, 12, 12.5));
+
+    // Reversed audio end trim (positive delta) & start trim (0 delta) + undo/redo.
+    audio
+        .apply(trim_cmd(None, "ar", 40, 15, 3.25), None)
+        .expect("reversed audio end trim");
+    assert_eq!(read_audio(audio.project(), "ar"), (40, 15, 13, 13.25));
+    audio
+        .apply(trim_cmd(None, "ar", 44, 11, 0.0), None)
+        .expect("reversed audio start trim");
+    assert_eq!(read_audio(audio.project(), "ar"), (44, 11, 13, 13.25));
+    audio.undo(None).expect("undo ar start");
+    assert_eq!(read_audio(audio.project(), "ar"), (40, 15, 13, 13.25));
+    audio.undo(None).expect("undo ar end");
+    assert_eq!(read_audio(audio.project(), "ar"), (40, 20, 10, 10.0));
+
+    // Audio bounds & FRAME_LIMIT rejections leave state unchanged.
+    let snap = audio.to_json().expect("audio snap");
+    let rev = audio.revision();
+    for bad in [
+        trim_cmd(None, "af", 8, 17, -50.0),
+        trim_cmd(None, "af", 8, 17, 1e30),
+        trim_cmd(None, "af", 8, (1_i64 << 48) + 1, 0.0),
+    ] {
+        assert!(matches!(
+            audio.apply(bad, None),
+            Err(SessionError::Invalid { .. })
+        ));
+        assert_eq!(audio.to_json().expect("audio unchanged"), snap);
+        assert_eq!(audio.revision(), rev);
+    }
+}

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { withLocalModelPacks } from './local-model-packs'
 import type { Dialog, IpcMain } from 'electron'
@@ -710,12 +711,86 @@ describe('offline model packs', () => {
     const get = (file: string) => serve(new Request('editor://app/__local_models/' + file))
     const result = await get(key)
     expect(result.headers.get('Content-Length')).toBe('4')
+    expect(result.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin')
     expect(await result.text()).toBe('good')
-    expect((await get(disabled)).status).toBe(404)
+    const deniedRes = await get(disabled)
+    expect(deniedRes.status).toBe(404)
+    expect(deniedRes.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin')
     expect((await get(repo + '/unknown.json')).status).toBe(404)
+    expect((await get('toString')).status).toBe(404)
+    expect((await get('constructor')).status).toBe(404)
     await fs.symlink(path.join(localModelsDir, key), path.join(localModelsDir, link))
     expect((await get(link)).status).toBe(404)
     await fs.writeFile(path.join(localModelsDir, key), 'fake')
     expect((await get(key)).status).toBe(404)
+  })
+
+  it('rejects non-GET/HEAD, serves HEAD, blocks kokoro/moss offline, and rejects FIFOs', async () => {
+    const localModelsDir = path.join(tmp, 'packs-h2')
+    const [key, kokoro, moss, fifo] = [
+      'Xenova/clip-vit-base-patch32/config.json', 'onnx-community/kokoro-82m-v1.0-onnx/config.json',
+      'openmoss-team/moss-tts-nano-100m-onnx/config.json', 'Xenova/clip-vit-base-patch32/pipe.bin',
+    ]
+    for (const file of [key, kokoro, moss]) {
+      await fs.mkdir(path.dirname(path.join(localModelsDir, file)), { recursive: true })
+      await fs.writeFile(path.join(localModelsDir, file), 'good')
+    }
+    if (process.platform !== 'win32') execFileSync('mkfifo', [path.join(localModelsDir, fifo)])
+    const serve = withLocalModelPacks({
+      offlineOnly: true, modelsRoot: path.join(tmp, 'u'), bundledModelsDir: path.join(tmp, 'b'),
+      localModelsDir, localModelSha256: { [key]: sha256, [kokoro]: sha256, [moss]: sha256, [fifo]: sha256 },
+    }, () => new Response('ui'))
+    const req = (file: string, method = 'GET') => serve(new Request('editor://app/__local_models/' + file, { method }))
+    const head = await req(key, 'HEAD')
+    expect([head.status, head.headers.get('Content-Length'), head.headers.get('Content-Type'),
+      head.headers.get('Cross-Origin-Resource-Policy'), await head.text()])
+      .toEqual([200, '4', 'application/json', 'same-origin', ''])
+    const post = await req(key, 'POST')
+    expect([post.status, post.headers.get('Allow'), post.headers.get('Cross-Origin-Resource-Policy')])
+      .toEqual([405, 'GET, HEAD', 'same-origin'])
+    expect([(await req(kokoro)).status, (await req(moss)).status]).toEqual([404, 404])
+    if (process.platform !== 'win32') {
+      const fifoRes = await req(fifo)
+      expect([fifoRes.status, fifoRes.headers.get('Cross-Origin-Resource-Policy')]).toEqual([404, 'same-origin'])
+    }
+  })
+  it('prevents post-verification TOCTOU and leaks zero FileHandles on unconsumed large GETs', async () => {
+    const localModelsDir = path.join(tmp, 'packs-toctou')
+    const [smallKey, largeKey] = ['Xenova/clip-vit-base-patch32/small.json', 'Xenova/clip-vit-base-patch32/large.onnx']
+    const [smallPath, largePath] = [path.join(localModelsDir, smallKey), path.join(localModelsDir, largeKey)]
+    const largeBuf = Buffer.alloc(4 * 1024 * 1024 + 64, 0x41)
+    const largeSha = createHash('sha256').update(largeBuf).digest('hex')
+    await fs.mkdir(path.dirname(smallPath), { recursive: true })
+    await fs.writeFile(smallPath, 'good')
+    await fs.writeFile(largePath, largeBuf)
+    const serve = withLocalModelPacks({
+      offlineOnly: true, modelsRoot: path.join(tmp, 'u'), bundledModelsDir: path.join(tmp, 'b'),
+      localModelsDir, localModelSha256: { [smallKey]: sha256, [largeKey]: largeSha },
+    }, () => new Response('ui'))
+    const get = (file: string) => serve(new Request('editor://app/__local_models/' + file))
+    const smallRes = await get(smallKey)
+    await fs.writeFile(smallPath, 'evil')
+    expect(await smallRes.text()).toBe('good')
+    const warnings: string[] = []
+    const onWarn = (w: Error & { code?: string }) => warnings.push(w.code ?? w.message)
+    process.on('warning', onWarn)
+    try {
+      const fdCount = async () => (process.platform !== 'win32' ? (await fs.readdir('/dev/fd')).length : 0)
+      const fdsBefore = await fdCount()
+      for (let i = 0; i < 8; i += 1) {
+        const res = await get(largeKey)
+        expect([res.status, res.headers.get('Content-Length')]).toEqual([200, String(largeBuf.length)])
+      }
+      expect(await fdCount()).toBeLessThanOrEqual(fdsBefore + 1)
+      expect((await (await get(largeKey)).arrayBuffer()).byteLength).toBe(largeBuf.length)
+      const reader = (await get(largeKey)).body!.getReader()
+      expect((await reader.read()).done).toBe(false)
+      const fh = await fs.open(largePath, 'r+')
+      try { await fh.write(Buffer.from([0x42]), 0, 1, largeBuf.length - 1) } finally { await fh.close() }
+      await expect((async () => { while (!(await reader.read()).done) {} })()).rejects.toThrow(/checksum|changed/)
+      expect(warnings.filter((w) => w.includes('DEP0137'))).toEqual([])
+    } finally {
+      process.off('warning', onWarn)
+    }
   })
 })

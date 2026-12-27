@@ -1,4 +1,4 @@
-import { featureEnabled } from '@/shared/utils/host-policy'
+import { featureEnabled, offlineOnly } from '@/shared/utils/host-policy'
 import { createLogger } from '@/shared/logging/logger'
 import { sanitizeAiOutputFileNameSegment } from '@/shared/utils/ai-output-filename'
 import {
@@ -690,8 +690,9 @@ class SupertonicTtsService {
         totalBytes += entry.total
       }
       if (totalBytes > 0) {
+        const loadVerb = offlineOnly() ? 'Loading' : 'Downloading'
         onProgress?.(
-          `Downloading Supertonic models (${Math.round((loaded / totalBytes) * 100)}%)...`,
+          `${loadVerb} Supertonic models (${Math.round((loaded / totalBytes) * 100)}%)...`,
           Math.min(0.99, loaded / totalBytes),
         )
       }

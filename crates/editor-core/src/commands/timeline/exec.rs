@@ -310,6 +310,7 @@ pub(in crate::commands) fn exec(
                 old_from: undo.old_from,
                 old_duration: undo.old_duration,
                 old_clip: undo.old_clip,
+                old_audio_speed: undo.old_audio_speed,
                 old_embedded_audio_source_start: undo.old_embedded_audio_source_start,
                 old_audio_source_start: undo.old_audio_source_start,
             })

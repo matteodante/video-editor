@@ -11,7 +11,13 @@ import { musicgenService } from '@/features/editor/services/musicgen-service'
 import { scoreFillerRangesWithClap } from '@/features/timeline/utils/filler-audio-confidence'
 
 vi.mock('@/shared/utils/ort-runtime', () => ({
-  getOrt: async () => ({}), TRANSFORMERS_WASM_PATHS: { mjs: '/ort.mjs', wasm: '/ort.wasm' },
+  getOrt: async () => ({}),
+  ORT_WASM_PATHS: { mjs: '/ort.mjs', wasm: '/ort.wasm' },
+  TRANSFORMERS_WASM_PATHS: { mjs: '/ort.mjs', wasm: '/ort.wasm' },
+}))
+vi.mock('onnxruntime-web', () => ({
+  env: { wasm: {} },
+  InferenceSession: { create: vi.fn(async () => { throw new Error('stop') }) },
 }))
 vi.mock('@/features/timeline/deps/composition-runtime', () => ({}))
 vi.mock('@/features/timeline/deps/media-library-resolver', () => ({}))
@@ -83,6 +89,42 @@ describe('host network policy', () => {
     vi.stubGlobal('localStorage', { getItem: () => 'kokoro' })
     expect(getStoredTtsEngine()).toBe('supertonic')
   })
+  it('uses Loading instead of Downloading progress wording when offlineOnly is true', async () => {
+    host(true)
+    vi.stubGlobal('navigator', { gpu: {}, userAgent: '' })
+    const stages: string[] = []
+    const supertonicNetwork = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.endsWith('.json')) return new Response('{}', { status: 200 })
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'Content-Length': '4' },
+      })
+    })
+    vi.stubGlobal('fetch', supertonicNetwork)
+    await expect(supertonicTtsService.generateSpeechFile({
+      text: 'hello', voice: 'M3', language: 'en', speed: 1,
+      onProgress: (stage) => stages.push(stage),
+    })).rejects.toThrow('stop')
+    expect(stages.some((s) => s.startsWith('Loading Supertonic models ('))).toBe(true)
+    expect(stages.some((s) => s.includes('Downloading'))).toBe(false)
+
+    const musicStages: string[] = []
+    const { AutoTokenizer, MusicgenForConditionalGeneration } = await import('@huggingface/transformers')
+    vi.spyOn(AutoTokenizer, 'from_pretrained').mockResolvedValue((() => ({})) as never)
+    vi.spyOn(MusicgenForConditionalGeneration, 'from_pretrained').mockImplementation(
+      (async (_id: string, opts?: { progress_callback?: (info: Record<string, unknown>) => void }) => {
+        opts?.progress_callback?.({ status: 'progress', file: 'model.onnx', loaded: 5, total: 10 })
+        throw new Error('stop')
+      }) as never,
+    )
+    await expect(musicgenService.generateMusicFile({
+      prompt: 'calm', durationSeconds: 2,
+      onProgress: (stage) => musicStages.push(stage),
+    })).rejects.toThrow('stop')
+    expect(musicStages.some((s) => s.startsWith('Loading ') && s.includes('(50%)'))).toBe(true)
+    expect(musicStages.some((s) => s.includes('Downloading'))).toBe(false)
+  })
 })
 
 describe('offline Transformers workers', () => {
@@ -117,6 +159,60 @@ describe('offline Transformers workers', () => {
       expect(network.mock.calls.length).toBeGreaterThan(0)
       for (const [url, init] of network.mock.calls) {
         expect(String(url).startsWith('/__local_models/' + repo + '/')).toBe(true)
+        expect(new Headers(init?.headers).has('Range')).toBe(false)
+      }
+    } finally {
+      Object.assign(env, original)
+    }
+  })
+
+  it('continues serving only local files with zero Range headers after 200 hits for config.json and tokenizer_config.json', async () => {
+    const repo = 'Xenova/all-MiniLM-L6-v2'
+    const prefix = `/__local_models/${repo}/`
+    host(true)
+    const options = modelWorkerOptions()
+    vi.stubGlobal('window', undefined)
+    const postMessage = vi.fn()
+    const addEventListener = vi.fn()
+    vi.stubGlobal('self', { ...options, postMessage, addEventListener })
+    const hits: string[] = []
+    const network = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (!url.startsWith(prefix) || new Headers(init?.headers).has('Range')) {
+        throw new Error('external request or range probe')
+      }
+      const rel = url.slice(prefix.length)
+      if (rel === 'config.json') {
+        hits.push(rel)
+        return new Response(JSON.stringify({ model_type: 'bert', architectures: ['BertModel'] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (rel === 'tokenizer_config.json') {
+        hits.push(rel)
+        return new Response(JSON.stringify({ tokenizer_class: 'BertTokenizer' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(null, { status: 404 })
+    })
+    vi.stubGlobal('fetch', network)
+    vi.resetModules()
+    const { env } = await import('@huggingface/transformers')
+    const original = { useFS: env.useFS, useFSCache: env.useFSCache, fetch: env.fetch,
+      allowRemoteModels: env.allowRemoteModels, allowLocalModels: env.allowLocalModels,
+      localModelPath: env.localModelPath, useBrowserCache: env.useBrowserCache }
+    try {
+      Object.assign(env, { useFS: false, useFSCache: false, fetch: network })
+      await import('@/infrastructure/analysis/embeddings/embeddings-worker')
+      addEventListener.mock.calls[0]![1]({ data: { type: 'init' } })
+      await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })))
+      expect(hits).toEqual(expect.arrayContaining(['config.json', 'tokenizer_config.json']))
+      expect(network.mock.calls.length).toBeGreaterThan(2)
+      for (const [url, init] of network.mock.calls) {
+        expect(String(url).startsWith(prefix)).toBe(true)
         expect(new Headers(init?.headers).has('Range')).toBe(false)
       }
     } finally {

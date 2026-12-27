@@ -553,6 +553,7 @@ pub(super) struct TrimUndo {
     pub(super) old_from: i64,
     pub(super) old_duration: i64,
     pub(super) old_clip: Option<Box<VideoClip>>,
+    pub(super) old_audio_speed: Option<f64>,
     pub(super) old_embedded_audio_source_start: Option<f64>,
     pub(super) old_audio_source_start: Option<(i64, f64)>,
 }
@@ -569,6 +570,7 @@ pub(super) fn trim_item(
         let old_from = l.from;
         let old_duration = l.duration_in_frames;
         let mut old_clip = None;
+        let mut old_audio_speed = None;
         let mut old_embedded_audio_source_start = None;
         if let Content::Video {
             clip,
@@ -577,6 +579,7 @@ pub(super) fn trim_item(
         } = &mut l.content
         {
             let saved_clip = clip.clone();
+            let saved_audio_speed = embedded_audio.speed;
             let saved_ea_ss = embedded_audio.source_start_exact;
             crate::commands::nle_trim::trim_video(
                 clip,
@@ -590,6 +593,7 @@ pub(super) fn trim_item(
             clip.from = new_from;
             clip.span_from = new_from;
             old_clip = Some(Box::new(saved_clip));
+            old_audio_speed = Some(saved_audio_speed);
             old_embedded_audio_source_start = Some(saved_ea_ss);
         }
         l.from = new_from;
@@ -598,6 +602,7 @@ pub(super) fn trim_item(
             old_from,
             old_duration,
             old_clip,
+            old_audio_speed,
             old_embedded_audio_source_start,
             old_audio_source_start: None,
         });
@@ -607,6 +612,14 @@ pub(super) fn trim_item(
         let old_duration = a.duration_in_frames;
         let old_audio_ss = (a.source_start, a.source_start_exact);
         if new_duration != old_duration || source_start_delta != 0.0 {
+            if new_duration > crate::commands::nle_trim::FRAME_LIMIT {
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "audio item `{item_id}` duration {new_duration} exceeds frame limit {}",
+                        crate::commands::nle_trim::FRAME_LIMIT
+                    ),
+                });
+            }
             let next_ss = a.source_start_exact + source_start_delta;
             if !next_ss.is_finite() || next_ss.floor() >= i64::MAX as f64 || next_ss < -1e-9 {
                 return Err(SessionError::Invalid {
@@ -623,6 +636,7 @@ pub(super) fn trim_item(
             old_from,
             old_duration,
             old_clip: None,
+            old_audio_speed: None,
             old_embedded_audio_source_start: None,
             old_audio_source_start: Some(old_audio_ss),
         });
@@ -632,12 +646,14 @@ pub(super) fn trim_item(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn restore_trimmed_item(
     tl: &mut Timeline,
     item_id: &str,
     old_from: i64,
     old_duration: i64,
     old_clip: Option<&VideoClip>,
+    old_audio_speed: Option<f64>,
     old_embedded_audio_source_start: Option<f64>,
     old_audio_ss: Option<(i64, f64)>,
 ) -> Result<(), SessionError> {
@@ -652,6 +668,9 @@ pub(super) fn restore_trimmed_item(
         {
             if let Some(original) = old_clip {
                 clip.clone_from(original);
+            }
+            if let Some(speed) = old_audio_speed {
+                embedded_audio.speed = speed;
             }
             if let Some(ea_ss) = old_embedded_audio_source_start {
                 embedded_audio.source_start_exact = ea_ss;

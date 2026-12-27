@@ -51,6 +51,7 @@ pub(crate) use transitions::NleUndo;
 
 pub(super) use editorial::scale_item_keyframes;
 pub(super) use transitions::{repair_cut_transitions, repair_timeline_transitions};
+pub(super) use types::FRAME_LIMIT;
 pub(super) use window::{retime_composition, retime_video};
 
 use num_traits::Signed;
@@ -66,9 +67,7 @@ use plans::{
 };
 use slide::plan_slide;
 use transitions::commit;
-use types::{
-    Ctx, FRAME_LIMIT, MAX_SAFE_INTEGER, floor_i64, frac, invalid, known_length, not_found, rate_of,
-};
+use types::{Ctx, MAX_SAFE_INTEGER, floor_i64, frac, invalid, known_length, not_found, rate_of};
 use window::{set_video_frames, video_window, write_video_reversed, write_video_start};
 
 use super::timeline::recompute_timeline_derived;
@@ -499,30 +498,44 @@ pub(super) fn trim_video(
     }
     let rate = rate_of(fps, "the composition fps")?;
     let window = video_window(clip, rate, id)?;
-    if window.curve.is_some() {
-        return Err(invalid(format!(
-            "clip `{id}` has a speed curve; use `edgeTrim` or `slipTrim` instead of `trimItem`"
-        )));
-    }
+    let constant_curve_speed = match window.curve {
+        Some(curve) => match curve.constant_speed() {
+            Some(speed) => Some(speed),
+            None => {
+                return Err(invalid(format!(
+                    "clip `{id}` has a speed curve; use `edgeTrim` or `slipTrim` instead of `trimItem`"
+                )));
+            }
+        },
+        None => None,
+    };
     let delta = signed_source_delta(source_start_delta, id)?;
     let step = window.step_at(0);
+    if !step.num.is_positive() {
+        return Err(invalid(format!("clip `{id}` has speed too small to edit")));
+    }
     let has_explicit_end = clip.timing.source_end.is_some();
     let mut next_clip = clip.clone();
     let mut next_audio = embedded_audio.clone();
+    if let Some(const_speed) = constant_curve_speed {
+        next_clip.timing.speed = Some(const_speed);
+        next_clip.timing.speed_curve = None;
+        next_audio.speed = const_speed;
+    }
     if window.reversed {
+        let old_bottom = window.anchor.sub(&step.mul(&frac(old_frames)));
         let delta_frames = frac(new_frames).sub(&frac(old_frames));
         let next_end = window.anchor.add(&delta).add(&step.mul(&delta_frames));
         let next_bottom = next_end.sub(&step.mul(&frac(new_frames)));
         let last_pos = next_end.sub(&step.mul(&frac(new_frames - 1)));
-        if !next_end.num.is_positive()
-            || !last_pos.num.is_positive()
-            || (delta.num.is_negative() && next_bottom.num.is_negative())
+        if !next_end.num.is_positive() || (next_bottom < old_bottom && !last_pos.num.is_positive())
         {
             return Err(invalid(format!(
                 "clip `{id}` would start before source frame 0"
             )));
         }
-        if let Some(len) = known_length(clip.source_duration)
+        if next_end > window.anchor
+            && let Some(len) = known_length(clip.source_duration)
             && next_end.sub(&frac(len)).num.is_positive()
         {
             return Err(invalid(format!(

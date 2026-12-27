@@ -441,6 +441,7 @@ pub(crate) enum InverseOp {
         old_from: i64,
         old_duration: i64,
         old_clip: Option<Box<crate::timeline::video::VideoClip>>,
+        old_audio_speed: Option<f64>,
         old_embedded_audio_source_start: Option<f64>,
         old_audio_source_start: Option<(i64, f64)>,
     },

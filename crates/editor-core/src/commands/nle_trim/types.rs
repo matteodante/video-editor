@@ -7,7 +7,7 @@ pub(super) use crate::commands::{SessionError, TrackKind, default_true, invalid,
 use crate::time::{Fraction, Rate, exact_speed, fraction_to_f64, to_rate};
 
 /// Largest frame number or delta an editorial command accepts (about 297 years at 30 fps).
-pub(super) const FRAME_LIMIT: i64 = 1 << 48;
+pub(in crate::commands) const FRAME_LIMIT: i64 = 1 << 48;
 /// Speed range the project reader keeps for audio items; fit-to-fill stays inside it.
 pub(super) const MIN_SPEED: f64 = 0.1;
 pub(super) const MAX_SPEED: f64 = 16.0;
