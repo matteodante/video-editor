@@ -1,3 +1,4 @@
+import { featureEnabled, offlineOnly } from '@/shared/utils/host-policy'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -505,7 +506,7 @@ export function FillerRemovalDialog() {
   }, [isOpen])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || offlineOnly() || !featureEnabled('clap')) return
     let cancelled = false
     void (async () => {
       const cached = await hasCachedModelEntries(TRANSFORMERS_CACHE_NAME, [
@@ -950,7 +951,7 @@ export function FillerRemovalDialog() {
               ? t('timeline.fillerRemoval.updating')
               : t('timeline.fillerRemoval.updatePreview')}
           </Button>
-          <Button
+          {featureEnabled('clap') && <Button
             variant="secondary"
             size="sm"
             onClick={handleScoreAudio}
@@ -960,7 +961,7 @@ export function FillerRemovalDialog() {
             {isScoringAudio
               ? t('timeline.fillerRemoval.scoring')
               : t('timeline.fillerRemoval.scoreAudio')}
-          </Button>
+          </Button>}
           <Button
             size="sm"
             onClick={() => void handleApply()}

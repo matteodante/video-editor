@@ -1,3 +1,4 @@
+import { requireFeature } from '@/shared/utils/host-policy'
 import type { MediaAttribution } from '@/types/storage'
 
 const ENDPOINT = 'https://graphql.lottiefiles.com/2022-08'
@@ -94,6 +95,7 @@ export async function fetchLottieAnimations(params: {
   first?: number
   signal?: AbortSignal
 }): Promise<LottiePage> {
+  requireFeature('lottie-online')
   const trimmed = params.query?.trim() ?? ''
   const isSearch = trimmed.length > 0
   const field = rootField(params.category, isSearch)

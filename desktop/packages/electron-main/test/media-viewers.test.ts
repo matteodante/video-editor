@@ -222,6 +222,7 @@ describe('preload viewers bridge', () => {
     vi.doMock('electron', () => ({
       contextBridge: { exposeInMainWorld: vi.fn() },
       ipcRenderer: {
+        sendSync: () => ({ offlineOnly: false, disabledOptionalFeatures: [] }),
         on: vi.fn(),
         send: (channel: string, payload: Record<string, unknown>) => {
           if (channel !== LIVE_LOG_CHANNEL) sent.push([channel, payload])

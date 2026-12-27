@@ -52,7 +52,7 @@ const OPFS_WORKER_SCRATCH_ALLOWLIST = new Set([
   'packages/editor-ui/src/features/media-library/services/frame-interpolation-service.ts',
   'packages/editor-ui/src/features/media-library/services/upscale-service.ts',
   'packages/editor-ui/src/features/media-library/workers/render-support.ts',
-  'packages/editor-ui/src/features/editor/services/moss-tts-service.ts',
+  'packages/editor-ui/src/shared/utils/moss-cache.ts',
 ])
 
 const DIRECT_TIMELINE_MUTATORS = new Set(['_updateItem', '_addItems', '_removeItems', '_setItems'])

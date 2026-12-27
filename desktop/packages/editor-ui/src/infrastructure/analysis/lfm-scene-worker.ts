@@ -1,3 +1,4 @@
+import { configureTransformers } from '@/shared/utils/host-policy'
 import {
   AutoProcessor,
   AutoModelForImageTextToText,
@@ -13,8 +14,7 @@ import { TRANSFORMERS_WASM_PATHS } from '@/shared/utils/ort-runtime'
 
 const MODEL_ID = 'LiquidAI/LFM2.5-VL-450M-ONNX'
 
-env.useBrowserCache = true
-env.allowLocalModels = false
+configureTransformers(env)
 env.backends.onnx.wasm!.wasmPaths = TRANSFORMERS_WASM_PATHS
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

@@ -1,3 +1,4 @@
+import { featureEnabled, offlineOnly } from '@/shared/utils/host-policy'
 import {
   useEffect,
   useLayoutEffect,
@@ -640,7 +641,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
               </DropdownMenu>
             </div>
 
-            <HeaderActionTooltip label={t('media.library.importMediaFromUrl')}>
+            {featureEnabled('url-media-import') && <HeaderActionTooltip label={t('media.library.importMediaFromUrl')}>
               <button
                 onClick={() => setShowImportUrlDialog(true)}
                 disabled={!currentProjectId}
@@ -655,7 +656,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                   {t('media.library.url')}
                 </span>
               </button>
-            </HeaderActionTooltip>
+            </HeaderActionTooltip>}
 
             {/* Workspace health scan indicator */}
             {isScanningMediaHealth && (
@@ -1383,7 +1384,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
           icon={<Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin flex-shrink-0" />}
           label={
             isDownloadingInterpolationModel
-              ? t('media.library.downloadingInterpolationModel')
+              ? offlineOnly() ? t('transcription.progress.loading') : t('media.library.downloadingInterpolationModel')
               : t('media.library.interpolatingFrames', { count: interpolatingCount })
           }
           progressAriaLabel={t('media.library.interpolationProgress')}

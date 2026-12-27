@@ -15,6 +15,12 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | Path | Origin | From |
 |---|---|---|
 | `crates/editor-core/src/commands/timeline/trim_tests.rs` | `v2` | Frame-exact trim, reverse, embedded audio and rollback regressions |
+| `desktop/packages/electron-main/src/local-model-packs.ts` | `v2` | Local pack verification and private scheme handler |
+| `desktop/packages/electron-main/test/offline-renderer.test.ts` | `v2` | Bundled animation rendering and URL import policy tests |
+| `desktop/packages/editor-ui/src/shared/utils/host-policy.ts`, `desktop/packages/editor-ui/src/shared/utils/host-policy.test.ts` | `v2` | Renderer and worker network and optional feature policy |
+| `desktop/packages/editor-ui/src/shared/utils/moss-cache.ts` | `v2` | Existing browser-managed speech cache inspection and removal |
+| `desktop/packages/editor-ui/src/features/editor/services/kokoro-runtime.ts` | `v2` | Optional speech engine and matching WASM loader |
+| `desktop/scripts/optional-ai.mjs`, `desktop/test/optional-ai.test.ts` | `v2` | Optional speech dependency and public asset build exclusions |
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
 | `crates/editor-plugins/` | `v2` | crash-isolated OpenFX 1.5 out-of-process image effect host, ABI FFI, shared-memory RGBA float32 IPC, scanner, and worker binary |
 | `crates/editor-cli/` | `v2` | |

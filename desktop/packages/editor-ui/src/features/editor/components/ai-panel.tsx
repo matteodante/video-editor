@@ -1,3 +1,5 @@
+import { TtsEngineOptions } from './tts-engine-voice-fields'
+import { featureEnabled, offlineOnly } from '@/shared/utils/host-policy'
 import {
   memo,
   useCallback,
@@ -35,6 +37,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { getMusicgenModelDefinition } from '@/shared/utils/musicgen-models'
 import {
+  hasTtsEngine,
   getStoredTtsEngine,
   setStoredTtsEngine,
   type StoredTtsEngine,
@@ -348,6 +351,7 @@ export const AiPanel = memo(function AiPanel() {
 
   useEffect(() => {
     let cancelled = false
+    if (offlineOnly() || !hasTtsEngine()) return
     setTtsDownloadHint(null)
     void (async () => {
       const cached =
@@ -371,6 +375,7 @@ export const AiPanel = memo(function AiPanel() {
 
   useEffect(() => {
     let cancelled = false
+    if (offlineOnly() || !featureEnabled('musicgen')) return
     setMusicDownloadHint(null)
     void (async () => {
       const cached = await musicgenService.isModelCached(musicModel)
@@ -754,7 +759,7 @@ export const AiPanel = memo(function AiPanel() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
       <div className="space-y-3">
-        <Collapsible open={ttsSectionOpen} onOpenChange={setTtsSectionOpen}>
+        {hasTtsEngine() && <Collapsible open={ttsSectionOpen} onOpenChange={setTtsSectionOpen}>
           <div className="-mx-3 -mt-3 bg-secondary/50 px-3 py-2">
             <CollapsibleTrigger asChild>
               <button
@@ -844,17 +849,7 @@ export const AiPanel = memo(function AiPanel() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="kokoro" className="text-xs">
-                      {t('editor.tts.kokoroOption')}
-                    </SelectItem>
-                    <SelectItem value="moss" className="text-xs">
-                      {t('editor.tts.mossOption')}
-                    </SelectItem>
-                    <SelectItem value="supertonic" className="text-xs">
-                      {t('editor.tts.supertonicOption', {
-                        defaultValue: 'Supertonic 3 (31 languages, local ONNX)',
-                      })}
-                    </SelectItem>
+                    <TtsEngineOptions t={t} />
                   </SelectContent>
                 </Select>
               </div>
@@ -1031,9 +1026,9 @@ export const AiPanel = memo(function AiPanel() {
               </div>
             )}
           </CollapsibleContent>
-        </Collapsible>
+        </Collapsible>}
 
-        <Collapsible open={musicSectionOpen} onOpenChange={setMusicSectionOpen}>
+        {featureEnabled('musicgen') && <Collapsible open={musicSectionOpen} onOpenChange={setMusicSectionOpen}>
           <div className="-mx-3 bg-secondary/50 px-3 py-2">
             <div className="flex items-center gap-2">
               <CollapsibleTrigger asChild>
@@ -1251,7 +1246,7 @@ export const AiPanel = memo(function AiPanel() {
               </div>
             )}
           </CollapsibleContent>
-        </Collapsible>
+        </Collapsible>}
       </div>
     </div>
   )

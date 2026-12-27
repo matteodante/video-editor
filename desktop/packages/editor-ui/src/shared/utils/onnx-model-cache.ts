@@ -1,3 +1,12 @@
+import { offlineOnly, requireFeature } from './host-policy'
+
+function modelUrl(url: string): string {
+  if (isSupertonicAsset(url)) requireFeature('supertonic-tts')
+  if (!offlineOnly()) return url
+  if (url !== RIFE_MODEL_URL && !isSupertonicAsset(url)) throw new Error('Unknown offline model')
+  return '/__local_models/' + new URL(url).pathname.slice(1).replace('/resolve/main/', '/')
+}
+
 export const ONNX_MODEL_CACHE_NAME = 'onnx-model-cache'
 export const RIFE_MODEL_URL =
   'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/main/RIFE_fp32_timestep.onnx'
@@ -111,15 +120,17 @@ async function downloadOnnxModelBytes(
   signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
   signal?.throwIfAborted()
-  const cache = await openCache()
+  const source = modelUrl(url)
+  const cache = offlineOnly() ? null : await openCache()
   const cached = cache ? await cache.match(url).catch(() => undefined) : undefined
 
   if (cached) {
     return readWithProgress(cached, onBytes, true, signal)
   }
 
-  const response = await fetch(url, signal ? { signal } : undefined)
+  const response = await fetch(source, signal ? { signal } : undefined)
   if (!response.ok || !response.body) {
+    if (offlineOnly()) throw new Error(`Verified local model unavailable: ${source} (${response.status})`)
     throw new Error(`Failed to fetch ${url} (${response.status} ${response.statusText})`)
   }
 
@@ -166,14 +177,16 @@ export function fetchOnnxModelBytes(
 
 async function fetchOnnxModelText(url: string, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted()
-  const cache = await openCache()
+  const source = modelUrl(url)
+  const cache = offlineOnly() ? null : await openCache()
   const cached = cache ? await cache.match(url).catch(() => undefined) : undefined
   if (cached) {
     return cached.text()
   }
 
-  const response = await fetch(url, signal ? { signal } : undefined)
+  const response = await fetch(source, signal ? { signal } : undefined)
   if (!response.ok) {
+    if (offlineOnly()) throw new Error(`Verified local model unavailable: ${source} (${response.status})`)
     throw new Error(`Failed to fetch ${url} (${response.status} ${response.statusText})`)
   }
   const cacheable = cache ? response.clone() : null

@@ -478,7 +478,8 @@ describe('writeBinaryFileAtomic & validateAbsoluteOutputFilePath (ARCH2-01)', ()
     })
     vi.doMock('electron', () => ({
       contextBridge: { exposeInMainWorld: vi.fn() },
-      ipcRenderer: { on: vi.fn(), send: vi.fn(), invoke },
+      ipcRenderer: { on: vi.fn(), send: vi.fn(), invoke,
+        sendSync: () => ({ offlineOnly: true, disabledOptionalFeatures: ['clap'] }) },
       sharedTexture: { setSharedTextureReceiver: vi.fn() },
       webUtils: { getPathForFile: vi.fn(() => '') },
     }))
@@ -486,6 +487,7 @@ describe('writeBinaryFileAtomic & validateAbsoluteOutputFilePath (ARCH2-01)', ()
       vi.resetModules()
       const { exposeHostBridge } = await import('./preload')
       const bridge = exposeHostBridge()
+      expect(bridge.networkPolicy).toEqual({ offlineOnly: true, disabledOptionalFeatures: ['clap'] })
 
       const payload = new Uint8Array([10, 20, 30, 40])
       const writeRes = await bridge.files!.writeBinaryFile('/tmp/out.mp4', payload)

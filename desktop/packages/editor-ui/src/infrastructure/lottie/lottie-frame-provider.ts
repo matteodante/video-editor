@@ -1,3 +1,4 @@
+import { offlineOnly } from '@/shared/utils/host-policy'
 import { DotLottie } from '@lottiefiles/dotlottie-web'
 import type { LottieSlotValue } from './lottie-slots'
 // Bundle the WASM alongside the app so it resolves without the default CDN.
@@ -12,6 +13,19 @@ let wasmConfigured = false
 
 function ensureLottieWasm(): void {
   if (wasmConfigured) return
+  if (offlineOnly()) {
+    // setWasmUrl changes only the primary URL. The library retries its built-in CDN after
+    // asynchronous failures, even during later loads. Keep this guard for the renderer lifetime.
+    const localFetch = globalThis.fetch.bind(globalThis)
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+      if (url.protocol !== 'blob:' && url.protocol !== 'data:' &&
+          (url.protocol !== location.protocol || url.host !== location.host)) {
+        throw new Error('Offline mode blocks remote assets')
+      }
+      return localFetch(input, init)
+    }
+  }
   DotLottie.setWasmUrl(wasmUrl)
   wasmConfigured = true
 }

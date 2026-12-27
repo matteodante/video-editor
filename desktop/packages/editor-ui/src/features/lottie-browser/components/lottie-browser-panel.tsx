@@ -1,3 +1,4 @@
+import { featureEnabled } from '@/shared/utils/host-policy'
 import { memo, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, Loader2, Search, Sticker, X } from 'lucide-react'
@@ -260,6 +261,7 @@ function LottieBrowserPanelGate() {
   const hasStarted = useLottieBrowserStore((s) => s.hasStarted)
   const startBrowsing = useLottieBrowserStore((s) => s.startBrowsing)
 
+  if (!featureEnabled('lottie-online')) return null
   return hasStarted ? (
     <LottieBrowserPanelComponent />
   ) : (

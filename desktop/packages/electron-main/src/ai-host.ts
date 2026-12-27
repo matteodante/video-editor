@@ -33,6 +33,7 @@ import {
   CAPTIONS_WRITE_BESIDE_CHANNEL,
   type KeyedProgressEvent,
 } from './channels'
+import { resolveLocalModelPack, type LocalPackOptions } from './local-model-packs'
 import type { EngineHost } from './engine-host'
 import { writeFileAtomic } from './workspace-fs'
 import { pickOpenPath, pickSavePath } from './workspace-ipc'
@@ -198,7 +199,7 @@ export async function downloadToPart(options: {
  * Downloads each of the model's files that is not installed into its `.part` file and has the engine verify (size and
  * SHA-256) and install it. A mismatch rejects with the engine's "checksum mismatch" and the file is not installed.
  */
-export async function downloadModel(options: {
+export async function downloadModel(options: LocalPackOptions & {
   readonly host: Pick<EngineHost, 'visionModels' | 'visionInstallPart'>
   readonly modelsRoot: string
   readonly modelId: string
@@ -206,6 +207,7 @@ export async function downloadModel(options: {
   readonly fetch?: typeof fetch
   readonly onProgress: (progress: ModelDownloadProgress) => void
 }): Promise<void> {
+  if (options.offlineOnly) throw new Error('Offline mode blocks downloads. Install a verified local model pack.')
   const { host, modelsRoot, modelId, signal } = options
   const model = (await host.visionModels(modelsRoot)).find((m) => m.id === modelId)
   if (!model) throw new Error(`unknown model \`${modelId}\``)
@@ -265,7 +267,7 @@ function sendProgress<T>(event: IpcMainInvokeEvent, channel: string, key: string
 }
 
 /** `AiBridge` over the engine's local models. `downloadModel` is the only network access. */
-export function registerAiIpc(options: {
+export function registerAiIpc(options: LocalPackOptions & {
   readonly ipcMain: IpcMain
   readonly getHost: () => EngineHost | null
   readonly modelsRoot: string
@@ -276,16 +278,23 @@ export function registerAiIpc(options: {
   const { ipcMain, getHost, modelsRoot, bundledModelsDir, runtimePath } = options
   const downloads = new Map<string, AbortController>()
 
-  ipcMain.handle(AI_MODELS_CHANNEL, async (): Promise<TranscriptionModel[]> =>
-    (await requireHost(getHost).visionModels(modelsRoot)).map((m) => ({
-      id: m.id,
-      label: m.label,
-      licence: m.licence,
-      installed: m.installed,
-      downloadBytes: m.downloadBytes,
-      installedBytes: m.installedBytes,
-    })),
-  )
+  ipcMain.handle(AI_MODELS_CHANNEL, async (): Promise<TranscriptionModel[]> => {
+    const models = await requireHost(getHost).visionModels(modelsRoot)
+    const result: TranscriptionModel[] = []
+    for (const model of models) {
+      const { id, label, licence, downloadBytes } = model
+      if (options.offlineOnly) {
+        const root = await resolveLocalModelPack(options, model)
+        if (!root) continue
+        result.push({ id, label, licence, installed: true, downloadBytes: 0,
+          installedBytes: model.files.reduce((sum, file) => sum + file.bytes, 0),
+          readOnly: root !== modelsRoot })
+      } else {
+        result.push({ id, label, licence, installed: model.installed, downloadBytes, installedBytes: model.installedBytes })
+      }
+    }
+    return result
+  })
   ipcMain.handle(AI_DOWNLOAD_MODEL_CHANNEL, async (event, modelId: string): Promise<void> => {
     if (downloads.has(modelId)) throw new Error(`model \`${modelId}\` is already downloading`)
     const controller = new AbortController()
@@ -296,6 +305,7 @@ export function registerAiIpc(options: {
         modelsRoot,
         modelId,
         signal: controller.signal,
+        offlineOnly: options.offlineOnly,
         fetch: options.fetch,
         onProgress: (progress) => sendProgress(event, AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL, modelId, progress),
       })
@@ -314,6 +324,13 @@ export function registerAiIpc(options: {
   )
   ipcMain.handle(AI_TRANSCRIBE_CHANNEL, async (event, request: TranscribeRequest): Promise<NativeTranscript> => {
     const host = requireHost(getHost)
+    let packRoot = modelsRoot
+    if (options.offlineOnly) {
+      const model = (await host.visionModels(modelsRoot)).find((candidate) => candidate.id === request.modelId)
+      const root = model && await resolveLocalModelPack(options, model)
+      if (!root) throw new Error('Offline mode requires a verified local speech model pack')
+      packRoot = root
+    }
     const { jobId } = request
     let polling = false
     const timer = setInterval(() => {
@@ -333,7 +350,7 @@ export function registerAiIpc(options: {
       const transcript = await host.transcribeMedia({
         jobId,
         path: path.resolve(request.absPath),
-        modelsRoot,
+        modelsRoot: packRoot,
         runtimePath,
         modelId: request.modelId,
         language: request.language,

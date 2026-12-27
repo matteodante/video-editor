@@ -1,3 +1,5 @@
+import { featureEnabled } from './host-policy'
+import { clearMossCache, inspectMossCache, supportsMossCache } from './moss-cache'
 import {
   MUSICGEN_MODEL_IDS,
   getMusicgenModelDefinition,
@@ -11,6 +13,11 @@ export const LFM_CACHE_MATCH_FRAGMENTS = ['/liquidai/lfm2.5-vl-450m-onnx/']
 const KOKORO_TTS_CACHE_MATCH_FRAGMENTS = ['/onnx-community/kokoro-82m-v1.0-onnx/']
 
 type LocalModelCacheId =
+  | 'clip'
+  | 'minilm'
+  | 'clap'
+  | 'moss-tts'
+  | 'kokoro-voices'
   | 'whisper'
   | 'lfm'
   | 'gemma'
@@ -85,6 +92,27 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     match: ['/onnx-community/gemma-4-e4b-it-onnx/'],
     legacy: true,
   },
+  {
+    id: 'clip', label: 'CLIP', description: 'Image and text embeddings.',
+    cacheName: TRANSFORMERS_CACHE_NAME, match: ['/xenova/clip-vit-base-patch32/'],
+  },
+  {
+    id: 'minilm', label: 'MiniLM', description: 'Text embeddings.',
+    cacheName: TRANSFORMERS_CACHE_NAME, match: ['/xenova/all-minilm-l6-v2/'],
+  },
+  {
+    id: 'clap', label: 'CLAP', description: 'Audio confidence for filler words.',
+    cacheName: TRANSFORMERS_CACHE_NAME, match: ['/xenova/clap-htsat-unfused/'],
+  },
+  {
+    id: 'kokoro-voices', label: 'Kokoro voices', description: 'Kokoro voice presets.',
+    cacheName: 'kokoro-voices',
+    match: ['/onnx-community/kokoro-82m-v1.0-onnx/resolve/main/voices/'],
+  },
+  {
+    id: 'moss-tts', label: 'MOSS TTS', description: 'Nano speech model and audio tokenizer.',
+    cacheName: 'moss-opfs',
+  },
   ...MUSICGEN_MODEL_CACHE_DEFINITIONS,
   {
     id: 'kokoro-tts',
@@ -98,7 +126,7 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     label: 'Parakeet',
     description: 'Parakeet files the browser transcription of earlier versions downloaded.',
     cacheName: ONNX_MODEL_CACHE_NAME,
-    match: ['/parakeet-tdt-0.6b-v3-optimized-onnx/'],
+    match: (url) => /^\/[^/]+\/parakeet-tdt-0\.6b-v3-optimized-onnx\//i.test(new URL(url).pathname),
     legacy: true,
   },
   {
@@ -116,6 +144,18 @@ const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
     match: (url) => url === RIFE_MODEL_URL,
   },
 ]
+
+function cacheEnabled({ id }: LocalModelCacheDefinition): boolean {
+  switch (id) {
+    case 'musicgen-small': return featureEnabled('musicgen')
+    case 'kokoro-voices': return featureEnabled('kokoro-tts')
+    case 'kokoro-tts':
+    case 'moss-tts':
+    case 'supertonic-tts':
+    case 'clap': return featureEnabled(id)
+    default: return true
+  }
+}
 
 function getCacheStorage(): CacheStorage | null {
   if (typeof globalThis === 'undefined' || !('caches' in globalThis)) {
@@ -178,13 +218,16 @@ async function withTimeout<T>(
 }
 
 export function supportsLocalModelCacheInspection(): boolean {
-  return getCacheStorage() !== null || Boolean(window.editorHost?.ai?.models)
+  return getCacheStorage() !== null || Boolean(globalThis.window?.editorHost?.ai?.models)
+    || (featureEnabled('moss-tts') && supportsMossCache())
 }
 
 function matchesCacheEntry(url: string, match: ModelCacheMatcher): boolean {
+  const parsed = new URL(url)
+  if (parsed.origin !== 'https://huggingface.co' || parsed.username || parsed.password) return false
   if (typeof match === 'function') return match(url)
-  const pathname = new URL(url).pathname.toLowerCase()
-  return match.some((fragment) => fragment.length > 0 && pathname.includes(fragment.toLowerCase()))
+  const pathname = parsed.pathname.toLowerCase()
+  return match.some((fragment) => fragment.length > 0 && pathname.startsWith(fragment.toLowerCase()))
 }
 
 export async function hasCachedModelEntries(
@@ -246,6 +289,16 @@ function matchesDefinitionRequest(
 async function inspectLocalModelCache(
   definition: LocalModelCacheDefinition,
 ): Promise<LocalModelCacheSummary> {
+  if (definition.id === 'moss-tts') {
+    try {
+      const stats = await withTimeout(inspectMossCache(), 'Reading MOSS cache')
+      const exists = stats.entryCount > 0
+      return { ...definition, ...stats, exists, downloaded: exists, supported: true,
+        sizeStatus: 'exact', inspectionState: 'ready' }
+    } catch (error) {
+      return createUnavailableSummary(definition, String(error).includes('timed out') ? 'timed-out' : 'error')
+    }
+  }
   const cacheStorage = getCacheStorage()
   if (!cacheStorage) {
     return {
@@ -372,7 +425,7 @@ async function inspectNativeModels(): Promise<LocalModelCacheSummary[]> {
   const ai = globalThis.window?.editorHost?.ai
   if (!ai) return []
   const models = await ai.models()
-  return models.map((model) => ({
+  return models.filter((model) => !model.readOnly).map((model) => ({
     id: `${NATIVE_MODEL_ID_PREFIX}${model.id}`,
     label: model.label,
     description: `${model.label} speech model files of the native engine.`,
@@ -390,9 +443,10 @@ async function inspectNativeModels(): Promise<LocalModelCacheSummary[]> {
 export async function inspectAllLocalModelCaches(): Promise<LocalModelCacheSummary[]> {
   const [nativeSummaries, browserSummaries] = await Promise.all([
     inspectNativeModels(),
-    getCacheStorage()
-      ? Promise.all(LOCAL_MODEL_CACHE_DEFINITIONS.map((definition) => inspectLocalModelCache(definition)))
-      : Promise.resolve([]),
+    Promise.all(LOCAL_MODEL_CACHE_DEFINITIONS
+      .filter(cacheEnabled)
+      .filter(({ id }) => id === 'moss-tts' ? supportsMossCache() : !!getCacheStorage())
+      .map(inspectLocalModelCache)),
   ])
   return [
     ...nativeSummaries,
@@ -403,6 +457,8 @@ export async function inspectAllLocalModelCaches(): Promise<LocalModelCacheSumma
 export async function clearLocalModelCache(
   definition: LocalModelCacheDefinition,
 ): Promise<boolean> {
+  if (!cacheEnabled(definition)) return false
+  if (definition.id === 'moss-tts') return clearMossCache()
   if (definition.cacheName === NATIVE_MODEL_CACHE_NAME) {
     const ai = globalThis.window?.editorHost?.ai
     if (!ai) return false

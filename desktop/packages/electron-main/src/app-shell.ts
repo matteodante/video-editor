@@ -19,6 +19,7 @@ import path from 'node:path'
 import { assertWorkspaceSessionPath } from './workspace-fs'
 export { assertWorkspaceSessionPath } from './workspace-fs'
 import {
+  HOST_NETWORK_POLICY_CHANNEL,
   AUDIO_REQUEST_MICROPHONE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
@@ -101,7 +102,9 @@ import {
   type ViewportKey,
 } from '@editor/host-bridge'
 
-export interface DesktopShellOptions {
+import { withLocalModelPacks, type LocalPackOptions } from './local-model-packs'
+
+export interface DesktopShellOptions extends LocalPackOptions {
   readonly appTitle: string
   readonly backgroundColor?: string
   readonly developmentIcon?: string
@@ -218,6 +221,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     app.setAppUserModelId(options.windowsAppUserModelId)
   }
 
+  if (options.offlineOnly) app.commandLine.appendSwitch('disable-background-networking')
   app.commandLine.appendSwitch('force-high-performance-gpu')
   // Chromium blocks WebGL and WebGPU for an origin whose page was blamed for a GPU reset, until the app restarts: the
   // viewer is the app's one origin, so after any reset (a driver fault, a game) it would stay black
@@ -292,10 +296,19 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     const workspaceFs = await openWorkspace(app, options, liveLog)
 
-    protocol.handle(
-      options.scheme,
-      createAppProtocolHandler({ uiDir: options.uiDir, workspaceFs }),
+    const { offlineOnly = false, disabledOptionalFeatures = [] } = options
+    ipcMain.on(HOST_NETWORK_POLICY_CHANNEL, (event) => {
+      event.returnValue = { offlineOnly, disabledOptionalFeatures }
+    })
+    if (offlineOnly) session.defaultSession.webRequest.onBeforeRequest(
+      { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => done({ cancel: true }),
     )
+    const modelsRoot = path.join(app.getPath('userData'), 'models')
+    const shipped = resolveShippedAi({
+      isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, shellDir: path.dirname(options.workerScript),
+    })
+    const serveUi = createAppProtocolHandler({ uiDir: options.uiDir, workspaceFs })
+    protocol.handle(options.scheme, offlineOnly ? withLocalModelPacks({ ...options, ...shipped, modelsRoot }, serveUi) : serveUi)
     const allowed = new Set([
       'fileSystem',
       'persistent-storage',
@@ -345,7 +358,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     const windowOpenHandler = createWindowOpenHandler({
       appScheme: options.scheme,
       preloadPath: options.preloadPath,
-      openExternal: (url) => shell.openExternal(url),
+      openExternal: (url) => offlineOnly ? Promise.resolve() : shell.openExternal(url),
       onExternalError: (url, error) => {
         liveLog?.write(
           'main',
@@ -389,22 +402,17 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       shell,
       safeStorage,
       userDataDir: app.getPath('userData'),
-      cloudOrigin: options.cloudOrigin,
+      offlineOnly, cloudOrigin: options.cloudOrigin,
       cloudForwardedHeaders: options.cloudForwardedHeaders,
     })
-    const modelsRoot = path.join(app.getPath('userData'), 'models')
-    removeEarlierWhisperCache(modelsRoot).catch((error: unknown) => {
+    if (!offlineOnly) removeEarlierWhisperCache(modelsRoot).catch((error: unknown) => {
       console.error(`[ai] could not remove the earlier Whisper cache: ${String(error)}`)
     })
     registerAiIpc({
       ipcMain,
       getHost: () => host,
       modelsRoot,
-      ...resolveShippedAi({
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        shellDir: path.dirname(options.workerScript),
-      }),
+      ...shipped, offlineOnly, localModelsDir: options.localModelsDir,
     })
     registerCaptionsIpc({
       ipcMain,

@@ -1,3 +1,4 @@
+import { featureEnabled } from '@/shared/utils/host-policy'
 import type { TFunction } from 'i18next'
 import { Info } from 'lucide-react'
 import { Label } from '@/components/ui/label'
@@ -61,24 +62,24 @@ export function TtsEngineVoiceFields({
               </button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-80 space-y-2 p-3">
-              <div className="space-y-1">
+              {featureEnabled('kokoro-tts') && <div className="space-y-1">
                 <p className="text-xs font-medium">Kokoro</p>
                 <p className="text-[11px] text-muted-foreground">
                   {t('editor.tts.kokoroDescription')}
                 </p>
-              </div>
-              <div className="space-y-1">
+              </div>}
+              {featureEnabled('moss-tts') && <div className="space-y-1">
                 <p className="text-xs font-medium">MOSS Nano</p>
                 <p className="text-[11px] text-muted-foreground">
                   {t('editor.tts.supportedLanguages', { languages: mossLanguagesLabel })}
                 </p>
-              </div>
-              <div className="space-y-1">
+              </div>}
+              {featureEnabled('supertonic-tts') && <div className="space-y-1">
                 <p className="text-xs font-medium">Supertonic 3</p>
                 <p className="text-[11px] text-muted-foreground">
                   {t('editor.tts.supportedLanguages', { languages: supertonicLanguagesLabel })}
                 </p>
-              </div>
+              </div>}
             </PopoverContent>
           </Popover>
         </div>
@@ -91,17 +92,7 @@ export function TtsEngineVoiceFields({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="kokoro" className="text-xs">
-              {t('editor.tts.kokoroOption')}
-            </SelectItem>
-            <SelectItem value="moss" className="text-xs">
-              {t('editor.tts.mossOption')}
-            </SelectItem>
-            <SelectItem value="supertonic" className="text-xs">
-              {t('editor.tts.supertonicOption', {
-                defaultValue: 'Supertonic 3 (31 languages, local ONNX)',
-              })}
-            </SelectItem>
+            <TtsEngineOptions t={t} />
           </SelectContent>
         </Select>
       </div>
@@ -150,5 +141,23 @@ export function TtsEngineVoiceFields({
         )}
       </div>
     </div>
+  )
+}
+
+export function TtsEngineOptions({ t }: { t: TFunction }) {
+  return (
+    <>
+      {featureEnabled('kokoro-tts') && (
+        <SelectItem value="kokoro" className="text-xs">{t('editor.tts.kokoroOption')}</SelectItem>
+      )}
+      {featureEnabled('moss-tts') && (
+        <SelectItem value="moss" className="text-xs">{t('editor.tts.mossOption')}</SelectItem>
+      )}
+      {featureEnabled('supertonic-tts') && (
+        <SelectItem value="supertonic" className="text-xs">
+          {t('editor.tts.supertonicOption', { defaultValue: 'Supertonic 3 (31 languages, local ONNX)' })}
+        </SelectItem>
+      )}
+    </>
   )
 }

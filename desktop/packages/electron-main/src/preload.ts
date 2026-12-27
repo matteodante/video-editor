@@ -267,6 +267,7 @@ import {
   type PlaybackCommand,
   type SessionApplyCommandRequest,
   type ViewportAttachRequest,
+  HOST_NETWORK_POLICY_CHANNEL,
   type ViewerCommand,
   type ViewerMonitorCommand,
   type ViewerOpenRequest,
@@ -489,6 +490,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     }
   })
   const bridge: HostBridge = {
+    networkPolicy: ipcRenderer.sendSync(HOST_NETWORK_POLICY_CHANNEL),
     frames: {
       info: () => ipcRenderer.invoke(FRAMES_INFO_CHANNEL) as Promise<StreamInfo>,
       subscribe(onFrame) {

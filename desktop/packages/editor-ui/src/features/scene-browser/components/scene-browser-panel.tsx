@@ -1,3 +1,4 @@
+import { offlineOnly } from '@/shared/utils/host-policy'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import {
@@ -157,7 +158,7 @@ export function SceneBrowserPanel({ className }: SceneBrowserPanelProps) {
   })} · ${t('sceneBrowser.counts.scene', { count: totalScenes })}`
 
   const analysisDownloadHint =
-    analysisModelCached === false
+    !offlineOnly() && analysisModelCached === false
       ? t('sceneBrowser.analyze.firstUseDownload', {
           size: '983 MB',
           defaultValue: 'First use downloads ≈{{size}}.',
@@ -280,7 +281,7 @@ function SemanticIndexBanner({
 }) {
   const { t } = useTranslation()
   const label = progress.loadingModel
-    ? t('sceneBrowser.banners.downloadingSemanticModel')
+    ? offlineOnly() ? t('transcription.progress.loading') : t('sceneBrowser.banners.downloadingSemanticModel')
     : t('sceneBrowser.banners.indexingCaptions', {
         current: progress.indexing,
         total: progress.indexTotal,

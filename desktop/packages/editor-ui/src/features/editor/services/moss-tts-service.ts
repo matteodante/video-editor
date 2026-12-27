@@ -1,3 +1,5 @@
+import { supportsMossCache } from '@/shared/utils/moss-cache'
+import { featureEnabled } from '@/shared/utils/host-policy'
 import { createLogger } from '@/shared/logging/logger'
 import { sanitizeAiOutputFileNameSegment } from '@/shared/utils/ai-output-filename'
 import {
@@ -259,11 +261,12 @@ class MossTtsService {
   private messageListenerAttached = false
 
   isSupported(): boolean {
+    if (!featureEnabled('moss-tts')) return false
     return (
       typeof window !== 'undefined' &&
       typeof document !== 'undefined' &&
       typeof navigator !== 'undefined' &&
-      typeof navigator.storage?.getDirectory === 'function'
+      supportsMossCache()
     )
   }
 
@@ -460,6 +463,7 @@ class MossTtsService {
   }
 
   async isModelCached(): Promise<boolean> {
+    if (!featureEnabled('moss-tts')) return false
     if (!this.isSupported()) return false
 
     try {

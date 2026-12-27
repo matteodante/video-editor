@@ -145,3 +145,69 @@ describe('local-model-cache RIFE inspection and removal', () => {
     ])
   })
 })
+
+describe('optional models', () => {
+  const cases = [
+    ['whisper', 'onnx-community/Whisper-tiny'],
+    ['gemma', 'onnx-community/Gemma-4-E4B-it-ONNX'],
+    ['clip', 'Xenova/CLIP-vit-base-patch32'],
+    ['minilm', 'Xenova/all-MiniLM-L6-v2'],
+    ['lfm', 'LiquidAI/LFM2.5-VL-450M-ONNX'],
+    ['clap', 'Xenova/clap-htsat-unfused'],
+    ['kokoro-tts', 'onnx-community/Kokoro-82M-v1.0-ONNX'],
+    ['kokoro-voices', 'onnx-community/Kokoro-82M-v1.0-ONNX'],
+    ['musicgen-small', 'Xenova/musicgen-small'],
+    ['parakeet', 'onnx-community/parakeet-tdt-0.6b-v3-optimized-onnx'],
+  ] as const
+
+  it.each(cases)('scopes %s inspection and removal to its own origin and repo', async (id, repo) => {
+    const bucket = id === 'kokoro-voices' ? id : id === 'parakeet' ? ONNX_MODEL_CACHE_NAME : TRANSFORMERS_CACHE_NAME
+    const name = id === 'kokoro-voices' ? 'voices/af_heart.bin' : 'onnx/model.onnx'
+    const url = 'https://huggingface.co/' + repo + '/resolve/main/' + name
+    const decoys = [
+      url.replace('huggingface.co', 'huggingface.co.example.org'),
+      url.replace('https:', 'http:'),
+      url.replace(repo, 'other/repo/resolve/main/' + repo),
+      'https://huggingface.co/unrelated/item?url=' + url,
+    ]
+    const cache = mockModelCaches({ [bucket]: [{ url, contentLength: 21 }, ...decoys] })
+    const summary = (await inspectAllLocalModelCaches()).find((item) => item.id === id)!
+    expect(summary).toMatchObject({ entryCount: 1, totalBytes: 21 })
+    expect(await clearLocalModelCache(summary)).toBe(true)
+    expect(cache.listUrls(bucket)).toEqual(decoys)
+  })
+
+  it('counts nested MOSS files and clears only its own directory without creating anything', async () => {
+    const removeEntry = vi.fn()
+    const files = { async *values() { yield { kind: 'file', getFile: async () => ({ size: 31 }) } } }
+    const pack = { async *values() { yield { kind: 'directory', ...files } } }
+    const store = { getDirectoryHandle: vi.fn(async () => pack), removeEntry }
+    const root = { getDirectoryHandle: vi.fn(async () => store) }
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => root } })
+    const summary = (await inspectAllLocalModelCaches()).find((item) => item.id === 'moss-tts')!
+    expect(summary).toMatchObject({ entryCount: 1, totalBytes: 31, downloaded: true })
+    expect(root.getDirectoryHandle).toHaveBeenCalledWith('nano-reader-browser-model-store')
+    expect(store.getDirectoryHandle).toHaveBeenCalledWith('freecut-moss-tts')
+    expect(await clearLocalModelCache(summary)).toBe(true)
+    expect(removeEntry).toHaveBeenCalledWith('freecut-moss-tts', { recursive: true })
+  })
+
+  it('handles a missing MOSS store without a failed clear or a created directory', async () => {
+    const getDirectoryHandle = vi.fn(async () => { throw new DOMException('Missing', 'NotFoundError') })
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle }) } })
+    const summary = (await inspectAllLocalModelCaches()).find((item) => item.id === 'moss-tts')!
+    expect(summary).toMatchObject({ exists: false, inspectionState: 'ready' })
+    expect(await clearLocalModelCache(summary)).toBe(false)
+    expect(getDirectoryHandle).toHaveBeenCalledWith('nano-reader-browser-model-store')
+  })
+
+  it('omits disabled engines including secondary voice and OPFS storage', async () => {
+    const getDirectory = vi.fn()
+    vi.stubGlobal('navigator', { storage: { getDirectory } })
+    const disabledOptionalFeatures = ['kokoro-tts', 'musicgen', 'clap', 'supertonic-tts', 'moss-tts']
+    vi.stubGlobal('window', { editorHost: { networkPolicy: { disabledOptionalFeatures } } })
+    mockModelCaches({})
+    expect((await inspectAllLocalModelCaches()).map(({ id }) => id).sort()).toEqual(['clip', 'lfm', 'minilm', 'rife'])
+    expect(getDirectory).not.toHaveBeenCalled()
+  })
+})

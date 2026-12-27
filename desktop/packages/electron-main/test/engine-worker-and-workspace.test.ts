@@ -8,6 +8,7 @@ import {
   CLOUD_AUTH_SET_TOKEN_CHANNEL,
   CLOUD_AUTH_SIGN_OUT_CHANNEL,
   CLOUD_AUTH_STATUS_CHANNEL,
+  SHELL_OPEN_EXTERNAL_CHANNEL,
   LIVE_LOG_CHANNEL,
   MEDIA_PROXY_DELETE_CHANNEL,
   MEDIA_PROXY_HAS_CHANNEL,
@@ -315,6 +316,7 @@ describe('workspace-ipc media and protocol handlers', () => {
     vi.doMock('electron', () => ({
       contextBridge: { exposeInMainWorld: vi.fn() },
       ipcRenderer: {
+        sendSync: () => ({ offlineOnly: false, disabledOptionalFeatures: [] }),
         on: (channel: string, cb: (...args: unknown[]) => void) => {
           const set = rendererListeners.get(channel) ?? new Set()
           set.add(cb)
@@ -513,6 +515,7 @@ describe('program reverse shuttle', () => {
     vi.doMock('electron', () => ({
       contextBridge: { exposeInMainWorld: vi.fn() },
       ipcRenderer: {
+        sendSync: () => ({ offlineOnly: false, disabledOptionalFeatures: [] }),
         on: vi.fn(),
         send: (channel: string, payload: Record<string, unknown>) => {
           if (channel !== LIVE_LOG_CHANNEL) sent.push([channel, payload])
@@ -676,6 +679,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
     vi.doMock('electron', () => ({
       contextBridge: { exposeInMainWorld },
       ipcRenderer: {
+        sendSync: () => ({ offlineOnly: false, disabledOptionalFeatures: [] }),
         on: vi.fn(),
         send: vi.fn(),
         invoke,
@@ -701,6 +705,24 @@ describe('engine-worker renderProjectFrame & preload', () => {
     } finally {
       vi.doUnmock('electron')
     }
+  })
+
+  it('blocks external links, cloud fetch and sign-out even with a configured cloud origin offline', async () => {
+    const handlers = new Map<string, (...args: unknown[]) => unknown>()
+    const network = vi.fn(async () => { throw new Error('unexpected request') })
+    const openExternal = vi.fn(async () => {})
+    registerShellAndCloudAuthIpc({
+      ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn) } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+      shell: { openExternal },
+      safeStorage: { isEncryptionAvailable: () => false, encryptString: vi.fn(), decryptString: vi.fn() },
+      userDataDir: await makeTempDir('offline-'),
+      offlineOnly: true, cloudOrigin: 'https://cloud.example.org', fetch: network,
+    })
+    await expect(handlers.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/v1/balance')).rejects.toThrow('cloudOrigin')
+    await expect(handlers.get(SHELL_OPEN_EXTERNAL_CHANNEL)!(null, 'https://example.org')).rejects.toThrow('Offline')
+    await handlers.get(CLOUD_AUTH_SIGN_OUT_CHANNEL)!(null)
+    expect(network).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
   })
 
   it('hardens cloudAuth IPC against non-relative URLs, basic_text, keychain prompts on status, and signed-out/sign-out flows', async () => {
@@ -1025,6 +1047,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
     vi.doMock('electron', () => ({
       contextBridge: { exposeInMainWorld: vi.fn() },
       ipcRenderer: {
+        sendSync: () => ({ offlineOnly: false, disabledOptionalFeatures: [] }),
         on: (ch: string, cb: (...args: unknown[]) => void) => {
           onListeners.set(ch, cb)
         },

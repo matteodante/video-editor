@@ -298,3 +298,5 @@ export interface ViewerMonitorCommand {
   volume: number
   muted: boolean
 }
+
+export const HOST_NETWORK_POLICY_CHANNEL = 'editor:network-policy'

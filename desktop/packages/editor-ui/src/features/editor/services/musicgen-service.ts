@@ -1,3 +1,4 @@
+import { featureEnabled, configureTransformers } from '@/shared/utils/host-policy'
 import {
   DEFAULT_MUSICGEN_MODEL,
   getMusicgenMaxNewTokens,
@@ -9,7 +10,7 @@ import {
   localInferenceRuntimeRegistry,
   useLocalInferenceStore,
 } from '@/shared/state/local-inference'
-import { TRANSFORMERS_CACHE_NAME } from '@/shared/utils/local-model-cache'
+import { hasCachedModelEntries, TRANSFORMERS_CACHE_NAME } from '@/shared/utils/local-model-cache'
 import { createLogger } from '@/shared/logging/logger'
 import { sanitizeAiOutputFileNameSegment } from '@/shared/utils/ai-output-filename'
 import {
@@ -70,24 +71,13 @@ class MusicgenService {
   private generationChains = new Map<MusicgenModelId, Promise<void>>()
 
   isSupported(): boolean {
+    if (!featureEnabled('musicgen')) return false
     return typeof navigator !== 'undefined' && 'gpu' in navigator
   }
 
   async isModelCached(model: MusicgenModelId): Promise<boolean> {
-    try {
-      const cacheStorage = globalThis.caches
-      if (!cacheStorage) return false
-      if (!(await cacheStorage.has(TRANSFORMERS_CACHE_NAME))) return false
-
-      const cache = await cacheStorage.open(TRANSFORMERS_CACHE_NAME)
-      const keys = await cache.keys()
-      const { cacheMatchFragments } = getMusicgenModelDefinition(model)
-      return cacheMatchFragments.some((fragment) =>
-        keys.some((req) => req.url.toLowerCase().includes(fragment)),
-      )
-    } catch {
-      return false
-    }
+    if (!featureEnabled('musicgen')) return false
+    return hasCachedModelEntries(TRANSFORMERS_CACHE_NAME, getMusicgenModelDefinition(model).cacheMatchFragments)
   }
 
   private getRuntimeId(model: MusicgenModelId): string {
@@ -97,8 +87,7 @@ class MusicgenService {
   private getModule(): Promise<TransformersModule> {
     if (!this.modulePromise) {
       this.modulePromise = import('@huggingface/transformers').then((module) => {
-        module.env.useBrowserCache = true
-        module.env.allowLocalModels = false
+        configureTransformers(module.env)
         module.env.backends.onnx.wasm!.wasmPaths = TRANSFORMERS_WASM_PATHS
         return module
       })

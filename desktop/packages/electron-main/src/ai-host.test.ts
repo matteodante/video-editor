@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto'
+import { withLocalModelPacks } from './local-model-packs'
 import type { Dialog, IpcMain } from 'electron'
 import * as fs from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelDownloadProgress } from '@editor/host-bridge'
 import {
   decodeSubtitleBytes,
@@ -17,6 +19,8 @@ import {
   resolveShippedAi,
 } from './ai-host'
 import {
+  AI_DOWNLOAD_MODEL_CHANNEL,
+  AI_MODELS_CHANNEL,
   AI_PAUSES_CHANNEL,
   AI_SCENE_CUTS_CHANNEL,
   AI_SONG_BEATS_CHANNEL,
@@ -649,5 +653,69 @@ describe('registerCaptionsIpc', () => {
     expect(await fs.readFile(first as string, 'utf8')).toBe('engine srt a|b')
     expect(written).toEqual([{ count: 2, format: 'srt' }, { count: 2, format: 'srt' }])
     await expect(ipc.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, 'relative/cut.mp4')).rejects.toThrow('must be absolute')
+  })
+})
+
+describe('offline model packs', () => {
+  const sha256 = createHash('sha256').update('good').digest('hex')
+
+  it('refuses downloads and checks Whisper on listing and again before inference', async () => {
+    const ipc = fakeIpc()
+    const modelsRoot = path.join(tmp, 'user')
+    const bundledModelsDir = path.join(tmp, 'bundled')
+    const modelId = 'whisper-base'
+    const name = 'encoder.onnx'
+    const transcribeMedia = vi.fn(async () => '{"segments":[]}')
+    const host = {
+      visionModels: async () => [{ id: modelId, label: 'Whisper', installed: true, files: [{ name, sha256, bytes: 4 }] }],
+      transcribeMedia,
+    } as unknown as EngineHost
+    const network = vi.fn(async () => { throw new Error('unexpected network') })
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot, bundledModelsDir,
+      runtimePath: '/ort', offlineOnly: true, fetch: network })
+    await expect(ipc.invoke(AI_DOWNLOAD_MODEL_CHANNEL, modelId)).rejects.toThrow('Offline')
+    const request = { modelId, jobId: 'offline', absPath: '/clip.mp4' }
+    for (const root of [modelsRoot, bundledModelsDir]) {
+      await fs.mkdir(path.join(root, modelId), { recursive: true })
+      await fs.writeFile(path.join(root, modelId, name), root === modelsRoot ? 'fake' : 'good')
+    }
+    expect(await ipc.invoke(AI_MODELS_CHANNEL)).toMatchObject([{ installed: true, readOnly: true }])
+    await ipc.invoke(AI_TRANSCRIBE_CHANNEL, request)
+    expect(transcribeMedia).toHaveBeenCalledWith(expect.objectContaining({ modelsRoot: bundledModelsDir }))
+    await fs.writeFile(path.join(bundledModelsDir, modelId, name), 'fake')
+    await expect(ipc.invoke(AI_TRANSCRIBE_CHANNEL, request)).rejects.toThrow('verified')
+    expect(await ipc.invoke(AI_MODELS_CHANNEL)).toEqual([])
+    await fs.writeFile(path.join(modelsRoot, modelId, name), 'good')
+    expect(await ipc.invoke(AI_MODELS_CHANNEL)).toMatchObject([{ installed: true, readOnly: false }])
+    expect(transcribeMedia).toHaveBeenCalledTimes(1)
+    expect(network).not.toHaveBeenCalled()
+  })
+
+  it('serves only pinned, enabled files from a selected local root, rejecting tampering and links', async () => {
+    const localModelsDir = path.join(tmp, 'packs')
+    const repo = 'Xenova/clip-vit-base-patch32'
+    const key = repo + '/config.json'
+    const disabled = 'Xenova/clap-htsat-unfused/config.json'
+    const link = repo + '/alias.json'
+    const serve = withLocalModelPacks({
+      offlineOnly: true, modelsRoot: path.join(tmp, 'user'), bundledModelsDir: path.join(tmp, 'bundled'),
+      localModelsDir, disabledOptionalFeatures: ['clap'], localModelSha256: {
+        [key]: sha256, [disabled]: sha256, [link]: sha256,
+      },
+    }, () => new Response('ui'))
+    for (const file of [key, disabled, repo + '/unknown.json']) {
+      await fs.mkdir(path.dirname(path.join(localModelsDir, file)), { recursive: true })
+      await fs.writeFile(path.join(localModelsDir, file), 'good')
+    }
+    const get = (file: string) => serve(new Request('editor://app/__local_models/' + file))
+    const result = await get(key)
+    expect(result.headers.get('Content-Length')).toBe('4')
+    expect(await result.text()).toBe('good')
+    expect((await get(disabled)).status).toBe(404)
+    expect((await get(repo + '/unknown.json')).status).toBe(404)
+    await fs.symlink(path.join(localModelsDir, key), path.join(localModelsDir, link))
+    expect((await get(link)).status).toBe(404)
+    await fs.writeFile(path.join(localModelsDir, key), 'fake')
+    expect((await get(key)).status).toBe(404)
   })
 })

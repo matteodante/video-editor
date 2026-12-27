@@ -1,3 +1,4 @@
+import { requireFeature } from '@/shared/utils/host-policy'
 import type { MediaAttribution, MediaMetadata, ThumbnailData } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -231,12 +232,7 @@ function buildImportedUrlFileName(
     extractFileNameFromUrl(responseUrl ?? requestedUrl) ??
     extractFileNameFromUrl(requestedUrl)
 
-  if (fileName && fileName.length > 0) {
-    return fileName
-  }
-
-  const extension = inferExtensionFromMimeType(mimeType)
-  return `remote-media${extension}`
+  return fileName || `remote-media${inferExtensionFromMimeType(mimeType)}`
 }
 
 function parseMediaImportUrl(input: string): URL {
@@ -795,6 +791,7 @@ class MediaLibraryService {
   }
 
   private async fetchMediaFromUrl(url: string): Promise<File> {
+    requireFeature('url-media-import')
     const parsedUrl = parseMediaImportUrl(url.trim())
 
     let response: Response
@@ -1341,6 +1338,7 @@ class MediaLibraryService {
       throw new Error('No project selected')
     }
 
+    requireFeature('lottie-online')
     let response: Response
     try {
       response = await fetch(url)

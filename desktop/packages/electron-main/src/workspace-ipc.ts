@@ -585,6 +585,7 @@ export function registerShellAndCloudAuthIpc(options: {
   readonly shell: Pick<Shell, 'openExternal'>
   readonly safeStorage: SafeStorageLike
   readonly userDataDir: string
+  readonly offlineOnly?: boolean
   readonly cloudOrigin?: string
   readonly cloudForwardedHeaders?: readonly string[]
   readonly fetch?: typeof fetch
@@ -604,6 +605,7 @@ export function registerShellAndCloudAuthIpc(options: {
   let loadPromise: Promise<StoredCloudSession | null> | null = null
 
   const cloudOrigin = (() => {
+    if (options.offlineOnly) return ''
     const raw = (options.cloudOrigin ?? process.env.EDITOR_CLOUD_URL)?.trim()
     if (!raw) return DEFAULT_CLOUD_ORIGIN
     try {
@@ -748,6 +750,7 @@ export function registerShellAndCloudAuthIpc(options: {
   }
 
   ipcMain.handle(SHELL_OPEN_EXTERNAL_CHANNEL, async (_e, rawUrl: string): Promise<void> => {
+    if (options.offlineOnly) throw new Error('Offline mode blocks external links')
     const parsed = new URL(String(rawUrl ?? ''))
     if (parsed.protocol !== 'https:') {
       throw new Error(`Refusing non-HTTPS external URL: ${parsed.protocol}`)
@@ -766,6 +769,7 @@ export function registerShellAndCloudAuthIpc(options: {
   }
 
   ipcMain.handle(CLOUD_AUTH_STATUS_CHANNEL, async (): Promise<CloudAuthStatus> => {
+    if (options.offlineOnly) return { signedIn: false }
     const cached = cachedStatus()
     if (cached !== null) return cached
     const hasFile = await hasTokenFile()
@@ -779,6 +783,7 @@ export function registerShellAndCloudAuthIpc(options: {
   })
 
   ipcMain.handle(CLOUD_AUTH_SIGN_OUT_CHANNEL, async (): Promise<void> => {
+    if (options.offlineOnly) return
     const sess = await readSession()
     await forgetSession()
     if (!sess) return

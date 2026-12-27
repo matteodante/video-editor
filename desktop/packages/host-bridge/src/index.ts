@@ -147,7 +147,16 @@ export type {
   TelemetryExtension,
 } from './extensions'
 
+export interface OptionalAiPolicy {
+  readonly disabledOptionalFeatures?: readonly string[]
+}
+
+export interface HostNetworkPolicy extends OptionalAiPolicy {
+  readonly offlineOnly?: boolean
+}
+
 export interface HostBridge {
+  readonly networkPolicy?: HostNetworkPolicy
   readonly frames: FrameStream
   readonly playback: Playback
   readonly document: DocumentPush

@@ -1,3 +1,4 @@
+import { featureEnabled } from '@/shared/utils/host-policy'
 import { createLogger } from '@/shared/logging/logger'
 import { sanitizeAiOutputFileNameSegment } from '@/shared/utils/ai-output-filename'
 import {
@@ -542,10 +543,6 @@ function resolveSupertonicBackend(): 'webgpu' | 'wasm' {
   return canUseWebGpu ? 'webgpu' : 'wasm'
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  return fetchOnnxModelJson<T>(url, signal)
-}
-
 class SupertonicTtsService {
   private readonly runtimeFeature = 'tts'
   private readonly runtimeFeatureLabel = 'Supertonic TTS'
@@ -556,6 +553,7 @@ class SupertonicTtsService {
   private voiceStylePromises = new Map<SupertonicTtsVoice, Promise<VoiceStyleTensors>>()
 
   isSupported(): boolean {
+    if (!featureEnabled('supertonic-tts')) return false
     return typeof window !== 'undefined' && typeof WebAssembly !== 'undefined'
   }
 
@@ -575,6 +573,7 @@ class SupertonicTtsService {
   }
 
   async isModelCached(): Promise<boolean> {
+    if (!featureEnabled('supertonic-tts')) return false
     try {
       const cacheStorage = globalThis.caches
       if (!cacheStorage || !(await cacheStorage.has(ONNX_MODEL_CACHE_NAME))) return false
@@ -768,8 +767,8 @@ class SupertonicTtsService {
     this.throwIfAborted(signal)
     onProgress?.('Loading Supertonic configuration...')
     const [config, indexer] = await Promise.all([
-      fetchJson<SupertonicTtsConfig>(`${ONNX_BASE_URL}/tts.json`, signal),
-      fetchJson<Record<string, number>>(`${ONNX_BASE_URL}/unicode_indexer.json`, signal),
+      fetchOnnxModelJson<SupertonicTtsConfig>(`${ONNX_BASE_URL}/tts.json`, signal),
+      fetchOnnxModelJson<Record<string, number>>(`${ONNX_BASE_URL}/unicode_indexer.json`, signal),
     ])
     this.throwIfAborted(signal)
 
@@ -829,7 +828,7 @@ class SupertonicTtsService {
       return existing
     }
 
-    const promise = fetchJson<VoiceStyleData>(`${VOICE_STYLE_BASE_URL}/${voice}.json`, signal).then(
+    const promise = fetchOnnxModelJson<VoiceStyleData>(`${VOICE_STYLE_BASE_URL}/${voice}.json`, signal).then(
       (styleData) => ({
         styleTtl: new ort.Tensor(
           'float32',

@@ -1,10 +1,10 @@
+import { configureTransformers } from '@/shared/utils/host-policy'
 import { pipeline, env, type FeatureExtractionPipeline } from '@huggingface/transformers'
 import { TRANSFORMERS_WASM_PATHS } from '@/shared/utils/ort-runtime'
 
 const MODEL_ID = 'Xenova/all-MiniLM-L6-v2'
 
-env.useBrowserCache = true
-env.allowLocalModels = false
+configureTransformers(env)
 env.backends.onnx.wasm!.wasmPaths = TRANSFORMERS_WASM_PATHS
 
 let extractor: FeatureExtractionPipeline | null = null

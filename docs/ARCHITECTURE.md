@@ -34,7 +34,7 @@
 ### `editor-vision`
 - Single ONNX Runtime environment per process loaded from pinned `vendor/onnxruntime/<platform>/` (`ort` without download features, telemetry off; zero HTTP crates).
 - SHA-256 verified `ModelStore` supporting Whisper base speech-to-text (`TranscriptProvider`) and opt-in Apache-2.0 SAM 2.1 Hiera Tiny segmentation (`RotoProvider`) with `MemoryBudget` reservation checks.
-- `beat_this.rs` runs the "Beat This!" small model (MIT, 11 MB, shipped in the apps' `models/` resources) over a song's 22.05 kHz mono mix and returns the beats and downbeats heard. `editor-engine::beats::song_beats` fits the steady beat and bar grid to them; it is the one beat analysis, behind Mark Beats and the smooth edit in the app (`AiBridge.songBeats`), `editor beats` and the `beats` tool. A missing model is an error.
+- `beat_this.rs` uses Beat This! small (MIT, 11 MB, bundled under `models/`) on 22.05 kHz mono. `editor-engine::beats::song_beats` fits beats, downbeats and bars for Mark Beats, smooth edit, CLI and MCP. Missing weights fail explicitly.
 
 ### `editor-audio-host` and `editor-plugins`
 - `editor-audio-host`: Out-of-process crash-isolated CLAP 1.2, VST3 (>= 3.8.0 MIT), and AudioUnit host (`editor-audio-worker`) over shared memory with automatic per-bus PDC and native editor windows.
@@ -57,7 +57,8 @@
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView`/`previewCommand` hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - `electron-main/src/example-projects.ts` installs bundled `docs/examples/library/` once per user.
-- Desktop shell (`editor-ui` + `electron-main`): desktop-first 1B architecture (zero browser-legacy storage/fallbacks), dockable workspaces, Icon-Tab 2A inspector, and native preflight/file pickers.
+- Desktop shell (`editor-ui` + `electron-main`): 1B shell, dockable workspaces, Icon-Tab 2A inspector, native preflight and file pickers.
+- `HostBridge.networkPolicy` carries opt-in `offlineOnly` and `disabledOptionalFeatures`. Offline workers use SHA-256 verified packs from `electron-main/src/local-model-packs.ts`. Vite exclusions live in `desktop/scripts/optional-ai.mjs`.
 
 ## Boundary invariants
 

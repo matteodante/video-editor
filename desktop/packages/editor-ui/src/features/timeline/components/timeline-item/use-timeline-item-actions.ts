@@ -1,3 +1,4 @@
+import { hasTtsEngine } from '@/shared/utils/tts-settings'
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
@@ -169,7 +170,7 @@ export function useTimelineItemActions({
   }, [item.id, item.type])
 
   const textContent = item.type === 'text' ? getTextItemPlainText(item) : ''
-  const hasSpeakableText = textContent.trim().length > 0
+  const hasSpeakableText = textContent.trim().length > 0 && hasTtsEngine()
 
   const handleGenerateAudioFromText = useCallback(() => {
     if (!hasSpeakableText) {

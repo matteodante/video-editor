@@ -1,5 +1,6 @@
 /** A speech-to-text model the native engine offers (pinned files, SHA-256 checked on install). */
 export interface TranscriptionModel {
+  readonly readOnly?: boolean
   readonly id: string
   readonly label: string
   readonly licence: string

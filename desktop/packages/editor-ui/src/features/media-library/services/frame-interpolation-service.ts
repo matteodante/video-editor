@@ -1,3 +1,5 @@
+import { modelWorkerOptions } from '@/shared/utils/host-policy'
+import InterpolationWorker from '../workers/frame-interpolation-worker.ts?worker'
 import type { InterpolationFactor } from '@/infrastructure/interpolation'
 import { createLogger } from '@/shared/logging/logger'
 import { createManagedWorker } from '@/shared/utils/managed-worker'
@@ -92,10 +94,7 @@ class FrameInterpolationService {
   private readonly lastEmit = new Map<string, { at: number; progress: number }>()
 
   private readonly workerManager = createManagedWorker({
-    createWorker: () =>
-      new Worker(new URL('../workers/frame-interpolation-worker.ts', import.meta.url), {
-        type: 'module',
-      }),
+    createWorker: () => new InterpolationWorker(modelWorkerOptions()),
     setupWorker: (worker) => {
       worker.onmessage = (event: MessageEvent<InterpolationWorkerResponse>) => {
         void this.handleWorkerMessage(event.data)

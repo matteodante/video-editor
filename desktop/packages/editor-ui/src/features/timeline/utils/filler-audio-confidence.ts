@@ -1,3 +1,4 @@
+import { configureTransformers, requireFeature } from '@/shared/utils/host-policy'
 import type {
   FillerAudioConfidence,
   FillerRange,
@@ -35,6 +36,8 @@ type ZeroShotAudioClassifier = (
 
 type TransformersModule = {
   env: {
+    allowRemoteModels: boolean
+    localModelPath: string
     useBrowserCache: boolean
     allowLocalModels: boolean
     backends: { onnx: { wasm: { wasmPaths?: { mjs: string; wasm: string } } } }
@@ -80,8 +83,7 @@ async function getClassifier(): Promise<ZeroShotAudioClassifier> {
 
   classifierPromise = (async () => {
     const { env, pipeline } = (await import('@huggingface/transformers')) as TransformersModule
-    env.useBrowserCache = true
-    env.allowLocalModels = false
+    configureTransformers(env)
     env.backends.onnx.wasm.wasmPaths = TRANSFORMERS_WASM_PATHS
 
     try {
@@ -232,6 +234,7 @@ async function runLimited<T, R>(
 export async function scoreFillerRangesWithClap(
   rangesByMediaId: FillerRangesByMediaId,
 ): Promise<FillerRangesByMediaId> {
+  requireFeature('clap')
   const classifier = await getClassifier()
   const scored: FillerRangesByMediaId = {}
 

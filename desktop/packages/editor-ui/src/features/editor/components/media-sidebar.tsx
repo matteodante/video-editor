@@ -1,3 +1,5 @@
+import { hasTtsEngine } from '@/shared/utils/tts-settings'
+import { featureEnabled } from '@/shared/utils/host-policy'
 import { useCallback, useMemo, useRef, useEffect, memo, lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -314,7 +316,10 @@ export const MediaSidebar = memo(function MediaSidebar() {
   const toggleLeftSidebar = useEditorStore((s) => s.toggleLeftSidebar)
   const mediaFullColumn = useEditorStore((s) => s.mediaFullColumn)
   const toggleMediaFullColumn = useEditorStore((s) => s.toggleMediaFullColumn)
-  const activeTab = useEditorStore((s) => s.activeTab)
+  const tab = useEditorStore((s) => s.activeTab)
+  const showAi = hasTtsEngine() || featureEnabled('musicgen')
+  const showLottie = featureEnabled('lottie-online')
+  const activeTab = (tab === 'ai' && !showAi) || (tab === 'lottie' && !showLottie) ? 'media' : tab
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const sidebarWidth = useEditorStore((s) => s.sidebarWidth)
   const setSidebarWidth = useEditorStore((s) => s.setSidebarWidth)
@@ -605,7 +610,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
     { id: 'templates' as const, icon: LayoutTemplate, label: t('templates.tabLabel') },
     { id: 'transcript' as const, icon: Captions, label: t('transcript.tabLabel') },
     { id: 'ai' as const, icon: Cpu, label: t('editor.mediaSidebar.ai') },
-  ]
+  ].filter(({ id }) => (id !== 'ai' || showAi) && (id !== 'lottie' || showLottie))
 
   const shouldSuppressGeneratedItemClick = useCallback(() => {
     if (!suppressGeneratedItemClickRef.current) {
@@ -787,7 +792,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
             >
               <MediaLibrary />
             </div>
-
             {/* Text Tab */}
             <div
               className={`min-h-0 flex-1 overflow-y-auto p-3 ${activeTab === 'text' ? 'block' : 'hidden'}`}
@@ -864,7 +868,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 </div>
               </div>
             </div>
-
             {/* Shapes Tab */}
             <div
               className={`min-h-0 flex-1 overflow-y-auto p-3 ${activeTab === 'shapes' ? 'block' : 'hidden'}`}
@@ -1080,7 +1083,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 </button>
               </div>
             </div>
-
             {/* Effects Tab */}
             <div
               className={`min-h-0 flex-1 overflow-y-auto p-2.5 ${activeTab === 'effects' ? 'block' : 'hidden'}`}
@@ -1357,28 +1359,24 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 )}
               </div>
             </div>
-
             {/* Transitions Tab */}
             <div
               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'transitions' ? 'block' : 'hidden'}`}
             >
               {activeTab === 'transitions' && <TransitionsPanel />}
             </div>
-
             {/* Lottie Browser Tab */}
             <div
               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'lottie' ? 'block' : 'hidden'}`}
             >
               {lottieTabActivated && <LottieBrowserPanel />}
             </div>
-
             {/* Templates Tab */}
             <div
               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'templates' ? 'block' : 'hidden'}`}
             >
               {activeTab === 'templates' && <TemplateBrowserPanel />}
             </div>
-
             {/* Transcript Tab */}
             <div
               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'transcript' ? 'block' : 'hidden'}`}
@@ -1389,7 +1387,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 </Suspense>
               )}
             </div>
-
             {/* AI Tab */}
             <div
               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'ai' ? 'block' : 'hidden'}`}

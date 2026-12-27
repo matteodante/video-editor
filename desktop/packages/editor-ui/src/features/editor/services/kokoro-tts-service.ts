@@ -1,3 +1,4 @@
+import { featureEnabled } from '@/shared/utils/host-policy'
 import { createLogger } from '@/shared/logging/logger'
 import {
   localInferenceRuntimeRegistry,
@@ -12,7 +13,7 @@ import {
   deleteCachedModelEntries,
   TRANSFORMERS_CACHE_NAME,
 } from '@/shared/utils/local-model-cache'
-import { KOKORO_WASM_PATHS } from '@/shared/utils/ort-runtime'
+import { loadKokoro } from './kokoro-runtime'
 import { validateTtsGenerateRequest } from './tts-generate-validation'
 
 const logger = createLogger('KokoroTtsService')
@@ -53,7 +54,12 @@ interface KokoroTtsModelOption {
 
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX'
 const KOKORO_MODEL_CACHE_FRAGMENT = '/onnx-community/kokoro-82m-v1.0-onnx/'
-const KOKORO_FETCH_FRAGMENTS = ['huggingface.co/onnx-community/kokoro-82m-v1.0-onnx/']
+function kokoroPath(input: string): string | null {
+  const url = URL.parse(input)
+  if (url?.origin !== 'https://huggingface.co' || url.username || url.password) return null
+  const key = url.pathname.toLowerCase()
+  return key.startsWith(KOKORO_MODEL_CACHE_FRAGMENT) ? key : null
+}
 
 const MODEL_CONFIGS = {
   fp32: {
@@ -306,10 +312,12 @@ class KokoroTtsService {
   private generationChains = new Map<KokoroTtsModel, Promise<void>>()
 
   isSupported(): boolean {
+    if (!featureEnabled('kokoro-tts')) return false
     return typeof navigator !== 'undefined' && 'gpu' in navigator
   }
 
   async isModelCached(model: KokoroTtsModel): Promise<boolean> {
+    if (!featureEnabled('kokoro-tts')) return false
     try {
       const cacheStorage = globalThis.caches
       if (!cacheStorage) return false
@@ -319,8 +327,8 @@ class KokoroTtsService {
       const keys = await cache.keys()
       const { cacheMatchFragments } = MODEL_CONFIGS[model]
       return keys.some((request) => {
-        const url = request.url.toLowerCase()
-        return cacheMatchFragments.every((fragment) => url.includes(fragment))
+        const key = kokoroPath(request.url)
+        return key !== null && cacheMatchFragments.every((fragment) => key.includes(fragment))
       })
     } catch {
       return false
@@ -337,7 +345,7 @@ class KokoroTtsService {
           : input instanceof URL
             ? input.href
             : String(input)
-      if (!KOKORO_FETCH_FRAGMENTS.some((fragment) => url.toLowerCase().includes(fragment))) {
+      if (!kokoroPath(url)) {
         return originalFetch(input, init)
       }
 
@@ -377,13 +385,7 @@ class KokoroTtsService {
 
   private getModule(): Promise<KokoroTtsModule> {
     if (!this.modulePromise) {
-      this.modulePromise = import('kokoro-js').then((module) => {
-        // kokoro-js re-exports its nested transformers 3.8.1's `env`; its wasmPaths write
-        // reaches the nested onnxruntime-web 1.22 that actually runs the model. Left alone,
-        // that ORT loads its glue and binary from a CDN on the first model load.
-        module.env.wasmPaths = KOKORO_WASM_PATHS
-        return module
-      })
+      this.modulePromise = loadKokoro()
     }
 
     return this.modulePromise

@@ -1,3 +1,4 @@
+import { offlineOnly } from '@/shared/utils/host-policy'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Square } from 'lucide-react'
@@ -178,6 +179,11 @@ export function TranscribeDialog({
                   : t('transcription.model.notInstalled', {
                       size: formatBytes(selectedModel.downloadBytes),
                     })}
+              </p>
+            )}
+            {offlineOnly() && modelsState.status === 'ready' && !models.length && (
+              <p role="alert" className="text-xs leading-relaxed text-destructive">
+                {t('transcription.errors.noModels')}
               </p>
             )}
             {modelsState.status === 'unavailable' && (
