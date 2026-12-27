@@ -2162,6 +2162,31 @@ describe('external project sync', () => {
     // Pre-backup save skips redundant save when the project is already clean.
     await performSave({ fromAutoSave: true, skipIfClean: true })
     expect(runSaveMock).toHaveBeenCalledTimes(2)
+
+    // Pre-backup save propagates both read-only errors and real disk failures to backup callers,
+    // including when waiting behind an in-flight autosave that fails.
+    useTimelineSettingsStore.getState().markDirty()
+    const readOnlySave = createSerializedProjectSaver(PROJECT_ID, async () => {
+      throw new Error('expired')
+    })
+    await expect(readOnlySave({ fromAutoSave: true, skipIfClean: true })).rejects.toThrow('expired')
+
+    const diskCrashSave = createSerializedProjectSaver(PROJECT_ID, async () => {
+      throw new Error('ENOSPC: disk full')
+    })
+    await expect(diskCrashSave({ fromAutoSave: true, skipIfClean: true })).rejects.toThrow('ENOSPC: disk full')
+
+    let failInFlight: ((err: Error) => void) | null = null
+    const inFlightFailingSave = createSerializedProjectSaver(PROJECT_ID, () =>
+      new Promise<void>((_resolve, reject) => {
+        failInFlight = reject
+      }),
+    )
+    const pendingAuto = inFlightFailingSave({ fromAutoSave: true })
+    const waitingBackup = inFlightFailingSave({ fromAutoSave: true, skipIfClean: true })
+    failInFlight!(new Error('expired'))
+    await expect(pendingAuto).rejects.toThrow('expired')
+    await expect(waitingBackup).rejects.toThrow('expired')
   })
 
   it('stops without recheck loop or cancelling project B save when project A controller sees project B open', async () => {

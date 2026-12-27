@@ -24,25 +24,104 @@ export function registerDocumentIpc(
   mergeMedia: (media?: Record<string, string>) => Record<string, string>,
   policy?: OperationPolicy,
 ): void {
-  const runEdit = (fn: () => void) => {
-    if (!policy?.authorizeOperation) {
-      fn()
-      return
-    }
-    void authorize(policy, 'edit').then(fn, () => {})
+  if (!policy?.authorizeOperation) {
+    ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) => {
+      getHost()?.documentSnapshot(c.text, c.revision, mergeMedia(c.media))
+    })
+    ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) => {
+      getHost()?.documentPatch(c.text, c.revision, mergeMedia(c.media))
+    })
+    ipcMain.on(DOCUMENT_PREVIEW_COMMAND_CHANNEL, (_e, c: PreviewCommandRequest) => {
+      getHost()?.previewCommand(c.commandJson, c.compositionId)
+    })
+    ipcMain.on(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, (_e, compositionId?: string | null) => {
+      getHost()?.clearPreviewPatch(compositionId ?? undefined)
+    })
+    return
   }
-  ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) =>
-    runEdit(() => getHost()?.documentSnapshot(c.text, c.revision, mergeMedia(c.media))),
-  )
-  ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) =>
-    runEdit(() => getHost()?.documentPatch(c.text, c.revision, mergeMedia(c.media))),
-  )
-  ipcMain.on(DOCUMENT_PREVIEW_COMMAND_CHANNEL, (_e, c: PreviewCommandRequest) =>
-    runEdit(() => getHost()?.previewCommand(c.commandJson, c.compositionId)),
-  )
-  ipcMain.on(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, (_e, compositionId?: string | null) =>
-    getHost()?.clearPreviewPatch(compositionId ?? undefined),
-  )
+
+  // Keep at most one edit authorization in flight during high-frequency drags.
+  // `documentPatch` is incremental, so valid patches stay queued in FIFO order behind the
+  // latest snapshot; `previewCommand` is full-gesture replacement, so latest wins.
+  // `clearPreviewPatch` clears preview state globally on the single playback viewport
+  // (both `EngineHost.patchesSinceSnapshot` and worker `pendingPreview`), so it runs
+  // synchronously and invalidates any earlier buffered patches and preview commands.
+  let authInFlight = false
+  let clearGeneration = 0
+  let pendingSnapshot: DocumentCommand | null = null
+  let pendingPatches: Array<{ command: DocumentCommand; generation: number }> = []
+  let pendingPreview: { request: PreviewCommandRequest; generation: number } | null = null
+
+  const hasPending = () =>
+    pendingSnapshot !== null || pendingPatches.length > 0 || pendingPreview !== null
+
+  const clearAllPending = () => {
+    pendingSnapshot = null
+    pendingPatches = []
+    pendingPreview = null
+  }
+
+  const flushPending = () => {
+    const host = getHost()
+    const snapshot = pendingSnapshot
+    const patches = pendingPatches
+    const preview = pendingPreview
+    const activeGeneration = clearGeneration
+    clearAllPending()
+    if (!host) return
+    if (snapshot) {
+      host.documentSnapshot(snapshot.text, snapshot.revision, mergeMedia(snapshot.media))
+    }
+    for (const entry of patches) {
+      if (entry.generation === activeGeneration) {
+        host.documentPatch(entry.command.text, entry.command.revision, mergeMedia(entry.command.media))
+      }
+    }
+    if (preview && preview.generation === activeGeneration) {
+      host.previewCommand(preview.request.commandJson, preview.request.compositionId)
+    }
+  }
+
+  const scheduleAuth = () => {
+    if (authInFlight || !hasPending()) return
+    authInFlight = true
+    void authorize(policy, 'edit').then(
+      () => {
+        try {
+          flushPending()
+        } finally {
+          authInFlight = false
+          if (hasPending()) scheduleAuth()
+        }
+      },
+      () => {
+        authInFlight = false
+        clearAllPending()
+      },
+    )
+  }
+
+  ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) => {
+    pendingSnapshot = c
+    pendingPatches = []
+    pendingPreview = null
+    scheduleAuth()
+  })
+  ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) => {
+    pendingPatches.push({ command: c, generation: clearGeneration })
+    pendingPreview = null
+    scheduleAuth()
+  })
+  ipcMain.on(DOCUMENT_PREVIEW_COMMAND_CHANNEL, (_e, c: PreviewCommandRequest) => {
+    pendingPreview = { request: c, generation: clearGeneration }
+    scheduleAuth()
+  })
+  ipcMain.on(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, (_e, compositionId?: string | null) => {
+    clearGeneration += 1
+    pendingPatches = []
+    pendingPreview = null
+    getHost()?.clearPreviewPatch(compositionId ?? undefined)
+  })
 }
 
 /** The window's side of the same channels. */

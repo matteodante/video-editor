@@ -1026,3 +1026,187 @@ describe('read-only OperationPolicy enforcement across bridge, workspace, media,
     }
   })
 })
+
+describe('registerDocumentIpc async authorization coalescing and ordering', () => {
+  function setupControlledDocumentIpc() {
+    const listeners = new Map<string, (...args: unknown[]) => unknown>()
+    const events: string[] = []
+    const hostMock = {
+      documentSnapshot: vi.fn((text: string, revision: number, media?: Record<string, string>) => {
+        events.push(`snapshot:${revision}:${text}:${JSON.stringify(media ?? {})}`)
+      }),
+      documentPatch: vi.fn((text: string, revision: number, media?: Record<string, string>) => {
+        events.push(`patch:${revision}:${text}:${JSON.stringify(media ?? {})}`)
+      }),
+      previewCommand: vi.fn((commandJson: string, compositionId?: string) => {
+        events.push(`preview:${commandJson}:${compositionId ?? 'root'}`)
+      }),
+      clearPreviewPatch: vi.fn((compositionId?: string) => {
+        events.push(`clear:${compositionId ?? 'root'}`)
+      }),
+    }
+    const pendingAuth: Array<{
+      resolve: (decision: { allowed: boolean; reason?: string }) => void
+      reject: (err: Error) => void
+    }> = []
+    let inFlight = 0
+    let maxInFlight = 0
+    const authorizeOperation = vi.fn(
+      () =>
+        new Promise<{ allowed: boolean; reason?: string }>((resolve, reject) => {
+          inFlight += 1
+          maxInFlight = Math.max(maxInFlight, inFlight)
+          pendingAuth.push({
+            resolve: (decision) => {
+              inFlight -= 1
+              resolve(decision)
+            },
+            reject: (err) => {
+              inFlight -= 1
+              reject(err)
+            },
+          })
+        }),
+    )
+
+    registerDocumentIpc(
+      { on: (ch: string, fn: (...args: unknown[]) => unknown) => listeners.set(ch, fn) } as never,
+      () => hostMock,
+      (media) => ({ base: '/base.mp4', ...(media ?? {}) }),
+      { authorizeOperation },
+    )
+
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+    return {
+      listeners,
+      events,
+      hostMock,
+      pendingAuth,
+      authorizeOperation,
+      getMaxInFlight: () => maxInFlight,
+      settle,
+    }
+  }
+
+  it('runs clearPreviewPatch synchronously and drops stale previewCommand and patches when clear overtakes in-flight authorize', async () => {
+    const { listeners, events, hostMock, pendingAuth, authorizeOperation, settle } = setupControlledDocumentIpc()
+
+    // 1. Stale previewCommand + clearPreviewPatch(matching compositionId)
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"op":"drag","x":10}', compositionId: 'comp-1' })
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"ops":[{"x":1}]}', revision: 2 })
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"op":"drag","x":20}', compositionId: 'comp-1' })
+    expect(authorizeOperation).toHaveBeenCalledTimes(1)
+    expect(hostMock.clearPreviewPatch).not.toHaveBeenCalled()
+
+    listeners.get(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL)?.({}, 'comp-1')
+    expect(hostMock.clearPreviewPatch).toHaveBeenCalledTimes(1)
+    expect(hostMock.clearPreviewPatch).toHaveBeenCalledWith('comp-1')
+
+    pendingAuth.shift()!.resolve({ allowed: true })
+    await settle()
+    expect(hostMock.documentPatch).not.toHaveBeenCalled()
+    expect(hostMock.previewCommand).not.toHaveBeenCalled()
+    expect(events).toEqual(['clear:comp-1'])
+
+    // 2. Stale patches + clearPreviewPatch(null / undefined), followed by a new post-clear previewCommand
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"ops":[{"x":2}]}', revision: 3 })
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"ops":[{"x":3}]}', revision: 4 })
+    listeners.get(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL)?.({}, null)
+    expect(hostMock.clearPreviewPatch).toHaveBeenLastCalledWith(undefined)
+
+    // New preview arriving after clear while the earlier authorize is still in flight applies after clear
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"op":"drag","x":99}', compositionId: 'comp-2' })
+    expect(authorizeOperation).toHaveBeenCalledTimes(2)
+
+    pendingAuth.shift()!.resolve({ allowed: true })
+    await settle()
+    expect(hostMock.documentPatch).not.toHaveBeenCalled()
+    expect(hostMock.previewCommand).toHaveBeenCalledTimes(1)
+    expect(hostMock.previewCommand).toHaveBeenCalledWith('{"op":"drag","x":99}', 'comp-2')
+    expect(events).toEqual(['clear:comp-1', 'clear:root', 'preview:{"op":"drag","x":99}:comp-2'])
+  })
+
+  it('coalesces high-frequency previewCommand and documentPatch bursts to at most one in-flight authorize call while preserving valid order', async () => {
+    const { listeners, hostMock, pendingAuth, authorizeOperation, getMaxInFlight, settle } = setupControlledDocumentIpc()
+
+    // Burst 1: 60 previewCommand events while authorize is pending -> 1 authorize, latest command only
+    for (let i = 1; i <= 60; i += 1) {
+      listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: `{"step":${i}}`, compositionId: 'comp-1' })
+    }
+    expect(authorizeOperation).toHaveBeenCalledTimes(1)
+    expect(getMaxInFlight()).toBe(1)
+
+    pendingAuth.shift()!.resolve({ allowed: true })
+    await settle()
+    expect(hostMock.previewCommand).toHaveBeenCalledTimes(1)
+    expect(hostMock.previewCommand).toHaveBeenCalledWith('{"step":60}', 'comp-1')
+
+    // Burst 2: 50 incremental documentPatch events while authorize is pending -> 1 authorize, all patches in FIFO order
+    for (let i = 1; i <= 50; i += 1) {
+      listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: `{"p":${i}}`, revision: i + 1 })
+    }
+    expect(authorizeOperation).toHaveBeenCalledTimes(2)
+    expect(getMaxInFlight()).toBe(1)
+
+    pendingAuth.shift()!.resolve({ allowed: true })
+    await settle()
+    expect(hostMock.documentPatch).toHaveBeenCalledTimes(50)
+    expect(hostMock.documentPatch.mock.calls[0]).toEqual(['{"p":1}', 2, { base: '/base.mp4' }])
+    expect(hostMock.documentPatch.mock.calls[49]).toEqual(['{"p":50}', 51, { base: '/base.mp4' }])
+    expect(getMaxInFlight()).toBe(1)
+  })
+
+  it('drops all buffered edits cleanly when authorize denies or rejects and recovers on subsequent allowed edit', async () => {
+    const { listeners, hostMock, pendingAuth, authorizeOperation, settle } = setupControlledDocumentIpc()
+
+    listeners.get(DOCUMENT_SNAPSHOT_CHANNEL)?.({}, { text: '{"snap":1}', revision: 1 })
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"p":1}', revision: 2 })
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"cmd":1}', compositionId: 'comp-1' })
+    expect(authorizeOperation).toHaveBeenCalledTimes(1)
+
+    pendingAuth.shift()!.resolve({ allowed: false, reason: 'expired' })
+    await settle()
+    expect(hostMock.documentSnapshot).not.toHaveBeenCalled()
+    expect(hostMock.documentPatch).not.toHaveBeenCalled()
+    expect(hostMock.previewCommand).not.toHaveBeenCalled()
+
+    // Rejected authorize promise also drops buffered edits cleanly
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"cmd":2}' })
+    pendingAuth.shift()!.reject(new Error('policy unavailable'))
+    await settle()
+    expect(hostMock.previewCommand).not.toHaveBeenCalled()
+
+    // Subsequent edit after policy allows succeeds normally
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"cmd":3}', compositionId: 'comp-1' })
+    pendingAuth.shift()!.resolve({ allowed: true })
+    await settle()
+    expect(hostMock.previewCommand).toHaveBeenCalledTimes(1)
+    expect(hostMock.previewCommand).toHaveBeenCalledWith('{"cmd":3}', 'comp-1')
+  })
+
+  it('lets newer snapshots supersede earlier buffered snapshots, patches, and previews while keeping subsequent patches in order', async () => {
+    const { listeners, events, hostMock, pendingAuth, authorizeOperation, settle } = setupControlledDocumentIpc()
+
+    listeners.get(DOCUMENT_SNAPSHOT_CHANNEL)?.({}, { text: '{"v":1}', revision: 1, media: { a: '/a.mp4' } })
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"p":"old"}', revision: 2 })
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"old":true}' })
+    listeners.get(DOCUMENT_SNAPSHOT_CHANNEL)?.({}, { text: '{"v":2}', revision: 3, media: { b: '/b.mp4' } })
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"p":"next-1"}', revision: 4 })
+    listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{"p":"next-2"}', revision: 5, media: { c: '/c.mp4' } })
+    listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{"live":true}', compositionId: 'comp-9' })
+    expect(authorizeOperation).toHaveBeenCalledTimes(1)
+
+    pendingAuth.shift()!.resolve({ allowed: true })
+    await settle()
+
+    expect(hostMock.documentSnapshot).toHaveBeenCalledTimes(1)
+    expect(hostMock.documentPatch).toHaveBeenCalledTimes(2)
+    expect(hostMock.previewCommand).toHaveBeenCalledTimes(1)
+    expect(events).toEqual([
+      'snapshot:3:{"v":2}:{"base":"/base.mp4","b":"/b.mp4"}',
+      'patch:4:{"p":"next-1"}:{"base":"/base.mp4"}',
+      'patch:5:{"p":"next-2"}:{"base":"/base.mp4","c":"/c.mp4"}',
+      'preview:{"live":true}:comp-9',
+    ])
+  })
+})

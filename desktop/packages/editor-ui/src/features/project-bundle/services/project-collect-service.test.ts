@@ -191,5 +191,29 @@ describe('project-collect-service', () => {
         },
       }),
     ).rejects.toThrow('unexpected disk crash')
+
+    // WorkspaceNotOwnedError also triggers the read-only persisted fallback for both bundle & collect.
+    const workspaceNotOwned = Object.assign(new Error('workspace owned by another session'), {
+      name: 'WorkspaceNotOwnedError',
+    })
+    const roBundle = await runBundleExport({
+      projectId: 'p1',
+      onBeforeExport: async () => {
+        throw workspaceNotOwned
+      },
+    })
+    expect(roBundle.filename).toBe('Test_Project.freecut.zip')
+
+    const roCollected = await collectProjectToFolder({
+      projectId: 'p1',
+      destinationDir: '/archive/readonly-backup',
+      mode: 'full',
+      handleFrames: 0,
+      onBeforeCollect: async () => {
+        throw workspaceNotOwned
+      },
+    })
+    expect(roCollected).toEqual(summary)
+    expect(JSON.parse(collectCalls[1]!.projectJson).id).toBe('p1')
   })
 })

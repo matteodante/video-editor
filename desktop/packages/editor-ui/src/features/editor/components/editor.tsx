@@ -462,8 +462,11 @@ export function createSerializedProjectSaver(
           ? priorError
           : new TimelineSaveAbortedError(projectId)
       }
-      if (options?.fromAutoSave) {
+      if (options?.fromAutoSave && !options?.skipIfClean) {
         return
+      }
+      if (priorError !== null && options?.skipIfClean) {
+        throw priorError
       }
       if (priorError === null && !isDirty()) {
         return
@@ -774,12 +777,10 @@ const LoadedEditor = memo(function LoadedEditor({
 
   const handleSave = useCallback(() => performSave(), [performSave])
   const handleAutoSave = useCallback(() => performSave({ fromAutoSave: true }), [performSave])
-  const handleBeforeBackup = useCallback(async () => {
-    try { await performSave({ fromAutoSave: true, skipIfClean: true }) } catch (error) {
-      if (error instanceof TimelineSaveAbortedError) throw error
-      logger.warn('Pre-backup save skipped; backing up persisted project:', error)
-    }
-  }, [performSave])
+  const handleBeforeBackup = useCallback(
+    () => performSave({ fromAutoSave: true, skipIfClean: true }),
+    [performSave],
+  )
 
   const handleExport = useCallback(() => {
     usePlaybackStore.getState().pause()
