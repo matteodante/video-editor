@@ -6,6 +6,7 @@ import type {
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { getProject, getProjectMediaIds } from '@/infrastructure/storage'
 import { importMediaLibraryService } from '@/features/project-bundle/deps/media-library'
+import { isReadOnlySaveError } from './pure-utils'
 
 export const COLLECT_HANDLE_PRESETS: readonly number[] = [0, 24, 48, 72]
 
@@ -47,12 +48,18 @@ export async function collectProjectToFolder(
     throw new Error('Collect Project Files requires the native desktop runtime')
   }
 
+  let preferPersisted = false
   if (options.onBeforeCollect) {
-    await options.onBeforeCollect()
+    try {
+      await options.onBeforeCollect()
+    } catch (err) {
+      if (!isReadOnlySaveError(err)) throw err
+      preferPersisted = true
+    }
   }
 
   let projectJson = ''
-  if (host.session) {
+  if (!preferPersisted && host.session) {
     try {
       projectJson = await host.session.projectJson()
     } catch {
@@ -62,10 +69,19 @@ export async function collectProjectToFolder(
 
   if (!projectJson) {
     const stored = await getProject(options.projectId)
-    if (!stored) {
-      throw new Error(`Project not found: ${options.projectId}`)
+    if (stored) {
+      projectJson = JSON.stringify(stored)
+    } else if (preferPersisted && host.session) {
+      try {
+        projectJson = await host.session.projectJson()
+      } catch {
+        projectJson = ''
+      }
     }
-    projectJson = JSON.stringify(stored)
+  }
+
+  if (!projectJson) {
+    throw new Error(`Project not found: ${options.projectId}`)
   }
 
   const mediaFiles = await resolveProjectMediaPaths(options.projectId)

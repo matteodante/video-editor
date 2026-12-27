@@ -211,12 +211,12 @@ export function registerWorkspaceIpc(options: { policy?: OperationPolicy
   ipcMain.handle(WORKSPACE_STAT_CHANNEL, (_e, relPath: string) => workspaceFs.stat(relPath))
   ipcMain.handle(WORKSPACE_LIST_CHANNEL, (_e, relPath: string) => workspaceFs.list(relPath))
   ipcMain.handle(WORKSPACE_ENSURE_DIR_CHANNEL, (_e, relPath: string) =>
-    workspaceFs.ensureDir(relPath),
+    authorize(options.policy ?? {}, 'edit').then(() => workspaceFs.ensureDir(relPath)),
   )
   ipcMain.handle(
     WORKSPACE_REMOVE_CHANNEL,
     (_e, relPath: string, removeOpts?: { readonly recursive?: boolean }) =>
-      workspaceWrite(options.policy ?? {}, relPath, () => workspaceFs.remove(relPath, removeOpts)),
+      authorize(options.policy ?? {}, 'edit').then(() => workspaceFs.remove(relPath, removeOpts)),
   )
   ipcMain.handle(WORKSPACE_RESOLVE_PATH_CHANNEL, (_e, relPath: string) =>
     workspaceFs.resolvePath(relPath),
@@ -435,6 +435,7 @@ export function registerMediaIpc(options: { policy?: OperationPolicy
   ipcMain.handle(
     MEDIA_PROXY_GENERATE_CHANNEL,
     async (_e, mediaId: string, sourcePath: string): Promise<MediaProxyResult> => {
+      await authorize(options.policy ?? {}, 'edit')
       const outPath = proxyPathFor(mediaId)
       return requireHost().generateProxy(mediaId, path.resolve(sourcePath), outPath)
     },
@@ -471,13 +472,10 @@ export function registerMediaIpc(options: { policy?: OperationPolicy
 
   ipcMain.handle(
     MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
-    async (
-      _e,
-      projectJson: string,
-      frame: number,
-      mediaFiles?: Record<string, string>,
-    ): Promise<string> =>
-      requireHost().renderProjectFrame(projectJson, frame, mediaFiles),
+    async (_e, projectJson: string, frame: number, mediaFiles?: Record<string, string>): Promise<string> => {
+      await authorize(options.policy ?? {}, 'export')
+      return requireHost().renderProjectFrame(projectJson, frame, mediaFiles)
+    },
   )
 
   ipcMain.handle(EXPORT_CAPABILITIES_CHANNEL, async (): Promise<ExportCapabilities> =>

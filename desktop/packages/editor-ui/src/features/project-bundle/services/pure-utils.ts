@@ -62,6 +62,15 @@ export async function computeBundleManifestChecksum(manifest: BundleManifest): P
   return sha256Hex(JSON.stringify(manifestForHash))
 }
 
+const READ_ONLY_SAVE_ERROR_RE =
+  /\b(read[-_ ]?only|operation denied|denied|expired|clock_invalid|damaged|not allowed|permission|unavailable)\b/i
+
+export function isReadOnlySaveError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  if (error.name === 'WorkspaceNotOwnedError') return true
+  return READ_ONLY_SAVE_ERROR_RE.test(error.message)
+}
+
 async function sha256Hex(value: string): Promise<string> {
   const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return Array.from(new Uint8Array(hashBuffer))

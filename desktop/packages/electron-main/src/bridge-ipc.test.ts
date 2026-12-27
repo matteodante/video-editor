@@ -19,17 +19,28 @@ import {
   validateAbsoluteOutputFilePath,
   writeBinaryFileAtomic,
 } from './bridge-ipc'
+import { registerDocumentIpc } from './document-ipc'
+import { registerMediaIpc, registerWorkspaceIpc } from './workspace-ipc'
 import {
   AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
   AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL,
   AUDIO_PLUGINS_PROBE_CHANNEL,
   AUDIO_PLUGINS_SCAN_CHANNEL,
   COLOR_COMPUTE_SHOT_MATCH_CHANNEL,
+  DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
+  DOCUMENT_PATCH_CHANNEL,
+  DOCUMENT_PREVIEW_COMMAND_CHANNEL,
+  DOCUMENT_SNAPSHOT_CHANNEL,
+  EXPORT_START_CHANNEL,
+  FILES_STAT_PATHS_CHANNEL,
   FILES_WRITE_BINARY_CHANNEL,
   INTERCHANGE_EXPORT_CHANNEL,
   INTERCHANGE_EXPORT_FILE_CHANNEL,
   INTERCHANGE_IMPORT_CHANNEL,
   INTERCHANGE_IMPORT_FILE_CHANNEL,
+  MEDIA_PROBE_CHANNEL,
+  MEDIA_PROXY_GENERATE_CHANNEL,
+  MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
   MULTICAM_GRID_HIT_TEST_CHANNEL,
   MULTICAM_SYNC_AUDIO_CHANNEL,
   MULTICAM_SYNC_TIMECODE_CHANNEL,
@@ -63,6 +74,16 @@ import {
   TRACKER_PLANAR_CHANNEL,
   TRACKER_POINT_CHANNEL,
   TRACKER_SOLVE_CAMERA_CHANNEL,
+  WORKSPACE_ENSURE_DIR_CHANNEL,
+  WORKSPACE_LIST_CHANNEL,
+  WORKSPACE_READ_BYTES_CHANNEL,
+  WORKSPACE_READ_TEXT_CHANNEL,
+  WORKSPACE_REMOVE_CHANNEL,
+  WORKSPACE_RESOLVE_PATH_CHANNEL,
+  WORKSPACE_STAT_CHANNEL,
+  WORKSPACE_WRITE_BYTES_CHANNEL,
+  WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
+  WORKSPACE_WRITE_TEXT_CHANNEL,
 } from './channels'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -830,5 +851,178 @@ describe('engine-worker camera/multicam forwarding (GPU2-03) and persistent side
       openGeneration: 7,
       delta: { revision: 3, playbackNeedsReopen: true },
     })
+  })
+})
+
+describe('read-only OperationPolicy enforcement across bridge, workspace, media, and document IPC', () => {
+  it('blocks render queue exports, pauses pre-expiry queued jobs on startup, and blocks Smart Copy & interchange exports while keeping reads allowed', async () => {
+    const dir = await makeTempDir('bridge-policy-')
+    const storePath = path.join(dir, 'render-queue.json')
+    await fs.writeFile(
+      storePath,
+      JSON.stringify({ version: 1, paused: false, jobs: [{ id: 'rq-1', status: 'queued' }] }),
+    )
+
+    const handlers = new Map<string, (...args: unknown[]) => unknown>()
+    const hostMock = {
+      renderQueueSnapshot: vi.fn(async () => ({ version: 1, paused: true, jobs: [{ id: 'rq-1', status: 'queued' }] })),
+      renderQueueEnqueue: vi.fn(async () => ({ id: 'rq-2' })),
+      renderQueueRetry: vi.fn(async () => true),
+      renderQueueSetPaused: vi.fn(async () => undefined),
+      renderQueueRemove: vi.fn(async () => true),
+      renderQueueCancel: vi.fn(async () => true),
+      renderQueueClearCompleted: vi.fn(async () => 1),
+      renderQueueClearAll: vi.fn(async () => 1),
+      interchangeExport: vi.fn(async () => ({ format: 'otio', bytes: new Uint8Array(), warnings: [] })),
+      interchangeExportFile: vi.fn(async () => []),
+      interchangeImport: vi.fn(async () => ({ format: 'otio', name: 'x', projectJson: '{}', warnings: [] })),
+    }
+    const deniedPolicy = {
+      authorizeOperation: vi.fn(async () => ({ allowed: false, reason: 'expired' })),
+    }
+
+    registerExtendedBridgeIpc({
+      ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn) } as never,
+      getHost: () => hostMock as never,
+      modelsRoot: path.join(dir, 'models'),
+      policy: deniedPolicy,
+      renderQueueStorePath: storePath,
+    })
+
+    // Startup policy check pauses persisted render-queue.json before any job can run.
+    await vi.waitFor(async () => {
+      const persisted = JSON.parse(await fs.readFile(storePath, 'utf8')) as { paused: boolean }
+      expect(persisted.paused).toBe(true)
+    })
+    expect(hostMock.renderQueueSetPaused).toHaveBeenCalledWith(true)
+
+    // Mutating / export operations are rejected.
+    await expect(
+      handlers.get(RENDER_QUEUE_ENQUEUE_CHANNEL)?.({}, { outPath: path.join(dir, 'out.mp4') }),
+    ).rejects.toThrow('expired')
+    await expect(handlers.get(RENDER_QUEUE_RETRY_CHANNEL)?.({}, 'rq-1')).rejects.toThrow('expired')
+    await expect(handlers.get(RENDER_QUEUE_SET_PAUSED_CHANNEL)?.({}, false)).rejects.toThrow('expired')
+    expect(hostMock.renderQueueEnqueue).not.toHaveBeenCalled()
+    expect(hostMock.renderQueueRetry).not.toHaveBeenCalled()
+    expect(hostMock.renderQueueSetPaused).not.toHaveBeenCalledWith(false)
+
+    const smartCopyOut = path.join(dir, 'smart-copy.mp4')
+    await expect(
+      handlers.get(FILES_WRITE_BINARY_CHANNEL)?.({}, smartCopyOut, new Uint8Array([1, 2, 3])),
+    ).rejects.toThrow('expired')
+    expect(existsSync(smartCopyOut)).toBe(false)
+
+    await expect(handlers.get(INTERCHANGE_EXPORT_CHANNEL)?.({}, '{}', 'otio')).rejects.toThrow('expired')
+    await expect(
+      handlers.get(INTERCHANGE_EXPORT_FILE_CHANNEL)?.({}, '{}', path.join(dir, 'out.otio'), 'otio'),
+    ).rejects.toThrow('expired')
+    expect(hostMock.interchangeExport).not.toHaveBeenCalled()
+    expect(hostMock.interchangeExportFile).not.toHaveBeenCalled()
+
+    // Reading, pausing, cancelling, and removing existing queue entries still succeed.
+    expect(await handlers.get(RENDER_QUEUE_SNAPSHOT_CHANNEL)?.({})).toMatchObject({ paused: true })
+    await expect(handlers.get(RENDER_QUEUE_SET_PAUSED_CHANNEL)?.({}, true)).resolves.toBeUndefined()
+    expect(await handlers.get(RENDER_QUEUE_CANCEL_CHANNEL)?.({}, 'rq-1')).toBe(true)
+    expect(await handlers.get(RENDER_QUEUE_REMOVE_CHANNEL)?.({}, 'rq-1')).toBe(true)
+  })
+
+  it('blocks workspace mutations, renderProjectFrame, proxy generation, and document mutations while allowing reads', async () => {
+    const handlers = new Map<string, (...args: unknown[]) => unknown>()
+    const listeners = new Map<string, (...args: unknown[]) => unknown>()
+    const ipcMain = {
+      handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn),
+      on: (ch: string, fn: (...args: unknown[]) => unknown) => listeners.set(ch, fn),
+      removeHandler: vi.fn(),
+    }
+    const deniedPolicy = {
+      authorizeOperation: vi.fn(async () => ({ allowed: false, reason: 'expired' })),
+    }
+    const workspaceFsMock = {
+      getState: vi.fn(async () => ({ activePath: '/ws', recentPaths: [] })),
+      readBytes: vi.fn(async () => new Uint8Array([9])),
+      readText: vi.fn(async () => '{"id":"p1"}'),
+      writeBytes: vi.fn(async () => undefined),
+      writeText: vi.fn(async () => undefined),
+      writeProjectJsonChecked: vi.fn(async () => undefined),
+      stat: vi.fn(async () => ({ exists: true, isFile: true, isDirectory: false, size: 10, mtimeMs: 1 })),
+      list: vi.fn(async () => [{ name: 'existing.mp4', kind: 'file' }]),
+      ensureDir: vi.fn(async () => undefined),
+      remove: vi.fn(async () => undefined),
+      resolvePath: vi.fn(async (rel: string) => `/ws/${rel}`),
+      statPaths: vi.fn(async () => ({ '/ws/exports/existing.mp4': { size: 10, mtimeMs: 1 } })),
+      getCacheDir: () => '/cache',
+    }
+    const hostMock = {
+      probeMedia: vi.fn(async () => ({ width: 1920, height: 1080 })),
+      generateProxy: vi.fn(async () => ({ path: '/cache/p.mp4' })),
+      renderProjectFrame: vi.fn(async () => 'data:image/png;base64,AA=='),
+      startExport: vi.fn(async () => 'job-1'),
+      documentSnapshot: vi.fn(),
+      documentPatch: vi.fn(),
+      previewCommand: vi.fn(),
+      clearPreviewPatch: vi.fn(),
+    }
+
+    const wsIpc = registerWorkspaceIpc({
+      ipcMain: ipcMain as never,
+      dialog: {} as never,
+      workspaceFs: workspaceFsMock as never,
+      getWindow: () => null,
+      getHost: () => hostMock as never,
+      policy: deniedPolicy,
+    })
+    registerMediaIpc({
+      ipcMain: ipcMain as never,
+      workspaceFs: workspaceFsMock as never,
+      getHost: () => hostMock as never,
+      policy: deniedPolicy,
+    })
+    registerDocumentIpc(ipcMain as never, () => hostMock, (media) => media ?? {}, deniedPolicy)
+
+    try {
+      for (const rel of ['media/m1/clip.mp4', 'index.json', 'projects/p1/backups/snap.json', 'exports/out.mp4']) {
+        await expect(handlers.get(WORKSPACE_WRITE_BYTES_CHANNEL)?.({}, rel, new Uint8Array([1]))).rejects.toThrow('expired')
+        await expect(handlers.get(WORKSPACE_WRITE_TEXT_CHANNEL)?.({}, rel, '{}')).rejects.toThrow('expired')
+        await expect(handlers.get(WORKSPACE_REMOVE_CHANNEL)?.({}, rel, { recursive: true })).rejects.toThrow('expired')
+      }
+      await expect(handlers.get(WORKSPACE_ENSURE_DIR_CHANNEL)?.({}, 'exports')).rejects.toThrow('expired')
+      await expect(
+        handlers.get(WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL)?.({}, 'projects/p1/project.json', '{}'),
+      ).rejects.toThrow('expired')
+      await expect(handlers.get(MEDIA_RENDER_PROJECT_FRAME_CHANNEL)?.({}, '{}', 0)).rejects.toThrow('expired')
+      await expect(handlers.get(MEDIA_PROXY_GENERATE_CHANNEL)?.({}, 'm1', '/src.mp4')).rejects.toThrow('expired')
+      await expect(handlers.get(EXPORT_START_CHANNEL)?.({}, { outPath: '/tmp/out.mp4' })).rejects.toThrow('expired')
+
+      expect(workspaceFsMock.writeBytes).not.toHaveBeenCalled()
+      expect(workspaceFsMock.writeText).not.toHaveBeenCalled()
+      expect(workspaceFsMock.writeProjectJsonChecked).not.toHaveBeenCalled()
+      expect(workspaceFsMock.remove).not.toHaveBeenCalled()
+      expect(workspaceFsMock.ensureDir).not.toHaveBeenCalled()
+      expect(hostMock.renderProjectFrame).not.toHaveBeenCalled()
+      expect(hostMock.generateProxy).not.toHaveBeenCalled()
+      expect(hostMock.startExport).not.toHaveBeenCalled()
+
+      // Read-only workspace inspection, backup reads, and existing render reads still succeed.
+      expect(await handlers.get(WORKSPACE_READ_TEXT_CHANNEL)?.({}, 'projects/p1/project.json')).toBe('{"id":"p1"}')
+      expect(await handlers.get(WORKSPACE_READ_BYTES_CHANNEL)?.({}, 'projects/p1/exports/existing.mp4')).toEqual(new Uint8Array([9]))
+      expect(await handlers.get(WORKSPACE_STAT_CHANNEL)?.({}, 'projects/p1/backups/snap.json')).toMatchObject({ exists: true })
+      expect(await handlers.get(WORKSPACE_LIST_CHANNEL)?.({}, 'projects/p1/exports')).toHaveLength(1)
+      expect(await handlers.get(WORKSPACE_RESOLVE_PATH_CHANNEL)?.({}, 'media/m1/clip.mp4')).toBe('/ws/media/m1/clip.mp4')
+      expect(await handlers.get(FILES_STAT_PATHS_CHANNEL)?.({}, ['/ws/exports/existing.mp4'])).toHaveProperty('/ws/exports/existing.mp4')
+      expect(await handlers.get(MEDIA_PROBE_CHANNEL)?.({}, '/ws/media/m1/clip.mp4')).toMatchObject({ width: 1920 })
+
+      // Document mutations are dropped when expired; clearing stale previews remains allowed.
+      listeners.get(DOCUMENT_SNAPSHOT_CHANNEL)?.({}, { text: '{}', revision: 2 })
+      listeners.get(DOCUMENT_PATCH_CHANNEL)?.({}, { text: '{}', revision: 3 })
+      listeners.get(DOCUMENT_PREVIEW_COMMAND_CHANNEL)?.({}, { commandJson: '{}' })
+      listeners.get(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL)?.({}, 'comp-1')
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(hostMock.documentSnapshot).not.toHaveBeenCalled()
+      expect(hostMock.documentPatch).not.toHaveBeenCalled()
+      expect(hostMock.previewCommand).not.toHaveBeenCalled()
+      expect(hostMock.clearPreviewPatch).toHaveBeenCalledWith('comp-1')
+    } finally {
+      wsIpc.dispose()
+    }
   })
 })

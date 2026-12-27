@@ -67,6 +67,7 @@ import {
   TRACKER_SOLVE_CAMERA_CHANNEL,
 } from './channels'
 import type { EngineHost } from './engine-host'
+import { authorize, type OperationPolicy } from './operation-policy'
 import { retryOnBusy } from './workspace-fs'
 
 function toUint8Array(raw: unknown, label: string): Uint8Array {
@@ -131,22 +132,72 @@ export async function writeBinaryFileAtomic(
   }
 }
 
+async function pausePersistedRenderQueueFile(storePath: string): Promise<boolean> {
+  let raw: string
+  try {
+    raw = await fs.readFile(storePath, 'utf8')
+  } catch {
+    return false
+  }
+  let parsed: Record<string, unknown>
+  try {
+    const data = JSON.parse(raw)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+    parsed = data as Record<string, unknown>
+  } catch {
+    return false
+  }
+  if (parsed.paused === true) return true
+  const updated = JSON.stringify({ ...parsed, paused: true }, null, 2)
+  await writeBinaryFileAtomic(storePath, new TextEncoder().encode(updated))
+  return true
+}
+
 export function registerExtendedBridgeIpc(options: {
   readonly ipcMain: Pick<IpcMain, 'handle'>
   readonly getHost: () => EngineHost | null
   readonly modelsRoot: string
+  readonly policy?: OperationPolicy
+  readonly renderQueueStorePath?: string
 }): void {
-  const { ipcMain, getHost, modelsRoot } = options
+  const { ipcMain, getHost, modelsRoot, renderQueueStorePath } = options
+  const policy = options.policy ?? {}
   const requireHost = (): EngineHost => {
     const h = getHost()
     if (!h) throw new Error('EngineHost is not initialized')
     return h
   }
 
+  let queuePolicyCheck: Promise<void> | null = null
+  const enforceRenderQueuePolicy = async (pauseOpenQueue: boolean): Promise<void> => {
+    if (!policy.authorizeOperation) return
+    const run = async () => {
+      const decision = await policy.authorizeOperation!('export').catch(() => ({ allowed: false }))
+      if (decision.allowed === true) return
+      let hadPersistedFile = false
+      if (renderQueueStorePath) {
+        hadPersistedFile = await pausePersistedRenderQueueFile(renderQueueStorePath).catch(() => false)
+      }
+      const activeHost = getHost()
+      if (activeHost && (pauseOpenQueue || hadPersistedFile)) {
+        await activeHost.renderQueueSetPaused(true).catch(() => {})
+      }
+    }
+    const next = (queuePolicyCheck ?? Promise.resolve()).then(run, run)
+    queuePolicyCheck = next
+    await next
+  }
+
+  // On startup, pause any persisted queue before the worker opens it if export is denied.
+  if (policy.authorizeOperation) {
+    void enforceRenderQueuePolicy(!renderQueueStorePath)
+  }
+
   // Direct atomic binary file write (e.g. desktop Smart Copy export)
-  ipcMain.handle(FILES_WRITE_BINARY_CHANNEL, (_e, destPath: string, data: unknown) =>
-    writeBinaryFileAtomic(destPath, data),
-  )
+  ipcMain.handle(FILES_WRITE_BINARY_CHANNEL, async (_e, destPath: string, data: unknown) => {
+    await authorize(policy, 'export')
+    return writeBinaryFileAtomic(destPath, data)
+  })
 
   // Live 3D camera view preset/orbit & GPU multicam grid controls
   ipcMain.handle(
@@ -159,8 +210,12 @@ export function registerExtendedBridgeIpc(options: {
   )
 
   // Native persistent Render Queue
-  ipcMain.handle(RENDER_QUEUE_SNAPSHOT_CHANNEL, () => requireHost().renderQueueSnapshot())
-  ipcMain.handle(RENDER_QUEUE_ENQUEUE_CHANNEL, (_e, spec: NativeRenderQueueJobSpec) => {
+  ipcMain.handle(RENDER_QUEUE_SNAPSHOT_CHANNEL, async () => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueSnapshot()
+  })
+  ipcMain.handle(RENDER_QUEUE_ENQUEUE_CHANNEL, async (_e, spec: NativeRenderQueueJobSpec) => {
+    await authorize(policy, 'export')
     const normalized: NativeRenderQueueJobSpec = {
       ...spec,
       outPath: path.resolve(spec.outPath),
@@ -168,26 +223,39 @@ export function registerExtendedBridgeIpc(options: {
     }
     return requireHost().renderQueueEnqueue(normalized)
   })
-  ipcMain.handle(RENDER_QUEUE_REMOVE_CHANNEL, (_e, jobId: string) =>
-    requireHost().renderQueueRemove(String(jobId ?? '')),
-  )
-  ipcMain.handle(RENDER_QUEUE_REORDER_CHANNEL, (_e, jobId: string, newIndex: number) =>
-    requireHost().renderQueueReorder(String(jobId ?? ''), Number(newIndex ?? 0)),
-  )
-  ipcMain.handle(RENDER_QUEUE_MOVE_JOB_CHANNEL, (_e, jobId: string, delta: number) =>
-    requireHost().renderQueueMoveJob(String(jobId ?? ''), Number(delta ?? 0)),
-  )
-  ipcMain.handle(RENDER_QUEUE_SET_PAUSED_CHANNEL, (_e, paused: boolean) =>
-    requireHost().renderQueueSetPaused(Boolean(paused)),
-  )
-  ipcMain.handle(RENDER_QUEUE_CANCEL_CHANNEL, (_e, jobId: string) =>
-    requireHost().renderQueueCancel(String(jobId ?? '')),
-  )
-  ipcMain.handle(RENDER_QUEUE_RETRY_CHANNEL, (_e, jobId: string) =>
-    requireHost().renderQueueRetry(String(jobId ?? '')),
-  )
-  ipcMain.handle(RENDER_QUEUE_CLEAR_COMPLETED_CHANNEL, () => requireHost().renderQueueClearCompleted())
-  ipcMain.handle(RENDER_QUEUE_CLEAR_ALL_CHANNEL, () => requireHost().renderQueueClearAll())
+  ipcMain.handle(RENDER_QUEUE_REMOVE_CHANNEL, async (_e, jobId: string) => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueRemove(String(jobId ?? ''))
+  })
+  ipcMain.handle(RENDER_QUEUE_REORDER_CHANNEL, async (_e, jobId: string, newIndex: number) => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueReorder(String(jobId ?? ''), Number(newIndex ?? 0))
+  })
+  ipcMain.handle(RENDER_QUEUE_MOVE_JOB_CHANNEL, async (_e, jobId: string, delta: number) => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueMoveJob(String(jobId ?? ''), Number(delta ?? 0))
+  })
+  ipcMain.handle(RENDER_QUEUE_SET_PAUSED_CHANNEL, async (_e, paused: boolean) => {
+    const nextPaused = Boolean(paused)
+    if (!nextPaused) await authorize(policy, 'export')
+    return requireHost().renderQueueSetPaused(nextPaused)
+  })
+  ipcMain.handle(RENDER_QUEUE_CANCEL_CHANNEL, async (_e, jobId: string) => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueCancel(String(jobId ?? ''))
+  })
+  ipcMain.handle(RENDER_QUEUE_RETRY_CHANNEL, async (_e, jobId: string) => {
+    await authorize(policy, 'export')
+    return requireHost().renderQueueRetry(String(jobId ?? ''))
+  })
+  ipcMain.handle(RENDER_QUEUE_CLEAR_COMPLETED_CHANNEL, async () => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueClearCompleted()
+  })
+  ipcMain.handle(RENDER_QUEUE_CLEAR_ALL_CHANNEL, async () => {
+    await enforceRenderQueuePolicy(true)
+    return requireHost().renderQueueClearAll()
+  })
 
   // Native Shot Color Match
   ipcMain.handle(COLOR_COMPUTE_SHOT_MATCH_CHANNEL, (_e, sourceRgba: unknown, referenceRgba: unknown) =>
@@ -248,8 +316,10 @@ export function registerExtendedBridgeIpc(options: {
   // Editorial Interchange (OTIO / FCPXML / EDL / AAF)
   ipcMain.handle(
     INTERCHANGE_EXPORT_CHANNEL,
-    (_e, projectJson: string, format: string, opts?: InterchangeOptionsInfo) =>
-      requireHost().interchangeExport(String(projectJson ?? ''), String(format ?? ''), opts),
+    async (_e, projectJson: string, format: string, opts?: InterchangeOptionsInfo) => {
+      await authorize(policy, 'export')
+      return requireHost().interchangeExport(String(projectJson ?? ''), String(format ?? ''), opts)
+    },
   )
   ipcMain.handle(
     INTERCHANGE_IMPORT_CHANNEL,
@@ -258,13 +328,15 @@ export function registerExtendedBridgeIpc(options: {
   )
   ipcMain.handle(
     INTERCHANGE_EXPORT_FILE_CHANNEL,
-    (_e, projectJson: string, outPath: string, format?: string, opts?: InterchangeOptionsInfo) =>
-      requireHost().interchangeExportFile(
+    async (_e, projectJson: string, outPath: string, format?: string, opts?: InterchangeOptionsInfo) => {
+      await authorize(policy, 'export')
+      return requireHost().interchangeExportFile(
         String(projectJson ?? ''),
         path.resolve(String(outPath ?? '')),
         typeof format === 'string' ? format : undefined,
         opts,
-      ),
+      )
+    },
   )
   ipcMain.handle(
     INTERCHANGE_IMPORT_FILE_CHANNEL,

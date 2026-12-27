@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostBridge, ProjectCollectRequest, ProjectCollectSummary } from '@editor/host-bridge'
 import { COLLECT_HANDLE_PRESETS, collectProjectToFolder } from './project-collect-service'
+import { runBundleExport } from '../components/bundle-export-dialog'
 
 vi.mock('@/infrastructure/storage', () => ({
   getProject: vi.fn(async (id: string) => ({
@@ -11,16 +12,20 @@ vi.mock('@/infrastructure/storage', () => ({
     timeline: { tracks: [], items: [], transitions: [], keyframes: [], compositions: [] },
   })),
   getProjectMediaIds: vi.fn(async () => ['m1', 'm2']),
+  loadProjectThumbnail: vi.fn(async () => null),
+  readAnimationPresets: vi.fn(async () => []),
 }))
 
 vi.mock('@/features/project-bundle/deps/media-library', () => ({
+  computeContentHashFromBuffer: vi.fn(async () => 'deadbeef'),
   importMediaLibraryService: vi.fn(async () => ({
     mediaLibraryService: {
       getMedia: vi.fn(async (id: string) =>
         id === 'm1'
-          ? { id: 'm1', storageType: 'path', filePath: '/media/a.mp4' }
-          : { id: 'm2', storageType: 'workspace', opfsPath: 'media/b.png' },
+          ? { id: 'm1', fileName: 'a.mp4', fileSize: 4, mimeType: 'video/mp4', storageType: 'path', filePath: '/media/a.mp4' }
+          : { id: 'm2', fileName: 'b.png', fileSize: 4, mimeType: 'image/png', storageType: 'workspace', opfsPath: 'media/b.png' },
       ),
+      getMediaFile: vi.fn(async () => new Blob([new Uint8Array([1, 2, 3, 4])])),
     },
   })),
 }))
@@ -91,5 +96,100 @@ describe('project-collect-service', () => {
       m1: '/media/a.mp4',
       m2: '/workspace/media/b.png',
     })
+  })
+
+  it('succeeds for both zip bundle backup and collect when pre-backup save is denied in read-only mode', async () => {
+    const authorizeOperation = vi.fn(async (_action: 'edit' | 'export') => ({
+      allowed: false,
+      reason: 'expired',
+    }))
+    const writeSpy = vi.fn(async () => {})
+    const deniedSave = vi.fn(async () => {
+      const decision = await authorizeOperation('edit')
+      if (!decision.allowed) throw new Error(decision.reason)
+      await writeSpy()
+    })
+
+    // 1. BundleExportDialog path succeeds even when onBeforeExport rejects due to read-only denial.
+    const stages: string[] = []
+    const bundle = await runBundleExport({
+      projectId: 'p1',
+      onBeforeExport: deniedSave,
+      onStageChange: (stage) => stages.push(stage),
+    })
+    expect(stages).toEqual(['saving', 'exporting'])
+    expect(bundle.filename).toBe('Test_Project.freecut.zip')
+    expect(bundle.size).toBeGreaterThan(0)
+    expect(bundle.mediaCount).toBe(2)
+    expect(writeSpy).not.toHaveBeenCalled()
+
+    // Non-read-only save failures still abort bundle export.
+    await expect(
+      runBundleExport({
+        projectId: 'p1',
+        onBeforeExport: async () => {
+          throw new Error('unexpected disk crash')
+        },
+      }),
+    ).rejects.toThrow('unexpected disk crash')
+
+    // 2. CollectProjectDialog path succeeds on persisted project even when edit/export are denied.
+    const collectCalls: ProjectCollectRequest[] = []
+    const summary: ProjectCollectSummary = {
+      destinationDir: '/archive/readonly-backup',
+      projectPath: '/archive/readonly-backup/project.json',
+      manifestPath: '/archive/readonly-backup/collect-manifest.json',
+      mode: 'full',
+      handleFrames: 0,
+      totalBytes: 1024,
+      collectedCount: 2,
+      trimmedCount: 0,
+      entries: [],
+    }
+    const mockHost: Partial<HostBridge> = {
+      session: {
+        projectJson: vi.fn(async () => '{"schemaVersion":"2.1","id":"in-memory-unsaved"}'),
+      } as unknown as HostBridge['session'],
+      workspace: {
+        resolvePath: vi.fn(async (rel: string) => `/workspace/${rel}`),
+      } as unknown as HostBridge['workspace'],
+      projectCollect: {
+        collect: vi.fn(async (req: ProjectCollectRequest) => {
+          collectCalls.push(req)
+          return summary
+        }),
+      },
+    }
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: { editorHost: mockHost },
+    })
+
+    const collected = await collectProjectToFolder({
+      projectId: 'p1',
+      destinationDir: '/archive/readonly-backup',
+      mode: 'full',
+      handleFrames: 0,
+      onBeforeCollect: deniedSave,
+    })
+    expect(collected).toEqual(summary)
+    expect(collectCalls).toHaveLength(1)
+    // Uses persisted project JSON from disk when pre-collect save was denied in read-only mode.
+    expect(JSON.parse(collectCalls[0]!.projectJson).id).toBe('p1')
+    expect(writeSpy).not.toHaveBeenCalled()
+
+    // Non-read-only save failures still abort collect.
+    await expect(
+      collectProjectToFolder({
+        projectId: 'p1',
+        destinationDir: '/archive/readonly-backup',
+        mode: 'full',
+        handleFrames: 0,
+        onBeforeCollect: async () => {
+          throw new Error('unexpected disk crash')
+        },
+      }),
+    ).rejects.toThrow('unexpected disk crash')
   })
 })

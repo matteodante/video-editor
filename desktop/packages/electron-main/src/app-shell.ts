@@ -412,7 +412,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       ...shipped, offlineOnly, localModelsDir: options.localModelsDir,
     })
     registerCaptionsIpc({
-      ipcMain,
+      ipcMain, policy: options,
       dialog,
       getHost: () => host,
       getWindow: () => (win.isDestroyed() ? null : win),
@@ -425,10 +425,11 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       opened = resolve
     })
 
+    const renderQueueStorePath = path.join(app.getPath('userData'), 'render-queue.json')
     host = new EngineHost({
       workerScript: options.workerScript,
       addonPath: options.addonPath,
-      renderQueueStorePath: path.join(app.getPath('userData'), 'render-queue.json'),
+      renderQueueStorePath,
       getTargetFrame: () => (win.isDestroyed() ? null : win.webContents.mainFrame),
       onCommandError: (what, message) => {
         console.error(`[engine] ${what}: ${message}`)
@@ -467,11 +468,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
     })
     host.start()
-    registerExtendedBridgeIpc({
-      ipcMain,
-      getHost: () => host,
-      modelsRoot,
-    })
+    registerExtendedBridgeIpc({ ipcMain, policy: options, renderQueueStorePath, getHost: () => host, modelsRoot })
     pluginWindows = new PluginWindowManager({
       createWindow: (winOpts) =>
         new BrowserWindow({
@@ -643,7 +640,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => { await host?.clearRamCache() })
     ipcMain.handle(ENGINE_CLOSE_CHANNEL, async () => { await host?.close() })
-    registerDocumentIpc(ipcMain, () => host, mergeMedia)
+    registerDocumentIpc(ipcMain, () => host, mergeMedia, options)
     ipcMain.handle(SESSION_APPLY_COMMAND_CHANNEL, async (_e, req: SessionApplyCommandRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
       await authorize(options, 'edit')
@@ -712,6 +709,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     ipcMain.handle(SESSION_DISCARD_JOURNAL_CHANNEL, async (_e, journalPath: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
+      await authorize(options, 'edit')
       return host.discardJournal(await requireWorkspaceSessionPath(journalPath))
     })
     ipcMain.handle(SESSION_CLOSE_CHANNEL, async () => { await host?.closeSession() })

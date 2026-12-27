@@ -8,6 +8,7 @@ import {
   type DocumentCommand,
   type PreviewCommandRequest,
 } from './channels'
+import { authorize, type OperationPolicy } from './operation-policy'
 
 /** The part of `EngineHost` the document channels drive. */
 export interface DocumentHost {
@@ -21,15 +22,23 @@ export function registerDocumentIpc(
   ipcMain: Pick<IpcMain, 'on'>,
   getHost: () => DocumentHost | null,
   mergeMedia: (media?: Record<string, string>) => Record<string, string>,
+  policy?: OperationPolicy,
 ): void {
+  const runEdit = (fn: () => void) => {
+    if (!policy?.authorizeOperation) {
+      fn()
+      return
+    }
+    void authorize(policy, 'edit').then(fn, () => {})
+  }
   ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) =>
-    getHost()?.documentSnapshot(c.text, c.revision, mergeMedia(c.media)),
+    runEdit(() => getHost()?.documentSnapshot(c.text, c.revision, mergeMedia(c.media))),
   )
   ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) =>
-    getHost()?.documentPatch(c.text, c.revision, mergeMedia(c.media)),
+    runEdit(() => getHost()?.documentPatch(c.text, c.revision, mergeMedia(c.media))),
   )
   ipcMain.on(DOCUMENT_PREVIEW_COMMAND_CHANNEL, (_e, c: PreviewCommandRequest) =>
-    getHost()?.previewCommand(c.commandJson, c.compositionId),
+    runEdit(() => getHost()?.previewCommand(c.commandJson, c.compositionId)),
   )
   ipcMain.on(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, (_e, compositionId?: string | null) =>
     getHost()?.clearPreviewPatch(compositionId ?? undefined),

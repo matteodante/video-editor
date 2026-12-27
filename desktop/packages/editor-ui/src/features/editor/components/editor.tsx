@@ -442,10 +442,10 @@ export function createSerializedProjectSaver(
   runSave: (id: string, options?: { fromAutoSave?: boolean }) => Promise<void> = runProjectSave,
   isDirty: () => boolean = () => useTimelineSettingsStore.getState().isDirty,
   isProjectActive: () => boolean = () => useProjectStore.getState().currentProject?.id === projectId,
-): (options?: { fromAutoSave?: boolean }) => Promise<void> {
+): (options?: { fromAutoSave?: boolean; skipIfClean?: boolean }) => Promise<void> {
   let inFlight: Promise<void> | null = null
 
-  return async (options?: { fromAutoSave?: boolean }): Promise<void> => {
+  return async (options?: { fromAutoSave?: boolean; skipIfClean?: boolean }): Promise<void> => {
     if (!isProjectActive()) {
       throw new TimelineSaveAbortedError(projectId)
     }
@@ -470,9 +470,8 @@ export function createSerializedProjectSaver(
       }
     }
 
-    if (!isProjectActive()) {
-      throw new TimelineSaveAbortedError(projectId)
-    }
+    if (!isProjectActive()) throw new TimelineSaveAbortedError(projectId)
+    if (options?.skipIfClean && !isDirty()) return
 
     const promise = runSave(projectId, options)
     inFlight = promise
@@ -775,6 +774,12 @@ const LoadedEditor = memo(function LoadedEditor({
 
   const handleSave = useCallback(() => performSave(), [performSave])
   const handleAutoSave = useCallback(() => performSave({ fromAutoSave: true }), [performSave])
+  const handleBeforeBackup = useCallback(async () => {
+    try { await performSave({ fromAutoSave: true, skipIfClean: true }) } catch (error) {
+      if (error instanceof TimelineSaveAbortedError) throw error
+      logger.warn('Pre-backup save skipped; backing up persisted project:', error)
+    }
+  }, [performSave])
 
   const handleExport = useCallback(() => {
     usePlaybackStore.getState().pause()
@@ -1069,7 +1074,7 @@ const LoadedEditor = memo(function LoadedEditor({
               setBundleFileHandle(undefined)
             }}
             projectId={projectId}
-            onBeforeExport={handleSave}
+            onBeforeExport={handleBeforeBackup}
             fileHandle={bundleFileHandle}
           />
         )}
@@ -1080,7 +1085,7 @@ const LoadedEditor = memo(function LoadedEditor({
             open={collectDialogOpen}
             onClose={() => setCollectDialogOpen(false)}
             projectId={projectId}
-            onBeforeCollect={handleSave}
+            onBeforeCollect={handleBeforeBackup}
           />
         )}
       </Suspense>

@@ -26,6 +26,7 @@ import {
   exportProjectBundleStreaming,
   downloadBundle,
 } from '../services/bundle-export-service'
+import { isReadOnlySaveError } from '../services/pure-utils'
 import { formatDuration } from '@/shared/utils/time-utils'
 import { formatBytes } from '@/shared/utils/format-utils'
 
@@ -52,6 +53,28 @@ function getStageLabel(stage: ExportProgress['stage'], t: (key: string) => strin
     default:
       return t('projects.bundleExport.stageProcessing')
   }
+}
+
+export async function runBundleExport(options: {
+  readonly projectId: string
+  readonly fileHandle?: FileSystemFileHandle
+  readonly onBeforeExport?: () => Promise<void>
+  readonly onProgress?: (progress: ExportProgress) => void
+  readonly onStageChange?: (stage: 'saving' | 'exporting') => void
+}): Promise<ExportResult> {
+  options.onStageChange?.('saving')
+  if (options.onBeforeExport) {
+    try {
+      await options.onBeforeExport()
+    } catch (err) {
+      if (!isReadOnlySaveError(err)) throw err
+    }
+  }
+  options.onStageChange?.('exporting')
+  if (options.fileHandle) {
+    return exportProjectBundleStreaming(options.projectId, options.fileHandle, options.onProgress)
+  }
+  return exportProjectBundle(options.projectId, options.onProgress)
 }
 
 export function BundleExportDialog({
@@ -103,23 +126,13 @@ export function BundleExportDialog({
     setProgress({ percent: 0, stage: 'collecting' })
 
     try {
-      if (onBeforeExport) {
-        await onBeforeExport()
-      }
-
-      setStatus('exporting')
-
-      let exportResult: ExportResult
-
-      if (fileHandle) {
-        exportResult = await exportProjectBundleStreaming(projectId, fileHandle, (p) => {
-          setProgress(p)
-        })
-      } else {
-        exportResult = await exportProjectBundle(projectId, (p) => {
-          setProgress(p)
-        })
-      }
+      const exportResult = await runBundleExport({
+        projectId,
+        fileHandle,
+        onBeforeExport,
+        onProgress: (p) => setProgress(p),
+        onStageChange: (stage) => setStatus(stage),
+      })
 
       setResult(exportResult)
       setStatus('completed')

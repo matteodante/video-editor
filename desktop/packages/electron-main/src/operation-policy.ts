@@ -20,12 +20,22 @@ export async function saveProject<T>(policy: OperationPolicy, save: () => Promis
   return save()
 }
 
-// Keep preview caches, backup copies and library indexing available in read-only mode.
+// Gate every mutating workspace write; project.json uses wrapSave when provided.
 export async function workspaceWrite<T>(policy: OperationPolicy, file: string, write: () => Promise<T>) {
-  const [root, , entry] = path.posix.normalize(file.replaceAll('\\', '/')).toLowerCase().split('/')
-  if (root === 'projects' && entry !== 'backups' && entry !== 'cache' && entry !== 'thumbnail.jpg') {
-    if (entry === 'project.json') return saveProject(policy, write)
-    await authorize(policy, 'edit')
+  const segments = path.posix
+    .normalize(file.replaceAll('\\', '/'))
+    .replace(/^\/+/, '')
+    .toLowerCase()
+    .split('/')
+    .filter(Boolean)
+  const [root, id, entry] = segments
+  if (root === 'projects' && id && entry === 'project.json' && segments.length === 3) {
+    return saveProject(policy, write)
   }
+  if (root === 'exports' || (root === 'projects' && id && entry === 'exports')) {
+    await authorize(policy, 'export')
+    return write()
+  }
+  await authorize(policy, 'edit')
   return write()
 }

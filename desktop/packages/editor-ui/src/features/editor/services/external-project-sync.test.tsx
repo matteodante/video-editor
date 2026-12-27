@@ -2158,6 +2158,10 @@ describe('external project sync', () => {
     expect(runSaveMock).toHaveBeenCalledTimes(2)
     expect(persistedEdits).toEqual(['edit-1', 'edit-2'])
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+
+    // Pre-backup save skips redundant save when the project is already clean.
+    await performSave({ fromAutoSave: true, skipIfClean: true })
+    expect(runSaveMock).toHaveBeenCalledTimes(2)
   })
 
   it('stops without recheck loop or cancelling project B save when project A controller sees project B open', async () => {

@@ -35,6 +35,7 @@ import {
 } from './channels'
 import { resolveLocalModelPack, type LocalPackOptions } from './local-model-packs'
 import type { EngineHost } from './engine-host'
+import { authorize, type OperationPolicy } from './operation-policy'
 import { writeFileAtomic } from './workspace-fs'
 import { pickOpenPath, pickSavePath } from './workspace-ipc'
 
@@ -431,8 +432,10 @@ export function registerCaptionsIpc(options: {
   readonly dialog: Dialog
   readonly getHost: () => EngineHost | null
   readonly getWindow: () => BrowserWindow | null
+  readonly policy?: OperationPolicy
 }): void {
   const { ipcMain, dialog, getHost, getWindow } = options
+  const policy = options.policy ?? {}
 
   ipcMain.handle(CAPTIONS_OPEN_FILE_CHANNEL, async () => {
     const filePath = await pickOpenPath(dialog, getWindow(), [{ name: 'Subtitles', extensions: SUBTITLE_FORMATS }])
@@ -455,6 +458,7 @@ export function registerCaptionsIpc(options: {
   ipcMain.handle(
     CAPTIONS_SAVE_FILE_CHANNEL,
     async (_e, cues: readonly SubtitleCue[], formatValue: string, defaultName?: string): Promise<string | null> => {
+      await authorize(policy, 'export')
       const format = subtitleFormat(formatValue)
       const filePath = await pickSavePath(dialog, getWindow(), {
         defaultPath: defaultName ?? `captions.${format}`,
@@ -468,6 +472,7 @@ export function registerCaptionsIpc(options: {
   ipcMain.handle(
     CAPTIONS_WRITE_BESIDE_CHANNEL,
     async (_e, cues: readonly SubtitleCue[], videoPath: string): Promise<string> => {
+      await authorize(policy, 'export')
       if (typeof videoPath !== 'string' || !path.isAbsolute(videoPath)) {
         throw new Error('the video path of a subtitle file must be absolute')
       }

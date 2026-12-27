@@ -655,6 +655,37 @@ describe('registerCaptionsIpc', () => {
     expect(written).toEqual([{ count: 2, format: 'srt' }, { count: 2, format: 'srt' }])
     await expect(ipc.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, 'relative/cut.mp4')).rejects.toThrow('must be absolute')
   })
+
+  it('gates caption file exports when OperationPolicy denies export while keeping open and timeline reads allowed', async () => {
+    const file = path.join(tmp, 'in.srt')
+    const outFile = path.join(tmp, 'out.srt')
+    const videoFile = path.join(tmp, 'clip.mp4')
+    await fs.writeFile(file, '1\n00:00:00,000 --> 00:00:01,000\nhi\n')
+    process.env.EDITOR_OPEN_DIALOG_PATH = file
+    process.env.EDITOR_SAVE_DIALOG_PATH = outFile
+    const ipc = fakeIpc()
+    const subtitlesWrite = vi.fn(async () => 'srt')
+    registerCaptionsIpc({
+      ipcMain: ipc.ipcMain,
+      dialog: {} as Dialog,
+      getHost: () => ({
+        subtitlesParse: async () => [{ start: 0, end: 1, text: 'hi' }],
+        subtitlesWrite,
+        captionsForProject: async () => [{ start: 0, end: 1, text: 'hi' }],
+      }) as unknown as EngineHost,
+      getWindow: () => null,
+      policy: { authorizeOperation: async () => ({ allowed: false, reason: 'expired' }) },
+    })
+
+    await expect(ipc.invoke(CAPTIONS_SAVE_FILE_CHANNEL, [{ start: 0, end: 1, text: 'hi' }], 'srt')).rejects.toThrow('expired')
+    await expect(ipc.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, [{ start: 0, end: 1, text: 'hi' }], videoFile)).rejects.toThrow('expired')
+    expect(subtitlesWrite).not.toHaveBeenCalled()
+    await expect(fs.stat(outFile)).rejects.toThrow()
+    await expect(fs.stat(path.join(tmp, 'clip.srt'))).rejects.toThrow()
+
+    // Read-only caption import and timeline projection still succeed.
+    expect(await ipc.invoke(CAPTIONS_OPEN_FILE_CHANNEL)).toMatchObject({ path: file, format: 'srt' })
+  })
 })
 
 describe('offline model packs', () => {
