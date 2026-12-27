@@ -272,23 +272,46 @@ pub(in crate::commands) fn exec(
                     reason: "trim requires new_from >= 0 and new_duration > 0".into(),
                 });
             }
+            let new_end =
+                new_from
+                    .checked_add(*new_duration)
+                    .ok_or_else(|| SessionError::Invalid {
+                        reason: "trim frame range overflows i64".into(),
+                    })?;
+            let effective_fps = match composition_id.as_deref() {
+                Some(cid) => project
+                    .compositions
+                    .get(cid)
+                    .map(|c| c.fps)
+                    .ok_or_else(|| SessionError::NotFound {
+                        what: format!("composition `{cid}`"),
+                    })?,
+                None => project_fps,
+            };
             let tl = timeline_mut(project, composition_id.as_deref())?;
-            let (old_from, old_duration, old_source_start, old_audio_source_start) =
-                trim_item(tl, item_id, *new_from, *new_duration, *source_start_delta)?;
+            let undo = trim_item(
+                tl,
+                item_id,
+                *new_from,
+                *new_duration,
+                *source_start_delta,
+                effective_fps,
+            )?;
             recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Items);
             delta.affected_item_ids.push(item_id.clone());
             delta.affected_frame_ranges.push((
-                old_from.min(*new_from),
-                (old_from + old_duration).max(*new_from + *new_duration),
+                undo.old_from.min(*new_from),
+                undo.old_from.saturating_add(undo.old_duration).max(new_end),
             ));
             Ok(InverseOp::RestoreTrim {
                 composition_id: composition_id.clone(),
                 item_id: item_id.clone(),
-                old_from,
-                old_duration,
-                old_source_start,
-                old_audio_source_start,
+                old_from: undo.old_from,
+                old_duration: undo.old_duration,
+                old_clip: undo.old_clip,
+                old_embedded_audio_source_start: undo.old_embedded_audio_source_start,
+                old_audio_source_start: undo.old_audio_source_start,
             })
         }
         Command::SplitClip {

@@ -549,7 +549,13 @@ pub(in crate::commands) fn shift_track_items_after(
     shifted
 }
 
-pub(super) type TrimUndo = (i64, i64, Option<f64>, Option<(i64, f64)>);
+pub(super) struct TrimUndo {
+    pub(super) old_from: i64,
+    pub(super) old_duration: i64,
+    pub(super) old_clip: Option<Box<VideoClip>>,
+    pub(super) old_embedded_audio_source_start: Option<f64>,
+    pub(super) old_audio_source_start: Option<(i64, f64)>,
+}
 
 pub(super) fn trim_item(
     tl: &mut Timeline,
@@ -557,42 +563,69 @@ pub(super) fn trim_item(
     new_from: i64,
     new_duration: i64,
     source_start_delta: f64,
+    effective_fps: f64,
 ) -> Result<TrimUndo, SessionError> {
     if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
         let old_from = l.from;
         let old_duration = l.duration_in_frames;
-        let mut old_ss = None;
-        l.from = new_from;
-        l.duration_in_frames = new_duration;
+        let mut old_clip = None;
+        let mut old_embedded_audio_source_start = None;
         if let Content::Video {
             clip,
             embedded_audio,
             ..
         } = &mut l.content
         {
-            old_ss = clip.timing.source_start;
-            let base = clip.timing.source_start.unwrap_or(0.0);
-            let next_ss = (base + source_start_delta).max(0.0);
-            clip.timing.source_start = Some(next_ss);
-            clip.span_source_start = next_ss;
+            let saved_clip = clip.clone();
+            let saved_ea_ss = embedded_audio.source_start_exact;
+            crate::commands::nle_trim::trim_video(
+                clip,
+                embedded_audio,
+                item_id,
+                effective_fps,
+                old_duration,
+                new_duration,
+                source_start_delta,
+            )?;
             clip.from = new_from;
             clip.span_from = new_from;
-            clip.duration_in_frames = new_duration as f64;
-            clip.timing.duration_in_frames = Some(new_duration as f64);
-            embedded_audio.source_start_exact = next_ss;
+            old_clip = Some(Box::new(saved_clip));
+            old_embedded_audio_source_start = Some(saved_ea_ss);
         }
-        return Ok((old_from, old_duration, old_ss, None));
+        l.from = new_from;
+        l.duration_in_frames = new_duration;
+        return Ok(TrimUndo {
+            old_from,
+            old_duration,
+            old_clip,
+            old_embedded_audio_source_start,
+            old_audio_source_start: None,
+        });
     }
     if let Some(a) = tl.audio.iter_mut().find(|a| a.id == item_id) {
         let old_from = a.from;
         let old_duration = a.duration_in_frames;
         let old_audio_ss = (a.source_start, a.source_start_exact);
+        if new_duration != old_duration || source_start_delta != 0.0 {
+            let next_ss = a.source_start_exact + source_start_delta;
+            if !next_ss.is_finite() || next_ss.floor() >= i64::MAX as f64 || next_ss < -1e-9 {
+                return Err(SessionError::Invalid {
+                    reason: format!("audio item `{item_id}` sourceStart is out of range"),
+                });
+            }
+            let clamped = next_ss.max(0.0);
+            a.source_start_exact = clamped;
+            a.source_start = clamped.floor() as i64;
+            a.duration_in_frames = new_duration;
+        }
         a.from = new_from;
-        a.duration_in_frames = new_duration;
-        let next_ss = (a.source_start_exact + source_start_delta).max(0.0);
-        a.source_start_exact = next_ss;
-        a.source_start = next_ss.floor().max(0.0) as i64;
-        return Ok((old_from, old_duration, None, Some(old_audio_ss)));
+        return Ok(TrimUndo {
+            old_from,
+            old_duration,
+            old_clip: None,
+            old_embedded_audio_source_start: None,
+            old_audio_source_start: Some(old_audio_ss),
+        });
     }
     Err(SessionError::NotFound {
         what: format!("trimmable item `{item_id}`"),
@@ -604,7 +637,8 @@ pub(super) fn restore_trimmed_item(
     item_id: &str,
     old_from: i64,
     old_duration: i64,
-    old_source_start: Option<f64>,
+    old_clip: Option<&VideoClip>,
+    old_embedded_audio_source_start: Option<f64>,
     old_audio_ss: Option<(i64, f64)>,
 ) -> Result<(), SessionError> {
     if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
@@ -616,14 +650,12 @@ pub(super) fn restore_trimmed_item(
             ..
         } = &mut l.content
         {
-            clip.timing.source_start = old_source_start;
-            let ss = old_source_start.unwrap_or(0.0);
-            clip.span_source_start = ss;
-            clip.from = old_from;
-            clip.span_from = old_from;
-            clip.duration_in_frames = old_duration as f64;
-            clip.timing.duration_in_frames = Some(old_duration as f64);
-            embedded_audio.source_start_exact = ss;
+            if let Some(original) = old_clip {
+                clip.clone_from(original);
+            }
+            if let Some(ea_ss) = old_embedded_audio_source_start {
+                embedded_audio.source_start_exact = ea_ss;
+            }
         }
         return Ok(());
     }

@@ -53,6 +53,9 @@ pub(super) use editorial::scale_item_keyframes;
 pub(super) use transitions::{repair_cut_transitions, repair_timeline_transitions};
 pub(super) use window::{retime_composition, retime_video};
 
+use num_traits::Signed;
+use std::collections::{BTreeMap, HashMap};
+
 use draft::{
     IdAlloc, effective_linked_items, effective_locked_tracks, effective_origin_ids,
     effective_roll_pairs, effective_sync_locked_tracks, item_track,
@@ -63,13 +66,17 @@ use plans::{
 };
 use slide::plan_slide;
 use transitions::commit;
-use types::{Ctx, invalid, not_found, rate_of};
-
-use std::collections::{BTreeMap, HashMap};
+use types::{
+    Ctx, FRAME_LIMIT, MAX_SAFE_INTEGER, floor_i64, frac, invalid, known_length, not_found, rate_of,
+};
+use window::{set_video_frames, video_window, write_video_reversed, write_video_start};
 
 use super::timeline::recompute_timeline_derived;
 use super::{Command, InverseOp, SessionDelta, SessionError, timeline_mut};
-use crate::project::Project;
+use crate::project::{EmbeddedAudio, Project};
+use crate::time::{Fraction, nearest_fraction};
+use crate::timeline::position::clip_source_base;
+use crate::timeline::video::VideoClip;
 
 // ---------------------------------------------------------------------------
 // Session entry points
@@ -452,4 +459,114 @@ pub(super) fn apply_inverse(
     let mut delta = SessionDelta::for_command(delta_command, composition_id.clone());
     undo.fill(&mut delta);
     Ok(delta)
+}
+
+fn signed_source_delta(delta: f64, id: &str) -> Result<Fraction, SessionError> {
+    if !delta.is_finite() || delta.abs() > FRAME_LIMIT as f64 {
+        return Err(invalid(format!(
+            "clip `{id}` sourceStartDelta {delta} is out of range"
+        )));
+    }
+    if delta == 0.0 {
+        return Ok(Fraction::zero());
+    }
+    let mag = nearest_fraction(delta.abs(), MAX_SAFE_INTEGER);
+    Ok(if delta < 0.0 {
+        Fraction::zero().sub(&mag)
+    } else {
+        mag
+    })
+}
+
+/// Updates a video clip's exact source window for `Command::TrimItem` using the shared
+/// `window` clock and writers. Rejects unsafe edits before mutating `clip` or `embedded_audio`.
+pub(super) fn trim_video(
+    clip: &mut VideoClip,
+    embedded_audio: &mut EmbeddedAudio,
+    id: &str,
+    fps: f64,
+    old_frames: i64,
+    new_frames: i64,
+    source_start_delta: f64,
+) -> Result<(), SessionError> {
+    if new_frames == old_frames && source_start_delta == 0.0 {
+        return Ok(());
+    }
+    if new_frames > FRAME_LIMIT {
+        return Err(invalid(format!(
+            "clip `{id}` duration {new_frames} exceeds frame limit {FRAME_LIMIT}"
+        )));
+    }
+    let rate = rate_of(fps, "the composition fps")?;
+    let window = video_window(clip, rate, id)?;
+    if window.curve.is_some() {
+        return Err(invalid(format!(
+            "clip `{id}` has a speed curve; use `edgeTrim` or `slipTrim` instead of `trimItem`"
+        )));
+    }
+    let delta = signed_source_delta(source_start_delta, id)?;
+    let step = window.step_at(0);
+    let has_explicit_end = clip.timing.source_end.is_some();
+    let mut next_clip = clip.clone();
+    let mut next_audio = embedded_audio.clone();
+    if window.reversed {
+        let delta_frames = frac(new_frames).sub(&frac(old_frames));
+        let next_end = window.anchor.add(&delta).add(&step.mul(&delta_frames));
+        let next_bottom = next_end.sub(&step.mul(&frac(new_frames)));
+        let last_pos = next_end.sub(&step.mul(&frac(new_frames - 1)));
+        if !next_end.num.is_positive()
+            || !last_pos.num.is_positive()
+            || (delta.num.is_negative() && next_bottom.num.is_negative())
+        {
+            return Err(invalid(format!(
+                "clip `{id}` would start before source frame 0"
+            )));
+        }
+        if let Some(len) = known_length(clip.source_duration)
+            && next_end.sub(&frac(len)).num.is_positive()
+        {
+            return Err(invalid(format!(
+                "clip `{id}` would extend past media duration"
+            )));
+        }
+        write_video_reversed(
+            &mut next_clip,
+            &mut next_audio,
+            &next_end,
+            &step,
+            new_frames,
+        )?;
+        if !has_explicit_end {
+            let inferred = clip_source_base(&next_clip.timing)
+                .checked_add(floor_i64(&step.mul(&frac(new_frames)))?)
+                .ok_or_else(|| invalid("sourceEnd overflows i64"))?;
+            if next_clip.timing.remainder.is_none()
+                && next_clip.timing.source_end == Some(inferred as f64)
+            {
+                next_clip.timing.source_end = None;
+            }
+        }
+    } else {
+        let start = window.anchor.add(&delta);
+        if start.num.is_negative() {
+            return Err(invalid(format!(
+                "clip `{id}` would start before source frame 0"
+            )));
+        }
+        if let Some(len) = known_length(clip.source_duration)
+            && start >= frac(len)
+        {
+            return Err(invalid(format!(
+                "clip `{id}` would start past media duration"
+            )));
+        }
+        write_video_start(&mut next_clip, &mut next_audio, &start)?;
+        set_video_frames(&mut next_clip, &start, &step, new_frames)?;
+        if !has_explicit_end {
+            next_clip.timing.source_end = None;
+        }
+    }
+    *clip = next_clip;
+    *embedded_audio = next_audio;
+    Ok(())
 }

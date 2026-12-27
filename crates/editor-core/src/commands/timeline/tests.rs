@@ -805,3 +805,6 @@ fn set_item_enabled_hides_picture_and_sound_in_preview_export_and_roundtrips() {
     let after_undo_json = s.to_json().expect("serialize restored");
     assert!(!after_undo_json.contains("\"enabled\""));
 }
+
+#[path = "trim_tests.rs"]
+mod trim_tests;

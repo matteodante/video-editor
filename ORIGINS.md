@@ -14,6 +14,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 
 | Path | Origin | From |
 |---|---|---|
+| `crates/editor-core/src/commands/timeline/trim_tests.rs` | `v2` | Frame-exact trim, reverse, embedded audio and rollback regressions |
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
 | `crates/editor-plugins/` | `v2` | crash-isolated OpenFX 1.5 out-of-process image effect host, ABI FFI, shared-memory RGBA float32 IPC, scanner, and worker binary |
 | `crates/editor-cli/` | `v2` | |

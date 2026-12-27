@@ -144,7 +144,8 @@ pub(in crate::commands) fn apply_inverse(
             item_id,
             old_from,
             old_duration,
-            old_source_start,
+            old_clip,
+            old_embedded_audio_source_start,
             old_audio_source_start,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
@@ -153,7 +154,8 @@ pub(in crate::commands) fn apply_inverse(
                 item_id,
                 *old_from,
                 *old_duration,
-                *old_source_start,
+                old_clip.as_deref(),
+                *old_embedded_audio_source_start,
                 *old_audio_source_start,
             )?;
             recompute_timeline_derived(tl);
