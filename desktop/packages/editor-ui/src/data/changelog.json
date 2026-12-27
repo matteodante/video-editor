@@ -2,6 +2,20 @@
   "current": null,
   "releases": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-27",
+      "groups": {
+        "added": [
+          { "title": "Hosts can enforce offline operation, serve verified local model packs and disable individual optional AI features." }
+        ],
+        "fixed": [
+          { "title": "Trimming reversed clips and clips at fractional speeds now keeps the correct source frames in trimItem." },
+          { "title": "Preview drag updates now reach the engine in order, even during fast pointer movements." },
+          { "title": "Read-only projects can recover from a valid backup without requiring edit access." }
+        ]
+      }
+    },
+    {
       "version": "2.2.1",
       "date": "2026-12-25",
       "groups": {

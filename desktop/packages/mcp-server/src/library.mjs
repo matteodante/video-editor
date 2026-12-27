@@ -241,6 +241,11 @@ async function resolveWorkspace(explicit, { allowInit = false } = {}) {
   if (existsSync(path.join(root, MARKER))) {
     return { root, needsInit: false }
   }
+  // Discover existing projects without initializing the folder. Mutations
+  // still require a marker or a new, explicitly selected empty directory.
+  if (!allowInit && hasExplicit && await isUninitializedLibrary(root)) {
+    return { root, needsInit: false }
+  }
   if (allowInit && hasExplicit) {
     let stat = null
     try {
@@ -275,6 +280,28 @@ function libraryOf(projectPath) {
     sameFsPath(path.basename(path.dirname(dir)), 'projects') &&
     existsSync(path.join(root, MARKER))
   return isLibrary ? { root, id: path.basename(dir) } : null
+}
+
+async function isUninitializedLibrary(root) {
+  const stat = file => fs.lstat(file).catch(err => {
+    if (err.code !== 'ENOENT') throw err
+    return null
+  })
+  const projects = path.join(root, 'projects')
+  if (!(await stat(root))?.isDirectory() || !(await stat(projects))?.isDirectory()) return false
+  let found = false
+  for (const id of await listDirs(projects)) {
+    const file = projectFile(root, id)
+    const info = await stat(file)
+    if ((await stat(trashedMarkerFile(root, id)))?.isSymbolicLink()) return false
+    if (!info) continue
+    if (!info.isFile()) return false
+    const doc = await readJson(file).catch(skipCorrupt)
+    if (!doc) continue
+    if (doc.id !== id || doc.schemaVersion !== '2.1' || !doc.timeline) return false
+    found = true
+  }
+  return found
 }
 
 async function listDirs(dir) {

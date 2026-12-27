@@ -527,7 +527,7 @@ fn perf_1080p_and_4k_two_shadow_lights_extruded_text_and_50k_tri_gltf() {
                         {{
                             "id": "title3d", "type": "text", "trackId": "t1",
                             "from": 0, "durationInFrames": 120,
-                            "text": "STUDIO 3D",
+                            "text": "3D STUDIO",
                             "fontSize": 96,
                             "fontFamily": "Inter",
                             "transform": {{"x": 0, "y": 0, "width": 640, "height": 160, "rotation": 0, "opacity": 1}},

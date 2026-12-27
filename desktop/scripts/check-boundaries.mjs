@@ -505,7 +505,7 @@ export function problemsIn(rel, source) {
   const problems = []
   const inUi = rel.startsWith('packages/editor-ui/')
   const inUiSrc = rel.startsWith('packages/editor-ui/src/')
-  const inExtensions = rel.startsWith('droneclean/desktop/extensions/')
+  const inExtensions = /^[^/]+\/desktop\/extensions\//.test(rel)
   const inBridge = rel.startsWith('packages/host-bridge/')
   const inShell = rel.startsWith('packages/electron-main/') || rel.includes('/electron/')
   const inMcpServer = rel.startsWith('packages/mcp-server/')
@@ -700,19 +700,19 @@ export function problemsIn(rel, source) {
   return problems
 }
 
-export function productIsolationProblemsIn(rel, source) {
+export function productIsolationProblemsIn(rel, source, hosts = ['host-app']) {
   const inVideoEditor = rel.startsWith('video-editor/')
-  const inDroneClean = rel.startsWith('droneclean/')
-  if (!inVideoEditor && !inDroneClean) return []
-  if (!source.includes('studio') && !source.includes('droneclean') && !source.includes('@dc')) return []
+  if (!inVideoEditor && !hosts.includes(rel.split('/')[0])) return []
+  if (!source.includes('studio') && !source.includes('@dc') && !hosts.some(name => source.includes(name))) return []
   const { tokens } = scanSource(rel, source)
   const problems = []
   for (const spec of extractSpecifiers(tokens)) {
     if (/(^|\/)\.\.\/.*studio\//.test(spec) || spec.startsWith('studio/')) {
       problems.push(`${rel}: imports ${spec}: 0.1.11's root studio/ sources stay out of the v2 product (rule 3)`)
     }
-    if (inVideoEditor && (/(^|\/)droneclean(\/|$)/.test(spec) || spec.startsWith('@dc/') || spec.startsWith('@droneclean/'))) {
-      problems.push(`${rel}: imports ${spec}: video-editor/ may never import GPLv3 droneclean/ code (rule 3 / D19)`)
+    if (inVideoEditor && (spec.startsWith('@dc/') || hosts.some(name =>
+      spec.split('/').includes(name) || spec.startsWith(`@${name}/`)))) {
+      problems.push(`${rel}: imports ${spec}: the editor may never import host application code (rule 3)`)
     }
   }
   return problems
@@ -1131,13 +1131,13 @@ function selfTest() {
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'store._setItems(items)\n', 1],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'store?._updateItem(id, { label: "x" })\n', 1],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', "store['_updateItem'](id, { label: 'x' })\n", 1],
-    ['droneclean/desktop/extensions/presets/bad.ts', 'useItemsStore.getState()._updateItem(id, { label: "x" })\n', 1],
-    ['droneclean/desktop/extensions/presets/bad.ts', 'store._setItems([])\n', 1],
+    ['host-app/desktop/extensions/presets/bad.ts', 'useItemsStore.getState()._updateItem(id, { label: "x" })\n', 1],
+    ['host-app/desktop/extensions/presets/bad.ts', 'store._setItems([])\n', 1],
     ['packages/editor-ui/src/studio/presets/batch-update.ts', 'useItemsStore.getState()._updateItem(id, updates)\n', 0],
-    ['droneclean/desktop/extensions/shadow/run.ts', 'useItemsStore.getState()._updateItem(itemId, { shadowRemoval: rec })\n', 1],
+    ['host-app/desktop/extensions/shadow/run.ts', 'useItemsStore.getState()._updateItem(itemId, { shadowRemoval: rec })\n', 1],
     ['packages/editor-ui/src/features/timeline/stores/items-store.ts', 'const actions = { _addItems: (x) => x, _updateItem: (a, b) => a, _removeItems: (ids) => ids }\n', 0],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.test.ts', 'store._updateItem(id, {}); store._setItems([])\n', 0],
-    ['droneclean/desktop/extensions/shadow/shadow.test.ts', 'store._updateItem(id, {})\n', 0],
+    ['host-app/desktop/extensions/shadow/shadow.test.ts', 'store._updateItem(id, {})\n', 0],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', '// store._updateItem(id, {})\nconst msg = "store._addItems([x])"\n', 0],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'const s = `hi ${id} bye`; const re = /[\'"`]/; store._updateItem(id, {})\n', 1],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.tsx', 'export const F = () => <div><Comp a={1} />{store._updateItem(id, {})}<Comp b={2} /></div>\n', 1],
@@ -1148,9 +1148,9 @@ function selfTest() {
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '@dc/shadow/model'\n", 1],
-    ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../droneclean/desktop/extensions/index'\n", 1],
-    ['droneclean/addon/scripts/build.mjs', "const m = await import('../../../studio/src/studio/sdk/index.ts')\n", 1],
-    ['droneclean/desktop/extensions/index.tsx', "import { mountEditor } from '@editor/ui'\n", 0],
+    ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../host-app/desktop/extensions/index'\n", 1],
+    ['host-app/addon/scripts/build.mjs', "const m = await import('../../../studio/src/studio/sdk/index.ts')\n", 1],
+    ['host-app/desktop/extensions/index.tsx', "import { mountEditor } from '@editor/ui'\n", 0],
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { useItemsStore } from '@/features/timeline/stores/items-store'\n", 0],
     ['tools/plan-fixture.ts', "import { plan } from '../../studio/src/studio/motion-blur/plan'\n", 0],
   ]
@@ -1382,13 +1382,15 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
   const repoRoot = path.resolve(root, '..')
   const v2 = path.resolve(repoRoot, '..')
   const self = fileURLToPath(import.meta.url)
-  const isMonorepo =
-    !existsSync(path.join(repoRoot, '.git')) &&
-    existsSync(path.join(v2, 'Cargo.toml')) &&
-    existsSync(path.join(v2, 'droneclean'))
+  const hosts = !existsSync(path.join(repoRoot, '.git')) && existsSync(path.join(v2, 'Cargo.toml'))
+    ? readdirSync(v2, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && existsSync(path.join(v2, entry.name, 'desktop/extensions')))
+      .map(entry => entry.name)
+    : []
+  const isMonorepo = hosts.length > 0
 
   if (isMonorepo) {
-    const extFiles = sources(path.join(v2, 'droneclean/desktop/extensions'))
+    const extFiles = hosts.flatMap(host => sources(path.join(v2, host, 'desktop/extensions')))
     const extSources = new Map()
     const extLineCounts = new Map()
     for (const file of extFiles) {
@@ -1436,14 +1438,14 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
   }
 
   const product = isMonorepo
-    ? ['video-editor', 'droneclean'].flatMap((tree) => sources(path.join(v2, tree))).filter((file) => file !== self)
+    ? ['video-editor', ...hosts].flatMap((tree) => sources(path.join(v2, tree))).filter((file) => file !== self)
     : sources(repoRoot).filter((file) => file !== self)
   problems.push(
     ...product.flatMap((file) => {
       const rel = isMonorepo
         ? path.relative(v2, file).split(path.sep).join('/')
         : `video-editor/${path.relative(repoRoot, file).split(path.sep).join('/')}`
-      return productIsolationProblemsIn(rel, readFileSync(file, 'utf8'))
+      return productIsolationProblemsIn(rel, readFileSync(file, 'utf8'), hosts)
     }),
   )
   const legacyDir = path.join(root, 'packages/editor-ui/src/_legacy')

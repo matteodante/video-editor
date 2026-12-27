@@ -1025,15 +1025,8 @@ pub fn has_word(code: &str, token: &str) -> bool {
     false
 }
 
-pub const MAX_BRAND_ALLOWLIST: usize = 6;
-pub const BRAND_ALLOWLIST: &[&str] = &[
-    "ORIGINS.md",
-    "README.md",
-    "THIRD_PARTY_NOTICES.md",
-    "desktop/scripts/check-boundaries.mjs",
-    "xtask/src/main.rs",
-    "xtask/src/lib.rs",
-];
+pub const MAX_BRAND_ALLOWLIST: usize = 1;
+pub const BRAND_ALLOWLIST: &[&str] = &["README.md"];
 
 pub fn leak_problems(root: &Path) -> Vec<String> {
     let lgpl = concat!("GNU Lesser General ", "Public License");

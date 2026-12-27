@@ -275,6 +275,24 @@ test('import_media re-probes a modified file while keeping its id, createdAt, an
   expect(link.fileLastModified).toBe(1_700_001_000_000)
 })
 
+test('projects can inspect schema 2.1 folders without initializing them or following aliases', async () => {
+  const root = path.join(dir, 'uninitialized')
+  const folder = path.join(root, 'projects', 'p1')
+  const file = path.join(folder, 'project.json')
+  const doc = { schemaVersion: '2.1', id: 'p1', name: 'Flight', timeline: { items: [] } }
+  await mkdir(folder, { recursive: true })
+  await writeFile(file, JSON.stringify(doc))
+  expect((await call('projects', { workspace: root })).projects).toMatchObject([{ projectPath: file, name: 'Flight' }])
+  await expect(call('create_project', { workspace: root, name: 'New' })).rejects.toThrow(/Not a project library/)
+  expect(await readdir(root)).toEqual(['projects'])
+  await writeFile(file, JSON.stringify({ ...doc, id: '../outside' }))
+  await expect(call('projects', { workspace: root })).rejects.toThrow(/Not a project library/)
+  await writeFile(file, JSON.stringify(doc))
+  const alias = path.join(dir, 'alias')
+  await symlink(root, alias, 'junction')
+  await expect(call('projects', { workspace: alias })).rejects.toThrow(/Not a project library/)
+})
+
 test('create_project initializes an explicitly named missing or empty workspace folder, while projects never does', async () => {
   const freshDir = path.join(dir, 'brand-new-library')
   const emptyDir = path.join(dir, 'empty-library')
