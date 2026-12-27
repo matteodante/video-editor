@@ -444,6 +444,7 @@ fn parse_motion_blur(
 
 fn video_content(
     map: &Map<String, Value>,
+    source_size: Option<(f64, f64)>,
     what: &str,
     warnings: &mut Vec<String>,
 ) -> Result<Content, ProjectError> {
@@ -452,7 +453,7 @@ fn video_content(
     let motion_blur = parse_motion_blur(map.get("motionBlur"), what, warnings)?;
     let stabilization = parse_stabilization(map.get("stabilization"), what)?;
     let (shadow_pieces, shadow_ranges) =
-        super::shadow::parse_shadow_removal(map.get("shadowRemoval"), what)?;
+        super::shadow::parse_shadow_removal(map.get("shadowRemoval"), source_size, what)?;
     let input_color = match map.get("inputColor") {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s == "none" || s.is_empty() => None,
@@ -972,31 +973,6 @@ pub(super) fn item(
     let collapse_transformations = flag(map, "collapseTransformations", &what)?.unwrap_or(false);
     let layer_styles = parse_layer_styles(map, &what, warnings)?;
     let live = live_preview(map, &what, kind == "shape", true, warnings)?;
-    let content = match kind {
-        "composition" => composition_content(map, &what, warnings)?,
-        "text" => Content::Text(text_style(map, &what, warnings)?),
-        "shape" => Content::Shape(Box::new(shape_style(
-            map,
-            &what,
-            live.path_vertices,
-            warnings,
-        )?)),
-        "subtitle" => Content::Subtitle(Box::new(subtitle_segment(map, &what, warnings)?)),
-        "lottie" => lottie_content(map, &what)?,
-        "video" => video_content(map, &what, warnings)?,
-        "gltf" | "gltfModel" => gltf_content(map, &what, warnings)?,
-        "null" => Content::Null,
-        _ => Content::Image {
-            media_id: string(map, "mediaId", &what)?.to_string(),
-            speed: match number(map, "speed", &what)? {
-                Some(v) if !v.is_finite() || v <= 0.0 => {
-                    return Err(refuse(format!("{what} has invalid `speed: {v}`")));
-                }
-                other => other,
-            },
-            fit: parse_media_fit(map, &what)?,
-        },
-    };
     let source_size = match (
         number(map, "sourceWidth", &what)?,
         number(map, "sourceHeight", &what)?,
@@ -1013,6 +989,31 @@ pub(super) fn item(
         }
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
         _ => None,
+    };
+    let content = match kind {
+        "composition" => composition_content(map, &what, warnings)?,
+        "text" => Content::Text(text_style(map, &what, warnings)?),
+        "shape" => Content::Shape(Box::new(shape_style(
+            map,
+            &what,
+            live.path_vertices,
+            warnings,
+        )?)),
+        "subtitle" => Content::Subtitle(Box::new(subtitle_segment(map, &what, warnings)?)),
+        "lottie" => lottie_content(map, &what)?,
+        "video" => video_content(map, source_size, &what, warnings)?,
+        "gltf" | "gltfModel" => gltf_content(map, &what, warnings)?,
+        "null" => Content::Null,
+        _ => Content::Image {
+            media_id: string(map, "mediaId", &what)?.to_string(),
+            speed: match number(map, "speed", &what)? {
+                Some(v) if !v.is_finite() || v <= 0.0 => {
+                    return Err(refuse(format!("{what} has invalid `speed: {v}`")));
+                }
+                other => other,
+            },
+            fit: parse_media_fit(map, &what)?,
+        },
     };
     let transform = map
         .get("transform")

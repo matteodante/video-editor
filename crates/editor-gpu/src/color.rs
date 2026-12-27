@@ -363,7 +363,8 @@ fn convert(id: vec2<u32>) -> vec3<f32> {
         cc = vec2<f32>(to_code(cv.x), to_code(cv.y));
     } else {
         // Horizontally always 2:1 (chroma i sits at luma 2i + 0.5). Vertically 2:1 for 4:2:0 or 1:1 for 4:2:2.
-        let last = vec2<i32>(csize) - vec2<i32>(1);
+        let last_y = select(i32(csize.y) - 1, max(i32(csize.y / 2u) - 1, 0), p.extra.z > 0.5);
+        let last = vec2<i32>(i32(csize.x) - 1, last_y);
         let y_scale = select(1.0, 0.5, lsize.y > csize.y);
         let y_off = select(0.0, 0.5, lsize.y > csize.y);
         let f = vec2<f32>((f32(id.x) - 0.5) * 0.5, (f32(id.y) - y_off) * y_scale);
