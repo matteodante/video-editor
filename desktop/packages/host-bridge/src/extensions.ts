@@ -251,6 +251,8 @@ export interface ReplacedClipMediaInfo {
 }
 
 export interface EditorExtensions {
+  readonly appOverlays?: readonly ComponentType[]
+  readonly headerActions?: readonly ComponentType[]
   readonly brand?: Partial<BrandExtension>
   readonly i18nOverrides?: Readonly<Record<string, Record<string, unknown>>>
   readonly previewOverlays?: readonly ComponentType<PreviewOverlayProps>[]

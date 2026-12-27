@@ -74,7 +74,7 @@ import {
 import { registerWorkspaceWatchers } from './workspace-watchers-ipc'
 import { isPathInside, retryOnBusy, sameFsPath, serveNativeMedia, type WorkspaceFs } from './workspace-fs'
 import type { EngineHost } from './engine-host'
-
+import { authorize, saveProject, workspaceWrite, type OperationPolicy } from './operation-policy'
 const APP_MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -134,7 +134,7 @@ export function createAppProtocolHandler(options: {
   }
 }
 
-export function registerWorkspaceIpc(options: {
+export function registerWorkspaceIpc(options: { policy?: OperationPolicy
   readonly ipcMain: IpcMain
   readonly dialog: Dialog
   readonly workspaceFs: WorkspaceFs
@@ -190,12 +190,12 @@ export function registerWorkspaceIpc(options: {
   ipcMain.handle(
     WORKSPACE_WRITE_BYTES_CHANNEL,
     (_e, relPath: string, data: Uint8Array, writeOpts?: AtomicWriteOptions) =>
-      workspaceFs.writeBytes(relPath, new Uint8Array(data), writeOpts),
+      workspaceWrite(options.policy ?? {}, relPath, () => workspaceFs.writeBytes(relPath, new Uint8Array(data), writeOpts)),
   )
   ipcMain.handle(
     WORKSPACE_WRITE_TEXT_CHANNEL,
     (_e, relPath: string, text: string, writeOpts?: AtomicWriteOptions) =>
-      workspaceFs.writeText(relPath, text, writeOpts),
+      workspaceWrite(options.policy ?? {}, relPath, () => workspaceFs.writeText(relPath, text, writeOpts)),
   )
   ipcMain.handle(
     WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
@@ -205,7 +205,7 @@ export function registerWorkspaceIpc(options: {
         ? (absPath: string, projectJson: string, expectedBaseRevision?: number) =>
             activeHost.writeProjectJsonChecked(absPath, projectJson, expectedBaseRevision)
         : null
-      return workspaceFs.writeProjectJsonChecked(relPath, text, writeOpts, lockedWriter)
+      return saveProject(options.policy ?? {}, () => workspaceFs.writeProjectJsonChecked(relPath, text, writeOpts, lockedWriter))
     },
   )
   ipcMain.handle(WORKSPACE_STAT_CHANNEL, (_e, relPath: string) => workspaceFs.stat(relPath))
@@ -216,7 +216,7 @@ export function registerWorkspaceIpc(options: {
   ipcMain.handle(
     WORKSPACE_REMOVE_CHANNEL,
     (_e, relPath: string, removeOpts?: { readonly recursive?: boolean }) =>
-      workspaceFs.remove(relPath, removeOpts),
+      workspaceWrite(options.policy ?? {}, relPath, () => workspaceFs.remove(relPath, removeOpts)),
   )
   ipcMain.handle(WORKSPACE_RESOLVE_PATH_CHANNEL, (_e, relPath: string) =>
     workspaceFs.resolvePath(relPath),
@@ -365,7 +365,7 @@ function sanitizeCacheId(mediaId: string): string {
   return cleaned.length > 0 ? cleaned : 'media'
 }
 
-export function registerMediaIpc(options: {
+export function registerMediaIpc(options: { policy?: OperationPolicy
   readonly ipcMain: IpcMain
   readonly workspaceFs: WorkspaceFs
   readonly getHost: () => EngineHost | null
@@ -493,7 +493,7 @@ export function registerMediaIpc(options: {
   )
 
   ipcMain.handle(EXPORT_START_CHANNEL, async (_e, req: ExportJobRequest): Promise<string> =>
-    requireHost().startExport({ ...req, outPath: path.resolve(req.outPath) }),
+    authorize(options.policy ?? {}, 'export').then(() => requireHost().startExport({ ...req, outPath: path.resolve(req.outPath) })),
   )
 
   ipcMain.handle(EXPORT_PROGRESS_CHANNEL, async (_e, jobId: string): Promise<ExportProgress> =>

@@ -1,3 +1,4 @@
+import { authorize, saveProject, type OperationPolicy } from './operation-policy'
 import {
   app,
   BrowserWindow,
@@ -96,7 +97,7 @@ import {
 
 import { withLocalModelPacks, type LocalPackOptions } from './local-model-packs'
 
-export interface DesktopShellOptions extends LocalPackOptions {
+export interface DesktopShellOptions extends LocalPackOptions, OperationPolicy {
   readonly appTitle: string
   readonly backgroundColor?: string
   readonly developmentIcon?: string
@@ -371,8 +372,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       installApplicationMenu(win, options.uiDir)
     }
 
+    await options.onReady?.({ ipcMain, workspaceFs })
     workspaceIpc = registerWorkspaceIpc({
-      ipcMain,
+      ipcMain, policy: options,
       dialog,
       workspaceFs,
       shell,
@@ -388,7 +390,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
     })
     registerMediaIpc({
-      ipcMain,
+      ipcMain, policy: options,
       workspaceFs,
       getHost: () => host,
     })
@@ -560,7 +562,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
     const mergeMedia = (incoming?: Record<string, string>) =>
       incoming ? { ...baseMediaMap, ...incoming } : baseMediaMap
-
     const requireWorkspaceSessionPath = async (targetPath: string): Promise<string> => {
       const state = await workspaceFs.getState()
       if (!state.activePath) {
@@ -570,7 +571,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       options.validateSessionPath?.(state.activePath, file)
       return file
     }
-
     ipcMain.handle(ENGINE_OPEN_CHANNEL, async (_event, req: EngineOpenRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
       const safeJournalPath = req.journalPath ? await requireWorkspaceSessionPath(req.journalPath) : undefined
@@ -646,14 +646,17 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     registerDocumentIpc(ipcMain, () => host, mergeMedia)
     ipcMain.handle(SESSION_APPLY_COMMAND_CHANNEL, async (_e, req: SessionApplyCommandRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
+      await authorize(options, 'edit')
       return host.applyCommand(req.commandJson, req.baseRevision, req.media ? mergeMedia(req.media) : undefined)
     })
     ipcMain.handle(SESSION_UNDO_CHANNEL, async (_e, compositionId?: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
+      await authorize(options, 'edit')
       return host.undo(compositionId)
     })
     ipcMain.handle(SESSION_REDO_CHANNEL, async (_e, compositionId?: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
+      await authorize(options, 'edit')
       return host.redo(compositionId)
     })
     ipcMain.handle(SESSION_REVISION_CHANNEL, async () => (host ? host.revision() : 0))
@@ -665,6 +668,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       SESSION_SET_ITEM_EXTENSION_OVERLAY_CHANNEL,
       async (_e, compositionId: string | null | undefined, itemId: string, key: string, valueJson: string | null) => {
         if (!host) throw new Error('EngineHost is not initialized')
+        await authorize(options, 'edit')
         return host.setItemExtensionOverlay(compositionId ?? null, String(itemId), String(key), valueJson ?? null)
       },
     )
@@ -680,7 +684,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       SESSION_SAVE_PROJECT_CHANNEL,
       async (_e, destination: string, uiMetadataJson?: string, expectedBaseRevision?: number) => {
         if (!host) throw new Error('EngineHost is not initialized')
-        return host.saveProject(await requireWorkspaceSessionPath(destination), uiMetadataJson, expectedBaseRevision)
+        const active = host
+        return saveProject(options, async () => active.saveProject(await requireWorkspaceSessionPath(destination), uiMetadataJson, expectedBaseRevision))
       },
     )
     ipcMain.handle(

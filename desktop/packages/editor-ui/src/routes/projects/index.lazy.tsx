@@ -1,3 +1,4 @@
+import { getEditorExtensions } from '@/extensions'
 import { createLazyFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -386,6 +387,7 @@ function ProjectsIndex() {
               />
             </Link>
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {getEditorExtensions().headerActions?.map((Action, index) => <Action key={index} />)}
               <LanguageSwitcher size="md" align="end" side="bottom" />
 
               <Separator orientation="vertical" className="h-6" />

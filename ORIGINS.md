@@ -15,6 +15,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | Path | Origin | From |
 |---|---|---|
 | `crates/editor-core/src/commands/timeline/trim_tests.rs` | `v2` | Frame-exact trim, reverse, embedded audio and rollback regressions |
+| `desktop/packages/electron-main/src/operation-policy.ts` | `v2` | Optional host authorization and save lifetime |
 | `desktop/packages/electron-main/src/local-model-packs.ts` | `v2` | Local pack verification and private scheme handler |
 | `desktop/packages/electron-main/test/offline-renderer.test.ts` | `v2` | Bundled animation rendering and URL import policy tests |
 | `desktop/packages/editor-ui/src/shared/utils/host-policy.ts`, `desktop/packages/editor-ui/src/shared/utils/host-policy.test.ts` | `v2` | Renderer and worker network and optional feature policy |

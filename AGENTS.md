@@ -6,7 +6,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 - `crates/`: Rust workspace. See the architecture map above.
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n
-- `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, `ai-host.ts`)
+- `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, optional `operation-policy.ts`, `ai-host.ts`)
 - `desktop/packages/mcp-server/`: one tool table (`src/tools.mjs`) served as an MCP stdio server and as the `video-editor` command line (English only)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
 - `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), beat model (`fetch-beat-model.sh`), `fetch-dxc.sh`, verification scripts, benchmarks

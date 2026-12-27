@@ -57,7 +57,7 @@
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView`/`previewCommand` hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - `electron-main/src/example-projects.ts` installs bundled `docs/examples/library/` once per user.
-- Desktop shell (`editor-ui` + `electron-main`): 1B shell, dockable workspaces, Icon-Tab 2A inspector, native preflight and file pickers.
+- Desktop shell: dockable workspaces, inspector, native pickers, host header actions/overlays and optional `OperationPolicy` for edits, saves and exports.
 - `HostBridge.networkPolicy` carries opt-in `offlineOnly` and `disabledOptionalFeatures`. Offline workers use SHA-256 verified packs from `electron-main/src/local-model-packs.ts`. Vite exclusions live in `desktop/scripts/optional-ai.mjs`.
 
 ## Boundary invariants

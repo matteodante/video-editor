@@ -71,6 +71,7 @@ export function App() {
           <RouterProvider router={router} />
         </WorkspaceGate>
         <GlobalTooltip />
+        {extensions.appOverlays?.map((Overlay, index) => <Overlay key={index} />)}
         {AppNotices ? <AppNotices /> : null}
         {showToaster && (
           <Suspense fallback={null}>

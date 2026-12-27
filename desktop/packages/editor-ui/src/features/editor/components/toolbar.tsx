@@ -131,7 +131,7 @@ export const Toolbar = memo(function Toolbar({
   const activeCompositionId = useCompositionNavigationStore((state) => state.activeCompositionId)
   const stashStack = useCompositionNavigationStore((state) => state.stashStack)
   const mainHolder = useCompositionNavigationStore((state) => state.mainHolder)
-  const missingFilesOf = useEditorExtensions().missingFilesOf
+  const { missingFilesOf, headerActions } = useEditorExtensions()
   const maxItemEndFrame = useItemsStore((state) => state.maxItemEndFrame)
   const mediaDependencyIds = useMediaDependencyStore((state) => state.mediaIds)
   const brokenMediaIds = useMediaLibraryStore((state) => state.brokenMediaIds)
@@ -424,7 +424,7 @@ export const Toolbar = memo(function Toolbar({
 
         <Separator orientation="vertical" className="h-4" />
 
-        {/* Utility */}
+        {headerActions?.map((Action, index) => <Action key={index} />)}
         <Button
           variant="outline"
           size="icon"
