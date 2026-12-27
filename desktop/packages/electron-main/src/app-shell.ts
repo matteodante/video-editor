@@ -74,17 +74,9 @@ import { createWindowOpenHandler, registerExtendedBridgeIpc } from './bridge-ipc
 import { registerDocumentIpc } from './document-ipc'
 import { EngineHost } from './engine-host'
 import { setSecondMonitorFrameTarget } from './frames'
-import {
-  PLUGIN_WINDOW_CHANNELS,
-  PluginWindowManager,
-  registerPluginWindowIpc,
-} from './plugin-windows'
+import { PLUGIN_WINDOW_CHANNELS, PluginWindowManager, registerPluginWindowIpc } from './plugin-windows'
 import { registerProjectCollectIpc } from './project-collect-ipc'
-import {
-  forwardSecondMonitorState,
-  registerSecondMonitorIpc,
-  SecondMonitorController,
-} from './second-monitor'
+import { forwardSecondMonitorState, registerSecondMonitorIpc, SecondMonitorController } from './second-monitor'
 import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
 import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveShippedAi } from './ai-host'
 import { LiveLog } from './live-log'
@@ -120,6 +112,9 @@ export interface DesktopShellOptions extends LocalPackOptions {
   readonly mediaMap?: Record<string, string>
   readonly startRoute?: string
   readonly defaultWorkspace?: string
+  /** Hosts may enforce compatibility before initialization, selection, example installation and journal I/O. */
+  readonly openWorkspace?: typeof openWorkspace
+  readonly validateSessionPath?: (root: string, file: string) => void
   /** The example library of a build that is not packaged; a packaged one has it in `resources/examples`. */
   readonly developmentExamples?: string
   readonly enableAgentSetupMenu?: boolean
@@ -294,7 +289,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         liveLog?.write(payload.source, payload.event, payload.data, payload.level ?? 'info')
       }
     })
-    const workspaceFs = await openWorkspace(app, options, liveLog)
+    const workspaceFs = await (options.openWorkspace ?? openWorkspace)(app, options, liveLog)
 
     const { offlineOnly = false, disabledOptionalFeatures = [] } = options
     ipcMain.on(HOST_NETWORK_POLICY_CHANNEL, (event) => {
@@ -571,7 +566,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (!state.activePath) {
         throw new Error('No active workspace directory')
       }
-      return assertWorkspaceSessionPath(state.activePath, targetPath)
+      const file = assertWorkspaceSessionPath(state.activePath, targetPath)
+      options.validateSessionPath?.(state.activePath, file)
+      return file
     }
 
     ipcMain.handle(ENGINE_OPEN_CHANNEL, async (_event, req: EngineOpenRequest) => {
