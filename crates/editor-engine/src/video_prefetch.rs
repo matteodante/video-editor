@@ -204,18 +204,24 @@ impl Videos<'_> {
         let info = *decoded.info();
         let from = info.pts as f64 * info.time_base.as_f64();
         let signal = self.signal_of(info.color.transfer);
-        let conversion = match signal {
+        let mut conversion = match signal {
             Signal::Sdr => (self.convert)(info.format, info.color),
             Signal::Pq | Signal::Hlg => {
                 Conversion::source_codes(info.format, info.color).map_err(|e| e.to_string())
             }
         }
         .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
+        conversion.stacked_alpha =
+            cache_key.starts_with("shadow:") && cache_key.ends_with(":stacked-alpha");
         let lease = import(self.importer, self.device, self.queue, decoded)
             .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
-        let factor = self.preview_size.map_or(1, |p| {
-            preview_reduction_factor((info.width, info.height), p)
-        });
+        // The two halves of a stacked patch must stay aligned to native pixels.
+        let factor = self
+            .preview_size
+            .filter(|_| !conversion.stacked_alpha)
+            .map_or(1, |p| {
+                preview_reduction_factor((info.width, info.height), p)
+            });
         let (mut out_w, mut out_h) = (info.width / factor, info.height / factor);
         let reused_for = |pool: &RefCell<Vec<wgpu::Texture>>, w: u32, h: u32| {
             let mut pool = pool.borrow_mut();

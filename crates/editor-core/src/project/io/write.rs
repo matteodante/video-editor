@@ -388,26 +388,10 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
                 m.insert("motionBlur".into(), Value::Object(mbm));
             }
             if !shadow_pieces.is_empty() || !shadow_ranges.is_empty() {
-                let pieces: Vec<Value> = shadow_pieces
-                    .iter()
-                    .map(|p| {
-                        let mut pm = Map::new();
-                        pm.insert("jobId".into(), Value::String(p.job_id.clone()));
-                        pm.insert("startFrame".into(), json!(p.start_frame));
-                        pm.insert("frames".into(), json!(p.frames));
-                        if let Some(name) = &p.file_name {
-                            pm.insert("fileName".into(), Value::String(name.clone()));
-                        }
-                        if let Some(path) = &p.path {
-                            pm.insert("path".into(), Value::String(path.clone()));
-                        }
-                        Value::Object(pm)
-                    })
-                    .collect();
                 m.insert(
                     "shadowRemoval".into(),
                     json!({
-                        "pieces": pieces,
+                        "pieces": shadow_pieces,
                         "ranges": shadow_ranges.iter().map(|r| json!({
                             "jobId": r.job_id,
                             "startFrame": r.start_frame,

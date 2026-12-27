@@ -1,14 +1,14 @@
 # Architecture
 
-`video-editor` enforces strict crate and UI boundaries via `cargo xtask check-boundaries` and `desktop/scripts/check-boundaries.mjs`.
+Boundary checks — `cargo xtask check-boundaries` and `desktop/scripts/check-boundaries.mjs`.
 
 ## Rust workspace (`crates/`)
 
 ### `editor-types`
-- Zero-dependency shared value types: `ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, `PropertyId`, `PropertyValue`, `Transform3D`, `LayerStyle`, `MaskBooleanMode`, `TrackMatte`, and error enums.
+- Shared value types and errors without dependencies.
 
 ### `editor-ffmpeg-sys`
-- Minimal `bindgen` bindings to the repository's LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`).
+- `bindgen` targets only vendored LGPL FFmpeg 9.0.2 shared libraries.
 - `libavcodec` statically links pinned `libvpx`, `dav1d`, `SVT-AV1`, and `Opus` (`scripts/ffmpeg-codec-libs.sh`), verified by round-trip and LGPL flag tests.
 
 ### `editor-color`
@@ -22,6 +22,7 @@
 ### `editor-gpu`
 - `wgpu` Metal/DX12 device, texture pool (`with_deferred_recycle` for post-submit text reuse), scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`).
 - Scene compositor over `WorkingFormat` (`Rgba16Float`/`Rgba32Float` with `// float32:` shader variants in `working.rs`; in-place normal blend when supported); `Picture::upload` builds hardware mips upfront.
+- `scene/shadow.rs` applies `ShadowPiece.patch` via `compositing/patch_composite.wgsl` before stabilization, grading and optical flow. Legacy pieces replace whole frames.
 - 60+ GPU effects (`effect_chain/`): Hue curves, color match, Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP, cross-layer Displacement/Set Matte/Compound Blur/Calculations, 6 layer styles (`styles/`), SDF boolean masks (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector blur.
 - Native 2.5D/3D compositor (`scene3d/`): cameras, DoF, bins, 4K PCSS shadows, extrusion, glTF PBR+IBL, `material3d`, `scene3d` (linear shading, sky, fog, batched single-scratch motion blur/DoF without nested multiplication), projection-aware mips (`mipmap.rs`), bounded caches (`scene3d_{cache,assets}.rs`), and 3D particles. `scene3d_{layout,handles}.rs` project to screen (never the UI); `scene3d_steer.rs` runs `steerCamera`.
 - Color pipeline: `.cube` 3D LUTs, `Lut3dPass` for OpenColorIO baked LUTs, BT.2390 PQ/HLG tone-mapping (`hdr.rs`), HDR viewport blit (`Presentation::Pq` on `Rgba16Float`), optional `R16Uint`/`Rg16Uint` fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent.

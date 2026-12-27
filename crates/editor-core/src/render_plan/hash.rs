@@ -12,7 +12,7 @@ use crate::motion::{
 use crate::pin::CornerPin;
 use crate::project::{
     ClipLook, Content, EmbeddedAudio, LayerStyle, MaskBooleanMode, MaskLayer, MotionBlurSpec,
-    Project, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
+    Project, ShadowRange, StabilizationSettings, Timeline,
 };
 use crate::subtitle::SubtitleSegment;
 use crate::timeline::motion_blur::SmoothSlowMotion;
@@ -883,14 +883,6 @@ pub(super) fn hash_motion_blur(h: &mut Sha256, mb: Option<&MotionBlurSpec>) {
     } else {
         h.u8(0);
     }
-}
-
-pub(super) fn hash_shadow_piece(h: &mut Sha256, sp: &ShadowPiece) {
-    h.str(&sp.job_id);
-    h.i64_le(sp.start_frame);
-    h.i64_le(sp.frames);
-    h.option_str(sp.file_name.as_deref());
-    h.option_str(sp.path.as_deref());
 }
 
 pub(super) fn hash_shadow_range(h: &mut Sha256, sr: &ShadowRange) {

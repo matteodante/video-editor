@@ -14,6 +14,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 
 | Path | Origin | From |
 |---|---|---|
+| `crates/editor-core/src/project/io/shadow.rs` | `v2` | Source-frame patch metadata and legacy piece parsing |
+| `crates/editor-gpu/src/compositing/patch_composite.rs` | `v2` | Source-format patch compositor |
+| `crates/editor-gpu/src/compositing/patch_composite.wgsl` | `v2` | Stacked RGB and alpha shader |
+| `crates/editor-gpu/src/compositing/tests/float.rs` | `v2` | Float compositing, blending and patch precision tests |
 | `crates/editor-core/src/commands/timeline/trim_tests.rs` | `v2` | Frame-exact trim, reverse, embedded audio and rollback regressions |
 | `desktop/packages/electron-main/src/operation-policy.ts` | `v2` | Optional host authorization and save lifetime |
 | `desktop/packages/electron-main/src/local-model-packs.ts` | `v2` | Local pack verification and private scheme handler |

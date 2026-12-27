@@ -364,14 +364,10 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
 
                 if let (Some(mb), Some(retime)) = (motion_blur, kit.retime) {
                     let Some(retimed) = retime.render_video_layer(
-                        self.device,
-                        self.queue.or(kit.queue),
+                        self,
                         encoder,
-                        self.compositor.pool(),
                         kit,
-                        self.effects,
-                        self.color,
-                        &layer.id,
+                        layer,
                         media_id,
                         orig_path.as_deref(),
                         clip,
@@ -401,9 +397,10 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 } else {
                     let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
                     let Some(video) = fetch_video_source_frame(
+                        self,
                         kit,
                         encoder,
-                        &layer.id,
+                        layer,
                         media_id,
                         orig_path.as_deref(),
                         shadow_pieces,

@@ -16,6 +16,16 @@ fn render_frame_bytes_with_media(
     media: HashMap<String, PathBuf>,
     frame: i64,
 ) -> Vec<u8> {
+    render_checked(gpu, project, media, frame, false).unwrap()
+}
+
+fn render_checked(
+    gpu: &Gpu,
+    project: &Project,
+    media: HashMap<String, PathBuf>,
+    frame: i64,
+    strict: bool,
+) -> Result<Vec<u8>, String> {
     let importer = Importer::new(gpu).expect("importer");
     let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media);
     let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -26,6 +36,7 @@ fn render_frame_bytes_with_media(
             videos.frame_from_path(e, l, k, p, s)
         };
     let orig = |m: &str| videos.original_path(m);
+    let retime = editor_engine::retime::RetimePasses::new(WorkingFormat::Float16);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&from_path),
@@ -33,8 +44,8 @@ fn render_frame_bytes_with_media(
         resolved_path: None,
         stages: None,
         queue: Some(&gpu.queue),
-        retime: None,
-        require_providers: false,
+        retime: Some(&retime),
+        require_providers: strict,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,
@@ -70,7 +81,7 @@ fn render_frame_bytes_with_media(
         view_formats: &[],
     });
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let placed = drawer.layers(&mut encoder, frame).expect("layers");
+    let placed = drawer.layers(&mut encoder, frame)?;
     let resolved = drawer.resolve(&placed).expect("resolve");
     compositor.encode_layers(&gpu.device, &mut encoder, &canvas, [0, 0, 0], &resolved);
     let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -100,7 +111,7 @@ fn render_frame_bytes_with_media(
         .expect("poll");
     let bytes = slice.get_mapped_range().unwrap().to_vec();
     drop(videos);
-    bytes
+    Ok(bytes)
 }
 
 fn render_frame_bytes(gpu: &Gpu, project: &Project, clip: &Path, frame: i64) -> Vec<u8> {
@@ -526,5 +537,79 @@ fn strict_render_refuses_stabilized_clip_when_stabilization_inputs_are_missing()
             err.contains("shaky") && err.contains("stabilization"),
             "{case}: {err}"
         );
+    }
+}
+
+#[test]
+fn moving_patch_composites_only_covered_pixels_and_requires_its_file_for_export() {
+    // Read the same fixture as a stacked video, with luma in the lower half as the matte.
+    // Decode its second picture independently to check the frame offset and blend weights.
+    let gpu = Gpu::new(true).unwrap();
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let media = HashMap::from([
+        ("m".into(), clip.clone()),
+        ("patch.mp4".into(), clip.clone()),
+    ]);
+    let raw = r##"{"schemaVersion":"2.1","id":"p","name":"p",
+      "metadata":{"width":256,"height":144,"fps":30,"backgroundColor":"#000000"},
+      "timeline":{"tracks":[{"id":"t0","kind":"video","visible":true,"order":0,"items":[]}],
+        "items":[{"id":"v","trackId":"t0","from":0,"durationInFrames":30,"type":"video","mediaId":"m",
+          "sourceWidth":256,"sourceHeight":144,"sourceFps":30,"sourceStart":0,"sourceDuration":60,"speed":1,
+          "shadowRemoval":{"pieces":[{"jobId":"p1","path":"patch.mp4","startFrame":10,"frames":2,
+            "patch":{"width":256,"height":72,"origins":[[0,0],[0,42]]}}]}}],
+        "transitions":[],"keyframes":[],"compositions":[]}}"##;
+    let project = Project::parse(raw).unwrap();
+    let original = render_frame_bytes(&gpu, &project, &clip, 11);
+    let stacked = render_frame_bytes(&gpu, &project, &clip, 1);
+    let mut decoder = editor_media::decode::SoftwareDecoder::open(&clip).unwrap();
+    decoder.next_frame().unwrap();
+    let matte = decoder.next_frame().unwrap().unwrap();
+    assert_eq!(matte.info.format, editor_types::PixelFormat::Nv12);
+    let actual = render_checked(&gpu, &project, media.clone(), 11, true).unwrap();
+    let mut replaced = 0;
+    for (i, pixel) in actual.as_chunks::<4>().0.iter().enumerate() {
+        let before = &original[4 * i..4 * i + 4];
+        if !(42..114).contains(&(i / 256)) {
+            assert_eq!(pixel, before);
+            continue;
+        }
+        let offset = i - 42 * 256;
+        let y = f32::from(matte.planes[0][offset + 72 * 256]);
+        let alpha = ((y - 16.) / 219. - 0.008) / 0.984;
+        if alpha <= 0. {
+            assert_eq!(pixel, before);
+        } else {
+            for c in 0..3 {
+                let src = f32::from(before[c]);
+                let fill = f32::from(stacked[4 * offset + c]);
+                let expected = src + (fill - src) * alpha.min(1.);
+                assert!(
+                    (f32::from(pixel[c]) - expected).abs() <= 2.,
+                    "pixel {i}, channel {c}"
+                );
+            }
+            replaced += usize::from(pixel != before);
+        }
+    }
+    assert!(
+        replaced > 100,
+        "expected visible contributions from the upper half"
+    );
+    let slow = Project::parse(&raw.replace(
+        r#""speed":1"#,
+        r#""speed":0.5,"motionBlur":{"shutterDegrees":0,"smoothSlowMotion":"optical-flow"}"#,
+    ))
+    .unwrap();
+    assert_eq!(
+        render_checked(&gpu, &slow, media.clone(), 22, true).unwrap(),
+        actual
+    );
+    // The fractional frame requires both patched inputs to optical flow.
+    render_checked(&gpu, &slow, media, 21, true).unwrap();
+    for (timeline, frame) in [(&project, 11), (&slow, 21)] {
+        let originals = HashMap::from([("m".into(), clip.clone())]);
+        let err = render_checked(&gpu, timeline, originals, frame, true).unwrap_err();
+        assert!(err.contains("patch.mp4"), "{err}");
     }
 }

@@ -1,13 +1,13 @@
 # Video Editor (`AGENTS.md`)
 
-Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`CLAUDE.md` imports this via `@AGENTS.md`). Commands run from this root. Crates: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+`AGPL-3.0-or-later` / Commercial. Run commands here.
 
 ## Layout
 
-- `crates/`: Rust workspace. See the architecture map above.
+- `crates/`: [Rust workspace](docs/ARCHITECTURE.md)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, optional `operation-policy.ts`, `ai-host.ts`)
-- `desktop/packages/mcp-server/`: one tool table (`src/tools.mjs`) served as an MCP stdio server and as the `video-editor` command line (English only)
+- `desktop/packages/mcp-server/`: `src/tools.mjs` serves MCP stdio and the `video-editor` CLI (English only)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
 - `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), beat model (`fetch-beat-model.sh`), `fetch-dxc.sh`, verification scripts, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
@@ -42,6 +42,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 ## Cross-cutting change map
 
 - **Project / clip JSON schema**: `crates/editor-core/src/{project/io,ui_meta.rs,commands/}` + `host-bridge/src/session-commands.generated.ts` + `desktop/packages/editor-ui/src/types/timeline.ts` + `features/timeline/stores/{session-patch,session-projection,runtime-media-overlay,session-store}.ts`
+- **Source patches** — `project/io/shadow.rs`, `scene/shadow.rs`, `compositing/patch_composite.rs`, `types/extensions-data.ts`
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `infrastructure/gpu-effects/` + `features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
 - **New MCP tool or `SessionCommand`**: `crates/editor-core/src/commands/` + its control in `editor-ui` + `cargo xtask gen-types` (`host-bridge/src/session-commands.generated.ts`) + `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/{src/tools.mjs,test/cli.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `config/hotkeys.ts` + `features/settings/components/hotkey-editor-sections.ts` + all 10 `i18n/locales/partials/<lang>/*.json`

@@ -84,13 +84,30 @@ pub fn shadow_piece_fingerprint_key(media_id: &str, piece: &crate::project::Shad
     )
 }
 
+fn hash_shadow_piece(h: &mut sha256::Sha256, sp: &crate::project::ShadowPiece) {
+    h.str(&sp.job_id);
+    h.i64_le(sp.start_frame);
+    h.i64_le(sp.frames);
+    h.option_str(sp.file_name.as_deref());
+    h.option_str(sp.path.as_deref());
+    if let Some(patch) = &sp.patch {
+        h.str("stacked-patch");
+        h.u32_le(patch.width);
+        h.u32_le(patch.height);
+        for &[x, y] in &patch.origins {
+            h.u32_le(x);
+            h.u32_le(y);
+        }
+    }
+}
+
 fn hash_shadow_piece_with_fp(
     h: &mut sha256::Sha256,
     media_id: &str,
     sp: &crate::project::ShadowPiece,
     fps: &std::collections::HashMap<String, MediaFingerprint>,
 ) {
-    hash::hash_shadow_piece(h, sp);
+    hash_shadow_piece(h, sp);
     if let Some(fp) = fps.get(&shadow_piece_fingerprint_key(media_id, sp)) {
         h.u8(1);
         h.str(&fp.path);

@@ -17,6 +17,8 @@ pub struct Conversion {
     pub to_bt2020: [[f64; 3]; 3],
     pub chroma: ChromaFilter,
     pub clamp: bool,
+    /// Lower half holds a grayscale matte. Preserve luma across colour conversion and the chroma seam.
+    pub stacked_alpha: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +94,7 @@ impl Conversion {
             to_bt2020,
             chroma: ChromaFilter::Nearest,
             clamp: false,
+            stacked_alpha: false,
         })
     }
 
@@ -352,6 +355,8 @@ fn convert(id: vec2<u32>) -> vec3<f32> {
     let csize = textureDimensions(chroma);
     let sub_y = select(1u, 2u, lsize.y > csize.y);
     let yv = load_luma(vec2<i32>(id.xy));
+    let y = (to_code(yv) - p.range.x) / p.range.y;
+    if p.extra.z > 0.5 && id.y >= lsize.y / 2u { return vec3<f32>(y); }
     var cc: vec2<f32>;
     if p.code.w < 0.5 {
         let cv = load_chroma(vec2<i32>(i32(id.x / 2u), i32(id.y / sub_y)));
@@ -373,7 +378,6 @@ fn convert(id: vec2<u32>) -> vec3<f32> {
         let cv = mix(mix(c00, c10, t.x), mix(c01, c11, t.x), t.y);
         cc = cv * p.code.x / p.code.y;
     }
-    let y = (to_code(yv) - p.range.x) / p.range.y;
     let cb = (cc.x - p.range.z) / p.range.w;
     let cr = (cc.y - p.range.z) / p.range.w;
     let ycc = vec3<f32>(y, cb, cr);
@@ -681,7 +685,7 @@ impl YuvToLinear {
                 } else {
                     0.0
                 },
-                0.0,
+                if conv.stacked_alpha { 1.0 } else { 0.0 },
                 0.0,
             ],
         ];

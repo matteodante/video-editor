@@ -25,6 +25,7 @@ fn shadow_piece_cache_key_includes_job_id() {
         job_id: "job-a".into(),
         path: None,
         file_name: None,
+        patch: None,
         start_frame: 10,
         frames: 5,
     };
@@ -32,6 +33,7 @@ fn shadow_piece_cache_key_includes_job_id() {
         job_id: "job-b".into(),
         path: None,
         file_name: None,
+        patch: None,
         start_frame: 10,
         frames: 5,
     };

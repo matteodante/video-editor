@@ -1,6 +1,7 @@
 pub mod blend;
 pub mod masks;
 mod matte;
+mod patch_composite;
 pub mod pin;
 
 use crate::pool::{PooledTexture, TexturePool, mip_level_count_for};
@@ -368,6 +369,7 @@ pub struct Compositor {
     styled_layer_pipeline: wgpu::RenderPipeline,
     styled_place_pipeline: wgpu::RenderPipeline,
     matte: matte::MattePass,
+    patch: [std::sync::OnceLock<wgpu::RenderPipeline>; 2],
     /// The `layer_over` pipelines (plain, styled) when the accumulator's format blends on this device: a layer in the normal
     /// blend mode is drawn over the accumulator in place, consecutive ones in one pass, without its round trip.
     over: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
@@ -1185,6 +1187,7 @@ impl Compositor {
             styled_layer_pipeline,
             styled_place_pipeline,
             matte: matte::MattePass::new(device, format),
+            patch: Default::default(),
             over,
             still_cache: Mutex::new(VecDeque::with_capacity(MAX_CONVERTED_STILLS)),
         }

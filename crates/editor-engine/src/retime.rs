@@ -1,4 +1,4 @@
-use crate::scene::{EffectKit, VideoKit, VideoStageRequest, fetch_video_source_frame};
+use crate::scene::{FrameDrawer, VideoKit, VideoStageRequest, fetch_video_source_frame};
 use editor_core::project::{MotionBlurSpec, ShadowPiece, ShadowRange, StabilizationSettings};
 use editor_core::time::{Rate, to_rate};
 use editor_core::timeline::motion_blur::{MotionBlurSample, SampleCompactor, plan_retime_frames};
@@ -6,7 +6,6 @@ use editor_core::timeline::video::{VideoClip, frame_seconds};
 use editor_gpu::compositing::Picture;
 use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
 use editor_gpu::effects::flow::{FlowDetail, FlowEdges, FlowSize, GapFlow, OpticalFlow};
-use editor_gpu::pool::TexturePool;
 use editor_gpu::working::{self, WorkingFormat};
 use std::cell::RefCell;
 use std::collections::{HashMap, hash_map::DefaultHasher};
@@ -219,13 +218,7 @@ fn compute_stage_tag(
             ((fy * 10_000.0).round() as i64).hash(&mut h);
         }
     }
-    for p in shadow_pieces {
-        p.job_id.hash(&mut h);
-        p.start_frame.hash(&mut h);
-        p.frames.hash(&mut h);
-        p.path.hash(&mut h);
-        p.file_name.hash(&mut h);
-    }
+    shadow_pieces.hash(&mut h);
     for r in shadow_ranges {
         r.job_id.hash(&mut h);
         r.start_frame.hash(&mut h);
@@ -298,14 +291,10 @@ impl RetimePasses {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_video_layer(
         &self,
-        device: &wgpu::Device,
-        queue: Option<&wgpu::Queue>,
+        drawer: &FrameDrawer<'_, '_>,
         encoder: &mut wgpu::CommandEncoder,
-        pool: &TexturePool,
         kit: &VideoKit<'_>,
-        effects: Option<&EffectKit<'_>>,
-        color: Option<&crate::color_kit::ColorKit>,
-        layer_id: &str,
+        layer: &editor_core::project::Layer,
         media_id: &str,
         orig_path: Option<&Path>,
         clip: &VideoClip,
@@ -320,6 +309,9 @@ impl RetimePasses {
         mb: &MotionBlurSpec,
         strict_export: bool,
     ) -> Result<Option<RetimedFrame>, String> {
+        let layer_id = layer.id.as_str();
+        let (device, pool) = (drawer.device, drawer.compositor.pool());
+        let (effects, color) = (drawer.effects, drawer.color);
         let source_fps = clip.source_fps.unwrap_or(project_fps).max(1.0);
         let source_rate = to_rate(source_fps);
         let project_rate = to_rate(project_fps);
@@ -362,9 +354,10 @@ impl RetimePasses {
             }
             let seconds = frame_seconds(source_rate, idx);
             let Some(video) = fetch_video_source_frame(
+                drawer,
                 kit,
                 encoder,
-                layer_id,
+                layer,
                 media_id,
                 orig_path,
                 shadow_pieces,
@@ -434,7 +427,7 @@ impl RetimePasses {
                     && let Some(ocio_name) = space.ocio_space()
                     && color_kit.has_space(ocio_name)
                 {
-                    let gpu_queue = queue.or(kit.queue).ok_or(
+                    let gpu_queue = drawer.queue.or(kit.queue).ok_or(
                         "a colour-managed project, with no GPU queue to bake its transforms",
                     )?;
                     picture = Rc::new(color_kit.to_working_from_space(

@@ -1,14 +1,21 @@
+use super::FrameDrawer;
 use super::kits::{PathLookupFn, VideoKit};
 use crate::video::VideoFrame;
 use editor_core::project::{ShadowPiece, ShadowRange};
 use editor_core::time::{Rate, to_rate};
 use editor_core::timeline::video::frame_seconds;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 pub(crate) fn shadow_piece_cache_key(media_id: &str, piece: &ShadowPiece) -> String {
+    let suffix = if piece.patch.is_some() {
+        ":stacked-alpha"
+    } else {
+        ""
+    };
     format!(
-        "shadow:{}:{}:{}:{}",
-        media_id, piece.job_id, piece.start_frame, piece.frames
+        "shadow:{media_id}:{}:{}:{}{suffix}",
+        piece.job_id, piece.start_frame, piece.frames
     )
 }
 
@@ -20,6 +27,10 @@ pub(crate) fn resolve_shadow_piece_index(
     editor_core::project::resolve_shadow_piece_index(shadow_pieces, shadow_ranges, source_frame_idx)
 }
 
+fn source_frame(rate: Rate, seconds: f64) -> i64 {
+    (seconds * (rate.num as f64 / rate.den as f64)).round() as i64
+}
+
 /// The cleaned piece shown at `seconds` of a source at `source_rate`; `None` when the original is shown there.
 pub(crate) fn shadow_piece_at<'a>(
     shadow_pieces: &'a [ShadowPiece],
@@ -27,8 +38,7 @@ pub(crate) fn shadow_piece_at<'a>(
     source_rate: Rate,
     seconds: f64,
 ) -> Option<&'a ShadowPiece> {
-    let source_frame_idx =
-        (seconds * (source_rate.num as f64 / source_rate.den as f64)).round() as i64;
+    let source_frame_idx = source_frame(source_rate, seconds);
     resolve_shadow_piece_index(shadow_pieces, shadow_ranges, source_frame_idx)
         .map(|i| &shadow_pieces[i])
 }
@@ -120,9 +130,10 @@ pub(crate) fn describe_shadow_piece(piece: &ShadowPiece) -> String {
 /// be read is an error in an export and under [`VideoKit::require_providers`]; the preview shows the original instead.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_video_source_frame(
+    drawer: &FrameDrawer<'_, '_>,
     kit: &VideoKit<'_>,
     encoder: &mut wgpu::CommandEncoder,
-    layer_id: &str,
+    layer: &editor_core::project::Layer,
     media_id: &str,
     orig_path: Option<&Path>,
     shadow_pieces: &[ShadowPiece],
@@ -131,6 +142,7 @@ pub(crate) fn fetch_video_source_frame(
     seconds: f64,
     strict_export: bool,
 ) -> Result<Option<VideoFrame>, String> {
+    let layer_id = layer.id.as_str();
     let strict = strict_export || kit.require_providers;
     if !shadow_pieces.is_empty() {
         let source_rate = to_rate(source_fps);
@@ -161,7 +173,63 @@ pub(crate) fn fetch_video_source_frame(
             let rel_seconds = (seconds - piece_start_seconds).max(0.0);
             let cache_key = shadow_piece_cache_key(media_id, piece);
             match from_path(encoder, layer_id, &cache_key, &piece_file, rel_seconds) {
-                Ok(Some(frame)) if !frame.offline => return Ok(Some(frame)),
+                Ok(Some(frame)) if !frame.offline => {
+                    let Some(patch) = &piece.patch else {
+                        return Ok(Some(frame));
+                    };
+                    let Some(mut original) = (kit.frames)(encoder, layer_id, media_id, seconds)
+                        .map_err(|e| format!("the video `{layer_id}`: {e}"))?
+                    else {
+                        if strict {
+                            return Err(format!("missing original for patch on `{layer_id}`"));
+                        }
+                        return Ok(None);
+                    };
+                    let apply = |encoder: &mut wgpu::CommandEncoder| {
+                        if original.offline {
+                            return Err("original is offline");
+                        }
+                        if frame.picture.dimensions()
+                            != (
+                                patch.width,
+                                patch.height.checked_mul(2).ok_or("invalid height")?,
+                            )
+                        {
+                            return Err("stacked video dimensions do not match");
+                        }
+                        let index = source_frame(source_rate, seconds) - piece.start_frame;
+                        let origin = patch
+                            .origins
+                            .get(index as usize)
+                            .ok_or("missing frame origin")?;
+                        let native = layer
+                            .source_size
+                            .map(|(w, h)| (w as u32, h as u32))
+                            .unwrap_or(original.size);
+                        drawer.compositor.composite_patch(
+                            drawer.device,
+                            encoder,
+                            &original.picture,
+                            &frame.picture,
+                            *origin,
+                            native,
+                        )
+                    };
+                    match apply(encoder) {
+                        Ok(picture) => {
+                            original.texture = picture.texture().cloned().map(Rc::new);
+                            original.picture = Rc::new(picture);
+                        }
+                        Err(e) if strict => {
+                            return Err(format!(
+                                "invalid shadow patch `{}` on `{layer_id}`: {e}",
+                                piece_file.display()
+                            ));
+                        }
+                        Err(_) => {}
+                    }
+                    return Ok(Some(original));
+                }
                 Ok(Some(_)) if strict => {
                     return Err(format!(
                         "cleaned shadow piece `{}` for clip `{layer_id}` decoded offline",
@@ -174,8 +242,8 @@ pub(crate) fn fetch_video_source_frame(
                         piece_file.display(),
                     ));
                 }
-                Ok(Some(frame)) => return Ok(Some(frame)),
-                Ok(None) => {}
+                Ok(Some(frame)) if piece.patch.is_none() => return Ok(Some(frame)),
+                Ok(_) => {}
                 Err(e) if strict => {
                     return Err(format!(
                         "the shadow piece `{layer_id}` ({}): {e}",

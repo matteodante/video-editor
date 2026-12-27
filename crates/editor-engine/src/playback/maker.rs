@@ -516,7 +516,9 @@ impl ProjectMaker<'_> {
                         path,
                         seconds: (seconds - frame_seconds(source_rate, piece.start_frame)).max(0.0),
                     });
-                    return;
+                    if piece.patch.is_none() {
+                        return;
+                    }
                 }
             }
             if let Some(path) = self.videos.resolved_path(media_id) {
@@ -809,12 +811,14 @@ impl ProjectMaker<'_> {
                 let source_rate = to_rate(c.source_fps);
                 let piece_start = frame_seconds(source_rate, piece.start_frame);
                 requests.push(PrewarmRequest {
-                    layer_id: c.layer_id,
+                    layer_id: c.layer_id.clone(),
                     cache_key: shadow_piece_cache_key(&c.media_id, piece),
                     path: piece_path,
                     start_seconds: (c.start_seconds - piece_start).max(0.0),
                 });
-                continue;
+                if piece.patch.is_none() {
+                    continue;
+                }
             }
             if let Some(path) = self.videos.resolved_path(&c.media_id) {
                 requests.push(PrewarmRequest {

@@ -29,24 +29,6 @@
 
 Cut across tracks at 60 fps, grade in true 10-bit, composite 3D titles and particles on the GPU, and mix audio in one fast local app. Free, open source, and offline.
 
-## Sponsored by
-
-<table>
-  <tr>
-    <td align="center" width="84">
-      <a href="https://droneclean.app">
-        <img src="docs/media/sponsor-mark.svg" width="52" height="52" alt="DroneClean Studio logo" />
-      </a>
-    </td>
-    <td>
-      <a href="https://droneclean.app"><strong>DroneClean Studio</strong></a> — A proprietary offline video editor for drone pilots.<br/>
-      Includes built-in lens stabilization, DJI color profiles, and local AI shadow removal. 30-day offline trial. Lifetime license for two personal devices and all future versions. Pay once at the €29 beta launch price (regular €59), VAT included &rarr; <a href="https://droneclean.app"><strong>droneclean.app</strong></a>
-    </td>
-  </tr>
-</table>
-
----
-
 <a id="download"></a>
 
 ## Download

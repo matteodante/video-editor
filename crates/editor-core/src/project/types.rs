@@ -269,13 +269,26 @@ pub struct StabilizationSettings {
     pub keep_full_frame: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A vertically stacked RGB and alpha video, positioned in native source pixels per frame.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct ShadowPatch {
+    pub width: u32,
+    pub height: u32,
+    pub origins: Vec<[u32; 2]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ShadowPiece {
     pub job_id: String,
     pub start_frame: i64,
     pub frames: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch: Option<ShadowPatch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

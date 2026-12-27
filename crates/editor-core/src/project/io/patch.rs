@@ -1146,7 +1146,7 @@ fn merge_shadow_removal(out_obj: &mut Map<String, Value>, prior_val: &Value, ove
             merge_shadow_entries(
                 out_pieces,
                 prior_pieces,
-                &["jobId", "startFrame", "frames", "fileName", "path"],
+                &["jobId", "startFrame", "frames", "fileName", "path", "patch"],
                 shadow_piece_key,
                 overwrite_ui,
             );

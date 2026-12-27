@@ -19,6 +19,7 @@ export interface ShadowPiece {
   src?: string
   startFrame: number
   frames: number
+  patch?: { width: number; height: number; origins: [number, number][] }
   availableUntil?: string
 }
 

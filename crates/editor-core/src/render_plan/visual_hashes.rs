@@ -9,9 +9,9 @@ use super::builder::DependencyMemo;
 use super::hash::{
     hash_clip_look, hash_crop, hash_effects, hash_foreign_reads, hash_item_dependencies,
     hash_item_keyframes, hash_layer_styles, hash_mask_layer, hash_metadata_value, hash_motion_blur,
-    hash_motion_layers, hash_motion_modifiers, hash_parent_chain, hash_pin, hash_shadow_piece,
-    hash_shadow_range, hash_shape_style, hash_stabilization, hash_subtitle, hash_text_style,
-    hash_transform_override, hash_transform_props, hash_transition_timing,
+    hash_motion_layers, hash_motion_modifiers, hash_parent_chain, hash_pin, hash_shadow_range,
+    hash_shape_style, hash_stabilization, hash_subtitle, hash_text_style, hash_transform_override,
+    hash_transform_props, hash_transition_timing,
 };
 use super::scene3d_hash::{
     MediaLookup, auto_orient_tag, hash_camera_3d, hash_extrusion_settings,
@@ -548,7 +548,7 @@ impl<'a> VisualHashCtx<'a> {
                 hash_motion_blur(h, motion_blur.as_ref());
                 h.u64_le(shadow_pieces.len() as u64);
                 for sp in shadow_pieces {
-                    hash_shadow_piece(h, sp);
+                    super::hash_shadow_piece(h, sp);
                     let key = super::shadow_piece_fingerprint_key(media_id, sp);
                     h.opt_str(
                         self.effective_media
