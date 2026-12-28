@@ -69,13 +69,15 @@ video-editor export <projectPath> beach.mp4 --codec hevc_main10
 
 ## Native CLI (`editor apply`, `editor catalog`, `editor interchange`)
 
+- `editor --version` prints the release version. Use `editor <command> --help` for examples. Native `editor run` aliases `editor apply` and defaults to a dry run. MCP `run` saves unless `dryRun` is set.
+- `editor search relink` finds `setMediaPath`. Search `updateStripDsp` for all rack fields, ranges and an example. Unknown processor and config fields fail. EQ kinds serialize as kebab-case.
 - `editor catalog --json` — Dump the authoritative `COMMAND_CATALOG` (`schemaVersion: "2.1"`, `commands: [...]` with `params`, `effects`, `layerStyles`, `transitions`).
 - `editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place] [--summary]` — Execute a single `Command` JSON object or a batch JSON array through `editor_core::session::Session`, rejecting stale `--base-revision` values with a structured `revisionConflict` error and writing atomically. Pass `--summary` to emit a short summary (`commandsApplied`, capped `changedItemIds`, `revision`, `warnings`) instead of full `deltas`.
 - `editor interchange export <project.json> --out <file.otio|.fcpxml|.edl|.aaf>` and `editor interchange import <file.otio|.fcpxml|.edl|.aaf|.json> --out <project.json>` — Pure-Rust OTIO, FCPXML 1.10, CMX 3600 EDL, audio-stem AAF, and AE ExtendScript JSON exchange.
-- `editor loudness <file>` — Measure integrated LUFS and true peak (ITU-R BS.1770) on any audio or video file.
+- `editor loudness <file> [--from <seconds>] [--to <seconds>]` measures integrated LUFS and true peak (ITU-R BS.1770). JSON reports actual bounds in seconds, rounded to 48 kHz samples, with an exclusive end.
 - `editor render-queue ...` — Inspect or run persistent native render queue jobs.
 - `editor template <project.json> --composition <id> [--name <name>] --out <file.json>` — Export a Motion Graphics Template package for `importTemplatePackage`.
-- Transcription and captions: `editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json>` transcribes locally with Whisper base files that are already installed (it downloads nothing); `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>` writes that transcript as the cut timeline plays it; `editor subtitles <in> --out <out>` converts between SRT, WebVTT and ASS. Cut transcript sentences or pauses with `run` and `deleteSourceRanges`.
+- Transcription and captions: `editor transcribe <media> --out <transcript.json> [--models <root>] [--runtime <library>]` transcribes locally with Whisper base files under app data or bundled `models/whisper-base`. Flags override `EDITOR_MODELS_DIR` and `EDITOR_ONNXRUNTIME_PATH`, then automatic discovery. No downloads occur. `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>` writes that transcript as the cut timeline plays it. `editor subtitles <in> --out <out>` converts between SRT, WebVTT and ASS. Cut transcript sentences or pauses with `run` and `deleteSourceRanges`.
 
 ## Editorial edits
 

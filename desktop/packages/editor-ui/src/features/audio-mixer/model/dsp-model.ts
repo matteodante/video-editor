@@ -16,6 +16,7 @@ export type ParametricEqBandKind =
   | 'peaking'
   | 'high-shelf'
   | 'low-pass'
+  | 'band-pass'
   | 'notch'
 
 export interface VoiceIsolationConfig {

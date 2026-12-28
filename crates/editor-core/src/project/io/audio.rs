@@ -117,7 +117,16 @@ pub(super) fn routing(
     let dsp = match map.get("dsp").filter(|v| !v.is_null()) {
         None => ChannelStripDsp::default(),
         Some(v) => {
-            let mut parsed: ChannelStripDsp = serde_json::from_value(v.clone())
+            // Older projects saved this retired measurement. Only the file reader
+            // migrates it, so a new command with an obsolete field still fails.
+            let mut rack = v.clone();
+            if let Some(normalizer) = rack
+                .get_mut("loudnessNormalizer")
+                .and_then(Value::as_object_mut)
+            {
+                normalizer.remove("measuredTruePeakDbtp");
+            }
+            let mut parsed: ChannelStripDsp = serde_json::from_value(rack)
                 .map_err(|e| refuse(format!("{what} has invalid `dsp`: {e}")))?;
             parsed.sanitize();
             parsed
@@ -519,6 +528,7 @@ fn eq_band_str(t: EqBandType) -> &'static str {
         EqBandType::HighShelf => "high-shelf",
         EqBandType::HighPass => "high-pass",
         EqBandType::LowPass => "low-pass",
+        EqBandType::BandPass => "band-pass",
         EqBandType::Notch => "notch",
     }
 }

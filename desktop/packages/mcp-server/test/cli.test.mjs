@@ -874,3 +874,46 @@ test('CLI trash-project, restore-project, and projects --trashed round-trip and 
     assert.match(missing.stderr, /does not exist/)
   })
 })
+
+test('native version and help work through the command line', async () => {
+  const version = await cli(['--version'])
+  assert.equal(version.code, 0, version.stderr)
+  assert.match(version.stdout, /^editor \d+\.\d+\.\d+/)
+  assert.deepEqual(await cli(['-V']), version)
+  for (const name of ['loudness', 'transcribe', 'captions', 'scenes']) {
+    const help = await cli([name, '--help'])
+    assert.equal(help.code, 0, help.stderr)
+    assert.ok(help.stdout.startsWith(`usage: editor-mcp ${name} `), help.stdout)
+    assert.deepEqual(await cli([name, '-h']), help)
+    assert.deepEqual(await cli(['help', name]), help)
+  }
+})
+
+test('search finds relinking and rack fields, and malformed DSP never writes a project', async () => {
+  for (const query of ['relink', 'missing media', 'moved files', 'freqHz', 'updateStripDsp']) {
+    const result = await cli(['search', query])
+    assert.equal(result.code, 0, result.stderr)
+    const { results } = JSON.parse(result.stdout)
+    const dsp = query === 'freqHz' || query === 'updateStripDsp'
+    const hit = results.find((r) => r.location === (dsp ? 'command://updateStripDsp' : 'command://setMediaPath'))
+    assert.ok(hit, query)
+    if (dsp) assert.match(hit.text, /freqHz.*high-pass.*thresholdDb.*ceilingDbtp/)
+    else assert.equal(hit, results[0])
+  }
+  await withLibraries(1, async ({ projectPath, song }) => {
+    const original = await fs.readFile(projectPath)
+    for (const patch of [{ compressor: { enabled: true, treshold: -24 } }, { compresor: {} }]) {
+      const command = { op: 'updateStripDsp', stripId: 'a0', patch }
+      const result = await cli(['run', projectPath, '--command', JSON.stringify(command)])
+      assert.equal(result.code, 1)
+      assert.match(result.stderr, /unknown field.*(treshold|compresor)/)
+      assert.deepEqual(await fs.readFile(projectPath), original)
+    }
+    const measured = await cli(['loudness', song, '--from', '1.1', '--to', '2.35'])
+    assert.equal(measured.code, 0, measured.stderr)
+    const { output } = JSON.parse(measured.stdout)
+    assert.equal(output.frames, 60000)
+    assert.equal(output.from, 1.1)
+    assert.equal(output.to, 2.35)
+  })
+})

@@ -131,6 +131,7 @@
           "peaking": "Bell",
           "high-shelf": "High Shelf",
           "low-pass": "Low-Pass",
+          "band-pass": "Band-Pass",
           "notch": "Notch"
         }
       },

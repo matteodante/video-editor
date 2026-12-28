@@ -131,6 +131,7 @@
           "peaking": "ベル",
           "high-shelf": "ハイシェルフ",
           "low-pass": "ローパス",
+          "band-pass": "バンドパス",
           "notch": "ノッチ"
         }
       },

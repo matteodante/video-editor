@@ -131,6 +131,7 @@
           "peaking": "峰值",
           "high-shelf": "高频搁架",
           "low-pass": "低通",
+          "band-pass": "带通",
           "notch": "陷波"
         }
       },

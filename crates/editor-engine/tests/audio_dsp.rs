@@ -608,3 +608,31 @@ fn audio_mixer_runs_full_dsp_suite_and_voice_isolation_with_zero_allocations() {
         meters[1].gain_reduction_db
     );
 }
+
+#[test]
+fn band_pass_preserves_the_centre_and_attenuates_both_sides() {
+    let cfg = ParametricEqConfig {
+        enabled: true,
+        output_gain_db: 0.0,
+        bands: vec![ParametricEqBandConfig {
+            enabled: true,
+            kind: EqBandType::BandPass,
+            freq_hz: 1000.0,
+            gain_db: 0.0,
+            q: 1.0,
+        }],
+    };
+    for freq in [100.0, 1000.0, 10000.0] {
+        let mut eq = ParametricEqProcessor::new(SR);
+        eq.update(&cfg);
+        let mut samples = sine_interleaved(freq, 4800, 0.5, 0.0);
+        let reference = rms_stereo(&samples[4800..]);
+        eq.process_block(&mut samples);
+        let gain = db(rms_stereo(&samples[4800..]) / reference);
+        if freq == 1000.0 {
+            assert!(gain.abs() < 0.1, "{freq} Hz: {gain} dB");
+        } else {
+            assert!(gain < -18.0, "{freq} Hz: {gain} dB");
+        }
+    }
+}

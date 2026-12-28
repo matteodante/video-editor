@@ -44,7 +44,7 @@ Boundary checks — `cargo xtask check-boundaries` and `desktop/scripts/check-bo
 ### `editor-core`
 - Pure deterministic domain crate (zero `std::fs`, `std::net`, `std::process`, `std::thread`, or `tokio`).
 - Unified `PropertyRegistry`, authoritative `Session` (typed commands, zero `ApplyJsonPatch`, insert-only `InsertItems`, uniform `validate_timeline` + rollback in `commands/dispatch.rs`, `Arc`-shared undo/redo), persisted `SessionUiMeta` (`ui_meta.rs`), non-undoable `ExtensionOverlayMap`, modular `commands/`, `compose/`, `journal`, schema `2.1` JSON (`project/io`) with round-trip tests, content-addressed `render_plan/` (`builder`, `hash`, `sha256`, `kani_proofs`), and pure-Rust `interchange/` (OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
-- Editorial, motion, and 3D models: NLE trim (`commands/nle_trim/`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `loudness.rs`), and SRT/WebVTT/ASS captions.
+- Editorial, motion, and 3D models: NLE trim (`commands/nle_trim/`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `audio_dsp/`, `loudness.rs`), and SRT/WebVTT/ASS captions.
 - Ripple, roll, slip and slide infer partners from stored links for empty or omitted lists to replay existing journals. The UI sends `linked_selection: false` for solo trims. Sync locks apply independently. Nested compositions retain fractional source positions in `sourceFrameOffset` across trims, splits, playback and serialization.
 
 ### `editor-engine`
@@ -54,7 +54,7 @@ Boundary checks — `cargo xtask check-boundaries` and `desktop/scripts/check-bo
 - For scrubbing, `video_prefetch.rs` decodes uncached layers in parallel within budget, `LookaheadWorker` prewarms upcoming 4K cuts, and `decode_seek.rs` stops obsolete seeks. Once scene evaluation starts, the producer submits GPU work to keep caches valid and skips stale presentation.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
-- `editor-cli`: standalone `editor` binary. See `editor --help` for all commands.
+- `editor-cli`: `catalog.rs` handles search, `audio.rs` meters slices, `resources.rs` finds Whisper and ONNX Runtime. `run` aliases `apply` (dry run by default).
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView`/`previewCommand` hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - `electron-main/src/example-projects.ts` installs bundled `docs/examples/library/` once per user.

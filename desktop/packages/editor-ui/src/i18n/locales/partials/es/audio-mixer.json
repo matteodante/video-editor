@@ -131,6 +131,7 @@
           "peaking": "Campana",
           "high-shelf": "Realce agudos",
           "low-pass": "Paso bajo",
+          "band-pass": "Paso de banda",
           "notch": "Muesca"
         }
       },

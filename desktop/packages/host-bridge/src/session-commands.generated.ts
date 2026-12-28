@@ -27,7 +27,7 @@ export interface EditNewTrack { readonly id: string; readonly order: number; rea
 export interface EditSource { readonly mediaId: string; readonly kind: EditSourceKind; readonly sourceIn?: number | null; readonly sourceOut?: number | null; readonly sourceFps?: number | null; readonly sourceDuration?: number | null; readonly sourceSize?: readonly [number, number] | null; readonly hasAudio?: boolean }
 export type EditSourceKind = 'video' | 'audio' | 'image' | 'lottie'
 export type EffectParamValue = number | boolean | string
-export type EqBandType = 'low-shelf' | 'peaking' | 'high-shelf' | 'high-pass' | 'low-pass' | 'notch'
+export type EqBandType = 'low-shelf' | 'peaking' | 'high-shelf' | 'high-pass' | 'low-pass' | 'band-pass' | 'notch'
 export interface ExtrusionMaterialSpec { readonly baseColor?: readonly [number, number, number, number] | null; readonly metallic?: number | null; readonly roughness?: number | null; readonly emissive?: readonly [number, number, number] | null; readonly acceptsLights?: boolean | null; readonly castsShadows?: boolean | null; readonly receivesShadows?: boolean | null; readonly shadowStrength?: number | null; readonly reflection?: number | null }
 export interface ExtrusionSettingsSpec { readonly depth?: number | null; readonly direction?: string | null; readonly bevelStyle?: string | null; readonly bevelDepth?: number | null; readonly bevelSegments?: number | null; readonly frontMaterial?: ExtrusionMaterialSpec | null; readonly bevelMaterial?: ExtrusionMaterialSpec | null; readonly sideMaterial?: ExtrusionMaterialSpec | null }
 export type FitMode = 'trim' | 'fitToFill'

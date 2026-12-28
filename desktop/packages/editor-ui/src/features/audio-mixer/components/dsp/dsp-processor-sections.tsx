@@ -26,6 +26,7 @@ const EQ_BAND_KINDS: readonly ParametricEqBandKind[] = [
   'peaking',
   'high-shelf',
   'low-pass',
+  'band-pass',
   'notch',
 ]
 

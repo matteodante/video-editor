@@ -1,34 +1,31 @@
 //! `editor transcribe` (local Whisper, model already installed) and `editor captions` (a transcript's words as the
 //! timeline plays them, written as SRT, WebVTT or ASS), plus `editor subtitles` (convert between the three formats).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use editor_core::project::Project;
 use editor_core::subtitle::{SubtitleFormat, parse_subtitles_bytes, write_subtitles};
 use editor_core::transcript::{CueOptions, Transcript, timeline_cues};
 use editor_engine::ram_cache::MemoryBudget;
-use editor_engine::transcript::{
-    TranscribeError, TranscriptionRequest, VisionError, find_manifest, transcribe_file,
-};
+use editor_engine::transcript::{TranscribeError, VisionError, transcribe_file};
 
 pub fn transcribe(
     media: &Path,
-    models: &Path,
-    runtime: &Path,
+    models: Option<PathBuf>,
+    runtime: Option<PathBuf>,
     model: &str,
     language: Option<String>,
     allow_over_budget: bool,
     out: &Path,
 ) -> Result<(), String> {
-    let model = find_manifest(model).ok_or_else(|| format!("unknown model `{model}`"))?;
-    let req = TranscriptionRequest {
-        media: media.to_path_buf(),
+    let req = crate::resources::transcription(
+        media,
         model,
-        models_root: models.to_path_buf(),
-        runtime: runtime.to_path_buf(),
+        models,
+        runtime,
         language,
         allow_over_budget,
-    };
+    )?;
     let transcript = transcribe_file(&req, &MemoryBudget::for_this_host(), &mut |_, _| true)
         .map_err(|e| match e {
             TranscribeError::Vision(VisionError::OverBudget { .. }) => {

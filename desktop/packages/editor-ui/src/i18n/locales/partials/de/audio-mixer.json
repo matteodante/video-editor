@@ -131,6 +131,7 @@
           "peaking": "Glocke",
           "high-shelf": "High-Shelf",
           "low-pass": "Tiefpass",
+          "band-pass": "Bandpass",
           "notch": "Notch"
         }
       },

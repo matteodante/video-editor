@@ -246,7 +246,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
 | **48 kHz lock-free Track Mixer** | Submix buses, pre/post-fader sends, lane automation, and ITU-R BS.1770-5 LUFS metering | Mixing dialogue, music, and SFX to YouTube or broadcast loudness targets |
-| **8-stage DSP strip &amp; Voice Isolation** | Built-in EQ, dynamics, limiter, and offline local neural voice isolation | Cleaning noisy room tone, wind, or camera mic audio locally |
+| **7-stage DSP strip &amp; Voice Isolation** | Built-in EQ, dynamics, limiter, and offline local neural voice isolation | Cleaning noisy room tone, wind, or camera mic audio locally |
 | **CLAP, VST3 &amp; AudioUnit plugins** | Out-of-process audio plugin hosting with automatic latency compensation (PDC) | Running your existing studio EQs, compressors, and reverbs safely |
 | **OpenFX 1.5 &amp; WASM video plugins** | Crash-isolated out-of-process OpenFX host and sandboxed Wasmtime GPU/CPU effects | Extending the effect library with third-party or custom code |
 
@@ -259,7 +259,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | **OTIO, FCPXML 1.10, EDL &amp; AAF** | Pure-Rust editorial and audio-stem interchange | Moving timelines between Resolve, Premiere, Final Cut, or a DAW |
 | **After Effects ExtendScript bridge** | Run [`scripts/ae-export-bridge.jsx`](scripts/ae-export-bridge.jsx) in AE (CS6–CC 2026) to import comps, 2D/3D layers, keyframes, masks, Text Animators, and expressions | Migrating After Effects compositions into a local open-source timeline (not direct `.aep` binary open) |
 | **MCP server and `video-editor` command** | The same tools both ways: `projects`, `create_project`, `import_media`, `trash_project`, `restore_project`, `probe`, `beats`, `run` (119 typed Rust session commands), `frame` (PNG inspection), `export`, `catalog`, `search` and `cli`, paired with the [Agent Skill](skills/video-editor/SKILL.md) | Letting Claude Code, Codex, Cursor or a shell script assemble, verify, and render edits |
-| **19 native CLI subcommands** | Headless `editor` binary (`probe`, `loudness`, `waveform`, `beats`, `frame`, `thumbnail`, `filmstrip`, `scenes`, `proxy`, `catalog`, `apply`, `render`, `export`, `render-queue`, `template`, `transcribe`, `captions`, `subtitles`, `interchange`) | CI render pipelines, batch scripting, and automated video generation |
+| **21 native CLI subcommands** | Headless `editor` binary (`probe`, `loudness`, `waveform`, `beats`, `frame`, `thumbnail`, `filmstrip`, `scenes`, `proxy`, `catalog`, `search`, `apply`, `run`, `render`, `export`, `render-queue`, `template`, `transcribe`, `captions`, `subtitles`, `interchange`) | CI render pipelines, batch scripting, and automated video generation |
 | **10 interface languages** | Full localization in English, Italian, Spanish, French, German, Portuguese (BR), Turkish, Japanese, Korean, and Simplified Chinese | Working in your native language with proper CJK typography |
 
 <details>

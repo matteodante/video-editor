@@ -131,6 +131,7 @@
           "peaking": "Sino",
           "high-shelf": "High Shelf",
           "low-pass": "Passa-baixa",
+          "band-pass": "Passa-faixa",
           "notch": "Notch"
         }
       },

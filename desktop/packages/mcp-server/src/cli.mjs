@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { MCP_TOOLS, handleToolCall } from './tools.mjs'
+import { MCP_TOOLS, handleToolCall, nativeVersion } from './tools.mjs'
 
 /** Arguments a command also takes without their flag, in order. A list takes the rest. */
 const POSITIONAL = {
@@ -33,6 +33,7 @@ function overview(program) {
   const width = Math.max(...MCP_TOOLS.map((t) => kebab(t.name).length))
   return [
     `usage: ${program} <command> [arguments]`,
+    `       ${program} --version | -V`,
     '',
     ...MCP_TOOLS.map((t) => `  ${kebab(t.name).padEnd(width)}  ${t.title}`),
     '',
@@ -196,8 +197,9 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
   const [command, ...rest] = argv
   const find = (name) => MCP_TOOLS.find((t) => kebab(t.name) === kebab(name ?? ''))
   const asksHelp = command === 'help' || rest[0] === '--help' || rest[0] === '-h'
-  const tool = find(command === 'help' ? rest[0] : command)
-  if (command === undefined || command === '--help' || command === '-h' || (command === 'help' && !tool)) {
+  const requested = command === 'help' ? rest[0] : command
+  const tool = find(asksHelp && requested === 'render' ? 'frame' : requested)
+  if (command === undefined || command === '--help' || command === '-h' || (command === 'help' && !requested)) {
     stdout.write(`${overview(program)}\n`)
     return 0
   }
@@ -207,11 +209,15 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
   }
   const progress = progressLine(stderr)
   try {
+    if (command === '--version' || command === '-V') {
+      stdout.write(`${await nativeVersion()}\n`)
+      return 0
+    }
     const native = tool === undefined || tool.name === 'cli'
     const name = native ? 'cli' : tool.name
     let input
     if (tool === undefined) {
-      input = { subcommand: command, args: rest }
+      input = { subcommand: requested, args: command === 'help' ? ['--help'] : rest }
     } else if (tool.name === 'cli') {
       if (rest.length === 0) throw new UsageError('missing <subcommand>')
       const usesFlags = /^--(subcommand|args)(=|$)/.test(rest[0])
@@ -225,7 +231,12 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
     } finally {
       progress.finish()
     }
-    await printResult(name, result, stdout)
+    if (native && input.args?.some((arg) => arg === '--help' || arg === '-h')) {
+      const { output } = JSON.parse(result.content[0].text)
+      stdout.write(`${output.replace(/^(usage: |Example: )editor /gm, (_, prefix) => prefix + program + ' ')}\n`)
+    } else {
+      await printResult(name, result, stdout)
+    }
     return 0
   } catch (err) {
     const wrongCommand = tool === undefined && err.code === 'UNSUPPORTED_SUBCOMMAND'

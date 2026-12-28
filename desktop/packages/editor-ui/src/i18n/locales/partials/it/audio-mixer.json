@@ -131,6 +131,7 @@
           "peaking": "Campana",
           "high-shelf": "High Shelf",
           "low-pass": "Passa-basso",
+          "band-pass": "Passa-banda",
           "notch": "Notch"
         }
       },

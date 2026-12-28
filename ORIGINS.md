@@ -30,6 +30,12 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-plugins/` | `v2` | crash-isolated OpenFX 1.5 out-of-process image effect host, ABI FFI, shared-memory RGBA float32 IPC, scanner, and worker binary |
 | `crates/editor-cli/` | `v2` | |
 | `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
+| `crates/editor-cli/src/audio.rs` | `v2` | Waveform and source-interval loudness |
+| `crates/editor-cli/src/catalog.rs` | `v2` | Command search, help, version and MCP utility metadata |
+| `crates/editor-cli/src/render.rs` | `v2` | Frame rendering, export and render queue |
+| `crates/editor-cli/src/resources.rs` | `v2` | Offline transcription resource discovery |
+| `crates/editor-cli/src/tests.rs` | `v2` | Native CLI unit tests |
+| `crates/editor-cli/tests/agent_cli.rs` | `v2` | Native CLI process and media regression tests |
 | `crates/editor-cli/src/captions.rs` | `v2` | `editor transcribe`, `editor captions` (a transcript as the timeline plays it, as SRT, WebVTT or ASS) and `editor subtitles` (format conversion) |
 | `crates/editor-cli/src/media.rs` | `v2` | `editor probe` (and its `--record` library form), `beats`, `thumbnail`, `filmstrip` and `proxy` |
 | `crates/editor-cli/src/resolve/` | `v2` | `editor apply` smart command resolution (`source.path`, auto-probing missing `insertEdit`/`overwriteEdit` source facts) and `compositionId` hints on `NotFound` |
@@ -61,7 +67,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/session_tests.rs` | `v2` | unit tests for `Session` undo/redo error stack restoration |
 | `crates/editor-core/src/ui_meta.rs` | `v2` | typed `SessionUiMeta`, compact `UiMetaDiff`, and non-undoable `ExtensionOverlayMap` owned by `Session` |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
-| `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
+| `crates/editor-core/src/audio_dsp/` | `v2` | Clip EQ, ducking, time and pitch processing, DSP tests |
+| `crates/editor-core/src/audio_dsp.rs` | `v2` | Channel strip DSP settings, validation and patch contract |
 | `crates/editor-core/src/audio/mixer.rs` | `v2` | the mixer's routing graph of root tracks and submix buses: outputs, pre/post-fader sends, balance pan law, automation lane cursor, touch recording and thinning |
 | `crates/editor-core/src/audio/ring.rs` | `v2` | SPSC ring index arithmetic and its Kani bounds proof |
 | `crates/editor-core/src/loudness.rs` | `v2` | ITU-R BS.1770-5 Annex 1 loudness and Annex 2 true-peak meter with EBU Tech 3341 momentary, short-term and integrated scales |
@@ -209,6 +216,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-gpu/src/text/` | `v2` | colour glyphs through vello clips, blend layers and gradients; bitmap glyphs from a bounded texture cache; blurred groups in a decimated atlas (separable Gaussian, instanced composite); their pixel tests and frame benchmark |
 | `crates/editor-gpu/tests/wgsl_validate.rs` | `v2` | CPU `naga` WGSL parser/validator and 16-byte uniform layout alignment checks |
 | `crates/editor-gpu/src/scopes/` | `0.1.11` | `studio/src/infrastructure/gpu-scopes/` concepts rebuilt natively on pre-blit half-float frames |
+| `crates/editor-gpu/src/effects/flow/pyramid.rs` | `0.1.11` | Optical flow pyramid layout and tracking helpers |
+| `crates/editor-gpu/src/effects/wgsl/flow_lk.wgsl` | `0.1.11` | Lucas-Kanade solver with local exposure compensation and border continuation |
 | `crates/editor-gpu/src/effects/flow.rs` | `0.1.11` | `studio/src/studio/optical-flow/` (dispatches and uniforms transliterated) |
 | `crates/editor-gpu/src/effects/blur.rs` | `0.1.11` | `studio/src/studio/motion-blur/vector-stage.ts` |
 | `crates/editor-gpu/src/compositing/` | `v2` | the compositor is new; its rules were read from 0.1.11's output with scenes it draws (`v2/gates/c1-layer/scenes.mjs`) |
@@ -971,4 +980,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
 | `fuzz/fuzz_targets/expression_parser.rs` | `v2` | `cargo-fuzz` target compiling and evaluating After Effects expressions |
 | `fuzz/seeds/` | `v2` | seed inputs for the `cargo-fuzz` targets |
+| `xtask/src/boundaries.rs` | `v2` | Source and dependency boundaries |
+| `xtask/src/checks.rs` | `v2` | GPU, licensing, documentation and platform checks |
+| `xtask/src/tests.rs` | `v2` | Workspace guardrail tests |
 | `xtask/` | `v2` | standalone repo workspace checks |

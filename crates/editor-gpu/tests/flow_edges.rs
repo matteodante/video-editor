@@ -148,15 +148,28 @@ struct Outcome {
     lowest_alpha: f32,
 }
 
-/// Measures the motion between two pictures of `camera`, draws the one in the middle and compares both with the truth.
-fn halfway(gpu: &Gpu, camera: Camera, edges: FlowEdges) -> Outcome {
+fn interpolate(gpu: &Gpu, camera: Camera, edges: FlowEdges, gain: f32) -> (Vec<f32>, Vec<f32>) {
+    let first = frame(camera, 0.0);
+    let mut second = frame(camera, 1.0);
+    for value in &mut second {
+        *value *= gain;
+    }
+    interpolate_frames(gpu, &first, &second, edges)
+}
+
+fn interpolate_frames(
+    gpu: &Gpu,
+    first: &[f32],
+    second: &[f32],
+    edges: FlowEdges,
+) -> (Vec<f32>, Vec<f32>) {
     let size = FlowSize {
         width: W,
         height: H,
     };
     let flow = OpticalFlow::new(&gpu.device, WorkingFormat::Float32, size, FlowDetail::High);
-    let first = upload(gpu, &frame(camera, 0.0));
-    let second = upload(gpu, &frame(camera, 1.0));
+    let first = upload(gpu, first);
+    let second = upload(gpu, second);
     let out = texture(
         gpu,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
@@ -197,7 +210,11 @@ fn halfway(gpu: &Gpu, camera: Camera, edges: FlowEdges) -> Outcome {
         out.size(),
     );
     gpu.queue.submit([encoder.finish()]);
-    let (motion, picture) = (floats(gpu, &motion), floats(gpu, &picture));
+    (floats(gpu, &motion), floats(gpu, &picture))
+}
+
+fn halfway(gpu: &Gpu, camera: Camera, edges: FlowEdges) -> Outcome {
+    let (motion, picture) = interpolate(gpu, camera, edges, 1.0);
     let truth = frame(camera, 0.5);
 
     let (mut left, mut motion_sum) = (0usize, 0.0f64);
@@ -274,5 +291,57 @@ fn the_borders_keep_true_motion_and_a_clean_picture_however_the_camera_moves() {
                 got.lowest_alpha
             );
         }
+    }
+}
+
+#[test]
+fn exposure_jumps_preserve_motion_and_interpolated_detail() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let camera = Camera {
+        zoom: 0.08,
+        pan: [6.0, 9.0],
+        roll: 0.0,
+    };
+    let truth = frame(camera, 0.5);
+    for gain in [0.92, 1.08, 0.8, 1.2] {
+        let (motion, picture) = interpolate(&gpu, camera, FlowEdges::Mix, gain);
+        let mut wrong = 0;
+        let mut motion_sum = 0.0;
+        let mut visible = 0;
+        for (i, &value) in truth.iter().enumerate() {
+            let (x, y) = ((i as u32 % W) as f32, (i as u32 / W) as f32);
+            let (tx, ty) = camera.moved(x, y);
+            let dx = motion[2 * i];
+            let dy = motion[2 * i + 1];
+            assert!(dx.is_finite() && dy.is_finite() && picture[4 * i].is_finite());
+            if (0.0..W as f32).contains(&tx) && (0.0..H as f32).contains(&ty) {
+                motion_sum += f64::from((x + dx - tx).hypot(y + dy - ty));
+                visible += 1;
+            }
+            // Exposure varies linearly over the gap, independently of camera motion.
+            wrong += usize::from((picture[4 * i] - value * (1.0 + gain) * 0.5).abs() > 0.08);
+        }
+        let error = motion_sum / f64::from(visible);
+        let percent = 100.0 * wrong as f64 / truth.len() as f64;
+        assert!(error < 0.35, "gain {gain}: motion error {error:.3} px");
+        let max_wrong = if (gain - 1.0).abs() < 0.1 { 1.3 } else { 2.5 };
+        assert!(percent < max_wrong, "gain {gain}: {percent:.3}% wrong");
+        println!(
+            "[flow exposure] gain {gain}: {error:.3} px mean motion error, {percent:.3}% wrong"
+        );
+    }
+}
+
+#[test]
+fn a_flash_on_flat_regions_does_not_move_a_sharp_edge() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let first: Vec<_> = (0..W * H)
+        .map(|i| if i % W < W / 2 { 0.25 } else { 0.75 })
+        .collect();
+    let second: Vec<_> = first.iter().map(|value| value + 0.125).collect();
+    let (motion, picture) = interpolate_frames(&gpu, &first, &second, FlowEdges::Mix);
+    assert!(motion.iter().all(|v| v.abs() < 0.01));
+    for (rgba, value) in picture.as_chunks::<4>().0.iter().zip(first) {
+        assert!((rgba[0] - value - 0.0625).abs() < 0.001);
     }
 }

@@ -98,6 +98,10 @@ impl Coeffs {
                 -2.0 * cos_w0,
                 1.0 - alpha,
             ),
+            // Constant peak gain (0 dB) at the centre frequency.
+            EqBandType::BandPass => {
+                Self::from_raw(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cos_w0, 1.0 - alpha)
+            }
             EqBandType::Notch => Self::from_raw(
                 1.0,
                 -2.0 * cos_w0,

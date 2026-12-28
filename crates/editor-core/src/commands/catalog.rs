@@ -280,7 +280,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setMediaPath",
         domain: "composition",
-        description: "Bind or update a media asset path",
+        description: "Bind a media path or relink missing media after you moved files",
         params: "{ mediaId, path }",
         mutates_timeline: false,
     },
@@ -365,7 +365,20 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "updateStripDsp",
         domain: "mixer",
         description: "Partially update a track or bus strip's channel-strip DSP processors (EQ, compressor, limiter, gate, de-esser, loudness normalizer, voice isolation)",
-        params: "{ stripId, patch: ChannelStripDspPatch }",
+        params: concat!(
+            "{ stripId, patch: ChannelStripDspPatch }. Omit a processor to keep it. Each supplied processor replaces its config, with defaults for omitted fields. ",
+            "Optional rack fields: bypass (boolean), order (array of processor names, missing processors appended). ",
+            "All processors take enabled (boolean). Numeric values are clamped to these inclusive ranges. ",
+            "voiceIsolation: amount 0..1. ",
+            "noiseGate: thresholdDb and rangeDb -80..0 dB, attackMs 0.1..100 ms, holdMs 0..1000 ms, releaseMs 5..2000 ms, hysteresisDb 0..24 dB. ",
+            "deEsser: frequencyHz 2000..14000 Hz, q 0.5..10, thresholdDb -60..0 dB, maxReductionDb 0..24 dB, attackMs 0.1..50 ms, releaseMs 5..500 ms. ",
+            "parametricEq: outputGainDb -24..24 dB, bands (up to 8, empty resets defaults). Each band: enabled (boolean), freqHz 20..20000 Hz, gainDb -24..24 dB, q 0.1..18, ",
+            "kind (canonical kebab-case: high-pass, low-pass, band-pass, low-shelf, high-shelf, peaking, notch. Also accepts highPass, lowPass, bandPass, lowShelf, highShelf). ",
+            "compressor: thresholdDb -60..0 dB, ratio 1..20 to 1, attackMs 0.1..200 ms, releaseMs 10..2000 ms, kneeDb 0..24 dB, makeupGainDb -12..24 dB, sidechainStripId (track or bus ID, or null). ",
+            "loudnessNormalizer: targetLufs -36..-5 LUFS, measuredLufs -70..6 LUFS or null, truePeakLimitDbtp -6..0 dBTP. ",
+            "limiter: ceilingDbtp -12..0 dBTP, releaseMs 10..1000 ms, lookaheadMs 0.5..10 ms. Example: ",
+            r#"{"op":"updateStripDsp","stripId":"voice","patch":{"voiceIsolation":{"enabled":true,"amount":0.4},"noiseGate":{"enabled":true,"thresholdDb":-45},"deEsser":{"enabled":true,"frequencyHz":6500},"parametricEq":{"enabled":true,"bands":[{"kind":"high-pass","freqHz":80,"q":0.707},{"kind":"peaking","freqHz":2400,"gainDb":2}]},"compressor":{"enabled":true,"thresholdDb":-24,"ratio":4},"loudnessNormalizer":{"enabled":true,"targetLufs":-16},"limiter":{"enabled":true,"ceilingDbtp":-1}}}"#
+        ),
         mutates_timeline: false,
     },
     CommandMeta {

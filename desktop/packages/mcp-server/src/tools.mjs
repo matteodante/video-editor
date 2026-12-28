@@ -627,7 +627,7 @@ function builtinGuideEntries() {
         'vst3',
         'audiounit',
       ],
-      text: 'Constant clip speed changes preserve pitch with native WSOLA audio stretching; edit clip `speed`, `volume` (dB), `audioFadeIn`/`audioFadeOut` (seconds), `audioPitchSemitones`, `audioPitchCents`, and `audioDucking` via `patchItems` (`{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", ... }]) }`). Build multi-bus mixes via `run`: `addAudioBus`, `removeAudioBus`, `updateMixerStrip`, `setAudioSend`, `removeAudioSend`, `setAutomation`, `recordAutomation`, and `mapClipChannels`. Configure the 8-stage channel-strip DSP suite & voice isolation (`setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`) and out-of-process CLAP/VST3/AU plugins with automatic PDC (`addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, `removeAudioPlugin`). Measure file ITU-R BS.1770 LUFS/True Peak with `editor loudness <file>`.',
+      text: 'Constant clip speed changes preserve pitch with native WSOLA audio stretching; edit clip `speed`, `volume` (dB), `audioFadeIn`/`audioFadeOut` (seconds), `audioPitchSemitones`, `audioPitchCents`, and `audioDucking` via `patchItems` (`{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", ... }]) }`). Build multi-bus mixes via `run`: `addAudioBus`, `removeAudioBus`, `updateMixerStrip`, `setAudioSend`, `removeAudioSend`, `setAutomation`, `recordAutomation`, and `mapClipChannels`. Configure the 7-stage channel-strip DSP suite & voice isolation (`setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`) and out-of-process CLAP/VST3/AU plugins with automatic PDC (`addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, `removeAudioPlugin`). Measure file ITU-R BS.1770 LUFS/True Peak with `editor loudness <file> [--from <seconds>] [--to <seconds>]`.',
     },
     {
       title: 'Text-Based Editing, Local Whisper Transcription & SRT/WebVTT/ASS Captions',
@@ -648,7 +648,7 @@ function builtinGuideEntries() {
         'ass',
         'whisper',
       ],
-      text: 'Cut spoken words, sentences, or silences directly from source media times via `run` with `{ op: "deleteSourceRanges", itemId, ranges: [{ start, end }], rippleTrackIds?, lockedTrackIds? }` (or multi-clip `cuts: [{ itemId, ranges }]`). Local CLI helpers (zero unrequested downloads): `editor transcribe <media> --models <dir> --runtime <onnxruntime> --out <transcript.json>`, `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>`, and `editor subtitles <in> --out <out>`.',
+      text: 'Cut spoken words, sentences, or silences directly from source media times via `run` with `{ op: "deleteSourceRanges", itemId, ranges: [{ start, end }], rippleTrackIds?, lockedTrackIds? }` (or multi-clip `cuts: [{ itemId, ranges }]`). Local CLI helpers (zero unrequested downloads): `editor transcribe <media> --out <transcript.json> [--models <root>] [--runtime <onnxruntime>]`, `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>`, and `editor subtitles <in> --out <out>`.',
     },
     {
       title: 'Vertical Presets › TikTok & YouTube Shorts (1080x1920)',
@@ -756,7 +756,7 @@ function builtinGuideEntries() {
         'voice isolation',
         'pdc',
       ],
-      text: 'Host crash-isolated OpenFX 1.5 and sandboxed `wasmtime` WASM video effects via `addEffect` and `updateEffectParam` (`number | boolean | string` values). Configure 8-stage mixer strip DSP and voice isolation via `setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, and `normalizeStripLoudness`, and manage out-of-process CLAP/VST3/AU audio inserts with automatic PDC via `addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, and `removeAudioPlugin`.',
+      text: 'Host crash-isolated OpenFX 1.5 and sandboxed `wasmtime` WASM video effects via `addEffect` and `updateEffectParam` (`number | boolean | string` values). Configure 7-stage mixer strip DSP and voice isolation via `setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, and `normalizeStripLoudness`, and manage out-of-process CLAP/VST3/AU audio inserts with automatic PDC via `addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, and `removeAudioPlugin`.',
     },
   ]
 
@@ -847,7 +847,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['dsp', 'eq', 'compressor', 'limiter', 'gate', 'de-esser', 'lufs', 'loudness', 'voice isolation', 'clap', 'vst3', 'audiounit', 'au', 'pdc'],
       replaces: ['ffmpeg loudnorm', 'ffmpeg afftdn', 'rnnoise', 'audacity'],
-      howTo: 'Call `run` with `setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`, `addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, or `removeAudioPlugin`. Measure file LUFS via `editor loudness <file>`.',
+      howTo: 'Call `run` with `setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`, `addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, or `removeAudioPlugin`. Measure file LUFS via `editor loudness <file> [--from <seconds>] [--to <seconds>]`.',
     },
     {
       id: 'transcript-text-cuts-captions',
@@ -1114,7 +1114,7 @@ async function loadSearchCorpus() {
     title: `${cmd.name} (${cmd.domain})`,
     source: 'command',
     location: `command://${cmd.name}`,
-    aliases: [cmd.name, cmd.domain],
+    aliases: [cmd.name, cmd.domain, ...(cmd.name === 'setMediaPath' ? ['relink', 'missing media', 'moved files'] : [])],
     text: `${cmd.description}${cmd.params ? ` — Params: ${cmd.params}` : ''}`,
   }))
   const cliSubcommandEntries = rustCatalog.cliSubcommands.map((sub) => ({
@@ -1360,6 +1360,11 @@ function resolveBundledFfmpegDir() {
     if (existsSync(path.join(candidate, marker))) return candidate
   }
   return null
+}
+
+export async function nativeVersion() {
+  const { stdout } = await execEditorCli(resolveEditorCliBin(), ['--version'])
+  return stdout.trim()
 }
 
 function execEditorCli(cli, args, options = {}) {

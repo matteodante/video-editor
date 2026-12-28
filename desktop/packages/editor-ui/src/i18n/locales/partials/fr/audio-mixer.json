@@ -131,6 +131,7 @@
           "peaking": "Cloche",
           "high-shelf": "Plateau aigus",
           "low-pass": "Passe-bas",
+          "band-pass": "Passe-bande",
           "notch": "Coupe-bande"
         }
       },

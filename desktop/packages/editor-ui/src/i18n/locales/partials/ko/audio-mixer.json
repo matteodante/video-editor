@@ -131,6 +131,7 @@
           "peaking": "벨",
           "high-shelf": "하이 셸프",
           "low-pass": "로우패스",
+          "band-pass": "대역 통과",
           "notch": "노치"
         }
       },
