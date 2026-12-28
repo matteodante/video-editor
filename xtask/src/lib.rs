@@ -320,7 +320,7 @@ pub use boundaries::*;
 pub use checks::*;
 
 pub const MAX_RUST_FILE_LINES: usize = 900;
-pub const MAX_LARGE_RUST_FILE_CAPS: usize = 79;
+pub const MAX_LARGE_RUST_FILE_CAPS: usize = 76;
 pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-audio-host/src/ffi/clap.rs", 947),
     ("crates/editor-bridge/src/playback.rs", 1982),

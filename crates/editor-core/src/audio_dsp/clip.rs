@@ -94,17 +94,49 @@ impl Default for AudioEqSettings {
     }
 }
 
+fn safe_sample_rate(sample_rate: f64) -> f64 {
+    if sample_rate.is_finite() {
+        sample_rate.max(100.0)
+    } else {
+        48_000.0
+    }
+}
+
+fn clamp_finite(value: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(lo, hi)
+    } else {
+        fallback.clamp(lo, hi)
+    }
+}
+
+fn band_is_active(enabled: bool, kind: EqBandType, gain_db: f64) -> bool {
+    enabled
+        && (matches!(
+            kind,
+            EqBandType::HighPass | EqBandType::LowPass | EqBandType::BandPass | EqBandType::Notch
+        ) || (gain_db.is_finite() && gain_db.abs() > 1e-4))
+}
+
 impl AudioEqSettings {
     pub fn has_non_flat_bands(&self) -> bool {
-        self.output_gain_db.abs() > 1e-4
-            || self.band1_enabled
+        (self.output_gain_db.is_finite() && self.output_gain_db.abs() > 1e-4)
+            || band_is_active(self.band1_enabled, self.band1_type, self.band1_gain_db)
             || self.low_cut_enabled
-            || (self.low_enabled && self.low_gain_db.abs() > 1e-4)
-            || (self.low_mid_enabled && self.low_mid_gain_db.abs() > 1e-4)
-            || self.mid_gain_db.abs() > 1e-4
-            || (self.high_mid_enabled && self.high_mid_gain_db.abs() > 1e-4)
-            || (self.high_enabled && self.high_gain_db.abs() > 1e-4)
-            || self.band6_enabled
+            || band_is_active(self.low_enabled, self.low_type, self.low_gain_db)
+            || band_is_active(
+                self.low_mid_enabled,
+                self.low_mid_type,
+                self.low_mid_gain_db,
+            )
+            || (self.mid_gain_db.is_finite() && self.mid_gain_db.abs() > 1e-4)
+            || band_is_active(
+                self.high_mid_enabled,
+                self.high_mid_type,
+                self.high_mid_gain_db,
+            )
+            || band_is_active(self.high_enabled, self.high_type, self.high_gain_db)
+            || band_is_active(self.band6_enabled, self.band6_type, self.band6_gain_db)
             || self.high_cut_enabled
     }
 }
@@ -188,7 +220,11 @@ pub struct Biquad {
 
 impl Biquad {
     fn from_raw(b0: f64, b1: f64, b2: f64, a0: f64, a1: f64, a2: f64) -> Self {
-        let inv = if a0.abs() > 1e-12 { 1.0 / a0 } else { 1.0 };
+        let inv = if a0.is_finite() && a0.abs() > 1e-12 {
+            1.0 / a0
+        } else {
+            1.0
+        };
         Self {
             b0: b0 * inv,
             b1: b1 * inv,
@@ -200,8 +236,9 @@ impl Biquad {
     }
 
     pub fn first_order_high_pass(freq_hz: f64, sample_rate: f64) -> Self {
-        let fc = freq_hz.clamp(10.0, sample_rate * 0.45);
-        let k = (PI * fc / sample_rate).tan();
+        let sr = safe_sample_rate(sample_rate);
+        let fc = clamp_finite(freq_hz, 10.0, sr * 0.45, 80.0);
+        let k = (PI * fc / sr).tan();
         let norm = 1.0 / (1.0 + k);
         Self {
             b0: norm,
@@ -214,8 +251,9 @@ impl Biquad {
     }
 
     pub fn first_order_low_pass(freq_hz: f64, sample_rate: f64) -> Self {
-        let fc = freq_hz.clamp(10.0, sample_rate * 0.45);
-        let k = (PI * fc / sample_rate).tan();
+        let sr = safe_sample_rate(sample_rate);
+        let fc = clamp_finite(freq_hz, 10.0, sr * 0.45, 16_000.0);
+        let k = (PI * fc / sr).tan();
         let norm = 1.0 / (1.0 + k);
         Self {
             b0: k * norm,
@@ -228,13 +266,14 @@ impl Biquad {
     }
 
     pub fn design(kind: EqBandType, freq_hz: f64, gain_db: f64, q: f64, sample_rate: f64) -> Self {
-        let fc = freq_hz.clamp(10.0, sample_rate * 0.48);
-        let w0 = 2.0 * PI * fc / sample_rate;
+        let sr = safe_sample_rate(sample_rate);
+        let fc = clamp_finite(freq_hz, 10.0, sr * 0.48, 1_000.0);
+        let w0 = 2.0 * PI * fc / sr;
         let cos_w0 = w0.cos();
         let sin_w0 = w0.sin();
-        let q_clamped = q.clamp(0.1, 20.0);
+        let q_clamped = clamp_finite(q, 0.1, 20.0, SQRT_2 * 0.5);
         let alpha = sin_w0 / (2.0 * q_clamped);
-        let a = 10f64.powf(gain_db.clamp(-36.0, 36.0) / 40.0);
+        let a = 10f64.powf(clamp_finite(gain_db, -36.0, 36.0, 0.0) / 40.0);
 
         match kind {
             EqBandType::Peaking => Self::from_raw(
@@ -326,6 +365,7 @@ impl EqProcessor {
                 output_gain: 1.0,
             };
         }
+        let sr = safe_sample_rate(sample_rate);
         let mut stages = Vec::new();
         let push_cut = |stages: &mut Vec<Biquad>, high_pass: bool, freq: f64, slope: u8| {
             let kind = if high_pass {
@@ -335,23 +375,23 @@ impl EqProcessor {
             };
             match slope {
                 6 => stages.push(if high_pass {
-                    Biquad::first_order_high_pass(freq, sample_rate)
+                    Biquad::first_order_high_pass(freq, sr)
                 } else {
-                    Biquad::first_order_low_pass(freq, sample_rate)
+                    Biquad::first_order_low_pass(freq, sr)
                 }),
                 18 => {
                     stages.push(if high_pass {
-                        Biquad::first_order_high_pass(freq, sample_rate)
+                        Biquad::first_order_high_pass(freq, sr)
                     } else {
-                        Biquad::first_order_low_pass(freq, sample_rate)
+                        Biquad::first_order_low_pass(freq, sr)
                     });
-                    stages.push(Biquad::design(kind, freq, 0.0, 1.0, sample_rate));
+                    stages.push(Biquad::design(kind, freq, 0.0, 1.0, sr));
                 }
                 24 => {
-                    stages.push(Biquad::design(kind, freq, 0.0, 0.541, sample_rate));
-                    stages.push(Biquad::design(kind, freq, 0.0, 1.307, sample_rate));
+                    stages.push(Biquad::design(kind, freq, 0.0, 0.541, sr));
+                    stages.push(Biquad::design(kind, freq, 0.0, 1.307, sr));
                 }
-                _ => stages.push(Biquad::design(kind, freq, 0.0, SQRT_2 * 0.5, sample_rate)),
+                _ => stages.push(Biquad::design(kind, freq, 0.0, SQRT_2 * 0.5, sr)),
             }
         };
 
@@ -363,13 +403,13 @@ impl EqProcessor {
                     settings.band1_freq_hz,
                     settings.band1_slope_db,
                 );
-            } else if settings.band1_gain_db.abs() > 1e-4 {
+            } else if band_is_active(true, settings.band1_type, settings.band1_gain_db) {
                 stages.push(Biquad::design(
                     settings.band1_type,
                     settings.band1_freq_hz,
                     settings.band1_gain_db,
                     settings.band1_q,
-                    sample_rate,
+                    sr,
                 ));
             }
         }
@@ -412,8 +452,8 @@ impl EqProcessor {
                 settings.high_q,
             ),
         ] {
-            if en && (gain.abs() > 1e-4 || matches!(kind, EqBandType::Notch)) {
-                stages.push(Biquad::design(kind, freq, gain, q, sample_rate));
+            if band_is_active(en, kind, gain) {
+                stages.push(Biquad::design(kind, freq, gain, q, sr));
             }
         }
         if settings.band6_enabled {
@@ -424,13 +464,13 @@ impl EqProcessor {
                     settings.band6_freq_hz,
                     settings.band6_slope_db,
                 );
-            } else if settings.band6_gain_db.abs() > 1e-4 {
+            } else if band_is_active(true, settings.band6_type, settings.band6_gain_db) {
                 stages.push(Biquad::design(
                     settings.band6_type,
                     settings.band6_freq_hz,
                     settings.band6_gain_db,
                     settings.band6_q,
-                    sample_rate,
+                    sr,
                 ));
             }
         }
@@ -445,7 +485,7 @@ impl EqProcessor {
 
         Self {
             stages,
-            output_gain: 10f64.powf(settings.output_gain_db.clamp(-24.0, 24.0) / 20.0),
+            output_gain: 10f64.powf(clamp_finite(settings.output_gain_db, -24.0, 24.0, 0.0) / 20.0),
         }
     }
 
@@ -473,6 +513,130 @@ impl EqProcessor {
             }
             frame[0] = (l * g) as f32;
             frame[1] = (r * g) as f32;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::TAU;
+
+    fn sine_interleaved(freq_hz: f64, frames: usize, sample_rate: f64) -> Vec<f32> {
+        let mut out = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let v = (0.5 * (TAU * freq_hz * i as f64 / sample_rate).sin()) as f32;
+            out.push(v);
+            out.push(v);
+        }
+        out
+    }
+
+    fn rms(samples: &[f32]) -> f64 {
+        let sum: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+        (sum / samples.len() as f64).sqrt()
+    }
+
+    #[test]
+    fn band_pass_and_cut_types_are_non_flat_and_active_at_zero_gain() {
+        let sr = 48_000.0;
+        for kind in [
+            EqBandType::BandPass,
+            EqBandType::HighPass,
+            EqBandType::LowPass,
+            EqBandType::Notch,
+        ] {
+            let eq = AudioEqSettings {
+                enabled: true,
+                low_mid_enabled: true,
+                low_mid_type: kind,
+                low_mid_freq_hz: 1_000.0,
+                low_mid_gain_db: 0.0,
+                low_mid_q: 1.0,
+                ..Default::default()
+            };
+            assert!(eq.has_non_flat_bands(), "{kind:?} must be non-flat at 0 dB");
+            assert!(
+                EqProcessor::new(&eq, sr).is_active(),
+                "{kind:?} must produce an active stage at 0 dB"
+            );
+        }
+
+        let bp = AudioEqSettings {
+            enabled: true,
+            low_mid_enabled: true,
+            low_mid_type: EqBandType::BandPass,
+            low_mid_freq_hz: 1_000.0,
+            low_mid_gain_db: 0.0,
+            low_mid_q: 1.0,
+            ..Default::default()
+        };
+        let mut low = sine_interleaved(100.0, 9_600, sr);
+        let mut center = sine_interleaved(1_000.0, 9_600, sr);
+        let mut high = sine_interleaved(10_000.0, 9_600, sr);
+        let ref_low = rms(&low[9_600..]);
+        let ref_center = rms(&center[9_600..]);
+        let ref_high = rms(&high[9_600..]);
+
+        let mut proc = EqProcessor::new(&bp, sr);
+        proc.process_interleaved(&mut low);
+        proc.reset();
+        proc.process_interleaved(&mut center);
+        proc.reset();
+        proc.process_interleaved(&mut high);
+
+        let low_db = 20.0 * (rms(&low[9_600..]) / ref_low).log10();
+        let center_db = 20.0 * (rms(&center[9_600..]) / ref_center).log10();
+        let high_db = 20.0 * (rms(&high[9_600..]) / ref_high).log10();
+        assert!(
+            low_db < -18.0,
+            "100 Hz should be attenuated, got {low_db:.2} dB"
+        );
+        assert!(
+            center_db.abs() < 0.25,
+            "1 kHz center should pass near 0 dB, got {center_db:.2} dB"
+        );
+        assert!(
+            high_db < -18.0,
+            "10 kHz should be attenuated, got {high_db:.2} dB"
+        );
+    }
+
+    #[test]
+    fn biquad_handles_low_sample_rate_and_nan_inputs_without_panicking_or_nan() {
+        let all_kinds = [
+            EqBandType::LowShelf,
+            EqBandType::Peaking,
+            EqBandType::HighShelf,
+            EqBandType::HighPass,
+            EqBandType::LowPass,
+            EqBandType::BandPass,
+            EqBandType::Notch,
+        ];
+        for sr in [10.0, 0.0, -48_000.0, f64::NAN, f64::INFINITY] {
+            for mut f in [
+                Biquad::first_order_high_pass(f64::NAN, sr),
+                Biquad::first_order_low_pass(f64::NAN, sr),
+                Biquad::first_order_high_pass(1_000.0, sr),
+                Biquad::first_order_low_pass(1_000.0, sr),
+            ] {
+                let y = f.process_sample(0, 0.5);
+                assert!(y.is_finite(), "first-order produced non-finite for sr={sr}");
+            }
+            for kind in all_kinds {
+                let mut bq = Biquad::design(kind, f64::NAN, f64::NAN, f64::NAN, sr);
+                let y = bq.process_sample(0, 0.5);
+                assert!(
+                    y.is_finite(),
+                    "{kind:?} produced non-finite output for sr={sr} and NaN params"
+                );
+                let mut bq_low = Biquad::design(kind, 1_000.0, 6.0, 1.0, 10.0);
+                let y_low = bq_low.process_sample(0, 0.5);
+                assert!(
+                    y_low.is_finite(),
+                    "{kind:?} produced non-finite output for sr=10.0"
+                );
+            }
         }
     }
 }

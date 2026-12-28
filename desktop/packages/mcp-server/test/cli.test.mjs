@@ -886,7 +886,24 @@ test('native version and help work through the command line', async () => {
     assert.ok(help.stdout.startsWith(`usage: editor-mcp ${name} `), help.stdout)
     assert.deepEqual(await cli([name, '-h']), help)
     assert.deepEqual(await cli(['help', name]), help)
+    assert.deepEqual(await cli(['--help', name]), help)
+    assert.deepEqual(await cli(['-h', name]), help)
+    assert.deepEqual(await cli(['cli', name, '--help']), help)
   }
+  const runHelp = await cli(['run', '--help'])
+  assert.equal(runHelp.code, 0, runHelp.stderr)
+  assert.deepEqual(await cli(['run', 'proj.json', '--help']), runHelp)
+  assert.deepEqual(await cli(['run', 'proj.json', '-h']), runHelp)
+  assert.deepEqual(await cli(['--help', 'run']), runHelp)
+  assert.deepEqual(await cli(['-h', 'run']), runHelp)
+  const searchDashH = await cli(['search', '--', '-h'])
+  assert.equal(searchDashH.code, 0, searchDashH.stderr)
+  assert.ok(Array.isArray(JSON.parse(searchDashH.stdout).results))
+  await withLibraries(1, async ({ dir }) => {
+    const created = await cli(['create-project', '--name', '-h', '--workspace', dir])
+    assert.equal(created.code, 0, created.stderr)
+    assert.equal(JSON.parse(created.stdout).name, '-h')
+  })
 })
 
 test('search finds relinking and rack fields, and malformed DSP never writes a project', async () => {

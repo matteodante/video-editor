@@ -267,6 +267,77 @@ pub(super) fn usage() -> String {
     text
 }
 
+fn option_takes_value(flag: &str) -> bool {
+    matches!(
+        flag,
+        "--alpha"
+            | "--assume-transfer"
+            | "--at"
+            | "--audio-bitrate"
+            | "--audio-codec"
+            | "--base-revision"
+            | "--beats-per-bar"
+            | "--bitrate"
+            | "--bits-per-pixel"
+            | "--bpm"
+            | "--cache-dir"
+            | "--cache-quota-mb"
+            | "--clip"
+            | "--codec"
+            | "--command"
+            | "--composition"
+            | "--count"
+            | "--first-downbeat"
+            | "--format"
+            | "--fps"
+            | "--frame"
+            | "--from"
+            | "--gop"
+            | "--hdr"
+            | "--height"
+            | "--id"
+            | "--language"
+            | "--max-height"
+            | "--max-width"
+            | "--media"
+            | "--media-id"
+            | "--min-still"
+            | "--model"
+            | "--models"
+            | "--name"
+            | "--out"
+            | "--out-dir"
+            | "--rate"
+            | "--reading"
+            | "--runtime"
+            | "--sample-rate"
+            | "--scale"
+            | "--store"
+            | "--to"
+            | "--transcript"
+            | "--width"
+    )
+}
+
+fn has_help_flag(args: &[String]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--" {
+            break;
+        }
+        if matches!(arg, "--help" | "-h") {
+            return true;
+        }
+        if option_takes_value(arg) {
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
 pub(super) fn help(args: &[String]) -> Option<std::process::ExitCode> {
     use std::process::ExitCode;
     let first = args.first()?.as_str();
@@ -284,13 +355,9 @@ pub(super) fn help(args: &[String]) -> Option<std::process::ExitCode> {
     } else if matches!(first, "--help" | "-h" | "help") && args.len() == 1 {
         println!("{}", usage());
     } else {
-        let name = if first == "help" {
+        let name = if matches!(first, "help" | "--help" | "-h") {
             args.get(1)?.as_str()
-        } else if args
-            .iter()
-            .skip(1)
-            .any(|a| matches!(a.as_str(), "--help" | "-h"))
-        {
+        } else if has_help_flag(&args[1..]) {
             first
         } else {
             return None;
@@ -320,4 +387,62 @@ pub(super) fn search(args: &[String]) -> Result<(), String> {
         .collect();
     println!("{}", serde_json::json!({"results":results}));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vec_s(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn help_flag_respects_double_dash_and_option_values() {
+        assert!(has_help_flag(&vec_s(&["--help"])));
+        assert!(has_help_flag(&vec_s(&["-h"])));
+        assert!(has_help_flag(&vec_s(&["clip.wav", "--help"])));
+        assert!(!has_help_flag(&vec_s(&[
+            "p.json",
+            "--composition",
+            "c",
+            "--name",
+            "-h",
+            "--out",
+            "o.json"
+        ])));
+        assert!(!has_help_flag(&vec_s(&["--", "-h"])));
+        assert!(!has_help_flag(&vec_s(&["--", "--help"])));
+        assert!(has_help_flag(&vec_s(&["p.json", "--name", "-h", "--help"])));
+    }
+
+    #[test]
+    fn help_accepts_flag_before_command_name() {
+        assert_eq!(
+            help(&vec_s(&["--help", "loudness"])),
+            Some(std::process::ExitCode::SUCCESS)
+        );
+        assert_eq!(
+            help(&vec_s(&["-h", "loudness"])),
+            Some(std::process::ExitCode::SUCCESS)
+        );
+        assert_eq!(
+            help(&vec_s(&["help", "loudness"])),
+            Some(std::process::ExitCode::SUCCESS)
+        );
+        assert_eq!(
+            help(&vec_s(&[
+                "template",
+                "p.json",
+                "--composition",
+                "c",
+                "--name",
+                "-h",
+                "--out",
+                "o.json"
+            ])),
+            None
+        );
+        assert_eq!(help(&vec_s(&["search", "--", "-h"])), None);
+    }
 }

@@ -90,7 +90,18 @@ fn run_cli(args: Vec<String>) -> ExitCode {
             .cloned()
     };
     let result: Result<(), CliError> = match args.first().map(String::as_str) {
-        Some("search") if args.len() > 1 => catalog::search(&args[1..]).map_err(CliError::from),
+        Some("search") if args.len() > 1 => {
+            let query_args = if args[1] == "--" {
+                &args[2..]
+            } else {
+                &args[1..]
+            };
+            if query_args.is_empty() {
+                Err(CliError::from("search needs <query>"))
+            } else {
+                catalog::search(query_args).map_err(CliError::from)
+            }
+        }
         Some("catalog") => {
             catalog::run_catalog(args.iter().any(|a| a == "--json")).map_err(CliError::from)
         }
@@ -178,9 +189,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
             audio::waveform(Path::new(&args[1]), rate)
         })()
         .map_err(CliError::from),
-        Some("loudness") if args.len() >= 2 => {
-            audio::loudness(Path::new(&args[1]), &args[2..]).map_err(CliError::from)
-        }
+        Some("loudness") if args.len() >= 2 => audio::loudness(&args[1..]).map_err(CliError::from),
         Some("transcribe") if args.len() >= 2 => match flag("--out") {
             Some(out) => captions::transcribe(
                 Path::new(&args[1]),

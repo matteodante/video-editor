@@ -89,7 +89,53 @@ fn help_and_version_need_no_input_or_installed_models() {
         );
     }
     assert!(success(&["loudness", CLIP, "--help"]).contains("--from"));
+    let loudness_help = success(&["help", "loudness"]);
+    assert_eq!(success(&["--help", "loudness"]), loudness_help);
+    assert_eq!(success(&["-h", "loudness"]), loudness_help);
+    assert_eq!(json(&["search", "--", "-h"])["results"], json!([]));
     assert_eq!(json(&["probe", "--record", CLIP])["width"], 256);
+
+    // Option values like `--name -h` must never trigger help.
+    let scratch = Scratch::new("template-dash-h");
+    let proj_path = scratch.0.join("proj.json");
+    let tpl_path = scratch.0.join("tpl.json");
+    let doc = json!({
+        "schemaVersion": "2.1",
+        "id": "p-tpl",
+        "name": "Template Host",
+        "revision": 1,
+        "metadata": { "width": 320, "height": 180, "fps": 30 },
+        "media": {},
+        "timeline": {
+            "tracks": [],
+            "items": [],
+            "compositions": [{
+                "id": "c1",
+                "name": "Intro",
+                "width": 320,
+                "height": 180,
+                "fps": 30,
+                "durationInFrames": 30,
+                "tracks": [],
+                "items": []
+            }]
+        }
+    });
+    std::fs::write(&proj_path, doc.to_string()).unwrap();
+    let tpl_out = success(&[
+        "template",
+        proj_path.to_str().unwrap(),
+        "--composition",
+        "c1",
+        "--name",
+        "-h",
+        "--out",
+        tpl_path.to_str().unwrap(),
+    ]);
+    assert!(!tpl_out.starts_with("usage:"), "{tpl_out}");
+    let tpl_doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(&tpl_path).unwrap()).unwrap();
+    assert_eq!(tpl_doc["name"], "-h");
 }
 
 #[test]
@@ -204,6 +250,20 @@ fn loudness_meters_only_the_selected_samples_and_reports_actual_bounds() {
     }
     std::fs::write(path.as_path(), wav).unwrap();
     let quiet = json(&["loudness", file, "--to", "1"]);
+    let quiet_flags_first = json(&["loudness", "--from", "0", "--to", "1", file]);
+    assert_eq!(quiet_flags_first, quiet);
+    let dash_file = scratch.0.join("-tone.wav");
+    std::fs::copy(path.as_path(), &dash_file).unwrap();
+    let dash_quiet = json(&[
+        "loudness",
+        "--from",
+        "0",
+        "--to",
+        "1",
+        "--",
+        dash_file.to_str().unwrap(),
+    ]);
+    assert_eq!(dash_quiet, quiet);
     let loud = json(&["loudness", file, "--from", "1"]);
     for key in ["integrated", "truePeakDb", "momentaryMax"] {
         let difference = loud[key].as_f64().unwrap() - quiet[key].as_f64().unwrap();
@@ -221,7 +281,9 @@ fn loudness_meters_only_the_selected_samples_and_reports_actual_bounds() {
     for args in [
         "--from -1",
         "--from NaN",
+        "--from 1000000001",
         "--to inf",
+        "--to 1e12",
         "--to 0",
         "--from 1 --to 1",
         "--from 2 --to 1",

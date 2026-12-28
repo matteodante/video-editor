@@ -1,5 +1,9 @@
 use editor_core::loudness::{LOUDNESS_RATE, LoudnessMeter};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Upper bound (~31.7 years) so PTS conversions (`seconds / timebase`) never overflow `i64`
+/// even at 1e-6 microsecond timebases.
+const MAX_LOUDNESS_SECONDS: f64 = 1_000_000_000.0;
 
 pub(super) fn waveform(path: &Path, rate: u32) -> Result<(), String> {
     let wf = editor_media::audio::extract_waveform_peaks(path, rate).map_err(|e| e.to_string())?;
@@ -14,34 +18,54 @@ pub(super) fn waveform(path: &Path, rate: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn bounds(args: &[String]) -> Result<(u64, Option<u64>), String> {
-    let (mut from, mut to) = (None, None);
-    for pair in args.chunks(2) {
-        let flag = pair[0].as_str();
-        let slot = match flag {
-            "--from" => &mut from,
-            "--to" => &mut to,
-            _ => return Err(format!("unknown loudness option {flag}")),
-        };
-        if slot.is_some() {
-            return Err(format!("duplicate {flag}"));
+fn parse_loudness_args(args: &[String]) -> Result<(PathBuf, u64, Option<u64>), String> {
+    let (mut path, mut from, mut to) = (None, None, None);
+    let mut flags_ended = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if !flags_ended && arg == "--" {
+            flags_ended = true;
+            i += 1;
+            continue;
         }
-        let seconds = pair
-            .get(1)
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .ok_or_else(|| format!("{flag} requires finite, non-negative seconds"))?;
-        let sample = (seconds * f64::from(LOUDNESS_RATE)).round();
-        if sample >= i64::MAX as f64 {
-            return Err(format!("{flag} is outside the supported time range"));
+        if !flags_ended && matches!(arg, "--from" | "--to") {
+            let slot = if arg == "--from" { &mut from } else { &mut to };
+            if slot.is_some() {
+                return Err(format!("duplicate {arg}"));
+            }
+            let seconds = args
+                .get(i + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0 && *v <= MAX_LOUDNESS_SECONDS)
+                .ok_or_else(|| {
+                    format!(
+                        "{arg} requires finite, non-negative seconds <= {MAX_LOUDNESS_SECONDS:.0}"
+                    )
+                })?;
+            let sample = (seconds * f64::from(LOUDNESS_RATE)).round();
+            if sample >= i64::MAX as f64 {
+                return Err(format!("{arg} is outside the supported time range"));
+            }
+            *slot = Some(sample as u64);
+            i += 2;
+            continue;
         }
-        *slot = Some(sample as u64);
+        if !flags_ended && arg.starts_with('-') {
+            return Err(format!("unknown loudness option {arg}"));
+        }
+        if path.is_some() {
+            return Err(format!("unexpected loudness argument {arg:?}"));
+        }
+        path = Some(PathBuf::from(arg));
+        i += 1;
     }
+    let path = path.ok_or_else(|| "loudness needs <file>".to_owned())?;
     let from = from.unwrap_or(0);
     if to.is_some_and(|end| end <= from) {
         return Err("--to must be greater than --from by at least one audio sample".into());
     }
-    Ok((from, to))
+    Ok((path, from, to))
 }
 
 /// Seek before starting a fresh meter so neither the filter state nor the peaks
@@ -76,9 +100,9 @@ pub(super) fn measure_loudness(
     Ok((meter, frames))
 }
 
-pub(super) fn loudness(path: &Path, args: &[String]) -> Result<(), String> {
-    let (from, to) = bounds(args)?;
-    let (meter, frames) = measure_loudness(path, from, to)?;
+pub(super) fn loudness(args: &[String]) -> Result<(), String> {
+    let (path, from, to) = parse_loudness_args(args)?;
+    let (meter, frames) = measure_loudness(&path, from, to)?;
     let rate = f64::from(LOUDNESS_RATE);
     let num = |v: f64| {
         if v.is_finite() {
@@ -101,4 +125,32 @@ pub(super) fn loudness(path: &Path, args: &[String]) -> Result<(), String> {
     });
     println!("{out}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vec_s(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn parse_loudness_accepts_flags_before_or_after_path_and_double_dash() {
+        assert_eq!(
+            parse_loudness_args(&vec_s(&["--from", "0", "--to", "1", "file.wav"])),
+            Ok((PathBuf::from("file.wav"), 0, Some(48_000)))
+        );
+        assert_eq!(
+            parse_loudness_args(&vec_s(&["file.wav", "--from", "0.5", "--to", "1.5"])),
+            Ok((PathBuf::from("file.wav"), 24_000, Some(72_000)))
+        );
+        assert_eq!(
+            parse_loudness_args(&vec_s(&["--from", "0", "--to", "1", "--", "-clip.wav"])),
+            Ok((PathBuf::from("-clip.wav"), 0, Some(48_000)))
+        );
+        assert!(parse_loudness_args(&vec_s(&["--from", "0", "--to", "1"])).is_err());
+        assert!(parse_loudness_args(&vec_s(&["file.wav", "--from", "1000000001"])).is_err());
+        assert!(parse_loudness_args(&vec_s(&["file.wav", "--to", "1e12"])).is_err());
+    }
 }

@@ -192,17 +192,60 @@ function progressLine(stderr) {
   }
 }
 
+function hasHelpFlag(tool, argv) {
+  const properties = tool?.inputSchema?.properties ?? {}
+  for (let i = 0; i < argv.length; i += 1) {
+    const word = argv[i]
+    if (word === '--') break
+    if (word === '--help' || word === '-h') return true
+    if (word.startsWith('--') && !word.includes('=')) {
+      const flag = word.slice(2)
+      const negated = flag.startsWith('no-') && properties[camel(flag.slice(3))]?.type === 'boolean'
+      const key = camel(negated ? flag.slice(3) : flag)
+      const prop = properties[key]
+      if (prop && !negated) {
+        if (prop.type === 'boolean') {
+          const next = argv[i + 1]
+          if (next === 'true' || next === 'false') i += 1
+        } else {
+          i += 1
+        }
+      }
+    }
+  }
+  return false
+}
+
+function hasHelpBeforeSeparator(argv) {
+  if (!Array.isArray(argv)) return false
+  for (const word of argv) {
+    if (word === '--') break
+    if (word === '--help' || word === '-h') return true
+  }
+  return false
+}
+
 /** Runs one command and returns its exit code: 0 done, 1 the tool refused or failed, 2 wrong arguments. */
 export async function runCli(argv, { stdin, stdout = process.stdout, stderr = process.stderr, program = process.env.EDITOR_COMMAND_NAME || 'editor-mcp' } = {}) {
   const [command, ...rest] = argv
   const find = (name) => MCP_TOOLS.find((t) => kebab(t.name) === kebab(name ?? ''))
-  const asksHelp = command === 'help' || rest[0] === '--help' || rest[0] === '-h'
-  const requested = command === 'help' ? rest[0] : command
-  const tool = find(asksHelp && requested === 'render' ? 'frame' : requested)
-  if (command === undefined || command === '--help' || command === '-h' || (command === 'help' && !requested)) {
+  const isHelpCommand = command === 'help' || command === '--help' || command === '-h'
+  const requested = isHelpCommand ? rest[0] : command
+  if (command === undefined || (isHelpCommand && !requested)) {
     stdout.write(`${overview(program)}\n`)
     return 0
   }
+  const directTool = find(requested)
+  const asksHelp =
+    isHelpCommand ||
+    (directTool?.name === 'cli'
+      ? rest[0] === '--help' || rest[0] === '-h'
+      : directTool
+        ? hasHelpFlag(directTool, rest)
+        : requested === 'render'
+          ? hasHelpFlag(find('frame'), rest)
+          : hasHelpBeforeSeparator(rest))
+  const tool = find(asksHelp && requested === 'render' ? 'frame' : requested)
   if (tool && asksHelp) {
     stdout.write(`${toolUsage(program, tool)}\n`)
     return 0
@@ -217,7 +260,7 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
     const name = native ? 'cli' : tool.name
     let input
     if (tool === undefined) {
-      input = { subcommand: requested, args: command === 'help' ? ['--help'] : rest }
+      input = { subcommand: requested, args: isHelpCommand ? ['--help'] : rest }
     } else if (tool.name === 'cli') {
       if (rest.length === 0) throw new UsageError('missing <subcommand>')
       const usesFlags = /^--(subcommand|args)(=|$)/.test(rest[0])
@@ -231,9 +274,13 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
     } finally {
       progress.finish()
     }
-    if (native && input.args?.some((arg) => arg === '--help' || arg === '-h')) {
-      const { output } = JSON.parse(result.content[0].text)
-      stdout.write(`${output.replace(/^(usage: |Example: )editor /gm, (_, prefix) => prefix + program + ' ')}\n`)
+    if (native && hasHelpBeforeSeparator(input.args)) {
+      const parsed = JSON.parse(result.content[0].text)
+      if (typeof parsed.output === 'string' && parsed.output.startsWith('usage: editor ')) {
+        stdout.write(`${parsed.output.replace(/^(usage: |Example: )editor /gm, (_, prefix) => prefix + program + ' ')}\n`)
+      } else {
+        await printResult(name, result, stdout)
+      }
     } else {
       await printResult(name, result, stdout)
     }
@@ -243,7 +290,7 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
     const wrongSubcommand = tool?.name === 'cli' && err.code === 'UNSUPPORTED_SUBCOMMAND'
     const isUsage = err instanceof UsageError || wrongCommand || wrongSubcommand
     const code = typeof err.code === 'string' && !wrongCommand && !wrongSubcommand ? ` [${err.code}]` : ''
-    stderr.write(`${program}: ${wrongCommand ? `unknown command "${command}"` : `${err.message}${code}`}\n`)
+    stderr.write(`${program}: ${wrongCommand ? `unknown command "${requested}"` : `${err.message}${code}`}\n`)
     if (isUsage) stderr.write(`See \`${[program, ...(tool ? [kebab(tool.name)] : []), '--help'].join(' ')}\`.\n`)
     return isUsage ? 2 : 1
   }

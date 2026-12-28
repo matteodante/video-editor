@@ -9,6 +9,22 @@ use std::f64::consts::{PI, SQRT_2};
 
 const SMOOTH_SECONDS: f64 = 0.005;
 
+fn safe_sample_rate(sample_rate: f64) -> f64 {
+    if sample_rate.is_finite() {
+        sample_rate.max(100.0)
+    } else {
+        48_000.0
+    }
+}
+
+fn clamp_finite(value: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(lo, hi)
+    } else {
+        fallback.clamp(lo, hi)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Coeffs {
     b0: f64,
@@ -28,7 +44,11 @@ impl Coeffs {
     };
 
     fn from_raw(b0: f64, b1: f64, b2: f64, a0: f64, a1: f64, a2: f64) -> Self {
-        let inv = if a0.abs() > 1e-12 { 1.0 / a0 } else { 1.0 };
+        let inv = if a0.is_finite() && a0.abs() > 1e-12 {
+            1.0 / a0
+        } else {
+            1.0
+        };
         Self {
             b0: b0 * inv,
             b1: b1 * inv,
@@ -42,14 +62,14 @@ impl Coeffs {
         if !band.is_non_flat() {
             return Self::IDENTITY;
         }
-        let sr = sample_rate.max(1.0);
-        let fc = band.freq_hz.clamp(10.0, sr * 0.48);
+        let sr = safe_sample_rate(sample_rate);
+        let fc = clamp_finite(band.freq_hz, 10.0, sr * 0.48, 1_000.0);
         let w0 = 2.0 * PI * fc / sr;
         let cos_w0 = w0.cos();
         let sin_w0 = w0.sin();
-        let q = band.q.clamp(0.1, 20.0);
+        let q = clamp_finite(band.q, 0.1, 20.0, 1.0);
         let alpha = sin_w0 / (2.0 * q);
-        let a = 10f64.powf(band.gain_db.clamp(-24.0, 24.0) / 40.0);
+        let a = 10f64.powf(clamp_finite(band.gain_db, -24.0, 24.0, 0.0) / 40.0);
 
         match band.kind {
             EqBandType::Peaking => Self::from_raw(
@@ -191,7 +211,7 @@ pub struct ParametricEqProcessor {
 
 impl ParametricEqProcessor {
     pub fn new(sample_rate: f64) -> Self {
-        let sr = sample_rate.max(1.0);
+        let sr = safe_sample_rate(sample_rate);
         Self {
             sample_rate: sr,
             smooth_samples: ((SMOOTH_SECONDS * sr).round() as usize).max(1),
@@ -212,7 +232,7 @@ impl ParametricEqProcessor {
         self.band_count = count;
 
         let target_gain = if cfg.enabled {
-            10f64.powf(cfg.output_gain_db.clamp(-24.0, 24.0) / 20.0)
+            10f64.powf(clamp_finite(cfg.output_gain_db, -24.0, 24.0, 0.0) / 20.0)
         } else {
             1.0
         };
@@ -297,6 +317,55 @@ impl ParametricEqProcessor {
             }
             interleaved[f * 2] = l * self.output_gain;
             interleaved[f * 2 + 1] = r * self.output_gain;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parametric_eq_handles_low_sample_rate_and_nan_inputs_without_panicking_or_nan() {
+        let kinds = [
+            EqBandType::LowShelf,
+            EqBandType::Peaking,
+            EqBandType::HighShelf,
+            EqBandType::HighPass,
+            EqBandType::LowPass,
+            EqBandType::BandPass,
+            EqBandType::Notch,
+        ];
+        for sr in [10.0, 0.0, -48_000.0, f64::NAN, f64::INFINITY] {
+            let mut eq = ParametricEqProcessor::new(sr);
+            let cfg = ParametricEqConfig {
+                enabled: true,
+                output_gain_db: f64::NAN,
+                bands: kinds
+                    .iter()
+                    .map(|&kind| ParametricEqBandConfig {
+                        enabled: true,
+                        kind,
+                        freq_hz: f64::NAN,
+                        gain_db: if matches!(
+                            kind,
+                            EqBandType::LowShelf | EqBandType::Peaking | EqBandType::HighShelf
+                        ) {
+                            6.0
+                        } else {
+                            f64::NAN
+                        },
+                        q: f64::NAN,
+                    })
+                    .collect(),
+            };
+            eq.update(&cfg);
+            let mut block = vec![0.25_f64; 64];
+            eq.process_block(&mut block);
+            assert!(
+                block.iter().all(|s| s.is_finite()),
+                "non-finite sample for sr={sr}"
+            );
         }
     }
 }
