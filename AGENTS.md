@@ -38,6 +38,15 @@
 - **Rust single source of truth & codegen**: Route timeline, editorial, and persisted UI-metadata (`SessionUiMeta`) edits through typed Rust `Session` commands; new mutators end with `validate_timeline` + rollback. Never hand-edit `session-commands.generated.ts`.
 - **Thin UI projection & clear state ownership**: Keep UI derived from Rust snapshots/deltas. Persisted non-undoable extension metadata uses `setItemExtensionOverlay`; runtime-only data stays in `runtime-media-overlay.ts`. Keep direct store mutators (`_updateItem` etc.) frozen inside `DIRECT_MUTATOR_UI_ALLOWLIST` and media caches on `WorkspaceFs` (never OPFS/IndexedDB).
 - **Round-trip tests & lean code**: Test command -> save -> `Project::parse` reloads and `baseRevision` rejections (`test-helpers.ts`), stay under file-line ratchets (900 Rust / 800 TS), and delete dead code (`check:knip` + unused crates via `cargo-machete`) instead of adding ignores or `#[allow(dead_code)]`.
+- **Untrusted data & path safety**: Treat project files, interchange imports (SRT/EDL/FCPXML/OTIO), glTF assets, local model packs, media metadata, and OFX/WASM plugins as untrusted input; validate inputs and preserve path/symlink checks.
+- **Mandatory E2E per feature**: Every feature and behavior change requires real end-to-end verification (real packaged app, real media, IPC/UI, CLI, and MCP, on both macOS and Windows when applicable) before marking it complete or release-ready. Unit tests and mocks alone are never sufficient; explicitly list any real path not yet verified end-to-end as open.
+
+## Boundaries & workflow
+
+- **Headless desktop tests**: Run automated Electron/CDP checks on macOS and Windows headlessly. Keep Electron hidden from creation (`show: false`), retain GPU rendering, isolate profile, cache, and workspace, and never steal desktop focus. Use a visible window only when explicitly requested.
+- **Product rules**: No placeholders or dead UI controls ("finish or hide"); keep the app offline-by-default (network requests and model downloads start only on explicit user action, respecting `HostBridge.networkPolicy`); back speed, color, and memory claims with measured numbers.
+- **Live user projects & shared processes**: Never delete or overwrite real user projects or libraries. Never kill processes by broad image name (`pkill -f`, `node.exe`, `python.exe`); stop only PIDs you spawned.
+- **Git, secrets & explicit OK**: Use explicit `git add <paths>` only (never `-A`, `.`, or `-a`) and inspect `git diff --cached --name-status` before committing. Never print or commit secrets. Ask before force-pushing, rewriting history, deleting unmerged branches, or publishing releases/packages (GitHub releases, npm, Homebrew, winget, MCP registries).
 
 ## Cross-cutting change map
 
@@ -74,7 +83,7 @@ npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/e
 
 More live CDP scripts: `desktop/scripts/{live-transcript,media-viewer-perf}.mjs`, `scripts/check-transcript-cuts.mjs`.
 
-Vendored build prerequisites (`vendor/` here or in the parent workspace; `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` override):
+Vendored build prerequisites (`vendor/` here or in the parent workspace; `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` / `EDITOR_ONNXRUNTIME_PATH` override; on Windows enable Developer Mode and `core.symlinks=true`):
 - `sh scripts/build-ffmpeg-shared.sh` (`*-win.sh` + `fetch-dxc.sh` on Windows)
 - `sh scripts/build-ocio-static.sh` (`*-win.sh` inside MSVC x64 developer shell on Windows)
 - `sh scripts/fetch-onnxruntime.sh` and `sh scripts/fetch-beat-model.sh`

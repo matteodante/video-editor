@@ -321,7 +321,7 @@ fn check_boundaries() -> ExitCode {
         &[
             DocBudget {
                 rel_path: "AGENTS.md",
-                max_bytes: 12 * 1024,
+                max_bytes: 16 * 1024,
                 max_line_chars: 700,
                 forbid_done_entries: false,
             },
