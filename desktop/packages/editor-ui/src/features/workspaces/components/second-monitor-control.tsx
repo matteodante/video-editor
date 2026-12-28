@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Separator } from '@/components/ui/separator'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import { usePreviewCacheStore } from '@/shared/state/preview-cache'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useWorkspacesStore } from '../store'
 import { cn } from '@/shared/ui/cn'
@@ -43,12 +44,61 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
     if (!bridge) return
     void refreshState()
     const channel = new BroadcastChannel('editor-transmit-ready')
-    channel.onmessage = () => {
-      if (!usePlaybackStore.getState().isPlaying) usePreviewBridgeStore.getState().requestRedraw?.()
+    let deferredRedraw = false
+
+    const postTransport = () => {
+      const pb = usePlaybackStore.getState()
+      channel.postMessage({
+        type: 'transport',
+        playing: pb.isPlaying && pb.playbackRate > 0,
+        playbackRate: pb.playbackRate > 0 ? pb.playbackRate : 1,
+      })
     }
+
+    const requestRedrawOrDefer = () => {
+      if (usePlaybackStore.getState().isPlaying) {
+        deferredRedraw = false
+        return
+      }
+      if (usePreviewCacheStore.getState().active) {
+        deferredRedraw = true
+        return
+      }
+      deferredRedraw = false
+      usePreviewBridgeStore.getState().requestRedraw?.()
+    }
+
+    channel.onmessage = (event) => {
+      const data = event.data as { type?: unknown } | string | null
+      const isReady = data === 'ready' || (typeof data === 'object' && data !== null && data.type === 'ready')
+      if (!isReady) return
+      postTransport()
+      requestRedrawOrDefer()
+    }
+
+    let prevPlaying = usePlaybackStore.getState().isPlaying
+    let prevRate = usePlaybackStore.getState().playbackRate
+    const unsubPlayback = usePlaybackStore.subscribe((pb) => {
+      if (pb.isPlaying !== prevPlaying || pb.playbackRate !== prevRate) {
+        prevPlaying = pb.isPlaying
+        prevRate = pb.playbackRate
+        if (pb.isPlaying) deferredRedraw = false
+        postTransport()
+      }
+    })
+    const unsubCache = usePreviewCacheStore.subscribe((cache) => {
+      if (!cache.active && deferredRedraw) {
+        deferredRedraw = false
+        if (!usePlaybackStore.getState().isPlaying) {
+          usePreviewBridgeStore.getState().requestRedraw?.()
+        }
+      }
+    })
     const unsubscribe = bridge.onStateChange(setState)
     return () => {
       unsubscribe()
+      unsubPlayback()
+      unsubCache()
       channel.close()
     }
   }, [bridge, refreshState])

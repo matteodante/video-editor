@@ -223,6 +223,11 @@ fn serve_project<P: FramePresenter>(
         .with_offline_slate(Some(offline_slate.clone()))
         .with_preview_size(size)
         .with_max_decoders(budget.max_decoders)
+        .with_weighted_decoder_ceiling(if gop.is_none() {
+            budget.max_decoders.saturating_mul(4).min(16)
+        } else {
+            budget.max_decoders
+        })
         .with_frame_cache_bytes(video_cache_bytes)
         .with_retain_previous(false)
         .with_decoder_surface_cap(budget.decoder_surface_cap)
@@ -266,6 +271,7 @@ fn serve_project<P: FramePresenter>(
             == wgpu::TextureFormat::Rgba16Float,
         camera_view: Scene3dViewOptions::default(),
         multicam_layout: None,
+        playing_mode: false,
     };
     let mut maker = maker;
     if let Err(e) = maker.sync_color() {
@@ -668,7 +674,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
 
     fn take(&mut self, message: Message) -> bool {
         match message {
-            Message::Wake => false,
             Message::ConfigureScopes(cfg) => {
                 self.scope_config = cfg;
                 if cfg.enabled
@@ -740,22 +745,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 }
                 if self.scheduler.is_ram_preview() && !matches!(request, Request::RamPreview { .. })
                 {
-                    let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
-                        state_arc.lock().is_ok_and(|mut st| {
-                            if st.state == RamPreviewState::Caching {
-                                st.state = RamPreviewState::Cancelled;
-                                true
-                            } else {
-                                false
-                            }
-                        })
-                    });
-                    if cancelled
-                        && let Some(cache_arc) = &self.ram_cache
-                        && let Ok(mut cache) = cache_arc.lock()
-                    {
-                        cache.bump_version();
-                    }
+                    self.cancel_ram_preview_state();
                 }
                 self.request = number;
                 self.reseeks_before = self.maker.reseeks();
@@ -802,6 +792,20 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
 
     const RAM_PREVIEW_MAX_IN_FLIGHT: usize = 3;
 
+    fn poll_messages(&mut self) -> Result<bool, Gone> {
+        loop {
+            match self.messages.try_recv() {
+                Ok(message) => {
+                    if self.take(message) {
+                        return Ok(true);
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => return Ok(false),
+                Err(mpsc::TryRecvError::Disconnected) => return Err(Gone),
+            }
+        }
+    }
+
     pub(super) fn acquire(&mut self) -> Result<Option<Target>, Gone> {
         let started = Instant::now();
         let mut last_warn = Instant::now();
@@ -809,6 +813,10 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         loop {
             if self.shared.is_stopped() {
                 return Err(Gone);
+            }
+            let seq_before = self.shared.wake_seq();
+            if self.poll_messages()? {
+                return Ok(None);
             }
             let maybe_target = {
                 let mut presenter = self.presenter.lock().unwrap_or_else(|e| e.into_inner());
@@ -839,15 +847,8 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             if let Some(target) = maybe_target {
                 return Ok(Some(target));
             }
-            match self.messages.recv_timeout(Duration::from_millis(20)) {
-                Ok(message) => {
-                    if self.take(message) {
-                        return Ok(None);
-                    }
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Gone),
-            }
+            self.shared
+                .wait_producer(seq_before, Duration::from_millis(20));
         }
     }
 
@@ -856,20 +857,36 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             if self.shared.is_stopped() {
                 return Err(Gone);
             }
+            let seq_before = self.shared.wake_seq();
+            if self.poll_messages()? {
+                return Ok(false);
+            }
             if self.shared.ram_readbacks_in_flight.load(Ordering::Acquire)
                 < Self::RAM_PREVIEW_MAX_IN_FLIGHT
             {
                 return Ok(true);
             }
-            match self.messages.recv_timeout(Duration::from_millis(2)) {
-                Ok(message) => {
-                    if self.take(message) {
-                        return Ok(false);
-                    }
+            self.shared
+                .wait_producer(seq_before, Duration::from_millis(10));
+        }
+    }
+
+    fn cancel_ram_preview_state(&self) {
+        let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
+            state_arc.lock().is_ok_and(|mut st| {
+                if st.state == RamPreviewState::Caching {
+                    st.state = RamPreviewState::Cancelled;
+                    true
+                } else {
+                    false
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Gone),
-            }
+            })
+        });
+        if cancelled
+            && let Some(cache_arc) = &self.ram_cache
+            && let Ok(mut cache) = cache_arc.lock()
+        {
+            cache.bump_version();
         }
     }
 
@@ -888,22 +905,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 .cancel(slot);
         }
         if self.scheduler.is_ram_preview() {
-            let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
-                state_arc.lock().is_ok_and(|mut st| {
-                    if st.state == RamPreviewState::Caching {
-                        st.state = RamPreviewState::Cancelled;
-                        true
-                    } else {
-                        false
-                    }
-                })
-            });
-            if cancelled
-                && let Some(cache_arc) = &self.ram_cache
-                && let Ok(mut cache) = cache_arc.lock()
-            {
-                cache.bump_version();
-            }
+            self.cancel_ram_preview_state();
         }
         self.scheduler.submit(Request::Stop);
     }
@@ -1169,6 +1171,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         let device = &gpu.device;
         let mut encoder = device.create_command_encoder(&Default::default());
         let render_start = Instant::now();
+        self.maker.set_play_mode(true);
         let drawn = self
             .maker
             .render(&mut encoder, n, &self.picture)
@@ -1189,7 +1192,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             self.fail(format!("frame {n}: {e}"), Some(target.slot));
             return Ok(());
         }
-        let readback = self.record_ram_readback(&mut encoder, &target.texture, n, EvictPolicy::Lru);
+        let readback = (!self.maker.used_play_downscale())
+            .then(|| self.record_ram_readback(&mut encoder, &target.texture, n, EvictPolicy::Lru))
+            .flatten();
         self.last_scope_frame = Some(n);
         self.submit_video(encoder, n, tick, target.slot, false, readback)?;
         let pic = self.picture.clone();
@@ -1260,6 +1265,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             .clone();
         let mut encoder = device.create_command_encoder(&Default::default());
         let render_start = Instant::now();
+        self.maker.set_play_mode(false);
         let drawn = self
             .maker
             .render(&mut encoder, n, &self.picture)
@@ -1330,6 +1336,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         );
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         let render_start = Instant::now();
+        self.maker.set_play_mode(false);
         let res = self.maker.render_cancelable(
             &mut encoder,
             n,

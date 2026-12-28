@@ -30,6 +30,7 @@ import {
 import { toast } from 'sonner'
 import { isRevisionConflictError } from '@editor/host-bridge'
 import { WorkspaceNotOwnedError } from '@/studio/agent/workspace-owner'
+import { prewarmEffectPreviews } from '@/features/editor/deps/effects-contract'
 import { hydrateProjectLooksAfterLoad } from '@/studio/looks/store'
 import { useEditorHotkeys } from '@/features/editor/hooks/use-editor-hotkeys'
 import { AutoSaveController } from './auto-save-controller'
@@ -51,6 +52,7 @@ import {
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import {
+  getBundleExtension,
   importBundleExportDialog,
   importCollectProjectDialog,
 } from '@/features/editor/deps/project-bundle'
@@ -589,9 +591,11 @@ const LoadedEditor = memo(function LoadedEditor({
 
   useEffect(() => {
     const id = requestIdleCallback(() => {
-      void import('@/features/editor/deps/effects-contract')
-        .then((module) => module.prewarmEffectPreviews())
-        .catch(() => {})
+      try {
+        prewarmEffectPreviews()
+      } catch {
+        // Ignore prewarm failures in headless/restricted environments.
+      }
     })
     return () => cancelIdleCallback(id)
   }, [])
@@ -795,13 +799,14 @@ const LoadedEditor = memo(function LoadedEditor({
         .replace(/[<>:"/\\|?*]/g, '_')
         .replace(/\s+/g, '_')
         .substring(0, 100)
+      const bundleExtension = getBundleExtension()
       try {
         const handle = await window.showSaveFilePicker({
-          suggestedName: `${safeName}.freecut.zip`,
+          suggestedName: `${safeName}${bundleExtension}`,
           types: [
             {
               description: i18n.t('editor.editor.projectBundle'),
-              accept: { 'application/zip': ['.freecut.zip'] },
+              accept: { 'application/zip': [bundleExtension] },
             },
           ],
         })

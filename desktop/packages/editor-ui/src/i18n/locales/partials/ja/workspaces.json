@@ -69,6 +69,7 @@
       "collectAction": "ファイルを収集",
       "failed": "プロジェクトファイルの収集に失敗しました。",
       "successSummary": "{{count}} 件のファイルを収集しました（トリム {{trimmed}} 件） — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "最終出力（オーバーレイ一時停止中）"
   }
 }

@@ -40,6 +40,8 @@
 - **Round-trip tests & lean code**: Test command -> save -> `Project::parse` reloads and `baseRevision` rejections (`test-helpers.ts`), stay under file-line ratchets (900 Rust / 800 TS), and delete dead code (`check:knip` + unused crates via `cargo-machete`) instead of adding ignores or `#[allow(dead_code)]`.
 - **Untrusted data & path safety**: Treat project files, interchange imports (SRT/EDL/FCPXML/OTIO), glTF assets, local model packs, media metadata, and OFX/WASM plugins as untrusted input; validate inputs and preserve path/symlink checks.
 - **Mandatory E2E per feature**: Every feature and behavior change requires real end-to-end verification (real packaged app, real media, IPC/UI, CLI, and MCP, on both macOS and Windows when applicable) before marking it complete or release-ready. Unit tests and mocks alone are never sufficient; explicitly list any real path not yet verified end-to-end as open.
+- **Audit triage, independent review & root-cause debugging**: Triage audit findings for false positives before fixing, require an independent reviewer subagent on every macro-change, and never blindly retry a failing perf/cache test without diagnosing root cause (e.g. render-graph `executor.rs` hit/miss counters).
+- **Cross-hardware & realistic-media gate**: Verify Windows non-NVIDIA export fallback (`EncodeBackend::WindowsAuto`), narrow-viewport (`1280×720` / 150% DPI) Motion timeline usability, and realistic multi-second 4K render/cache bounds alongside small synthetic fixtures.
 
 ## Boundaries & workflow
 

@@ -596,7 +596,7 @@ fn parse_cfg_attr(source: &str, i: usize) -> Option<(&str, usize)> {
 
 /// Removes `#[cfg(...test...)]` items (both `mod tests { ... }` and helper `#[cfg(test)] fn ... { ... }`)
 /// from comment-stripped Rust code while preserving production code that appears after them.
-fn strip_cfg_test_items(code: &str) -> String {
+pub(crate) fn strip_cfg_test_items(code: &str) -> String {
     let bytes = code.as_bytes();
     let n = bytes.len();
     let mut out = String::with_capacity(n);

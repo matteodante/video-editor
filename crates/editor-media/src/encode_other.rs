@@ -1,4 +1,5 @@
-use super::{EncodeBackend, EncodeCodec, EncodeSettings, Error, HwEncoderSpec, plain};
+use super::plan::{EncoderCandidate, software_candidate};
+use super::{EncodeBackend, EncodeCodec, EncodeSettings, Error, plain};
 use editor_ffmpeg_sys as ff;
 use std::ffi::c_void;
 
@@ -11,15 +12,10 @@ pub(super) unsafe fn encoder_surface_raw(frame: *mut ff::AVFrame) -> *mut c_void
     unsafe { (*frame).data[3] as *mut c_void }
 }
 
-pub(super) fn should_retry_with_software(_settings: &EncodeSettings) -> bool {
-    false
-}
-
-pub(super) fn select_hw_encoder(
-    backend: &EncodeBackend,
-    codec: EncodeCodec,
-) -> Result<Option<HwEncoderSpec>, Error> {
-    match (backend, codec) {
+pub(super) fn encoder_candidates(
+    settings: &EncodeSettings,
+) -> Result<Vec<EncoderCandidate>, Error> {
+    match (&settings.backend, settings.codec) {
         (
             EncodeBackend::VideoToolbox,
             EncodeCodec::HevcMain10
@@ -31,7 +27,7 @@ pub(super) fn select_hw_encoder(
             "create",
             "VideoToolbox hardware encode is only available on macOS",
         )),
-        _ => Ok(None),
+        _ => Ok(vec![software_candidate(settings.codec)?]),
     }
 }
 
@@ -57,7 +53,7 @@ pub(super) struct PlatformCodecSetup;
 pub(super) unsafe fn configure_codec_context(
     _codec: *mut ff::AVCodecContext,
     _settings: &EncodeSettings,
-    _encoder_name: &str,
+    _candidate: EncoderCandidate,
 ) -> PlatformCodecSetup {
     PlatformCodecSetup
 }

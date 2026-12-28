@@ -1,5 +1,7 @@
-use super::{EncodeBackend, EncodeCodec, EncodeSettings, Error, HwEncoderSpec, plain};
+use super::plan::{CandidateMode, EncoderCandidate, GpuVendor, windows_encoder_candidates};
+use super::{EncodeBackend, EncodeCodec, EncodeSettings, Error, plain};
 use editor_ffmpeg_sys as ff;
+use editor_types::Transfer;
 use std::ffi::c_void;
 
 /// Returns a pointer to `data[0]` (`ID3D11Texture2D`) followed by `data[1]` (array slice).
@@ -11,52 +13,31 @@ pub(super) unsafe fn encoder_surface_raw(frame: *mut ff::AVFrame) -> *mut c_void
     unsafe { (*frame).data.as_ptr() as *mut c_void }
 }
 
-/// For AV1 on Windows with NVENC, try hardware `av1_nvenc` first and fall back cleanly to `libsvtav1` software.
-pub(super) fn should_retry_with_software(settings: &EncodeSettings) -> bool {
-    matches!(settings.backend, EncodeBackend::Nvenc(_)) && settings.codec == EncodeCodec::Av1
-}
-
-/// Selects a Windows NVENC hardware encoder for `(backend, codec)`, or returns `Ok(None)` for software codecs.
-pub(super) fn select_hw_encoder(
-    backend: &EncodeBackend,
-    codec: EncodeCodec,
-) -> Result<Option<HwEncoderSpec>, Error> {
-    match (backend, codec) {
-        (EncodeBackend::Nvenc(_), EncodeCodec::HevcMain10) => Ok(Some((
-            "hevc_nvenc",
-            Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
-            ff::AVPixelFormat::AV_PIX_FMT_P010LE,
-        ))),
-        (EncodeBackend::Nvenc(_), EncodeCodec::H264Nv12) => Ok(Some((
-            "h264_nvenc",
-            Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
-            ff::AVPixelFormat::AV_PIX_FMT_NV12,
-        ))),
-        (EncodeBackend::Nvenc(_), EncodeCodec::Av1) => Ok(Some((
-            "av1_nvenc",
-            Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
-            ff::AVPixelFormat::AV_PIX_FMT_NV12,
-        ))),
-        (EncodeBackend::Nvenc(_), EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq) => Err(plain(
-            "create",
-            "Apple ProRes hardware encode is only available on macOS",
-        )),
-        (
-            EncodeBackend::VideoToolbox,
-            EncodeCodec::HevcMain10
-            | EncodeCodec::H264Nv12
-            | EncodeCodec::ProRes422
-            | EncodeCodec::ProRes422Hq
-            | EncodeCodec::ProRes4444,
-        ) => Err(plain(
+/// Plans the ordered Windows encoder fallback chain (NVENC / AMF D3D11 zero-copy, MediaFoundation
+/// hardware/software MFT, and compiled software codecs).
+pub(super) fn encoder_candidates(
+    settings: &EncodeSettings,
+) -> Result<Vec<EncoderCandidate>, Error> {
+    let is_hdr = matches!(settings.color.transfer, Transfer::Pq | Transfer::Hlg);
+    match &settings.backend {
+        EncodeBackend::WindowsAuto { vendor, .. } => {
+            windows_encoder_candidates(*vendor, settings.codec, is_hdr, true, true)
+        }
+        EncodeBackend::Nvenc(_) => {
+            let allow_cpu = settings.codec == EncodeCodec::Av1;
+            windows_encoder_candidates(GpuVendor::Nvidia, settings.codec, is_hdr, true, allow_cpu)
+        }
+        EncodeBackend::Software => {
+            windows_encoder_candidates(GpuVendor::Unknown, settings.codec, is_hdr, false, true)
+        }
+        EncodeBackend::VideoToolbox => Err(plain(
             "create",
             "VideoToolbox hardware encode is only available on macOS",
         )),
-        _ => Ok(None),
     }
 }
 
-/// Allocates a D3D11VA hardware device context on the shared engine device for NVENC.
+/// Allocates a D3D11VA hardware device context on the shared engine device for NVENC/AMF.
 ///
 /// # Safety
 /// Caller owns the returned `AVBufferRef` and must release it with `av_buffer_unref`.
@@ -64,7 +45,7 @@ pub(super) unsafe fn create_hw_device_ctx(
     backend: &EncodeBackend,
 ) -> Result<*mut ff::AVBufferRef, Error> {
     match backend {
-        EncodeBackend::Nvenc(shared) => {
+        EncodeBackend::Nvenc(shared) | EncodeBackend::WindowsAuto { device: shared, .. } => {
             // SAFETY: `shared` holds a valid COM reference to the multithread-protected D3D11 device.
             unsafe { crate::decode::d3d11_device_context(shared.clone()) }
         }
@@ -83,30 +64,61 @@ pub(super) unsafe fn create_hw_device_ctx(
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct PlatformCodecSetup;
 
-/// Applies Windows encoder-specific private options before `avcodec_open2` (explicit `h264_nvenc`
-/// private `level` option matching `(*codec).level`).
+/// Applies Windows encoder-specific options before `avcodec_open2`:
+/// - `h264_nvenc`: private `level` option matching `(*codec).level`.
+/// - `h264_amf` / `hevc_amf`: disables B-frames (`max_b_frames = 0`) for broad Radeon GPU
+///   compatibility and sets `profile=main10` for 10-bit `hevc_amf`.
+/// - `h264_mf` / `hevc_mf`: configures `hw_encoding=1|0`, disables B-frames (many MFTs reject
+///   `AVEncMPVDefaultBPictureCount`), and selects 8-bit `AV_PROFILE_HEVC_MAIN` for `hevc_mf`.
 ///
 /// # Safety
 /// `codec` must be a freshly allocated, unopened `AVCodecContext`.
 pub(super) unsafe fn configure_codec_context(
     codec: *mut ff::AVCodecContext,
     settings: &EncodeSettings,
-    encoder_name: &str,
+    candidate: EncoderCandidate,
 ) -> PlatformCodecSetup {
-    if settings.codec == EncodeCodec::H264Nv12 && encoder_name == "h264_nvenc" {
-        // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
-        unsafe {
-            let _ = super::io::set_priv_opt(
-                codec,
-                c"level",
-                super::io::h264_level_cstr((*codec).level),
-            );
+    // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
+    unsafe {
+        match candidate.name {
+            "h264_nvenc" if settings.codec == EncodeCodec::H264Nv12 => {
+                let _ = super::io::set_priv_opt(
+                    codec,
+                    c"level",
+                    super::io::h264_level_cstr((*codec).level),
+                );
+            }
+            "h264_amf" => {
+                (*codec).max_b_frames = 0;
+            }
+            "hevc_amf" => {
+                (*codec).max_b_frames = 0;
+                let _ = super::io::set_priv_opt(codec, c"profile", c"main10");
+            }
+            "h264_mf" => {
+                (*codec).max_b_frames = 0;
+                let hw = match candidate.mode {
+                    CandidateMode::MediaFoundationHw => c"1",
+                    CandidateMode::MediaFoundationSw | CandidateMode::Default => c"0",
+                };
+                let _ = super::io::set_priv_opt(codec, c"hw_encoding", hw);
+            }
+            "hevc_mf" => {
+                (*codec).profile = ff::AV_PROFILE_HEVC_MAIN as i32;
+                (*codec).max_b_frames = 0;
+                let hw = match candidate.mode {
+                    CandidateMode::MediaFoundationHw => c"1",
+                    CandidateMode::MediaFoundationSw | CandidateMode::Default => c"0",
+                };
+                let _ = super::io::set_priv_opt(codec, c"hw_encoding", hw);
+            }
+            _ => {}
         }
     }
     PlatformCodecSetup
 }
 
-/// No post-open DTS compensation is needed on Windows NVENC.
+/// No post-open DTS compensation is needed on Windows encoders.
 ///
 /// # Safety
 /// `codec` must be an opened `AVCodecContext`.
@@ -119,7 +131,7 @@ pub(super) unsafe fn post_open_video_dts_shift(
     0
 }
 
-/// No per-frame platform attachment hook is needed on Windows NVENC.
+/// No per-frame platform attachment hook is needed on Windows encoders.
 ///
 /// # Safety
 /// `codec` and `frame` must be live FFmpeg objects.

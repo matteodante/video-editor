@@ -2,40 +2,23 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from 'sonner'
-import type {
-  ExportSettings,
-  ExtendedExportSettings,
-  CompositionInputProps,
-  SubtitleExportMode,
-} from '@/types/export'
+import type { ExportSettings, ExtendedExportSettings, CompositionInputProps, SubtitleExportMode } from '@/types/export'
 import { useClientRender } from '../hooks/use-client-render'
 import { useExportDialogView } from '../hooks/use-export-dialog-view'
 import { useActiveMaster, useNativePresetCapabilities } from '@/studio/export/use-native-preset-capabilities'
-import {
-  buildRenderJob,
-  buildSegmentJobs,
-  rangesFromFixedDuration,
-  rangesFromMarkers,
-} from '../utils/build-render-job'
+import { buildRenderJob, buildSegmentJobs, rangesFromFixedDuration, rangesFromMarkers } from '../utils/build-render-job'
 import { useRenderQueueStore, type RenderJob } from '../stores/render-queue-store'
 import {
-  getActiveExportSequenceId,
-  getEffectiveCompositionsForExport,
-  getExportableSequence,
-  listExportableSequences,
-  type ExportableSequence,
+  getActiveExportSequenceId, getEffectiveCompositionsForExport, getExportableSequence,
+  listExportableSequences, type ExportableSequence,
 } from '@/features/export/deps/timeline-compositions'
 import { settleTimelineSnapshot } from '@/features/export/deps/timeline'
 import { useProjectStore } from '@/features/export/deps/projects'
 import { framesToSeconds } from '@/shared/utils/time-utils'
-import type { ExportPreflightResult } from '../utils/export-preflight'
-import { assessExportPreflight } from '../utils/export-preflight'
+import { assessExportPreflight, type ExportPreflightResult } from '../utils/export-preflight'
 import {
-  getDefaultVideoCodec,
-  estimateFileSize,
-  mapToClientSettings,
-  type ClientCodec,
-  type ClientVideoContainer,
+  getDefaultVideoCodec, estimateFileSize, mapToClientSettings, resolveVideoBitrate,
+  type ClientCodec, type ClientVideoContainer,
 } from '../deps/renderer'
 import { ExportDialogHeading } from './export-dialog-heading'
 import { ExportSettingsView } from './export-settings-view'
@@ -46,58 +29,28 @@ import { useBrokenMediaIds, useMediaMetadataById } from '../deps/media-library'
 import { useHdrCapabilities } from '../deps/settings'
 import { assessSmartCopyEligibility, type SmartCopyAssessment } from '../utils/smart-copy'
 import {
-  HDR_CODEC,
-  HDR_CONTAINER,
-  carriesHdr,
-  dynamicRangeOptions,
-  onlyAvailable,
-  type ExportDynamicRange,
+  HDR_CODEC, HDR_CONTAINER, carriesHdr, dynamicRangeOptions, onlyAvailable, type ExportDynamicRange,
 } from '../utils/export-dynamic-range'
-import { resolveVideoBitrate } from '../deps/renderer'
 import { detectTranscriptSubtitles, SUBTITLE_EXPORT_MODES } from '../utils/export-subtitles'
 import {
-  findDominantVideoMediaId,
-  getExportRange,
-  getQueueRange,
-  getSegmentWindow,
-  getTimelineDurationFrames,
-  hasInOutRange,
+  findDominantVideoMediaId, getExportRange, getQueueRange, getSegmentWindow, getTimelineDurationFrames, hasInOutRange,
 } from '../utils/export-range'
 import {
-  areExportActionsDisabled,
-  doesPreflightBlockExport,
-  resolveFallbackCodec,
-  resolveSupportedContainer,
+  areExportActionsDisabled, doesPreflightBlockExport, resolveFallbackCodec, resolveSupportedContainer,
 } from '../utils/export-capabilities'
 import {
-  EXPORT_PRESETS,
-  findActivePresetId,
-  getResolutionOptions,
-  getVideoCodecOptions,
-  getVideoContainerOptions,
-  scaledResolution,
-  type ExportPresetChoice,
+  EXPORT_PRESETS, findActivePresetId, getResolutionOptions, getVideoCodecOptions,
+  getVideoContainerOptions, scaledResolution, type ExportPresetChoice,
 } from '../utils/export-options'
 import {
-  getPilotPresets,
-  isPilotPresetId,
-  resolvePilotPreset,
-  shouldUseNoEditList,
-  type PresetContext,
+  getPilotPresets, isPilotPresetId, resolvePilotPreset, shouldUseNoEditList, type PresetContext,
 } from '@/studio/export/presets'
 import {
-  DELIVERY_PRESETS,
-  codecSupportsAlpha,
-  getDeliveryPreset,
-  isDeliveryPresetId,
-  type DeliveryPresetId,
-  type ExportAlphaMode,
+  DELIVERY_PRESETS, codecSupportsAlpha, getDeliveryPreset, isDeliveryPresetId,
+  type DeliveryPresetId, type ExportAlphaMode,
 } from '../utils/alpha-delivery'
 import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
-import {
-  dedupeRenderJobsFileNames,
-  prepareNativeQueueSpecs,
-} from '../utils/render-queue-enqueue'
+import { dedupeRenderJobsFileNames, prepareNativeQueueSpecs } from '../utils/render-queue-enqueue'
 
 export interface ExportDialogProps {
   open: boolean
@@ -109,21 +62,76 @@ function getDefaultCodecForFormat(format: 'mp4' | 'webm'): ExportSettings['codec
   return getDefaultVideoCodec(format)
 }
 
+export function buildExportPresetChoices(
+  presetContext: PresetContext,
+  nativeEncoder: boolean,
+): ExportPresetChoice[] {
+  const pilot = getPilotPresets(presetContext)
+  const hasSmallFile = pilot.some((p) => p.id === 'small-file')
+  return [
+    ...pilot,
+    ...(nativeEncoder ? DELIVERY_PRESETS.map(({ id, labelKey }) => ({ id, labelKey })) : []),
+    ...(hasSmallFile ? EXPORT_PRESETS.filter((p) => p.id !== 'small') : EXPORT_PRESETS),
+  ]
+}
+
+export function resolveSmartDefaultExport(params: {
+  sourceCodec?: string
+  items: ReadonlyArray<{ type: string; inputColor?: string }>
+  presetContext: PresetContext
+  width: number
+  height: number
+}): { container: ClientVideoContainer; settings: ExportSettings } {
+  const codec = (params.sourceCodec ?? '').toLowerCase()
+  const isProRes = /prores|^ap(ch|cn|cs|co|4h|4x)/.test(codec)
+  const isHevc = /hevc|h265|hvc1|hev1/.test(codec)
+  const hasLogInput = params.items.some(
+    (item) => item.type === 'video' && Boolean(item.inputColor) && item.inputColor !== 'none',
+  )
+  const preferredPilot = isProRes
+    ? resolvePilotPreset('master-prores', params.presetContext) ??
+      resolvePilotPreset('master-hevc-10bit', params.presetContext)
+    : isHevc || hasLogInput
+      ? resolvePilotPreset('master-hevc-10bit', params.presetContext)
+      : null
+  if (preferredPilot) {
+    return {
+      container: preferredPilot.container,
+      settings: { ...preferredPilot.settings, resolution: { width: params.width, height: params.height } },
+    }
+  }
+  return {
+    container: 'mp4',
+    settings: {
+      codec: isHevc || hasLogInput ? 'h265' : getDefaultCodecForFormat('mp4'),
+      quality: isHevc || hasLogInput ? 'high' : 'medium',
+      resolution: { width: params.width, height: params.height },
+      rateControl: 'auto',
+      smartCopy: true,
+    },
+  }
+}
+
 export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogProps) {
   const { t } = useTranslation()
-  const [selectedSequenceId, setSelectedSequenceId] = useState<string | null>(null)
+  const [selectedSequenceId, setSelectedSequenceId] = useState<string | null>(() =>
+    getActiveExportSequenceId(),
+  )
   const [sequenceOptions, setSequenceOptions] = useState<
     Array<{ id: string | null; name: string }>
   >([])
   const [exportable, setExportable] = useState<ExportableSequence>(() =>
-    getExportableSequence(null),
+    getExportableSequence(getActiveExportSequenceId()),
   )
+  const [openSyncToken, setOpenSyncToken] = useState(0)
+  const syncedOpenTokenRef = useRef(0)
   useEffect(() => {
     if (!open) return
     const id = getActiveExportSequenceId()
     setSelectedSequenceId(id)
     setSequenceOptions(listExportableSequences())
     setExportable(getExportableSequence(id))
+    setOpenSyncToken((token) => token + 1)
   }, [open])
   const handleSelectSequence = useCallback((id: string | null) => {
     setSelectedSequenceId(id)
@@ -162,6 +170,27 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   )
   const [alphaMode, setAlphaMode] = useState<ExportAlphaMode>('none')
   const wasOpenRef = useRef(false)
+  const userModifiedRef = useRef(false)
+  const appliedNativeSmartDefaultRef = useRef(false)
+
+  const handleSettingsChange = useCallback(
+    (next: ExportSettings | ((prev: ExportSettings) => ExportSettings)) => {
+      userModifiedRef.current = true
+      setSettings(next)
+    },
+    [],
+  )
+  const handleContainerChange = useCallback(
+    (next: ClientVideoContainer | ((prev: ClientVideoContainer) => ClientVideoContainer)) => {
+      userModifiedRef.current = true
+      setVideoContainer(next)
+    },
+    [],
+  )
+  const handleDynamicRangeChange = useCallback((next: ExportDynamicRange) => {
+    userModifiedRef.current = true
+    setDynamicRange(next)
+  }, [])
 
   const selectedDeliveryPreset = useMemo(
     () => getDeliveryPreset(selectedDeliveryPresetId),
@@ -231,14 +260,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
         sourceVideo,
       }),
     [
-      fps,
-      settings.codec,
-      settings.quality,
-      settings.rateControl,
-      settings.resolution.height,
-      settings.resolution.width,
-      settings.videoBitrate,
-      sourceVideo,
+      fps, settings.codec, settings.quality, settings.rateControl,
+      settings.resolution.height, settings.resolution.width, settings.videoBitrate, sourceVideo,
     ],
   )
 
@@ -269,21 +292,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       ? { ...assessment, eligible: false, reason: 'format-mismatch' }
       : assessment
   }, [
-    colorManaged,
-    fps,
-    hdr,
-    hasInOutPoints,
-    inPoint,
-    items,
-    keyframes,
-    outPoint,
-    previewClientSettings,
-    projectHeight,
-    projectWidth,
-    renderWholeProject,
-    sourceMedia,
-    tracks,
-    transitions,
+    colorManaged, fps, hdr, hasInOutPoints, inPoint, items, keyframes, outPoint,
+    previewClientSettings, projectHeight, projectWidth, renderWholeProject, sourceMedia, tracks, transitions,
   ])
 
   const smartCopyWillRun = settings.smartCopy !== false && smartCopyAssessment.eligible
@@ -339,13 +349,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     [fps, presetCapabilities, projectHeight, projectWidth, sourceMedia],
   )
   const presetChoices = useMemo<ExportPresetChoice[]>(
-    () => [
-      ...getPilotPresets(presetContext),
-      ...(presetCapabilities.nativeEncoder
-        ? DELIVERY_PRESETS.map(({ id, labelKey }) => ({ id, labelKey }))
-        : []),
-      ...EXPORT_PRESETS,
-    ],
+    () => buildExportPresetChoices(presetContext, presetCapabilities.nativeEncoder),
     [presetCapabilities.nativeEncoder, presetContext],
   )
 
@@ -368,6 +372,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   // A preset whose codec or format cannot carry HDR switches the export back to SDR.
   const applyPreset = (choice: ExportPresetChoice) => {
+    userModifiedRef.current = true
     if (isDeliveryPresetId(choice.id)) {
       const delivery = getDeliveryPreset(choice.id)
       if (!delivery) return
@@ -585,21 +590,25 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   }
 
   useEffect(() => {
-    if (open && !wasOpenRef.current) {
+    if (open && openSyncToken !== syncedOpenTokenRef.current) {
+      syncedOpenTokenRef.current = openSyncToken
+      userModifiedRef.current = false
+      appliedNativeSmartDefaultRef.current = presetCapabilities.nativeEncoder
+      const initial = resolveSmartDefaultExport({
+        sourceCodec: sourceMedia?.codec,
+        items,
+        presetContext,
+        width: projectWidth,
+        height: projectHeight,
+      })
       resetView()
-      setVideoContainer('mp4')
+      setVideoContainer(initial.container)
       setSubtitleMode('burn')
       setRenderWholeProject(false)
       setDynamicRange('sdr')
       setSelectedDeliveryPresetId(null)
       setAlphaMode('none')
-      setSettings({
-        codec: getDefaultCodecForFormat('mp4'),
-        quality: 'medium',
-        resolution: { width: projectWidth, height: projectHeight },
-        rateControl: 'auto',
-        smartCopy: true,
-      })
+      setSettings(initial.settings)
       resetState()
       setPreflight(null)
     }
@@ -611,7 +620,31 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     }
 
     wasOpenRef.current = open
-  }, [open, projectHeight, projectWidth, resetState, resetView])
+  }, [
+    items, open, openSyncToken, presetCapabilities.nativeEncoder, presetContext, projectHeight,
+    projectWidth, resetState, resetView, sourceMedia?.codec,
+  ])
+
+  useEffect(() => {
+    if (
+      !open ||
+      userModifiedRef.current ||
+      appliedNativeSmartDefaultRef.current ||
+      !presetCapabilities.nativeEncoder
+    ) {
+      return
+    }
+    appliedNativeSmartDefaultRef.current = true
+    const upgraded = resolveSmartDefaultExport({
+      sourceCodec: sourceMedia?.codec,
+      items,
+      presetContext,
+      width: projectWidth,
+      height: projectHeight,
+    })
+    setVideoContainer(upgraded.container)
+    setSettings(upgraded.settings)
+  }, [items, open, presetCapabilities.nativeEncoder, presetContext, projectHeight, projectWidth, sourceMedia?.codec])
 
   useEffect(() => {
     if (!open || view !== 'settings' || exportMode !== 'video') return
@@ -743,26 +776,10 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       cancelled = true
     }
   }, [
-    activeNativeCodec,
-    brokenMediaIds,
-    effectiveSubtitleMode,
-    exportMode,
-    exportRange.duration,
-    exportRange.end,
-    exportRange.start,
-    fps,
-    hasTranscriptSubtitles,
-    items,
-    open,
-    preflightComposition,
-    renderWholeProject,
-    settings,
-    smartCopyAssessment,
-    sourceVideo,
-    supportedVideoCodecs,
-    videoContainer,
-    videoSupportError,
-    view,
+    activeNativeCodec, brokenMediaIds, effectiveSubtitleMode, exportMode, exportRange.duration,
+    exportRange.end, exportRange.start, fps, hasTranscriptSubtitles, items, open, preflightComposition,
+    renderWholeProject, settings, smartCopyAssessment, sourceVideo, supportedVideoCodecs,
+    videoContainer, videoSupportError, view,
   ])
 
   const preflightBlocksExport = doesPreflightBlockExport(preflight)
@@ -820,7 +837,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
               dynamicRange: {
                 options: rangeOptions,
                 value: hdr ?? 'sdr',
-                onChange: setDynamicRange,
+                onChange: handleDynamicRangeChange,
               },
               alpha: {
                 supported: alphaSupported,
@@ -836,9 +853,9 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
               },
               format: {
                 settings,
-                setSettings,
+                setSettings: handleSettingsChange,
                 container: videoContainer,
-                setContainer: setVideoContainer,
+                setContainer: handleContainerChange,
                 containerOptions: videoContainerOptions,
                 codecOptions,
                 resolutionOptions,
@@ -847,13 +864,13 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
               },
               rateControl: {
                 settings,
-                setSettings,
+                setSettings: handleSettingsChange,
                 resolvedVideoBitrate,
                 sourceVideo,
               },
               smartCopy: {
                 settings,
-                setSettings,
+                setSettings: handleSettingsChange,
                 assessment: smartCopyAssessment,
                 willRun: smartCopyWillRun,
                 resolvedVideoBitrate,

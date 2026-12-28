@@ -12,6 +12,7 @@ interface PathVertexToolbarProps {
   showAllPathVertices: boolean
   maskEditingItemId: string | null
   selectedPathVertexIndices: readonly number[]
+  layerColumnWidth: number
   setAllPathVertexItemIds: Dispatch<SetStateAction<Set<string>>>
 }
 
@@ -32,6 +33,7 @@ function PathVertexToolbar({
   showAllPathVertices,
   maskEditingItemId,
   selectedPathVertexIndices,
+  layerColumnWidth,
   setAllPathVertexItemIds,
 }: PathVertexToolbarProps) {
   return (
@@ -41,7 +43,7 @@ function PathVertexToolbar({
     >
       <div
         className="flex items-center justify-between gap-2 border-r border-border px-2 text-[10px] text-muted-foreground"
-        style={{ width: LAYER_COLUMN_WIDTH }}
+        style={{ width: layerColumnWidth }}
       >
         <span>
           {getPathVertexSummary(
@@ -95,6 +97,7 @@ export interface MotionLayerPropertyRowsProps {
   propertyFilter: 'all' | 'keyframed'
   activeInlineCurve: InlineCurveState | null
   activeCompositionId: string
+  layerColumnWidth?: number
   selectItems: (itemIds: string[]) => void
   setInlineCurve: Dispatch<SetStateAction<InlineCurveState | null>>
   pause: () => void
@@ -135,6 +138,7 @@ export function MotionLayerPropertyRows({
   propertyFilter,
   activeInlineCurve,
   activeCompositionId,
+  layerColumnWidth = LAYER_COLUMN_WIDTH,
   selectItems,
   setInlineCurve,
   pause,
@@ -154,6 +158,7 @@ export function MotionLayerPropertyRows({
           showAllPathVertices={showAllPathVertices}
           maskEditingItemId={maskEditingItemId}
           selectedPathVertexIndices={selectedPathVertexIndices}
+          layerColumnWidth={layerColumnWidth}
           setAllPathVertexItemIds={setAllPathVertexItemIds}
         />
       ) : null}
@@ -162,6 +167,7 @@ export function MotionLayerPropertyRows({
           itemId={item.id}
           bands={textMotionBands}
           timeViewport={timeViewport}
+          layerColumnWidth={layerColumnWidth}
         />
       ) : null}
       <MotionDopesheetLanes
@@ -174,6 +180,7 @@ export function MotionLayerPropertyRows({
         canvas={canvas}
         propertyFilter={propertyFilter}
         timeViewport={timeViewport}
+        layerColumnWidth={layerColumnWidth}
         inlineCurveProperty={
           activeInlineCurve?.itemId === item.id ? activeInlineCurve.property : null
         }

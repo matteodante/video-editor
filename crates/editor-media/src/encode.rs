@@ -7,7 +7,10 @@ use std::ptr;
 
 #[path = "encode_io.rs"]
 mod io;
+#[path = "encode_plan.rs"]
+mod plan;
 pub use io::{replace_file_atomically, temp_export_path};
+pub use plan::GpuVendor;
 
 #[cfg(target_os = "macos")]
 #[path = "encode_macos.rs"]
@@ -18,12 +21,6 @@ mod platform;
 #[cfg(windows)]
 #[path = "encode_windows.rs"]
 mod platform;
-
-type HwEncoderSpec = (
-    &'static str,
-    Option<ff::AVPixelFormat::Type>,
-    ff::AVPixelFormat::Type,
-);
 
 pub(super) fn err(op: &'static str, code: i32) -> Error {
     let mut buf = [0 as libc::c_char; 256];
@@ -128,6 +125,11 @@ pub enum EncodeBackend {
     VideoToolbox,
     #[cfg(windows)]
     Nvenc(crate::decode::D3d11Device),
+    #[cfg(windows)]
+    WindowsAuto {
+        device: crate::decode::D3d11Device,
+        vendor: GpuVendor,
+    },
     Software,
 }
 
@@ -547,17 +549,23 @@ impl VideoEncoder {
             ));
         }
         crate::decode::checked_build()?;
-        if platform::should_retry_with_software(settings) {
-            match Self::create_inner(path, settings, hdr10, alpha_mode) {
+        let candidates = platform::encoder_candidates(settings)?;
+        let mut failures = Vec::new();
+        for candidate in &candidates {
+            match Self::create_inner(path, settings, hdr10, alpha_mode, *candidate) {
                 Ok(enc) => return Ok(enc),
-                Err(_) => {
-                    let mut sw_settings = settings.clone();
-                    sw_settings.backend = EncodeBackend::Software;
-                    return Self::create_inner(path, &sw_settings, hdr10, alpha_mode);
+                Err(e) => {
+                    if candidates.len() == 1 {
+                        return Err(e);
+                    }
+                    failures.push(format!("{}: {e}", candidate.label()));
                 }
             }
         }
-        Self::create_inner(path, settings, hdr10, alpha_mode)
+        Err(plain(
+            "create",
+            format!("no video encoder opened (tried {})", failures.join("; ")),
+        ))
     }
 
     fn create_inner(
@@ -565,6 +573,7 @@ impl VideoEncoder {
         settings: &EncodeSettings,
         hdr10: Option<Hdr10Metadata>,
         alpha_mode: AlphaMode,
+        candidate: plan::EncoderCandidate,
     ) -> Result<Self, Error> {
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain("create", "path has a NUL"))?;
@@ -616,39 +625,9 @@ impl VideoEncoder {
             if r < 0 || enc.output.is_null() {
                 return Err(err("avformat_alloc_output_context2", r));
             }
-            let (encoder_name, hw_format, ff_sw_pix) = match platform::select_hw_encoder(
-                &settings.backend,
-                settings.codec,
-            )? {
-                Some(hw) => hw,
-                None => match settings.codec {
-                    EncodeCodec::ProRes4444 => (
-                        "prores_ks",
-                        None,
-                        ff::AVPixelFormat::AV_PIX_FMT_YUVA444P10LE,
-                    ),
-                    EncodeCodec::WebmVp9Alpha => {
-                        ("libvpx-vp9", None, ff::AVPixelFormat::AV_PIX_FMT_YUVA420P)
-                    }
-                    EncodeCodec::DnxHrHq => ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P),
-                    EncodeCodec::DnxHrHqx => {
-                        ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P10LE)
-                    }
-                    EncodeCodec::DnxHr444 => {
-                        ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV444P10LE)
-                    }
-                    EncodeCodec::Av1 => ("libsvtav1", None, ff::AVPixelFormat::AV_PIX_FMT_YUV420P),
-                    EncodeCodec::HevcMain10
-                    | EncodeCodec::H264Nv12
-                    | EncodeCodec::ProRes422
-                    | EncodeCodec::ProRes422Hq => {
-                        return Err(plain(
-                            "create",
-                            "software backend is only used for ProRes 4444, WebM VP9 alpha, DNxHR, and AV1",
-                        ));
-                    }
-                },
-            };
+            let encoder_name = candidate.name;
+            let hw_format = candidate.hw_pix_fmt;
+            let ff_sw_pix = candidate.sw_pix_fmt;
             enc.encoder_name = encoder_name.to_string();
             enc.sw_pix_fmt = ff_sw_pix;
             let name = CString::new(encoder_name)
@@ -804,7 +783,7 @@ impl VideoEncoder {
                     settings.bit_rate,
                 );
             }
-            let platform_setup = platform::configure_codec_context(c, settings, encoder_name);
+            let platform_setup = platform::configure_codec_context(c, settings, candidate);
             let r = ff::avcodec_open2(c, codec, ptr::null_mut());
             if r < 0 {
                 return Err(err("avcodec_open2", r));
@@ -1603,6 +1582,9 @@ unsafe fn pack_rgba_f32_into_frame(
                         v_row[cx] = c10_limited(0.5 * (cr0 + cr1));
                     }
                 }
+            }
+            F::AV_PIX_FMT_NV12 => {
+                plan::pack_nv12_into_avframe(frame, rgba, width, height, alpha_mode);
             }
             F::AV_PIX_FMT_BGRA => {
                 let stride = (*frame).linesize[0] as usize;

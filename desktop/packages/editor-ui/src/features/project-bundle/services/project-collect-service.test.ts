@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostBridge, ProjectCollectRequest, ProjectCollectSummary } from '@editor/host-bridge'
 import { COLLECT_HANDLE_PRESETS, collectProjectToFolder } from './project-collect-service'
 import { runBundleExport } from '../components/bundle-export-dialog'
+import { getBundleExtension, getSnapshotJsonExtension, isSupportedBundleFilename } from '../types/bundle'
+import { getEditorExtensions, setEditorExtensions } from '@/extensions'
 
 vi.mock('@/infrastructure/storage', () => ({
   getProject: vi.fn(async (id: string) => ({
@@ -118,7 +120,7 @@ describe('project-collect-service', () => {
       onStageChange: (stage) => stages.push(stage),
     })
     expect(stages).toEqual(['saving', 'exporting'])
-    expect(bundle.filename).toBe('Test_Project.freecut.zip')
+    expect(bundle.filename).toBe('Test_Project.veproj.zip')
     expect(bundle.size).toBeGreaterThan(0)
     expect(bundle.mediaCount).toBe(2)
     expect(writeSpy).not.toHaveBeenCalled()
@@ -202,7 +204,7 @@ describe('project-collect-service', () => {
         throw workspaceNotOwned
       },
     })
-    expect(roBundle.filename).toBe('Test_Project.freecut.zip')
+    expect(roBundle.filename).toBe('Test_Project.veproj.zip')
 
     const roCollected = await collectProjectToFolder({
       projectId: 'p1',
@@ -215,5 +217,26 @@ describe('project-collect-service', () => {
     })
     expect(roCollected).toEqual(summary)
     expect(JSON.parse(collectCalls[1]!.projectJson).id).toBe('p1')
+  })
+
+  it('derives exported bundle and snapshot extensions from the host brand while accepting legacy bundles', async () => {
+    const prev = getEditorExtensions()
+    try {
+      setEditorExtensions({
+        ...prev,
+        brand: { appName: 'Acme Studio', mcpServerName: 'acmestudio' },
+      })
+      expect(getBundleExtension()).toBe('.acmestudio.zip')
+      expect(getSnapshotJsonExtension()).toBe('.acmestudio.json')
+      expect(isSupportedBundleFilename('clip.acmestudio.zip')).toBe(true)
+      expect(isSupportedBundleFilename('clip.veproj.zip')).toBe(true)
+      expect(isSupportedBundleFilename('clip.freecut.zip')).toBe(true)
+      expect(isSupportedBundleFilename('clip.txt')).toBe(false)
+
+      const branded = await runBundleExport({ projectId: 'p1' })
+      expect(branded.filename).toBe('Test_Project.acmestudio.zip')
+    } finally {
+      setEditorExtensions(prev)
+    }
   })
 })

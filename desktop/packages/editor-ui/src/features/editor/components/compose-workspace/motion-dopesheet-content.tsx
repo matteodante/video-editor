@@ -583,6 +583,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   timeViewport,
   inlineCurveProperty,
   paneMode = 'lanes',
+  layerColumnWidth,
   disabled = false,
   onSelectItem,
   onInlineCurveChange,
@@ -1720,7 +1721,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
           }}
           visualizationMode={paneMode === 'graph' ? 'graph' : 'dopesheet'}
           presentation="lanes"
-          propertyColumnWidth={paneMode === 'graph' ? 0 : LAYER_COLUMN_WIDTH}
+          propertyColumnWidth={paneMode === 'graph' ? 0 : (layerColumnWidth ?? LAYER_COLUMN_WIDTH)}
           timelineGridDivisions={paneMode === 'lanes' ? RULER_DIVISIONS : undefined}
           singleCurveMode
           selectedCurveVisibleExternally={paneMode === 'lanes' && inlineCurveProperty !== null}

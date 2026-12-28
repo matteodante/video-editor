@@ -1181,7 +1181,7 @@ function sdkMethodMatchesCategory(method, category) {
     case 'color':
       return method.namespace === 'looks' || /colorprofile|look|dlog/.test(full)
     case 'stabilization':
-      return /stabilization|framing|gyroflow|horizon/.test(full)
+      return /stabilization|framing|horizon/.test(full)
     case 'shadow':
       return /shadow/.test(full)
     case 'effects':

@@ -217,12 +217,14 @@ export function formatFrameTime(frame: number, fps: number): string {
 
 export interface MotionTimeViewportControllerDeps {
   layerColumnWidth: number
+  getLayerColumnWidth?: () => number
   getDurationInFrames: () => number
   getTimeViewport: () => MotionTimeViewport
   preparePreview: () => void
   previewViewport: (viewport: MotionTimeViewport) => void
   commitViewport: (viewport: MotionTimeViewport, roundToFrames?: boolean) => void
   getScrollArea: () => HTMLElement | null
+  getRulerSurface?: () => HTMLElement | null
 }
 
 type WheelNavigation =
@@ -236,17 +238,35 @@ function resolveTimelinePane(
   event: WheelEvent,
   scrollArea: HTMLElement,
   layerColumnWidth: number,
+  rulerSurface?: HTMLElement | null,
 ): { timelineLeft: number; timelineWidth: number; isTimelinePane: boolean } {
-  const rect = scrollArea.getBoundingClientRect()
-  const timelineLeft = rect.left + layerColumnWidth
-  const measuredTimelineWidth = scrollArea.clientWidth - layerColumnWidth
+  const scrollRect = scrollArea.getBoundingClientRect()
+  const ruler =
+    rulerSurface ?? scrollArea.querySelector<HTMLElement>('[data-motion-ruler-surface]')
+  const rulerRect = ruler?.getBoundingClientRect()
+  if (rulerRect && rulerRect.width > 0) {
+    const visibleTimelineLeft =
+      scrollRect.width > 0 ? Math.max(scrollRect.left, rulerRect.left) : rulerRect.left
+    return {
+      timelineLeft: rulerRect.left,
+      timelineWidth: Math.max(1, rulerRect.width),
+      isTimelinePane: event.clientX >= visibleTimelineLeft,
+    }
+  }
+  const scrollLeft = scrollArea.scrollLeft || 0
+  const contentWidth = Math.max(
+    scrollArea.scrollWidth || 0,
+    scrollArea.clientWidth || 0,
+    scrollRect.width,
+  )
+  const timelineLeft = scrollRect.left + layerColumnWidth - scrollLeft
+  const timelineWidth = Math.max(1, contentWidth - layerColumnWidth)
+  const visibleTimelineLeft =
+    scrollRect.width > 0 ? Math.max(scrollRect.left, timelineLeft) : timelineLeft
   return {
     timelineLeft,
-    timelineWidth: Math.max(
-      1,
-      measuredTimelineWidth > 0 ? measuredTimelineWidth : rect.right - timelineLeft,
-    ),
-    isTimelinePane: event.clientX >= timelineLeft,
+    timelineWidth,
+    isTimelinePane: event.clientX >= visibleTimelineLeft,
   }
 }
 
@@ -279,16 +299,17 @@ function resolveWheelNavigation(input: {
   event: WheelEvent
   panAxis: 'x' | 'y' | null
   scrollArea: HTMLElement
+  rulerSurface?: HTMLElement | null
   layerColumnWidth: number
   durationInFrames: number
 }): WheelNavigation {
-  const { event, panAxis, scrollArea, layerColumnWidth, durationInFrames } = input
+  const { event, panAxis, scrollArea, rulerSurface, layerColumnWidth, durationInFrames } = input
   const isZoomGesture = event.ctrlKey || event.metaKey
   const isVerticalScrollGesture = event.altKey && !isZoomGesture
   const panGesture = getMotionTimelinePanGesture(event, panAxis)
   if (!isZoomGesture && !isVerticalScrollGesture && panGesture === null) return { kind: 'ignore' }
   if (isVerticalScrollGesture) return { kind: 'vertical', scrollDelta: event.deltaY || event.deltaX }
-  const pane = resolveTimelinePane(event, scrollArea, layerColumnWidth)
+  const pane = resolveTimelinePane(event, scrollArea, layerColumnWidth, rulerSurface)
   if (!pane.isTimelinePane) return { kind: 'consume' }
   if (panGesture !== null) {
     return {
@@ -382,7 +403,8 @@ export function createMotionTimeViewportController(
       event,
       panAxis,
       scrollArea,
-      layerColumnWidth: deps.layerColumnWidth,
+      rulerSurface: deps.getRulerSurface?.() ?? null,
+      layerColumnWidth: deps.getLayerColumnWidth?.() ?? deps.layerColumnWidth,
       durationInFrames,
     })
     if (navigation.kind === 'ignore') return

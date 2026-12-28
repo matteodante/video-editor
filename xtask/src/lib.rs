@@ -316,8 +316,10 @@ pub fn package_rel_dir(package: &Value, root: &Path) -> PathBuf {
 
 mod boundaries;
 mod checks;
+mod invariants;
 pub use boundaries::*;
 pub use checks::*;
+pub use invariants::*;
 
 pub const MAX_RUST_FILE_LINES: usize = 900;
 pub const MAX_LARGE_RUST_FILE_CAPS: usize = 76;
@@ -445,6 +447,11 @@ pub fn allowlist_cap_problems() -> Vec<String> {
             "LARGE_RUST_FILE_CAPS",
             LARGE_RUST_FILE_CAPS.len(),
             MAX_LARGE_RUST_FILE_CAPS,
+        ),
+        check_allowlist_cap(
+            "FREECUT_FILENAME_ALLOWLIST",
+            FREECUT_FILENAME_ALLOWLIST.len(),
+            MAX_FREECUT_FILENAME_ALLOWLIST,
         ),
     ]
     .into_iter()

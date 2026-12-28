@@ -10,6 +10,7 @@ import {
 import { getProject, getProjectMediaIds } from '@/infrastructure/storage'
 import { importMediaLibraryService } from '@/features/project-bundle/deps/media-library'
 import { computeSnapshotChecksum, sanitizeDownloadFilename } from './pure-utils'
+import { getSnapshotJsonExtension } from '../types/bundle'
 
 const APP_VERSION = '1.0.0'
 
@@ -116,7 +117,7 @@ export function downloadSnapshotJson(snapshot: ProjectSnapshot, filename?: strin
   const safeName = sanitizeDownloadFilename(filename || snapshot.project.name)
   const a = document.createElement('a')
   a.href = url
-  a.download = `${safeName}.freecut.json`
+  a.download = `${safeName}${getSnapshotJsonExtension()}`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)

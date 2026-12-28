@@ -94,8 +94,8 @@ import {
   type StreamInfo,
   type ViewportKey,
 } from '@editor/host-bridge'
-
 import { withLocalModelPacks, type LocalPackOptions } from './local-model-packs'
+import { acquireSingleInstanceLock } from './single-instance'
 
 export interface DesktopShellOptions extends LocalPackOptions, OperationPolicy {
   readonly appTitle: string
@@ -120,6 +120,7 @@ export interface DesktopShellOptions extends LocalPackOptions, OperationPolicy {
   readonly developmentExamples?: string
   readonly enableAgentSetupMenu?: boolean
   readonly windowsAppUserModelId?: string
+  readonly onProcessCrash?: (info: { kind: 'engine' | 'renderer' | 'child'; reason: string; exitCode?: number; detail?: string }) => void
 }
 
 function findAgentSetupScript(uiDir: string): string | null {
@@ -164,7 +165,7 @@ function installApplicationMenu(win: BrowserWindow, uiDir: string): void {
         const summary = stdout.trim()
         const detail = uninstall
           ? summary || 'Removed Video Editor MCP entries and skill files.'
-          : `${summary ? `${summary}\n\n` : ''}Restart Claude or Cursor to load the video-editor tools.`
+          : `${summary ? `${summary}\n\n` : ''}Restart Claude, Cursor, or Codex to load the video-editor tools.`
         if (targetWin) {
           void dialog.showMessageBox(targetWin, {
             type: 'info',
@@ -189,7 +190,7 @@ function installApplicationMenu(win: BrowserWindow, uiDir: string): void {
       label: 'AI Agents',
       submenu: [
         {
-          label: 'Connect Claude & Cursor (MCP + Skill)',
+          label: 'Connect Claude, Cursor & Codex (MCP + Skill)',
           click: () => runAgentSetup(false),
         },
         {
@@ -209,13 +210,11 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   const baseMediaMap = options.mediaMap ?? {}
 
   const userDataOverride = process.env.EDITOR_USER_DATA
-  if (userDataOverride) {
-    app.setPath('userData', path.resolve(userDataOverride))
-  }
+  if (userDataOverride) app.setPath('userData', path.resolve(userDataOverride))
   app.setName(options.appTitle)
-  if (process.platform === 'win32' && options.windowsAppUserModelId) {
-    app.setAppUserModelId(options.windowsAppUserModelId)
-  }
+  if (process.platform === 'win32' && options.windowsAppUserModelId) app.setAppUserModelId(options.windowsAppUserModelId)
+  let mainWin: BrowserWindow | null = null
+  if (!acquireSingleInstanceLock({ app, getMainWindow: () => mainWin })) return
 
   if (options.offlineOnly) app.commandLine.appendSwitch('disable-background-networking')
   app.commandLine.appendSwitch('force-high-performance-gpu')
@@ -242,27 +241,31 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   let workspaceIpc: { dispose(): void } | null = null
   let liveLog: LiveLog | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
-  const stopWatchdog = () => {
-    if (watchdogTimer !== null) {
-      clearInterval(watchdogTimer)
-      watchdogTimer = null
-    }
+  let appShuttingDown = false
+  const reportCrash: NonNullable<DesktopShellOptions['onProcessCrash']> = (info) => {
+    if (appShuttingDown) return
+    try { options.onProcessCrash?.(info) } catch {}
+  }
+  const stopWatchdog = () => { if (watchdogTimer !== null) { clearInterval(watchdogTimer); watchdogTimer = null } }
+  const disposeShellControllers = () => {
+    stopWatchdog()
+    workspaceIpc?.dispose(); workspaceIpc = null
+    pluginWindows?.dispose(); pluginWindows = null
+    secondMonitor?.dispose(); secondMonitor = null
   }
 
+  app.on('before-quit', () => { appShuttingDown = true })
   app.on('child-process-gone', (_e, details) => {
-    if (details.type !== 'GPU') return
-    const released = host?.releaseFramesHeldByGpuProcess() ?? 0
-    liveLog?.write('main', 'gpu_process_gone', { reason: details.reason, exitCode: details.exitCode, released }, 'warn')
+    const released = details.type === 'GPU' ? host?.releaseFramesHeldByGpuProcess() ?? 0 : null
+    if (released !== null) liveLog?.write('main', 'gpu_process_gone', { reason: details.reason, exitCode: details.exitCode, released }, 'warn')
+    if (details.reason === 'clean-exit') return
+    if (details.type === 'Utility' && details.serviceName === 'node.mojom.NodeService') return
+    reportCrash({ kind: 'child', reason: details.reason, exitCode: details.exitCode, detail: details.serviceName ? `${details.type}:${details.serviceName}` : details.type })
   })
 
   app.on('window-all-closed', () => {
-    stopWatchdog()
-    workspaceIpc?.dispose()
-    workspaceIpc = null
-    pluginWindows?.dispose()
-    pluginWindows = null
-    secondMonitor?.dispose()
-    secondMonitor = null
+    appShuttingDown = true
+    disposeShellControllers()
     liveLog?.write('main', 'session.closing')
     void Promise.resolve(host?.closeAndShutdown()).finally(() => {
       liveLog?.write('main', 'session.closed')
@@ -351,6 +354,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         backgroundThrottling: false,
       },
     })
+    mainWin = win
     const windowOpenHandler = createWindowOpenHandler({
       appScheme: options.scheme,
       preloadPath: options.preloadPath,
@@ -444,6 +448,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
       onCrash: (info) => {
         liveLog?.write('worker', 'crash', { ...info }, 'error')
+        reportCrash({ kind: 'engine', reason: 'worker-crashed', exitCode: info.exitCode, detail: 'engine-worker' })
       },
       onRecovered: (info) => {
         liveLog?.write('worker', 'recovered', { ...info }, 'info')
@@ -772,6 +777,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     win.webContents.on('render-process-gone', (_e, details) => {
       liveLog?.write('renderer', 'render_process_gone', { reason: details.reason, exitCode: details.exitCode }, 'error')
+      if (details.reason !== 'clean-exit') reportCrash({ kind: 'renderer', reason: details.reason, exitCode: details.exitCode })
       if (process.env.EDITOR_SMOKE === '1') {
         console.error(`[smoke] renderer crashed: ${details.reason}`)
         app.exit(1)
@@ -845,20 +851,13 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         })
     }, 1000)
     watchdogTimer.unref()
-    win.on('closed', () => {
-      stopWatchdog()
-      workspaceIpc?.dispose()
-      workspaceIpc = null
-      pluginWindows?.dispose()
-      pluginWindows = null
-      secondMonitor?.dispose()
-      secondMonitor = null
-    })
+    win.on('closed', disposeShellControllers)
 
     await win.loadURL(`${options.scheme}://app${options.startRoute ?? '/projects'}`)
 
     if (process.env.EDITOR_SMOKE === '1') {
       await new Promise((r) => setTimeout(r, 1500))
+      appShuttingDown = true
       stopWatchdog()
       const report = await host.closeAndShutdown()
       liveLog?.write('main', 'smoke.done', { smokeErrors, report })

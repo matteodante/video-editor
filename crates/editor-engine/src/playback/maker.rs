@@ -9,8 +9,8 @@ use crate::render_graph::multicam::{
 };
 use crate::render_graph::{Scene3dViewOptions, TwoTierNodeCache};
 use crate::scene::{
-    ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place, resolve_shadow_piece_path,
-    shadow_piece_at, shadow_piece_cache_key,
+    ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, VideoStageRequest, place,
+    resolve_shadow_piece_path, shadow_piece_at, shadow_piece_cache_key,
 };
 use crate::video::{PrefetchLayer, PrefetchOutcome, PrewarmRequest, PrewarmStats, Videos};
 use editor_core::lottie::LottieTiming;
@@ -130,6 +130,10 @@ pub trait Maker {
     fn set_proxies(&mut self, _proxies: HashMap<String, PathBuf>) {}
     fn set_camera_view(&mut self, _options: Scene3dViewOptions) {}
     fn set_multicam_view(&mut self, _layout: Option<MulticamGridLayout>) {}
+    fn set_play_mode(&mut self, _playing: bool) {}
+    fn used_play_downscale(&self) -> bool {
+        false
+    }
     fn reprioritize_stage_prewarms(&mut self, _playhead: i64) {}
     fn ram_hashes(&self) -> Option<Vec<u64>> {
         None
@@ -199,22 +203,14 @@ pub(super) struct ProjectMaker<'a> {
     pub(super) svg_cache: crate::svg_targets::SvgRasterCache,
     pub(super) offline_slate: (Rc<Picture>, (u32, u32)),
     pub(super) size: (u32, u32),
-    /// The project's colour management, rebuilt when its settings change.
     pub(super) color: Option<Arc<ColorKit>>,
-    /// The last colour management settings that failed to load, so playback stays in unmanaged
-    /// fallback without retrying or re-logging on every update until the settings change.
     pub(super) failed_color: Option<editor_core::project::ColorManagement>,
-    /// Shared playback diagnostics (receives structured colour-config fallback warnings).
     pub(super) shared: Option<&'a Shared>,
-    /// What a colour-managed project's frames are rendered for: PQ when the viewport shows HDR and the config has a
-    /// PQ display, else the project's SDR display.
     pub(super) output: OutputTarget,
-    /// The viewport shows extended range (a `Rgba16Float` presenter), so a colour-managed project renders PQ for it.
     pub(super) hdr_view: bool,
-    /// Active 3D multi-camera view options (`ActiveCamera` by default).
     pub(super) camera_view: Scene3dViewOptions,
-    /// When `Some`, renders the active multicam sequence as a 2x2 or 3x3 grid via `render_multicam_grid_into`.
     pub(super) multicam_layout: Option<MulticamGridLayout>,
+    pub(super) playing_mode: bool,
 }
 
 impl ProjectMaker<'_> {
@@ -351,16 +347,10 @@ impl Maker for ProjectMaker<'_> {
                         self.picture_svg_targets.remove(&id);
                     }
                 } else {
-                    self.svg_cache.invalidate_media(&id);
-                    self.pictures.remove(&id);
-                    self.picture_paths.remove(&id);
-                    self.picture_svg_targets.remove(&id);
+                    self.remove_picture(&id);
                 }
             } else {
-                self.svg_cache.invalidate_media(&id);
-                self.pictures.remove(&id);
-                self.picture_paths.remove(&id);
-                self.picture_svg_targets.remove(&id);
+                self.remove_picture(&id);
                 video_files.insert(id, file);
             }
         }
@@ -373,10 +363,7 @@ impl Maker for ProjectMaker<'_> {
             .cloned()
             .collect();
         for id in removed {
-            self.svg_cache.invalidate_media(&id);
-            self.picture_paths.remove(&id);
-            self.pictures.remove(&id);
-            self.picture_svg_targets.remove(&id);
+            self.remove_picture(&id);
         }
         let svg_rescaled: Vec<(String, PathBuf)> = self
             .picture_paths
@@ -402,21 +389,9 @@ impl Maker for ProjectMaker<'_> {
         }
         self.lotties.add_files(&video_files);
         self.videos.add_files(video_files);
-        if let Some(provider) = &self.stage_provider {
-            let prewarms = collect_stage_prewarms(
-                &project,
-                &self.videos.original_files_snapshot(),
-                self.last_prewarm_playhead,
-            );
-            if prewarms != self.last_prewarms {
-                if !prewarms.is_empty() {
-                    provider.prewarm_video_stages(&prewarms);
-                }
-                self.last_prewarms = prewarms;
-            }
-        }
         self.project = project;
         self.revision = revision;
+        self.sync_stage_prewarms(self.last_prewarm_playhead);
         self.sync_color()
     }
 
@@ -433,32 +408,23 @@ impl Maker for ProjectMaker<'_> {
         self.multicam_layout = layout;
     }
 
+    fn set_play_mode(&mut self, playing: bool) {
+        self.playing_mode = playing;
+    }
+
+    fn used_play_downscale(&self) -> bool {
+        self.videos.has_play_downscale()
+    }
+
     fn reprioritize_stage_prewarms(&mut self, playhead: i64) {
         self.last_prewarm_playhead = playhead;
-        let Some(provider) = &self.stage_provider else {
-            return;
-        };
-        let prewarms = collect_stage_prewarms(
-            &self.project,
-            &self.videos.original_files_snapshot(),
-            playhead,
-        );
-        if prewarms != self.last_prewarms {
-            if !prewarms.is_empty() {
-                provider.prewarm_video_stages(&prewarms);
-            }
-            self.last_prewarms = prewarms;
-        }
+        self.sync_stage_prewarms(playhead);
     }
 
     fn ram_hashes(&self) -> Option<Vec<u64>> {
         let mut effective_media = self.picture_paths.clone();
-        for (id, path) in self.videos.original_files_snapshot() {
-            effective_media.insert(id, path);
-        }
-        for (id, path) in self.videos.proxies_snapshot() {
-            effective_media.insert(id, path);
-        }
+        effective_media.extend(self.videos.original_files_snapshot());
+        effective_media.extend(self.videos.proxies_snapshot());
         Some(
             self.project
                 .visual_frame_hashes(self.size, &effective_media),
@@ -481,6 +447,30 @@ impl Maker for ProjectMaker<'_> {
 impl ProjectMaker<'_> {
     pub(super) fn kits(&self) -> &ProjectKits {
         self.switched.as_deref().unwrap_or(self.kits)
+    }
+
+    fn remove_picture(&mut self, id: &str) {
+        self.svg_cache.invalidate_media(id);
+        self.pictures.remove(id);
+        self.picture_paths.remove(id);
+        self.picture_svg_targets.remove(id);
+    }
+
+    fn sync_stage_prewarms(&mut self, playhead: i64) {
+        let Some(provider) = &self.stage_provider else {
+            return;
+        };
+        let prewarms = collect_stage_prewarms(
+            &self.project,
+            &self.videos.original_files_snapshot(),
+            playhead,
+        );
+        if prewarms != self.last_prewarms {
+            if !prewarms.is_empty() {
+                provider.prewarm_video_stages(&prewarms);
+            }
+            self.last_prewarms = prewarms;
+        }
     }
 
     fn collect_prefetch_layers(&self, frame: i64) -> Vec<PrefetchLayer> {
@@ -557,6 +547,16 @@ impl ProjectMaker<'_> {
         }
         let kits = self.kits();
         kits.compositor.pool().advance_frame();
+        if self.playing_mode && self.multicam_layout.is_none() {
+            self.videos
+                .set_play_target_sizes(super::collect_play_video_target_sizes(
+                    &self.project,
+                    n as i64,
+                    self.size,
+                ));
+        } else {
+            self.videos.clear_play_target_sizes();
+        }
         if let Some(layout) = self.multicam_layout
             && self.try_render_multicam(encoder, n as i64, picture, layout, &kits.compositor)?
         {
@@ -565,19 +565,17 @@ impl ProjectMaker<'_> {
             }
             return Ok(RenderOutcome::Rendered);
         }
-        // Only stills need interruptible decoding. Playback and RAM preview
-        // already advance their streams sequentially.
-        if cancelable {
-            let prefetch = self.collect_prefetch_layers(n as i64);
-            if (!prefetch.is_empty()
-                && self
-                    .videos
-                    .prefetch_layers(encoder, &prefetch, is_cancelled)
-                    == PrefetchOutcome::Cancelled)
-                || is_cancelled()
-            {
-                return Ok(RenderOutcome::Cancelled);
-            }
+        // Parallel prefetch runs for interruptible stills and multi-layer playback frames.
+        let prefetch = self.collect_prefetch_layers(n as i64);
+        if (cancelable || prefetch.len() >= 2)
+            && !prefetch.is_empty()
+            && (self
+                .videos
+                .prefetch_layers(encoder, &prefetch, is_cancelled)
+                == PrefetchOutcome::Cancelled
+                || is_cancelled())
+        {
+            return Ok(RenderOutcome::Cancelled);
         }
         let videos = self.videos;
         let frames =
@@ -631,7 +629,7 @@ impl ProjectMaker<'_> {
             pin: Some(&kits.pin),
             video: Some(&kit),
             media_paths: Some(&media_paths),
-            node_cache: Some(&self.node_cache),
+            node_cache: (!self.videos.has_play_downscale()).then_some(&self.node_cache),
             svg_cache: Some(&self.svg_cache),
             color: self.color.as_deref(),
         };
@@ -798,7 +796,7 @@ impl ProjectMaker<'_> {
         }
         let upcoming = self
             .project
-            .upcoming_video_clips(frame, lookahead_frames, 2);
+            .upcoming_video_clips(frame, lookahead_frames, 4);
         let orig_lookup = |id: &str| self.videos.original_path(id);
         for c in upcoming {
             if let Some(piece) = &c.shadow_piece
@@ -840,17 +838,55 @@ pub(super) fn collect_stage_prewarms(
     files: &HashMap<String, PathBuf>,
     playhead: i64,
 ) -> Vec<VideoStagePrewarm> {
-    project
-        .stabilized_clips_from(playhead)
-        .into_iter()
-        .filter_map(|(media_id, source_fps, project_size, settings)| {
-            let original_path = files.get(&media_id)?.clone();
-            Some(VideoStagePrewarm {
-                original_path,
-                source_rate: editor_core::time::to_rate(source_fps),
-                project_size,
-                settings,
+    let collect = |tl: &editor_core::project::Timeline, fps: f64, comp: Option<&str>| {
+        let mut rows: Vec<(i64, i64, VideoStagePrewarm)> = tl
+            .layers()
+            .iter()
+            .filter(|l| l.enabled)
+            .filter_map(|l| {
+                let Content::Video {
+                    media_id,
+                    clip,
+                    stabilization: Some(s),
+                    ..
+                } = &l.content
+                else {
+                    return None;
+                };
+                if !s.enabled {
+                    return None;
+                }
+                let source_fps = clip.source_fps.unwrap_or(fps).max(1.0);
+                let req = VideoStagePrewarm {
+                    original_path: files.get(media_id)?.clone(),
+                    source_rate: to_rate(source_fps),
+                    project_size: project.stabilization_target_size(comp, s),
+                    settings: (**s).clone(),
+                    source_trim: VideoStageRequest::trimmed_source_span(clip, l, fps),
+                };
+                Some((l.from, l.from.saturating_add(l.duration_in_frames), req))
             })
-        })
-        .collect()
+            .collect();
+        rows.sort_by_key(|(from, ..)| *from);
+        rows
+    };
+    let (mut out, mut passed) = (Vec::new(), Vec::new());
+    for (_, end, req) in collect(&project.timeline, project.fps, None) {
+        if end > playhead {
+            out.push(req);
+        } else {
+            passed.push(req);
+        }
+    }
+    out.extend(passed);
+    let mut comps: Vec<_> = project.compositions.iter().collect();
+    comps.sort_by(|a, b| a.0.cmp(b.0));
+    for (id, comp) in comps {
+        out.extend(
+            collect(&comp.timeline, comp.fps, Some(id))
+                .into_iter()
+                .map(|(_, _, r)| r),
+        );
+    }
+    out
 }

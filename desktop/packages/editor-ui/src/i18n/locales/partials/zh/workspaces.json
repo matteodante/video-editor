@@ -69,6 +69,7 @@
       "collectAction": "收集文件",
       "failed": "收集项目文件失败。",
       "successSummary": "已收集 {{count}} 个文件（其中 {{trimmed}} 个已裁剪） — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "最终画面，叠加层已暂停"
   }
 }

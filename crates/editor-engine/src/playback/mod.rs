@@ -30,11 +30,11 @@ use editor_core::time::Rate;
 use editor_gpu::scopes::{ScopeConfig, ScopeMode};
 use editor_gpu::stage::ClipStage;
 use editor_gpu::viewport::FramePresenter;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub struct ClipSetup {
     pub path: PathBuf,
@@ -138,7 +138,6 @@ pub struct ScopeDelivered<D> {
 
 enum Message {
     Request(u64, Request),
-    Wake,
     ConfigureScopes(ScopeConfig),
     Document(u64, Box<RenderProject>, HashMap<String, PathBuf>),
     Proxies(HashMap<String, PathBuf>),
@@ -168,6 +167,8 @@ struct Shared {
     reverse: Arc<ReverseClock>,
     reverse_manual: Mutex<ReverseManual>,
     reverse_manual_cv: Condvar,
+    wake_seq: Mutex<u64>,
+    wake_cv: Condvar,
 }
 
 impl Shared {
@@ -188,6 +189,27 @@ impl Shared {
 
     pub(super) fn is_superseded(&self, request: u64) -> bool {
         self.is_stopped() || self.latest_request.load(Ordering::Acquire) > request
+    }
+
+    pub(super) fn wake_seq(&self) -> u64 {
+        *self.wake_seq.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn notify_producer(&self) {
+        let mut seq = self.wake_seq.lock().unwrap_or_else(|e| e.into_inner());
+        *seq = seq.wrapping_add(1);
+        self.wake_cv.notify_all();
+    }
+
+    pub(super) fn wait_producer(&self, seq_before: u64, timeout: Duration) {
+        let guard = self.wake_seq.lock().unwrap_or_else(|e| e.into_inner());
+        if *guard != seq_before || self.is_stopped() {
+            return;
+        }
+        let _ = self
+            .wake_cv
+            .wait_timeout(guard, timeout)
+            .unwrap_or_else(|e| e.into_inner());
     }
 }
 
@@ -297,6 +319,258 @@ fn check_project_size(opened: Option<(u32, u32)>, next: (u32, u32)) -> Result<()
         )));
     }
     Ok(())
+}
+
+/// Computes per-media target dimensions (with 2x safety margin, clamped to `preview_size`) for
+/// active video layers during real-time `Play`, so tiny thumbnails do not decode at full 1080p/4K.
+/// Layers with stabilization, motion blur, corner pins, crop, parenting, 3D transforms, motion
+/// animation, enabled effects, shadow patches, dynamic scale/size/crop, collapsed/dynamic parent
+/// compositions, or track-matte sources keep full preview size.
+pub(super) fn collect_play_video_target_sizes(
+    project: &RenderProject,
+    frame: i64,
+    preview_size: (u32, u32),
+) -> HashMap<String, (u32, u32)> {
+    let mut out = HashMap::new();
+    let mut visited = HashSet::new();
+    let root = editor_core::compose::Scene::root_at(project, preview_size);
+    let sx = f64::from(preview_size.0.max(1)) / f64::from(project.width.max(1));
+    let sy = f64::from(preview_size.1.max(1)) / f64::from(project.height.max(1));
+    collect_timeline_play_video_targets(
+        project,
+        &root,
+        frame,
+        (sx, sy),
+        preview_size,
+        false,
+        &mut visited,
+        &mut out,
+    );
+    out
+}
+
+fn has_nonzero_crop(crop: Option<&editor_core::transforms::CropSettings>) -> bool {
+    crop.is_some_and(|c| {
+        [c.left, c.right, c.top, c.bottom]
+            .into_iter()
+            .flatten()
+            .any(|v| v.abs() > 1e-6)
+    })
+}
+
+fn layer_has_enabled_effects(layer: &editor_core::project::Layer) -> bool {
+    layer.effects.iter().any(|e| e.enabled)
+        || layer.layer_styles.iter().any(|s| s.enabled)
+        || layer
+            .live_effects
+            .as_deref()
+            .is_some_and(|fx| fx.iter().any(|e| e.enabled))
+}
+
+fn has_dynamic_size_or_crop(tl: &editor_core::project::Timeline, id: &str) -> bool {
+    let Some(kf) = tl.keyframes(id) else {
+        return false;
+    };
+    use editor_types::property::PropertyId as P;
+    const PROPS: &[P] = &[
+        P::Width,
+        P::Height,
+        P::Scale,
+        P::ScaleX,
+        P::ScaleY,
+        P::ScaleZ,
+        P::CropLeft,
+        P::CropRight,
+        P::CropTop,
+        P::CropBottom,
+    ];
+    PROPS.iter().any(|p| !kf.lane(p).is_empty())
+        || kf
+            .links
+            .iter()
+            .any(|l| l.enabled && PROPS.contains(&l.target))
+        || kf
+            .expressions
+            .iter()
+            .any(|e| e.enabled && PROPS.contains(&e.target))
+}
+
+fn layer_needs_full_play_res(
+    tl: &editor_core::project::Timeline,
+    layer: &editor_core::project::Layer,
+) -> bool {
+    layer.pin.is_some()
+        || layer.parent.is_some()
+        || layer.transform_3d.is_3d
+        || has_nonzero_crop(layer.crop.as_ref())
+        || !layer.motion_layers.is_empty()
+        || !layer.motion_modifiers.is_empty()
+        || layer_has_enabled_effects(layer)
+        || has_dynamic_size_or_crop(tl, &layer.id)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_layer_play_video_targets(
+    project: &RenderProject,
+    scene: &editor_core::compose::Scene<'_>,
+    layer: &editor_core::project::Layer,
+    frame: i64,
+    scale: (f64, f64),
+    preview_size: (u32, u32),
+    force_full: bool,
+    allow_matte: bool,
+    visited: &mut HashSet<String>,
+    out: &mut HashMap<String, (u32, u32)>,
+) {
+    let tl = scene.timeline;
+    if allow_matte
+        && let Some((matte, _)) = tl.track_matte_of(layer)
+        && matte.enabled
+        && frame >= matte.from
+        && frame < matte.from + matte.duration_in_frames
+    {
+        collect_layer_play_video_targets(
+            project,
+            scene,
+            matte,
+            frame,
+            scale,
+            preview_size,
+            true,
+            false,
+            visited,
+            out,
+        );
+    }
+    let canvas = (scene.logical.0.max(1.0), scene.logical.1.max(1.0));
+    let base_w = layer
+        .live
+        .as_ref()
+        .and_then(|l| l.width)
+        .or_else(|| layer.transform.and_then(|t| t.width))
+        .unwrap_or(canvas.0)
+        .max(1.0);
+    let base_h = layer
+        .live
+        .as_ref()
+        .and_then(|l| l.height)
+        .or_else(|| layer.transform.and_then(|t| t.height))
+        .unwrap_or(canvas.1)
+        .max(1.0);
+    let common_full = force_full || layer_needs_full_play_res(tl, layer);
+    match &layer.content {
+        editor_core::project::Content::Video {
+            media_id,
+            stabilization,
+            motion_blur,
+            shadow_pieces,
+            ..
+        } => {
+            let needs_full = common_full
+                || stabilization.is_some()
+                || motion_blur.is_some()
+                || !shadow_pieces.is_empty();
+            let (tw, th) = if needs_full {
+                preview_size
+            } else {
+                let (cov_w, cov_h) = if layer.media_fit()
+                    == Some(editor_core::project::MediaFit::Cover)
+                    && let Some((sw, sh)) = layer.source_size
+                {
+                    let r = editor_core::transforms::covered_rect(sw, sh, base_w, base_h);
+                    (r.width, r.height)
+                } else {
+                    (base_w, base_h)
+                };
+                (
+                    ((cov_w * scale.0 * 2.0).ceil() as u32).clamp(1, preview_size.0),
+                    ((cov_h * scale.1 * 2.0).ceil() as u32).clamp(1, preview_size.1),
+                )
+            };
+            out.entry(media_id.clone())
+                .and_modify(|prev| {
+                    prev.0 = prev.0.max(tw);
+                    prev.1 = prev.1.max(th);
+                })
+                .or_insert((tw, th));
+        }
+        editor_core::project::Content::Composition { id, .. } if visited.insert(id.clone()) => {
+            if let Some((inner, child_frame)) = scene.inside(project, layer, frame) {
+                let cw = inner.logical.0.max(1.0);
+                let ch = inner.logical.1.max(1.0);
+                let child_scale = (scale.0 * base_w / cw, scale.1 * base_h / ch);
+                let child_full = common_full || layer.collapse_transformations;
+                collect_timeline_play_video_targets(
+                    project,
+                    &inner,
+                    child_frame,
+                    child_scale,
+                    preview_size,
+                    child_full,
+                    visited,
+                    out,
+                );
+            }
+            visited.remove(id);
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_timeline_play_video_targets(
+    project: &RenderProject,
+    scene: &editor_core::compose::Scene<'_>,
+    frame: i64,
+    scale: (f64, f64),
+    preview_size: (u32, u32),
+    force_full: bool,
+    visited: &mut HashSet<String>,
+    out: &mut HashMap<String, (u32, u32)>,
+) {
+    for draw in scene.timeline.draws_at(frame) {
+        match draw {
+            editor_core::project::Draw::Layer(l) => collect_layer_play_video_targets(
+                project,
+                scene,
+                l,
+                frame,
+                scale,
+                preview_size,
+                force_full,
+                true,
+                visited,
+                out,
+            ),
+            editor_core::project::Draw::Transition(t) => {
+                collect_layer_play_video_targets(
+                    project,
+                    scene,
+                    &t.left,
+                    frame,
+                    scale,
+                    preview_size,
+                    force_full,
+                    true,
+                    visited,
+                    out,
+                );
+                collect_layer_play_video_targets(
+                    project,
+                    scene,
+                    &t.right,
+                    frame,
+                    scale,
+                    preview_size,
+                    force_full,
+                    true,
+                    visited,
+                    out,
+                );
+            }
+            editor_core::project::Draw::Adjustment(_) => {}
+        }
+    }
 }
 
 fn viewer_gop_config(

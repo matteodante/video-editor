@@ -142,6 +142,7 @@ export interface MotionGroupNameCellProps {
   layers: readonly TimelineItem[]
   groupItemIds: string[]
   renameTarget: RenameTarget | null
+  layerColumnWidth?: number
   t: TFunction
   rowReorder: MotionRowReorderCommands
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
@@ -157,6 +158,7 @@ export function MotionGroupNameCell({
   layers,
   groupItemIds,
   renameTarget,
+  layerColumnWidth = LAYER_COLUMN_WIDTH,
   t,
   rowReorder,
   updateLayerTrack,
@@ -170,7 +172,7 @@ export function MotionGroupNameCell({
   return (
     <div
       className="flex shrink-0 items-center gap-1 border-r border-border px-1.5"
-      style={{ width: LAYER_COLUMN_WIDTH }}
+      style={{ width: layerColumnWidth }}
     >
       <button
         type="button"

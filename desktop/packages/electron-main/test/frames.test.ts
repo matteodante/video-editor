@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WebFrameMain } from 'electron'
+import { sharedTexture, type WebFrameMain } from 'electron'
 import type { ViewportAttachment } from '@editor/host-bridge'
 
 interface FakeImportedRecord {
@@ -239,6 +239,8 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
     importBehavior = null
     sendBehavior = null
     setSecondMonitorFrameTarget(null)
+    vi.mocked(sharedTexture.importSharedTexture).mockClear()
+    vi.mocked(sharedTexture.sendSharedTexture).mockClear()
   })
 
   afterEach(() => {
@@ -276,17 +278,20 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
 
     // Primary already rejected, but second-monitor transfer is still in flight:
     // main must NOT call imported.release() or release the GPU slot yet.
+    // Two independent imported handles keep each window's release callback decoupled.
     await flushMicrotasks()
-    expect(importedRecords).toHaveLength(1)
+    expect(importedRecords).toHaveLength(2)
     expect(importedRecords[0]!.releaseCalls).toBe(0)
+    expect(importedRecords[1]!.releaseCalls).toBe(0)
     expect(posted.filter((m) => m.type === 'release')).toHaveLength(0)
     expect(state.inFlightSlots.size).toBe(1)
 
     // Second-monitor transfer finishes and holds an active renderer reference.
-    // Main releases its own handle, records the primary send error, and STILL keeps the GPU slot held.
+    // Main releases both handles, records the primary send error, and STILL keeps the GPU slot held.
     resolveSecondSend()
     await flushMicrotasks()
     expect(importedRecords[0]!.releaseCalls).toBe(1)
+    expect(importedRecords[1]!.releaseCalls).toBe(1)
     expect(host.framesSendErrors).toBe(1)
     expect(getOnSendErrors()).toBe(1)
     expect(posted.filter((m) => m.type === 'release')).toHaveLength(0)
@@ -347,16 +352,19 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
     })
 
     await flushMicrotasks()
-    expect(importedRecords).toHaveLength(1)
+    expect(importedRecords).toHaveLength(2)
     expect(importedRecords[0]!.releaseCalls).toBe(1)
+    expect(importedRecords[1]!.releaseCalls).toBe(1)
     expect(importedRecords[0]!.allReleasedCount).toBe(1)
+    expect(importedRecords[1]!.allReleasedCount).toBe(1)
     expect(host.framesSendErrors).toBe(1)
     expect(getOnSendErrors()).toBe(1)
     expect(posted).toEqual([{ type: 'release', openGeneration: 1, slot: 3, generation: 9 }])
     expect(state.inFlightSlots.size).toBe(0)
 
-    // Guard against duplicate allReferencesReleased callbacks.
+    // Guard against duplicate allReferencesReleased callbacks on either handle.
     importedRecords[0]!.allReferencesReleased?.()
+    importedRecords[1]!.allReferencesReleased?.()
     expect(posted).toHaveLength(1)
   })
 
@@ -379,8 +387,9 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
     })
 
     await flushMicrotasks()
-    expect(importedRecords).toHaveLength(1)
+    expect(importedRecords).toHaveLength(2)
     expect(importedRecords[0]!.releaseCalls).toBe(1)
+    expect(importedRecords[1]!.releaseCalls).toBe(1)
     expect(posted).toEqual([{ type: 'release', openGeneration: 1, slot: 0, generation: 4 }])
     expect(state.inFlightSlots.size).toBe(0)
   })
@@ -407,8 +416,10 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
     })
 
     await flushMicrotasks()
-    expect(importedRecords).toHaveLength(1)
+    expect(importedRecords).toHaveLength(2)
+    expect(importedRecords[0]!.allReferencesReleased).not.toBe(importedRecords[1]!.allReferencesReleased)
     expect(importedRecords[0]!.releaseCalls).toBe(1)
+    expect(importedRecords[1]!.releaseCalls).toBe(1)
     expect(posted).toHaveLength(0)
     expect(state.inFlightSlots.size).toBe(1)
 
@@ -439,8 +450,9 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
       releasedCount += 1
     })
 
-    expect(importedRecords).toHaveLength(1)
+    expect(importedRecords).toHaveLength(2)
     expect(importedRecords[0]!.releaseCalls).toBe(1)
+    expect(importedRecords[1]!.releaseCalls).toBe(1)
     expect(releasedCount).toBe(0)
 
     releasePrimary!()
@@ -509,5 +521,68 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
     expect(drained).toBe(true)
     expect(state.inFlightSlots.size).toBe(0)
     expect(posted).toEqual([{ type: 'release', openGeneration: 1, slot: 0, generation: 5 }])
+  })
+
+  it('stops sequentially on primary import failure without importing second-monitor textures and throws SharedTextureDeliveryError', async () => {
+    setSecondMonitorFrameTarget(() => secondMonitorFrame)
+    let callCount = 0
+    importBehavior = (options) => {
+      callCount += 1
+      if (callCount === 1) {
+        throw new Error('primary IOSurface import failed')
+      }
+      // If the implementation ever kept importing after primary failure, this async
+      // handle would leak or race with immediate slot release.
+      return createFakeImported({ ...options, fireAllReleasedAsync: true }).record
+    }
+
+    let releasedCount = 0
+    let caught: unknown = null
+    try {
+      await sendEngineFrame(primaryFrame, makeFrameHandle(), () => {
+        releasedCount += 1
+      })
+    } catch (err) {
+      caught = err
+    }
+
+    expect(callCount).toBe(1)
+    expect(vi.mocked(sharedTexture.importSharedTexture)).toHaveBeenCalledTimes(1)
+    expect(importedRecords).toHaveLength(0)
+    expect(releasedCount).toBe(1)
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe('SharedTextureDeliveryError')
+    expect((caught as { sharedTextureImported?: unknown }).sharedTextureImported).toBe(true)
+  })
+
+  it('isolates second-monitor import failure while keeping primary delivery and refcount intact', async () => {
+    setSecondMonitorFrameTarget(() => secondMonitorFrame)
+    let callCount = 0
+    importBehavior = (options) => {
+      callCount += 1
+      if (callCount === 2) {
+        throw new Error('second monitor import failed')
+      }
+      return createFakeImported(options).record
+    }
+    let releasePrimary: (() => void) | null = null
+    sendBehavior = (_frame, _record, _tags, acquireConsumerRef) => {
+      releasePrimary = acquireConsumerRef('program')
+      return Promise.resolve()
+    }
+
+    let releasedCount = 0
+    await sendEngineFrame(primaryFrame, makeFrameHandle(), () => {
+      releasedCount += 1
+    })
+
+    expect(callCount).toBe(2)
+    expect(importedRecords).toHaveLength(1)
+    expect(importedRecords[0]!.releaseCalls).toBe(1)
+    expect(releasedCount).toBe(0)
+
+    expect(releasePrimary).not.toBeNull()
+    releasePrimary!()
+    expect(releasedCount).toBe(1)
   })
 })

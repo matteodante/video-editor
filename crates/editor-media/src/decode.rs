@@ -641,6 +641,16 @@ impl SoftwareDecoder {
         seconds: f64,
         on_frame: impl FnMut(MemoryFrame) -> Result<(), String>,
     ) -> Result<(Option<f64>, bool), DecodeError> {
+        let tb = self.0.info.time_base.as_f64();
+        let (ahead, eof) = self.0.decode_gop_through_of(seconds, on_frame)?;
+        Ok((ahead.map(|f| f.pts() as f64 * tb), eof))
+    }
+
+    pub fn decode_gop_through_and_ahead(
+        &mut self,
+        seconds: f64,
+        on_frame: impl FnMut(MemoryFrame) -> Result<(), String>,
+    ) -> Result<(Option<MemoryFrame>, bool), DecodeError> {
         self.0.decode_gop_through_of(seconds, on_frame)
     }
 }
@@ -813,25 +823,7 @@ impl VideoDecoder {
                     codec_ptr = own;
                 }
             }
-            decoder.codec = ff::avcodec_alloc_context3(codec_ptr);
-            if decoder.codec.is_null() {
-                return Err(plain_error("avcodec_alloc_context3", "out of memory"));
-            }
-            let r = ff::avcodec_parameters_to_context(decoder.codec, params);
-            if r < 0 {
-                return Err(av_error("avcodec_parameters_to_context", r));
-            }
-            match backend {
-                None => (*decoder.codec).thread_count = 0,
-                Some(hw) => {
-                    platform::configure_hw_decoder(decoder.codec, hw, max_held_surfaces)?;
-                }
-            }
-            (*decoder.codec).pkt_timebase = (*stream).time_base;
-            let r = ff::avcodec_open2(decoder.codec, codec_ptr, ptr::null_mut());
-            if r < 0 {
-                return Err(av_error("avcodec_open2", r));
-            }
+            decoder.codec = Self::open_codec_ctx(stream, codec_ptr, backend, max_held_surfaces)?;
             decoder.packet = ff::av_packet_alloc();
             decoder.held = ff::av_packet_alloc();
             decoder.frame = ff::av_frame_alloc();
@@ -1174,6 +1166,16 @@ impl VideoDecoder {
         seconds: f64,
         on_frame: impl FnMut(DecodedFrame) -> Result<(), String>,
     ) -> Result<(Option<f64>, bool), DecodeError> {
+        let tb = self.info.time_base.as_f64();
+        let (ahead, eof) = self.decode_gop_through_of(seconds, on_frame)?;
+        Ok((ahead.map(|f| f.pts() as f64 * tb), eof))
+    }
+
+    pub fn decode_gop_through_and_ahead(
+        &mut self,
+        seconds: f64,
+        on_frame: impl FnMut(DecodedFrame) -> Result<(), String>,
+    ) -> Result<(Option<DecodedFrame>, bool), DecodeError> {
         self.decode_gop_through_of(seconds, on_frame)
     }
 
@@ -1181,7 +1183,7 @@ impl VideoDecoder {
         &mut self,
         seconds: f64,
         mut on_frame: impl FnMut(T) -> Result<(), String>,
-    ) -> Result<(Option<f64>, bool), DecodeError> {
+    ) -> Result<(Option<T>, bool), DecodeError> {
         self.skip_before = None;
         let target = seconds + PTS_MATCH_TOLERANCE_SECONDS;
         let tb = self.info.time_base.as_f64();
@@ -1202,11 +1204,10 @@ impl VideoDecoder {
             }
             on_frame(first).map_err(|e| plain_error("decode_gop", e))?;
             while let Some(frame) = self.next_of::<T>()? {
-                let pts_s = frame.pts() as f64 * tb;
-                if pts_s <= target {
+                if frame.pts() as f64 * tb <= target {
                     on_frame(frame).map_err(|e| plain_error("decode_gop", e))?;
                 } else {
-                    return Ok((Some(pts_s), false));
+                    return Ok((Some(frame), false));
                 }
             }
             return Ok((None, true));
@@ -1221,6 +1222,42 @@ impl VideoDecoder {
             0.0
         } else {
             start as f64 * self.info.time_base.as_f64()
+        }
+    }
+
+    unsafe fn open_codec_ctx(
+        stream: *mut ff::AVStream,
+        codec_ptr: *const ff::AVCodec,
+        backend: Option<Backend>,
+        max_held_surfaces: usize,
+    ) -> Result<*mut ff::AVCodecContext, DecodeError> {
+        unsafe {
+            let mut ctx = ff::avcodec_alloc_context3(codec_ptr);
+            if ctx.is_null() {
+                return Err(plain_error("avcodec_alloc_context3", "out of memory"));
+            }
+            let r = ff::avcodec_parameters_to_context(ctx, (*stream).codecpar);
+            let res = if r < 0 {
+                Err(av_error("avcodec_parameters_to_context", r))
+            } else if let Some(hw) = backend {
+                platform::configure_hw_decoder(ctx, hw, max_held_surfaces)
+            } else {
+                (*ctx).thread_count = 0;
+                Ok(())
+            }
+            .and_then(|()| {
+                (*ctx).pkt_timebase = (*stream).time_base;
+                let r = ff::avcodec_open2(ctx, codec_ptr, ptr::null_mut());
+                if r < 0 {
+                    Err(av_error("avcodec_open2", r))
+                } else {
+                    Ok(ctx)
+                }
+            });
+            if res.is_err() {
+                ff::avcodec_free_context(&mut ctx);
+            }
+            res
         }
     }
 
@@ -1245,6 +1282,26 @@ impl VideoDecoder {
             ff::av_packet_unref(self.held);
             self.holding = Held::Nothing;
             if self.has_decoded {
+                // VideoToolbox retains prior H.264 DPB references across avcodec_flush_buffers,
+                // silently corrupting open-GOP back-seeks; reopen the codec context instead.
+                #[cfg(target_os = "macos")]
+                if !self.software && (*self.codec).codec_id == ff::AVCodecID::AV_CODEC_ID_H264 {
+                    let stream = *(*self.format).streams.add(self.stream_index as usize);
+                    let skip = (*self.codec).skip_frame;
+                    let next = Self::open_codec_ctx(
+                        stream,
+                        (*self.codec).codec,
+                        Some(Backend::VideoToolbox),
+                        HELD_OUTSIDE_THE_DECODER,
+                    )?;
+                    (*next).skip_frame = skip;
+                    ff::avcodec_free_context(&mut self.codec);
+                    self.codec = next;
+                    self.has_decoded = false;
+                    self.draining = false;
+                    self.finished = false;
+                    return Ok(());
+                }
                 ff::avcodec_flush_buffers(self.codec);
                 // a hardware decoder can still hand back a frame of the old position after the flush (VideoToolbox's HEVC,
                 // measured: the frame after the one just returned, once the next seek had flushed): taken and dropped here
@@ -1886,31 +1943,22 @@ mod unreferenced_tests {
         // past the target (pts 25) or earlier in presentation order (pts 8): the packet becomes Held::Next
         // and MUST raise `highest_temporal` to 2 so a subsequent TID 1 picture (pts 12) is not skipped.
         let mut highest = 0;
-        let step1 = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Nothing,
-            0,
-            10,
-            &packet(&[&TRAIL_N_TID1]),
-        );
-        assert_eq!(step1, FeedStep::HoldPacket { temporal: 1 });
-        assert_eq!(highest, 1);
-
-        let step2 = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Unreferenced { temporal: 1 },
-            10,
-            25,
-            &packet(&[&TRAIL_N_TID2]),
-        );
+        let run = |h: &mut u8, held, held_pts, pts, nal: &[u8]| {
+            decide_feed_step(layout, h, target, tb, held, held_pts, pts, &packet(&[nal]))
+        };
         assert_eq!(
-            step2,
+            run(&mut highest, Held::Nothing, 0, 10, &TRAIL_N_TID1),
+            FeedStep::HoldPacket { temporal: 1 }
+        );
+        assert_eq!(highest, 1);
+        assert_eq!(
+            run(
+                &mut highest,
+                Held::Unreferenced { temporal: 1 },
+                10,
+                25,
+                &TRAIL_N_TID2
+            ),
             FeedStep::SendHeldAndQueueNext,
             "packet past target sends held and queues itself as Held::Next"
         );
@@ -1918,19 +1966,8 @@ mod unreferenced_tests {
             highest, 2,
             "the Held::Next packet must raise highest_temporal to 2"
         );
-
-        let step3 = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Nothing,
-            0,
-            12,
-            &packet(&[&TRAIL_N_TID1]),
-        );
         assert_eq!(
-            step3,
+            run(&mut highest, Held::Nothing, 0, 12, &TRAIL_N_TID1),
             FeedStep::SendPacket,
             "after Held::Next revealed TemporalId 2, a later TemporalId 1 picture is not skipped"
         );
@@ -1939,29 +1976,18 @@ mod unreferenced_tests {
         // Because TID 2 may predict from TID 1, inspecting `next` first raises `highest_temporal` to 2 and
         // MUST keep `held` (SendHeldAndQueueNext) rather than dropping it.
         let mut highest = 0;
-        let hold = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Nothing,
-            0,
-            10,
-            &packet(&[&TRAIL_N_TID1]),
-        );
-        assert_eq!(hold, FeedStep::HoldPacket { temporal: 1 });
-        let decide = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Unreferenced { temporal: 1 },
-            10,
-            15,
-            &packet(&[&TRAIL_N_TID2]),
+        assert_eq!(
+            run(&mut highest, Held::Nothing, 0, 10, &TRAIL_N_TID1),
+            FeedStep::HoldPacket { temporal: 1 }
         );
         assert_eq!(
-            decide,
+            run(
+                &mut highest,
+                Held::Unreferenced { temporal: 1 },
+                10,
+                15,
+                &TRAIL_N_TID2
+            ),
             FeedStep::SendHeldAndQueueNext,
             "a later packet at TemporalId 2 must not drop the held TemporalId 1 picture"
         );
@@ -1969,28 +1995,20 @@ mod unreferenced_tests {
 
         // Case 3 (same-layer drop path still skips): held TRAIL_N at TID 2 (pts 10) followed by TID 2 (pts 15 <= target)
         // drops held and holds the new TID 2 packet.
-        let hold_top = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Nothing,
-            0,
-            10,
-            &packet(&[&TRAIL_N_TID2]),
+        assert_eq!(
+            run(&mut highest, Held::Nothing, 0, 10, &TRAIL_N_TID2),
+            FeedStep::HoldPacket { temporal: 2 }
         );
-        assert_eq!(hold_top, FeedStep::HoldPacket { temporal: 2 });
-        let drop_top = decide_feed_step(
-            layout,
-            &mut highest,
-            target,
-            tb,
-            Held::Unreferenced { temporal: 2 },
-            10,
-            15,
-            &packet(&[&TRAIL_N_TID2]),
+        assert_eq!(
+            run(
+                &mut highest,
+                Held::Unreferenced { temporal: 2 },
+                10,
+                15,
+                &TRAIL_N_TID2
+            ),
+            FeedStep::DropHeldAndHoldPacket { temporal: 2 }
         );
-        assert_eq!(drop_top, FeedStep::DropHeldAndHoldPacket { temporal: 2 });
     }
 
     #[test]
@@ -2008,12 +2026,12 @@ mod unreferenced_tests {
 
         let mut gop_dec = SoftwareDecoder::open(&clip).expect("open gop");
         let mut decoded = Vec::new();
-        let (next_pts, eof) = gop_dec
-            .decode_gop_through(target_s, |frame| {
+        let (ahead, eof) = gop_dec
+            .decode_gop_through_and_ahead(target_s, |frame| {
                 decoded.push(frame);
                 Ok(())
             })
-            .expect("decode_gop_through");
+            .expect("decode_gop_through_and_ahead");
         assert!(!eof);
         assert_eq!(gop_dec.0.skipped, 0, "GOP decode must not skip B-frames");
         assert!(
@@ -2031,7 +2049,8 @@ mod unreferenced_tests {
             assert_eq!(frame.info.pts, expected.info.pts);
             assert!(frame.planes == expected.planes);
         }
-        let expected_next = reference[target_idx + 1].info.pts as f64 * tb;
-        assert!((next_pts.expect("next pts") - expected_next).abs() < 1e-6);
+        let ahead = ahead.expect("ahead frame");
+        assert_eq!(ahead.info.pts, reference[target_idx + 1].info.pts);
+        assert!(ahead.planes == reference[target_idx + 1].planes);
     }
 }

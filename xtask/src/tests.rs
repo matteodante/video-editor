@@ -451,3 +451,146 @@ fn has_cargo_subcommand_detects_present_and_missing_subcommands() {
         "definitely-nonexistent-xtask-subcommand"
     ));
 }
+
+#[test]
+fn freecut_filename_leaks_are_rejected_outside_legacy_import_allowlist_and_tests() {
+    assert!(
+        check_freecut_filename_leaks(
+            "desktop/packages/editor-ui/src/features/project-bundle/types/bundle.ts",
+            "export const LEGACY_BUNDLE_EXTENSION = '.freecut.zip'\n",
+        )
+        .is_empty()
+    );
+    assert!(
+        check_freecut_filename_leaks(
+            "desktop/packages/editor-ui/src/features/project-bundle/services/json-import-service.ts",
+            "new Set(['.json', '.veproj.json', '.freecut.json'])\n",
+        )
+        .is_empty()
+    );
+    assert!(
+        check_freecut_filename_leaks(
+            "desktop/packages/editor-ui/src/features/export/export.test.ts",
+            "expect(name).toBe('clip.freecut.zip')\n",
+        )
+        .is_empty()
+    );
+    let leaked = check_freecut_filename_leaks(
+        "desktop/packages/editor-ui/src/features/export/export-name.ts",
+        "export const filename = 'project.FreeCut.zip'\n",
+    );
+    assert_eq!(leaked.len(), 1, "{leaked:?}");
+    assert!(leaked[0].contains("leaks '.freecut.' filename"));
+}
+
+#[test]
+fn stale_sdk_and_mcp_terms_are_rejected_case_insensitively_and_skipped_in_tests() {
+    assert!(
+        check_stale_sdk_mcp_terms(
+            "desktop/packages/mcp-server/src/tools.mjs",
+            "export const tools = ['project', 'timeline']\n",
+        )
+        .is_empty()
+    );
+    assert!(
+        check_stale_sdk_mcp_terms(
+            "desktop/packages/mcp-server/src/mcp-server.test.mjs",
+            "assert.doesNotMatch(out, /costCredits|followCredits|ShadowQuote|gyroflow/i)\n",
+        )
+        .is_empty()
+    );
+    let dirty = "costCredits: 5\nfollowCredits: 1\ntype ShadowQuote = {}\n// old GyroFlow note\n";
+    let problems = check_stale_sdk_mcp_terms(
+        "desktop/packages/editor-ui/src/studio/sdk/reference/sdk-reference.md",
+        dirty,
+    );
+    assert_eq!(problems.len(), 4, "{problems:?}");
+}
+
+#[test]
+fn windows_export_backend_must_use_windows_auto_and_never_hardcode_nvenc() {
+    let ok = r#"
+pub(super) fn backend(importer: &Importer) -> Result<EncodeBackend, String> {
+    Ok(EncodeBackend::WindowsAuto { device, vendor })
+}
+#[cfg(test)]
+mod tests {
+    // EncodeBackend::Nvenc in tests is ignored
+    fn test_nvenc() { let _ = EncodeBackend::Nvenc; }
+}
+"#;
+    assert!(
+        check_windows_export_backend("crates/editor-engine/src/export/pipeline_windows.rs", ok)
+            .is_empty()
+    );
+
+    let nvenc_only = r#"
+pub(super) fn backend(importer: &Importer) -> Result<EncodeBackend, String> {
+    Ok(EncodeBackend::Nvenc { device })
+}
+"#;
+    let p = check_windows_export_backend(
+        "crates/editor-engine/src/export/pipeline_windows.rs",
+        nvenc_only,
+    );
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert!(p.iter().any(|m| m.contains("EncodeBackend::Nvenc")));
+    assert!(p.iter().any(|m| m.contains("EncodeBackend::WindowsAuto")));
+}
+
+#[test]
+fn playback_disk_cache_rejects_hardcoded_none_and_requires_wiring() {
+    let ok = r#"
+let setup = ProjectSetup {
+    disk_cache: render_disk_cache(opts.cache_dir.as_deref()),
+};
+#[cfg(test)]
+mod tests {
+    fn t() { let _ = ProjectSetup { disk_cache: None }; }
+}
+"#;
+    assert!(check_playback_disk_cache("crates/editor-bridge/src/playback.rs", ok).is_empty());
+
+    let shorthand_comma = r#"
+let disk_cache = render_disk_cache(opts.cache_dir.as_deref());
+let setup = ProjectSetup {
+    foo: 1,
+    disk_cache,
+};
+"#;
+    assert!(
+        check_playback_disk_cache("crates/editor-bridge/src/playback.rs", shorthand_comma)
+            .is_empty()
+    );
+
+    let shorthand_newline = r#"
+let disk_cache = render_disk_cache(opts.cache_dir.as_deref());
+let setup = ProjectSetup {
+    foo: 1,
+    disk_cache
+};
+"#;
+    assert!(
+        check_playback_disk_cache("crates/editor-bridge/src/playback.rs", shorthand_newline)
+            .is_empty()
+    );
+
+    let import_and_call_only = r#"
+use editor_engine::{other, disk_cache};
+fn wire(disk_cache: Option<DiskCacheConfig>) {
+    helper(a, disk_cache, b);
+}
+"#;
+    let p_not_wired =
+        check_playback_disk_cache("crates/editor-bridge/src/playback.rs", import_and_call_only);
+    assert_eq!(p_not_wired.len(), 1, "{p_not_wired:?}");
+
+    let regressed = r#"
+let setup = ProjectSetup {
+    disk_cache: None,
+};
+"#;
+    let p = check_playback_disk_cache("crates/editor-bridge/src/playback.rs", regressed);
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert!(p.iter().any(|m| m.contains("hardcodes `disk_cache: None`")));
+}

@@ -46,6 +46,39 @@ pub struct VideoStageRequest<'a> {
     pub project_size: (u32, u32),
     pub framing: Option<(f64, f64)>,
     pub settings: &'a StabilizationSettings,
+    /// `true` during final export renders; `false` during interactive preview.
+    pub is_export: bool,
+    /// Inclusive source-time span `(start, end)` in seconds when the clip is trimmed
+    /// relative to its full media duration; `None` when untrimmed.
+    pub source_trim: Option<(f64, f64)>,
+}
+
+impl VideoStageRequest<'_> {
+    /// Returns the trimmed source-time span in seconds when `layer` uses a strict subset
+    /// of `clip`'s full media duration, or `None` when untrimmed.
+    pub(crate) fn trimmed_source_span(
+        clip: &editor_core::timeline::video::VideoClip,
+        layer: &Layer,
+        project_fps: f64,
+    ) -> Option<(f64, f64)> {
+        if layer.duration_in_frames <= 0 {
+            return None;
+        }
+        let source_fps = clip.source_fps.unwrap_or(project_fps).max(1.0);
+        let a = editor_core::timeline::video::source_seconds(clip, layer.from, project_fps);
+        let b = editor_core::timeline::video::source_seconds(
+            clip,
+            layer.from + layer.duration_in_frames.saturating_sub(1),
+            project_fps,
+        );
+        let (lo, hi) = (a.min(b), a.max(b));
+        let trimmed_head = lo > 0.5 / source_fps;
+        let trimmed_tail = clip
+            .source_duration
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .is_some_and(|frames| hi + 1.5 / source_fps < frames / source_fps);
+        (trimmed_head || trimmed_tail).then_some((lo, hi))
+    }
 }
 
 pub type StageOutput = Option<(Picture, (u32, u32))>;
@@ -59,6 +92,9 @@ pub struct VideoStagePrewarm {
     /// The frame the clip is placed in: its composition's, or the project's on the main timeline.
     pub project_size: (u32, u32),
     pub settings: StabilizationSettings,
+    /// Inclusive source-time span `(start, end)` in seconds when the clip is trimmed
+    /// relative to its full media duration; `None` when untrimmed.
+    pub source_trim: Option<(f64, f64)>,
 }
 
 pub trait ClipStageProvider: Send + Sync {

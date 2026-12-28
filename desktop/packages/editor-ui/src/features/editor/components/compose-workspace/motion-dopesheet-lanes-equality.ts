@@ -15,6 +15,7 @@ export interface MotionDopesheetLanesProps {
   timeViewport: MotionTimeViewport
   inlineCurveProperty: AnimatableProperty | null
   paneMode?: 'lanes' | 'graph'
+  layerColumnWidth?: number
   disabled?: boolean
   onSelectItem: (itemId: string) => void
   onInlineCurveChange: (property: AnimatableProperty | null) => void
@@ -58,6 +59,7 @@ function arePresentationPropsEqual(
     previous.propertyFilter === next.propertyFilter &&
     previous.inlineCurveProperty === next.inlineCurveProperty &&
     previous.paneMode === next.paneMode &&
+    previous.layerColumnWidth === next.layerColumnWidth &&
     previous.disabled === next.disabled
   )
 }

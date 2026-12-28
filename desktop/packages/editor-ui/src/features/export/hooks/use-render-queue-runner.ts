@@ -6,6 +6,7 @@ import type { RenderJob } from '../stores/render-queue-store'
 import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
 import { registerJobController, unregisterJobController } from '../utils/render-queue-control'
 import { prepareSubtitleExport, writeSubtitleSidecar } from '../utils/export-subtitles'
+import { trySmartCopyExport } from '../utils/smart-copy'
 
 const log = createLogger('RenderQueue')
 
@@ -34,13 +35,11 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
   try {
     const [
       { runRender },
-      { trySmartCopyExport },
       { convertTimelineToComposition },
       { resolveMediaUrls },
       { saveExportFile },
     ] = await Promise.all([
       import('../deps/renderer'),
-      import('../utils/smart-copy'),
       import('../utils/timeline-to-composition'),
       import('@/features/export/deps/media-library'),
       import('@/infrastructure/storage'),

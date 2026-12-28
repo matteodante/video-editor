@@ -48,7 +48,7 @@ use editor_gpu::scene3d::{
     Scene3dShadingOptions, Scene3dWireVertex, SkyPassInput, extrude_contours,
     jitter_camera_for_dof,
 };
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -459,10 +459,7 @@ fn execute_scene_3d_inner(
         let accum_pass = renderer.accum(drawer.device);
         let mut accum = accum_pass.begin(drawer.device, renderer.pool(), size);
         let mut scratch = Scene3dSampleScratch::default();
-        let submit_queue = drawer
-            .queue
-            .or_else(|| drawer.video.and_then(|v| v.queue))
-            .or_else(|| drawer.text.map(|t| t.queue));
+        let submit_queue = drawer_queue(drawer);
         let batch_size = motion_blur_batch_size(per_sample_bytes, &first_bins);
         let mut prev_submission: Option<wgpu::SubmissionIndex> = None;
         let convert_srgb = drawer.color.is_none();
@@ -773,6 +770,7 @@ fn execute_scene_3d_sample(
                     &camera,
                     if items.is_empty() { &[] } else { &lights },
                     &items,
+                    isolated_barrier,
                     &wireframe,
                     bin_emitters,
                     frame,
@@ -804,13 +802,7 @@ fn execute_scene_3d_sample(
 
     if !emitters.is_empty()
         && !particles_rendered
-        && let (Some(ppass), Some(queue)) = (
-            particle_pass,
-            drawer
-                .queue
-                .or_else(|| drawer.video.and_then(|v| v.queue))
-                .or_else(|| drawer.text.map(|t| t.queue)),
-        )
+        && let (Some(ppass), Some(queue)) = (particle_pass, drawer_queue(drawer))
     {
         let pic = draw_particle_only_bin(
             drawer,
@@ -837,6 +829,13 @@ fn execute_scene_3d_sample(
     Ok((raw, diag, subframe_encode == SubframeEncode::DeferLinear))
 }
 
+fn drawer_queue<'a>(drawer: &'a FrameDrawer<'_, '_>) -> Option<&'a wgpu::Queue> {
+    drawer
+        .queue
+        .or_else(|| drawer.video.and_then(|v| v.queue))
+        .or_else(|| drawer.text.map(|t| t.queue))
+}
+
 fn ensure_gltf_cached(
     cache: &mut Scene3dAssetCache,
     device: &wgpu::Device,
@@ -844,13 +843,9 @@ fn ensure_gltf_cached(
     media_id: &str,
 ) -> Result<Arc<CachedGltfGpu>, String> {
     let path = resolve_media_file(drawer, media_id)?;
-    let queue = drawer
-        .queue
-        .or_else(|| drawer.video.and_then(|v| v.queue))
-        .or_else(|| drawer.text.map(|t| t.queue));
     cache
         .gltf_models
-        .get_or_load(device, queue, media_id, &path)
+        .get_or_load(device, drawer_queue(drawer), media_id, &path)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -866,6 +861,7 @@ fn render_3d_bin(
     camera: &Scene3dCameraState,
     lights: &[ResolvedLight3D],
     items: &[Bin3DItem<'_>],
+    isolated_barrier: bool,
     wireframe: &[Scene3dWireVertex],
     emitters: &[SceneParticleEmitter],
     frame: i64,
@@ -911,6 +907,7 @@ fn render_3d_bin(
             canvas_size,
             camera,
             items,
+            isolated_barrier,
             wireframe,
             emitters,
             frame,
@@ -922,7 +919,7 @@ fn render_3d_bin(
     }
 
     struct PreparedQuad {
-        picture: Rc<Picture>,
+        picture: Option<Rc<Picture>>,
         world_matrix: Mat4,
         size: (f32, f32),
         opacity: f32,
@@ -939,24 +936,25 @@ fn render_3d_bin(
         settings: ExtrusionSettings,
     }
 
-    struct PendingGltf {
+    struct PendingGltf<'a> {
         cached: Arc<CachedGltfGpu>,
         world_matrix: Mat4,
         opacity: f32,
-        scale: f32,
-        ibl_intensity: f32,
-        casts_shadows: bool,
-        receives_shadows: bool,
-        metallic_override: Option<f32>,
-        roughness_override: Option<f32>,
-        base_color_tint: [f32; 4],
+        model: &'a editor_core::project::GltfModelRef,
     }
 
     let mut prepared_quads: Vec<PreparedQuad> = Vec::new();
     let mut pending_extrusions: Vec<PendingExtrusion> = Vec::new();
-    let mut pending_gltfs: Vec<PendingGltf> = Vec::new();
+    let mut pending_gltfs: Vec<PendingGltf<'_>> = Vec::new();
     let mut temp_pooled_textures: Vec<PooledTexture> = Vec::new();
     let mut needs_unit_lit_quad = false;
+    let camera_vp = Mat4::from_cols_array(&camera.view_proj);
+    let ndc_margin = if camera.dof_enabled { 0.35 } else { 0.02 };
+    let shadow_vps: Vec<Mat4> = lights
+        .iter()
+        .filter(|l| l.casts_shadows && l.kind.supports_shadows() && l.intensity > 1e-5)
+        .map(|l| Mat4::from_cols_array(&l.shadow_view_proj))
+        .collect();
 
     for item in items {
         let opacity = item.opacity.clamp(0.0, 1.0);
@@ -971,18 +969,7 @@ fn render_3d_bin(
                 cached,
                 world_matrix: item.world_matrix,
                 opacity,
-                scale: model_ref.scale as f32,
-                ibl_intensity: model_ref.ibl_intensity as f32,
-                casts_shadows: model_ref.casts_shadows,
-                receives_shadows: model_ref.receives_shadows,
-                metallic_override: model_ref.metallic_override.map(|v| v as f32),
-                roughness_override: model_ref.roughness_override.map(|v| v as f32),
-                base_color_tint: [
-                    model_ref.base_color_tint[0] as f32,
-                    model_ref.base_color_tint[1] as f32,
-                    model_ref.base_color_tint[2] as f32,
-                    model_ref.base_color_tint[3] as f32,
-                ],
+                model: model_ref,
             });
             continue;
         }
@@ -1044,35 +1031,48 @@ fn render_3d_bin(
             }
         }
 
-        let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
+        let quad_size = (item.size.0 as f32, item.size.1 as f32);
+        if !isolated_barrier
+            && !quad_intersects_frustum(item.world_matrix, quad_size, camera_vp, ndc_margin)
+        {
+            let casts = item.layer.material_3d.map(|m| m.casts_shadows);
+            let in_shadow = opacity > 1e-3
+                && casts != Some(false)
+                && shadow_vps
+                    .iter()
+                    .any(|&svp| quad_intersects_frustum(item.world_matrix, quad_size, svp, 0.02));
+            if !in_shadow {
+                continue;
+            }
+            if casts == Some(true) {
+                needs_unit_lit_quad = true;
+                prepared_quads.push(PreparedQuad {
+                    picture: None,
+                    world_matrix: item.world_matrix,
+                    size: quad_size,
+                    opacity,
+                    blend_mode: item.blend_mode,
+                    is_transparent: opacity < 0.999 || item.blend_mode != 0,
+                    material_3d: item.layer.material_3d,
+                });
+                continue;
+            }
+        }
+
+        let Some((pic, is_transparent)) = prepare_3d_quad_picture(
             drawer,
             renderer,
+            cache,
             encoder,
             &item_scene,
-            item.layer,
-            item.size,
-            item.world_matrix,
+            item,
             camera,
             canvas_size,
-            item.frame,
             omit_guide_layers,
             passes,
         )?
         else {
             continue;
-        };
-        let pic = if mip_handled {
-            pic
-        } else {
-            let needed = required_3d_mip_levels(
-                item.world_matrix,
-                (item.size.0 as f32, item.size.1 as f32),
-                pic.dimensions(),
-                camera,
-                canvas_size,
-            );
-            let cacheable = matches!(item.layer.content, Content::Image { .. }) && !pic.is_pooled();
-            cache.ensure_mipped(drawer.device, encoder, renderer, pic, cacheable, needed)
         };
         let use_pbr_quad = has_lights
             || item.layer.material_3d.is_some()
@@ -1080,9 +1080,9 @@ fn render_3d_bin(
         needs_unit_lit_quad |= use_pbr_quad;
         let transparent = is_transparent || opacity < 0.999 || item.blend_mode != 0;
         prepared_quads.push(PreparedQuad {
-            picture: pic,
+            picture: Some(pic),
             world_matrix: item.world_matrix,
-            size: (item.size.0 as f32, item.size.1 as f32),
+            size: quad_size,
             opacity,
             blend_mode: item.blend_mode,
             is_transparent: transparent,
@@ -1130,13 +1130,13 @@ fn render_3d_bin(
                 index_range: 0..mesh.index_count,
                 world_matrix: q.world_matrix * size_scale,
                 material: quad_pbr_material(q.material_3d, has_lights, q.opacity, q.is_transparent),
-                base_color_view: Some(q.picture.sampled_view()),
+                base_color_view: q.picture.as_ref().map(|p| p.sampled_view()),
                 clamp_uv: true,
                 crop: Default::default(),
             });
-        } else {
+        } else if let Some(picture) = q.picture.as_deref() {
             unlit_quads.push(Scene3dQuad {
-                picture: q.picture.as_ref(),
+                picture,
                 world_matrix: q.world_matrix,
                 size: q.size,
                 uv_rect: [0.0, 0.0, 1.0, 1.0],
@@ -1175,7 +1175,9 @@ fn render_3d_bin(
 
     for (gi, g) in pending_gltfs.iter().enumerate() {
         let cached = &g.cached;
-        let scale_mat = Mat4::from_scale(Vec3::splat(g.scale.max(1e-4)));
+        let m = g.model;
+        let scale_mat = Mat4::from_scale(Vec3::splat((m.scale as f32).max(1e-4)));
+        let raw_tint = m.base_color_tint.map(|v| v as f32);
         for (pi, prim) in cached.primitives.iter().enumerate() {
             let tex_view = prim
                 .base_color_pic
@@ -1188,8 +1190,7 @@ fn render_3d_bin(
                         .and_then(|opt| *opt)
                         .map(|idx| temp_pooled_textures[idx].view())
                 });
-            let tint =
-                convert_gltf_tint(drawer.color, shading.decode_srgb_input, g.base_color_tint)?;
+            let tint = convert_gltf_tint(drawer.color, shading.decode_srgb_input, raw_tint)?;
             let base_color = [
                 prim.material.base_color_factor[0] * tint[0],
                 prim.material.base_color_factor[1] * tint[1],
@@ -1202,16 +1203,18 @@ fn render_3d_bin(
                 world_matrix: g.world_matrix * scale_mat * prim.node_matrix,
                 material: PbrMaterialParams {
                     base_color,
-                    metallic: g.metallic_override.unwrap_or(prim.material.metallic_factor),
-                    roughness: g
+                    metallic: m
+                        .metallic_override
+                        .map_or(prim.material.metallic_factor, |v| v as f32),
+                    roughness: m
                         .roughness_override
-                        .unwrap_or(prim.material.roughness_factor),
-                    ibl_intensity: g.ibl_intensity,
+                        .map_or(prim.material.roughness_factor, |v| v as f32),
+                    ibl_intensity: m.ibl_intensity as f32,
                     opacity: g.opacity,
                     emissive: prim.material.emissive_factor,
                     alpha_cutoff: prim.material.alpha_cutoff,
-                    casts_shadows: g.casts_shadows,
-                    receives_shadows: g.receives_shadows,
+                    casts_shadows: m.casts_shadows,
+                    receives_shadows: m.receives_shadows,
                     shadow_strength: 1.0,
                     reflection: 0.0,
                     fresnel_glass: false,
@@ -1263,6 +1266,7 @@ fn render_3d_bin_unlit(
     canvas_size: (u32, u32),
     camera: &Scene3dCameraState,
     items: &[Bin3DItem<'_>],
+    isolated_barrier: bool,
     wireframe: &[Scene3dWireVertex],
     emitters: &[SceneParticleEmitter],
     frame: i64,
@@ -1271,76 +1275,62 @@ fn render_3d_bin_unlit(
     sky_input: Option<SkyPassInput<'_>>,
     scratch: Option<&mut Scene3dSampleScratch>,
 ) -> Result<Rc<Picture>, String> {
-    struct PreparedQuad {
-        picture: Rc<Picture>,
-        world_matrix: Mat4,
-        size: (f32, f32),
-        opacity: f32,
-        blend_mode: u32,
-        is_transparent: bool,
-    }
-
-    let mut prepared: Vec<PreparedQuad> = Vec::with_capacity(items.len());
+    let mut prepared = Vec::with_capacity(items.len());
+    let camera_vp = Mat4::from_cols_array(&camera.view_proj);
+    let ndc_margin = if camera.dof_enabled { 0.35 } else { 0.02 };
 
     for item in items {
         let opacity = item.opacity.clamp(0.0, 1.0);
         if opacity <= 1.0e-5 {
             continue;
         }
+        let quad_size = (item.size.0 as f32, item.size.1 as f32);
+        if !isolated_barrier
+            && !quad_intersects_frustum(item.world_matrix, quad_size, camera_vp, ndc_margin)
+        {
+            continue;
+        }
         let item_scene = resolve_bin_item_scene(drawer.project, root_scene, item)?;
-        let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
+        let Some((pic, is_transparent)) = prepare_3d_quad_picture(
             drawer,
             renderer,
+            cache,
             encoder,
             &item_scene,
-            item.layer,
-            item.size,
-            item.world_matrix,
+            item,
             camera,
             canvas_size,
-            item.frame,
             omit_guide_layers,
             passes,
         )?
         else {
             continue;
         };
-        let pic = if mip_handled {
-            pic
-        } else {
-            let needed = required_3d_mip_levels(
-                item.world_matrix,
-                (item.size.0 as f32, item.size.1 as f32),
-                pic.dimensions(),
-                camera,
-                canvas_size,
-            );
-            let cacheable = matches!(item.layer.content, Content::Image { .. }) && !pic.is_pooled();
-            cache.ensure_mipped(drawer.device, encoder, renderer, pic, cacheable, needed)
-        };
         let transparent = is_transparent || opacity < 0.999 || item.blend_mode != 0;
-        prepared.push(PreparedQuad {
-            picture: pic,
-            world_matrix: item.world_matrix,
-            size: (item.size.0 as f32, item.size.1 as f32),
+        prepared.push((
+            pic,
+            item.world_matrix,
+            quad_size,
             opacity,
-            blend_mode: item.blend_mode,
-            is_transparent: transparent,
-        });
+            item.blend_mode,
+            transparent,
+        ));
     }
 
     let quads: Vec<Scene3dQuad<'_>> = prepared
         .iter()
-        .map(|q| Scene3dQuad {
-            picture: q.picture.as_ref(),
-            world_matrix: q.world_matrix,
-            size: q.size,
-            uv_rect: [0.0, 0.0, 1.0, 1.0],
-            opacity: q.opacity,
-            blend_mode: q.blend_mode,
-            alpha_cutoff: 1.0e-4,
-            is_transparent: q.is_transparent,
-        })
+        .map(
+            |(picture, world_matrix, size, opacity, blend_mode, is_transparent)| Scene3dQuad {
+                picture: picture.as_ref(),
+                world_matrix: *world_matrix,
+                size: *size,
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                opacity: *opacity,
+                blend_mode: *blend_mode,
+                alpha_cutoff: 1.0e-4,
+                is_transparent: *is_transparent,
+            },
+        )
         .collect();
 
     Ok(draw_unlit_bin_pass(
@@ -1359,6 +1349,81 @@ fn render_3d_bin_unlit(
         sky_input,
         scratch,
     ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_3d_quad_picture(
+    drawer: &FrameDrawer<'_, '_>,
+    renderer: &Scene3dRenderer,
+    cache: &mut Scene3dAssetCache,
+    encoder: &mut wgpu::CommandEncoder,
+    item_scene: &Scene<'_>,
+    item: &Bin3DItem<'_>,
+    camera: &Scene3dCameraState,
+    canvas_size: (u32, u32),
+    omit_guide_layers: bool,
+    passes: Option<&PersistentScenePasses>,
+) -> Result<Option<(Rc<Picture>, bool)>, String> {
+    let Some((pic, is_transparent, mip_handled)) = cache.static_layers.prepare_or_get(
+        drawer,
+        renderer,
+        encoder,
+        item_scene,
+        item.layer,
+        item.size,
+        item.world_matrix,
+        camera,
+        canvas_size,
+        item.frame,
+        omit_guide_layers,
+        passes,
+    )?
+    else {
+        return Ok(None);
+    };
+    let pic = if mip_handled {
+        pic
+    } else {
+        let needed = required_3d_mip_levels(
+            item.world_matrix,
+            (item.size.0 as f32, item.size.1 as f32),
+            pic.dimensions(),
+            camera,
+            canvas_size,
+        );
+        let cacheable = matches!(item.layer.content, Content::Image { .. }) && !pic.is_pooled();
+        cache.ensure_mipped(drawer.device, encoder, renderer, pic, cacheable, needed)
+    };
+    Ok(Some((pic, is_transparent)))
+}
+
+/// Conservative 6-plane homogeneous frustum test for a centered 3D quad (`wgpu` Z in `[0, 1]`).
+pub(crate) fn quad_intersects_frustum(
+    world_matrix: Mat4,
+    (w, h): (f32, f32),
+    vp: Mat4,
+    ndc_margin: f32,
+) -> bool {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return true;
+    }
+    let (hw, hh, m, mvp) = (
+        w * 0.5,
+        h * 0.5,
+        1.0 + ndc_margin.max(0.0),
+        vp * world_matrix,
+    );
+    let cs =
+        [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)].map(|(x, y)| mvp * Vec4::new(x, y, 0.0, 1.0));
+    if cs.iter().any(|c| !c.is_finite()) {
+        return true;
+    }
+    !(cs.iter().all(|c| c.x + m * c.w < 0.0)
+        || cs.iter().all(|c| m * c.w - c.x < 0.0)
+        || cs.iter().all(|c| c.y + m * c.w < 0.0)
+        || cs.iter().all(|c| m * c.w - c.y < 0.0)
+        || cs.iter().all(|c| c.z < 0.0)
+        || cs.iter().all(|c| c.w - c.z < 0.0))
 }
 
 /// Computes the camera-space depth of a world point (useful for verifying Z-order and focus planes).
@@ -1388,10 +1453,9 @@ mod tests {
             r##"{"schemaVersion":"2.1","id":"p","name":"p","metadata":{"width":64,"height":36,"fps":30},"timeline":{"tracks":[{"id":"t1","name":"V1","kind":"video","order":0,"visible":true,"muted":false,"solo":false,"volume":0,"items":[]}],"items":[{"id":"s1","type":"shape","trackId":"t1","from":0,"durationInFrames":10,"shapeType":"rectangle","fillColor":"#ff0000","transform3d":{"is3d":true,"position":[0,0,0]}}],"transitions":[],"keyframes":[],"compositions":[]}}"##,
         )
         .expect("project");
-        let layer = &project.timeline.layers()[0];
         let item = Bin3DItem {
             draw_index: 0,
-            layer,
+            layer: &project.timeline.layers()[0],
             comp_id: None,
             frame: 0,
             subframe_offset: 0.0,
@@ -1400,22 +1464,14 @@ mod tests {
             opacity: 1.0,
             blend_mode: 0,
         };
-        let barrier_only = vec![RenderBin::Bin3D {
+        let bin = |isolated_barrier| RenderBin::Bin3D {
             items: vec![item.clone()],
-            isolated_barrier: true,
-        }];
-        assert_eq!(last_non_barrier_3d_bin_index(&barrier_only), None);
-
-        let mixed = vec![
-            RenderBin::Bin3D {
-                items: vec![item.clone()],
-                isolated_barrier: false,
-            },
-            RenderBin::Bin3D {
-                items: vec![item],
-                isolated_barrier: true,
-            },
-        ];
-        assert_eq!(last_non_barrier_3d_bin_index(&mixed), Some(0));
+            isolated_barrier,
+        };
+        assert_eq!(last_non_barrier_3d_bin_index(&[bin(true)]), None);
+        assert_eq!(
+            last_non_barrier_3d_bin_index(&[bin(false), bin(true)]),
+            Some(0)
+        );
     }
 }

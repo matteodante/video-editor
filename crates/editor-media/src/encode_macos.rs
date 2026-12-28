@@ -1,6 +1,5 @@
-use super::{
-    EncodeBackend, EncodeCodec, EncodeSettings, EncoderSurface, Error, HwEncoderSpec, err, plain,
-};
+use super::plan::{EncoderCandidate, software_candidate};
+use super::{EncodeBackend, EncodeCodec, EncodeSettings, EncoderSurface, Error, err, plain};
 use editor_ffmpeg_sys as ff;
 use std::ffi::c_void;
 use std::ptr;
@@ -30,41 +29,35 @@ pub(super) unsafe fn encoder_surface_raw(frame: *mut ff::AVFrame) -> *mut c_void
     unsafe { (*frame).data[3] as *mut c_void }
 }
 
-/// For ProRes 4444 on macOS with VideoToolbox, try hardware `prores_videotoolbox` first and fall back to `prores_ks`.
-pub(super) fn should_retry_with_software(settings: &EncodeSettings) -> bool {
-    matches!(settings.backend, EncodeBackend::VideoToolbox)
-        && settings.codec == EncodeCodec::ProRes4444
-}
-
-/// Selects a macOS VideoToolbox encoder for `(backend, codec)`, or returns `Ok(None)` for software codecs.
-pub(super) fn select_hw_encoder(
-    backend: &EncodeBackend,
-    codec: EncodeCodec,
-) -> Result<Option<HwEncoderSpec>, Error> {
-    match (backend, codec) {
-        (EncodeBackend::VideoToolbox, EncodeCodec::HevcMain10) => Ok(Some((
+/// Plans the ordered macOS encoder candidates for `settings`.
+pub(super) fn encoder_candidates(
+    settings: &EncodeSettings,
+) -> Result<Vec<EncoderCandidate>, Error> {
+    use ff::AVPixelFormat as F;
+    let vt = Some(F::AV_PIX_FMT_VIDEOTOOLBOX);
+    match (&settings.backend, settings.codec) {
+        (EncodeBackend::VideoToolbox, EncodeCodec::HevcMain10) => Ok(vec![EncoderCandidate::new(
             "hevc_videotoolbox",
-            Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
-            ff::AVPixelFormat::AV_PIX_FMT_P010LE,
-        ))),
-        (EncodeBackend::VideoToolbox, EncodeCodec::H264Nv12) => Ok(Some((
+            vt,
+            F::AV_PIX_FMT_P010LE,
+        )]),
+        (EncodeBackend::VideoToolbox, EncodeCodec::H264Nv12) => Ok(vec![EncoderCandidate::new(
             "h264_videotoolbox",
-            Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
-            ff::AVPixelFormat::AV_PIX_FMT_NV12,
-        ))),
+            vt,
+            F::AV_PIX_FMT_NV12,
+        )]),
         (EncodeBackend::VideoToolbox, EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq) => {
-            Ok(Some((
+            Ok(vec![EncoderCandidate::new(
                 "prores_videotoolbox",
-                Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
-                ff::AVPixelFormat::AV_PIX_FMT_P210LE,
-            )))
+                vt,
+                F::AV_PIX_FMT_P210LE,
+            )])
         }
-        (EncodeBackend::VideoToolbox, EncodeCodec::ProRes4444) => Ok(Some((
-            "prores_videotoolbox",
-            None,
-            ff::AVPixelFormat::AV_PIX_FMT_BGRA,
-        ))),
-        _ => Ok(None),
+        (EncodeBackend::VideoToolbox, EncodeCodec::ProRes4444) => Ok(vec![
+            EncoderCandidate::new("prores_videotoolbox", None, F::AV_PIX_FMT_BGRA),
+            software_candidate(EncodeCodec::ProRes4444)?,
+        ]),
+        _ => Ok(vec![software_candidate(settings.codec)?]),
     }
 }
 
@@ -114,10 +107,10 @@ pub(super) struct PlatformCodecSetup {
 pub(super) unsafe fn configure_codec_context(
     codec: *mut ff::AVCodecContext,
     settings: &EncodeSettings,
-    encoder_name: &str,
+    candidate: EncoderCandidate,
 ) -> PlatformCodecSetup {
     let mut setup = PlatformCodecSetup::default();
-    if settings.codec == EncodeCodec::H264Nv12 && encoder_name == "h264_videotoolbox" {
+    if settings.codec == EncodeCodec::H264Nv12 && candidate.name == "h264_videotoolbox" {
         // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
         unsafe {
             let level = (*codec).level;

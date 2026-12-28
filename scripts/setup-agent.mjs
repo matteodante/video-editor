@@ -4,7 +4,7 @@
  * and reusable Agent Skill into local AI clients (Claude Code, Claude Desktop, Cursor)
  * without overwriting unrelated settings.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +56,50 @@ Options:
   --dry-run         Show planned changes without writing files
   -q, --quiet       Minimal output (for installer hooks)
   -h, --help        Show this help`)
+}
+
+function normalizeForCompare(targetPath, platform) {
+  let candidate = targetPath
+  if (platform === process.platform) {
+    try {
+      candidate = realpathSync(targetPath)
+    } catch {
+      // Synthetic or not-yet-created paths fall back to lexical resolution.
+    }
+  }
+  const resolved = platform === 'win32' ? path.win32.resolve(candidate) : path.posix.resolve(candidate)
+  const trimmed = resolved.replace(/[\\/]+$/, '')
+  return platform === 'darwin' || platform === 'win32' ? trimmed.toLowerCase() : trimmed
+}
+
+function isInsideDir(targetPath, dirPath, platform) {
+  const target = normalizeForCompare(targetPath, platform)
+  const dir = normalizeForCompare(dirPath, platform)
+  const sep = platform === 'win32' ? '\\' : '/'
+  return target === dir || target.startsWith(dir + sep)
+}
+
+export function detectTransientInstallPath(
+  targetPath,
+  { home = os.homedir(), platform = process.platform, mode = 'packaged' } = {},
+) {
+  if (!targetPath) return null
+  if (platform === 'darwin') {
+    if (/\/AppTranslocation\//i.test(targetPath)) {
+      return 'macOS App Translocation (temporary read-only path)'
+    }
+    if (mode === 'packaged' && /^\/Volumes\//i.test(targetPath)) {
+      return 'a mounted volume or disk image (/Volumes/...)'
+    }
+  }
+  if (home) {
+    const downloadsDir =
+      platform === 'win32' ? path.win32.join(home, 'Downloads') : path.posix.join(home, 'Downloads')
+    if (isInsideDir(targetPath, downloadsDir, platform)) {
+      return 'the Downloads folder'
+    }
+  }
+  return null
 }
 
 function resolveBundledOrRepoPaths() {
@@ -221,7 +265,24 @@ function main() {
   }
 
   const home = os.homedir()
-  const { mcpEntry, skillSrc } = resolveBundledOrRepoPaths()
+  const { mode, mcpEntry, skillSrc } = resolveBundledOrRepoPaths()
+  if (!opts.uninstall && !opts.noMcp) {
+    const appPaths = mcpEntry.env?.ELECTRON_RUN_AS_NODE
+      ? [...mcpEntry.args, mcpEntry.command]
+      : [...mcpEntry.args]
+    for (const candidate of appPaths) {
+      const reason = detectTransientInstallPath(candidate, { home, platform: process.platform, mode })
+      if (reason) {
+        const hint =
+          process.platform === 'darwin'
+            ? 'Move Video Editor.app to /Applications first, then rerun AI agent setup.'
+            : 'Move or install Video Editor into a permanent folder (not Downloads) first, then rerun AI agent setup.'
+        console.error(`Refusing to configure MCP from ${reason}: ${candidate}\n${hint}`)
+        process.exitCode = 1
+        return
+      }
+    }
+  }
   const allClients = getClientDefinitions(home)
 
   const selectedIds = opts.clients
@@ -318,4 +379,15 @@ function main() {
   }
 }
 
-main()
+function isDirectExecution() {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isDirectExecution()) {
+  main()
+}

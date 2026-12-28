@@ -123,8 +123,12 @@ import {
 } from '@/features/projects/hooks/use-project-selectors'
 import type { Project } from '@/types/project'
 import type { ProjectFormData } from '@/features/projects/utils/validation'
-import type { ImportProgress } from '@/features/project-bundle/types/bundle'
-import { BUNDLE_EXTENSION } from '@/features/project-bundle/types/bundle'
+import {
+  getBundleExtension,
+  isSupportedBundleFilename,
+  stripBundleExtension,
+  type ImportProgress,
+} from '@/features/project-bundle/types/bundle'
 import { TrashSection } from '@/features/projects/components/trash-section'
 import { WorkspaceIndicator } from '@/features/workspace-gate'
 import { LanguageSwitcher } from '@/shared/ui/language-switcher'
@@ -152,16 +156,9 @@ function ProjectsIndex() {
 
   const PROJECTS_FOLDER_NAME = 'StudioProjects'
 
-  const extractProjectName = (fileName: string): string => {
-    let name = fileName.replace(/\.zip$/i, '')
-    name = name.replace(/\s*\(\d+\)$/, '')
-    name = name.replace(/\.freecut$/i, '')
-    return name
-  }
+  const extractProjectName = (fileName: string): string => stripBundleExtension(fileName)
 
-  const isValidBundleFile = (fileName: string): boolean => {
-    return /\.freecut(\s*\(\d+\))?\.zip$/i.test(fileName)
-  }
+  const isValidBundleFile = (fileName: string): boolean => isSupportedBundleFilename(fileName)
 
   const isLoading = useProjectsLoading()
   const projects = useProjects()
@@ -233,7 +230,7 @@ function ProjectsIndex() {
     event.target.value = ''
 
     if (!isValidBundleFile(file.name)) {
-      setImportError(t('projects.import.invalidFile', { extension: BUNDLE_EXTENSION }))
+      setImportError(t('projects.import.invalidFile', { extension: getBundleExtension() }))
       setImportDialogOpen(true)
       return
     }

@@ -443,6 +443,10 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                                         .stabilization_target_size(scene.comp, stab),
                                     framing,
                                     settings: stab,
+                                    is_export: omit_guide_layers,
+                                    source_trim: VideoStageRequest::trimmed_source_span(
+                                        clip, layer, scene.fps,
+                                    ),
                                 };
                                 if let Some((out_pic, out_dim)) = stages.apply_video_stage(
                                     self.device,

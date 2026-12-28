@@ -65,7 +65,7 @@ export function LocalInferenceStatusPill() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: enterY }}
           transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-          className="hidden items-center gap-2 rounded-md border border-border/70 bg-secondary/35 px-2.5 py-1 lg:flex"
+          className="hidden max-w-[150px] min-[1440px]:max-w-[220px] min-w-0 shrink items-center gap-2 rounded-md border border-border/70 bg-secondary/35 px-2 py-1 xl:flex"
         >
           {summary.state === 'loading' || summary.state === 'running' ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />

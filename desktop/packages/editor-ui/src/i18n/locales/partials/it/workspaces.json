@@ -69,6 +69,7 @@
       "collectAction": "Raccogli file",
       "failed": "Impossibile raccogliere i file del progetto.",
       "successSummary": "Raccolti {{count}} file ({{trimmed}} tagliati) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "Montaggio finale, overlay in pausa"
   }
 }

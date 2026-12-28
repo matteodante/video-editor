@@ -184,8 +184,10 @@ export function registerWorkspaceIpc(options: { policy?: OperationPolicy
   )
   ipcMain.handle(
     WORKSPACE_READ_TEXT_CHANNEL,
-    (_e, relPath: string, readOpts?: { readonly backupDir?: string }) =>
-      workspaceFs.readText(relPath, readOpts),
+    (_e, relPath: string, readOpts?: { readonly backupDir?: string; readonly optional?: boolean }) =>
+      readOpts?.optional
+        ? workspaceFs.readTextIfExists(relPath, readOpts)
+        : workspaceFs.readText(relPath, readOpts),
   )
   ipcMain.handle(
     WORKSPACE_WRITE_BYTES_CHANNEL,

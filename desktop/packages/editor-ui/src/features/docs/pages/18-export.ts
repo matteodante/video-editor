@@ -40,7 +40,7 @@ const page = {
           kind: 'table',
           headers: ['Output', 'Formats'],
           rows: [
-            ['Delivery video', 'MP4 / MOV: 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, AV1 (NVENC / SVT-AV1)'],
+            ['Delivery video', 'MP4 / MOV: 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, AV1 (NVENC / AMF / SVT-AV1)'],
             [
               'Mastering & Alpha',
               'Apple ProRes 422 / 422 HQ / ProRes 4444 (10-bit alpha, macOS), WebM VP9 Alpha, Avid DNxHR HQ / HQX / 444',
@@ -52,7 +52,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Available hardware encoders depend on your platform (VideoToolbox on Apple silicon macOS, NVENC / MediaFoundation on Windows). The sticky footer keeps **Export** and **Add to queue** pinned at compact window heights and 125%/150% DPI.',
+          text: 'Available hardware encoders depend on your platform (VideoToolbox on Apple silicon macOS, NVENC / AMF / MediaFoundation on Windows). The sticky footer keeps **Export** and **Add to queue** pinned at compact window heights and 125%/150% DPI.',
         },
       ],
     },

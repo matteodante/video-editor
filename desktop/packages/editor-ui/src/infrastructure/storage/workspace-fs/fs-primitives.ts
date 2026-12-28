@@ -80,11 +80,23 @@ export async function readJson<T>(root: WorkspaceRoot, segments: string[]): Prom
   await ensureActiveWorkspace(root)
   const relPath = joinSegments(segments)
   const backupDir = projectBackupDir(segments)
+  const host = requireWorkspaceHost()
   try {
-    const text = await requireWorkspaceHost().readText(
-      relPath,
-      backupDir ? { backupDir } : undefined,
-    )
+    let text: string | null
+    if (typeof host.readTextIfExists === 'function') {
+      text = await host.readTextIfExists(relPath, backupDir ? { backupDir } : undefined)
+    } else {
+      if (typeof host.stat === 'function') {
+        const primary = await host.stat(relPath)
+        if (!primary.exists) {
+          if (!backupDir) return null
+          const backups = await host.stat(backupDir)
+          if (!backups.exists) return null
+        }
+      }
+      text = await host.readText(relPath, backupDir ? { backupDir } : undefined)
+    }
+    if (text === null) return null
     try {
       return JSON.parse(text) as T
     } catch (parseError) {
@@ -101,8 +113,9 @@ export async function readJson<T>(root: WorkspaceRoot, segments: string[]): Prom
 export async function readBlob(root: WorkspaceRoot, segments: string[]): Promise<Blob | null> {
   await ensureActiveWorkspace(root)
   const relPath = joinSegments(segments)
+  const host = requireWorkspaceHost()
   try {
-    const bytes = await requireWorkspaceHost().readBytes(relPath)
+    const bytes = await host.readBytes(relPath)
     const copy = new Uint8Array(bytes.byteLength)
     copy.set(bytes)
     return new Blob([copy.buffer])
@@ -119,8 +132,9 @@ export async function readArrayBuffer(
 ): Promise<ArrayBuffer | null> {
   await ensureActiveWorkspace(root)
   const relPath = joinSegments(segments)
+  const host = requireWorkspaceHost()
   try {
-    const bytes = await requireWorkspaceHost().readBytes(relPath)
+    const bytes = await host.readBytes(relPath)
     const copy = new Uint8Array(bytes.byteLength)
     copy.set(bytes)
     return copy.buffer

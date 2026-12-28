@@ -18,7 +18,7 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { useClipboardStore } from '@/shared/state/clipboard'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
-import { formatProjectFps } from '@/features/editor/deps/projects'
+import { formatProjectFps, useProjectStore } from '@/features/editor/deps/projects'
 import { addItemOnNewTrack, addItemsOnNewTracks, buildSetItemKeyframesCommands, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, getActiveSessionCompositionId, PropertyLinkPickWhipOverlay, getKeyframeEditorProperties, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, serializeItemKeyframesForSession, setPropertyExpression, removePropertyExpression, setTracks, updateItem, updateTracks, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
 import { clearSpanDragVisuals, clearSpanTrimVisuals, createMotionSpanDragCommands, createMotionSpanTrimCommands, type SpanDragState, type SpanTrimState } from './motion-span-interactions'
 import { createMotionRowReorderCommands, type RowReorderDragState } from './motion-row-reorder'
@@ -27,7 +27,8 @@ import { collectMotionViewportPreviewElements, collectMotionViewportPreviewGrids
 import { createMotionLayerClipboardCommands } from './motion-layer-clipboard'
 import { createMotionLayerSelectionCommands } from './motion-layer-selection'
 import { getVisibleMotionRetimeRange, getRetimeKeyboardDelta, applyMotionSelectionFrameUpdates, restoreMotionSelectionRetimeVisuals, type MotionSelectionRetimeDragState, createMotionSelectionRetimeCommands } from './motion-selection-retime'
-import { LAYER_COLUMN_WIDTH, LAYER_MODE_COLUMN_WIDTH, LAYER_PARENT_COLUMN_WIDTH, LAYER_ROW_HEIGHT, LAYER_TIMING_COLUMN_WIDTH, RULER_DIVISIONS, useSettledMotionFrame, type MotionViewportPreviewState, type MotionMiddlePanState, type InlineCurveState, type RenameTarget } from './motion-timeline-primitives'
+import { LAYER_COLUMN_WIDTH, LAYER_ROW_HEIGHT, RULER_DIVISIONS, useResponsiveMotionLayerColumns, useSettledMotionFrame, type MotionViewportPreviewState, type MotionMiddlePanState, type InlineCurveState, type RenameTarget } from './motion-timeline-primitives'
+import { recordCompositionEntryHint, useCompositionEntryHintStore } from '../preview-layout'
 import { useGizmoStore, useMaskEditorStore } from '@/features/editor/deps/preview'
 import { getLinkedAudioCompanion } from '@/shared/utils/linked-media'
 import { trimCompositionToActiveRegion, useMarkersStore } from '@/features/editor/deps/timeline-store'
@@ -69,7 +70,6 @@ import {
   type CompositingTimelineItemsSnapshot,
 } from './motion-timeline-items-snapshot'
 
-const TIMELINE_CONTENT_LEFT = LAYER_COLUMN_WIDTH + 1
 const RULER_HEIGHT = 28 + MOTION_IO_LANE_HEIGHT
 type GeneratedLayerKind = 'text' | 'solid' | 'gradient' | 'shape' | 'controller'
 type GeneratedLayerPlacement = Parameters<typeof createDefaultSolidColorItem>[0]
@@ -92,15 +92,7 @@ function createGeneratedLayerItem(
   }
 }
 const EMPTY_LAYER_IDS: string[] = []
-
-
-
 const logger = createLogger('MotionTimeline')
-
-
-
-
-
 
 const MotionPlayheadOverlay = memo(function MotionPlayheadOverlay({
   timeViewport,
@@ -117,10 +109,7 @@ const MotionPlayheadOverlay = memo(function MotionPlayheadOverlay({
     const viewport = viewportRef.current
     const playback = usePlaybackStore.getState()
     const displayFrame = playback.previewFrame ?? playback.currentFrame
-    if (displayFrame < viewport.startFrame || displayFrame > viewport.endFrame) {
-      element.hidden = true
-      return
-    }
+    if (displayFrame < viewport.startFrame || displayFrame > viewport.endFrame) { element.hidden = true; return }
     element.hidden = false
     const width = element.parentElement?.clientWidth ?? 0
     const visibleFrameRange = Math.max(1, viewport.endFrame - viewport.startFrame)
@@ -129,18 +118,18 @@ const MotionPlayheadOverlay = memo(function MotionPlayheadOverlay({
   }, [])
 
   useLayoutEffect(updatePosition, [timeViewport, updatePosition])
-  useEffect(
-    () =>
-      usePlaybackStore.subscribe((state, previous) => {
-        if (
-          state.currentFrame !== previous.currentFrame ||
-          state.previewFrame !== previous.previewFrame
-        ) {
-          updatePosition()
-        }
-      }),
-    [updatePosition],
-  )
+  useEffect(() => {
+    const unsubscribe = usePlaybackStore.subscribe((state, previous) => {
+      if (state.currentFrame !== previous.currentFrame || state.previewFrame !== previous.previewFrame) {
+        updatePosition()
+      }
+    })
+    const parent = playheadRef.current?.parentElement
+    if (!parent || typeof ResizeObserver === 'undefined') return unsubscribe
+    const observer = new ResizeObserver(updatePosition)
+    observer.observe(parent)
+    return () => { unsubscribe(); observer.disconnect() }
+  }, [updatePosition])
 
   return (
     <div
@@ -438,10 +427,15 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const commitViewportRef = useRef<
     (viewport: MotionTimeViewport, roundToFrames?: boolean) => void
   >(() => {})
+  const { layout: layerColumns, beginColumnResize, moveColumnResize, endColumnResize, resetColumnWidth } = useResponsiveMotionLayerColumns(motionViewportPreviewRootRef)
+  const layerColumnWidthRef = useRef(layerColumns.totalWidth)
+  layerColumnWidthRef.current = layerColumns.totalWidth
+  const timelineContentLeft = layerColumns.totalWidth + 1
   const viewportControllerRef = useRef<MotionTimeViewportController | null>(null)
   if (!viewportControllerRef.current) {
     viewportControllerRef.current = createMotionTimeViewportController({
       layerColumnWidth: LAYER_COLUMN_WIDTH,
+      getLayerColumnWidth: () => layerColumnWidthRef.current,
       getDurationInFrames: () => durationInFramesRef.current,
       getTimeViewport: () => timeViewportRef.current,
       preparePreview: () => preparePreviewRef.current(),
@@ -449,13 +443,12 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
       commitViewport: (viewport, roundToFrames) =>
         commitViewportRef.current(viewport, roundToFrames),
       getScrollArea: () => motionScrollAreaRef.current,
+      getRulerSurface: () => motionRulerRef.current,
     })
   }
   const viewportController = viewportControllerRef.current
-  const [motionScrollbarWidth, setMotionScrollbarWidth] = useState(0)
-  const [allPathVertexItemIds, setAllPathVertexItemIds] = useState<Set<string>>(
-    () => new Set(),
-  )
+  const [motionGraphPaneHeight, setMotionGraphPaneHeight] = useState<number | null>(null)
+  const [allPathVertexItemIds, setAllPathVertexItemIds] = useState<Set<string>>(() => new Set())
   const middlePanRef = useRef<MotionMiddlePanState | null>(null)
   const latestScrubFrameRef = useRef<number | null>(null)
   const scrubAnimationFrameRef = useRef<number | null>(null)
@@ -466,6 +459,10 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const playheadScrubViewportRef = useRef<MotionTimeViewport | null>(null)
   const viewportCompositionIdRef = useRef<string | null>(null)
   const activeCompositionId = useCompositionNavigationStore((state) => state.activeCompositionId)
+  const activeBreadcrumbEntryItemId = useCompositionNavigationStore(
+    (state) => state.breadcrumbs[state.breadcrumbs.length - 1]?.entryItemId,
+  )
+  const currentProjectId = useProjectStore((state) => state.currentProject?.id ?? null)
   const mainHolder = useCompositionNavigationStore((state) => state.mainHolder)
   const compositions = useCompositionsStore((state) => state.compositions)
   const compositionById = useCompositionsStore((state) => state.compositionById)
@@ -694,16 +691,24 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   preparePreviewRef.current = prepareMotionTimeViewportPreview
   previewViewportRef.current = previewMotionTimeViewport
   commitViewportRef.current = commitMotionTimeViewport
+  useEffect(() => {
+    useCompositionEntryHintStore.setState({ entryItemIdByCompositionId: {} })
+    return () => { useCompositionEntryHintStore.setState({ entryItemIdByCompositionId: {} }) }
+  }, [currentProjectId])
+  useEffect(() => {
+    if (activeCompositionId) recordCompositionEntryHint(activeCompositionId, activeBreadcrumbEntryItemId ?? null)
+  }, [activeCompositionId, activeBreadcrumbEntryItemId])
   useEffect(() => viewportController.cancel, [viewportController])
   useLayoutEffect(() => {
     const scrollArea = motionScrollAreaRef.current
     if (!scrollArea) return
-    const updateScrollbarWidth = () => {
-      const nextWidth = Math.max(0, scrollArea.offsetWidth - scrollArea.clientWidth)
-      setMotionScrollbarWidth((current) => (current === nextWidth ? current : nextWidth))
+    const updatePaneHeight = () => {
+      const nextHeight = scrollArea.clientHeight > RULER_HEIGHT ? scrollArea.clientHeight - RULER_HEIGHT : null
+      setMotionGraphPaneHeight((current) => (current === nextHeight ? current : nextHeight))
     }
-    updateScrollbarWidth()
-    const observer = new ResizeObserver(updateScrollbarWidth)
+    updatePaneHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updatePaneHeight)
     observer.observe(scrollArea)
     return () => observer.disconnect()
   }, [])
@@ -1540,6 +1545,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
               layers={row.items}
               groupItemIds={groupItemIds}
               renameTarget={renameTarget}
+              layerColumnWidth={layerColumns.totalWidth}
               t={t}
               rowReorder={rowReorder}
               updateLayerTrack={updateLayerTrack}
@@ -1575,7 +1581,10 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
           value={composition.id}
           onValueChange={(value) => {
             const next = compositionById[value]
-            if (next) openComposition(next.id, next.name)
+            if (!next) return
+            const entry = items.find((i) => i.compositionId === next.id && selectedItemIdSet.has(i.id)) ?? items.find((i) => i.compositionId === next.id)
+            recordCompositionEntryHint(next.id, entry?.id ?? null)
+            openComposition(next.id, next.name, entry?.id)
           }}
         >
           <SelectTrigger
@@ -1705,52 +1714,47 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
 
       <div ref={motionViewportPreviewRootRef} className="relative min-h-0 flex-1">
         <div
-          className="pointer-events-none absolute inset-0 z-30 overflow-visible"
-          data-testid="motion-playhead-overlay"
-        >
-          <div
-            data-motion-viewport-surface
-            className="absolute inset-y-0 right-0 overflow-visible"
-            style={{
-              left: TIMELINE_CONTENT_LEFT + KEYFRAME_EDGE_INSET,
-              right: KEYFRAME_EDGE_INSET + motionScrollbarWidth,
-            }}
-          >
-            {/* Region shading covers the layer rows only — the ruler carries its
-                own comp bar — and paints before the playhead so the playhead
-                stays legible over a dimmed region. */}
-            <div className="absolute inset-x-0 bottom-0" style={{ top: RULER_HEIGHT }}>
-              <MotionActiveRegionOverlay
-                viewport={timeViewport}
-                compositionEndFrame={compositionEndFrame}
-              />
-            </div>
-            <MotionPlayheadOverlay timeViewport={timeViewport} />
-          </div>
-        </div>
-        <div
           ref={motionScrollAreaRef}
           data-testid="motion-layer-scroll-area"
-          className="h-full overflow-x-hidden overflow-y-auto [content-visibility:auto]"
+          className="h-full overflow-x-auto overflow-y-auto [content-visibility:auto]"
         >
-          <div className="relative min-h-full w-full min-w-0">
-            <div className="sticky top-0 z-20 flex border-b border-border bg-panel-header">
+          <div className="relative min-h-full w-full min-w-0" style={{ minWidth: layerColumns.minScrollContentWidth }}>
+            <div
+              className="pointer-events-none absolute inset-0 z-30 overflow-visible"
+              data-testid="motion-playhead-overlay"
+            >
               <div
-                className="flex shrink-0 border-r border-border text-[9px] font-medium uppercase tracking-[0.12em] text-muted-foreground"
+                data-motion-viewport-surface
+                className="absolute inset-y-0 right-0 overflow-visible"
                 style={{
-                  width: LAYER_COLUMN_WIDTH,
-                  height: RULER_HEIGHT,
+                  left: timelineContentLeft + KEYFRAME_EDGE_INSET,
+                  right: KEYFRAME_EDGE_INSET,
                 }}
               >
+                <div className="absolute inset-x-0 bottom-0" style={{ top: RULER_HEIGHT }}>
+                  <MotionActiveRegionOverlay
+                    viewport={timeViewport}
+                    compositionEndFrame={compositionEndFrame}
+                  />
+                </div>
+                <MotionPlayheadOverlay timeViewport={timeViewport} />
+              </div>
+            </div>
+            <div className="sticky top-0 z-20 flex border-b border-border bg-panel-header">
+              <div
+                data-testid="motion-layer-column-header"
+                className="relative flex shrink-0 border-r border-border text-[9px] font-medium uppercase tracking-[0.12em] text-muted-foreground"
+                style={{ width: layerColumns.totalWidth, height: RULER_HEIGHT }}
+              >
                 <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3">
-                  <span>{t('editor.compose.layers')}</span>
+                  <span className="truncate">{t('editor.compose.layers')}</span>
                   <Select
                     value={propertyFilter}
                     onValueChange={(value) => setPropertyFilter(value as 'all' | 'keyframed')}
                   >
                     <SelectTrigger
                       aria-label="Property filter"
-                      className="h-5 w-28 gap-1 bg-background px-2 text-[9px] font-normal normal-case tracking-normal text-muted-foreground"
+                      className="h-5 w-24 min-w-0 gap-1 bg-background px-1.5 text-[9px] font-normal normal-case tracking-normal text-muted-foreground"
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -1764,27 +1768,34 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                     </SelectContent>
                   </Select>
                 </div>
+                {layerColumns.showParent && (
+                  <div data-testid="motion-parent-header" className="flex shrink-0 items-center border-l border-border px-2" style={{ width: layerColumns.parentWidth }}>
+                    {t('editor.compose.parentColumn', { defaultValue: 'Parent' })}
+                  </div>
+                )}
+                {layerColumns.showTiming && (
+                  <div data-testid="motion-timing-header" className="flex shrink-0 items-center justify-around border-l border-border px-2" style={{ width: layerColumns.timingWidth }}>
+                    <span>{t('editor.compose.inColumn')}</span>
+                    <span>{t('editor.compose.outColumn')}</span>
+                  </div>
+                )}
+                {layerColumns.showMode && (
+                  <div className="flex shrink-0 items-center border-l border-border px-2" style={{ width: layerColumns.modeWidth }}>
+                    {t('editor.compose.blendMode')}
+                  </div>
+                )}
                 <div
-                  data-testid="motion-parent-header"
-                  className="flex shrink-0 items-center border-l border-border px-2"
-                  style={{ width: LAYER_PARENT_COLUMN_WIDTH }}
-                >
-                  {t('editor.compose.parentColumn', { defaultValue: 'Parent' })}
-                </div>
-                <div
-                  data-testid="motion-timing-header"
-                  className="flex shrink-0 items-center justify-around border-l border-border px-2"
-                  style={{ width: LAYER_TIMING_COLUMN_WIDTH }}
-                >
-                  <span>{t('editor.compose.inColumn')}</span>
-                  <span>{t('editor.compose.outColumn')}</span>
-                </div>
-                <div
-                  className="flex shrink-0 items-center border-l border-border px-2"
-                  style={{ width: LAYER_MODE_COLUMN_WIDTH }}
-                >
-                  {t('editor.compose.blendMode')}
-                </div>
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize layers column"
+                  data-testid="motion-layer-column-resize-handle"
+                  onPointerDown={beginColumnResize}
+                  onPointerMove={moveColumnResize}
+                  onPointerUp={endColumnResize}
+                  onPointerCancel={endColumnResize}
+                  onDoubleClick={resetColumnWidth}
+                  className="absolute inset-y-0 -right-1 z-30 w-2 cursor-col-resize hover:bg-primary/40"
+                />
               </div>
               <div
                 data-testid="motion-ruler-viewport"
@@ -1926,7 +1937,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                       >
                         <div
                           className="flex shrink-0 border-r border-border"
-                          style={{ width: LAYER_COLUMN_WIDTH }}
+                          style={{ width: layerColumns.totalWidth }}
                         >
                           <MotionLayerNameCell
                             item={item}
@@ -1952,28 +1963,24 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                             setRenameTarget={setRenameTarget}
                             rename={rename}
                           />
-                          <MotionLayerParentCell
-                            item={item}
-                            parentItemId={parentItemId}
-                            parentCandidates={parentCandidates}
-                            isLayerLocked={isLayerLocked}
-                            canvas={transformParentCanvas}
-                            t={t}
-                            beginTransformParentDrag={beginTransformParentDrag}
-                          />
-                          <MotionLayerTimingCell
-                            item={item}
-                            isLayerLocked={isLayerLocked}
-                            durationInFrames={durationInFrames}
-                            t={t}
-                            updateItem={updateItem}
-                          />
-                          <MotionLayerModeCell
-                            item={item}
-                            isLayerLocked={isLayerLocked}
-                            t={t}
-                            updateItem={updateItem}
-                          />
+                          {layerColumns.showParent && (
+                            <MotionLayerParentCell
+                              item={item}
+                              parentItemId={parentItemId}
+                              parentCandidates={parentCandidates}
+                              isLayerLocked={isLayerLocked}
+                              canvas={transformParentCanvas}
+                              width={layerColumns.parentWidth}
+                              t={t}
+                              beginTransformParentDrag={beginTransformParentDrag}
+                            />
+                          )}
+                          {layerColumns.showTiming && (
+                            <MotionLayerTimingCell item={item} isLayerLocked={isLayerLocked} durationInFrames={durationInFrames} t={t} updateItem={updateItem} />
+                          )}
+                          {layerColumns.showMode && (
+                            <MotionLayerModeCell item={item} isLayerLocked={isLayerLocked} t={t} updateItem={updateItem} />
+                          )}
                         </div>
                         <MotionLayerLane
                           item={item}
@@ -2015,6 +2022,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                       propertyFilter={propertyFilter}
                       activeInlineCurve={activeInlineCurve}
                       activeCompositionId={activeCompositionId}
+                      layerColumnWidth={layerColumns.totalWidth}
                       selectItems={selectItems}
                       setInlineCurve={setInlineCurve}
                       pause={pause}
@@ -2029,56 +2037,57 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                 )
               })
             )}
+            {activeInlineCurve && activeCurveItem ? (
+              <div
+                className="pointer-events-none absolute bottom-0 right-0 z-25"
+                style={{ left: timelineContentLeft, top: RULER_HEIGHT }}
+              >
+                <div
+                  data-testid="motion-graph-pane"
+                  className="pointer-events-auto sticky overflow-hidden border-l border-border bg-background"
+                  style={{ top: RULER_HEIGHT, height: motionGraphPaneHeight ?? '100%' }}
+                >
+                  <MotionDopesheetLanes
+                    item={activeCurveItem}
+                    itemById={itemById}
+                    itemKeyframes={keyframesByItemId[activeCurveItem.id]}
+                    disabled={isActiveCurveLocked}
+                    properties={activeCurveProperties}
+                    compositionDurationInFrames={durationInFrames}
+                    fps={fps}
+                    canvas={composition}
+                    propertyFilter={propertyFilter}
+                    timeViewport={timeViewport}
+                    inlineCurveProperty={activeInlineCurve.property}
+                    paneMode="graph"
+                    onSelectItem={(itemId) => selectItems([itemId])}
+                    onInlineCurveChange={(property) => {
+                      setInlineCurve(
+                        property
+                          ? { compositionId: activeCompositionId, itemId: activeCurveItem.id, property }
+                          : null,
+                      )
+                    }}
+                    onScrub={(frame) => {
+                      pause()
+                      setScrubFrame(frame)
+                    }}
+                    onTimeViewportChange={updateTimeViewport}
+                    onPropertyLinkPointerDown={beginPropertyLinkDrag}
+                    onRemovePropertyLink={handleRemovePropertyLink}
+                    onSetPropertyExpression={handleSetPropertyExpression}
+                    onRemovePropertyExpression={handleRemovePropertyExpression}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
-        {activeInlineCurve && activeCurveItem ? (
-          <div
-            data-testid="motion-graph-pane"
-            className="absolute bottom-0 right-0 z-25 overflow-hidden border-l border-border bg-background"
-            style={{ left: TIMELINE_CONTENT_LEFT, top: RULER_HEIGHT }}
-          >
-            <MotionDopesheetLanes
-              item={activeCurveItem}
-              itemById={itemById}
-              itemKeyframes={keyframesByItemId[activeCurveItem.id]}
-              disabled={isActiveCurveLocked}
-              properties={activeCurveProperties}
-              compositionDurationInFrames={durationInFrames}
-              fps={fps}
-              canvas={composition}
-              propertyFilter={propertyFilter}
-              timeViewport={timeViewport}
-              inlineCurveProperty={activeInlineCurve.property}
-              paneMode="graph"
-              onSelectItem={(itemId) => selectItems([itemId])}
-              onInlineCurveChange={(property) => {
-                setInlineCurve(
-                  property
-                    ? {
-                        compositionId: activeCompositionId,
-                        itemId: activeCurveItem.id,
-                        property,
-                      }
-                    : null,
-                )
-              }}
-              onScrub={(frame) => {
-                pause()
-                setScrubFrame(frame)
-              }}
-              onTimeViewportChange={updateTimeViewport}
-              onPropertyLinkPointerDown={beginPropertyLinkDrag}
-              onRemovePropertyLink={handleRemovePropertyLink}
-              onSetPropertyExpression={handleSetPropertyExpression}
-              onRemovePropertyExpression={handleRemovePropertyExpression}
-            />
-          </div>
-        ) : null}
       </div>
       <div className="flex h-5 shrink-0 bg-background/80">
         <div
           className="shrink-0 border-r border-t border-border"
-          style={{ width: LAYER_COLUMN_WIDTH }}
+          style={{ width: layerColumns.totalWidth }}
         />
         <div
           ref={motionTimeNavigatorRef}

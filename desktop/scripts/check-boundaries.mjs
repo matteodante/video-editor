@@ -21,6 +21,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
+export const FREECUT_LEGACY_IMPORT_ALLOWLIST_CAP = 2
 export const LARGE_TS_FILE_CAPS_CAP = 68
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
@@ -77,6 +78,13 @@ const DIRECT_MUTATOR_UI_ALLOWLIST = new Set([
 ])
 
 const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([])
+
+const FREECUT_LEGACY_IMPORT_ALLOWLIST = new Set([
+  'packages/editor-ui/src/features/project-bundle/services/json-import-service.ts',
+  'packages/editor-ui/src/features/project-bundle/types/bundle.ts',
+])
+
+const STALE_SDK_MCP_TERM_RE = /\b(?:costCredits|followCredits|ShadowQuote|gyroflow)\b/i
 
 const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/config/hotkeys.ts', 906],
@@ -288,6 +296,28 @@ function scanSource(rel, source) {
 
 const isStringTok = (t) =>
   t && (t.kind === SyntaxKind.StringLiteral || t.kind === SyntaxKind.NoSubstitutionTemplateLiteral)
+
+const isStringOrTemplateTok = (t) =>
+  isStringTok(t) ||
+  (t &&
+    (t.kind === SyntaxKind.TemplateHead ||
+      t.kind === SyntaxKind.TemplateMiddle ||
+      t.kind === SyntaxKind.TemplateTail))
+
+export function staleSdkMcpTermProblemsIn(rel, source) {
+  if (isTestSourcePath(rel)) return []
+  if (
+    !rel.startsWith('packages/editor-ui/src/studio/sdk/reference/') &&
+    !rel.startsWith('packages/mcp-server/src/')
+  ) {
+    return []
+  }
+  const staleMatch = STALE_SDK_MCP_TERM_RE.exec(source)
+  if (!staleMatch) return []
+  return [
+    `${rel}: contains retired SDK/MCP term '${staleMatch[0]}' (remove legacy cloud-credit/stabilizer names)`,
+  ]
+}
 
 function extractSpecifiers(tokens) {
   const found = []
@@ -684,7 +714,17 @@ export function problemsIn(rel, source) {
         `${rel}: accesses browser OPFS via storage.getDirectory: persist desktop data in workspace-fs instead`,
       )
     }
+    if (
+      !FREECUT_LEGACY_IMPORT_ALLOWLIST.has(rel) &&
+      tokens.some((t) => isStringOrTemplateTok(t) && t.value.toLowerCase().includes('.freecut.'))
+    ) {
+      problems.push(
+        `${rel}: leaks '.freecut.' filename literal outside FREECUT_LEGACY_IMPORT_ALLOWLIST`,
+      )
+    }
   }
+
+  problems.push(...staleSdkMcpTermProblemsIn(rel, source))
 
   if ((inUiSrc || inExtensions) && !isTestFile) {
     const allowed = inUiSrc ? DIRECT_MUTATOR_UI_ALLOWLIST : DIRECT_MUTATOR_EXTENSION_ALLOWLIST
@@ -1035,7 +1075,7 @@ function checkTypeScriptAstGraph(knip) {
   return problems
 }
 
-function sources(dir) {
+function allFiles(dir) {
   if (!existsSync(dir)) return []
   const out = []
   for (const name of readdirSync(dir)) {
@@ -1043,10 +1083,14 @@ function sources(dir) {
     const full = path.join(dir, name)
     const st = lstatSync(full)
     if (st.isSymbolicLink()) continue
-    if (st.isDirectory()) out.push(...sources(full))
-    else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(name)) out.push(full)
+    if (st.isDirectory()) out.push(...allFiles(full))
+    else out.push(full)
   }
   return out
+}
+
+function sources(dir) {
+  return allFiles(dir).filter((full) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(full))
 }
 
 function selfTest() {
@@ -1144,6 +1188,17 @@ function selfTest() {
     ['packages/editor-ui/src/Panel.tsx', "if (!/foo'bar/.test(x)) { const y = z as any }\n", 1],
     ['packages/editor-ui/src/Panel.tsx', 'const ratio = a! / w + b / i\n', 0],
     ['packages/editor-ui/src/Panel.tsx', 'const ratio = a! / (z as any) + b / i\n', 1],
+    ['packages/editor-ui/src/features/export/export-name.ts', "export const out = 'clip.freecut.zip'\n", 1],
+    ['packages/editor-ui/src/features/export/export-name.ts', 'a.download = `${safeName}.freecut.json`\n', 1],
+    ['packages/editor-ui/src/features/export/export-name.ts', 'const f = `backup.freecut.${ext}`\n', 1],
+    ['packages/editor-ui/src/features/export/export-name.ts', 'const f = `${dir}.freecut.${ext}`\n', 1],
+    ['packages/editor-ui/src/features/export/export-name.ts', 'a.download = `${safeName}.veproj.json`\n', 0],
+    ['packages/editor-ui/src/features/project-bundle/types/bundle.ts', "export const LEGACY_BUNDLE_EXTENSION = '.freecut.zip'\n", 0],
+    ['packages/editor-ui/src/features/export/export-name.test.ts', "expect(out).toBe('clip.freecut.zip')\n", 0],
+    ['packages/mcp-server/src/tools.mjs', "export const note = 'uses costCredits and gyroflow'\n", 1],
+    ['packages/mcp-server/src/mcp-server.test.mjs', "assert.doesNotMatch(out, /costCredits|followCredits|ShadowQuote|gyroflow/i)\n", 0],
+    ['packages/editor-ui/src/studio/sdk/reference/sdk-reference.ts', 'export interface ShadowQuote { followCredits: number }\n', 1],
+    ['packages/mcp-server/src/tools.mjs', "export const tools = ['project', 'timeline']\n", 0],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],
@@ -1196,6 +1251,7 @@ function selfTest() {
       OPFS_WORKER_SCRATCH_ALLOWLIST.size <= OPFS_WORKER_SCRATCH_ALLOWLIST_CAP &&
       DIRECT_MUTATOR_UI_ALLOWLIST.size <= DIRECT_MUTATOR_UI_ALLOWLIST_CAP &&
       DIRECT_MUTATOR_EXTENSION_ALLOWLIST.size <= DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP &&
+      FREECUT_LEGACY_IMPORT_ALLOWLIST.size <= FREECUT_LEGACY_IMPORT_ALLOWLIST_CAP &&
       LARGE_TS_FILE_CAPS.size <= LARGE_TS_FILE_CAPS_CAP &&
       LARGE_EXTENSION_FILE_CAPS.size <= LARGE_EXTENSION_FILE_CAPS_CAP,
     'frozen allowlist caps exceeded',
@@ -1308,6 +1364,23 @@ function selfTest() {
   check(parity(allWords, { gone: 'covered by addThing' }, 0) === 1, 'an entry for a removed op should fail')
   check(parity(noWords, { addThing: 'later', 'ThingPatch.size': 'covered by addThing' }, 0) === 1, 'a free-form reason should fail')
 
+  check(
+    staleSdkMcpTermProblemsIn('packages/editor-ui/src/studio/sdk/reference/sdk-reference.json', '{"types":[{"name":"ShadowQuote"}]}').length === 1,
+    'sdk-reference.json with stale term should fail',
+  )
+  check(
+    staleSdkMcpTermProblemsIn('packages/editor-ui/src/studio/sdk/reference/sdk-reference.md', 'Uses costCredits and gyroflow').length === 1,
+    'sdk-reference.md with stale term should fail',
+  )
+  check(
+    staleSdkMcpTermProblemsIn('packages/editor-ui/src/studio/sdk/reference/sdk-reference.json', '{"namespaces":[{"name":"project"}]}').length === 0,
+    'clean sdk-reference.json should pass',
+  )
+  check(
+    staleSdkMcpTermProblemsIn('packages/mcp-server/src/mcp-server.test.mjs', 'costCredits followCredits').length === 0,
+    'test file under mcp-server/src should skip stale SDK/MCP term lint',
+  )
+
   const totalCases = cases.length + isolationCases.length + extraChecks
   if (failed) {
     console.error(`check-boundaries self-test: ${failed} of ${totalCases} cases wrong`)
@@ -1335,6 +1408,17 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
     }
     problems.push(...problemsIn(rel, source))
     problems.push(...lineCountProblemsIn(rel, source, LARGE_TS_FILE_CAPS))
+  }
+
+  const sdkRefDir = path.join(root, 'packages/editor-ui/src/studio/sdk/reference')
+  if (!existsSync(sdkRefDir)) {
+    problems.push('packages/editor-ui/src/studio/sdk/reference: directory missing for stale SDK/MCP reference check')
+  } else {
+    for (const file of allFiles(sdkRefDir)) {
+      const rel = path.relative(root, file).split(path.sep).join('/')
+      if (pkgSources.has(rel)) continue
+      problems.push(...staleSdkMcpTermProblemsIn(rel, readFileSync(file, 'utf8')))
+    }
   }
 
   problems.push(
@@ -1365,6 +1449,16 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
       'DIRECT_MUTATOR_UI_ALLOWLIST',
       pkgSources,
       (rel, src) => findDirectTimelineMutatorCalls(scanSource(rel, src).tokens).length > 0,
+    ),
+    ...checkAllowlistCapAndEntries(
+      FREECUT_LEGACY_IMPORT_ALLOWLIST,
+      FREECUT_LEGACY_IMPORT_ALLOWLIST_CAP,
+      'FREECUT_LEGACY_IMPORT_ALLOWLIST',
+      pkgSources,
+      (rel, src) =>
+        scanSource(rel, src).tokens.some(
+          (t) => isStringOrTemplateTok(t) && t.value.toLowerCase().includes('.freecut.'),
+        ),
     ),
     ...staleLineCapProblems(LARGE_TS_FILE_CAPS, LARGE_TS_FILE_CAPS_CAP, pkgLineCounts, 'LARGE_TS_FILE_CAPS'),
   )

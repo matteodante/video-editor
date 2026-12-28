@@ -1,4 +1,5 @@
 import type { Project, ProjectTimeline } from '@/types/project'
+import { getBrandExtension } from '@/extensions'
 
 interface BundleShadowPieceEntry {
   originalMediaId: string
@@ -25,7 +26,48 @@ type BundleTimeline = Omit<ProjectTimeline, 'items' | 'compositions'> & {
 
 export const BUNDLE_VERSION = '1.0'
 
-export const BUNDLE_EXTENSION = '.freecut.zip'
+export const DEFAULT_BRAND_FILE_SLUG = 'veproj'
+export const LEGACY_BUNDLE_EXTENSION = '.freecut.zip'
+export const BUNDLE_EXTENSION = `.${DEFAULT_BRAND_FILE_SLUG}.zip`
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function getBrandFileSlug(): string {
+  const raw = getBrandExtension().mcpServerName?.trim()
+  if (raw) {
+    const slug = raw
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+    if (slug) return slug
+  }
+  return DEFAULT_BRAND_FILE_SLUG
+}
+
+export function getBundleExtension(): string {
+  return `.${getBrandFileSlug()}.zip`
+}
+
+export function getSnapshotJsonExtension(): string {
+  return `.${getBrandFileSlug()}.json`
+}
+
+export function isSupportedBundleFilename(fileName: string): boolean {
+  const slug = escapeRegex(getBrandFileSlug())
+  return new RegExp(`\\.(?:${slug}|${DEFAULT_BRAND_FILE_SLUG}|freecut)(\\s*\\(\\d+\\))?\\.zip$`, 'i').test(
+    fileName,
+  )
+}
+
+export function stripBundleExtension(fileName: string): string {
+  const slug = escapeRegex(getBrandFileSlug())
+  return fileName
+    .replace(/\.zip$/i, '')
+    .replace(/\s*\(\d+\)$/, '')
+    .replace(new RegExp(`\\.(?:${slug}|${DEFAULT_BRAND_FILE_SLUG}|freecut)$`, 'i'), '')
+}
 
 export interface BundleManifest {
   version: string

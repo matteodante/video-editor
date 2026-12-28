@@ -69,6 +69,7 @@
       "collectAction": "파일 수집",
       "failed": "프로젝트 파일을 수집하지 못했습니다.",
       "successSummary": "{{count}}개 파일 수집됨(트리밍 {{trimmed}}개) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "최종 출력, 오버레이 일시 중지됨"
   }
 }

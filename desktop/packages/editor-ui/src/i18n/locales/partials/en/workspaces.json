@@ -69,6 +69,7 @@
       "collectAction": "Collect Files",
       "failed": "Failed to collect project files.",
       "successSummary": "Collected {{count}} files ({{trimmed}} trimmed) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "Final output, overlays paused"
   }
 }

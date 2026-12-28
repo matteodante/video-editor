@@ -1,4 +1,4 @@
-use super::delivery::{DeliveryTarget, cancel_delivery_slot, handle_delivery};
+use super::delivery::{DeliveryTarget, RamReadbackWorker, cancel_delivery_slot, handle_delivery};
 use super::producer::{produce, produce_project};
 use super::{
     AudioSink, ClipSetup, Delivered, Delivery, Message, Playback, ProjectSetup, RamPreviewTracker,
@@ -34,6 +34,7 @@ impl<P: FramePresenter> Drop for Playback<P> {
 impl<P: FramePresenter> Playback<P> {
     pub fn stop(&mut self) {
         self.shared.stopping.store(true, Ordering::Release);
+        self.shared.notify_producer();
         if let Some(provider) = self.stage_provider.take() {
             provider.cancel_prewarm();
         }
@@ -461,6 +462,14 @@ where
                     .spawn(move || {
                         let _running = running;
                         editor_media::thread::mark_playback();
+                        let ram_worker = del_ram_cache.as_ref().and_then(|c| {
+                            RamReadbackWorker::spawn(
+                                c.clone(),
+                                del_ram_state.clone(),
+                                del_readback_pool.clone(),
+                                shared.clone(),
+                            )
+                        });
                         let mut ctx = DeliveryTarget {
                             device: &device,
                             presenter: &presenter,
@@ -469,6 +478,7 @@ where
                             ram_cache: del_ram_cache.as_ref(),
                             ram_state: Some(&del_ram_state),
                             readback_pool: Some(&del_readback_pool),
+                            ram_worker: ram_worker.as_ref(),
                             on_frame,
                             on_scope,
                         };
@@ -784,6 +794,7 @@ where
         requests.0 = number;
         self.shared.latest_request.store(number, Ordering::Release);
         drop(requests);
+        self.shared.notify_producer();
         if let Some((from, end)) = ram_info {
             if let Ok(mut st) = self.ram_state.lock() {
                 st.request = number;
@@ -866,16 +877,10 @@ where
         if len > 0 {
             self.frames.store(len as usize, Ordering::Relaxed);
         }
-        self.requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .1
-            .send(Message::Document(
-                revision,
-                Box::new(project),
-                files.clone(),
-            ))
-            .map_err(|_| EngineError("the playback has stopped".into()))?;
+        self.send_control(
+            Message::Document(revision, Box::new(project), files.clone()),
+            "the playback has stopped",
+        )?;
         {
             let mut doc = self.audio_doc.lock().unwrap_or_else(|e| e.into_inner());
             if doc.is_some() {
@@ -905,6 +910,17 @@ where
         Ok(())
     }
 
+    fn send_control(&self, msg: Message, err: &str) -> Result<(), EngineError> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1
+            .send(msg)
+            .map_err(|_| EngineError(err.into()))?;
+        self.shared.notify_producer();
+        Ok(())
+    }
+
     pub fn release(&self, slot: usize, generation: u64) {
         if self
             .presenter
@@ -915,30 +931,15 @@ where
         {
             self.shared.release_errors.fetch_add(1, Ordering::Relaxed);
         }
-        let _ = self
-            .requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .1
-            .send(Message::Wake);
+        self.shared.notify_producer();
     }
 
     pub fn set_proxies(&self, proxies: HashMap<String, PathBuf>) -> Result<(), EngineError> {
-        self.requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .1
-            .send(Message::Proxies(proxies))
-            .map_err(|_| EngineError("the playback has stopped".into()))
+        self.send_control(Message::Proxies(proxies), "the playback has stopped")
     }
 
     pub fn configure_scopes(&self, config: ScopeConfig) {
-        let _ = self
-            .requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .1
-            .send(Message::ConfigureScopes(config));
+        let _ = self.send_control(Message::ConfigureScopes(config), "the playback has stopped");
     }
 
     pub fn release_scope(&self, slot: usize, generation: u64) {
@@ -1073,29 +1074,17 @@ where
     /// Updates the 3D multi-camera view preset (`ActiveCamera`, `Top`, `Front`, `CustomView1`..`3`)
     /// and wireframe/frustum overlays for live 3D playback.
     pub fn set_camera_view(&self, options: Scene3dViewOptions) -> Result<(), EngineError> {
-        let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
-        requests
-            .1
-            .send(Message::CameraView(options))
-            .map_err(|_| EngineError("the producer has stopped".into()))
+        self.send_control(Message::CameraView(options), "the producer has stopped")
     }
 
     /// Draws the paused frame again, for a document that changed under it. A play goes on as it is.
     pub fn redraw(&self) -> Result<(), EngineError> {
-        let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
-        requests
-            .1
-            .send(Message::Redraw)
-            .map_err(|_| EngineError("the producer has stopped".into()))
+        self.send_control(Message::Redraw, "the producer has stopped")
     }
 
     /// Enables or disables live multicam grid compositing (`2x2` / `3x3`) for the multicam viewport stream.
     pub fn set_multicam_view(&self, layout: Option<MulticamGridLayout>) -> Result<(), EngineError> {
-        let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
-        requests
-            .1
-            .send(Message::MulticamView(layout))
-            .map_err(|_| EngineError("the producer has stopped".into()))
+        self.send_control(Message::MulticamView(layout), "the producer has stopped")
     }
 
     /// Snapshot of this viewer's decoded GOP cache statistics (zeros for non-viewer playbacks).

@@ -216,11 +216,65 @@ function hasHelpFlag(tool, argv) {
   return false
 }
 
-function hasHelpBeforeSeparator(argv) {
+// Mirrors `option_takes_value` in `crates/editor-cli/src/catalog.rs`.
+const NATIVE_VALUE_FLAGS = new Set([
+  '--alpha',
+  '--assume-transfer',
+  '--at',
+  '--audio-bitrate',
+  '--audio-codec',
+  '--base-revision',
+  '--beats-per-bar',
+  '--bitrate',
+  '--bits-per-pixel',
+  '--bpm',
+  '--cache-dir',
+  '--cache-quota-mb',
+  '--clip',
+  '--codec',
+  '--command',
+  '--composition',
+  '--count',
+  '--first-downbeat',
+  '--format',
+  '--fps',
+  '--frame',
+  '--from',
+  '--gop',
+  '--hdr',
+  '--height',
+  '--id',
+  '--language',
+  '--max-height',
+  '--max-width',
+  '--media',
+  '--media-id',
+  '--min-still',
+  '--model',
+  '--models',
+  '--name',
+  '--out',
+  '--out-dir',
+  '--rate',
+  '--reading',
+  '--runtime',
+  '--sample-rate',
+  '--scale',
+  '--store',
+  '--to',
+  '--transcript',
+  '--width',
+])
+
+function hasNativeHelpFlag(argv) {
   if (!Array.isArray(argv)) return false
-  for (const word of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const word = argv[i]
     if (word === '--') break
     if (word === '--help' || word === '-h') return true
+    if (typeof word === 'string' && NATIVE_VALUE_FLAGS.has(word)) {
+      i += 1
+    }
   }
   return false
 }
@@ -239,12 +293,14 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
   const asksHelp =
     isHelpCommand ||
     (directTool?.name === 'cli'
-      ? rest[0] === '--help' || rest[0] === '-h'
+      ? rest[0] === '--help' ||
+        rest[0] === '-h' ||
+        (/^--(subcommand|args)(=|$)/.test(rest[0] ?? '') && hasHelpFlag(directTool, rest))
       : directTool
         ? hasHelpFlag(directTool, rest)
         : requested === 'render'
           ? hasHelpFlag(find('frame'), rest)
-          : hasHelpBeforeSeparator(rest))
+          : hasNativeHelpFlag(rest))
   const tool = find(asksHelp && requested === 'render' ? 'frame' : requested)
   if (tool && asksHelp) {
     stdout.write(`${toolUsage(program, tool)}\n`)
@@ -268,13 +324,17 @@ export async function runCli(argv, { stdin, stdout = process.stdout, stderr = pr
     } else {
       input = await parseArgs(tool, rest, stdin)
     }
+    const nativeHelp = native && (isHelpCommand || hasNativeHelpFlag(input.args))
+    if (nativeHelp) {
+      input = { subcommand: input.subcommand, args: ['--help'] }
+    }
     let result
     try {
       result = await handleToolCall(name, input, { onProgress: progress.update })
     } finally {
       progress.finish()
     }
-    if (native && hasHelpBeforeSeparator(input.args)) {
+    if (nativeHelp) {
       const parsed = JSON.parse(result.content[0].text)
       if (typeof parsed.output === 'string' && parsed.output.startsWith('usage: editor ')) {
         stdout.write(`${parsed.output.replace(/^(usage: |Example: )editor /gm, (_, prefix) => prefix + program + ' ')}\n`)

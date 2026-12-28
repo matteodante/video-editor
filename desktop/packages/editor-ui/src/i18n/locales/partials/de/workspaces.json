@@ -69,6 +69,7 @@
       "collectAction": "Dateien sammeln",
       "failed": "Projektdateien konnten nicht gesammelt werden.",
       "successSummary": "{{count}} Dateien gesammelt ({{trimmed}} getrimmt) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "Endergebnis, Overlays pausiert"
   }
 }

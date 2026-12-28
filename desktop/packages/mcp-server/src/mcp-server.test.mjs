@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import {
   MCP_TOOLS,
@@ -376,6 +376,11 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.ok(clips.sdkMethods.length > 0)
   assert.ok(clips.sdkMethods.every((m) => m.namespace === 'clips'))
 
+  const shadowSdkRes = await handleToolCall('catalog', { namespace: 'shadow', includeCommands: false, includeEffects: false })
+  const shadowSdk = JSON.parse(shadowSdkRes.content[0].text)
+  assert.deepEqual(shadowSdk.sdkMethods, [])
+  assert.equal(shadowSdk.totalSdkMethods, 0)
+
   const noSdkRes = await handleToolCall('catalog', { includeSdkMethods: false })
   const noSdk = JSON.parse(noSdkRes.content[0].text)
   assert.equal(noSdk.totalSdkMethods, 0)
@@ -384,18 +389,18 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   const prevCaps = process.env.EDITOR_MCP_EXTRA_CAPABILITIES
   process.env.EDITOR_MCP_EXTRA_CAPABILITIES = JSON.stringify([
     {
-      id: 'host-gyro-stabilization',
+      id: 'host-native-stabilization',
       category: 'stabilization',
-      title: 'Gyroflow Native Rust Stabilization',
+      title: 'Native Rust Horizon Stabilization',
       tool: 'run',
-      aliases: ['gyroflow'],
-      replaces: ['gyroflow cli'],
+      aliases: ['horizon lock', 'stabilization'],
+      replaces: ['ffmpeg vidstab'],
       howTo: 'studio.clips.setStabilization(id, { enabled: true })',
     },
     {
       id: 'host-shadow-removal',
       category: 'shadow',
-      title: 'AI Shadow Removal',
+      title: 'Local Shadow Removal',
       tool: 'run',
       aliases: ['shadow'],
       replaces: ['manual rotoscoping'],
@@ -403,32 +408,32 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
     },
   ])
   try {
-    const stabRes = await handleToolCall('catalog', { category: 'stabilization', filter: 'gyroflow' })
+    const stabRes = await handleToolCall('catalog', { category: 'stabilization', filter: 'horizon lock' })
     const stab = JSON.parse(stabRes.content[0].text)
     assert.ok(stab.categories.includes('stabilization'))
     assert.ok(stab.categories.includes('shadow'))
     assert.equal(stab.totalCapabilities, 1)
-    assert.equal(stab.capabilities[0].id, 'host-gyro-stabilization')
+    assert.equal(stab.capabilities[0].id, 'host-native-stabilization')
   } finally {
     if (prevCaps === undefined) delete process.env.EDITOR_MCP_EXTRA_CAPABILITIES
     else process.env.EDITOR_MCP_EXTRA_CAPABILITIES = prevCaps
   }
 })
 
-test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query returns top guides', async () => {
+test('search hits twixtor, rsmb, beat, rhythm, shadow, stabilization, and empty query returns top guides', async () => {
   const prevGuides = process.env.EDITOR_MCP_EXTRA_GUIDES
   process.env.EDITOR_MCP_EXTRA_GUIDES = JSON.stringify([
     {
-      title: 'Gyroflow Stabilization › Native Rust Warp',
+      title: 'Horizon Stabilization › Native Rust Warp',
       location: 'guide://stabilization/native',
-      aliases: ['gyroflow', 'stabilization'],
+      aliases: ['horizon lock', 'stabilization'],
       text: 'Configure clip stabilization with studio.clips.setStabilization.',
     },
     {
-      title: 'AI Shadow Removal › Drone Shadows',
+      title: 'Local Shadow Removal › Drone Shadows',
       location: 'guide://shadow/removal',
       aliases: ['shadow', 'shadow removal'],
-      text: 'Remove drone shadows natively via shadowRemoval.',
+      text: 'Remove shadows natively via shadowRemoval.',
     },
   ])
   try {
@@ -439,7 +444,7 @@ test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query
       ['rhythm', /beats|bpm/i],
       ['dead time', /subcommand: "scenes"/],
       ['shadow', /shadowRemoval/i],
-      ['gyroflow', /setStabilization/i],
+      ['horizon lock', /setStabilization/i],
       ['textPadding', /textPadding.*16|16\s*px/i],
     ]) {
       const res = await handleToolCall('search', { query: q })
@@ -860,6 +865,70 @@ test('setup-agent.mjs installs and uninstalls MCP configs and SKILL.md for Claud
     assert.match(codexAfter, /model = "gpt-5"/)
     assert.doesNotMatch(codexAfter, /\[mcp_servers\.video-editor\]/)
     assert.equal(existsSync(path.join(fakeHome, '.agents', 'skills', 'video-editor', 'SKILL.md')), false)
+
+    // Guard against writing transient DMG (/Volumes/...), AppTranslocation, or ~/Downloads paths.
+    const { detectTransientInstallPath } = await import(pathToFileURL(setupScript).href)
+    assert.match(
+      detectTransientInstallPath('/Volumes/Video Editor/Video Editor.app/Contents/MacOS/Video Editor', {
+        home: '/Users/alice',
+        platform: 'darwin',
+        mode: 'packaged',
+      }),
+      /\/Volumes\//,
+    )
+    assert.match(
+      detectTransientInstallPath('/private/var/folders/ab/cd/T/AppTranslocation/1234/d/Video Editor.app/Contents/MacOS/Video Editor', {
+        home: '/Users/alice',
+        platform: 'darwin',
+        mode: 'packaged',
+      }),
+      /App Translocation/,
+    )
+    assert.match(
+      detectTransientInstallPath('/Users/alice/Downloads/Video Editor.app/Contents/MacOS/Video Editor', {
+        home: '/Users/alice',
+        platform: 'darwin',
+        mode: 'packaged',
+      }),
+      /Downloads/,
+    )
+    assert.match(
+      detectTransientInstallPath('C:\\Users\\alice\\Downloads\\Video Editor\\Video Editor.exe', {
+        home: 'C:\\Users\\alice',
+        platform: 'win32',
+        mode: 'packaged',
+      }),
+      /Downloads/,
+    )
+    assert.equal(
+      detectTransientInstallPath('/Applications/Video Editor.app/Contents/MacOS/Video Editor', {
+        home: '/Users/alice',
+        platform: 'darwin',
+        mode: 'packaged',
+      }),
+      null,
+    )
+    assert.equal(
+      detectTransientInstallPath('/Volumes/ExternalSSD/Projects/video-editor/desktop/apps/standalone/scripts/mcp-launcher.mjs', {
+        home: '/Users/alice',
+        platform: 'darwin',
+        mode: 'workspace',
+      }),
+      null,
+    )
+
+    // End-to-end refusal when setup-agent.mjs runs from a packaged bundle inside ~/Downloads.
+    const downloadsMcp = path.join(fakeHome, 'Downloads', 'Video Editor.app', 'Contents', 'Resources', 'app', 'mcp')
+    await fs.mkdir(path.join(downloadsMcp, 'server', 'src'), { recursive: true })
+    await fs.copyFile(setupScript, path.join(downloadsMcp, 'setup-agent.mjs'))
+    await fs.writeFile(path.join(downloadsMcp, 'launcher.mjs'), '// stub\n', 'utf8')
+    await fs.writeFile(path.join(downloadsMcp, 'server', 'src', 'index.mjs'), '// stub\n', 'utf8')
+    await assert.rejects(
+      execFileAsync(process.execPath, [path.join(downloadsMcp, 'setup-agent.mjs')], { env }),
+      (err) => err?.code === 1 && /Downloads/.test(err.stderr ?? ''),
+    )
+    const claudeStillClean = JSON.parse(await fs.readFile(path.join(fakeHome, '.claude.json'), 'utf8'))
+    assert.equal(claudeStillClean.mcpServers['video-editor'], undefined)
   } finally {
     await fs.rm(fakeHome, { recursive: true, force: true })
   }

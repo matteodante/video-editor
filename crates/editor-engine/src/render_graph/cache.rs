@@ -227,10 +227,10 @@ fn pack_mapped_rows(item: &MappingDiskWrite) -> Result<Vec<u8>, String> {
 pub struct TwoTierNodeCache {
     vram_budget_bytes: u64,
     vram: Mutex<VramCache>,
-    disk: Option<Arc<Mutex<DiskCache>>>,
     pending_disk: Mutex<Vec<PendingDiskWrite>>,
     mapping_disk: Mutex<Vec<MappingDiskWrite>>,
     disk_writer: Mutex<Option<DiskWriteWorker>>,
+    disk: Option<Arc<Mutex<DiskCache>>>,
     media_fingerprints: Mutex<HashMap<PathBuf, (Instant, MediaFingerprint)>>,
 }
 
@@ -239,29 +239,36 @@ impl TwoTierNodeCache {
         Self {
             vram_budget_bytes,
             vram: Mutex::new(VramCache::default()),
-            disk: None,
             pending_disk: Mutex::new(Vec::new()),
             mapping_disk: Mutex::new(Vec::new()),
             disk_writer: Mutex::new(None),
+            disk: None,
+            media_fingerprints: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn with_shared_disk(vram_budget_bytes: u64, disk: Arc<Mutex<DiskCache>>) -> Self {
+        Self {
+            vram_budget_bytes,
+            vram: Mutex::new(VramCache::default()),
+            pending_disk: Mutex::new(Vec::new()),
+            mapping_disk: Mutex::new(Vec::new()),
+            disk_writer: Mutex::new(None),
+            disk: Some(disk),
             media_fingerprints: Mutex::new(HashMap::new()),
         }
     }
 
     pub fn with_disk(vram_budget_bytes: u64, disk: DiskCache) -> Self {
-        Self {
-            vram_budget_bytes,
-            vram: Mutex::new(VramCache::default()),
-            disk: Some(Arc::new(Mutex::new(disk))),
-            pending_disk: Mutex::new(Vec::new()),
-            mapping_disk: Mutex::new(Vec::new()),
-            disk_writer: Mutex::new(None),
-            media_fingerprints: Mutex::new(HashMap::new()),
-        }
+        Self::with_shared_disk(vram_budget_bytes, Arc::new(Mutex::new(disk)))
     }
 
     pub fn open(vram_budget_bytes: u64, disk: Option<DiskCacheConfig>) -> Result<Self, String> {
         match disk {
-            Some(cfg) => Ok(Self::with_disk(vram_budget_bytes, DiskCache::open(cfg)?)),
+            Some(cfg) => Ok(Self::with_shared_disk(
+                vram_budget_bytes,
+                DiskCache::open_shared(cfg)?,
+            )),
             None => Ok(Self::with_vram_budget(vram_budget_bytes)),
         }
     }
@@ -658,6 +665,9 @@ impl TwoTierNodeCache {
         if let Ok(mut worker_guard) = self.disk_writer.lock() {
             drop(worker_guard.take());
         }
+        if let Ok(mut disk) = disk_mtx.lock() {
+            disk.flush_index();
+        }
         Ok(())
     }
 }
@@ -694,6 +704,50 @@ mod tests {
             .get(COLOR_CONFIG_FINGERPRINT_KEY)
             .expect("third ocio fp");
         assert_ne!(fp3.path, fp1.path);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_shares_disk_cache_across_concurrent_two_tier_instances() {
+        let dir = std::env::temp_dir().join(format!("ve-two-tier-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let hash = ContentHash([0x5Au8; 32]);
+        let payload = vec![0x3Cu8; 4 * 4 * 8];
+
+        {
+            let c1 =
+                TwoTierNodeCache::open(1024 * 1024, Some(DiskCacheConfig::with_dir(&dir, 350)))
+                    .expect("open c1");
+            let c2 =
+                TwoTierNodeCache::open(1024 * 1024, Some(DiskCacheConfig::with_dir(&dir, 350)))
+                    .expect("open c2");
+            let d1 = c1.disk.as_ref().expect("c1 disk");
+            let d2 = c2.disk.as_ref().expect("c2 disk");
+            assert!(
+                Arc::ptr_eq(d1, d2),
+                "concurrent TwoTierNodeCache::open must share one DiskCache"
+            );
+
+            d1.lock()
+                .expect("lock d1")
+                .put(hash, 4, 4, wgpu::TextureFormat::Rgba16Float, &payload)
+                .expect("put");
+            assert_eq!(c1.snapshot_sizes().1, c2.snapshot_sizes().1);
+            assert!(c2.snapshot_sizes().1 > 0);
+        }
+
+        let c3 = TwoTierNodeCache::open(1024 * 1024, Some(DiskCacheConfig::with_dir(&dir, 350)))
+            .expect("reopen c3");
+        let entry = c3
+            .disk
+            .as_ref()
+            .expect("c3 disk")
+            .lock()
+            .expect("lock c3")
+            .get(hash)
+            .expect("persisted entry");
+        assert_eq!(entry.bytes, payload);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

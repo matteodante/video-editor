@@ -10,7 +10,17 @@ import type {
   FixtureOptions,
   FixtureResult,
 } from '@/features/project-bundle/services/test-fixtures'
-import type { GpuEffectInstance } from '@/infrastructure/gpu-effects'
+import {
+  generateFixture,
+  getAvailableFixtures,
+} from '@/features/project-bundle/services/test-fixtures'
+import {
+  EffectsPipeline,
+  getGpuEffect,
+  getGpuEffectDefaultParams,
+  GPU_EFFECT_REGISTRY,
+  type GpuEffectInstance,
+} from '@/infrastructure/gpu-effects'
 import {
   exportProjectJson,
   exportProjectJsonString,
@@ -40,7 +50,16 @@ import {
   type OrphanSweepOptions,
   type OrphanSweepReport,
 } from '@/infrastructure/storage'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import { resolveTransitionWindows } from '@/shared/timeline/transitions/transition-planner'
+import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
+import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
+import { detectOverlappingItems } from '@/features/timeline/utils/collision-utils'
+import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 
 interface ProjectDebugAPI {
   exportProject: (projectId: string, options?: SnapshotExportOptions) => Promise<ProjectSnapshot>
@@ -231,38 +250,30 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     generateFixture: async (type, options) => {
-      const { generateFixture } = await import('@/features/project-bundle/services/test-fixtures')
       return generateFixture(type, options)
     },
 
     createFixtureProject: async (type, options) => {
-      const { generateFixture } = await import('@/features/project-bundle/services/test-fixtures')
       const { project } = generateFixture(type, options)
       await createProject(project)
       return project
     },
 
     listFixtures: async () => {
-      const { getAvailableFixtures } =
-        await import('@/features/project-bundle/services/test-fixtures')
       return getAvailableFixtures()
     },
 
-    seekTo: async (frame) => {
-      const { usePlaybackStore } = await import('@/shared/state/playback')
+    seekTo: (frame) => {
       usePlaybackStore.getState().setCurrentFrame(frame)
     },
-    play: async () => {
-      const { usePlaybackStore } = await import('@/shared/state/playback')
+    play: () => {
       usePlaybackStore.getState().play()
     },
-    pause: async () => {
-      const { usePlaybackStore } = await import('@/shared/state/playback')
+    pause: () => {
       usePlaybackStore.getState().pause()
     },
 
     getItemsAtFrame: async (frame: number) => {
-      const { useItemsStore } = await import('@/features/timeline/stores/items-store')
       const state = useItemsStore.getState()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const results: any[] = []
@@ -287,7 +298,6 @@ function createDebugAPI(): ProjectDebugAPI {
       return results
     },
     getUpcomingItems: async (frame: number, lookahead: number) => {
-      const { useItemsStore } = await import('@/features/timeline/stores/items-store')
       const state = useItemsStore.getState()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const results: any[] = []
@@ -311,23 +321,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     stores: async () => {
-      const [
-        { usePlaybackStore },
-        { useItemsStore },
-        { useTransitionsStore },
-        { useKeyframesStore },
-        { useMarkersStore },
-        { useTimelineSettingsStore },
-        { useMediaLibraryStore },
-      ] = await Promise.all([
-        import('@/shared/state/playback'),
-        import('@/features/timeline/stores/items-store'),
-        import('@/features/timeline/stores/transitions-store'),
-        import('@/features/timeline/stores/keyframes-store'),
-        import('@/features/timeline/stores/markers-store'),
-        import('@/features/timeline/stores/timeline-settings-store'),
-        import('@/features/media-library/stores/media-library-store'),
-      ])
       return {
         playback: usePlaybackStore.getState(),
         items: useItemsStore.getState(),
@@ -340,7 +333,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     getTransitions: async () => {
-      const { useTransitionsStore } = await import('@/features/timeline/stores/transitions-store')
       const state = useTransitionsStore.getState()
       return {
         count: state.transitions.length,
@@ -358,12 +350,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     getTransitionWindows: async () => {
-      const [{ useTransitionsStore }, { useItemsStore }] = await Promise.all([
-        import('@/features/timeline/stores/transitions-store'),
-        import('@/features/timeline/stores/items-store'),
-      ])
-      const { resolveTransitionWindows } =
-        await import('@/shared/timeline/transitions/transition-planner')
       const transitions = useTransitionsStore.getState().transitions
       const itemsByTrackId = useItemsStore.getState().itemsByTrackId
       const tracks = useItemsStore.getState().tracks
@@ -387,10 +373,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     getPlaybackState: async () => {
-      const [{ usePlaybackStore }, { usePreviewBridgeStore }] = await Promise.all([
-        import('@/shared/state/playback'),
-        import('@/shared/state/preview-bridge'),
-      ])
       const s = usePlaybackStore.getState()
       const bridge = usePreviewBridgeStore.getState()
       return {
@@ -406,7 +388,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     getTracks: async () => {
-      const { useItemsStore } = await import('@/features/timeline/stores/items-store')
       const tracks = useItemsStore.getState().tracks
       const itemsByTrackId = useItemsStore.getState().itemsByTrackId
       return tracks.map((t) => ({
@@ -428,8 +409,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     getMediaLibrary: async () => {
-      const { useMediaLibraryStore } =
-        await import('@/features/media-library/stores/media-library-store')
       const s = useMediaLibraryStore.getState()
       const entries = Object.entries(s.mediaById).map(([id, m]) => {
         const media = m as unknown as Record<string, unknown>
@@ -451,12 +430,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     overlaps: async () => {
-      const [{ useItemsStore }, { useTransitionsStore }, { detectOverlappingItems }] =
-        await Promise.all([
-          import('@/features/timeline/stores/items-store'),
-          import('@/features/timeline/stores/transitions-store'),
-          import('@/features/timeline/utils/collision-utils'),
-        ])
       const items = useItemsStore.getState().items
       const transitions = useTransitionsStore.getState().transitions
       const overlaps = detectOverlappingItems(items, transitions)
@@ -526,9 +499,6 @@ function createDebugAPI(): ProjectDebugAPI {
     },
 
     benchmarkEffect: async (effectType, paramOverrides, opts) => {
-      const { EffectsPipeline, getGpuEffect, getGpuEffectDefaultParams, GPU_EFFECT_REGISTRY } =
-        await import('@/infrastructure/gpu-effects')
-
       if (effectType === 'list') {
         return { effects: [...GPU_EFFECT_REGISTRY.keys()] }
       }

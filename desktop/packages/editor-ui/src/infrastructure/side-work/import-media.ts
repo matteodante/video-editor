@@ -1,5 +1,8 @@
 import type { MediaMetadata } from '@/types/storage'
 import { useSettingsStore } from '@/features/settings/stores/settings-store'
+import { filmstripCache } from '@/features/timeline/services/filmstrip-cache'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
+import { registerKeyframeIndex } from '@/shared/utils/keyframe-index-registry'
 import { emitImportedClip } from './imported-clips'
 import { getSideWork } from './index'
 import { createImportWork, type ImportWork, type ImportWorkRunners } from './import-work'
@@ -16,11 +19,6 @@ function canStabilizeAtImport(_media: MediaMetadata): boolean {
 
 const runners: ImportWorkRunners<ImportedClip> = {
   async filmstrip({ media, file, url: sourceUrl }) {
-    const [{ filmstripCache }, { blobUrlManager }, { registerKeyframeIndex }] = await Promise.all([
-      import('@/features/timeline/services/filmstrip-cache'),
-      import('@/infrastructure/browser/blob-url-manager'),
-      import('@/shared/utils/keyframe-index-registry'),
-    ])
     const url = file
       ? blobUrlManager.acquire(media.id, file, {
           mediaId: media.id,

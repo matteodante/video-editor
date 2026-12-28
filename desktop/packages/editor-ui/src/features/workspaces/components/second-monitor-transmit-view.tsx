@@ -33,6 +33,32 @@ export function SecondMonitorTransmitView() {
     hdr: false,
     aspect: 16 / 9,
   })
+  const [transport, setTransport] = useState<{ playing: boolean; playbackRate: number }>({
+    playing: false,
+    playbackRate: 1,
+  })
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('editor-transmit-ready')
+    channel.onmessage = (event) => {
+      const payload = event.data as { type?: unknown; playing?: unknown; playbackRate?: unknown } | null
+      if (!payload || typeof payload !== 'object' || payload.type !== 'transport') return
+      const nextPlaying = payload.playing === true
+      const nextRate =
+        typeof payload.playbackRate === 'number' && Number.isFinite(payload.playbackRate) && payload.playbackRate > 0
+          ? payload.playbackRate
+          : 1
+      setTransport((prev) =>
+        prev.playing === nextPlaying && prev.playbackRate === nextRate
+          ? prev
+          : { playing: nextPlaying, playbackRate: nextRate },
+      )
+    }
+    return () => {
+      channel.close()
+    }
+  }, [])
 
   useEffect(() => {
     if (!host) return
@@ -121,12 +147,13 @@ export function SecondMonitorTransmitView() {
         width={Math.round(width)}
         height={Math.round(width / streamIdentity.aspect)}
         onReady={() => {
-          // A paused frame may predate this subscription. Ask the owner of the stream to send it again.
+          // A paused frame may predate this subscription. Ask the owner of the stream for current transport state and a frame.
           const channel = new BroadcastChannel('editor-transmit-ready')
-          channel.postMessage('ready')
+          channel.postMessage({ type: 'ready' })
           channel.close()
         }}
-        playing={false}
+        playing={transport.playing}
+        playbackRate={transport.playbackRate}
         streamKey="second-monitor"
       />
       {showHint && (

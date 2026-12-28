@@ -26,7 +26,6 @@ failed call leaves the project exactly as it was. The same content is committed 
 | `studio.history` | 8 |
 | `studio.workspace` | 1 |
 | `studio.looks` | 4 |
-| `studio.shadow` | 5 |
 | `studio.preview` | 6 |
 
 ## studio.project
@@ -2052,95 +2051,6 @@ Example:
 await studio.looks.remove('look-1')
 ```
 
-## studio.shadow
-
-`studio.shadow`: Optional host-extension namespace for cloud shadow removal on a clip (available only when the host application registers `sdk.createShadowApi`; standalone builds expose no cloud removal methods). Mark the shadow, follow it (spends credits: `followCredits` of `shadow.get`), read the price of the clean, clean at that price (spends credits). Both paying calls take the credits the caller expects to spend and refuse unless they equal the current price, so an agent never spends credits the user was not shown. Wired via `EditorExtensions.sdk.createShadowApi` in downstream host apps. An agent cannot sign in: when the service needs it the user approves it in the app.
-
-### `studio.shadow.get()`
-
-```ts
-get(id: ClipId): ShadowState
-```
-
-A clip's shadow session: the mark, the stage, the ranges found, the clean's price, the last failure and what following the shadow costs (`followCredits`). Not an undo step.
-
-- Maps to: `useShadowSessionStore (src/studio/shadow/ui/use-shadow-session.ts)`
-- Throws: NOT_FOUND, UNSUPPORTED
-
-Example:
-
-```ts
-studio.shadow.get('c1').quote?.costCredits
-```
-
-### `studio.shadow.mark()`
-
-```ts
-mark(id: ClipId, mark: ShadowMarkInput): void
-```
-
-Mark the shadow on a clip: a point in source pixels on a source frame (default: the frame the playhead shows on the clip). Forgets a pass made for another mark. One undo step.
-
-- Maps to: `setMark (src/studio/shadow/ui/use-shadow-session.ts:1104)`
-- Throws: NOT_FOUND, UNSUPPORTED, INVALID_ARGUMENT
-
-Example:
-
-```ts
-studio.shadow.mark('c1', { x: 1440, y: 1200 })
-```
-
-### `studio.shadow.follow()`
-
-```ts
-follow(id: ClipId, expectedCredits: number): Promise<ShadowFollowResult>
-```
-
-Follow the marked shadow with a tracking pass and price cleaning what it found. This SPENDS the user's credits: pass the credits you expect to spend, and the call refuses unless that equals what following the shadow in this clip costs now (`followCredits` of `shadow.get`, the number the follow button shows: its part of the source, about a credit a second at 30 fps, twice at 60, at least 5). Show the user that price first. Awaits the whole pass (price check, balance check, cut, upload, track, quote); a balance that cannot cover it stops it before anything is uploaded. The piece sent reaches the keyframes around the clip's part: when that costs more than `expectedCredits`, nothing is spent and the call throws CONFLICT naming the exact price (`followCredits` then reads it, and a call with it goes on with the piece already sent). The service never charges more than `expectedCredits`, and gives the credits back when no shadow is found where it was marked: `creditsSpent` says what it took. A second call for the same mark reuses the finished pass and spends nothing.
-
-- Maps to: `track (src/studio/shadow/ui/use-shadow-session.ts:1123)`
-- Throws: NOT_FOUND, UNSUPPORTED, INVALID_ARGUMENT, CONFLICT, MEDIA_UNAVAILABLE, INTERNAL
-
-Example:
-
-```ts
-const { ranges, quote, creditsSpent } = await studio.shadow.follow('c1', 10)
-```
-
-### `studio.shadow.quote()`
-
-```ts
-quote(id: ClipId): Promise<ShadowQuote>
-```
-
-Ask the price of the found ranges again, which also reads the balance again (after credits were bought). Not an undo step and no credits are spent.
-
-- Maps to: `refreshQuote (src/studio/shadow/ui/use-shadow-session.ts:1230)`
-- Throws: NOT_FOUND, UNSUPPORTED, CONFLICT, INTERNAL
-
-Example:
-
-```ts
-await studio.shadow.quote('c1')
-```
-
-### `studio.shadow.clean()`
-
-```ts
-clean(id: ClipId, expectedCredits: number): Promise<ShadowCleanResult>
-```
-
-Clean the followed ranges. This SPENDS the user's credits: pass the credits you expect to spend, and the call refuses unless that equals the current price (`costCredits` of `shadow.quote`), so a clean never costs more than the price you were shown. The cleaned file is kept in the project and recorded on the clip.
-
-- Maps to: `clean (src/studio/shadow/ui/use-shadow-session.ts:1155)`
-- Throws: NOT_FOUND, UNSUPPORTED, INVALID_ARGUMENT, CONFLICT, INTERNAL
-
-Example:
-
-```ts
-await studio.shadow.clean('c1', 12)
-```
-
 ## studio.preview
 
 `studio.preview`: the program monitor's playback resolution and the pre-render, as After Effects renders a work area: the frames of a range are rendered ahead through the preview's own pipeline at the current quality, encoded into memory, and played back from there at full frame rate. Any edit that changes a frame makes it stale at once and the preview renders it live again; an export never reads the cache. Implemented by `createPreviewApi(): PreviewApi` in `namespaces/preview.ts`. None of it is an undo step.
@@ -2940,99 +2850,6 @@ export interface StabilizationPatch {
     framingX?: number;
     framingY?: number;
     keepFullFrame?: boolean;
-}
-```
-
-### `ShadowMarkInput`
-
-The mark of a clip's shadow, in source pixels, as `shadow.mark` takes it.
-
-```ts
-export interface ShadowMarkInput {
-    x: number;
-    y: number;
-    sourceFrame?: number;
-    radius?: number;
-}
-```
-
-### `ShadowMarkInfo`
-
-A mark as `shadow.get` reads it.
-
-```ts
-export interface ShadowMarkInfo {
-    x: number;
-    y: number;
-    sourceFrame: number;
-    radius: number;
-}
-```
-
-### `ShadowQuote`
-
-The price of cleaning the ranges the tracking pass found, from the service's quote.
-
-```ts
-export interface ShadowQuote {
-    seconds: number;
-    costCredits: number;
-    creditsPerSecond: number;
-    availableCredits: number;
-    enough: boolean;
-}
-```
-
-### `ShadowRangeInfo`
-
-A stretch of source frames where the shadow was found.
-
-```ts
-export interface ShadowRangeInfo {
-    startFrame: number;
-    endFrame: number;
-}
-```
-
-### `ShadowState`
-
-A clip's shadow session as `shadow.get` reads it.
-
-```ts
-export interface ShadowState {
-    mark: ShadowMarkInfo | null;
-    stage: string;
-    progress: number;
-    ranges: ShadowRangeInfo[];
-    quote: ShadowQuote | null;
-    error: string | null;
-    needsSignIn: boolean;
-    cleanedPieces: number;
-    followCredits: number;
-}
-```
-
-### `ShadowFollowResult`
-
-What `shadow.follow` found.
-
-```ts
-export interface ShadowFollowResult {
-    ranges: ShadowRangeInfo[];
-    quote: ShadowQuote | null;
-    creditsSpent: number;
-}
-```
-
-### `ShadowCleanResult`
-
-What `shadow.clean` did.
-
-```ts
-export interface ShadowCleanResult {
-    creditsSpent: number;
-    ranges: ShadowRangeInfo[];
-    cleanedPieces: number;
 }
 ```
 
@@ -3984,7 +3801,6 @@ export interface Studio {
     readonly history: HistoryApi;
     readonly workspace: WorkspaceApi;
     readonly looks: LooksApi;
-    readonly shadow: ShadowApi;
     readonly preview: PreviewApi;
     transaction<T>(label: string, fn: (studio: Studio) => T): TransactionResult<T>;
     reference(): SdkReference;

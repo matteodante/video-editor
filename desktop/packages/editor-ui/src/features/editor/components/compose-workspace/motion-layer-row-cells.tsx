@@ -433,6 +433,7 @@ export interface MotionLayerParentCellProps {
   isLayerLocked: boolean
   canvas: CanvasSettings
   t: TFunction
+  width?: number
   beginTransformParentDrag: (
     event: ReactPointerEvent<HTMLButtonElement>,
     itemId: string,
@@ -447,6 +448,7 @@ export function MotionLayerParentCell({
   isLayerLocked,
   canvas,
   t,
+  width = LAYER_PARENT_COLUMN_WIDTH,
   beginTransformParentDrag,
 }: MotionLayerParentCellProps) {
   const childItemIds = useMemo(() => [item.id], [item.id])
@@ -454,7 +456,7 @@ export function MotionLayerParentCell({
     <div
       data-testid={`motion-parent-cell-${item.id}`}
       className="flex shrink-0 items-center gap-1 border-l border-border px-1"
-      style={{ width: LAYER_PARENT_COLUMN_WIDTH }}
+      style={{ width }}
     >
       <button
         type="button"

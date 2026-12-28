@@ -6,8 +6,8 @@ import {
   ExportProgress,
   ExportResult,
   BUNDLE_VERSION,
-  BUNDLE_EXTENSION,
   BUNDLE_ANIMATION_PRESETS_PATH,
+  getBundleExtension,
 } from '../types/bundle'
 import {
   getProject,
@@ -228,7 +228,7 @@ export async function exportProjectBundle(
 
   const blob = new Blob([result], { type: 'application/zip' })
   const filename =
-    sanitizeDownloadFilename(project.name, { fallback: 'untitled' }) + BUNDLE_EXTENSION
+    sanitizeDownloadFilename(project.name, { fallback: 'untitled' }) + getBundleExtension()
 
   return {
     blob,
@@ -400,7 +400,7 @@ export async function exportProjectBundleStreaming(
     onProgress?.({ percent: 100, stage: 'complete' })
 
     const filename =
-      sanitizeDownloadFilename(project.name, { fallback: 'untitled' }) + BUNDLE_EXTENSION
+      sanitizeDownloadFilename(project.name, { fallback: 'untitled' }) + getBundleExtension()
 
     return {
       filename,

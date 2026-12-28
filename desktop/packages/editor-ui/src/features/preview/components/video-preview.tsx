@@ -371,6 +371,7 @@ function useDocumentBuilder(main: boolean) {
 
 export interface PreviewTransportControllerParams {
   playback: HostBridge['playback']
+  mainPreview?: MainPreview | null
   streamRate: { num: number; den: number }
   totalFramesRef: { current: number }
   effectiveFpsRef: { current: number }
@@ -391,8 +392,9 @@ function readLiveTotalFrames(fallback: number): number {
 }
 const NATIVE_REVERSE_SPEEDS: ReadonlySet<number> = new Set([1, 2, 4])
 export function createPreviewTransportController(params: PreviewTransportControllerParams) {
-  const { playback, streamRate, totalFramesRef, effectiveFpsRef, setPlayingSync, onPlayStarted, requestFrame = (cb) => requestAnimationFrame(cb), cancelFrame = (id) => cancelAnimationFrame(id), emit } = params
+  const { playback, mainPreview = null, streamRate, totalFramesRef, effectiveFpsRef, setPlayingSync, onPlayStarted, requestFrame = (cb) => requestAnimationFrame(cb), cancelFrame = (id) => cancelAnimationFrame(id), emit } = params
   const liveTotalFrames = () => readLiveTotalFrames(totalFramesRef.current)
+  const toStreamFrame = (localFrame: number) => (mainPreview ? mainPreview.toMain(localFrame) : localFrame)
 
   let lastSought = -1
   let reverse: ReverseShuttle | null = null
@@ -429,15 +431,16 @@ export function createPreviewTransportController(params: PreviewTransportControl
   const seek = (frame: number) => {
     const total = liveTotalFrames()
     const n = Math.max(0, Math.min(total - 1, Math.round(frame)))
-    if (n === lastSought) return null
-    if (inFlightRedraw && inFlightRedraw.frame !== n) {
+    const streamTarget = toStreamFrame(n)
+    if (streamTarget === lastSought) return null
+    if (inFlightRedraw && inFlightRedraw.frame !== streamTarget) {
       clearInFlightRedraw()
     }
-    lastSought = n
+    lastSought = streamTarget
     setPlayingSync(false)
     playback.seek(n)
-    emit?.('transport.seek', { frame: n, totalFrames: total })
-    return n
+    emit?.('transport.seek', { frame: n, streamFrame: streamTarget, totalFrames: total })
+    return streamTarget
   }
   const scrub = createPreviewScrub(seek)
 
@@ -529,10 +532,11 @@ export function createPreviewTransportController(params: PreviewTransportControl
     scrub.clear()
     const s = usePlaybackStore.getState()
     if (s.isPlaying) return
-    const targetFrame = Math.max(
+    const localTarget = Math.max(
       0,
       Math.min(liveTotalFrames() - 1, Math.round(resolveVideoPreviewSeekFrame(s))),
     )
+    const targetFrame = toStreamFrame(localTarget)
     const nowMs = performance.now()
     if (
       inFlightRedraw &&
@@ -551,13 +555,14 @@ export function createPreviewTransportController(params: PreviewTransportControl
     }, 180)
     inFlightRedraw = { frame: targetFrame, startedAt: nowMs, pending: false, timer }
     lastSought = -1
-    seek(targetFrame)
+    seek(localTarget)
   }
 
-  const notePresented = (frame: number) => {
-    scrub.presented(frame)
+  const notePresented = (frame: number, presentedStreamFrame?: number) => {
+    const streamFrame = presentedStreamFrame ?? toStreamFrame(frame)
+    scrub.presented(streamFrame)
     followNativeReverse(frame)
-    if (!inFlightRedraw || inFlightRedraw.frame !== frame) return
+    if (!inFlightRedraw || inFlightRedraw.frame !== streamFrame) return
     const shouldFlush = inFlightRedraw.pending
     clearInFlightRedraw()
     if (shouldFlush && !usePlaybackStore.getState().isPlaying) {
@@ -722,7 +727,7 @@ const PreviewBase = memo(function PreviewBase({
   const hdrView = usePlaybackStore((s) => s.hdrView)
   const hdrCapable = useHdrCapabilities().pq
   const playingControlRef = useRef<((playing: boolean) => void) | null>(null)
-  const notePresentedRef = useRef<((frame: number) => void) | null>(null)
+  const notePresentedRef = useRef<((frame: number, streamFrame?: number) => void) | null>(null)
   const syncInternalFrameRef = useRef<((frame: number) => void) | null>(null)
 
   useEffect(() => {
@@ -1083,6 +1088,7 @@ const PreviewBase = memo(function PreviewBase({
     usePreviewBridgeStore.setState({ mainPreview: mainPreview ?? null })
     const controller = createPreviewTransportController({
       playback: mainPreview ? mainPreviewPlayback(host.playback, mainPreview) : host.playback,
+      mainPreview,
       streamRate: stream.rate,
       totalFramesRef,
       effectiveFpsRef,
@@ -1112,7 +1118,7 @@ const PreviewBase = memo(function PreviewBase({
     ;(window as unknown as { __m3Presented: Presented }).__m3Presented = presented
     record('presented', { ...presented, abs: performance.timeOrigin + presented.at, arrivedAbs: performance.timeOrigin + presented.arrived })
     const frame = mainPreview?.toLocal(presented.n) ?? presented.n
-    notePresentedRef.current?.(frame)
+    notePresentedRef.current?.(frame, presented.n)
     const playback = usePlaybackStore.getState()
     if (!playback.isPlaying || playback.playbackRate <= 0) return
     if (syncInternalFrameRef.current) {
@@ -1224,19 +1230,19 @@ const PreviewBase = memo(function PreviewBase({
                 onStart={() => { lastInteractionAtRef.current = performance.now() }}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
                 onRealtimeFallbehind={(info) => {
-                  // A pinned viewer follows the cut. Don't replace Play with a render of the whole parent.
-                  if (stream.hdr || mainPreview) return
+                  if (stream.hdr) return
                   if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
                   const pb = usePlaybackStore.getState()
                   if (!pb.isPlaying || pb.playbackRate !== 1) return
                   const cacheState = usePreviewCacheStore.getState()
                   if (cacheState.active) return
                   if (performance.now() - lastInteractionAtRef.current < FALLBEHIND_GRACE_MS) return false
+                  const localFrame = mainPreview ? mainPreview.toLocal(info.frame) : info.frame
                   const maxFrame = Math.max(0, totalFramesRef.current - 1)
                   const rawOrigin =
-                    info.frame - playOriginFrameRef.current <= 180
+                    localFrame - playOriginFrameRef.current <= 180
                       ? playOriginFrameRef.current
-                      : Math.max(0, info.frame - 15)
+                      : Math.max(0, localFrame - 15)
                   const origin = Math.max(0, Math.min(maxFrame, rawOrigin))
                   const markers = useMarkersStore.getState()
                   const hasInOut =
@@ -1254,11 +1260,12 @@ const PreviewBase = memo(function PreviewBase({
                     audioFrame: info.audioFrame,
                     errFrames: info.errFrames,
                   })
-                  void startRamPreviewSession(origin, end, { wrapBeforeOrigin: !hasInOut }).catch(
-                    (error) => {
-                      previewLogger.warn('Failed to auto-start RAM preview session:', error)
-                    },
-                  )
+                  // Pinned mainPreview caches only the bounded visible instance via startRamPreviewSession.
+                  void startRamPreviewSession(origin, end, {
+                    wrapBeforeOrigin: !mainPreview && !hasInOut,
+                  }).catch((error) => {
+                    previewLogger.warn('Failed to auto-start RAM preview session:', error)
+                  })
                 }}
                 onReady={() => {
                   setReady(stream.generation)

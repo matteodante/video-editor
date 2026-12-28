@@ -47,7 +47,11 @@ impl Pipeline {
     }
 
     pub(super) fn backend(importer: &Importer) -> Result<EncodeBackend, String> {
-        Ok(EncodeBackend::Nvenc(crate::source::d3d11_device(importer)?))
+        let vendor = editor_media::encode::GpuVendor::from_pci_id(importer.d3d11().vendor_id());
+        Ok(EncodeBackend::WindowsAuto {
+            device: crate::source::d3d11_device(importer)?,
+            vendor,
+        })
     }
 
     pub(super) fn submit(

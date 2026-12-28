@@ -129,11 +129,55 @@ function nextCompositeCompositionName(): string {
   return candidate
 }
 
-function openCompositeCompositionInMotionWorkspace(compositionId: string): void {
+function resolveVisualEntryItemId(
+  items: readonly TimelineItem[],
+  compositionId: string,
+  entryItemId?: string,
+): string | undefined {
+  const trimmed = entryItemId?.trim()
+  if (!trimmed) return undefined
+  const item = items.find(
+    (candidate) => candidate.id === trimmed && candidate.compositionId === compositionId,
+  )
+  if (!item) return undefined
+  if (item.type === 'composition') return item.id
+  if (item.type === 'audio') {
+    if (item.linkedGroupId) {
+      const linked = items.find(
+        (candidate) =>
+          candidate.type === 'composition' &&
+          candidate.compositionId === compositionId &&
+          candidate.linkedGroupId === item.linkedGroupId,
+      )
+      if (linked) return linked.id
+    }
+    const aligned = items.find(
+      (candidate) =>
+        candidate.type === 'composition' &&
+        candidate.compositionId === compositionId &&
+        candidate.from === item.from &&
+        candidate.durationInFrames === item.durationInFrames,
+    )
+    if (aligned) return aligned.id
+  }
+  return item.id
+}
+
+function openCompositeCompositionInMotionWorkspace(
+  compositionId: string,
+  entryItemId?: string,
+): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
   if (composition?.editorKind !== 'composite-2d') return
 
   const nav = useCompositionNavigationStore.getState()
+  const outgoingItems = useItemsStore.getState().items
+  const resolvedEntryItemId =
+    resolveVisualEntryItemId(outgoingItems, compositionId, entryItemId) ??
+    (nav.mainHolder
+      ? resolveVisualEntryItemId(nav.mainHolder.items, compositionId, entryItemId)
+      : undefined) ??
+    (entryItemId?.trim() || undefined)
   const currentComp = nav.activeCompositionId
     ? useCompositionsStore.getState().getComposition(nav.activeCompositionId)
     : undefined
@@ -146,6 +190,22 @@ function openCompositeCompositionInMotionWorkspace(compositionId: string): void 
     editor.setWorkspace('motion')
   }
   useCompositionNavigationStore.getState().switchToSequence(compositionId)
+
+  const afterNav = useCompositionNavigationStore.getState()
+  const lastIdx = afterNav.breadcrumbs.length - 1
+  const lastCrumb = lastIdx >= 0 ? afterNav.breadcrumbs[lastIdx] : undefined
+  if (
+    afterNav.activeCompositionId === compositionId &&
+    lastCrumb?.compositionId === compositionId &&
+    lastCrumb.entryItemId !== resolvedEntryItemId
+  ) {
+    const nextCrumb = resolvedEntryItemId
+      ? { compositionId: lastCrumb.compositionId, label: lastCrumb.label, entryItemId: resolvedEntryItemId }
+      : { compositionId: lastCrumb.compositionId, label: lastCrumb.label }
+    useCompositionNavigationStore.setState({
+      breadcrumbs: [...afterNav.breadcrumbs.slice(0, lastIdx), nextCrumb],
+    })
+  }
 }
 
 export function createCompositeComposition(
@@ -235,7 +295,7 @@ export function convertCompositionToMotion(compositionId: string): void {
 export function openComposition(compositionId: string, label?: string, entryItemId?: string): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
   if (composition?.editorKind === 'composite-2d') {
-    openCompositeCompositionInMotionWorkspace(compositionId)
+    openCompositeCompositionInMotionWorkspace(compositionId, entryItemId)
     return
   }
   if (useSequencesStore.getState().isTopLevelSequence(compositionId)) {

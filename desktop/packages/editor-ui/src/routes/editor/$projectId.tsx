@@ -1,14 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { ProjectNotFoundError } from '@/app/route-error-cause'
+import { CANONICAL_SCHEMA_VERSION, requiresLegacyUpgrade } from '@/shared/projects/migrations'
+import { getProject } from '@/infrastructure/storage'
 
 export const Route = createFileRoute('/editor/$projectId')({
   gcTime: 0,
   preloadGcTime: 0,
   loader: async ({ params }) => {
-    const [{ CANONICAL_SCHEMA_VERSION, requiresLegacyUpgrade }, { getProject }] = await Promise.all([
-      import('@/shared/projects/migrations'),
-      import('@/infrastructure/storage'),
-    ])
     const project = await getProject(params.projectId)
 
     if (!project) {

@@ -69,6 +69,7 @@
       "collectAction": "Coletar arquivos",
       "failed": "Falha ao coletar os arquivos do projeto.",
       "successSummary": "{{count}} arquivos coletados ({{trimmed}} aparados) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "Edição final, sobreposições em pausa"
   }
 }

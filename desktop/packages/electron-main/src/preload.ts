@@ -711,6 +711,11 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       },
       readText: (relPath: string, opts?: { readonly backupDir?: string }) =>
         ipcRenderer.invoke(WORKSPACE_READ_TEXT_CHANNEL, relPath, opts) as Promise<string>,
+      readTextIfExists: (relPath: string, opts?: { readonly backupDir?: string }) =>
+        ipcRenderer.invoke(WORKSPACE_READ_TEXT_CHANNEL, relPath, {
+          ...opts,
+          optional: true,
+        }) as Promise<string | null>,
       writeBytes: (relPath: string, data: Uint8Array, opts?: AtomicWriteOptions) =>
         ipcRenderer.invoke(WORKSPACE_WRITE_BYTES_CHANNEL, relPath, data, opts) as Promise<void>,
       writeText: (relPath: string, text: string, opts?: AtomicWriteOptions) =>

@@ -19,10 +19,12 @@ export const TextMotionTimelineLanes = memo(function TextMotionTimelineLanes({
   itemId,
   bands,
   timeViewport,
+  layerColumnWidth = LAYER_COLUMN_WIDTH,
 }: {
   itemId: string
   bands: TextMotionTimelineBand[]
   timeViewport: MotionTimeViewport
+  layerColumnWidth?: number
 }) {
   const dragRef = useRef<{
     pointerId: number
@@ -153,7 +155,7 @@ export const TextMotionTimelineLanes = memo(function TextMotionTimelineLanes({
           <div key={band.slot} className="flex h-7 border-t border-border/45 bg-background/25">
             <div
               className="flex shrink-0 items-center border-r border-border pl-14 pr-2 text-[9px] text-sky-300/90"
-              style={{ width: LAYER_COLUMN_WIDTH }}
+              style={{ width: layerColumnWidth }}
             >
               <span className="w-8 uppercase tracking-[0.08em]">{band.slot}</span>
               <span className="truncate text-muted-foreground">{band.presetId}</span>

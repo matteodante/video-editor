@@ -17,7 +17,10 @@ type PreviewState = Parameters<typeof resolveVideoPreviewSeekFrame>[0]
 // During a drag, let one seek reach the viewport and keep only the latest
 // pointer position. Replacing every request before decode completes can
 // freeze the picture for the entire backward pass on long-GOP footage.
-export function createPreviewScrub(dispatch: (frame: number) => number | null) {
+export function createPreviewScrub(
+  dispatch: (frame: number) => number | null,
+  normalizePresented: (frame: number) => number = (frame) => frame,
+) {
   let inFlight: number | null = null
   let pending: number | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -56,7 +59,7 @@ export function createPreviewScrub(dispatch: (frame: number) => number | null) {
       }
     },
     presented(frame: number) {
-      if (frame === inFlight) advance()
+      if (inFlight !== null && normalizePresented(frame) === inFlight) advance()
     },
     clear,
   }

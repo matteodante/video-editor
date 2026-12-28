@@ -69,6 +69,7 @@
       "collectAction": "Rassembler",
       "failed": "Échec du rassemblement des fichiers du projet.",
       "successSummary": "{{count}} fichiers rassemblés ({{trimmed}} consolidés) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "Montage final, incrustations en pause"
   }
 }

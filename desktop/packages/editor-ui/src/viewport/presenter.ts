@@ -453,16 +453,22 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         const due = (t: number) => (start as number) + (t - firstTick) * period
         const firstQueued = queue[0]
         if (audioClock && time - audioClock.atLocal < 300) {
-          const audioNowSeconds = audioClock.timeSeconds + (time - audioClock.atLocal) / 1000
+          const audioNowSeconds =
+            audioClock.timeSeconds + ((time - audioClock.atLocal) / 1000) * playbackRate
           const audioFrame = (audioNowSeconds * info.rate.num) / info.rate.den
           let errFrames: number | null = null
           if (firstQueued) {
             const headDue = due(firstQueued.tick)
             const videoFrameAtNow = firstQueued.n + (time - headDue) / period
             errFrames = videoFrameAtNow - audioFrame
-            if (Math.abs(errFrames) >= 2.0) {
-              const gain = Math.abs(errFrames) >= 15 ? 1.0 : 0.12
+            if (errFrames <= -2.0) {
+              // Video lags audio: snap immediately on large gaps so playback catches up.
+              const gain = errFrames <= -15 ? 1.0 : 0.12
               start += errFrames * period * gain
+            } else if (errFrames >= 2.0) {
+              // Video leads audio: slew gently and cap per-tick holdback so transient or
+              // end-of-track audio offsets can never freeze video for >1s and starve the ring.
+              start += Math.min(errFrames * 0.12, 2.0) * period
             }
           }
           const actualVideoFrame = firstQueued ? firstQueued.n : lastPresentedN

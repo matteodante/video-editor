@@ -1,6 +1,12 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from 'react'
 import type { MainPreview } from '@/shared/state/preview-bridge/main-preview'
-import { useMainPreview, PreviewSplitHandle, usePreviewLayout, controlsOnlyStyle } from './preview-layout'
+import {
+  useInteractiveCanvasToolActive,
+  useMainPreview,
+  PreviewSplitHandle,
+  usePreviewLayout,
+  controlsOnlyStyle,
+} from './preview-layout'
 import {
   VideoPreview,
   PlaybackControls,
@@ -547,9 +553,11 @@ export const PreviewArea = memo(function PreviewArea({
   }, [])
 
   const { hideProgram } = usePreviewLayout()
-  const { mainPreview, pinButton } = useMainPreview(
-    activeCompositionId, projectFps,
-    isMaskEditingActive || isPenModeActive || isShapePenModeActive || isMulticamActive,
+  const interactiveCanvasToolActive = useInteractiveCanvasToolActive()
+  const { mainPreview, finalBanner, pinButton } = useMainPreview(
+    activeCompositionId,
+    projectFps,
+    interactiveCanvasToolActive || isMulticamActive,
   )
   const hasSidePanels = !hideProgram && (showSourceMonitor || scopesPanelOpen)
   const previewChrome: PreviewChrome = workspace === 'color' ? 'color' : 'edit'
@@ -693,6 +701,7 @@ export const PreviewArea = memo(function PreviewArea({
                 chrome={previewChrome}
               />
             )}
+            {finalBanner}
             {!mainPreview && selectedItemId && activeParticleConfig && containerSize.width > 0 && containerSize.height > 0 && (
               <div
                 className="pointer-events-none absolute inset-0 z-10"

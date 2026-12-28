@@ -880,7 +880,7 @@ test('native version and help work through the command line', async () => {
   assert.equal(version.code, 0, version.stderr)
   assert.match(version.stdout, /^editor \d+\.\d+\.\d+/)
   assert.deepEqual(await cli(['-V']), version)
-  for (const name of ['loudness', 'transcribe', 'captions', 'scenes']) {
+  for (const name of ['loudness', 'transcribe', 'captions', 'scenes', 'proxy', 'render-queue']) {
     const help = await cli([name, '--help'])
     assert.equal(help.code, 0, help.stderr)
     assert.ok(help.stdout.startsWith(`usage: editor-mcp ${name} `), help.stdout)
@@ -889,7 +889,12 @@ test('native version and help work through the command line', async () => {
     assert.deepEqual(await cli(['--help', name]), help)
     assert.deepEqual(await cli(['-h', name]), help)
     assert.deepEqual(await cli(['cli', name, '--help']), help)
+    assert.deepEqual(await cli(['cli', name, '-h']), help)
+    assert.deepEqual(await cli(['cli', '--subcommand', name, '--args', '--help']), help)
   }
+  assert.deepEqual(await cli(['render-queue', 'run', '--help']), await cli(['render-queue', '--help']))
+  assert.deepEqual(await cli(['cli', 'render-queue', 'run', '--help']), await cli(['render-queue', '--help']))
+  assert.deepEqual(await cli(['cli', '--subcommand', 'proxy', '--help']), await cli(['cli', '--help']))
   const runHelp = await cli(['run', '--help'])
   assert.equal(runHelp.code, 0, runHelp.stderr)
   assert.deepEqual(await cli(['run', 'proj.json', '--help']), runHelp)
@@ -903,6 +908,25 @@ test('native version and help work through the command line', async () => {
     const created = await cli(['create-project', '--name', '-h', '--workspace', dir])
     assert.equal(created.code, 0, created.stderr)
     assert.equal(JSON.parse(created.stdout).name, '-h')
+
+    // Unknown flags do not swallow a following value-taking flag: mirror Rust `option_takes_value`.
+    const queueStore = path.join(dir, 'q.json')
+    const realHelp = await cli(['render-queue', 'run', '--store', queueStore, '--help'])
+    assert.equal(realHelp.code, 0, realHelp.stderr)
+    assert.match(realHelp.stdout, /^usage: editor-mcp render-queue /)
+    await assert.rejects(fs.stat(queueStore), { code: 'ENOENT' })
+
+    for (const argv of [
+      ['render-queue', 'run', '--store', queueStore, '--bogus', '--name', '--help'],
+      ['cli', 'render-queue', 'run', '--store', queueStore, '--bogus', '--name', '--help'],
+    ]) {
+      const notHelp = await cli(argv)
+      assert.equal(notHelp.code, 0, notHelp.stderr)
+      assert.doesNotMatch(notHelp.stdout, /^usage: /)
+      const parsed = JSON.parse(notHelp.stdout)
+      assert.equal(parsed.subcommand, 'render-queue')
+      assert.deepEqual(parsed.output.jobs, [])
+    }
   })
 })
 

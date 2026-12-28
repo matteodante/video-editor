@@ -581,25 +581,28 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         };
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
 
-        if has_effects
-            && cacheable
-            && let Some(cached) = self.lookup_cached(encoder, hash)
-        {
-            let mut after = canvas_placement(&scene, layer, frame).map_err(|e| e.0)?;
-            if self.drawer.effects.is_some_and(|kit| kit.masks_before) {
-                after.masks = Default::default();
+        if cacheable && let Some(cached) = self.lookup_cached(encoder, hash) {
+            if has_effects {
+                let mut after = canvas_placement(&scene, layer, frame).map_err(|e| e.0)?;
+                if self.drawer.effects.is_some_and(|kit| kit.masks_before) {
+                    after.masks = Default::default();
+                }
+                after.blend_mode = layer.blend_mode;
+                let source = if any_enabled(&layer.layer_styles) {
+                    let opacity = layer_opacity(&scene, layer, frame);
+                    let styled = self
+                        .drawer
+                        .defer_styles(encoder, &scene, layer, &cached, opacity, frame)?;
+                    Source::Styled(Rc::new(styled))
+                } else {
+                    Source::Drawn(Rc::new(cached))
+                };
+                return Ok(vec![(after, source)]);
             }
-            after.blend_mode = layer.blend_mode;
-            let source = if any_enabled(&layer.layer_styles) {
-                let opacity = layer_opacity(&scene, layer, frame);
-                let styled = self
-                    .drawer
-                    .defer_styles(encoder, &scene, layer, &cached, opacity, frame)?;
-                Source::Styled(Rc::new(styled))
-            } else {
-                Source::Drawn(Rc::new(cached))
-            };
-            return Ok(vec![(after, source)]);
+            return Ok(vec![(
+                full_canvas_placement(size, layer.blend_mode),
+                Source::Drawn(Rc::new(cached)),
+            )]);
         }
 
         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
@@ -623,7 +626,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         let mut cache_hook = |enc: &mut wgpu::CommandEncoder, pic: &Picture| {
             store_cached_node(drawer, enc, hash, pic, size);
         };
-        drawer.finish_layer_with_passes(
+        let finished = drawer.finish_layer_with_passes(
             encoder,
             &scene,
             layer,
@@ -637,7 +640,23 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             should_cache
                 .then_some(&mut cache_hook as &mut dyn FnMut(&mut wgpu::CommandEncoder, &Picture)),
             self.passes,
-        )
+        )?;
+        if !has_effects && cacheable && drawer.node_cache.is_some() && !finished.is_empty() {
+            let mut pre_blend = finished;
+            for (placement, _) in &mut pre_blend {
+                placement.blend_mode = 0;
+            }
+            let pic = match pre_blend.as_slice() {
+                [drawn] => drawer.place_on_canvas(encoder, drawn, size)?,
+                _ => drawer.flush_layers_to_picture(encoder, &pre_blend, size)?,
+            };
+            self.store_cached(encoder, hash, &pic, size);
+            return Ok(vec![(
+                full_canvas_placement(size, layer.blend_mode),
+                Source::Drawn(pic),
+            )]);
+        }
+        Ok(finished)
     }
 
     /// What `layer` draws on `scene` at `frame` before its track matte, effects and styles: its nested composition's

@@ -44,19 +44,35 @@ struct Stream {
     held: Option<Held>,
     before: Option<Held>,
     last_used: u64,
+    slot_weight: usize,
 }
 
 struct Held {
     frame: VideoFrame,
     from: f64,
+    until: f64,
+    source_size: (u32, u32),
+    reduction: u32,
     fresh: bool,
     texture: Rc<wgpu::Texture>,
+}
+
+pub(super) struct CacheEntry<'a> {
+    pub from: f64,
+    pub until: f64,
+    pub source_size: (u32, u32),
+    pub reduction: u32,
+    pub fresh: bool,
+    pub frame: &'a VideoFrame,
+    pub texture: &'a Rc<wgpu::Texture>,
 }
 
 struct CachedFrame {
     media_id: String,
     from: f64,
     until: f64,
+    source_size: (u32, u32),
+    reduction: u32,
     frame: VideoFrame,
     texture: Rc<wgpu::Texture>,
     bytes: usize,
@@ -80,6 +96,9 @@ pub(crate) fn preview_reduction_factor(source: (u32, u32), preview: (u32, u32)) 
 }
 
 const POOLED: usize = 4;
+const SLOT_UNITS: usize = 12;
+const FULL_HD_PIXELS: u64 = 1920 * 1080;
+const SMALL_STREAM_WEIGHT: usize = 3;
 
 pub struct Videos<'a> {
     device: &'a wgpu::Device,
@@ -93,9 +112,15 @@ pub struct Videos<'a> {
     offline: RefCell<HashSet<String>>,
     offline_slate: Option<(Rc<Picture>, (u32, u32))>,
     preview_size: Option<(u32, u32)>,
+    play_target_sizes: RefCell<HashMap<String, (u32, u32)>>,
+    last_requested_seconds: RefCell<HashMap<String, f64>>,
     decoders: RefCell<HashMap<String, Stream>>,
     max_decoders: usize,
+    weighted_decoder_ceiling: Option<usize>,
+    path_slot_weights: RefCell<HashMap<PathBuf, usize>>,
     decoder_surface_cap: usize,
+    #[cfg(test)]
+    allocated_textures: Cell<usize>,
     retain_previous: bool,
     frame_cache: RefCell<Vec<CachedFrame>>,
     cache_bytes: Cell<usize>,
@@ -140,9 +165,15 @@ impl<'a> Videos<'a> {
             offline: RefCell::new(HashSet::new()),
             offline_slate: None,
             preview_size: None,
+            play_target_sizes: RefCell::new(HashMap::new()),
+            last_requested_seconds: RefCell::new(HashMap::new()),
             decoders: RefCell::new(HashMap::new()),
             max_decoders: DEFAULT_MAX_DECODERS,
+            weighted_decoder_ceiling: None,
+            path_slot_weights: RefCell::new(HashMap::new()),
             decoder_surface_cap: DEFAULT_DECODER_SURFACE_CAP,
+            #[cfg(test)]
+            allocated_textures: Cell::new(0),
             retain_previous: true,
             frame_cache: RefCell::new(Vec::new()),
             cache_bytes: Cell::new(0),
@@ -180,7 +211,7 @@ impl<'a> Videos<'a> {
         }
     }
 
-    fn close_stream(&self, mut stream: Stream) {
+    fn retire_stream(&self, mut stream: Stream) {
         self.retired_seeks
             .set(self.retired_seeks.get() + stream.forward.seeks());
         for held in [stream.held.take(), stream.before.take()]
@@ -189,19 +220,24 @@ impl<'a> Videos<'a> {
         {
             self.recycle_held(held);
         }
-        drop(stream);
+    }
+
+    fn close_stream(&self, stream: Stream) {
+        self.retire_stream(stream);
         self.importer.trim_decoder_memory();
     }
 
     fn recycle_held(&self, held: Held) {
-        let Held { frame, texture, .. } = held;
-        drop(frame);
-        self.recycle_texture(texture);
+        drop(held.frame);
+        self.recycle_texture(held.texture);
     }
 
     fn evict_media_state(&self, media_id: &str) {
         let prefix = format!("{media_id}\u{0}");
         let shadow_prefix = format!("shadow:{media_id}:");
+        self.last_requested_seconds
+            .borrow_mut()
+            .retain(|k, _| k != media_id && !k.starts_with(&shadow_prefix));
         if let Some(worker) = self.lookahead.borrow().as_ref() {
             worker.clear_media(&prefix);
             worker.clear_media(&shadow_prefix);
@@ -213,31 +249,19 @@ impl<'a> Videos<'a> {
             .cloned()
             .collect();
         for k in keys {
-            if let Some(mut stream) = decoders.remove(&k) {
-                self.retired_seeks
-                    .set(self.retired_seeks.get() + stream.forward.seeks());
-                for held in [stream.held.take(), stream.before.take()]
-                    .into_iter()
-                    .flatten()
-                {
-                    self.recycle_held(held);
-                }
+            if let Some(stream) = decoders.remove(&k) {
+                self.retire_stream(stream);
             }
         }
         let mut cache = self.frame_cache.borrow_mut();
         let mut i = 0;
         while i < cache.len() {
             if cache[i].media_id == media_id || cache[i].media_id.starts_with(&shadow_prefix) {
-                let CachedFrame {
-                    frame,
-                    texture,
-                    bytes,
-                    ..
-                } = cache.swap_remove(i);
+                let c = cache.swap_remove(i);
                 self.cache_bytes
-                    .set(self.cache_bytes.get().saturating_sub(bytes));
-                drop(frame);
-                self.recycle_texture(texture);
+                    .set(self.cache_bytes.get().saturating_sub(c.bytes));
+                drop(c.frame);
+                self.recycle_texture(c.texture);
             } else {
                 i += 1;
             }
@@ -247,6 +271,161 @@ impl<'a> Videos<'a> {
     pub fn with_max_decoders(mut self, max: usize) -> Self {
         self.max_decoders = max.max(1);
         self
+    }
+
+    pub fn with_weighted_decoder_ceiling(mut self, ceiling: usize) -> Self {
+        self.weighted_decoder_ceiling = Some(ceiling.max(1));
+        self
+    }
+
+    pub fn is_offline(&self, media_id: &str) -> bool {
+        self.offline.borrow().contains(media_id)
+    }
+
+    pub fn set_play_target_sizes(&self, sizes: HashMap<String, (u32, u32)>) {
+        *self.play_target_sizes.borrow_mut() = sizes;
+    }
+
+    pub fn clear_play_target_sizes(&self) {
+        self.play_target_sizes.borrow_mut().clear();
+    }
+
+    pub fn has_play_downscale(&self) -> bool {
+        let Some((pw, ph)) = self.preview_size else {
+            return false;
+        };
+        self.play_target_sizes
+            .borrow()
+            .values()
+            .any(|&(w, h)| w < pw || h < ph)
+    }
+
+    fn decoder_slot_weight(dims: (u32, u32)) -> usize {
+        let px = u64::from(dims.0) * u64::from(dims.1);
+        if px == 0 || px > FULL_HD_PIXELS {
+            SLOT_UNITS
+        } else {
+            SMALL_STREAM_WEIGHT
+        }
+    }
+
+    fn decoder_budget_units(&self) -> usize {
+        self.max_decoders.saturating_mul(SLOT_UNITS)
+    }
+
+    fn decoder_hard_ceiling(&self) -> usize {
+        self.weighted_decoder_ceiling
+            .map_or(self.max_decoders, |c| c.max(self.max_decoders))
+    }
+
+    fn stream_slot_weight(&self, dims: (u32, u32)) -> usize {
+        if self.weighted_decoder_ceiling.is_none() {
+            SLOT_UNITS
+        } else {
+            Self::decoder_slot_weight(dims)
+        }
+    }
+
+    fn expected_slot_weight(
+        &self,
+        file: Option<&Path>,
+        cache_key: &str,
+        streams: &HashMap<String, Stream>,
+    ) -> usize {
+        if self.weighted_decoder_ceiling.is_none() {
+            return SLOT_UNITS;
+        }
+        if let Some(p) = file
+            && let Some(&w) = self.path_slot_weights.borrow().get(p)
+        {
+            return w;
+        }
+        let prefix = format!("{cache_key}\u{0}");
+        streams
+            .iter()
+            .find(|(k, _)| k.starts_with(&prefix))
+            .map_or(SLOT_UNITS, |(_, s)| s.slot_weight)
+    }
+
+    fn record_stream_weight(&self, forward: &Forward, file: Option<&Path>) -> usize {
+        let w = self.stream_slot_weight(forward.decoder().dimensions());
+        if self.weighted_decoder_ceiling.is_some()
+            && let Some(p) = file
+        {
+            self.path_slot_weights
+                .borrow_mut()
+                .insert(p.to_path_buf(), w);
+        }
+        w
+    }
+
+    fn evict_decoders_to_budget(
+        &self,
+        streams: &mut HashMap<String, Stream>,
+        incoming_count: usize,
+        incoming_units: usize,
+    ) {
+        let ceiling = self.decoder_hard_ceiling();
+        let budget_units = self.decoder_budget_units();
+        let mut used_units: usize = streams.values().map(|s| s.slot_weight).sum();
+        while !streams.is_empty()
+            && (streams.len() + incoming_count > ceiling
+                || used_units + incoming_units > budget_units)
+        {
+            let Some(lru_key) = streams
+                .iter()
+                .min_by_key(|(_, s)| s.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(evicted) = streams.remove(&lru_key) {
+                used_units = used_units.saturating_sub(evicted.slot_weight);
+                self.close_stream(evicted);
+            }
+        }
+    }
+
+    fn evict_excess_idle_decoders(&self, pushed_current: bool) {
+        let Some(frames) = self.idle_close else {
+            return;
+        };
+        if self.decoders.borrow().len() <= self.max_decoders {
+            return;
+        }
+        let tight = frames.clamp(1, 4);
+        let since = {
+            let marks = self.retire_marks.borrow();
+            if pushed_current {
+                (marks.len() > tight).then(|| marks[marks.len() - 1 - tight])
+            } else if marks.len() >= tight {
+                Some(marks[marks.len() - tight])
+            } else if marks.is_empty() {
+                Some(self.clock.get().saturating_sub(tight as u64))
+            } else {
+                None
+            }
+        };
+        let Some(since) = since else { return };
+        let mut streams = self.decoders.borrow_mut();
+        while streams.len() > self.max_decoders {
+            let Some(lru_key) = streams
+                .iter()
+                .filter(|(_, s)| s.last_used <= since)
+                .min_by_key(|(_, s)| s.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(stream) = streams.remove(&lru_key) {
+                self.close_stream(stream);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn allocated_textures(&self) -> usize {
+        self.allocated_textures.get()
     }
 
     pub fn with_decoder_surface_cap(mut self, cap: usize) -> Self {
@@ -529,90 +708,98 @@ impl<'a> Videos<'a> {
         let tick = self.next_tick();
         let mut cache = self.frame_cache.borrow_mut();
         let entry = cache.iter_mut().find(|e| {
-            e.media_id == media_id && seconds + 1e-4 >= e.from && seconds + 1e-4 < e.until
+            e.media_id == media_id
+                && seconds + 1e-4 >= e.from
+                && seconds + 1e-4 < e.until
+                && e.reduction <= self.effective_reduction(e.source_size, media_id)
         })?;
         entry.last_used = tick;
         self.cache_hits.set(self.cache_hits.get() + 1);
         Some(entry.frame.clone())
     }
 
-    fn cache_insert(
-        &self,
-        media_id: &str,
-        from: f64,
-        until: f64,
-        frame: &VideoFrame,
-        texture: &Rc<wgpu::Texture>,
-    ) {
+    pub(super) fn cache_insert_entry(&self, media_id: &str, e: CacheEntry<'_>) {
         if self.max_cache_bytes == 0 {
             return;
         }
-        let bytes = (frame.size.0 as usize)
-            .saturating_mul(frame.size.1 as usize)
+        let bytes = (e.frame.size.0 as usize)
+            .saturating_mul(e.frame.size.1 as usize)
             .saturating_mul(self.working.get().bytes_per_pixel() as usize);
         if bytes > self.max_cache_bytes {
             return;
         }
         let tick = self.next_tick();
         let mut cache = self.frame_cache.borrow_mut();
-        let mut until = until.max(from + 2e-4);
+        let mut until = e.until.max(e.from + 2e-4);
         for existing in cache.iter_mut() {
-            if existing.media_id != media_id || (existing.from - from).abs() < 1e-5 {
+            if existing.media_id != media_id || (existing.from - e.from).abs() < 1e-5 {
                 continue;
             }
-            if existing.from < from && existing.until > from {
-                existing.until = from;
-            } else if existing.from > from {
+            if existing.from < e.from && existing.until > e.from {
+                existing.until = e.from;
+            } else if existing.from > e.from {
                 until = until.min(existing.from);
             }
         }
         if let Some(existing) = cache
             .iter_mut()
-            .find(|e| e.media_id == media_id && (e.from - from).abs() < 1e-5)
+            .find(|x| x.media_id == media_id && (x.from - e.from).abs() < 1e-5)
         {
             existing.until = until;
             existing.last_used = tick;
+            if e.reduction < existing.reduction {
+                let old_bytes = existing.bytes;
+                let old_tex = std::mem::replace(&mut existing.texture, e.texture.clone());
+                existing.frame = e.frame.clone();
+                existing.source_size = e.source_size;
+                existing.reduction = e.reduction;
+                existing.bytes = bytes;
+                existing.fresh = existing.fresh || e.fresh;
+                self.cache_bytes
+                    .set(self.cache_bytes.get().saturating_sub(old_bytes) + bytes);
+                self.recycle_texture(old_tex);
+            }
             return;
         }
         while self.cache_bytes.get() + bytes > self.max_cache_bytes {
             let victim = cache
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| !e.fresh)
-                .min_by_key(|(_, e)| e.last_used)
-                .map(|(i, _)| i)
-                .or_else(|| {
-                    cache
-                        .iter()
-                        .enumerate()
-                        .min_by_key(|(_, e)| e.last_used)
-                        .map(|(i, _)| i)
-                });
-            let Some(idx) = victim else {
-                break;
-            };
-            let CachedFrame {
-                frame,
-                texture,
-                bytes,
-                ..
-            } = cache.swap_remove(idx);
+                .filter(|(_, x)| !x.fresh)
+                .min_by_key(|(_, x)| x.last_used)
+                .or_else(|| cache.iter().enumerate().min_by_key(|(_, x)| x.last_used))
+                .map(|(i, _)| i);
+            let Some(idx) = victim else { break };
+            let c = cache.swap_remove(idx);
             self.cache_bytes
-                .set(self.cache_bytes.get().saturating_sub(bytes));
-            drop(frame);
-            self.recycle_texture(texture);
+                .set(self.cache_bytes.get().saturating_sub(c.bytes));
+            drop(c.frame);
+            self.recycle_texture(c.texture);
         }
         cache.push(CachedFrame {
             media_id: media_id.to_string(),
-            from,
+            from: e.from,
             until,
-            frame: frame.clone(),
-            texture: texture.clone(),
+            source_size: e.source_size,
+            reduction: e.reduction,
+            frame: e.frame.clone(),
+            texture: e.texture.clone(),
             bytes,
-            fresh: true,
+            fresh: e.fresh,
             last_used: tick,
         });
         self.cache_bytes.set(self.cache_bytes.get() + bytes);
+    }
+
+    fn offline_slate_frame(&self) -> Option<VideoFrame> {
+        let (picture, size) = self.offline_slate.as_ref()?;
+        Some(VideoFrame {
+            picture: picture.clone(),
+            size: *size,
+            texture: None,
+            offline: true,
+            signal: Signal::Sdr,
+        })
     }
 
     pub fn frame(
@@ -622,31 +809,18 @@ impl<'a> Videos<'a> {
         media_id: &str,
         seconds: f64,
     ) -> Result<Option<VideoFrame>, String> {
-        if let Some((picture, size)) = &self.offline_slate
-            && self.offline.borrow().contains(media_id)
+        if self.offline.borrow().contains(media_id)
+            && let Some(slate) = self.offline_slate_frame()
         {
-            return Ok(Some(VideoFrame {
-                picture: picture.clone(),
-                size: *size,
-                texture: None,
-                offline: true,
-                signal: Signal::Sdr,
-            }));
+            return Ok(Some(slate));
         }
         let path = self.resolved_path(media_id);
         match self.frame_for_path(encoder, layer, media_id, path.as_deref(), seconds, true) {
-            Ok(Some(frame)) => Ok(Some(frame)),
-            Ok(None) => Ok(None),
+            Ok(res) => Ok(res),
             Err(err) => {
-                if let Some((picture, size)) = &self.offline_slate {
+                if let Some(slate) = self.offline_slate_frame() {
                     self.offline.borrow_mut().insert(media_id.to_owned());
-                    return Ok(Some(VideoFrame {
-                        picture: picture.clone(),
-                        size: *size,
-                        texture: None,
-                        offline: true,
-                        signal: Signal::Sdr,
-                    }));
+                    return Ok(Some(slate));
                 }
                 Err(err)
             }
@@ -665,10 +839,7 @@ impl<'a> Videos<'a> {
     }
 
     fn take_prewarmed_now(&self, key: &str, path: Option<&Path>) -> Option<PrewarmedStream> {
-        let path = path?;
-        let lookahead = self.lookahead.borrow();
-        let worker = lookahead.as_ref()?;
-        worker.take_ready_now(key, path)
+        self.lookahead.borrow().as_ref()?.take_ready_now(key, path?)
     }
 
     fn take_prewarmed_or_wait(
@@ -677,11 +848,8 @@ impl<'a> Videos<'a> {
         path: Option<&Path>,
         seconds: f64,
     ) -> LookaheadTake {
-        let Some(path) = path else {
-            return LookaheadTake::Miss;
-        };
         let lookahead = self.lookahead.borrow();
-        let Some(worker) = lookahead.as_ref() else {
+        let (Some(path), Some(worker)) = (path, lookahead.as_ref()) else {
             return LookaheadTake::Miss;
         };
         worker.take_ready_or_wait(key, path, seconds)
@@ -697,50 +865,41 @@ impl<'a> Videos<'a> {
         allow_offline_slate: bool,
     ) -> Result<Option<VideoFrame>, String> {
         if allow_offline_slate
-            && let Some((picture, size)) = &self.offline_slate
             && self.offline.borrow().contains(cache_key)
+            && let Some(slate) = self.offline_slate_frame()
         {
-            return Ok(Some(VideoFrame {
-                picture: picture.clone(),
-                size: *size,
-                texture: None,
-                offline: true,
-                signal: Signal::Sdr,
-            }));
+            return Ok(Some(slate));
         }
 
+        let key = format!("{cache_key}\u{0}{layer}");
         if let Some(cached) = self.cache_lookup(cache_key, seconds) {
+            self.record_requested_seconds(&key, seconds);
             self.close_idle_decoders_on_hit();
             return Ok(Some(cached));
         }
 
+        let prev_req = self.record_requested_seconds(&key, seconds);
         let tick = self.next_tick();
         let mut streams = self.decoders.borrow_mut();
-        let key = format!("{cache_key}\u{0}{layer}");
+        if let Some(reused) =
+            self.try_reuse_held_or_adopt(&mut streams, cache_key, &key, seconds, tick)
+        {
+            return Ok(Some(reused));
+        }
         let mut initial_decoded: Option<Frame> = None;
         let mut prewarm_fallback: Option<Frame> = None;
         if !streams.contains_key(&key) {
-            while streams.len() >= self.max_decoders {
-                let Some(lru_key) = streams
-                    .iter()
-                    .min_by_key(|(_, s)| s.last_used)
-                    .map(|(k, _)| k.clone())
-                else {
-                    break;
-                };
-                if let Some(evicted) = streams.remove(&lru_key) {
-                    self.close_stream(evicted);
-                }
-            }
+            let est_weight = self.expected_slot_weight(file, cache_key, &streams);
+            self.evict_decoders_to_budget(&mut streams, 1, est_weight);
             let prewarm_stream = match self.take_prewarmed_or_wait(&key, file, seconds) {
-                LookaheadTake::Ready(stream) => {
+                LookaheadTake::Ready(s) => {
                     self.prewarm_hits.set(self.prewarm_hits.get() + 1);
-                    Some(stream)
+                    Some(s)
                 }
-                LookaheadTake::Waited(stream) => {
+                LookaheadTake::Waited(s) => {
                     self.prewarm_hits.set(self.prewarm_hits.get() + 1);
                     self.prewarm_waits.set(self.prewarm_waits.get() + 1);
-                    Some(stream)
+                    Some(s)
                 }
                 LookaheadTake::Failed(err) => {
                     if self.lookahead_enabled.get() {
@@ -755,7 +914,8 @@ impl<'a> Videos<'a> {
                     None
                 }
             };
-            if let Some(prewarmed) = prewarm_stream {
+            let was_prewarmed = prewarm_stream.is_some();
+            let forward = if let Some(prewarmed) = prewarm_stream {
                 let ahead_pts = prewarmed.forward.ahead_pts_seconds();
                 let mut forward = prewarmed.forward;
                 if let Some(frame) = prewarmed.first_frame {
@@ -771,40 +931,35 @@ impl<'a> Videos<'a> {
                         prewarm_fallback = Some(frame);
                     }
                 }
-                streams.insert(
-                    key.clone(),
-                    Stream {
-                        forward,
-                        held: None,
-                        before: None,
-                        last_used: tick,
-                    },
-                );
+                forward
             } else {
                 let file_path =
                     file.ok_or_else(|| format!("the media `{cache_key}` has no file"))?;
-                let backend = backend_for(self.importer)?;
                 let (forward, shown) = open_at_with_surface_cap(
-                    backend,
+                    backend_for(self.importer)?,
                     file_path,
                     self.policy,
                     seconds,
                     self.decoder_surface_cap,
                 )
                 .map_err(|e| format!("{}: {e}", file_path.display()))?;
-                streams.insert(
-                    key.clone(),
-                    Stream {
-                        forward,
-                        held: None,
-                        before: None,
-                        last_used: tick,
-                    },
-                );
-                let Some(frame) = shown else {
-                    return Ok(None);
-                };
-                initial_decoded = Some(frame);
+                initial_decoded = shown;
+                forward
+            };
+            let slot_weight = self.record_stream_weight(&forward, file);
+            self.evict_decoders_to_budget(&mut streams, 1, slot_weight);
+            streams.insert(
+                key.clone(),
+                Stream {
+                    forward,
+                    held: None,
+                    before: None,
+                    last_used: tick,
+                    slot_weight,
+                },
+            );
+            if !was_prewarmed && initial_decoded.is_none() {
+                return Ok(None);
             }
         }
 
@@ -812,61 +967,71 @@ impl<'a> Videos<'a> {
             return Err(format!("the media `{cache_key}` stream was not inserted"));
         };
         stream.last_used = tick;
-
-        let decoded =
-            if let Some(frame) = initial_decoded {
-                frame
-            } else {
-                if let (Some(b), Some(h)) = (&stream.before, &stream.held)
-                    && seconds + 1e-4 >= b.from
-                    && seconds + 1e-4 < h.from
-                {
-                    return Ok(Some(b.frame.clone()));
-                }
-                match stream
-                    .forward
-                    .advance(seconds)
-                    .map_err(|e| format!("the media `{cache_key}` at {seconds} s: {e}"))?
-                {
-                    Advance::Nothing | Advance::Cancelled => return Ok(None),
-                    Advance::Same => {
-                        if let Some(h) = stream.held.as_ref() {
-                            return Ok(Some(h.frame.clone()));
-                        }
-                        if let Some(fallback) = prewarm_fallback.take() {
-                            fallback
-                        } else {
-                            stream.forward.forget();
-                            match stream.forward.advance(seconds).map_err(|e| {
-                                format!("the media `{cache_key}` at {seconds} s: {e}")
-                            })? {
-                                Advance::New(f) => f,
-                                Advance::Nothing | Advance::Cancelled => return Ok(None),
-                                Advance::Same => {
-                                    return Err(format!(
-                                        "the media `{cache_key}` holds no frame to show again"
-                                    ));
-                                }
+        let is_backward = self.max_cache_bytes > 0
+            && (stream.forward.is_backward_step(seconds)
+                || prev_req.is_some_and(|p| seconds + 1e-4 < p && p - seconds <= 5.0));
+        if initial_decoded.is_none()
+            && is_backward
+            && let Some(frame) = self.decode_backward_gop(stream, cache_key, seconds)?
+        {
+            return Ok(Some(frame));
+        }
+        let decoded = if let Some(frame) = initial_decoded {
+            frame
+        } else {
+            if let (Some(b), Some(h)) = (&stream.before, &stream.held)
+                && seconds + 1e-4 >= b.from
+                && seconds + 1e-4 < h.from
+                && b.reduction <= self.effective_reduction(b.source_size, cache_key)
+            {
+                return Ok(Some(b.frame.clone()));
+            }
+            let advance_err = |e: String| format!("the media `{cache_key}` at {seconds} s: {e}");
+            match stream.forward.advance(seconds).map_err(advance_err)? {
+                Advance::Nothing | Advance::Cancelled => return Ok(None),
+                Advance::Same => {
+                    if let Some(h) = stream.held.as_ref()
+                        && h.reduction <= self.effective_reduction(h.source_size, cache_key)
+                    {
+                        return Ok(Some(h.frame.clone()));
+                    }
+                    if let Some(fallback) = prewarm_fallback.take() {
+                        fallback
+                    } else {
+                        stream.forward.forget();
+                        match stream.forward.advance(seconds).map_err(advance_err)? {
+                            Advance::New(f) => f,
+                            Advance::Nothing | Advance::Cancelled => return Ok(None),
+                            Advance::Same => {
+                                return Err(format!(
+                                    "the media `{cache_key}` holds no frame to show again"
+                                ));
                             }
                         }
                     }
-                    Advance::New(f) => f,
                 }
-            };
+                Advance::New(f) => f,
+            }
+        };
         let imported = self.import_and_store_frame(encoder, stream, cache_key, decoded)?;
         drop(streams);
-        if let Some(old) = imported.drop_prev {
+        for old in [imported.drop_prev, imported.drop_before]
+            .into_iter()
+            .flatten()
+        {
             self.recycle_held(old);
         }
-        if let Some(old) = imported.drop_before {
-            self.recycle_held(old);
-        }
-        self.cache_insert(
+        self.cache_insert_entry(
             cache_key,
-            imported.from,
-            imported.until,
-            &imported.frame,
-            &imported.texture,
+            CacheEntry {
+                from: imported.from,
+                until: imported.until,
+                source_size: imported.source_size,
+                reduction: imported.reduction,
+                fresh: true,
+                frame: &imported.frame,
+                texture: &imported.texture,
+            },
         );
         Ok(Some(imported.frame))
     }
@@ -877,6 +1042,9 @@ impl<'a> Videos<'a> {
         w: u32,
         h: u32,
     ) -> wgpu::Texture {
+        #[cfg(test)]
+        self.allocated_textures
+            .set(self.allocated_textures.get() + 1);
         if w == info.width && h == info.height {
             YuvToLinear::output_texture(
                 self.device,
@@ -932,6 +1100,7 @@ impl<'a> Videos<'a> {
         if let Some(since) = since {
             self.evict_decoders_idle_since(since);
         }
+        self.evict_excess_idle_decoders(false);
     }
 
     /// Advances the idle decoder window by one frame and closes decoders that
@@ -945,7 +1114,10 @@ impl<'a> Videos<'a> {
             {
                 drop(marks);
                 self.evict_decoders_idle_since(since);
+            } else {
+                drop(marks);
             }
+            self.evict_excess_idle_decoders(true);
         }
     }
 
@@ -972,21 +1144,13 @@ impl<'a> Videos<'a> {
         let mut pending = self.pending.borrow_mut();
         for stream in self.decoders.borrow_mut().values_mut() {
             if stream.held.as_ref().is_some_and(|h| h.fresh) {
-                if let Some(held) = stream.held.take() {
-                    let Held { frame, texture, .. } = held;
-                    drop(frame);
-                    if let Ok(unique) = Rc::try_unwrap(texture) {
-                        self.returning.borrow_mut().push(unique);
-                    }
+                for held in [stream.held.take(), stream.before.take()]
+                    .into_iter()
+                    .flatten()
+                {
+                    self.recycle_held(held);
                 }
                 stream.forward.forget();
-                if let Some(b) = stream.before.take() {
-                    let Held { frame, texture, .. } = b;
-                    drop(frame);
-                    if let Ok(unique) = Rc::try_unwrap(texture) {
-                        self.returning.borrow_mut().push(unique);
-                    }
-                }
             }
         }
         {
@@ -994,18 +1158,11 @@ impl<'a> Videos<'a> {
             let mut i = 0;
             while i < cache.len() {
                 if cache[i].fresh {
-                    let CachedFrame {
-                        frame,
-                        texture,
-                        bytes,
-                        ..
-                    } = cache.swap_remove(i);
+                    let c = cache.swap_remove(i);
                     self.cache_bytes
-                        .set(self.cache_bytes.get().saturating_sub(bytes));
-                    drop(frame);
-                    if let Ok(unique) = Rc::try_unwrap(texture) {
-                        self.returning.borrow_mut().push(unique);
-                    }
+                        .set(self.cache_bytes.get().saturating_sub(c.bytes));
+                    drop(c.frame);
+                    self.recycle_texture(c.texture);
                 } else {
                     i += 1;
                 }
@@ -1108,8 +1265,21 @@ mod tests {
         let (frame_a, tex_a) = dummy_frame(&gpu.device, (64, 64));
         let (frame_evict, tex_evict) = dummy_frame(&gpu.device, (64, 64));
 
-        videos.cache_insert("m", 0.0167, 0.0500, &frame_b, &tex_b);
-        videos.cache_insert("m", 0.0, 0.0333, &frame_a, &tex_a);
+        let put =
+            |id: &str, from: f64, until: f64, frame: &VideoFrame, texture: &Rc<wgpu::Texture>| {
+                let e = CacheEntry {
+                    from,
+                    until,
+                    source_size: frame.size,
+                    reduction: 1,
+                    fresh: true,
+                    frame,
+                    texture,
+                };
+                videos.cache_insert_entry(id, e);
+            };
+        put("m", 0.0167, 0.0500, &frame_b, &tex_b);
+        put("m", 0.0, 0.0333, &frame_a, &tex_a);
 
         let hit_b = videos.cache_lookup("m", 0.020).expect("hit B");
         assert!(Rc::ptr_eq(&hit_b.picture, &frame_b.picture));
@@ -1127,7 +1297,7 @@ mod tests {
             );
         }
 
-        videos.cache_insert("m", 0.0167, 0.0800, &frame_b, &tex_b);
+        put("m", 0.0167, 0.0800, &frame_b, &tex_b);
         {
             let cache = videos.frame_cache.borrow();
             let entry_b = cache
@@ -1140,7 +1310,7 @@ mod tests {
         videos.retire(&gpu.queue);
         let _ = videos.cache_lookup("m", 0.0);
         let _ = videos.cache_lookup("m", 0.020);
-        videos.cache_insert("other", 0.0, 0.033, &frame_evict, &tex_evict);
+        put("other", 0.0, 0.033, &frame_evict, &tex_evict);
         let _ = tex_evict;
         if let Some(hit) = videos.cache_lookup("m", 0.020) {
             assert!(Rc::ptr_eq(&hit.picture, &frame_b.picture));
@@ -1223,180 +1393,5 @@ mod tests {
             !videos.pool.borrow().is_empty(),
             "evicted decoder's held texture must be recycled into self.pool"
         );
-    }
-
-    #[test]
-    fn preview_reduction_factor_scales_4k_for_preview_and_preserves_full() {
-        assert_eq!(preview_reduction_factor((3840, 2880), (270, 480)), 4);
-        assert_eq!(preview_reduction_factor((3840, 2880), (540, 960)), 2);
-        assert_eq!(preview_reduction_factor((3840, 2880), (1080, 1920)), 1);
-        assert_eq!(preview_reduction_factor((3840, 2160), (960, 540)), 4);
-        assert_eq!(preview_reduction_factor((1920, 1080), (1920, 1080)), 1);
-    }
-
-    #[test]
-    fn idle_close_drops_a_finished_clips_decoder() {
-        let gpu = Gpu::new(false).expect("GPU");
-        let importer = Importer::new(&gpu).expect("importer");
-        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
-        let videos = Videos::new(
-            &gpu.device,
-            &gpu.queue,
-            &importer,
-            HashMap::from([("m".into(), clip)]),
-        )
-        .with_idle_close(2)
-        .with_frame_cache_bytes(0);
-
-        let draw = |layers: &[&str], frame: usize| {
-            let mut enc = gpu.device.create_command_encoder(&Default::default());
-            for layer in layers {
-                let f = videos
-                    .frame(&mut enc, layer, "m", frame as f64 / 30.0)
-                    .expect("frame")
-                    .expect("some frame");
-                drop(f);
-            }
-            gpu.queue.submit([enc.finish()]);
-            videos.retire(&gpu.queue);
-            videos.open_decoder_count()
-        };
-        assert_eq!(draw(&["a", "b"], 0), 2);
-        assert_eq!(draw(&["a", "b"], 1), 2);
-        assert_eq!(draw(&["b"], 2), 2);
-        assert_eq!(draw(&["b"], 3), 1);
-        assert_eq!(draw(&["b"], 4), 1);
-    }
-
-    #[test]
-    fn lookahead_prewarms_upcoming_clips_on_one_device() {
-        let gpu = Gpu::new(false).expect("GPU");
-        let importer = Importer::new(&gpu).expect("importer");
-        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
-        let videos = Videos::new(
-            &gpu.device,
-            &gpu.queue,
-            &importer,
-            HashMap::from([("m_next".into(), clip)]),
-        )
-        .with_lookahead(true)
-        .with_frame_cache_bytes(0);
-
-        let layers = ["layer-a", "layer-b"];
-        let upcoming: Vec<_> = layers
-            .iter()
-            .map(|l| (l.to_string(), "m_next".to_string(), 0.5))
-            .collect();
-        videos.prewarm_upcoming(&upcoming);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while std::time::Instant::now() < deadline {
-            if layers.iter().all(|l| videos.prewarm_ready(l, "m_next")) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        for layer in layers.iter().chain(["layer-c"].iter()) {
-            let f = videos
-                .frame(&mut enc, layer, "m_next", 0.5)
-                .expect("frame")
-                .expect("some frame");
-            drop(f);
-        }
-        gpu.queue.submit([enc.finish()]);
-        videos.retire(&gpu.queue);
-        let stats = videos.prewarm_stats();
-        assert_eq!(videos.prewarm_hits(), 2);
-        assert_eq!(stats.hits, 2);
-        assert_eq!(stats.misses, 1);
-        assert_eq!(videos.open_decoder_count(), 3);
-    }
-
-    #[test]
-    fn prewarm_requests_support_shadow_piece_cache_keys_and_paths() {
-        let gpu = Gpu::new(false).expect("GPU");
-        let importer = Importer::new(&gpu).expect("importer");
-        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
-        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, HashMap::new())
-            .with_lookahead(true)
-            .with_frame_cache_bytes(0);
-
-        let shadow_key = "shadow:m1:job-42:10:30";
-        videos.prewarm_requests(&[PrewarmRequest {
-            layer_id: "layer-shadow".into(),
-            cache_key: shadow_key.into(),
-            path: clip.clone(),
-            start_seconds: 0.25,
-        }]);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while std::time::Instant::now() < deadline {
-            if videos.prewarm_ready("layer-shadow", shadow_key) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(videos.prewarm_ready("layer-shadow", shadow_key));
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        assert!(
-            videos
-                .frame_from_path(&mut enc, "layer-shadow", shadow_key, &clip, 0.25)
-                .expect("shadow frame")
-                .is_some()
-        );
-        gpu.queue.submit([enc.finish()]);
-        videos.retire(&gpu.queue);
-        assert_eq!(videos.prewarm_stats().hits, 1);
-        assert_eq!(videos.prewarm_stats().misses, 0);
-    }
-
-    #[test]
-    fn cache_hits_close_idle_decoders_after_idle_window() {
-        let gpu = Gpu::new(false).expect("GPU");
-        let importer = Importer::new(&gpu).expect("importer");
-        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
-        let videos = Videos::new(
-            &gpu.device,
-            &gpu.queue,
-            &importer,
-            HashMap::from([("m".into(), clip)]),
-        )
-        .with_idle_close(1)
-        .with_frame_cache_bytes(1024 * 1024);
-
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        assert!(
-            videos
-                .frame(&mut enc, "layer-1", "m", 0.0)
-                .expect("decode")
-                .is_some()
-        );
-        gpu.queue.submit([enc.finish()]);
-        videos.retire(&gpu.queue);
-        assert_eq!(videos.open_decoder_count(), 1);
-
-        // Serve subsequent frames purely from frame_cache without calling retire().
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        assert!(
-            videos
-                .frame(&mut enc, "layer-1", "m", 0.0)
-                .expect("cache hit 1")
-                .is_some()
-        );
-        videos.retire(&gpu.queue);
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        assert!(
-            videos
-                .frame(&mut enc, "layer-1", "m", 0.0)
-                .expect("cache hit 2")
-                .is_some()
-        );
-        assert_eq!(videos.cache_hits(), 2);
-        assert_eq!(videos.open_decoder_count(), 0);
-        drop(enc);
     }
 }

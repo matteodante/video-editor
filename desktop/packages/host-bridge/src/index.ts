@@ -732,6 +732,7 @@ export interface WorkspaceBridge {
   forgetDirectory(dirPath: string): Promise<WorkspaceState>
   readBytes(relPath: string): Promise<Uint8Array>
   readText(relPath: string, options?: { readonly backupDir?: string }): Promise<string>
+  readTextIfExists?(relPath: string, options?: { readonly backupDir?: string }): Promise<string | null>
   writeBytes(relPath: string, data: Uint8Array, options?: AtomicWriteOptions): Promise<void>
   writeText(relPath: string, text: string, options?: AtomicWriteOptions): Promise<void>
   writeProjectJsonChecked?(

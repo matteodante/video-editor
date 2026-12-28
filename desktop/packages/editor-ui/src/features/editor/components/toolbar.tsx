@@ -355,12 +355,12 @@ export const Toolbar = memo(function Toolbar({
 
   return (
     <div
-      className="panel-header flex flex-shrink-0 items-center gap-2 border-b border-border px-2.5 overflow-hidden"
+      className="panel-header flex flex-shrink-0 items-center gap-1.5 min-[1360px]:gap-2 border-b border-border px-2 min-[1360px]:px-2.5 overflow-hidden"
       style={{ height: EDITOR_LAYOUT_CSS_VALUES.toolbarHeight }}
       role="toolbar"
       aria-label={t('toolbar.ariaLabel')}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 shrink items-center gap-1.5 min-[1360px]:gap-2">
         <Button
           variant="ghost"
           size="icon"
@@ -380,10 +380,10 @@ export const Toolbar = memo(function Toolbar({
           projectName={project?.name}
         />
 
-        <Separator orientation="vertical" className="h-4 shrink-0" />
+        <Separator orientation="vertical" className="hidden min-[1360px]:block h-4 shrink-0" />
 
         <div
-          className="flex min-w-0 max-w-[180px] min-[1360px]:max-w-[340px] flex-col -space-y-0.5"
+          className="flex min-w-[72px] max-w-[140px] min-[1360px]:max-w-[300px] flex-col -space-y-0.5"
           data-testid="toolbar-project-specs"
           data-tooltip={detailedSpecs}
           data-tooltip-side="bottom"
@@ -400,7 +400,7 @@ export const Toolbar = memo(function Toolbar({
         </div>
       </div>
 
-      <div className="flex flex-1 min-w-0 items-center justify-center gap-1.5">
+      <div className="flex flex-1 min-w-0 items-center justify-center gap-1 min-[1360px]:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <WorkspaceSwitcher />
         <SecondMonitorControl />
       </div>
@@ -417,14 +417,20 @@ export const Toolbar = memo(function Toolbar({
 
       <ToolbarFeatureDialogs {...featureDialogProps} />
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 min-w-0 items-center gap-1">
         {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEBUG_PANEL === 'true') && (
           <DebugPopover projectId={projectId} />
         )}
 
-        <Separator orientation="vertical" className="h-4" />
+        <Separator orientation="vertical" className="hidden min-[1360px]:block h-4" />
 
-        {headerActions?.map((Action, index) => <Action key={index} />)}
+        {headerActions && headerActions.length > 0 && (
+          <div className="flex min-w-0 max-w-[170px] min-[1360px]:max-w-none items-center gap-1 overflow-hidden [&_button]:max-w-full [&_button]:truncate">
+            {headerActions.map((Action, index) => (
+              <Action key={index} />
+            ))}
+          </div>
+        )}
         <Button
           variant="outline"
           size="icon"
@@ -551,7 +557,7 @@ export const Toolbar = memo(function Toolbar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <Separator orientation="vertical" className="h-4" />
+        <Separator orientation="vertical" className="hidden min-[1360px]:block h-4" />
 
         {/* Actions */}
         <Button
@@ -601,14 +607,16 @@ export const Toolbar = memo(function Toolbar({
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
-              className="h-7 gap-1.5 px-2.5 text-xs"
+              className="h-7 gap-1 min-[1360px]:gap-1.5 px-2 min-[1360px]:px-2.5 text-xs shrink-0"
               data-testid="toolbar-export-menu"
               data-tooltip={exportTooltip}
               data-tooltip-side="bottom"
             >
-              <Download className="h-3.5 w-3.5" />
-              {t('toolbar.export')}
-              <ChevronDown className="h-3 w-3" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-[82px] truncate min-[1360px]:max-w-none">
+                {t('toolbar.export')}
+              </span>
+              <ChevronDown className="h-3 w-3 shrink-0" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">

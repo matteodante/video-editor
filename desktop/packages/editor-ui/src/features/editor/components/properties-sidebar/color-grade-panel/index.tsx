@@ -1,24 +1,14 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Diamond, Palette, Sparkles } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useItemsStore } from '@/features/editor/deps/timeline-store'
+import { ColorGradeSection, EffectsSection } from '@/features/editor/deps/effects-contract'
 import { KeyframeGraphPanel } from '@/features/editor/deps/timeline-keyframe-ui'
 import { addAdjustmentLayer } from '@/features/editor/utils/add-adjustment-layer'
 import { cn } from '@/shared/ui/cn'
 import type { TimelineItem } from '@/types/timeline'
-
-const LazyColorGradeSection = lazy(() =>
-  import('@/features/editor/deps/effects-contract').then((module) => ({
-    default: module.ColorGradeSection,
-  })),
-)
-const LazyEffectsSection = lazy(() =>
-  import('@/features/editor/deps/effects-contract').then((module) => ({
-    default: module.EffectsSection,
-  })),
-)
 
 const COLOR_PANEL_EFFECT_TYPES = ['gpu-color-wheels', 'gpu-curves'] as const
 const COLOR_KEYFRAME_VISIBLE_GROUPS = ['effects'] as const
@@ -112,14 +102,13 @@ export const ColorGradePanel = memo(function ColorGradePanel({
           ref={dockRef}
           className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,11fr)_minmax(0,9fr)] gap-2 overflow-hidden"
         >
-          <Suspense fallback={null}>
-            <div className={sectionClassName}>
-              <LazyColorGradeSection
-                items={visualItems}
-                layout={layout}
-                onCreateAdjustmentLayer={handleCreateAdjustmentLayer}
-              />
-            </div>
+          <div className={sectionClassName}>
+            <ColorGradeSection
+              items={visualItems}
+              layout={layout}
+              onCreateAdjustmentLayer={handleCreateAdjustmentLayer}
+            />
+          </div>
             <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[3px] border border-border/70 bg-background/35">
               <div
                 className="flex h-7 shrink-0 items-center gap-1 border-b border-border/70 bg-secondary/20 px-1.5"
@@ -161,7 +150,7 @@ export const ColorGradePanel = memo(function ColorGradePanel({
               </div>
               {compactRightTab === 'effects' ? (
                 <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-                  <LazyEffectsSection
+                  <EffectsSection
                     items={visualItems}
                     hiddenGpuEffectTypes={COLOR_PANEL_EFFECT_TYPES}
                     layout="dock"
@@ -183,7 +172,6 @@ export const ColorGradePanel = memo(function ColorGradePanel({
                 </div>
               )}
             </div>
-          </Suspense>
         </div>
       )
     }
@@ -193,53 +181,49 @@ export const ColorGradePanel = memo(function ColorGradePanel({
         ref={dockRef}
         className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,10fr)_minmax(0,3fr)_minmax(0,7fr)] gap-2 overflow-hidden"
       >
-        <Suspense fallback={null}>
-          <div className={sectionClassName}>
-            <LazyColorGradeSection
-              items={visualItems}
-              layout={layout}
-              onCreateAdjustmentLayer={handleCreateAdjustmentLayer}
-            />
-          </div>
-          <div className="min-h-0 min-w-0 overflow-hidden rounded-[3px] border border-border/70 bg-background/35">
-            <LazyEffectsSection
-              items={visualItems}
-              hiddenGpuEffectTypes={COLOR_PANEL_EFFECT_TYPES}
-              layout="dock"
-            />
-          </div>
-          <div
-            className="min-h-0 min-w-0 overflow-hidden rounded-[3px] border border-border/70 bg-background/35"
-            data-testid="color-keyframes-lane"
-          >
-            <KeyframeGraphPanel
-              isOpen={true}
-              placement="side"
-              showCloseButton={false}
-              onClose={handleKeepKeyframesOpen}
-              initialVisibleGroupIds={COLOR_KEYFRAME_VISIBLE_GROUPS}
-              propertyColumnWidth={keyframeColumnWidth}
-            />
-          </div>
-        </Suspense>
+        <div className={sectionClassName}>
+          <ColorGradeSection
+            items={visualItems}
+            layout={layout}
+            onCreateAdjustmentLayer={handleCreateAdjustmentLayer}
+          />
+        </div>
+        <div className="min-h-0 min-w-0 overflow-hidden rounded-[3px] border border-border/70 bg-background/35">
+          <EffectsSection
+            items={visualItems}
+            hiddenGpuEffectTypes={COLOR_PANEL_EFFECT_TYPES}
+            layout="dock"
+          />
+        </div>
+        <div
+          className="min-h-0 min-w-0 overflow-hidden rounded-[3px] border border-border/70 bg-background/35"
+          data-testid="color-keyframes-lane"
+        >
+          <KeyframeGraphPanel
+            isOpen={true}
+            placement="side"
+            showCloseButton={false}
+            onClose={handleKeepKeyframesOpen}
+            initialVisibleGroupIds={COLOR_KEYFRAME_VISIBLE_GROUPS}
+            propertyColumnWidth={keyframeColumnWidth}
+          />
+        </div>
       </div>
     )
   }
 
   return (
     <div className="space-y-3">
-      <Suspense fallback={null}>
-        <div className={sectionClassName}>
-          <LazyColorGradeSection
-            items={visualItems}
-            layout={layout}
-            onCreateAdjustmentLayer={handleCreateAdjustmentLayer}
-          />
-        </div>
-        <div className={sectionClassName}>
-          <LazyEffectsSection items={visualItems} hiddenGpuEffectTypes={COLOR_PANEL_EFFECT_TYPES} />
-        </div>
-      </Suspense>
+      <div className={sectionClassName}>
+        <ColorGradeSection
+          items={visualItems}
+          layout={layout}
+          onCreateAdjustmentLayer={handleCreateAdjustmentLayer}
+        />
+      </div>
+      <div className={sectionClassName}>
+        <EffectsSection items={visualItems} hiddenGpuEffectTypes={COLOR_PANEL_EFFECT_TYPES} />
+      </div>
     </div>
   )
 })

@@ -36,8 +36,8 @@ use editor_xtask::{
     has_cargo_nextest, large_rust_file_problems, leak_problems, licence_problems, npm_cmd,
     origin_problems, package_rel_dir, packager_ocio_license_problems, pin_problems,
     platform_file_split_problems, private_refs, run_captured, runtime_envs, rust_files,
-    script_problems, search_path, strip_comments, workspace_members, workspace_packages,
-    write_session_commands_ts, xtask_checks,
+    script_problems, search_path, strip_comments, workspace_invariant_problems, workspace_members,
+    workspace_packages, write_session_commands_ts, xtask_checks,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -348,6 +348,7 @@ fn check_boundaries() -> ExitCode {
     problems.extend(allowlist_cap_problems());
     problems.extend(large_rust_file_problems(&root, ""));
     problems.extend(generated_ts_drift_problems(&root, ""));
+    problems.extend(workspace_invariant_problems(&root, ""));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS

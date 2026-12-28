@@ -15,6 +15,7 @@ use editor_core::project::{CameraViewPreset, CustomCameraOrbit, Project};
 use editor_core::session::Session;
 use editor_core::time::Rate;
 use editor_engine::api::EngineApi;
+use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig};
 use editor_engine::playback::{ClipSetup, Delivered, Playback, ProjectSetup, ScopeDelivered};
 use editor_engine::ram_cache::RamPreviewState;
 use editor_engine::render_graph::Scene3dViewOptions;
@@ -203,6 +204,14 @@ pub fn prewarm_playback() {
 
 type PictureEntry = (Vec<u8>, (u32, u32));
 
+fn render_disk_cache(cache_dir: Option<&str>) -> Option<DiskCacheConfig> {
+    let dir = cache_dir.map(str::trim).filter(|s| !s.is_empty())?;
+    Some(DiskCacheConfig::with_dir(
+        PathBuf::from(dir).join("render-cache"),
+        DEFAULT_DISK_CACHE_QUOTA_BYTES,
+    ))
+}
+
 fn prepare_media_for_setup(
     project: &Project,
     extra_media: Option<HashMap<String, String>>,
@@ -273,7 +282,7 @@ pub fn open_viewport_for_session(
         pictures,
         size,
         stage_provider: registered_stage_provider(),
-        disk_cache: None,
+        disk_cache: render_disk_cache(opts.cache_dir.as_deref()),
     };
     setup.prewarm_stages();
     let device = EngineDevice::shared().map_err(reason)?;
@@ -313,7 +322,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         pictures,
         size,
         stage_provider: registered_stage_provider(),
-        disk_cache: None,
+        disk_cache: render_disk_cache(description.cache_dir.as_deref()),
     };
     setup.prewarm_stages();
     let device = EngineDevice::shared().map_err(reason)?;
@@ -1957,5 +1966,13 @@ mod view_tests {
         assert_eq!(seen.len(), 26);
 
         playback.close();
+    }
+
+    #[test]
+    fn render_disk_cache_resolves_subdirectory_and_rejects_blank() {
+        assert!(render_disk_cache(None).is_none() && render_disk_cache(Some("  ")).is_none());
+        let cfg = render_disk_cache(Some("/tmp/ve-cache")).expect("config");
+        assert_eq!(cfg.dir, PathBuf::from("/tmp/ve-cache").join("render-cache"));
+        assert_eq!(cfg.max_bytes, DEFAULT_DISK_CACHE_QUOTA_BYTES);
     }
 }

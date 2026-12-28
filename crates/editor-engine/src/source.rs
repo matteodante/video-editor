@@ -2,7 +2,7 @@ use editor_gpu::interop::{FrameLease, Importer};
 use editor_media::decode::{
     Backend, DecodedFrame, ForwardStep, MemoryFrame, SeekOutcome, SoftwareDecoder, VideoDecoder,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn backend_for(importer: &Importer) -> Result<Backend, String> {
     #[cfg(target_os = "macos")]
@@ -132,7 +132,8 @@ pub fn open_at_with_surface_cap_cancelable(
             seconds,
             had_shown,
             ahead,
-        );
+        )
+        .with_source(path, policy);
         forward.last_pts = shown_pts;
         Ok(Some((forward, shown)))
     };
@@ -155,7 +156,8 @@ pub fn open_at_with_surface_cap_cancelable(
                 .as_ref()
                 .map(|f| f.info().pts as f64 * f.info().time_base.as_f64());
             let had_shown = shown.is_some();
-            let mut forward = Forward::from_seek(Decoder::Hardware(d), seconds, had_shown, ahead);
+            let mut forward = Forward::from_seek(Decoder::Hardware(d), seconds, had_shown, ahead)
+                .with_source(path, policy);
             forward.last_pts = shown_pts;
             Ok(Some((forward, shown)))
         }
@@ -248,6 +250,14 @@ impl Decoder {
         }
     }
 
+    pub fn dimensions(&self) -> (u32, u32) {
+        let info = match self {
+            Decoder::Hardware(d) => d.info(),
+            Decoder::Software { decoder, .. } => decoder.info(),
+        };
+        (info.width, info.height)
+    }
+
     pub fn frame_duration(&self) -> Option<f64> {
         let rate = match self {
             Decoder::Hardware(d) => d.info().frame_rate,
@@ -338,9 +348,27 @@ impl Decoder {
             },
         }
     }
+
+    pub fn decode_gop_through(
+        &mut self,
+        seconds: f64,
+        mut on_frame: impl FnMut(Frame) -> Result<(), String>,
+    ) -> Result<(Option<Frame>, bool), String> {
+        match self {
+            Decoder::Hardware(d) => d
+                .decode_gop_through_and_ahead(seconds, |f| on_frame(Frame::Hardware(f)))
+                .map(|(ahead, eof)| (ahead.map(Frame::Hardware), eof))
+                .map_err(|e| e.to_string()),
+            Decoder::Software { decoder, .. } => decoder
+                .decode_gop_through_and_ahead(seconds, |f| on_frame(Frame::Memory(f)))
+                .map(|(ahead, eof)| (ahead.map(Frame::Memory), eof))
+                .map_err(|e| e.to_string()),
+        }
+    }
 }
 
 pub const FORWARD_REACH: f64 = 2.0;
+const BACKWARD_GOP_REACH: f64 = 5.0;
 
 pub enum Advance {
     New(Frame),
@@ -355,6 +383,8 @@ pub struct Forward {
     last_pts: Option<f64>,
     ahead: Option<Frame>,
     seeks: usize,
+    path: Option<PathBuf>,
+    policy: Policy,
 }
 
 impl Forward {
@@ -365,6 +395,8 @@ impl Forward {
             last_pts: None,
             ahead: None,
             seeks: 0,
+            path: None,
+            policy: Policy::Fallback,
         }
     }
 
@@ -380,7 +412,15 @@ impl Forward {
             last_pts: had_shown.then_some(seconds),
             ahead,
             seeks: 1,
+            path: None,
+            policy: Policy::Fallback,
         }
+    }
+
+    pub fn with_source(mut self, path: &Path, policy: Policy) -> Self {
+        self.path = Some(path.to_path_buf());
+        self.policy = policy;
+        self
     }
 
     pub fn decoder(&self) -> &Decoder {
@@ -389,6 +429,88 @@ impl Forward {
 
     pub fn seeks(&self) -> usize {
         self.seeks
+    }
+
+    pub fn asked(&self) -> Option<f64> {
+        self.asked
+    }
+
+    pub fn is_forward_reachable(&self, seconds: f64) -> bool {
+        let Some(asked) = self
+            .asked
+            .filter(|&a| seconds >= a && seconds - a <= FORWARD_REACH)
+        else {
+            return false;
+        };
+        let current_pos = self
+            .ahead_pts_seconds()
+            .or(self.last_pts)
+            .unwrap_or(asked)
+            .max(asked);
+        let frame_dur = self.decoder.frame_duration().unwrap_or(1.0 / 30.0);
+        let keyframe_margin = (4.0 * frame_dur).max(0.15);
+        !(seconds - current_pos > keyframe_margin
+            && self
+                .decoder
+                .keyframe_seconds_at_or_before(seconds)
+                .is_some_and(|kf| kf > current_pos + keyframe_margin))
+    }
+
+    pub fn is_backward_step(&self, seconds: f64) -> bool {
+        self.asked
+            .is_some_and(|a| seconds + 1e-4 < a && a - seconds <= BACKWARD_GOP_REACH)
+    }
+
+    fn fallback_to_software(&mut self, hw_err: &str) -> Result<(), String> {
+        if self.policy != Policy::Fallback || !matches!(self.decoder, Decoder::Hardware(_)) {
+            return Err(hw_err.to_string());
+        }
+        let Some(path) = self.path.as_deref() else {
+            return Err(hw_err.to_string());
+        };
+        let refusal = format!("hardware decode failed ({hw_err})");
+        let decoder = SoftwareDecoder::open(path).map_err(|e| {
+            format!("{refusal}; the software decoder could not open it either: {e}")
+        })?;
+        self.decoder = Decoder::Software { decoder, refusal };
+        self.forget();
+        Ok(())
+    }
+
+    /// Decodes the entire GOP `[keyframe ..= seconds]` sequentially, emitting each frame as
+    /// `Some(frame)` (or `None` before retrying in software after a hardware decode error).
+    pub fn decode_gop_through(
+        &mut self,
+        seconds: f64,
+        mut on_event: impl FnMut(Option<Frame>) -> Result<(), String>,
+    ) -> Result<(Option<f64>, bool), String> {
+        self.forget();
+        let mut last_pts = None;
+        let tb = self.decoder.time_base().as_f64();
+        let attempt = self.decoder.decode_gop_through(seconds, |f| {
+            last_pts = Some(f.info().pts as f64 * tb);
+            on_event(Some(f))
+        });
+        let (ahead, eof) = match attempt {
+            Ok(done) => Ok(done),
+            Err(hw_err) => {
+                self.fallback_to_software(&hw_err)?;
+                on_event(None)?;
+                last_pts = None;
+                let tb = self.decoder.time_base().as_f64();
+                self.decoder.decode_gop_through(seconds, |f| {
+                    last_pts = Some(f.info().pts as f64 * tb);
+                    on_event(Some(f))
+                })
+            }
+        }?;
+        let tb = self.decoder.time_base().as_f64();
+        let next_pts = ahead.as_ref().map(|f| f.info().pts as f64 * tb);
+        self.seeks += 1;
+        self.last_pts = last_pts;
+        self.ahead = ahead;
+        self.asked = last_pts.map(|_| seconds);
+        Ok((next_pts, eof))
     }
 
     pub fn frame_duration(&self) -> Option<f64> {
@@ -447,37 +569,48 @@ impl Forward {
                     self.last_pts = Some(at(f));
                 }
                 let skip_unreferenced = seconds - current_pos > 2.0 * frame_dur;
-                return match self.decoder.advance_forward_cancelable(
+                match self.decoder.advance_forward_cancelable(
                     target,
                     skip_unreferenced,
                     is_cancelled,
-                )? {
-                    ForwardStep::Cancelled => {
+                ) {
+                    Ok(ForwardStep::Cancelled) => {
                         self.forget();
-                        Ok(Advance::Cancelled)
+                        return Ok(Advance::Cancelled);
                     }
-                    ForwardStep::Reached {
+                    Ok(ForwardStep::Reached {
                         newest: decoded_newest,
                         ahead,
-                    } => {
+                    }) => {
                         if let Some(f) = decoded_newest {
                             self.last_pts = Some(at(&f));
                             newest = Some(f);
                         }
                         self.ahead = ahead;
                         self.asked = Some(seconds);
-                        Ok(newest.map_or(Advance::Same, Advance::New))
+                        return Ok(newest.map_or(Advance::Same, Advance::New));
                     }
-                };
+                    Err(hw_err) => {
+                        self.fallback_to_software(&hw_err)?;
+                    }
+                }
             }
         }
         if is_cancelled() {
             return Ok(Advance::Cancelled);
         }
-        match self
+        let outcome = match self
             .decoder
-            .sample_and_ahead_cancelable(seconds, is_cancelled)?
+            .sample_and_ahead_cancelable(seconds, is_cancelled)
         {
+            Ok(outcome) => outcome,
+            Err(hw_err) => {
+                self.fallback_to_software(&hw_err)?;
+                self.decoder
+                    .sample_and_ahead_cancelable(seconds, is_cancelled)?
+            }
+        };
+        match outcome {
             SeekOutcome::Cancelled => {
                 self.forget();
                 Ok(Advance::Cancelled)
@@ -644,5 +777,113 @@ mod tests {
             "recovered frame PTS {rec_pts} should match 1.7s"
         );
         let _ = std::fs::remove_file(&multi_gop);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn videotoolbox_h264_open_gop_back_seek_has_zero_silent_corruption_and_falls_back_cleanly() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let gpu = Gpu::new(false).expect("gpu");
+        let importer = Importer::new(&gpu).expect("importer");
+        let backend = backend_for(&importer).expect("backend");
+        for (name, hw_must_succeed) in [
+            ("testsrc2-256x144-30fps.mp4", true),
+            ("testsrc2-256x144-vfr.mp4", false),
+            ("testsrc2-256x144-30fps-bframes.mp4", false),
+        ] {
+            let clip = dir.join(name);
+            let mut seq = SoftwareDecoder::open(&clip).expect("sw");
+            let mut refs = Vec::new();
+            while let Some(f) = seq.next_frame().expect("sw next") {
+                refs.push(f);
+            }
+            let check_planes = |pts: i64, y: &[u8], tag: &str| {
+                let want = refs.iter().find(|r| r.info.pts == pts).expect("ref pts");
+                let mean: f64 = want.planes[0]
+                    .iter()
+                    .zip(y)
+                    .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+                    .sum::<f64>()
+                    / y.len() as f64;
+                assert!(mean <= 0.5, "{name} {tag}: corrupt diff {mean:.2}/255");
+            };
+            // Direct VideoToolbox decoder must never silently return corrupted pixels on back-seek.
+            let mut hw = VideoDecoder::open(&clip, Backend::VideoToolbox).expect("vt");
+            for at in [0.0, 0.1, 1.31, 0.2, 0.72, 1.8, 0.4] {
+                match hw.sample_and_ahead(at) {
+                    Ok((shown, ahead)) => {
+                        for f in [shown, ahead].into_iter().flatten() {
+                            let y = f.surface.read_planes(&f.info).expect("planes")[0].clone();
+                            check_planes(f.info.pts, &y, &format!("hw@{at}"));
+                        }
+                    }
+                    Err(e) if hw_must_succeed => panic!("{name} hw@{at}: {e}"),
+                    Err(_) => {}
+                }
+            }
+            // Forward cursor with Policy::Fallback seamlessly recovers on open-GOP jumps.
+            let (mut fwd, first) =
+                open_at(backend.clone(), &clip, Policy::Fallback, 0.0).expect("open_at 0");
+            assert!(first.is_some());
+            for at in [0.1, 1.31, 0.2, 0.72, 0.4] {
+                let f = match fwd.advance(at).expect("advance with fallback") {
+                    Advance::New(f) => f,
+                    other => panic!(
+                        "{name} fwd@{at}: expected Advance::New, got {}",
+                        matches!(other, Advance::Same)
+                    ),
+                };
+                let y = f.planes().expect("planes")[0].clone();
+                check_planes(f.info().pts, &y, &format!("fwd@{at}"));
+            }
+        }
+    }
+
+    #[test]
+    fn forward_step_after_decode_gop_through_returns_next_frame_not_duplicate() {
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps-bframes.mp4");
+        let mut seq = SoftwareDecoder::open(&clip).expect("sw");
+        let tb = seq.info().time_base.as_f64();
+        let mut refs = Vec::new();
+        while let Some(f) = seq.next_frame().expect("next") {
+            refs.push(f);
+        }
+        let target_idx = 20usize;
+        let target_s = refs[target_idx].info.pts as f64 * tb;
+        let next_s = refs[target_idx + 1].info.pts as f64 * tb;
+
+        let gpu = Gpu::new(false).expect("gpu");
+        let importer = Importer::new(&gpu).expect("importer");
+        let (mut fwd, _) = open_at(
+            backend_for(&importer).expect("backend"),
+            &clip,
+            Policy::Fallback,
+            refs[target_idx + 2].info.pts as f64 * tb,
+        )
+        .expect("open");
+        let mut gop_pts = Vec::new();
+        let (next_pts, eof) = fwd
+            .decode_gop_through(target_s, |ev| {
+                match ev {
+                    Some(f) => gop_pts.push(f.info().pts),
+                    None => gop_pts.clear(),
+                }
+                Ok(())
+            })
+            .expect("decode_gop_through");
+        assert!(!eof);
+        assert_eq!(gop_pts.last().copied(), Some(refs[target_idx].info.pts));
+        assert!((next_pts.expect("next_pts") - next_s).abs() < 1e-6);
+        let seeks_after_gop = fwd.seeks();
+
+        let stepped = fwd.advance(next_s).expect("forward step N+1");
+        let frame_next = match stepped {
+            Advance::New(f) => f,
+            Advance::Same => panic!("first forward step after decode_gop_through duplicated N"),
+            Advance::Nothing | Advance::Cancelled => panic!("unexpected advance outcome"),
+        };
+        assert_eq!(frame_next.info().pts, refs[target_idx + 1].info.pts);
+        assert_eq!(fwd.seeks(), seeks_after_gop, "step to N+1 must not reseek");
     }
 }

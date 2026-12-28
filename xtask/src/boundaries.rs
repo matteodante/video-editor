@@ -40,7 +40,7 @@ pub const PRESENTATION_TOKENS: &[&str] = &[
     "ntHandle",
 ];
 
-pub const MAX_MUTABLE_STATIC_ALLOWLIST: usize = 28;
+pub const MAX_MUTABLE_STATIC_ALLOWLIST: usize = 29;
 pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
     (
         "crates/editor-audio-host/src/host.rs",
@@ -118,6 +118,7 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "crates/editor-engine/src/render_graph/plugins.rs",
         "static SHARED_PLUGIN_POOLS:",
     ),
+    ("crates/editor-engine/src/disk_cache.rs", "static REGISTRY:"),
 ];
 
 /// The modules of `editor-core`, `editor-engine` and `editor-gpu` that may hold `serde_json::Value` (besides an

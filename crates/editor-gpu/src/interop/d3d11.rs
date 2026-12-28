@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use wgpu_hal::api::Dx12;
 use windows::Win32::Foundation::{
     CloseHandle, GENERIC_ALL, HANDLE, HMODULE, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -36,6 +37,80 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 use windows::core::Interface;
+
+fn copy_box(size: (u32, u32)) -> D3D11_BOX {
+    D3D11_BOX {
+        left: 0,
+        top: 0,
+        front: 0,
+        right: size.0,
+        bottom: size.1,
+        back: 1,
+    }
+}
+
+/// # Safety
+/// `surface` must be a live D3D11 frame surface storing `ID3D11Texture2D` in `data[0]` and slice index in `data[1]`.
+unsafe fn d3d11_surface_texture<T: NativeSurface>(
+    surface: &T,
+    missing_msg: &str,
+) -> Result<(ID3D11Texture2D, u32), ImportError> {
+    let data = surface.raw() as *const *mut c_void;
+    if data.is_null() {
+        return Err(err(missing_msg));
+    }
+    // SAFETY: caller guarantees `data[0]` and `data[1]` belong to a live D3D11 frame.
+    unsafe {
+        Ok((
+            ID3D11Texture2D::from_raw_borrowed(&*data)
+                .ok_or_else(|| err("the frame has no texture"))?
+                .clone(),
+            *data.add(1) as usize as u32,
+        ))
+    }
+}
+
+/// # Safety
+/// `resource` must be a committed D3D12 texture on `device` matching `format` and `size` in COMMON state.
+unsafe fn wrap_d3d12_texture(
+    device: &wgpu::Device,
+    resource: ID3D12Resource,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+    label: &'static str,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    let extent = wgpu::Extent3d {
+        width: size.0,
+        height: size.1,
+        depth_or_array_layers: 1,
+    };
+    // SAFETY: caller guarantees descriptor matches `resource`.
+    unsafe {
+        let hal = wgpu_hal::dx12::Device::texture_from_raw(
+            resource,
+            format,
+            wgpu::TextureDimension::D2,
+            extent,
+            1,
+            1,
+        );
+        device.create_texture_from_hal::<Dx12>(
+            hal,
+            &wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            },
+            wgpu::TextureUses::UNINITIALIZED,
+        )
+    }
+}
 
 fn err(what: impl std::fmt::Display) -> ImportError {
     ImportError(what.to_string())
@@ -114,6 +189,16 @@ const MAX_IDLE_SLOTS_PER_KEY: usize = 4;
 const MAX_IDLE_SLOTS: usize = 32;
 const MAX_IDLE_POOL_BYTES: u64 = 128 * 1024 * 1024;
 
+fn slot_pool_limits_for_vram(usable_vram_bytes: Option<u64>) -> (usize, usize, u64) {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    const MIB: u64 = 1024 * 1024;
+    match usable_vram_bytes {
+        Some(v) if v <= 6 * GIB => (2, 16, 64 * MIB),
+        Some(v) if v <= 8 * GIB => (3, 24, 96 * MIB),
+        _ => (MAX_IDLE_SLOTS_PER_KEY, MAX_IDLE_SLOTS, MAX_IDLE_POOL_BYTES),
+    }
+}
+
 fn slot_bytes(format: PixelFormat, size: (u32, u32)) -> u64 {
     let pixels = u64::from(size.0.max(1)).saturating_mul(u64::from(size.1.max(1)));
     match format {
@@ -138,16 +223,11 @@ struct SlotPool<T> {
     max_bytes: u64,
 }
 
-impl<T> Default for SlotPool<T> {
-    fn default() -> Self {
-        Self::with_limits(MAX_IDLE_SLOTS_PER_KEY, MAX_IDLE_SLOTS, MAX_IDLE_POOL_BYTES)
-    }
-}
-
 impl<T> SlotPool<T> {
     fn with_limits(max_per_key: usize, max_slots: usize, max_bytes: u64) -> Self {
+        let slots = VecDeque::new();
         Self {
-            slots: VecDeque::new(),
+            slots,
             bytes: 0,
             max_per_key,
             max_slots,
@@ -341,20 +421,22 @@ fn wait_fence_dx12(fence: &ID3D12Fence, value: u64) -> Result<(), ImportError> {
     }
 }
 
+fn check_d3d11(d3d11: &ID3D11Device) -> Result<(), ImportError> {
+    match d3d11_removed_reason(d3d11) {
+        Some(why) => Err(err(why)),
+        None => Ok(()),
+    }
+}
+
 fn wait_fence_with_d3d11(
     fence: &ID3D12Fence,
     d3d11: &ID3D11Device,
     value: u64,
 ) -> Result<(), ImportError> {
     if completed(fence)? >= value {
-        if let Some(why) = d3d11_removed_reason(d3d11) {
-            return Err(err(why));
-        }
-        return Ok(());
+        return check_d3d11(d3d11);
     }
-    if let Some(why) = d3d11_removed_reason(d3d11) {
-        return Err(err(why));
-    }
+    check_d3d11(d3d11)?;
     // SAFETY: manual-reset Win32 event closed by `EventHandle::drop`; `SetEventOnCompletion` signals it on completion
     // or D3D12 device removal, while the 50 ms wait polls D3D11-only removal so a dead D3D11 device never hangs.
     let event = EventHandle(
@@ -367,21 +449,13 @@ fn wait_fence_with_d3d11(
         let waited = unsafe { WaitForSingleObject(event.0, 50) };
         if waited == WAIT_OBJECT_0 {
             completed(fence)?;
-            if let Some(why) = d3d11_removed_reason(d3d11) {
-                return Err(err(why));
-            }
-            return Ok(());
+            return check_d3d11(d3d11);
         }
         if waited == WAIT_TIMEOUT {
             if completed(fence)? >= value {
-                if let Some(why) = d3d11_removed_reason(d3d11) {
-                    return Err(err(why));
-                }
-                return Ok(());
+                return check_d3d11(d3d11);
             }
-            if let Some(why) = d3d11_removed_reason(d3d11) {
-                return Err(err(why));
-            }
+            check_d3d11(d3d11)?;
             continue;
         }
         return Err(err(format!(
@@ -391,11 +465,37 @@ fn wait_fence_with_d3d11(
     }
 }
 
+fn drain_fence_for_drop(
+    fence: &ID3D12Fence,
+    target: u64,
+    d3d11: Option<&ID3D11Device>,
+) -> Result<(), String> {
+    let first = match d3d11 {
+        Some(dev) => wait_fence_with_d3d11(fence, dev, target),
+        None => wait_fence_dx12(fence, target),
+    };
+    let Err(err) = first else { return Ok(()) };
+    if removed_reason(fence).is_some() || d3d11.and_then(d3d11_removed_reason).is_some() {
+        return Err(err.to_string());
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        match completed(fence) {
+            Ok(v) if v >= target => return Ok(()),
+            Ok(_) if d3d11.and_then(d3d11_removed_reason).is_some() => return Err(err.to_string()),
+            Ok(_) => std::thread::sleep(Duration::from_millis(1)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err(err.to_string())
+}
+
 fn fence_passed(fence: &ID3D12Fence, value: u64) -> Result<bool, ImportError> {
     Ok(completed(fence)? >= value)
 }
 
 pub struct D3d11Bridge {
+    vendor_id: u32,
     device: wgpu::Device,
     queue: wgpu::Queue,
     queue_submit: Arc<Mutex<()>>,
@@ -466,26 +566,35 @@ unsafe fn decoder_device(
 unsafe impl Send for D3d11Bridge {}
 unsafe impl Sync for D3d11Bridge {}
 
-impl D3d11Bridge {
-    /// Flushes deferred D3D11 destructions and asks DXGI to trim driver-retained
-    /// surfaces right after a decoder stream closes.
-    pub fn trim_decoder_memory(&self) {
-        // SAFETY: the immediate context is valid while `self` is alive and multithread-protected.
-        unsafe {
-            self.context.Flush();
-            if let Ok(dxgi) = self.d3d11.cast::<IDXGIDevice3>() {
-                dxgi.Trim();
-            }
+/// # Safety
+/// `context` must be the multithread-protected immediate context of `d3d11`.
+unsafe fn flush_and_trim(
+    d3d11: &ID3D11Device,
+    context: &ID3D11DeviceContext4,
+    clear: bool,
+    trim: bool,
+) {
+    // SAFETY: caller ensures `d3d11` and `context` are live; `clear` only runs when idle.
+    unsafe {
+        if clear {
+            context.ClearState();
+        }
+        context.Flush();
+        if trim && let Ok(dxgi) = d3d11.cast::<IDXGIDevice3>() {
+            dxgi.Trim();
         }
     }
 }
 
+impl D3d11Bridge {
+    /// Flushes deferred D3D11 destructions and asks DXGI to trim driver-retained surfaces.
+    pub fn trim_decoder_memory(&self) {
+        // SAFETY: the immediate context is valid while `self` is alive and multithread-protected.
+        unsafe { flush_and_trim(&self.d3d11, &self.context, false, true) };
+    }
+}
+
 impl Drop for D3d11Bridge {
-    /// D3D11 destroys a released object later, when it chooses (deferred destruction), and the decoding device
-    /// outlives the bridge. Releasing the pool, then flushing the immediate context, destroys the closed project's
-    /// shared textures and surface pools now. When this was the device's last bridge (no project open, no export), its
-    /// state is cleared too and DXGI asked to trim what the driver keeps for it: the decoders' memory, ~200 MB after a
-    /// 1080x1920 project played, which otherwise stayed with the process.
     fn drop(&mut self) {
         if let Ok(mut pool) = self.pool.lock() {
             pool.slots.clear();
@@ -499,17 +608,8 @@ impl Drop for D3d11Bridge {
             }
             _ => false,
         };
-        // SAFETY: the immediate context is valid while `self` is, and multithread-protected; with no other bridge on
-        // the device nothing else uses its state.
-        unsafe {
-            if last {
-                self.context.ClearState();
-            }
-            self.context.Flush();
-            if last && let Ok(dxgi) = self.d3d11.cast::<IDXGIDevice3>() {
-                dxgi.Trim();
-            }
-        }
+        // SAFETY: immediate context is valid while `self` is; `last` means no other bridge uses it.
+        unsafe { flush_and_trim(&self.d3d11, &self.context, last, last) };
     }
 }
 
@@ -531,15 +631,8 @@ pub fn trim_if_idle() {
     if let Some(made) = cached.as_ref()
         && made.bridges == 0
     {
-        // SAFETY: the context is valid while the device is, and multithread-protected; with no bridge on the device
-        // nothing else uses its state.
-        unsafe {
-            made.context.ClearState();
-            made.context.Flush();
-            if let Ok(dxgi) = made.d3d11.cast::<IDXGIDevice3>() {
-                dxgi.Trim();
-            }
-        }
+        // SAFETY: no bridge is active on this device.
+        unsafe { flush_and_trim(&made.d3d11, &made.context, true, true) };
     }
 }
 
@@ -612,7 +705,17 @@ impl D3d11Bridge {
                     return Err(e);
                 }
             };
+            let usable_vram = adapter_memory_bytes(adapter).map(|(d, s)| {
+                let d = d as u64;
+                if d >= 1024 * 1024 * 1024 {
+                    d
+                } else {
+                    d.saturating_add(s as u64)
+                }
+            });
+            let (max_per_key, max_slots, max_bytes) = slot_pool_limits_for_vram(usable_vram);
             Ok(Self {
+                vendor_id: adapter.get_info().vendor,
                 device: device.clone(),
                 queue: queue.clone(),
                 queue_submit,
@@ -620,9 +723,17 @@ impl D3d11Bridge {
                 d3d11,
                 context,
                 d3d11_done: Arc::new(d3d11_done),
-                pool: Arc::default(),
+                pool: Arc::new(Mutex::new(SlotPool::with_limits(
+                    max_per_key,
+                    max_slots,
+                    max_bytes,
+                ))),
             })
         }
+    }
+
+    pub fn vendor_id(&self) -> u32 {
+        self.vendor_id
     }
 
     pub fn decoder_device(&self) -> OwnedD3d11Device {
@@ -647,79 +758,24 @@ impl D3d11Bridge {
                 ));
             }
         };
-        // Made by D3D11 and opened by D3D12 (the direction a planar texture can be shared in: D3D11 refuses an NV12 or
-        // P010 resource D3D12 made shared, E_INVALIDARG, found on an RTX 5070 Ti), synchronised by the shared fence.
-        let desc = D3D11_TEXTURE2D_DESC {
-            Width: size.0,
-            Height: size.1,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: dxgi,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0)
-                as u32,
-        };
-        // SAFETY: plain D3D11 and D3D12 calls with valid descriptors; failures are returned.
-        unsafe {
-            let mut d3d11: Option<ID3D11Texture2D> = None;
-            self.d3d11
-                .CreateTexture2D(&desc, None, Some(&mut d3d11))
-                .map_err(|e| err(format!("CreateTexture2D(shared {format:?}): {e}")))?;
-            let d3d11 = d3d11.ok_or_else(|| err("CreateTexture2D gave no texture"))?;
-            let handle = d3d11
-                .cast::<IDXGIResource1>()
-                .map_err(|e| err(format!("IDXGIResource1: {e}")))?
-                .CreateSharedHandle(
-                    None,
-                    (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0,
-                    None,
-                )
-                .map_err(|e| err(format!("CreateSharedHandle(texture): {e}")))?;
-            let mut resource: Option<ID3D12Resource> = None;
-            let opened = self.d3d12.OpenSharedHandle(handle, &mut resource);
-            let _ = CloseHandle(handle);
-            opened.map_err(|e| err(format!("OpenSharedHandle: {e}")))?;
-            let resource = resource.ok_or_else(|| err("OpenSharedHandle gave no resource"))?;
-            let extent = wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            };
-            let hal_texture = wgpu_hal::dx12::Device::texture_from_raw(
+        let (d3d11, resource) = self.shared_planar(dxgi, size)?;
+        // SAFETY: `resource` is a committed D3D12 resource opened from `d3d11` matching `wgpu_format` and `size`.
+        let texture = unsafe {
+            wrap_d3d12_texture(
+                &self.device,
                 resource,
                 wgpu_format,
-                wgpu::TextureDimension::D2,
-                extent,
-                1,
-                1,
-            );
-            let texture = self.device.create_texture_from_hal::<Dx12>(
-                hal_texture,
-                &wgpu::TextureDescriptor {
-                    label: Some("decoded frame, shared"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu_format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                },
-                wgpu::TextureUses::UNINITIALIZED,
-            );
-            Ok(SharedSlot {
-                format,
                 size,
-                d3d11,
-                texture,
-            })
-        }
+                "decoded frame, shared",
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            )
+        };
+        Ok(SharedSlot {
+            format,
+            size,
+            d3d11,
+            texture,
+        })
     }
 
     pub fn import_surface<S: NativeSurface + Send + 'static>(
@@ -727,31 +783,17 @@ impl D3d11Bridge {
         surface: S,
         info: FrameInfo,
     ) -> Result<FrameLease, ImportError> {
-        let data = surface.raw() as *const *mut c_void;
-        if data.is_null() {
-            return Err(err("the frame carries no D3D11 texture"));
-        }
-        // SAFETY: data[0] and data[1] of a D3D11 frame, valid while `surface` lives (it moves into the lease).
-        let (source, index) = unsafe {
-            (
-                ID3D11Texture2D::from_raw_borrowed(&*data)
-                    .ok_or_else(|| err("the frame has no texture"))?
-                    .clone(),
-                *data.add(1) as usize as u32,
-            )
-        };
+        // SAFETY: `surface` is a live D3D11 frame owned by this call.
+        let (source, index) =
+            unsafe { d3d11_surface_texture(&surface, "the frame carries no D3D11 texture")? };
         let size = (
             info.width.next_multiple_of(2),
             info.height.next_multiple_of(2),
         );
-        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
-            return Err(err(why));
-        }
+        check_d3d11(&self.d3d11)?;
         let slot = self.slot(info.format, size)?;
-        // SAFETY: the immediate context of the multithread-protected device; the source slice and the shared texture
-        // are both of this device; the box lies inside both. wgpu's queue waits on the D3D12 side of the fence D3D11
-        // signals after the copy. Holding `queue_submit` only around the copy/signal/wait-fence bind keeps the lock
-        // scoped to D3D12 queue ordering across bridges on the same device.
+        let region = copy_box(size);
+        // SAFETY: immediate context of the multithread-protected device; source and shared textures belong to it.
         {
             let _submit_guard = self.queue_submit.lock().unwrap_or_else(|e| e.into_inner());
             unsafe {
@@ -763,14 +805,7 @@ impl D3d11Bridge {
                     0,
                     &source,
                     index,
-                    Some(&D3D11_BOX {
-                        left: 0,
-                        top: 0,
-                        front: 0,
-                        right: size.0,
-                        bottom: size.1,
-                        back: 1,
-                    }),
+                    Some(&region),
                 );
                 let value = self.d3d11_done.signal_on(&self.context)?;
                 self.queue
@@ -779,33 +814,26 @@ impl D3d11Bridge {
                     .add_wait_fence(self.d3d11_done.fence12.clone(), value);
             }
         }
-        // The decoder's surface goes back now, not when wgpu has finished: the copy is recorded on the immediate context
-        // FFmpeg's D3D11VA decodes on (it takes the device's own), and D3D11 orders the work of one context, so a decode
-        // into this slice later runs after the copy has read it. Kept until wgpu's reading, the surfaces tied FFmpeg's
-        // fixed pool to the engine's ring and caches, and the heavy ramp ran it dry.
+        // Release decoder surface now: D3D11 immediate context orders subsequent decodes after the copy.
         drop(source);
         drop(surface);
         let texture = slot.texture.clone();
         let (luma, chroma) = match info.format {
             PixelFormat::Nv12 => (wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm),
-            PixelFormat::P010 => {
+            PixelFormat::P010
                 if self
                     .device
                     .features()
-                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
-                {
-                    (
-                        wgpu::TextureFormat::R16Unorm,
-                        wgpu::TextureFormat::Rg16Unorm,
-                    )
-                } else {
-                    (wgpu::TextureFormat::R16Uint, wgpu::TextureFormat::Rg16Uint)
-                }
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM) =>
+            {
+                (
+                    wgpu::TextureFormat::R16Unorm,
+                    wgpu::TextureFormat::Rg16Unorm,
+                )
             }
+            PixelFormat::P010 => (wgpu::TextureFormat::R16Uint, wgpu::TextureFormat::Rg16Uint),
             PixelFormat::P210 => {
-                return Err(ImportError(
-                    "D3D11 hardware interop does not support P210 yet".into(),
-                ));
+                return Err(err("D3D11 hardware interop does not support P210 yet"));
             }
         };
         let planes = Planes {
@@ -837,24 +865,8 @@ impl D3d11Bridge {
     }
 }
 
-/// Where the engine's output transform writes the frames for the encoder on Windows, several at
-/// once. wgpu 30 renders into single-plane textures only, and D3D11 cannot copy a single-plane texture into a plane of
-/// a P010 one (measured: the copy is dropped), so the planes go through D3D12, which can. Each frame takes one
-/// [`ExportSlot`] and three queues, each signalling a fence of its own (a fence's value only grows when one queue
-/// signals it):
-///
-/// 1. wgpu's queue renders the codes into the slot's `planes` and signals `rendered` ([`Self::submit`]);
-/// 2. a copy queue of wgpu's device waits for that, copies the two planes into the planes of a P010 texture shared with
-///    D3D11 and signals `copied` ([`Self::copy`]);
-/// 3. once the CPU has seen `copied` pass, D3D11's immediate context copies the P010 texture into the encoder's frame
-///    and signals the bridge's `d3d11_done` ([`Self::to_encoder`]), which the encoder waits for.
-///
-/// So no queue waits on the GPU for D3D11, whose immediate context the decoders share, and a slot is written again
-/// only after its last reader: its planes after the CPU saw its copy pass ([`Self::begin`]), its P010 texture after the
-/// copy queue waited for D3D11's read of it.
-///
-/// A removed device fails every frame still in flight: its fences read `u64::MAX`, which the ring's waits answer as an
-/// error, never as a completion.
+/// Multi-slot D3D12->D3D11 export ring: wgpu renders planar Y/UV -> copy queue writes shared planar
+/// texture -> D3D11 immediate context copies into the encoder frame, ordered by per-queue fences.
 pub struct ExportRing {
     slots: Vec<ExportSlot>,
     next: usize,
@@ -870,7 +882,9 @@ pub struct ExportRing {
     copied: SharedFence,
     d3d11_done: Arc<SharedFence>,
     context: ID3D11DeviceContext4,
-    untracked: Option<String>,
+    stopped: Option<String>,
+    dx12_copy_untracked: bool,
+    d3d11_read_untracked: bool,
     #[cfg(test)]
     fail_next_copy_signal: bool,
 }
@@ -898,8 +912,7 @@ pub struct Rendered {
 }
 
 impl D3d11Bridge {
-    /// A P010 texture shared by both devices: made by D3D11 and opened by D3D12 (the direction a planar texture can be
-    /// shared in).
+    /// A shared planar texture (NV12/P010) created on D3D11 and opened on D3D12.
     fn shared_planar(
         &self,
         dxgi: DXGI_FORMAT,
@@ -917,9 +930,9 @@ impl D3d11Bridge {
             },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            CPUAccessFlags: 0,
             MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0)
                 as u32,
+            ..Default::default()
         };
         // SAFETY: plain D3D11 and D3D12 calls with valid descriptors; failures are returned.
         unsafe {
@@ -948,9 +961,7 @@ impl D3d11Bridge {
         }
     }
 
-    /// A single-plane texture of wgpu's device that wgpu renders into and the copy queue reads: simultaneous access,
-    /// so it is never compressed and falls back to COMMON after each submission, where the copy queue promotes it to a
-    /// copy source and wgpu's next render pass to a render target, with no barrier between the two queues.
+    /// Single-plane simultaneous-access render-target texture on wgpu's DX12 device (COMMON between queues).
     fn plane_texture(
         &self,
         dxgi: DXGI_FORMAT,
@@ -963,7 +974,6 @@ impl D3d11Bridge {
         };
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-            Alignment: 0,
             Width: u64::from(size.0),
             Height: size.1,
             DepthOrArraySize: 1,
@@ -976,6 +986,7 @@ impl D3d11Bridge {
             Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
             Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
                 | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
+            ..Default::default()
         };
         let mut resource: Option<ID3D12Resource> = None;
         // SAFETY: a committed resource of wgpu's device with valid descriptors; wrapped below with the same format,
@@ -993,32 +1004,13 @@ impl D3d11Bridge {
                 .map_err(|e| err(format!("CreateCommittedResource(plane): {e}")))?;
             let resource =
                 resource.ok_or_else(|| err("CreateCommittedResource gave no resource"))?;
-            let extent = wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            };
-            let hal = wgpu_hal::dx12::Device::texture_from_raw(
+            let texture = wrap_d3d12_texture(
+                &self.device,
                 resource.clone(),
                 format,
-                wgpu::TextureDimension::D2,
-                extent,
-                1,
-                1,
-            );
-            let texture = self.device.create_texture_from_hal::<Dx12>(
-                hal,
-                &wgpu::TextureDescriptor {
-                    label: Some("export plane"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                },
-                wgpu::TextureUses::UNINITIALIZED,
+                size,
+                "export plane",
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
             );
             Ok((resource, texture))
         }
@@ -1120,7 +1112,9 @@ impl D3d11Bridge {
                 copied: SharedFence::new(&self.d3d12, &self.d3d11)?,
                 d3d11_done: self.d3d11_done.clone(),
                 context: self.context.clone(),
-                untracked: None,
+                stopped: None,
+                dx12_copy_untracked: false,
+                d3d11_read_untracked: false,
                 #[cfg(test)]
                 fail_next_copy_signal: false,
             })
@@ -1132,7 +1126,7 @@ impl ExportRing {
     pub fn begin(&mut self) -> Result<usize, ImportError> {
         self.tracked()?;
         if let Some(why) = d3d11_removed_reason(&self.d3d11) {
-            return Err(self.lose_track(why));
+            return Err(self.stop(why));
         }
         let k = self.next;
         wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, self.slots[k].copied)?;
@@ -1145,24 +1139,24 @@ impl ExportRing {
     }
 
     fn tracked(&self) -> Result<(), ImportError> {
-        match &self.untracked {
+        match &self.stopped {
             Some(why) => Err(err(format!("the export ring stopped: {why}"))),
             None => Ok(()),
         }
     }
 
-    fn lose_track(&mut self, why: String) -> ImportError {
-        self.untracked = Some(why.clone());
+    fn stop(&mut self, why: String) -> ImportError {
+        self.stopped = Some(why.clone());
         err(why)
     }
 
     pub fn submit(&mut self, commands: wgpu::CommandBuffer) -> Result<Rendered, ImportError> {
         self.tracked()?;
         if let Some(why) = device_removed_reason(&self.device) {
-            return Err(self.lose_track(format!("the GPU device was removed: {why}")));
+            return Err(self.stop(format!("the GPU device was removed: {why}")));
         }
         if let Some(why) = d3d11_removed_reason(&self.d3d11) {
-            return Err(self.lose_track(why));
+            return Err(self.stop(why));
         }
         let submit_lock = Arc::clone(&self.queue_submit);
         let _submit_guard = submit_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -1193,7 +1187,7 @@ impl ExportRing {
         };
         drop(_submit_guard);
         if let Err(reason) = submit_outcome {
-            return Err(self.lose_track(reason));
+            return Err(self.stop(reason));
         }
         self.rendered_last = value;
         Ok(Rendered {
@@ -1261,7 +1255,8 @@ impl ExportRing {
         };
         if let Err(e) = signalled {
             drop(copied);
-            return Err(self.lose_track(format!(
+            self.dx12_copy_untracked = true;
+            return Err(self.stop(format!(
                 "Signal(copied) failed after the copy was queued: {e}"
             )));
         }
@@ -1289,26 +1284,15 @@ impl ExportRing {
     ) -> Result<FenceWait, ImportError> {
         self.tracked()?;
         if let Some(why) = d3d11_removed_reason(&self.d3d11) {
-            return Err(self.lose_track(why));
+            return Err(self.stop(why));
         }
-        let data = target.raw() as *const *mut c_void;
-        if data.is_null() {
-            return Err(err("the target frame carries no D3D11 texture"));
-        }
-        // SAFETY: data[0] and data[1] of a live D3D11 frame (the caller holds it for the call)
-        let (to, to_index) = unsafe {
-            (
-                ID3D11Texture2D::from_raw_borrowed(&*data)
-                    .ok_or_else(|| err("the target frame has no texture"))?
-                    .clone(),
-                *data.add(1) as usize as u32,
-            )
-        };
+        // SAFETY: `target` is a live D3D11 frame owned by the caller for this call.
+        let (to, to_index) =
+            unsafe { d3d11_surface_texture(target, "the target frame carries no D3D11 texture")? };
         let slot = &self.slots[k];
         wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, slot.copied)?;
-        // SAFETY: the immediate context of the multithread-protected device; the wait is on a value the CPU saw pass,
-        // so it never holds the context, and tells the driver D3D11's read follows the copy queue's write; the box
-        // lies inside both textures.
+        let region = copy_box(self.size);
+        // SAFETY: immediate context of the multithread-protected device; copied fence already passed on CPU.
         unsafe {
             self.context
                 .Wait(&self.copied.fence11, slot.copied)
@@ -1321,14 +1305,7 @@ impl ExportRing {
                 0,
                 &slot.planar_11,
                 0,
-                Some(&D3D11_BOX {
-                    left: 0,
-                    top: 0,
-                    front: 0,
-                    right: self.size.0,
-                    bottom: self.size.1,
-                    back: 1,
-                }),
+                Some(&region),
             );
         }
         match self.d3d11_done.signal_on(&self.context) {
@@ -1336,9 +1313,12 @@ impl ExportRing {
                 self.slots[k].read = read;
                 Ok(self.d3d11_done.at(read))
             }
-            Err(e) => Err(self.lose_track(format!(
-                "{e} after the copy into the encoder's frame was queued"
-            ))),
+            Err(e) => {
+                self.d3d11_read_untracked = true;
+                Err(self.stop(format!(
+                    "{e} after the copy into the encoder's frame was queued"
+                )))
+            }
         }
     }
 
@@ -1357,17 +1337,15 @@ impl ExportRing {
 impl Drop for ExportRing {
     fn drop(&mut self) {
         let leak_all = |ring: &ExportRing, why: &str| {
-            eprintln!(
-                "[export] the export ring's textures are leaked, the GPU may still use them: {why}"
-            );
-            for slot in &ring.slots {
+            eprintln!("[export] export ring textures leaked, GPU may still use them: {why}");
+            for s in &ring.slots {
                 std::mem::forget((
-                    slot.luma.clone(),
-                    slot.chroma.clone(),
-                    slot.planar_12.clone(),
-                    slot.planar_11.clone(),
-                    slot.allocator.clone(),
-                    slot.list.clone(),
+                    s.luma.clone(),
+                    s.chroma.clone(),
+                    s.planar_12.clone(),
+                    s.planar_11.clone(),
+                    s.allocator.clone(),
+                    s.list.clone(),
                 ));
             }
             std::mem::forget((
@@ -1378,38 +1356,59 @@ impl Drop for ExportRing {
                 ring.d3d11_done.fence12.clone(),
             ));
         };
-
-        // Phase 1: Drain the DX12 copy queue independently of D3D11 status. If only D3D11 was lost
-        // while DX12 is still executing copies, wait for the DX12 fence (or DX12 device loss)
-        // before allowing DX12 resources to drop.
-        let dx12_unknown = self.untracked.take().or_else(|| {
-            self.slots.iter().find_map(|slot| {
-                wait_fence_dx12(&self.copied.fence12, slot.copied)
-                    .err()
-                    .map(|e| e.to_string())
-            })
-        });
-        if let Some(why) = dx12_unknown {
-            if removed_reason(&self.copied.fence12).is_some() {
-                return;
+        let dx12_err = if self.dx12_copy_untracked {
+            Some(
+                self.stopped
+                    .as_deref()
+                    .unwrap_or("untracked DX12 copy")
+                    .to_owned(),
+            )
+        } else {
+            self.slots
+                .iter()
+                .find_map(|s| drain_fence_for_drop(&self.copied.fence12, s.copied, None).err())
+        };
+        if let Some(why) = dx12_err {
+            if removed_reason(&self.copied.fence12).is_none() {
+                leak_all(self, &why);
             }
-            leak_all(self, &why);
             return;
         }
-
-        // Phase 2: All DX12 copies have finished; now drain D3D11 reads into the encoder.
-        let d3d11_unknown = self.slots.iter().find_map(|slot| {
-            wait_fence_with_d3d11(&self.d3d11_done.fence12, &self.d3d11, slot.read)
-                .err()
-                .map(|e| e.to_string())
-        });
-        if let Some(why) = d3d11_unknown {
-            if d3d11_removed_reason(&self.d3d11).is_some()
+        // Phase 2: DX12 copies finished; drain D3D11 reads and scope any live-device leak to shared planar surfaces.
+        let d3d11_gone = || {
+            d3d11_removed_reason(&self.d3d11).is_some()
                 || removed_reason(&self.d3d11_done.fence12).is_some()
-            {
+        };
+        if d3d11_gone() {
+            return;
+        }
+        let d3d11_err = if self.d3d11_read_untracked {
+            // SAFETY: immediate context of the multithread-protected D3D11 device.
+            unsafe { self.context.Flush() };
+            if d3d11_gone() {
                 return;
             }
-            leak_all(self, &why);
+            Some(
+                self.stopped
+                    .as_deref()
+                    .unwrap_or("untracked D3D11 copy")
+                    .to_owned(),
+            )
+        } else {
+            self.slots.iter().find_map(|s| {
+                drain_fence_for_drop(&self.d3d11_done.fence12, s.read, Some(&self.d3d11)).err()
+            })
+        };
+        if let Some(why) = d3d11_err
+            && !d3d11_gone()
+        {
+            eprintln!(
+                "[export] leaking shared D3D11 export surfaces after read wait failed: {why}"
+            );
+            for s in &self.slots {
+                std::mem::forget((s.planar_12.clone(), s.planar_11.clone()));
+            }
+            std::mem::forget(self.d3d11_done.fence12.clone());
         }
     }
 }
@@ -1459,9 +1458,8 @@ mod tests {
                     Quality: 0,
                 },
                 Usage: D3D11_USAGE_STAGING,
-                BindFlags: 0,
                 CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                MiscFlags: 0,
+                ..Default::default()
             };
             let mut texture = None;
             // SAFETY: a plain texture of the bridge's device.
@@ -1521,6 +1519,18 @@ mod tests {
         }
     ";
 
+    fn color_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassColorAttachment<'_> {
+        wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        }
+    }
+
     struct SlowRender {
         spin: wgpu::ComputePipeline,
         write: wgpu::RenderPipeline,
@@ -1537,10 +1547,13 @@ mod tests {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let spin_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("spin"),
-                source: wgpu::ShaderSource::Wgsl(SPIN.into()),
-            });
+            let shader = |label, src: &str| {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(src.into()),
+                })
+            };
+            let spin_module = shader("spin", SPIN);
             let spin = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("spin"),
                 layout: None,
@@ -1549,10 +1562,7 @@ mod tests {
                 compilation_options: Default::default(),
                 cache: None,
             });
-            let write_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("write"),
-                source: wgpu::ShaderSource::Wgsl(WRITE.into()),
-            });
+            let write_module = shader("write", WRITE);
             let write = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("write"),
                 layout: None,
@@ -1619,19 +1629,8 @@ mod tests {
                 let view = planes.luma.texture.create_view(&Default::default());
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("write"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
+                    color_attachments: &[Some(color_attachment(&view))],
+                    ..Default::default()
                 });
                 pass.set_pipeline(&self.write);
                 pass.set_bind_group(0, &self.write_bind, &[]);
@@ -1668,12 +1667,7 @@ mod tests {
             let k = ring.begin().expect("a slot");
             let commands = slow.commands(&gpu.device, &gpu.queue, ring.planes(k), value);
             let rendered = ring.submit(commands).expect("the render submitted");
-            let copied = ring.copy(k, rendered).expect("the copy queued");
-            ring.wait_copied(copied).expect("the copy done");
-            ring.to_encoder(k, &target)
-                .expect("the read into the target queued")
-                .wait()
-                .expect("the read into the target done");
+            ring.export_frame(k, rendered, &target).expect("export");
             let got = target.first_luma(&bridge);
             if u32::from(got) != value {
                 wrong.push((value, got));
@@ -1695,19 +1689,8 @@ mod tests {
             let view = ring.planes(k).luma.texture.create_view(&Default::default());
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+                color_attachments: &[Some(color_attachment(&view))],
+                ..Default::default()
             });
         }
         (k, ring.submit(encoder.finish()))
@@ -1733,54 +1716,62 @@ mod tests {
         };
         let held = |ring: &ExportRing| (ring.slots[0].planar_12.clone(), ring.copy_queue.clone());
 
-        let mut ring = ring_of();
-        let (k, rendered) = clear_frame(&gpu, &mut ring);
-        let copied = ring
-            .copy(k, rendered.expect("the render submitted"))
-            .expect("the copy queued");
-        ring.wait_copied(copied).expect("the copy done");
-        let (planar, queue) = held(&ring);
+        let (mut p0, mut p1) = (ring_of(), ring_of());
+        let (k, rendered) = clear_frame(&gpu, &mut p0);
+        let copied = p0.copy(k, rendered.expect("submitted")).expect("copied");
+        p0.wait_copied(copied).expect("done");
+        let (planar, queue) = held(&p0);
         let before = (references(&planar), references(&queue));
-        drop(ring);
+        drop(p0);
         assert_eq!(
             (references(&planar), references(&queue)),
-            (before.0 - 1, before.1 - 1),
-            "a ring whose work was all signalled kept its textures"
+            (before.0 - 1, before.1 - 1)
         );
 
-        let mut ring = ring_of();
-        let (k, rendered) = clear_frame(&gpu, &mut ring);
-        ring.fail_next_copy_signal = true;
+        let (k, rendered) = clear_frame(&gpu, &mut p1);
+        p1.fail_next_copy_signal = true;
+        assert!(p1.copy(k, rendered.expect("submitted")).is_err());
         assert!(
-            ring.copy(k, rendered.expect("the render submitted"))
-                .is_err()
+            p1.begin().is_err(),
+            "ring took a frame after untracked copy"
         );
-        assert!(
-            ring.begin().is_err(),
-            "the ring took a frame after losing track of a copy"
-        );
-        let (planar, queue) = held(&ring);
+        let (planar, queue) = held(&p1);
         let before = (references(&planar), references(&queue));
-        drop(ring);
-        assert_eq!(
-            (references(&planar), references(&queue)),
-            before,
-            "the ring released textures a copy it lost track of may still use"
-        );
+        drop(p1);
+        assert_eq!((references(&planar), references(&queue)), before);
     }
 
     #[test]
-    fn a_render_wgpu_did_not_submit_is_an_error() {
+    fn a_render_wgpu_did_not_submit_is_an_error_and_does_not_leak_ring() {
         let (gpu, bridge) = bridge();
         let mut ring = bridge
             .export_ring(PixelFormat::P010, (64, 64), 1)
-            .expect("an export ring");
+            .expect("ring");
         gpu.device.destroy();
         let (_, rendered) = clear_frame(&gpu, &mut ring);
         assert!(
             rendered.is_err(),
             "a render never submitted was taken as rendered"
         );
+        let (planar, queue) = (ring.slots[0].planar_12.clone(), ring.copy_queue.clone());
+        let before = (references(&planar), references(&queue));
+        drop(ring);
+        assert_eq!(
+            (references(&planar), references(&queue)),
+            (before.0 - 1, before.1 - 1)
+        );
+    }
+
+    #[test]
+    fn slot_pool_limits_scale_with_adapter_vram() {
+        let (gib, mib) = (1024 * 1024 * 1024u64, 1024 * 1024u64);
+        assert_eq!(slot_pool_limits_for_vram(Some(6 * gib)), (2, 16, 64 * mib));
+        assert_eq!(slot_pool_limits_for_vram(Some(8 * gib)), (3, 24, 96 * mib));
+        assert_eq!(
+            slot_pool_limits_for_vram(Some(16 * gib)),
+            (4, 32, 128 * mib)
+        );
+        assert_eq!(slot_pool_limits_for_vram(None), (4, 32, 128 * mib));
     }
 
     #[test]
@@ -1788,43 +1779,47 @@ mod tests {
         let (_gpu, bridge) = bridge();
         // SAFETY: a fence of the bridge's D3D12 device, signalled from the CPU.
         let fence: ID3D12Fence = unsafe {
-            let fence: ID3D12Fence = bridge
+            let f: ID3D12Fence = bridge
                 .d3d12
                 .CreateFence(0, D3D12_FENCE_FLAG_NONE)
-                .expect("a fence");
-            fence.Signal(u64::MAX).expect("signalled");
-            fence
+                .expect("fence");
+            f.Signal(u64::MAX).expect("signalled");
+            f
         };
-        let answer = FenceWait {
-            fence,
-            d3d11: bridge.d3d11.clone(),
-            value: 1,
-        }
-        .wait();
         assert!(
-            answer.is_err(),
+            FenceWait {
+                fence,
+                d3d11: bridge.d3d11.clone(),
+                value: 1
+            }
+            .wait()
+            .is_err(),
             "a fence at u64::MAX was taken for the copy's completion"
         );
     }
 
     #[test]
     fn slot_pool_evicts_lru_across_resolutions_and_caps_per_key() {
-        let mut pool =
-            SlotPool::with_limits(2, 16, slot_bytes(PixelFormat::P010, (3840, 2160)) * 2);
-        pool.put(PixelFormat::P010, (3840, 2160), 1u32);
-        pool.put(PixelFormat::P010, (3840, 2160), 2u32);
-        pool.put(PixelFormat::P010, (3840, 2160), 3u32);
+        let k4 = (3840, 2160);
+        let mut pool = SlotPool::with_limits(2, 16, slot_bytes(PixelFormat::P010, k4) * 2);
+        for v in [1u32, 2, 3] {
+            pool.put(PixelFormat::P010, k4, v);
+        }
         assert_eq!(pool.slots.len(), 2);
-        assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), Some(3));
-        assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), Some(2));
-        assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), None);
-
-        pool.put(PixelFormat::P010, (3840, 2160), 10);
-        pool.put(PixelFormat::P010, (3840, 2160), 11);
+        assert_eq!(
+            (
+                pool.take(PixelFormat::P010, k4),
+                pool.take(PixelFormat::P010, k4),
+                pool.take(PixelFormat::P010, k4),
+            ),
+            (Some(3), Some(2), None)
+        );
+        pool.put(PixelFormat::P010, k4, 10);
+        pool.put(PixelFormat::P010, k4, 11);
         pool.put(PixelFormat::Nv12, (1280, 720), 20);
         assert!(pool.bytes <= pool.max_bytes);
         assert_eq!(pool.take(PixelFormat::Nv12, (1280, 720)), Some(20));
-        assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), Some(11));
-        assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), None);
+        assert_eq!(pool.take(PixelFormat::P010, k4), Some(11));
+        assert_eq!(pool.take(PixelFormat::P010, k4), None);
     }
 }

@@ -69,6 +69,7 @@
       "collectAction": "Recopilar archivos",
       "failed": "No se pudieron recopilar los archivos del proyecto.",
       "successSummary": "Se recopilaron {{count}} archivos ({{trimmed}} recortados) — {{size}}"
-    }
+    },
+    "finalOverlaysPaused": "Montaje final, superposiciones en pausa"
   }
 }

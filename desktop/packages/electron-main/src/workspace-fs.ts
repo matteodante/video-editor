@@ -464,6 +464,20 @@ export class WorkspaceFs {
     }
   }
 
+  async readTextIfExists(
+    relPath: string,
+    options?: { readonly backupDir?: string },
+  ): Promise<string | null> {
+    try {
+      return await this.readText(relPath, options)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+        return null
+      }
+      throw err
+    }
+  }
+
   async writeBytes(relPath: string, data: Uint8Array, options?: AtomicWriteOptions): Promise<void> {
     if (!this.config?.activePath) {
       await this.ensureInitialized()

@@ -190,6 +190,8 @@ fn compute_stage_tag(
     input_color: Option<&str>,
     stabilization: Option<&StabilizationSettings>,
     framing: Option<(f64, f64)>,
+    source_trim: Option<(f64, f64)>,
+    is_export: bool,
     shadow_pieces: &[ShadowPiece],
     shadow_ranges: &[ShadowRange],
 ) -> u64 {
@@ -198,6 +200,7 @@ fn compute_stage_tag(
     resolved_path.hash(&mut h);
     source_fps.to_bits().hash(&mut h);
     input_color.hash(&mut h);
+    is_export.hash(&mut h);
     if let Some(s) = stabilization.filter(|s| s.enabled) {
         true.hash(&mut h);
         s.method.hash(&mut h);
@@ -216,6 +219,10 @@ fn compute_stage_tag(
         if let Some((fx, fy)) = framing {
             ((fx * 10_000.0).round() as i64).hash(&mut h);
             ((fy * 10_000.0).round() as i64).hash(&mut h);
+        }
+        if let Some((lo, hi)) = source_trim {
+            ((lo * 1_000_000.0).round() as i64).hash(&mut h);
+            ((hi * 1_000_000.0).round() as i64).hash(&mut h);
         }
     }
     shadow_pieces.hash(&mut h);
@@ -316,6 +323,7 @@ impl RetimePasses {
         let source_rate = to_rate(source_fps);
         let project_rate = to_rate(project_fps);
         let resolved_path = kit.resolved_path.and_then(|f| f(media_id));
+        let source_trim = VideoStageRequest::trimmed_source_span(clip, layer, project_fps);
         let mut stage_tag = compute_stage_tag(
             orig_path,
             resolved_path.as_deref(),
@@ -323,6 +331,8 @@ impl RetimePasses {
             input_color,
             stabilization,
             framing,
+            source_trim,
+            strict_export,
             shadow_pieces,
             shadow_ranges,
         );
@@ -394,6 +404,8 @@ impl RetimePasses {
                             project_size,
                             framing,
                             settings: stab,
+                            is_export: strict_export,
+                            source_trim,
                         };
                         if let Some((out_pic, out_dim)) = stages.apply_video_stage(
                             device,

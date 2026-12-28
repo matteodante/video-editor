@@ -1,32 +1,25 @@
 import type { SideWorkScheduler } from './scheduler'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { usePreviewCacheStore } from '@/shared/state/preview-cache'
+import { useRenderQueueStore } from '@/features/export/stores/render-queue-store'
 
 export function startActivityHolds(scheduler: SideWorkScheduler): void {
-  void import('@/shared/state/playback')
-    .then(({ usePlaybackStore }) => {
-      const apply = (state: { isPlaying: boolean; previewFrame: number | null }) => {
-        scheduler.setHeld('playback', state.isPlaying)
-        scheduler.setHeld('scrub', state.previewFrame !== null)
-      }
-      apply(usePlaybackStore.getState())
-      usePlaybackStore.subscribe((state) => apply(state))
-    })
-    .catch(() => {})
-  void import('@/shared/state/preview-cache')
-    .then(({ usePreviewCacheStore }) => {
-      const apply = (state: { active: boolean }) => {
-        scheduler.setHeld('ram-preview', state.active)
-      }
-      apply(usePreviewCacheStore.getState())
-      usePreviewCacheStore.subscribe((state) => apply(state))
-    })
-    .catch(() => {})
-  void import('@/features/export/stores/render-queue-store')
-    .then(({ useRenderQueueStore }) => {
-      const apply = (rendering: boolean) => scheduler.setHeld('export', rendering)
-      const rendering = (jobs: Array<{ status: string }>) =>
-        jobs.some((j) => j.status === 'rendering')
-      apply(rendering(useRenderQueueStore.getState().jobs))
-      useRenderQueueStore.subscribe((state) => apply(rendering(state.jobs)))
-    })
-    .catch(() => {})
+  const applyPlayback = (state: { isPlaying: boolean; previewFrame: number | null }) => {
+    scheduler.setHeld('playback', state.isPlaying)
+    scheduler.setHeld('scrub', state.previewFrame !== null)
+  }
+  applyPlayback(usePlaybackStore.getState())
+  usePlaybackStore.subscribe((state) => applyPlayback(state))
+
+  const applyCache = (state: { active: boolean }) => {
+    scheduler.setHeld('ram-preview', state.active)
+  }
+  applyCache(usePreviewCacheStore.getState())
+  usePreviewCacheStore.subscribe((state) => applyCache(state))
+
+  const applyExport = (rendering: boolean) => scheduler.setHeld('export', rendering)
+  const isRendering = (jobs: Array<{ status: string }>) =>
+    jobs.some((j) => j.status === 'rendering')
+  applyExport(isRendering(useRenderQueueStore.getState().jobs))
+  useRenderQueueStore.subscribe((state) => applyExport(isRendering(state.jobs)))
 }

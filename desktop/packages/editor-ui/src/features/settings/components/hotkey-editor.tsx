@@ -1,12 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { getBrandExtension } from '@/extensions'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
@@ -888,7 +881,13 @@ export function HotkeyEditor() {
   const exportHotkeys = () => {
     try {
       const exportDocument = createHotkeyExportDocument(hotkeyOverrides)
-      const fileName = `freecut-hotkeys-${exportDocument.exportedAt.slice(0, 10)}.json`
+      const slug =
+        (getBrandExtension()?.mcpServerName || 'editor')
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'editor'
+      const fileName = `${slug}-hotkeys-${exportDocument.exportedAt.slice(0, 10)}.json`
       downloadJsonFile(`${JSON.stringify(exportDocument, null, 2)}\n`, fileName)
       toast.success(t('projects.settings.hotkeys.downloadedToast', { fileName }))
     } catch {
