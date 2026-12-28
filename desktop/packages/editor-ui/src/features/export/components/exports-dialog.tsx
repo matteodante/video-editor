@@ -111,9 +111,11 @@ function ExportFileRow({ entry, onChanged }: { entry: ExportFileEntry; onChanged
       <FileIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{entry.name}</div>
-        <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-          {formatBytes(entry.size)}
-          {entry.lastModified > 0 ? ` · ${new Date(entry.lastModified).toLocaleString()}` : ''}
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
+          <span>{formatBytes(entry.size)}</span>
+          {entry.lastModified > 0 && (
+            <span>{new Date(entry.lastModified).toLocaleString()}</span>
+          )}
         </div>
       </div>
       <div className="flex flex-shrink-0 items-center gap-0.5">

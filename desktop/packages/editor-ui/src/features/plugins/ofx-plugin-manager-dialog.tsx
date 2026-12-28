@@ -224,9 +224,9 @@ export const OfxPluginManagerDialog = memo(function OfxPluginManagerDialog({
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-[10px] text-muted-foreground">
-                      {plugin.id}
-                      {plugin.version ? ` · v${plugin.version}` : ''}
+                    <div className="flex items-center gap-2 truncate text-[10px] text-muted-foreground">
+                      <span className="truncate">{plugin.id}</span>
+                      {plugin.version && <span className="shrink-0 font-mono">v{plugin.version}</span>}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

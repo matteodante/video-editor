@@ -270,9 +270,9 @@ export const PluginScannerDialog = memo(function PluginScannerDialog({
                       </span>
                     )}
                   </div>
-                  <div className="truncate text-[10px] text-muted-foreground">
-                    {plugin.vendor}
-                    {plugin.version ? ` · v${plugin.version}` : ''}
+                  <div className="flex items-center gap-2 truncate text-[10px] text-muted-foreground">
+                    <span className="truncate">{plugin.vendor}</span>
+                    {plugin.version && <span className="shrink-0 font-mono">v{plugin.version}</span>}
                   </div>
                 </div>
                 {onSelectPlugin && (

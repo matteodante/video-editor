@@ -306,7 +306,7 @@ export function VectorSpeedGraph({
         <div className="mr-1 flex min-w-20 items-center gap-1.5 text-[10px] font-medium text-foreground">
           <Gauge className="h-3 w-3 text-sky-400" />
           {label}
-          <span className="text-muted-foreground">· {current.frame}f</span>
+          <span className="text-muted-foreground tabular-nums">{current.frame}f</span>
         </div>
         {onGraphModeChange && (
           <div className="mr-1 flex items-center rounded border border-border/60 bg-background/80 p-0.5 text-[9px]">

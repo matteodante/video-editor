@@ -1666,21 +1666,21 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
             type="button"
             onClick={handleInsertIntoMain}
             data-testid="motion-insert-into-main"
-            className="flex h-6 shrink-0 items-center gap-1 rounded border border-amber-500/45 bg-amber-500/15 px-2 text-[10px] font-medium text-amber-200 hover:bg-amber-500/25"
-            aria-label={`${t('editor.compose.notInMain')} · ${t('editor.compose.insertIntoMain')}`}
+            className="flex h-6 shrink-0 items-center gap-1.5 rounded border border-amber-500/45 bg-amber-500/15 px-2 text-[10px] font-medium text-amber-200 hover:bg-amber-500/25"
+            aria-label={`${t('editor.compose.notInMain')} — ${t('editor.compose.insertIntoMain')}`}
             data-tooltip={t('editor.compose.insertIntoMainTooltip')}
           >
             <span>{t('editor.compose.notInMain')}</span>
-            <span aria-hidden="true">·</span>
             <span className="font-semibold text-amber-100">{t('editor.compose.insertIntoMain')}</span>
           </button>
         )}
         <span className="flex-1" aria-hidden="true" />
         <span
-          className="text-[10px] tabular-nums text-muted-foreground"
+          className="inline-flex items-center gap-2 text-[10px] tabular-nums text-muted-foreground"
           data-testid="motion-composition-duration"
         >
-          {compositionEndFrame ?? durationInFrames}f · {formatProjectFps(fps)}fps
+          <span>{compositionEndFrame ?? durationInFrames}f</span>
+          <span>{formatProjectFps(fps)} fps</span>
         </span>
         <button
           type="button"

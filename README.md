@@ -40,7 +40,7 @@ Cut across tracks at 60 fps, grade in true 10-bit, composite 3D titles and parti
     </td>
     <td>
       <a href="https://droneclean.app"><strong>DroneClean Studio</strong></a> — A proprietary offline video editor for drone pilots.<br/>
-      Includes built-in lens stabilization, DJI color profiles, and local AI shadow removal. 30-day offline trial. Lifetime license for two personal devices and all future versions. Pay once at the €29 beta launch price (regular €59), VAT included &rarr; <a href="https://droneclean.app"><strong>droneclean.app</strong></a>
+      Includes built-in lens stabilization, DJI color profiles, and local AI shadow removal. Free public beta (€0) until 28 March 2027 (Google sign-in required on the website to download beta installers); €59 one-time lifetime license for two personal devices and all future versions after beta, VAT included &rarr; <a href="https://droneclean.app"><strong>droneclean.app</strong></a>
     </td>
   </tr>
 </table>
@@ -51,7 +51,7 @@ Cut across tracks at 60 fps, grade in true 10-bit, composite 3D titles and parti
 
 ## Download
 
-From 2.1.12, open **Look, no hands** in Projects to edit the [homepage film](https://matteodante.github.io/video-editor/). Generated skating and dance clips, music and sound effects are included for offline editing. Delete the project when finished. It stays deleted on restart.
+Open **Look, no hands** in Projects to edit the [homepage film](https://matteodante.github.io/video-editor/). Generated skating and dance clips, music and sound effects are included for offline editing. Delete the project when finished. It stays deleted on restart.
 
 | Platform | Installer | First-launch note |
 | :--- | :--- | :--- |
@@ -262,7 +262,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
 | **48 kHz lock-free Track Mixer** | Submix buses, pre/post-fader sends, lane automation, and ITU-R BS.1770-5 LUFS metering | Mixing dialogue, music, and SFX to YouTube or broadcast loudness targets |
-| **7-stage DSP strip &amp; Voice Isolation** | Built-in EQ, dynamics, limiter, and offline local neural voice isolation | Cleaning noisy room tone, wind, or camera mic audio locally |
+| **7-stage DSP strip** | Built-in local neural Voice Isolation, Noise Gate, De-Esser, Parametric EQ, Compressor, Loudness Normalizer, and True-Peak Limiter | Cleaning noisy room tone, wind, or camera mic audio locally |
 | **CLAP, VST3 &amp; AudioUnit plugins** | Out-of-process audio plugin hosting with automatic latency compensation (PDC) | Running your existing studio EQs, compressors, and reverbs safely |
 | **OpenFX 1.5 &amp; WASM video plugins** | Crash-isolated out-of-process OpenFX host and sandboxed Wasmtime GPU/CPU effects | Extending the effect library with third-party or custom code |
 

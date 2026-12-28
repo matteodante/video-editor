@@ -543,7 +543,7 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
     return (
       <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
         <div className="text-[10px] text-muted-foreground truncate leading-tight">
-          {`Subtitles · ${cueCount} cue${cueCount === 1 ? '' : 's'}`}
+          {`Subtitles (${cueCount} cue${cueCount === 1 ? '' : 's'})`}
         </div>
         <div className="text-[11px] font-medium truncate leading-tight">
           {firstCueText || item.label || 'Subtitles'}

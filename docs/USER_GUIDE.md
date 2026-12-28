@@ -1,4 +1,4 @@
-# Video Editor 2.2 User Guide
+# Video Editor 2.3 User Guide
 
 Practical reference for editing, grading, compositing, mixing, and exporting in the native macOS and Windows desktop application.
 
@@ -45,7 +45,7 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 ## 6. Audio Mixer, DSP, Voice Isolation & Plugins
 
 - **Track Mixer:** Open the **Audio Mixer** (`Alt+4`) with audio tracks listed first, a dedicated vertical **Master** fader strip, **+ Add bus** and **Bus Solo** (`S`), pre/post-fader **Sends**, **Volume/Pan Automation**, multichannel clip routing, **Auto-Ducking** in the Audio inspector, and **ITU-R BS.1770-5 LUFS** loudness and true-peak meters.
-- **8-Stage DSP & Voice Isolation:** Each mixer strip provides an 8-stage DSP rack (EQ, compressor, gate, limiter, de-esser, loudness normalize) plus local **Voice Isolation** for dialogue cleanup.
+- **7-Stage DSP Strip:** Each mixer strip provides a reorderable 7-stage real-time DSP rack (local **Voice Isolation**, Noise Gate, De-Esser, Parametric EQ, Compressor with sidechain, LUFS Loudness Normalizer, and 4x oversampled True-Peak Limiter) for dialogue cleanup and mastering.
 - **Third-Party Plugins:** Open **Plugins** in the toolbar to scan and manage:
   - **CLAP / VST3 / AudioUnit** audio insert plugins (crash-isolated out-of-process with automatic latency compensation / PDC and native plugin UIs).
   - **OpenFX 1.5** GPU/CPU video effects (crash-isolated out-of-process over shared memory).

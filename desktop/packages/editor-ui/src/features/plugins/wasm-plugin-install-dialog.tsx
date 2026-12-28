@@ -93,13 +93,14 @@ export const WasmPluginInstallDialog = memo(function WasmPluginInstallDialog({
       <div className="rounded border border-border/60 bg-muted/20 p-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="font-medium text-foreground">{plugin.name}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">
-            {formatKib(plugin.byteLen)} · ABI v{plugin.abiVersion}
+          <span className="inline-flex items-center gap-2 font-mono text-[10px] text-muted-foreground tabular-nums">
+            <span>{formatKib(plugin.byteLen)}</span>
+            <span>ABI v{plugin.abiVersion}</span>
           </span>
         </div>
-        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-          {plugin.id}
-          {plugin.author ? ` · ${plugin.author}` : ''}
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[10px] text-muted-foreground">
+          <span>{plugin.id}</span>
+          {plugin.author && <span>{plugin.author}</span>}
         </div>
         {plugin.description && (
           <p className="mt-1.5 text-[11px] text-muted-foreground">{plugin.description}</p>

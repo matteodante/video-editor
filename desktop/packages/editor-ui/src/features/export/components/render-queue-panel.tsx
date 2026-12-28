@@ -59,12 +59,14 @@ function JobRow({ job }: { job: RenderJob }) {
   const codecTag = job.nativeCodec
     ? job.nativeCodec.replace(/_/g, ' ').toUpperCase()
     : job.clientSettings.container.toUpperCase()
-  const alphaTag =
-    job.alphaMode && job.alphaMode !== 'none' ? ` · ${t(`export.settings.alphaBadge.${job.alphaMode}`)}` : ''
-  const formatBits =
+  const alphaBadge =
+    job.alphaMode && job.alphaMode !== 'none'
+      ? t(`export.settings.alphaBadge.${job.alphaMode}`)
+      : null
+  const resolutionText =
     job.exportMode === 'audio'
-      ? job.clientSettings.container.toUpperCase()
-      : `${codecTag}${alphaTag} · ${job.clientSettings.resolution.width}×${job.clientSettings.resolution.height}`
+      ? null
+      : `${job.clientSettings.resolution.width}×${job.clientSettings.resolution.height}`
   const rangeText =
     job.inPoint == null || job.outPoint == null
       ? t('export.renderQueue.wholeProject')
@@ -85,8 +87,12 @@ function JobRow({ job }: { job: RenderJob }) {
 
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{job.name}</div>
-          <div className="mt-0.5 text-xs text-muted-foreground">
-            {formatBits} · {rangeText} · {formatDuration(framesToSeconds(job.durationFrames, fps))}
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+            <span>{job.exportMode === 'audio' ? job.clientSettings.container.toUpperCase() : codecTag}</span>
+            {alphaBadge && <span>{alphaBadge}</span>}
+            {resolutionText && <span>{resolutionText}</span>}
+            <span>{rangeText}</span>
+            <span>{formatDuration(framesToSeconds(job.durationFrames, fps))}</span>
           </div>
 
           {isRendering && (

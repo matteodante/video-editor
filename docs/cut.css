@@ -59,6 +59,17 @@ svg {
   height: 22px;
   display: block;
 }
+svg.mark {
+  fill: currentColor;
+  stroke: none;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+svg.os-mark {
+  width: clamp(22px, 2.2vw, 34px);
+  height: clamp(22px, 2.2vw, 34px);
+}
 img,
 video {
   display: block;
@@ -414,13 +425,29 @@ dd {
   letter-spacing: -0.05em;
 }
 .builds small {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   font-size: 16px;
   font-weight: 500;
   letter-spacing: -0.02em;
   margin-left: auto;
 }
-.builds a:hover svg {
+.builds .pkg {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--ink);
+}
+.builds a:hover svg:last-child {
   transform: translateY(5px);
+}
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 #questions {
   align-items: start;

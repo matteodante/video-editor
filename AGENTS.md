@@ -44,7 +44,7 @@
 ## Boundaries & workflow
 
 - **Headless desktop tests**: Run automated Electron/CDP checks on macOS and Windows headlessly. Keep Electron hidden from creation (`show: false`), retain GPU rendering, isolate profile, cache, and workspace, and never steal desktop focus. Use a visible window only when explicitly requested.
-- **Product rules**: No placeholders or dead UI controls ("finish or hide"); keep the app offline-by-default (network requests and model downloads start only on explicit user action, respecting `HostBridge.networkPolicy`); back speed, color, and memory claims with measured numbers.
+- **Product rules**: No placeholders or dead UI controls ("finish or hide"); keep standalone `video-editor` 100% offline with zero telemetry (optional local model downloads start only on explicit user action, respecting `HostBridge.networkPolicy`); back speed, color, and memory claims with measured numbers.
 - **Live user projects & shared processes**: Never delete or overwrite real user projects or libraries. Never kill processes by broad image name (`pkill -f`, `node.exe`, `python.exe`); stop only PIDs you spawned.
 - **Git, secrets & explicit OK**: Use explicit `git add <paths>` only (never `-A`, `.`, or `-a`) and inspect `git diff --cached --name-status` before committing. Never print or commit secrets. Ask before force-pushing, rewriting history, deleting unmerged branches, or publishing releases/packages (GitHub releases, npm, Homebrew, winget, MCP registries).
 
