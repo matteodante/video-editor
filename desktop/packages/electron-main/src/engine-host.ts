@@ -115,13 +115,22 @@ export class EngineHost extends EngineHostTransportBase {
     this.dropViewerSurfaces()
   }
 
-  protected override onShutdownBeforeClose(): void {
-    this.forgetSlotsOut()
+  protected override async onShutdownBeforeClose(): Promise<void> {
     if (this.pendingOpen) {
       const cancelled = this.pendingOpen
       this.pendingOpen = null
       for (const w of cancelled.waiters) w.reject(new Error('EngineHost is shutting down'))
     }
+    // Stop producing frames before discarding the release callbacks. A final seek can
+    // still be in the native queue when the window closes.
+    const child = this.child
+    if (child && this.workerReady && this.activeOpenGeneration > 0) {
+      this.activeOpenGeneration = 0
+      this.activeInfo = null
+      await this.sendWorkerRequest(child, { type: 'stopPlayback' }, 1000).catch(() => {})
+    }
+    if (child && this.child === child && this.workerReady) await waitForInFlightSlotsDrain(this.frameState, 500)
+    this.forgetSlotsOut()
   }
 
   protected override onShutdownCleanup(): void {

@@ -82,7 +82,7 @@ export class EngineHostCore {
   protected onWorkerExitCleanup(): void {}
   protected async recoverAfterCrash(_delayMs: number): Promise<void> {}
   protected async reopenViewers(): Promise<void> {}
-  protected onShutdownBeforeClose(): void {}
+  protected onShutdownBeforeClose(): void | Promise<void> {}
   protected onShutdownCleanup(): void {}
 
   protected async spawn(fromRecovery = false): Promise<void> {
@@ -355,8 +355,8 @@ export class EngineHostCore {
 
   async closeAndShutdown(): Promise<EngineCounts> {
     this.shuttingDown = true
-    this.onShutdownBeforeClose()
     this.cancelBackoff?.()
+    await this.onShutdownBeforeClose()
     let counts: EngineCounts = { threads: 0, decoders: 0, leases: 0 }
     const child = this.child
     if (child) {

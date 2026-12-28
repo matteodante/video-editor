@@ -439,6 +439,8 @@ describe('EngineHost', () => {
     expect(child.posted.filter((m) => m.type === 'open').at(-1)?.revision).toBe(5)
 
     await host.closeAndShutdown()
+    expect(child.posted.slice(-2).map((m) => m.type)).toEqual(['stopPlayback', 'close'])
+    expect(child.posted.at(-1)?.viewers).toBe(true)
   })
 
   it('start() brings the worker up before any project, and the first open uses that worker', async () => {
