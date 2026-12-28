@@ -321,6 +321,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/shared/state/ui-theme-store.ts` | `v2` | persisted UI palette presets, dark-clamped custom surface derivation, WCAG accent contrast, and live CSS variable application |
 | `desktop/packages/editor-ui/src/shared/state/ui-theme-store.test.ts` | `v2` | unit tests for UI theme normalization, preset WCAG contrast, dark surface clamping, and CSS variable updates |
+| `desktop/packages/editor-ui/src/features/editor/components/preview-layout.tsx` | `v2` | Program visibility, source split and final output toggle |
+| `desktop/packages/editor-ui/src/features/preview/components/program-monitor-refusal.tsx` | `v2` | Session refusal details in the program monitor |
+| `desktop/packages/editor-ui/src/shared/state/preview-bridge/main-preview.ts` | `v2` | Nested composition timing for previewing the final output |
+| `desktop/packages/editor-ui/src/shared/state/preview-bridge/main-preview.test.ts` | `v2` | Nested time conversion and transport tests |
 | `desktop/packages/editor-ui/src/features/editor/components/appearance-panel.tsx` | `v2` | Settings → Appearance UI for selecting dark presets and custom surface/accent colors |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
 | `desktop/packages/editor-ui/src/features/editor/components/scene3d/use-last-setting.ts` | `v2` | keeps the last value of a 3D setting while its switch is off |

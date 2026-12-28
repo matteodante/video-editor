@@ -7,6 +7,9 @@
       "motion": "Motion",
       "audio": "Audio"
     },
+    "final": "Final",
+    "finalView": "Endergebnis anzeigen",
+    "localView": "Zurück zur lokalen Ansicht",
     "manageWorkspaces": "Arbeitsbereiche und Panel-Docks verwalten",
     "dockLayoutTitle": "Dock-Layout",
     "resetPreset": "Zurücksetzen",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Monitor für Videoausgabe auswählen",
       "menuTitle": "Video-Transmit-Ausgabe",
       "refreshDisplays": "Monitore aktualisieren",
+      "externalOnly": "Vorschau nur auf dem externen Bildschirm",
       "singleDisplayHint": "Ein Monitor erkannt. Du kannst dennoch eine saubere Fenster- oder Vollbildvorschau öffnen.",
       "primaryBadge": "Primär",
       "fullscreen": "Vollbild",

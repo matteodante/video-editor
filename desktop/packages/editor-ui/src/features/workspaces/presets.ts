@@ -141,14 +141,14 @@ export function normalizeDockLayout(raw: unknown, fallbackPreset: WorkspacePrese
   const hiddenPanels: DockPanelId[] = []
   if (Array.isArray(candidate.hiddenPanels)) {
     for (const item of candidate.hiddenPanels) {
-      if (isDockPanelId(item) && item !== 'preview' && !seen.has(item)) {
+      if (isDockPanelId(item) && !seen.has(item)) {
         seen.add(item)
         hiddenPanels.push(item)
       }
     }
   }
 
-  // Ensure preview is always docked somewhere (defaults to center).
+  // Older layouts did not store preview visibility.
   if (!seen.has('preview')) {
     zones.center.unshift('preview')
     seen.add('preview')
@@ -240,9 +240,6 @@ export function togglePanelVisibility(
   panelId: DockPanelId,
   preferredZone?: DockZoneId,
 ): DockLayout {
-  if (panelId === 'preview') {
-    return layout
-  }
   const isHidden = layout.hiddenPanels.includes(panelId)
   if (isHidden) {
     return movePanelToZone(layout, panelId, preferredZone ?? DEFAULT_PANEL_ZONE[panelId])

@@ -50,6 +50,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
   const builtinLayouts = useWorkspacesStore((s) => s.builtinLayouts)
   const customWorkspaces = useWorkspacesStore((s) => s.customWorkspaces)
   const selectWorkspace = useWorkspacesStore((s) => s.selectWorkspace)
+  const externalOnly = useWorkspacesStore((s) => s.externalOnly)
   const togglePanel = useWorkspacesStore((s) => s.togglePanel)
   const resetActiveWorkspace = useWorkspacesStore((s) => s.resetActiveWorkspace)
   const saveCustomWorkspace = useWorkspacesStore((s) => s.saveCustomWorkspace)
@@ -158,8 +159,9 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
                 {t('workspaces.panelsTitle')}
               </div>
               <div className="flex flex-wrap gap-1">
-                {DOCK_PANEL_IDS.filter((id) => id !== 'preview').map((panelId) => {
-                  const visible = !activeLayout.hiddenPanels.includes(panelId)
+                {DOCK_PANEL_IDS.map((panelId) => {
+                  const visible = !activeLayout.hiddenPanels.includes(panelId) &&
+                    !(panelId === 'preview' && externalOnly)
                   return (
                     <Button
                       key={panelId}

@@ -7,6 +7,9 @@
       "motion": "モーション",
       "audio": "オーディオ"
     },
+    "final": "最終",
+    "finalView": "最終出力を表示",
+    "localView": "ローカル表示に戻る",
     "manageWorkspaces": "ワークスペースとパネルドックを管理",
     "dockLayoutTitle": "ドックレイアウト",
     "resetPreset": "リセット",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "映像出力先ディスプレイを選択",
       "menuTitle": "ビデオ出力ディスプレイ",
       "refreshDisplays": "ディスプレイを更新",
+      "externalOnly": "外部ディスプレイにのみプレビューを表示",
       "singleDisplayHint": "ディスプレイは1台のみ検出されました。ウィンドウ表示またはフルスクリーン出力を開けます。",
       "primaryBadge": "メイン",
       "fullscreen": "フルスクリーン",

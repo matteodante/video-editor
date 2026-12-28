@@ -41,9 +41,11 @@ import {
 } from './mini-timeline'
 
 const TEST_ID_PREFIX = 'color-timeline'
-const STRIP_HEIGHT = 54
+const FILMSTRIP_HEIGHT = 54
+const ROW_HEIGHT = 22
+const VISIBLE_ROWS = 4
 const COMPACT_IO_LANE_HEIGHT = 8
-const TRACK_AREA_HEIGHT = STRIP_HEIGHT - COMPACT_IO_LANE_HEIGHT - MINI_TIMELINE_RULER_HEIGHT
+const HEADER_HEIGHT = COMPACT_IO_LANE_HEIGHT + MINI_TIMELINE_RULER_HEIGHT
 const VIDEO_TRACK_NAME_REGEX = /^V\d+$/i
 
 type ColorNavigatorMode = 'timeline' | 'filmstrip'
@@ -262,6 +264,20 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
     () => tracks.filter(isNavigatorVideoTrack).sort((a, b) => a.order - b.order),
     [tracks],
   )
+  const rowCount = Math.max(1, videoTrackRows.length)
+  const visibleHeight = Math.min(rowCount, VISIBLE_ROWS) * ROW_HEIGHT
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const selectedTrack = items.find((item) => item.id === selectedItemIds[0])?.trackId
+  const selectedRow = videoTrackRows.findIndex((track) => track.id === selectedTrack)
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller || selectedRow < 0) return
+    const top = selectedRow * ROW_HEIGHT
+    if (top < scroller.scrollTop) scroller.scrollTop = top
+    else if (top + ROW_HEIGHT > scroller.scrollTop + visibleHeight) {
+      scroller.scrollTop = top + ROW_HEIGHT - visibleHeight
+    }
+  }, [selectedRow, visibleHeight, mode])
   const trackNameById = useMemo(
     () => new Map(tracks.map((track) => [track.id, track.name || track.id])),
     [tracks],
@@ -356,7 +372,7 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
       className="panel-bg shrink-0 overflow-hidden border-y border-border bg-[#24252b]"
       aria-label={t('editor.colorTimeline.label')}
       data-testid="color-timeline-navigator"
-      style={{ height: STRIP_HEIGHT }}
+      style={{ height: mode === 'filmstrip' ? FILMSTRIP_HEIGHT : HEADER_HEIGHT + visibleHeight + 2 }}
     >
       <div className="flex h-full min-w-0">
         <div
@@ -425,53 +441,61 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
           </div>
         ) : (
           <div
-            className="relative flex min-h-0 min-w-0 flex-1 cursor-ew-resize flex-col bg-[#1d1e23]"
-            data-testid="color-timeline-scrub-surface"
-            {...scrubHandlers}
+            ref={scrollRef}
+            data-testid="color-timeline-scroll"
+            className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#1d1e23]"
           >
             <div
-              className="relative shrink-0 border-b border-black/40 bg-[#202127]"
-              style={{ height: COMPACT_IO_LANE_HEIGHT }}
+              className="relative cursor-ew-resize"
+              data-testid="color-timeline-scrub-surface"
+              {...scrubHandlers}
             >
-              <MiniTimelineIoLane
-                model={annotationModel}
-                timelineMaxFrame={timelineMaxFrame}
-                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-                suppressPlayheadPreviewRef={suppressPlayheadPreviewRef}
-                testIdPrefix={TEST_ID_PREFIX}
-              />
-            </div>
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <MiniTimelineAnnotations
-                model={annotationModel}
-                selectedMarkerId={selectedMarkerId}
-                onMarkerPress={seekToMarker}
-                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-                testIdPrefix={TEST_ID_PREFIX}
-              />
-              <MiniTimelineRuler
-                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-                maxFrame={timelineMaxFrame}
-                fps={fps}
-              />
+              <div className="sticky top-0 z-10 bg-[#202127]">
+                <div className="relative border-b border-black/40" style={{ height: COMPACT_IO_LANE_HEIGHT }}>
+                  <MiniTimelineIoLane
+                    model={annotationModel}
+                    timelineMaxFrame={timelineMaxFrame}
+                    labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                    suppressPlayheadPreviewRef={suppressPlayheadPreviewRef}
+                    testIdPrefix={TEST_ID_PREFIX}
+                  />
+                </div>
+                <MiniTimelineRuler
+                  labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                  maxFrame={timelineMaxFrame}
+                  fps={fps}
+                />
+                <div
+                  className="pointer-events-none absolute inset-x-0"
+                  style={{ top: COMPACT_IO_LANE_HEIGHT, height: MINI_TIMELINE_RULER_HEIGHT + visibleHeight }}
+                >
+                  <MiniTimelineAnnotations
+                    model={annotationModel}
+                    selectedMarkerId={selectedMarkerId}
+                    onMarkerPress={seekToMarker}
+                    labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                    testIdPrefix={TEST_ID_PREFIX}
+                  />
+                  <MiniTimelinePlayhead
+                    labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                    maxFrame={timelineMaxFrame}
+                    handle="flag"
+                    pointer
+                    suppressPreviewRef={suppressPlayheadPreviewRef}
+                    testId="color-timeline-playhead"
+                  />
+                </div>
+              </div>
               <MiniTimelineTrackLanes
                 tracks={videoTrackRows}
                 clips={miniClips}
                 selectedIds={selectedItemIdSet}
                 maxFrame={timelineMaxFrame}
-                trackAreaHeight={TRACK_AREA_HEIGHT}
+                trackAreaHeight={rowCount * ROW_HEIGHT}
                 labelWidth={MINI_TIMELINE_LABEL_WIDTH}
                 onSelectClip={seekToClip}
                 fallbackLabelPrefix="V"
                 clipTestId="color-timeline-mini-clip"
-              />
-              <MiniTimelinePlayhead
-                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-                maxFrame={timelineMaxFrame}
-                handle="flag"
-                pointer
-                suppressPreviewRef={suppressPlayheadPreviewRef}
-                testId="color-timeline-playhead"
               />
             </div>
           </div>

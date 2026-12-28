@@ -110,7 +110,7 @@ describe('dockable workspaces', () => {
     expect(BUILTIN_WORKSPACE_PRESETS.audio.zones.right).toContain('audio-mixer')
   })
 
-  it('moves panels across dock zones and prevents hiding preview', () => {
+  it('moves panels across dock zones and restores hidden preview to the center', () => {
     const start = BUILTIN_WORKSPACE_PRESETS.edit
     expect(findPanelZone(start, 'media')).toBe('left')
 
@@ -125,14 +125,14 @@ describe('dockable workspaces', () => {
     expect(withScopes.hiddenPanels).not.toContain('scopes')
     expect(withScopes.zones.bottom).toContain('scopes')
 
-    // Toggling visibility hides and restores non-preview panels, but refuses to hide preview.
     const hiddenMedia = togglePanelVisibility(withScopes, 'media')
     expect(hiddenMedia.hiddenPanels).toContain('media')
     expect(findPanelZone(hiddenMedia, 'media')).toBeNull()
 
-    const cannotHidePreview = togglePanelVisibility(hiddenMedia, 'preview')
-    expect(findPanelZone(cannotHidePreview, 'preview')).toBe('center')
-    expect(cannotHidePreview.hiddenPanels).not.toContain('preview')
+    const hidden = togglePanelVisibility(hiddenMedia, 'preview')
+    expect(findPanelZone(hidden, 'preview')).toBeNull()
+    expect(normalizeDockLayout(hidden, 'edit')).toEqual(hidden)
+    expect(findPanelZone(togglePanelVisibility(hidden, 'preview'), 'preview')).toBe('center')
 
     // Clamps zone sizes safely.
     const resized = updateDockSizes(hiddenMedia, {
@@ -143,6 +143,24 @@ describe('dockable workspaces', () => {
     expect(resized.sizes.leftWidth).toBe(560)
     expect(resized.sizes.rightWidth).toBe(220)
     expect(resized.sizes.bottomPercent).toBe(15)
+  })
+
+  it('keeps external-only mode transient and lets the panel menu restore the preview', () => {
+    const store = useWorkspacesStore.getState()
+    store.setExternalOnly(true)
+    store.selectWorkspace('color')
+    expect(useWorkspacesStore.getState().externalOnly).toBe(true)
+    expect(memoryStorage.getItem(WORKSPACES_STORAGE_KEY)).not.toContain('externalOnly')
+    store.togglePanel('preview')
+    expect(useWorkspacesStore.getState().externalOnly).toBe(false)
+    expect(store.getActiveLayout().hiddenPanels).not.toContain('preview')
+    store.togglePanel('preview')
+    store.hydrateFromStorage()
+    expect(store.getActiveLayout().hiddenPanels).toContain('preview')
+    store.setExternalOnly(true)
+    store.togglePanel('preview')
+    expect(store.getActiveLayout().hiddenPanels).not.toContain('preview')
+    expect(useWorkspacesStore.getState().externalOnly).toBe(false)
   })
 
   it('persists layout modifications across storage reload and resets cleanly to preset', () => {

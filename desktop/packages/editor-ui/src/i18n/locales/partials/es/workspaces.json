@@ -7,6 +7,9 @@
       "motion": "Movimiento",
       "audio": "Audio"
     },
+    "final": "Final",
+    "finalView": "Mostrar el montaje final",
+    "localView": "Volver a la vista local",
     "manageWorkspaces": "Gestionar espacios de trabajo y paneles",
     "dockLayoutTitle": "Disposición de paneles",
     "resetPreset": "Restablecer",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Seleccionar pantalla de salida de vídeo",
       "menuTitle": "Salida de vídeo externa",
       "refreshDisplays": "Actualizar pantallas",
+      "externalOnly": "Vista previa solo en la pantalla externa",
       "singleDisplayHint": "Solo se detectó una pantalla. Aún puedes abrir una vista previa limpia en ventana o pantalla completa.",
       "primaryBadge": "Principal",
       "fullscreen": "Pantalla completa",

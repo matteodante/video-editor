@@ -7,6 +7,9 @@
       "motion": "动态",
       "audio": "音频"
     },
+    "final": "成片",
+    "finalView": "显示最终画面",
+    "localView": "返回局部视图",
     "manageWorkspaces": "管理工作区与面板停靠",
     "dockLayoutTitle": "停靠布局",
     "resetPreset": "重置",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "选择视频输出显示器",
       "menuTitle": "外接视频输出",
       "refreshDisplays": "刷新显示器",
+      "externalOnly": "仅在外接显示器上显示预览",
       "singleDisplayHint": "仅检测到一台显示器，仍可打开纯净窗口或全屏输出预览。",
       "primaryBadge": "主屏",
       "fullscreen": "全屏",

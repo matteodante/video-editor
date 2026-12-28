@@ -58,7 +58,7 @@ Boundary checks — `cargo xtask check-boundaries` and `desktop/scripts/check-bo
 - `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView`/`previewCommand` hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
 - `electron-main/src/example-projects.ts` installs bundled `docs/examples/library/` once per user.
-- Desktop shell: dockable workspaces, inspector, native pickers, host header actions/overlays and optional `OperationPolicy` for edits, saves and exports.
+- Desktop docks, inspector, pickers and host overlays support `OperationPolicy`. Hidden preview still transmits. Final maps nested time to root.
 - `HostBridge.networkPolicy` carries opt-in `offlineOnly` and `disabledOptionalFeatures`. Offline workers use SHA-256 verified packs from `electron-main/src/local-model-packs.ts`. Vite exclusions live in `desktop/scripts/optional-ai.mjs`.
 
 ## Boundary invariants

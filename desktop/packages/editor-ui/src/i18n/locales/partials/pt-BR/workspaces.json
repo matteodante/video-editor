@@ -7,6 +7,9 @@
       "motion": "Motion",
       "audio": "Áudio"
     },
+    "final": "Final",
+    "finalView": "Mostrar a edição final",
+    "localView": "Voltar à visualização local",
     "manageWorkspaces": "Gerenciar espaços de trabalho e painéis",
     "dockLayoutTitle": "Layout dos painéis",
     "resetPreset": "Redefinir",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Escolher tela de transmissão de vídeo",
       "menuTitle": "Saída de vídeo externa",
       "refreshDisplays": "Atualizar telas",
+      "externalOnly": "Prévia apenas no monitor externo",
       "singleDisplayHint": "Apenas uma tela detectada. Você ainda pode abrir uma transmissão limpa em janela ou tela cheia.",
       "primaryBadge": "Principal",
       "fullscreen": "Tela cheia",

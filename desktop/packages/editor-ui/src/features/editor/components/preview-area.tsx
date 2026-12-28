@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from 'react'
-import { Columns2 } from 'lucide-react'
+import type { MainPreview } from '@/shared/state/preview-bridge/main-preview'
+import { useMainPreview, PreviewSplitHandle, usePreviewLayout, controlsOnlyStyle } from './preview-layout'
 import {
   VideoPreview,
   PlaybackControls,
@@ -105,46 +106,15 @@ const LazyColorScopesMonitor = lazy(() =>
   importColorScopesMonitor().then((module) => ({ default: module.ColorScopesMonitor })),
 )
 
-function PreviewSplitHandle({
-  onMouseDown,
-  onReset,
-  showReset,
-  resetLabel,
-  resetTooltip,
-}: {
-  onMouseDown: (event: React.MouseEvent<HTMLDivElement>) => void
-  onReset: () => void
-  showReset: boolean
-  resetLabel: string
-  resetTooltip: string
-}) {
-  return (
-    <div
-      onMouseDown={onMouseDown}
-      className="w-1.5 cursor-col-resize hover:bg-primary/50 active:bg-primary/70 bg-border transition-colors flex-shrink-0 relative group"
-    >
-      {showReset && (
-        <button
-          onMouseDown={(event) => event.stopPropagation()}
-          onClick={onReset}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-muted border border-border flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-primary hover:border-primary hover:[&>svg]:text-primary-foreground"
-          aria-label={resetLabel}
-          data-tooltip={resetTooltip}
-        >
-          <Columns2 className="w-3.5 h-3.5 text-muted-foreground" />
-        </button>
-      )}
-    </div>
-  )
-}
-
 const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
   project,
   containerSize,
   suspendOverlay,
   suppress3dOverlays = false,
   chrome,
+  mainPreview,
 }: {
+  mainPreview?: MainPreview | null
   project: {
     width: number
     height: number
@@ -189,12 +159,13 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
         <VideoPreview
           project={project}
           containerSize={containerSize}
-          suspendOverlay={suspendOverlay}
+          mainPreview={mainPreview}
+          suspendOverlay={suspendOverlay || !!mainPreview}
           suppress3dOverlays={suppress3dOverlays}
           chrome={chrome}
         />
-        <TrimPreviewOverlay />
-        {skimPreviewOverlay && (
+        {!mainPreview && <TrimPreviewOverlay />}
+        {!mainPreview && skimPreviewOverlay && (
           <div className="absolute inset-0 z-40 bg-video-preview-background">
             {skimPreviewOverlay}
           </div>
@@ -575,7 +546,12 @@ export const PreviewArea = memo(function PreviewArea({
     }
   }, [])
 
-  const hasSidePanels = showSourceMonitor || scopesPanelOpen
+  const { hideProgram } = usePreviewLayout()
+  const { mainPreview, pinButton } = useMainPreview(
+    activeCompositionId, projectFps,
+    isMaskEditingActive || isPenModeActive || isShapePenModeActive || isMulticamActive,
+  )
+  const hasSidePanels = !hideProgram && (showSourceMonitor || scopesPanelOpen)
   const previewChrome: PreviewChrome = workspace === 'color' ? 'color' : 'edit'
   const programPanelPercent = Math.max(
     0,
@@ -585,7 +561,8 @@ export const PreviewArea = memo(function PreviewArea({
   return (
     <div
       ref={splitContainerRef}
-      className="flex-1 flex min-h-0 min-w-0 relative"
+      className={hideProgram ? 'flex flex-1 min-h-0 min-w-0 flex-col relative' : 'flex-1 flex min-h-0 min-w-0 relative'}
+      data-preview-hidden={hideProgram}
       role="region"
       aria-label="Preview area"
     >
@@ -593,9 +570,9 @@ export const PreviewArea = memo(function PreviewArea({
         <>
           <InteractionLockRegion
             locked={isMaskEditingActive}
-            className="h-full"
+            className={hideProgram ? 'order-first flex-1' : 'h-full'}
             overlayClassName="rounded-none"
-            style={{ width: `${displayedSourceSplitPercent}%` }}
+            style={hideProgram ? undefined : { width: `${displayedSourceSplitPercent}%` }}
           >
             <div className="flex h-full flex-col min-w-0">
               <Suspense fallback={null}>
@@ -607,7 +584,7 @@ export const PreviewArea = memo(function PreviewArea({
               </Suspense>
             </div>
           </InteractionLockRegion>
-          <InteractionLockRegion locked={isMaskEditingActive} overlayClassName="rounded-none">
+          <InteractionLockRegion locked={isMaskEditingActive} className={hideProgram ? 'hidden' : undefined} overlayClassName="rounded-none">
             <PreviewSplitHandle
               onMouseDown={handleSourceSplitDragStart}
               onReset={handleResetSourceSplit}
@@ -621,7 +598,7 @@ export const PreviewArea = memo(function PreviewArea({
 
       <div
         className={`flex flex-col min-w-0 min-h-0 ${hasSidePanels ? '' : 'flex-1'}`}
-        style={hasSidePanels ? { width: `${programPanelPercent}%` } : undefined}
+        style={hideProgram ? controlsOnlyStyle : hasSidePanels ? { width: `${programPanelPercent}%` } : undefined}
         role="region"
         aria-label="Program monitor"
       >
@@ -635,9 +612,14 @@ export const PreviewArea = memo(function PreviewArea({
         )}
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {/* The program surface owns playback and feeds the second monitor. Keep it
+              mounted and measurable even when only the transport is visible here. */}
           <div
             ref={previewContainerRef}
-            className="flex-1 min-h-0 relative overflow-hidden"
+            inert={hideProgram}
+            className={hideProgram
+              ? 'invisible pointer-events-none absolute left-0 top-0 h-screen w-screen overflow-hidden'
+              : 'flex-1 min-h-0 relative overflow-hidden'}
             aria-label={t('preview.stage.videoPreview')}
           >
             {multicamMonitorOpen && effectiveMulticamSequence && multicamItemId ? (
@@ -706,11 +688,12 @@ export const PreviewArea = memo(function PreviewArea({
                 project={liveProject}
                 containerSize={containerSize}
                 suspendOverlay={isPanelDragging}
-                suppress3dOverlays={false}
+                mainPreview={mainPreview}
+                suppress3dOverlays={!!mainPreview}
                 chrome={previewChrome}
               />
             )}
-            {selectedItemId && activeParticleConfig && containerSize.width > 0 && containerSize.height > 0 && (
+            {!mainPreview && selectedItemId && activeParticleConfig && containerSize.width > 0 && containerSize.height > 0 && (
               <div
                 className="pointer-events-none absolute inset-0 z-10"
                 data-testid="preview-particle-emitter-overlay-host"
@@ -843,7 +826,7 @@ export const PreviewArea = memo(function PreviewArea({
           ) : (
             <InteractionLockRegion locked={false} overlayClassName="rounded-none">
               <div className="flex flex-col flex-shrink-0">
-                {previewChrome === 'edit' && (
+                {previewChrome === 'edit' && !hideProgram && !mainPreview && (
                   <div className="border-t border-border panel-header flex h-7 items-center justify-center overflow-hidden px-3">
                     <div className="flex items-center gap-0">
                       <AlignmentToolbar projectSize={{ width, height }} />
@@ -866,7 +849,8 @@ export const PreviewArea = memo(function PreviewArea({
                   </div>
 
                   <div className="flex shrink-0 items-center">
-                    <PreviewZoomControls />
+                    {pinButton}
+                    {!hideProgram && <PreviewZoomControls />}
                   </div>
                 </div>
               </div>
@@ -877,7 +861,7 @@ export const PreviewArea = memo(function PreviewArea({
 
       {scopesPanelOpen && (
         <>
-          <InteractionLockRegion locked={isMaskEditingActive} overlayClassName="rounded-none">
+          <InteractionLockRegion locked={isMaskEditingActive} className={hideProgram ? 'hidden' : undefined} overlayClassName="rounded-none">
             <PreviewSplitHandle
               onMouseDown={handleScopesSplitDragStart}
               onReset={handleResetScopesSplit}
@@ -888,9 +872,9 @@ export const PreviewArea = memo(function PreviewArea({
           </InteractionLockRegion>
           <InteractionLockRegion
             locked={isMaskEditingActive}
-            className="h-full"
+            className={hideProgram ? 'order-first flex-1' : 'h-full'}
             overlayClassName="rounded-none"
-            style={{ width: `${displayedScopesSplitPercent}%` }}
+            style={hideProgram ? undefined : { width: `${displayedScopesSplitPercent}%` }}
           >
             <div className="flex h-full flex-col min-w-0">
               <Suspense fallback={null}>

@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { mainPreviewPlayback, type MainPreview } from '@/shared/state/preview-bridge/main-preview'
+import { ProgramMonitorRefusalOverlay } from './program-monitor-refusal'
+export { ProgramMonitorRefusalOverlay } from './program-monitor-refusal'
 import { FALLBEHIND_GRACE_MS, VideoViewport, type ExtendedCapture, type Presented } from '@/VideoViewport'
 import { useEditorExtensions } from '@/extensions'
 import type { EditorCommand, HostBridge, SessionDelta, StreamInfo } from '@editor/host-bridge'
@@ -35,7 +37,6 @@ import { useSpatialEffectEditorStore } from '@/features/preview/stores/spatial-e
 import { resolveGizmoWorldPreviewAsLocal } from '@/features/preview/utils/gizmo-world-preview'
 import {
   buildTimelineFromStores,
-  refusedItemId,
   uiKeyframesToCanonical21,
   useCompositionNavigationStore,
   useCompositionsStore,
@@ -69,11 +70,11 @@ import { materializeVirtualTranscriptCaptionsOnTimeline } from '@/features/previ
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { createLogger } from '@/shared/logging/logger'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
-import { AlertTriangle, Link2Off } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Link2Off } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
 
 export interface VideoPreviewProps {
+  mainPreview?: MainPreview | null
   project: {
     width: number
     height: number
@@ -124,11 +125,12 @@ export function buildVideoPreviewDocument(
     keyframeCache: Map<string, { source: unknown; out: unknown }>
     base: { current: { states: unknown[]; timeline: Record<string, unknown>; metadata: Record<string, unknown> } | null }
   },
+  main = false,
 ): CanonicalProjectDoc | null {
   const project = useProjectStore.getState().currentProject
   if (!project) return null
   const nav = useCompositionNavigationStore.getState()
-  const activeCompositionId = nav.activeCompositionId
+  const activeCompositionId = main ? null : nav.activeCompositionId
   const compositionsState = useCompositionsStore.getState()
   const activeComp = activeCompositionId ? compositionsState.compositionById[activeCompositionId] : undefined
   const itemsState = useItemsStore.getState()
@@ -252,6 +254,7 @@ export function buildVideoPreviewDocument(
   const resolvedFrame = resolveVideoPreviewSeekFrame(playback)
 
   const items = (timeline.items as TimelineItem[]).map((item) => {
+    if (main) return item
     const source = itemsState.itemById[item.id] ?? item
     const preview = gizmo.preview?.[item.id]
     let transform = preview?.transform
@@ -333,7 +336,7 @@ export function buildVideoPreviewDocument(
   )
   const materializedTimeline = materializeVirtualTranscriptCaptionsOnTimeline(
     {
-      ...withLiveCropPreview(timeline, gizmo.preview),
+      ...(main ? timeline : withLiveCropPreview(timeline, gizmo.preview)),
       items,
       masterBusDb: playback.masterBusDb,
       busAudioEq: playback.busAudioEq ?? null,
@@ -351,7 +354,7 @@ export function buildVideoPreviewDocument(
   } as unknown as CanonicalProjectDoc
 }
 
-function useDocumentBuilder() {
+function useDocumentBuilder(main: boolean) {
   const itemCache = useRef(new Map<string, { source: TimelineItem; override: unknown; out: unknown }>())
   const keyframeCache = useRef(new Map<string, { source: unknown; out: unknown }>())
   const base = useRef<{ states: unknown[]; timeline: Record<string, unknown>; metadata: Record<string, unknown> } | null>(null)
@@ -361,8 +364,8 @@ function useDocumentBuilder() {
         itemCache: itemCache.current,
         keyframeCache: keyframeCache.current,
         base,
-      }),
-    [],
+      }, main),
+    [main],
   )
 }
 
@@ -640,52 +643,8 @@ export function getEffectivePreviewProjectConfig(
   return { effectiveProject, effectiveFps }
 }
 
-/**
- * Overlay rendered inside the Program Monitor when the engine refused to open the project,
- * explaining why there is no picture and offering to select the offending clip.
- */
-export function ProgramMonitorRefusalOverlay() {
-  const { t } = useTranslation()
-  const reason = useSessionStore((s) => s.sessionRefusal)
-  const itemId = reason ? refusedItemId(reason) : null
-  const itemLabel = useItemsStore((s) => (itemId ? (s.itemById[itemId]?.label ?? null) : null))
-  const itemExists = useItemsStore((s) => (itemId ? s.itemById[itemId] !== undefined : false))
-
-  if (reason === null) return null
-
-  return (
-    <div
-      role="alert"
-      data-testid="program-monitor-refusal"
-      onClick={(e) => e.stopPropagation()}
-      className="absolute inset-0 z-30 flex items-center justify-center bg-black/85 p-4 text-center"
-    >
-      <div className="flex max-w-md flex-col items-center gap-2 rounded-lg border border-amber-500/40 bg-background/95 px-5 py-4 text-xs text-amber-100 shadow-xl">
-        <AlertTriangle className="h-6 w-6 text-amber-400" aria-hidden />
-        <p className="text-sm font-semibold text-amber-50">{t('sessionRefusal.notice.title')}</p>
-        <p className="text-amber-100/90" data-testid="program-monitor-refusal-reason">
-          {itemLabel
-            ? t('sessionRefusal.notice.reasonWithClip', { reason, clip: itemLabel })
-            : t('sessionRefusal.notice.reason', { reason })}
-        </p>
-        <p className="text-muted-foreground">{t('sessionRefusal.notice.help')}</p>
-        {itemExists && itemId && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-1 h-7 border-amber-500/50 bg-transparent text-amber-50 hover:bg-amber-500/20"
-            onClick={() => useSelectionStore.getState().selectItems([itemId])}
-          >
-            {t('sessionRefusal.notice.selectClip')}
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
 const PreviewBase = memo(function PreviewBase({
+  mainPreview,
   project,
   containerSize,
   suspendOverlay = false,
@@ -735,10 +694,12 @@ const PreviewBase = memo(function PreviewBase({
   const activeComposition = useCompositionsStore((s) =>
     activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
   )
-  const projectMetadataFps = useProjectStore((s) => s.currentProject?.metadata.fps)
+  const metadata = useProjectStore((s) => s.currentProject?.metadata)
   const { effectiveProject, effectiveFps } = useMemo(
-    () => getEffectivePreviewProjectConfig(project, activeComposition, projectMetadataFps),
-    [activeComposition, project, projectMetadataFps],
+    () => mainPreview && metadata
+      ? getEffectivePreviewProjectConfig(metadata, undefined, metadata.fps)
+      : getEffectivePreviewProjectConfig(project, activeComposition, metadata?.fps),
+    [activeComposition, project, metadata, mainPreview],
   )
   const { playerSize, needsOverflow, playerContainerRect, backgroundRef, setPlayerContainerRefCallback, handleBackgroundClick, zoom } =
     usePreviewViewModel({ project: effectiveProject, containerSize, suspendOverlay, itemsSnapshot })
@@ -753,7 +714,7 @@ const PreviewBase = memo(function PreviewBase({
   const proxyStatus = useMediaLibraryStore((s) => s.proxyStatus)
   const brokenMediaCount = useMediaLibraryStore((s) => s.brokenMediaIds.length)
   const openMissingMediaDialog = useMediaLibraryStore((s) => s.openMissingMediaDialog)
-  const buildDocument = useDocumentBuilder()
+  const buildDocument = useDocumentBuilder(!!mainPreview)
   const [stream, setStream] = useState<(StreamInfo & { generation: number }) | null>(null)
   const [ready, setReady] = useState(0)
   const captureRef = useRef<(() => Promise<ImageData | null>) | null>(null)
@@ -885,9 +846,9 @@ const PreviewBase = memo(function PreviewBase({
 
   const opened = useRef<OpenedPreviewState | null>(null)
   const openInFlightRef = useRef<Promise<void> | null>(null)
-  const lastEditAtRef = useRef(-Infinity)
+  const lastInteractionAtRef = useRef(-Infinity)
   const redraw = useRef<(() => void) | null>(null)
-  const resolvedCompositionId = activeComposition ? (activeCompositionId ?? null) : null
+  const resolvedCompositionId = !mainPreview && activeComposition ? (activeCompositionId ?? null) : null
   const box: PreviewBox = useMemo(
     () => ({
       width: Math.round(playerSize.width),
@@ -944,7 +905,7 @@ const PreviewBase = memo(function PreviewBase({
       getStreamInfoOnOpen: (info) => setStream(info),
       onBeforeOpen: () => playingControlRef.current?.(false),
       onRedraw: () => {
-        lastEditAtRef.current = performance.now()
+        lastInteractionAtRef.current = performance.now()
         redraw.current?.()
       },
       log,
@@ -1022,7 +983,7 @@ const PreviewBase = memo(function PreviewBase({
       }
     })
     const unsubSessionDelta = host.session?.onDelta((delta) => {
-      lastEditAtRef.current = performance.now()
+      lastInteractionAtRef.current = performance.now()
       useSessionStore.getState().onSessionDelta(delta)
       if (delta.playbackNeedsReopen) {
         opened.current = null
@@ -1119,8 +1080,9 @@ const PreviewBase = memo(function PreviewBase({
 
   useEffect(() => {
     if (!host || !stream || ready !== stream.generation) return
+    usePreviewBridgeStore.setState({ mainPreview: mainPreview ?? null })
     const controller = createPreviewTransportController({
-      playback: host.playback,
+      playback: mainPreview ? mainPreviewPlayback(host.playback, mainPreview) : host.playback,
       streamRate: stream.rate,
       totalFramesRef,
       effectiveFpsRef,
@@ -1138,26 +1100,27 @@ const PreviewBase = memo(function PreviewBase({
     return () => {
       redraw.current = null
       if (usePreviewBridgeStore.getState().requestRedraw === controller.redraw) {
-        usePreviewBridgeStore.getState().setRequestRedraw(null)
+        usePreviewBridgeStore.setState({ requestRedraw: null, mainPreview: null })
       }
       notePresentedRef.current = null
       syncInternalFrameRef.current = null
       cleanup()
     }
-  }, [host, stream, ready, emit])
+  }, [host, stream, ready, emit, mainPreview])
 
   const onPresented = (presented: Presented) => {
     ;(window as unknown as { __m3Presented: Presented }).__m3Presented = presented
     record('presented', { ...presented, abs: performance.timeOrigin + presented.at, arrivedAbs: performance.timeOrigin + presented.arrived })
-    notePresentedRef.current?.(presented.n)
+    const frame = mainPreview?.toLocal(presented.n) ?? presented.n
+    notePresentedRef.current?.(frame)
     const playback = usePlaybackStore.getState()
     if (!playback.isPlaying || playback.playbackRate <= 0) return
     if (syncInternalFrameRef.current) {
-      syncInternalFrameRef.current(presented.n)
-    } else if (presented.n !== playback.currentFrame) {
-      playback.setCurrentFrame(presented.n)
+      syncInternalFrameRef.current(frame)
+    } else if (frame !== playback.currentFrame) {
+      playback.setCurrentFrame(frame)
     }
-    if (presented.n >= totalFramesRef.current - 1) {
+    if (presented.n >= (mainPreview?.end ?? totalFramesRef.current) - 1) {
       emit('transport.auto_pause_end', { n: presented.n, totalFrames: totalFramesRef.current })
       playback.pause()
     }
@@ -1251,21 +1214,24 @@ const PreviewBase = memo(function PreviewBase({
                 height={playerSize.height}
                 playing={isPlaying && playbackRate > 0}
                 playbackRate={playbackRate}
-                totalFrames={effectiveTotalFrames}
+                totalFrames={mainPreview?.end ?? effectiveTotalFrames}
                 playingControlRef={playingControlRef}
                 onResized={() => {
                   if (!openInFlightRef.current && opened.current?.host === host && opened.current?.box === box && !usePlaybackStore.getState().isPlaying && !usePreviewCacheStore.getState().active) redraw.current?.()
                 }}
                 onPresented={onPresented}
+                // Start the grace period when audio and video actually start, after cold decoder preroll.
+                onStart={() => { lastInteractionAtRef.current = performance.now() }}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
                 onRealtimeFallbehind={(info) => {
-                  if (stream.hdr) return
+                  // A pinned viewer follows the cut. Don't replace Play with a render of the whole parent.
+                  if (stream.hdr || mainPreview) return
                   if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
                   const pb = usePlaybackStore.getState()
                   if (!pb.isPlaying || pb.playbackRate !== 1) return
                   const cacheState = usePreviewCacheStore.getState()
                   if (cacheState.active) return
-                  if (performance.now() - lastEditAtRef.current < FALLBEHIND_GRACE_MS) return false
+                  if (performance.now() - lastInteractionAtRef.current < FALLBEHIND_GRACE_MS) return false
                   const maxFrame = Math.max(0, totalFramesRef.current - 1)
                   const rawOrigin =
                     info.frame - playOriginFrameRef.current <= 180

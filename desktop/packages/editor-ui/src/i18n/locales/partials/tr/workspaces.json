@@ -7,6 +7,9 @@
       "motion": "Hareket",
       "audio": "Ses"
     },
+    "final": "Sonuç",
+    "finalView": "Son kurguyu göster",
+    "localView": "Yerel görünüme dön",
     "manageWorkspaces": "Çalışma alanlarını ve panel yuvalarını yönet",
     "dockLayoutTitle": "Panel Yerleşimi",
     "resetPreset": "Sıfırla",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Video çıkışı ekranını seç",
       "menuTitle": "Harici Video Çıkışı",
       "refreshDisplays": "Ekranları yenile",
+      "externalOnly": "Önizlemeyi yalnızca harici ekranda göster",
       "singleDisplayHint": "Tek ekran algılandı. Yine de temiz bir pencere veya tam ekran önizleme açabilirsiniz.",
       "primaryBadge": "Birincil",
       "fullscreen": "Tam Ekran",

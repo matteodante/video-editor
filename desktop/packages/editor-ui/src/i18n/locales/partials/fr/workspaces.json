@@ -7,6 +7,9 @@
       "motion": "Motion",
       "audio": "Audio"
     },
+    "final": "Final",
+    "finalView": "Afficher le montage final",
+    "localView": "Revenir à la vue locale",
     "manageWorkspaces": "Gérer les espaces de travail et les panneaux",
     "dockLayoutTitle": "Disposition des panneaux",
     "resetPreset": "Réinitialiser",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Choisir l’écran de sortie vidéo",
       "menuTitle": "Sortie vidéo externe",
       "refreshDisplays": "Actualiser les écrans",
+      "externalOnly": "Aperçu sur l’écran externe uniquement",
       "singleDisplayHint": "Un seul écran détecté. Vous pouvez tout de même ouvrir une sortie propre fenêtrée ou plein écran.",
       "primaryBadge": "Principal",
       "fullscreen": "Plein écran",

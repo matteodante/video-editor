@@ -30,6 +30,7 @@ function normalizeFrames(frames: number[]): number[] {
 }
 
 export const usePreviewBridgeStore = create<PreviewBridgeState & PreviewBridgeActions>()((set) => ({
+  mainPreview: null,
   displayedFrame: null,
   captureFrame: null,
   captureFrameImageData: null,

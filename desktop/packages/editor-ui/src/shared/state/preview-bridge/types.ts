@@ -1,3 +1,4 @@
+import type { MainPreview } from './main-preview'
 import type { CaptureOptions } from '@/shared/state/playback'
 
 interface PostEditWarmRequest {
@@ -8,6 +9,7 @@ interface PostEditWarmRequest {
 }
 
 export interface PreviewBridgeState {
+  mainPreview: MainPreview | null
   displayedFrame: number | null
   captureFrame: ((options?: CaptureOptions) => Promise<string | null>) | null
   captureFrameImageData: ((options?: CaptureOptions) => Promise<ImageData | null>) | null

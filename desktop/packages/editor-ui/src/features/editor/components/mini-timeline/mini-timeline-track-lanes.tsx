@@ -35,7 +35,7 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
   return (
     <div className="relative" style={{ height: trackAreaHeight }}>
       <div
-        className="absolute left-0 top-0 h-full border-r border-black/35 text-[9px] font-semibold text-zinc-400"
+        className="absolute left-0 top-0 h-full border-r border-black/35 text-[11px] font-medium text-zinc-400"
         style={{ width: labelWidth }}
       >
         {tracks.length > 0 ? (
@@ -45,7 +45,9 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
               className="absolute left-0 flex w-full items-center justify-center overflow-hidden leading-none"
               style={{ top: index * rowHeight, height: rowHeight }}
             >
-              {track.name || `${fallbackLabelPrefix}${index + 1}`}
+              <span className="truncate px-1" title={track.name}>
+                {track.name || `${fallbackLabelPrefix}${index + 1}`}
+              </span>
             </span>
           ))
         ) : (
@@ -94,7 +96,9 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
               onPointerDown={(event) => event.stopPropagation()}
               title={clip.label}
               aria-label={clip.label}
-            />
+            >
+              <span className="block truncate px-1 text-left text-[10px] leading-none">{clip.label}</span>
+            </button>
           )
         })}
       </div>

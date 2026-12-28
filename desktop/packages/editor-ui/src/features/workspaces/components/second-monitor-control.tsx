@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import { getHostBridge } from '@/studio/desktop/bridge'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useWorkspacesStore } from '../store'
 import { cn } from '@/shared/ui/cn'
 
 export const SecondMonitorControl = memo(function SecondMonitorControl() {
@@ -19,6 +22,12 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
   })
   const [openMenu, setOpenMenu] = useState(false)
   const [busy, setBusy] = useState(false)
+  const externalOnly = useWorkspacesStore((s) => s.externalOnly)
+  const setExternalOnly = useWorkspacesStore((s) => s.setExternalOnly)
+
+  useEffect(() => {
+    if (!state.open) setExternalOnly(false)
+  }, [state.open, setExternalOnly])
 
   const refreshState = useCallback(async () => {
     if (!bridge) return
@@ -33,9 +42,15 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
   useEffect(() => {
     if (!bridge) return
     void refreshState()
-    return bridge.onStateChange((next) => {
-      setState(next)
-    })
+    const channel = new BroadcastChannel('editor-transmit-ready')
+    channel.onmessage = () => {
+      if (!usePlaybackStore.getState().isPlaying) usePreviewBridgeStore.getState().requestRedraw?.()
+    }
+    const unsubscribe = bridge.onStateChange(setState)
+    return () => {
+      unsubscribe()
+      channel.close()
+    }
   }, [bridge, refreshState])
 
   if (!bridge) {
@@ -131,7 +146,7 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
           </Button>
         </PopoverTrigger>
 
-        <PopoverContent align="end" sideOffset={8} className="w-72 p-2.5">
+        <PopoverContent align="end" sideOffset={8} className="max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto p-2.5">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold">{t('workspaces.transmit.menuTitle')}</span>
@@ -203,6 +218,17 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
             {state.open && (
               <>
                 <Separator />
+                <label className="flex cursor-pointer items-center gap-2 px-2 py-1 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={externalOnly}
+                    disabled={busy}
+                    data-testid="transmit-external-only"
+                    className="accent-primary"
+                    onChange={(event) => setExternalOnly(event.currentTarget.checked)}
+                  />
+                  {t('workspaces.transmit.externalOnly')}
+                </label>
                 <Button
                   type="button"
                   variant="ghost"

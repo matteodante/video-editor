@@ -7,6 +7,9 @@
       "motion": "Motion",
       "audio": "Audio"
     },
+    "final": "Final",
+    "finalView": "Show final output",
+    "localView": "Back to local view",
     "manageWorkspaces": "Manage workspaces and panel docks",
     "dockLayoutTitle": "Dock Layout",
     "resetPreset": "Reset",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Choose video transmit display",
       "menuTitle": "Video Transmit Output",
       "refreshDisplays": "Refresh displays",
+      "externalOnly": "Show preview only on the external display",
       "singleDisplayHint": "One display detected. You can still open a clean windowed or full-screen transmit preview.",
       "primaryBadge": "Primary",
       "fullscreen": "Full Screen",

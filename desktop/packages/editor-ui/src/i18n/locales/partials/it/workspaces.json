@@ -7,6 +7,9 @@
       "motion": "Motion",
       "audio": "Audio"
     },
+    "final": "Finale",
+    "finalView": "Mostra il montaggio finale",
+    "localView": "Torna alla vista locale",
     "manageWorkspaces": "Gestisci spazi di lavoro e pannelli",
     "dockLayoutTitle": "Layout pannelli",
     "resetPreset": "Ripristina",
@@ -38,6 +41,7 @@
       "selectDisplayAria": "Seleziona schermo per uscita video",
       "menuTitle": "Uscita video esterna",
       "refreshDisplays": "Aggiorna schermi",
+      "externalOnly": "Anteprima solo sul monitor esterno",
       "singleDisplayHint": "Un solo schermo rilevato. Puoi comunque aprire un’anteprima pulita in finestra o a schermo intero.",
       "primaryBadge": "Principale",
       "fullscreen": "Schermo intero",

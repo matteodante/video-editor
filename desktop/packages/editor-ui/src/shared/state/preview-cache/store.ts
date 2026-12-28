@@ -1,3 +1,4 @@
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { create } from 'zustand'
 import type { HostBridge, RamCacheStatus } from '@editor/host-bridge'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -77,7 +78,10 @@ export async function startRamPreviewSession(
       lastOriginFrame: nextOrigin,
       pendingWrapEnd: nextWrapEnd,
     })
-    const req = await ramPreview(safeFrom, safeEnd)
+    const view = usePreviewBridgeStore.getState().mainPreview
+    const req = view
+      ? await ramPreview(view.toMain(safeFrom), safeEnd === undefined ? view.end : view.toMain(safeEnd - 1) + 1)
+      : await ramPreview(safeFrom, safeEnd)
     if (!req) {
       usePreviewCacheStore.setState({ pendingWrapEnd: null })
       if (wasPlaying) {

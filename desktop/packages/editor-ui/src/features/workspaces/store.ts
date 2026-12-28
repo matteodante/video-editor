@@ -130,6 +130,9 @@ function syncEditorFromLayout(basePreset: WorkspacePresetId, layout: DockLayout)
 }
 
 export interface WorkspacesStoreState {
+  // External-only mode follows the transmit window across workspaces. Never persist it.
+  externalOnly: boolean
+  setExternalOnly(enabled: boolean): void
   activeWorkspaceId: string
   builtinLayouts: Record<WorkspacePresetId, DockLayout>
   customWorkspaces: readonly SavedWorkspace[]
@@ -198,6 +201,8 @@ export const useWorkspacesStore = create<WorkspacesStoreState>((set, get) => {
   }
 
   return {
+    externalOnly: false,
+    setExternalOnly: (externalOnly) => set({ externalOnly }),
     activeWorkspaceId: initial.activeWorkspaceId,
     builtinLayouts: initial.builtinLayouts,
     customWorkspaces: initial.customWorkspaces,
@@ -227,6 +232,10 @@ export const useWorkspacesStore = create<WorkspacesStoreState>((set, get) => {
     },
 
     togglePanel: (panelId, preferredZone) => {
+      if (panelId === 'preview' && get().externalOnly) {
+        set({ externalOnly: false })
+        if (!get().getActiveLayout().hiddenPanels.includes('preview')) return
+      }
       updateActiveLayout((layout) => togglePanelVisibility(layout, panelId, preferredZone))
     },
 
@@ -237,6 +246,7 @@ export const useWorkspacesStore = create<WorkspacesStoreState>((set, get) => {
     resetActiveWorkspace: () => {
       const state = get()
       const { basePreset } = resolveActive(state)
+      set({ externalOnly: false })
       const factory = cloneDockLayout(BUILTIN_WORKSPACE_PRESETS[basePreset])
       updateActiveLayout(() => factory)
     },

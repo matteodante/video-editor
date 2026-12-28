@@ -8,6 +8,7 @@ import { getHostBridge } from '@/studio/desktop/bridge'
 interface TransmitStreamIdentity {
   generation: number
   hdr: boolean
+  aspect: number
 }
 
 function readStreamGeneration(info: StreamInfo): number | null {
@@ -30,6 +31,7 @@ export function SecondMonitorTransmitView() {
   const [streamIdentity, setStreamIdentity] = useState<TransmitStreamIdentity>({
     generation: 0,
     hdr: false,
+    aspect: 16 / 9,
   })
 
   useEffect(() => {
@@ -44,10 +46,13 @@ export function SecondMonitorTransmitView() {
           if (!active) return
           const nextHdr = Boolean(info.hdr)
           const nextGen = readStreamGeneration(info)
+          const width = info.projectWidth || info.width
+          const height = info.projectHeight || info.height
           setStreamIdentity((prev) => {
             const resolvedGen = nextGen ?? (prev.hdr !== nextHdr ? prev.generation + 1 : prev.generation)
-            if (prev.generation === resolvedGen && prev.hdr === nextHdr) return prev
-            return { generation: resolvedGen, hdr: nextHdr }
+            const aspect = width > 0 && height > 0 ? width / height : prev.aspect
+            if (prev.generation === resolvedGen && prev.hdr === nextHdr && prev.aspect === aspect) return prev
+            return { generation: resolvedGen, hdr: nextHdr, aspect }
           })
         })
         .catch(() => {
@@ -104,16 +109,23 @@ export function SecondMonitorTransmitView() {
     )
   }
 
+  const width = Math.min(size.width, size.height * streamIdentity.aspect)
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden bg-black select-none"
+      className="relative grid place-items-center h-screen w-screen overflow-hidden bg-black select-none"
       data-testid="second-monitor-transmit-view"
     >
       <VideoViewport
         key={`${streamIdentity.generation}-${streamIdentity.hdr ? 'hdr' : 'sdr'}`}
         host={host}
-        width={size.width}
-        height={size.height}
+        width={Math.round(width)}
+        height={Math.round(width / streamIdentity.aspect)}
+        onReady={() => {
+          // A paused frame may predate this subscription. Ask the owner of the stream to send it again.
+          const channel = new BroadcastChannel('editor-transmit-ready')
+          channel.postMessage('ready')
+          channel.close()
+        }}
         playing={false}
         streamKey="second-monitor"
       />
