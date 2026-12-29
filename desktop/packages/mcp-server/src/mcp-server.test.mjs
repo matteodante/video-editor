@@ -1106,3 +1106,71 @@ test('export profile table and bitrate parser match shared UI preset rules', asy
     /requires a video clip/,
   )
 })
+
+test('import_media resolves in-batch duplicate copies (new and modified existing) without undefined mimeType or write races', async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-dup-import-'))
+  try {
+    const workspace = path.join(workDir, 'library')
+    const createRes = await handleToolCall('create_project', { name: 'Dup Import Test', workspace })
+    const created = JSON.parse(createRes.content[0].text)
+    const projectPath = created.projectPath
+
+    const dirA = path.join(workDir, 'copyA')
+    const dirB = path.join(workDir, 'copyB')
+    await fs.mkdir(dirA, { recursive: true })
+    await fs.mkdir(dirB, { recursive: true })
+    const fileA = path.join(dirA, 'tone.wav')
+    const fileB = path.join(dirB, 'tone.wav')
+
+    const { samples: s1, sampleRate: sr1 } = buildPulseSamples({ bpm: 120, durationSec: 1.0 })
+    const wav1 = encodeWavPcm16(s1, sr1, 1)
+    await fs.writeFile(fileA, wav1)
+    await fs.writeFile(fileB, wav1)
+    const fixedTime1 = new Date('2026-01-01T00:00:00.000Z')
+    await fs.utimes(fileA, fixedTime1, fixedTime1)
+    await fs.utimes(fileB, fixedTime1, fixedTime1)
+
+    // 1. Two identical copies of a brand-new clip in one batch.
+    const firstImport = JSON.parse(
+      (await handleToolCall('import_media', { projectPath, files: [fileA, fileB] })).content[0].text,
+    )
+    assert.equal(firstImport.media.length, 2)
+    assert.equal(firstImport.media[0].mediaId, firstImport.media[1].mediaId)
+    assert.equal(firstImport.media[0].mimeType, 'audio/wav')
+    assert.equal(firstImport.media[1].mimeType, 'audio/wav')
+    assert.ok(firstImport.media[0].durationSeconds > 0.5)
+    assert.ok(firstImport.media[1].durationSeconds > 0.5)
+    assert.equal(firstImport.media[0].alreadyInLibrary, false)
+    assert.equal(firstImport.media[1].alreadyInLibrary, true)
+    const mediaId = firstImport.media[0].mediaId
+
+    // 2. Modify both copies to a longer clip with identical updated size & mtime and re-import together.
+    const { samples: s2, sampleRate: sr2 } = buildPulseSamples({ bpm: 120, durationSec: 2.5 })
+    const wav2 = encodeWavPcm16(s2, sr2, 1)
+    await fs.writeFile(fileA, wav2)
+    await fs.writeFile(fileB, wav2)
+    const fixedTime2 = new Date('2026-01-02T00:00:00.000Z')
+    await fs.utimes(fileA, fixedTime2, fixedTime2)
+    await fs.utimes(fileB, fixedTime2, fixedTime2)
+
+    const secondImport = JSON.parse(
+      (await handleToolCall('import_media', { projectPath, files: [fileA, fileB] })).content[0].text,
+    )
+    assert.equal(secondImport.media.length, 2)
+    assert.equal(secondImport.media[0].mediaId, mediaId)
+    assert.equal(secondImport.media[1].mediaId, mediaId)
+    assert.equal(secondImport.media[0].mimeType, 'audio/wav')
+    assert.equal(secondImport.media[1].mimeType, 'audio/wav')
+    assert.equal(secondImport.media[0].refreshed, true)
+    assert.ok(secondImport.media[0].durationSeconds > 2.0)
+    assert.ok(secondImport.media[1].durationSeconds > 2.0)
+
+    const metaOnDisk = JSON.parse(
+      await fs.readFile(path.join(workspace, 'media', mediaId, 'metadata.json'), 'utf8'),
+    )
+    assert.equal(metaOnDisk.fileSize, wav2.length)
+    assert.equal(metaOnDisk.mimeType, 'audio/wav')
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true })
+  }
+})

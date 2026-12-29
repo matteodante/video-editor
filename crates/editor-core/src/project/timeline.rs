@@ -10,7 +10,7 @@ use crate::effects::{Effect, resolve_animated_effects};
 use crate::keyframes::ItemKeyframes;
 use crate::transitions::{participant_span, progress};
 use editor_types::property::PropertyId;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), ProjectError> {
     let tracks = &timeline.tracks;
@@ -20,6 +20,7 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
     let adjustments = &timeline.adjustments;
     let audio = &timeline.audio;
     let keyframes = &timeline.keyframes;
+    let track_by_id: HashMap<&str, &Track> = tracks.iter().map(|t| (t.id.as_str(), t)).collect();
     let placed = layers
         .iter()
         .map(|l| (&l.id, &l.track_id))
@@ -27,41 +28,50 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
         .chain(controllers.iter().map(|c| (&c.id, &c.track_id)))
         .chain(adjustments.iter().map(|a| (&a.id, &a.track_id)))
         .chain(audio.iter().map(|a| (&a.id, &a.track_id)));
-    let mut seen_item_ids = HashSet::new();
+    let total_placed =
+        layers.len() + masks.len() + controllers.len() + adjustments.len() + audio.len();
+    let mut seen_item_ids = HashSet::with_capacity(total_placed);
     for (id, track_id) in placed {
         if !seen_item_ids.insert(id.as_str()) {
             return Err(refuse(format!("{what} has duplicate item id `{id}`")));
         }
-        if !tracks.iter().any(|t| &t.id == track_id) {
+        if !track_by_id.contains_key(track_id.as_str()) {
             return Err(refuse(format!(
                 "the item `{id}` is on a track {what} does not have"
             )));
         }
     }
-    for (i, bus) in timeline.audio_buses.iter().enumerate() {
-        if timeline.audio_buses[..i].iter().any(|b| b.id == bus.id)
-            || tracks.iter().any(|t| t.id == bus.id)
-        {
-            return Err(refuse(format!(
-                "{what} has two mixer strips named `{}` (bus and track ids share one namespace)",
-                bus.id
-            )));
+    if !timeline.audio_buses.is_empty() {
+        let mut seen_bus_ids = HashSet::with_capacity(timeline.audio_buses.len());
+        for bus in &timeline.audio_buses {
+            if !seen_bus_ids.insert(bus.id.as_str()) || track_by_id.contains_key(bus.id.as_str()) {
+                return Err(refuse(format!(
+                    "{what} has two mixer strips named `{}` (bus and track ids share one namespace)",
+                    bus.id
+                )));
+            }
         }
     }
-    for (i, cam) in timeline.cameras.iter().enumerate() {
-        if timeline.cameras[..i].iter().any(|c| c.id == cam.id) {
-            return Err(refuse(format!(
-                "{what} has two 3D cameras named `{}`",
-                cam.id
-            )));
+    if timeline.cameras.len() > 1 {
+        let mut seen_cam_ids = HashSet::with_capacity(timeline.cameras.len());
+        for cam in &timeline.cameras {
+            if !seen_cam_ids.insert(cam.id.as_str()) {
+                return Err(refuse(format!(
+                    "{what} has two 3D cameras named `{}`",
+                    cam.id
+                )));
+            }
         }
     }
-    for (i, light) in timeline.lights.iter().enumerate() {
-        if timeline.lights[..i].iter().any(|l| l.id == light.id) {
-            return Err(refuse(format!(
-                "{what} has two 3D lights named `{}`",
-                light.id
-            )));
+    if timeline.lights.len() > 1 {
+        let mut seen_light_ids = HashSet::with_capacity(timeline.lights.len());
+        for light in &timeline.lights {
+            if !seen_light_ids.insert(light.id.as_str()) {
+                return Err(refuse(format!(
+                    "{what} has two 3D lights named `{}`",
+                    light.id
+                )));
+            }
         }
     }
     if !timeline.extrusions.is_empty() {
@@ -74,42 +84,49 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             }
         }
     }
-    let untracked =
-        |id: &str| adjustments.iter().any(|a| a.id == id) || audio.iter().any(|a| a.id == id);
-    let parents = layers
-        .iter()
-        .map(|l| (&l.id, &l.parent))
-        .chain(masks.iter().map(|m| (&m.id, &m.parent)))
-        .chain(controllers.iter().map(|c| (&c.id, &c.parent)));
-    for (child, binding) in parents {
-        let Some(parent) = binding.as_ref().and_then(|b| b.parent.as_deref()) else {
-            continue;
-        };
-        if untracked(parent) {
-            return Err(refuse(format!(
-                "the item `{child}` {what} has the parent `{parent}`, an item whose transform v2 does not read yet"
-            )));
+    if !adjustments.is_empty() || !audio.is_empty() {
+        let mut untracked_ids = HashSet::with_capacity(adjustments.len() + audio.len());
+        for a in adjustments {
+            untracked_ids.insert(a.id.as_str());
         }
-    }
-    for (id, k) in keyframes {
-        let read = k
-            .links
+        for a in audio {
+            untracked_ids.insert(a.id.as_str());
+        }
+        let parents = layers
             .iter()
-            .filter(|l| l.enabled)
-            .map(|l| l.source_item.clone())
-            .chain(
-                k.expressions
-                    .iter()
-                    .filter(|e| e.enabled)
-                    .flat_map(|e| e.references().items.iter())
-                    .filter(|(comp, _)| comp.is_none())
-                    .map(|(_, item)| item.clone()),
-            );
-        for source in read {
-            if untracked(&source) {
+            .map(|l| (&l.id, &l.parent))
+            .chain(masks.iter().map(|m| (&m.id, &m.parent)))
+            .chain(controllers.iter().map(|c| (&c.id, &c.parent)));
+        for (child, binding) in parents {
+            let Some(parent) = binding.as_ref().and_then(|b| b.parent.as_deref()) else {
+                continue;
+            };
+            if untracked_ids.contains(parent) {
                 return Err(refuse(format!(
-                    "the item `{id}` {what} reads the item `{source}` by a link or an expression, an item whose transform v2 does not read yet"
+                    "the item `{child}` {what} has the parent `{parent}`, an item whose transform v2 does not read yet"
                 )));
+            }
+        }
+        for (id, k) in keyframes {
+            for link in &k.links {
+                if link.enabled && untracked_ids.contains(link.source_item.as_str()) {
+                    return Err(refuse(format!(
+                        "the item `{id}` {what} reads the item `{}` by a link or an expression, an item whose transform v2 does not read yet",
+                        link.source_item
+                    )));
+                }
+            }
+            for expr in &k.expressions {
+                if !expr.enabled {
+                    continue;
+                }
+                for (comp, source) in &expr.references().items {
+                    if comp.is_none() && untracked_ids.contains(source.as_str()) {
+                        return Err(refuse(format!(
+                            "the item `{id}` {what} reads the item `{source}` by a link or an expression, an item whose transform v2 does not read yet"
+                        )));
+                    }
+                }
             }
         }
     }
@@ -124,7 +141,7 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             let non_constant = curve.keys.len() > 1
                 || (curve.keys[0].speed - clip.timing.speed.unwrap_or(1.0)).abs() > 1e-6;
             if non_constant {
-                let track = tracks.iter().find(|t| t.id == layer.track_id);
+                let track = track_by_id.get(layer.track_id.as_str()).copied();
                 let track_vol = track.map_or(0.0, |t| t.volume);
                 let track_muted = track.is_some_and(|t| t.muted);
                 let has_vol_kf = keyframes
@@ -560,9 +577,17 @@ impl Timeline {
 
     /// The layers another layer of this timeline shows through: they are not drawn themselves.
     pub fn track_matte_ids(&self) -> HashSet<&str> {
+        if !self.layers.iter().any(|l| l.track_matte.is_some()) {
+            return HashSet::new();
+        }
+        let layer_ids: HashSet<&str> = self.layers.iter().map(|l| l.id.as_str()).collect();
         self.layers
             .iter()
-            .filter_map(|l| self.track_matte_of(l).map(|(matte, _)| matte.id.as_str()))
+            .filter_map(|l| {
+                let matte = l.track_matte.as_ref()?;
+                (matte.layer_id != l.id && layer_ids.contains(matte.layer_id.as_str()))
+                    .then_some(matte.layer_id.as_str())
+            })
             .collect()
     }
 
@@ -575,95 +600,169 @@ impl Timeline {
     }
 
     fn draws_at_mode(&self, frame: i64, omit_guide_layers: bool) -> Vec<Draw<'_>> {
+        let mut tracks: Vec<&Track> = self.tracks.iter().filter(|t| t.visible).collect();
+        if tracks.is_empty() {
+            return Vec::new();
+        }
+        tracks.sort_by(|a, b| b.order.total_cmp(&a.order));
+        let track_idx_map: Option<HashMap<&str, usize>> = (tracks.len() > 16).then(|| {
+            tracks
+                .iter()
+                .enumerate()
+                .map(|(idx, t)| (t.id.as_str(), idx))
+                .collect()
+        });
+        let find_track_bucket = |track_id: &str| -> Option<usize> {
+            if let Some(map) = &track_idx_map {
+                map.get(track_id).copied()
+            } else {
+                tracks.iter().position(|t| t.id == track_id)
+            }
+        };
+
         let f = frame as f64;
-        let active: Vec<&crate::transitions::Window> = self
+        let candidate_windows: Vec<&crate::transitions::Window> = self
             .windows
             .iter()
-            .filter(|w| {
-                if !(f >= w.start_frame && f < w.end_frame) {
-                    return false;
-                }
-                let t = &self.transitions[w.transition];
-                let usable = |id: &str| {
-                    self.layers
-                        .iter()
-                        .find(|l| l.id == id)
-                        .is_some_and(|l| l.enabled && !(omit_guide_layers && l.is_guide))
-                };
-                usable(&t.left_clip_id) && usable(&t.right_clip_id)
-            })
+            .filter(|w| f >= w.start_frame && f < w.end_frame)
             .collect();
-        let taken = |id: &str| {
-            active.iter().any(|w| {
+
+        struct ResolvedActiveTransition<'a> {
+            window: &'a crate::transitions::Window,
+            transition: &'a crate::transitions::Transition,
+            track_order: f64,
+            left: &'a Layer,
+            right: &'a Layer,
+        }
+
+        let mut active_transitions: Vec<ResolvedActiveTransition<'_>> = Vec::new();
+        let mut taken: Vec<&str> = Vec::new();
+        if !candidate_windows.is_empty() {
+            let mut needed_ids: Vec<&str> = Vec::with_capacity(candidate_windows.len() * 2);
+            for w in &candidate_windows {
                 let t = &self.transitions[w.transition];
-                t.left_clip_id == id || t.right_clip_id == id
-            })
-        };
-        let order_of = |track_id: &str| {
-            self.tracks
-                .iter()
-                .find(|t| t.id == track_id)
-                .map_or(0.0, |t| t.order)
-        };
-        let mattes = self.track_matte_ids();
-        let mut tracks: Vec<&Track> = self.tracks.iter().filter(|t| t.visible).collect();
-        tracks.sort_by(|a, b| b.order.total_cmp(&a.order));
-        let mut draws = Vec::new();
-        for track in tracks {
-            draws.extend(
-                self.layers
+                needed_ids.push(t.left_clip_id.as_str());
+                needed_ids.push(t.right_clip_id.as_str());
+            }
+            let mut resolved_clips: HashMap<&str, &Layer> =
+                HashMap::with_capacity(needed_ids.len());
+            for l in &self.layers {
+                if needed_ids.contains(&l.id.as_str()) {
+                    resolved_clips.entry(l.id.as_str()).or_insert(l);
+                    if resolved_clips.len() == needed_ids.len() {
+                        break;
+                    }
+                }
+            }
+            let usable = |id: &str| -> Option<&Layer> {
+                resolved_clips
+                    .get(id)
+                    .copied()
+                    .filter(|l| l.enabled && !(omit_guide_layers && l.is_guide))
+            };
+            let order_of = |track_id: &str| {
+                self.tracks
                     .iter()
-                    .filter(|l| {
-                        l.enabled
-                            && l.track_id == track.id
-                            && !mattes.contains(l.id.as_str())
-                            && !(omit_guide_layers && l.is_guide)
-                            && frame >= l.from
-                            && frame < l.from + l.duration_in_frames
-                            && !taken(&l.id)
-                    })
-                    .map(Draw::Layer),
-            );
-            for w in &active {
+                    .find(|t| t.id == track_id)
+                    .map_or(0.0, |t| t.order)
+            };
+            for w in candidate_windows {
                 let t = &self.transitions[w.transition];
-                if order_of(&t.track_id) != track.order {
+                if let (Some(left), Some(right)) =
+                    (usable(&t.left_clip_id), usable(&t.right_clip_id))
+                {
+                    taken.push(left.id.as_str());
+                    taken.push(right.id.as_str());
+                    active_transitions.push(ResolvedActiveTransition {
+                        window: w,
+                        transition: t,
+                        track_order: order_of(&t.track_id),
+                        left,
+                        right,
+                    });
+                }
+            }
+        }
+        let taken_set: Option<HashSet<&str>> =
+            (taken.len() > 8).then(|| taken.iter().copied().collect());
+        let is_taken = |id: &str| -> bool {
+            if let Some(set) = &taken_set {
+                set.contains(id)
+            } else {
+                taken.contains(&id)
+            }
+        };
+
+        let mattes = self.track_matte_ids();
+        let mut layer_buckets: Vec<Vec<&Layer>> = vec![Vec::new(); tracks.len()];
+        for l in &self.layers {
+            if !l.enabled
+                || (omit_guide_layers && l.is_guide)
+                || frame < l.from
+                || frame >= l.from + l.duration_in_frames
+            {
+                continue;
+            }
+            if !mattes.is_empty() && mattes.contains(l.id.as_str()) {
+                continue;
+            }
+            if !taken.is_empty() && is_taken(l.id.as_str()) {
+                continue;
+            }
+            if let Some(bucket_idx) = find_track_bucket(l.track_id.as_str()) {
+                layer_buckets[bucket_idx].push(l);
+            }
+        }
+
+        let adj_buckets: Vec<Vec<&AdjustmentLayer>> = if self.adjustments.is_empty() {
+            Vec::new()
+        } else {
+            let mut buckets = vec![Vec::new(); tracks.len()];
+            for a in &self.adjustments {
+                if !a.enabled || frame < a.from || frame >= a.from + a.duration_in_frames {
                     continue;
                 }
-                let participant = |id: &str| {
-                    let clip = self.layers.iter().find(|l| l.id == id)?;
-                    if !clip.enabled || (omit_guide_layers && clip.is_guide) {
-                        return None;
-                    }
-                    let (span_from, span_duration) =
-                        participant_span((clip.from as f64, clip.duration_in_frames as f64), w);
-                    Some((clip.clone(), (span_from as i64, span_duration as i64)))
-                };
-                let (Some((left, left_span)), Some((right, right_span))) =
-                    (participant(&t.left_clip_id), participant(&t.right_clip_id))
-                else {
-                    continue;
-                };
-                draws.push(Draw::Transition(Box::new(TransitionDraw {
-                    transition: t,
-                    window: w,
-                    left,
-                    right,
-                    left_span,
-                    right_span,
-                    progress: progress(f - w.start_frame, w.duration_in_frames, t.timing),
-                })));
+                if let Some(bucket_idx) = find_track_bucket(a.track_id.as_str()) {
+                    buckets[bucket_idx].push(a);
+                }
             }
-            draws.extend(
-                self.adjustments
-                    .iter()
-                    .filter(|a| {
-                        a.enabled
-                            && a.track_id == track.id
-                            && frame >= a.from
-                            && frame < a.from + a.duration_in_frames
-                    })
-                    .map(Draw::Adjustment),
-            );
+            buckets
+        };
+
+        let mut draws = Vec::new();
+        for (t_idx, track) in tracks.iter().enumerate() {
+            draws.extend(layer_buckets[t_idx].iter().copied().map(Draw::Layer));
+            if !active_transitions.is_empty() {
+                for act in &active_transitions {
+                    if act.track_order != track.order {
+                        continue;
+                    }
+                    let (ls_from, ls_dur) = participant_span(
+                        (act.left.from as f64, act.left.duration_in_frames as f64),
+                        act.window,
+                    );
+                    let (rs_from, rs_dur) = participant_span(
+                        (act.right.from as f64, act.right.duration_in_frames as f64),
+                        act.window,
+                    );
+                    draws.push(Draw::Transition(Box::new(TransitionDraw {
+                        transition: act.transition,
+                        window: act.window,
+                        left: act.left.clone(),
+                        right: act.right.clone(),
+                        left_span: (ls_from as i64, ls_dur as i64),
+                        right_span: (rs_from as i64, rs_dur as i64),
+                        progress: progress(
+                            f - act.window.start_frame,
+                            act.window.duration_in_frames,
+                            act.transition.timing,
+                        ),
+                    })));
+                }
+            }
+            if !adj_buckets.is_empty() {
+                draws.extend(adj_buckets[t_idx].iter().copied().map(Draw::Adjustment));
+            }
         }
         draws
     }

@@ -481,7 +481,7 @@ pub(super) fn exec(
                 }
             }
             tl.scene_3d = next;
-            delta.changes.push(ChangeKind::Effects);
+            delta.changes.push(ChangeKind::Metadata);
             Ok(InverseOp::RestoreScene3dSettings(Box::new(
                 Scene3dSettingsUndo::RestoreScene3dSettings {
                     composition_id: composition_id.clone(),
@@ -568,7 +568,7 @@ pub(super) fn apply_inverse(
             Ok(SessionDelta::with_changes(
                 delta_command,
                 composition_id.clone(),
-                vec![ChangeKind::Effects],
+                vec![ChangeKind::Metadata],
                 Vec::new(),
             ))
         }

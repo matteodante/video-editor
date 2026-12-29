@@ -90,6 +90,7 @@ fn execute_with_depth(
                 steps,
             };
             if depth == 0
+                && command_needs_timeline_validation(cmd)
                 && let Err(err) = validate_command_result(project, cmd, &inv)
             {
                 *project = project_snapshot;
@@ -218,12 +219,153 @@ fn execute_with_depth(
         | Command::FlattenMulticam { .. } => multicam::exec(project, cmd, &mut delta)?,
     };
     if depth == 0
+        && command_needs_timeline_validation(cmd)
         && let Err(err) = validate_command_result(project, cmd, &inv)
     {
         let _ = apply_inverse(project, &inv, &delta.command);
         return Err(err);
     }
     Ok((inv, delta))
+}
+
+/// Returns `false` only for strictly parametric commands proven incapable of violating any
+/// invariant enforced by `validate_timeline` or `refuse_cycles` (item/track/bus/camera/light ID
+/// uniqueness, valid `track_id`, orphan 3D extrusions, untracked parent/link/expression targets,
+/// unmuted `speedCurve` audio, non-negative non-empty markers, and composition acyclicity).
+///
+/// Uses an exhaustive `match` (no wildcard) so any future `Command` variant must be classified
+/// explicitly.
+pub(crate) fn command_needs_timeline_validation(cmd: &Command) -> bool {
+    match cmd {
+        // Strictly parametric per-item visual / effect / style / transition / 3D / text / mixer
+        // tweaks that cannot add/remove/re-ID entities, alter track membership, change parent or
+        // link/expression targets, modify `speedCurve` or mute/volume audio state, or touch markers.
+        Command::SetTransform { .. }
+        | Command::SetCrop { .. }
+        | Command::SetFit { .. }
+        | Command::SetGuide { .. }
+        | Command::SetItemEnabled { .. }
+        | Command::SetBlendMode { .. }
+        | Command::SetMotionBlur { .. }
+        | Command::AddEffect { .. }
+        | Command::RemoveEffect { .. }
+        | Command::UpdateEffectParam { .. }
+        | Command::SetEffectEnabled { .. }
+        | Command::ReorderEffects { .. }
+        | Command::SetItemEffects { .. }
+        | Command::SetMaskExpansion { .. }
+        | Command::SetMaskBooleanMode { .. }
+        | Command::AddLayerStyle { .. }
+        | Command::RemoveLayerStyle { .. }
+        | Command::UpdateTransition { .. }
+        | Command::RemovePropertyLink { .. }
+        | Command::RemovePropertyExpression { .. }
+        | Command::SetTimeRemap { .. }
+        | Command::SetProjectMetadata { .. }
+        | Command::SetAudioBusState { .. }
+        | Command::SetMediaPath { .. }
+        | Command::RemoveMediaPath { .. }
+        | Command::SetTimelineInOut { .. }
+        | Command::SetUiMeta { .. }
+        | Command::SetAudioSend { .. }
+        | Command::RemoveAudioSend { .. }
+        | Command::SetAutomation { .. }
+        | Command::RecordAutomation { .. }
+        | Command::SetStripDsp { .. }
+        | Command::UpdateStripDsp { .. }
+        | Command::BypassStripDsp { .. }
+        | Command::ReorderStripDsp { .. }
+        | Command::NormalizeStripLoudness { .. }
+        | Command::AddAudioPlugin { .. }
+        | Command::RemoveAudioPlugin { .. }
+        | Command::BypassAudioPlugin { .. }
+        | Command::SetAudioPluginParam { .. }
+        | Command::ReorderAudioPlugins { .. }
+        | Command::SetExpressionControl { .. }
+        | Command::RemoveExpressionControl { .. }
+        | Command::SetCompositionControls { .. }
+        | Command::SetCompositionControlOverride { .. }
+        | Command::AddTextAnimator { .. }
+        | Command::RemoveTextAnimator { .. }
+        | Command::SetTextAnimators { .. }
+        | Command::SetTextPath { .. }
+        | Command::SetLayer3d { .. }
+        | Command::SetTransform3d { .. }
+        | Command::UpdateCamera { .. }
+        | Command::SteerCamera { .. }
+        | Command::UpdateLight3d { .. }
+        | Command::SetScene3dSettings { .. }
+        | Command::SetMaterial3d { .. } => false,
+
+        // Volume keyframes and track/strip mute/volume affect the speedCurve unmuted-audio invariant.
+        Command::SetKeyframe { property, .. }
+        | Command::RemoveKeyframe { property, .. }
+        | Command::ClearKeyframeLane { property, .. } => property.eq_ignore_ascii_case("volume"),
+        Command::UpdateTrack { muted, volume, .. }
+        | Command::UpdateMixerStrip { muted, volume, .. } => muted.is_some() || volume.is_some(),
+
+        Command::Batch { commands, .. } => commands.iter().any(command_needs_timeline_validation),
+
+        // All structural, topology, parent/link/expression, marker, extrusion, speed-curve,
+        // editorial, tracking, composition, and multicam commands run full invariant validation.
+        Command::AddTrack { .. }
+        | Command::RemoveTrack { .. }
+        | Command::AddLayer { .. }
+        | Command::RemoveItem { .. }
+        | Command::MoveItem { .. }
+        | Command::TrimItem { .. }
+        | Command::SplitClip { .. }
+        | Command::RippleDelete { .. }
+        | Command::AddTransition { .. }
+        | Command::RemoveTransition { .. }
+        | Command::SetTracks { .. }
+        | Command::InsertItems { .. }
+        | Command::PatchItems { .. }
+        | Command::RemoveItems { .. }
+        | Command::MoveItems { .. }
+        | Command::DuplicateItems { .. }
+        | Command::SetItemKeyframes { .. }
+        | Command::SetPropertyLink { .. }
+        | Command::SetPropertyExpression { .. }
+        | Command::CreateComposition { .. }
+        | Command::DeleteComposition { .. }
+        | Command::UpdateComposition { .. }
+        | Command::UpsertComposition { .. }
+        | Command::SetMarkers { .. }
+        | Command::AddAudioBus { .. }
+        | Command::RemoveAudioBus { .. }
+        | Command::MapClipChannels { .. }
+        | Command::DeleteSourceRanges { .. }
+        | Command::ImportTemplatePackage { .. }
+        | Command::InsertEdit(_)
+        | Command::OverwriteEdit(_)
+        | Command::RippleTrim { .. }
+        | Command::RollTrim { .. }
+        | Command::SlipTrim { .. }
+        | Command::SlideTrim { .. }
+        | Command::SplitItems { .. }
+        | Command::EdgeTrim { .. }
+        | Command::InsertFreezeFrame { .. }
+        | Command::JoinItems { .. }
+        | Command::RateStretch { .. }
+        | Command::SetSpeedCurve { .. }
+        | Command::RippleDeleteItems { .. }
+        | Command::CloseGap { .. }
+        | Command::ApplyPointTrack { .. }
+        | Command::ApplyPlanarTrack { .. }
+        | Command::ApplyMaskTrack { .. }
+        | Command::AddCamera { .. }
+        | Command::RemoveCamera { .. }
+        | Command::AddNull3d { .. }
+        | Command::AddLight3d { .. }
+        | Command::RemoveLight3d { .. }
+        | Command::SetExtrusion { .. }
+        | Command::AddGltfModel { .. }
+        | Command::ApplyCameraSolve { .. }
+        | Command::CreateMulticamSequence { .. }
+        | Command::SwitchMulticamAngle { .. }
+        | Command::FlattenMulticam { .. } => true,
+    }
 }
 
 fn push_unique_scope(scopes: &mut Vec<Option<String>>, scope: Option<&str>) {

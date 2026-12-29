@@ -6,9 +6,10 @@ use super::patch::{
     ShadowRemovalMap, finalize_saved_project_json, merge_non_engine_metadata,
     merge_non_engine_metadata_overlay,
 };
+use super::read::from_value;
 use super::write::project_to_value;
 use crate::commands::SessionError;
-use crate::project::Project;
+use crate::project::{Project, ProjectError, refuse};
 use crate::ui_meta::{
     CompositionDisplayMeta, EnvelopeTimestamp, ExtensionOverlayMap, ItemDisplayMeta, OverlayEntry,
     ProjectEnvelopeMeta, SessionUiMeta, TimelineInOutMeta, TrackDisplayMeta,
@@ -87,10 +88,40 @@ const ENGINE_CORE_ITEM_ROOT_KEYS: &[&str] = &[
     "metadata",
 ];
 
-pub(crate) fn extract_ui_meta_from_project_json(json_str: &str) -> SessionUiMeta {
-    let Ok(root) = serde_json::from_str::<Value>(json_str) else {
-        return SessionUiMeta::default();
-    };
+/// A parsed schema 2.1 JSON document kept opaque so callers outside `project::io` can parse
+/// `project.json` once and reuse the DOM for `revision`, `Project`, `ShadowRemovalMap`,
+/// `SessionUiMeta`, and `saved_project_json` without re-parsing raw JSON text.
+pub struct ParsedProjectDocument(Value);
+
+impl ParsedProjectDocument {
+    pub fn parse(json: &str) -> Result<Self, ProjectError> {
+        let root: Value =
+            serde_json::from_str(json).map_err(|e| refuse(format!("not JSON: {e}")))?;
+        Ok(Self(root))
+    }
+
+    pub fn revision(&self) -> Option<u64> {
+        self.0.get("revision").and_then(Value::as_u64)
+    }
+
+    pub(crate) fn parse_project(&self) -> Result<Project, ProjectError> {
+        from_value(&self.0)
+    }
+
+    pub(crate) fn extract_shadow_removals(&self) -> ShadowRemovalMap {
+        ShadowRemovalMap::from_value(&self.0)
+    }
+
+    pub(crate) fn extract_ui_meta(&self) -> SessionUiMeta {
+        extract_ui_meta_from_value(&self.0)
+    }
+
+    pub(crate) fn as_value(&self) -> &Value {
+        &self.0
+    }
+}
+
+pub(crate) fn extract_ui_meta_from_value(root: &Value) -> SessionUiMeta {
     let Some(root_obj) = root.as_object() else {
         return SessionUiMeta::default();
     };
@@ -259,9 +290,30 @@ pub(crate) fn save_session_project_json(
     editor: Option<&str>,
     revision: u64,
 ) -> Result<String, String> {
+    let prior_parsed = prior.and_then(|text| serde_json::from_str::<Value>(text).ok());
+    save_session_project_json_with_prior_value(
+        project,
+        shadow_removals,
+        ui_meta,
+        overlays,
+        prior_parsed.as_ref(),
+        editor,
+        revision,
+    )
+}
+
+pub(crate) fn save_session_project_json_with_prior_value(
+    project: &Project,
+    shadow_removals: &ShadowRemovalMap,
+    ui_meta: &SessionUiMeta,
+    overlays: &ExtensionOverlayMap,
+    prior_val: Option<&Value>,
+    editor: Option<&str>,
+    revision: u64,
+) -> Result<String, String> {
     let mut out = serialize_session_project_value(project, shadow_removals, ui_meta, overlays);
-    if let Some(prior_val) = prior.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
-        merge_non_engine_metadata(&mut out, &prior_val);
+    if let Some(prior_val) = prior_val {
+        merge_non_engine_metadata(&mut out, prior_val);
         apply_ui_meta(&mut out, ui_meta, true);
         apply_extension_overlays(&mut out, overlays);
     }
@@ -547,26 +599,7 @@ fn apply_timeline_meta(
                 continue;
             };
             item_ids.insert(id.clone());
-            let Some(imeta) = ui_meta.items.get(&(scope.clone(), id)) else {
-                continue;
-            };
-            if let Some(label) = &imeta.label {
-                obj.insert("label".into(), Value::String(label.clone()));
-            }
-            if let Some(dur) = imeta.source_duration
-                && !obj.contains_key("sourceDuration")
-                && matches!(
-                    obj.get("type").and_then(Value::as_str),
-                    Some("audio" | "composition")
-                )
-            {
-                obj.insert("sourceDuration".into(), f64_to_json_number(dur));
-            }
-            if let Some(raw_caps) = &imeta.transcript_captions_json
-                && let Ok(parsed) = serde_json::from_str::<Value>(raw_caps)
-            {
-                obj.insert("transcriptCaptions".into(), parsed);
-            }
+            apply_single_item_ui_meta(obj, comp_id, &id, ui_meta);
         }
     }
     let mut sep_map = Map::new();
@@ -630,35 +663,78 @@ fn apply_timeline_extension_overlays(
         let Some(id) = obj.get("id").and_then(Value::as_str).map(str::to_owned) else {
             continue;
         };
-        for (key, entry) in overlays.overlays_for_item(comp_id, &id) {
-            let path: Vec<&str> = key.split('.').collect();
-            match entry {
-                OverlayEntry::Cleared => {
-                    remove_nested_path(obj, &path);
-                }
-                OverlayEntry::Set(raw_json) => {
-                    let Ok(mut val) = serde_json::from_str::<Value>(raw_json) else {
-                        continue;
-                    };
-                    if key == "shadowRemoval.pending"
-                        && let Some(arr) = val.as_array_mut()
-                    {
-                        let settled = settled_shadow_job_ids(obj);
-                        if !settled.is_empty() {
-                            arr.retain(|entry| {
-                                entry
-                                    .get("jobId")
-                                    .and_then(Value::as_str)
-                                    .is_none_or(|jid| !settled.contains(jid))
-                            });
-                        }
-                        if arr.is_empty() {
-                            remove_nested_path(obj, &path);
-                            continue;
-                        }
+        apply_single_item_extension_overlays(obj, comp_id, &id, overlays);
+    }
+}
+
+pub(super) fn apply_single_item_ui_meta(
+    obj: &mut Map<String, Value>,
+    comp_id: Option<&str>,
+    id: &str,
+    ui_meta: &SessionUiMeta,
+) {
+    let Some(imeta) = ui_meta
+        .items
+        .get(&(comp_id.map(str::to_owned), id.to_owned()))
+    else {
+        return;
+    };
+    if let Some(label) = &imeta.label {
+        obj.insert("label".into(), Value::String(label.clone()));
+    }
+    if let Some(dur) = imeta.source_duration
+        && !obj.contains_key("sourceDuration")
+        && matches!(
+            obj.get("type").and_then(Value::as_str),
+            Some("audio" | "composition")
+        )
+    {
+        obj.insert("sourceDuration".into(), f64_to_json_number(dur));
+    }
+    if let Some(raw_caps) = &imeta.transcript_captions_json
+        && let Ok(parsed) = serde_json::from_str::<Value>(raw_caps)
+    {
+        obj.insert("transcriptCaptions".into(), parsed);
+    }
+}
+
+pub(super) fn apply_single_item_extension_overlays(
+    obj: &mut Map<String, Value>,
+    comp_id: Option<&str>,
+    id: &str,
+    overlays: &ExtensionOverlayMap,
+) {
+    if overlays.is_empty() {
+        return;
+    }
+    for (key, entry) in overlays.overlays_for_item(comp_id, id) {
+        let path: Vec<&str> = key.split('.').collect();
+        match entry {
+            OverlayEntry::Cleared => {
+                remove_nested_path(obj, &path);
+            }
+            OverlayEntry::Set(raw_json) => {
+                let Ok(mut val) = serde_json::from_str::<Value>(raw_json) else {
+                    continue;
+                };
+                if key == "shadowRemoval.pending"
+                    && let Some(arr) = val.as_array_mut()
+                {
+                    let settled = settled_shadow_job_ids(obj);
+                    if !settled.is_empty() {
+                        arr.retain(|entry| {
+                            entry
+                                .get("jobId")
+                                .and_then(Value::as_str)
+                                .is_none_or(|jid| !settled.contains(jid))
+                        });
                     }
-                    set_nested_path(obj, &path, val);
+                    if arr.is_empty() {
+                        remove_nested_path(obj, &path);
+                        continue;
+                    }
                 }
+                set_nested_path(obj, &path, val);
             }
         }
     }

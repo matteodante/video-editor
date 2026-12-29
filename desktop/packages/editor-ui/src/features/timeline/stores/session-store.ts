@@ -22,8 +22,6 @@ import {
 } from './session-projection'
 import { notifyRefusedChange } from './session-refusal'
 import { i18n } from '@/i18n'
-import { seedSplitCuts } from './display-meta-seed'
-import { useItemsStore } from './items-store'
 import {
   ROOT_HISTORY_CONTEXT,
   TimelineSessionUnsettledError,
@@ -37,6 +35,7 @@ import {
 import {
   activeCompositionArg,
   applyMarkerInOutSnapshot,
+  buildSplitOriginSeed,
   captureMarkerInOutSnapshot,
   captureInsertProjectionGuard,
   shouldDropAfterRefusal,
@@ -50,6 +49,7 @@ import {
   sameMarkerInOut,
   seedDisplayMeta,
   syncEntriesToEngineDepth,
+  tryProjectDeltaPatchToStores,
 } from './session-store-helpers'
 import { createSessionLifecycleActions } from './session-store-lifecycle'
 import { createSessionHistoryActions } from './session-store-history'
@@ -347,10 +347,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
 
       const resolvedMedia =
         options?.media ??
-        (() => {
-          const snap = buildCanonicalProjectSnapshot()
-          return snap?.media && Object.keys(snap.media).length > 0 ? snap.media : undefined
-        })()
+        (optimisticDoc?.media && Object.keys(optimisticDoc.media).length > 0
+          ? optimisticDoc.media
+          : undefined)
       const afterCommitUi =
         options?.afterCommitUi || trackUiCompanion
           ? () => {
@@ -535,16 +534,23 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
       const entry = pushLabelEntry(entryMeta)
       const leftRedo = get().redoEntries
       if (seed) set((state) => ({ displayMeta: seedDisplayMeta(state.displayMeta, seed) }))
-      if (!bridge) {
-        if (afterCommitUi || uiCompanionUndoRedo) {
-          const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
-          afterCommitUi?.()
-          entry.uiCompanion = {
-            before,
-            after: captureMarkerInOutSnapshot(),
-            ...(uiCompanionUndoRedo ?? {}),
-          }
+      const applyDispatchUiCompanion = (mergeMeta: boolean) => {
+        if (!afterCommitUi && !uiCompanionUndoRedo) return
+        const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
+        afterCommitUi?.()
+        entry.uiCompanion = {
+          before,
+          after: captureMarkerInOutSnapshot(),
+          ...(uiCompanionUndoRedo ?? {}),
         }
+        if (mergeMeta) {
+          set((state) => ({
+            displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
+          }))
+        }
+      }
+      if (!bridge) {
+        applyDispatchUiCompanion(false)
         set((state) => ({ revision: state.revision + 1 }))
         return null
       }
@@ -594,52 +600,45 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
           if (tracksAuthoritative) runtime.authoritativeAppliedSeq += 1
           runtime.lastAcceptedDoc = null
           runtime.projectionStale = true
-          if (delta.splitOrigins && delta.splitOrigins.length > 0) {
-            const autoSeed = {
-              itemsById: seedSplitCuts(
-                useItemsStore.getState().items,
-                delta.splitOrigins.map(([itemId, newItemId]) => ({ itemId, newItemId })),
-              ),
-            }
-            set((state) => ({
-              revision: Math.max(state.revision, delta.revision),
-              displayMeta: seedDisplayMeta(state.displayMeta, autoSeed),
-            }))
-          } else {
-            set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
-          }
-          if (afterCommitUi || uiCompanionUndoRedo) {
-            const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
-            afterCommitUi?.()
-            entry.uiCompanion = {
-              before,
-              after: captureMarkerInOutSnapshot(),
-              ...(uiCompanionUndoRedo ?? {}),
-            }
-            set((state) => ({
-              displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
-            }))
-          }
+          const autoSeed = buildSplitOriginSeed(delta)
+          set((state) => ({
+            revision: Math.max(state.revision, delta.revision),
+            ...(autoSeed ? { displayMeta: seedDisplayMeta(state.displayMeta, autoSeed) } : {}),
+          }))
+          applyDispatchUiCompanion(true)
           return delta
         }
         runtime.lastAcceptedRevision = delta.revision
         if (tracksAuthoritative) runtime.authoritativeAppliedSeq += 1
         const seqAfterApply = runtime.authoritativeAppliedSeq
-        if (delta.splitOrigins && delta.splitOrigins.length > 0) {
-          const autoSeed = {
-            itemsById: seedSplitCuts(
-              useItemsStore.getState().items,
-              delta.splitOrigins.map(([itemId, newItemId]) => ({ itemId, newItemId })),
-            ),
-          }
-          set((state) => ({
-            revision: Math.max(state.revision, delta.revision),
-            displayMeta: seedDisplayMeta(state.displayMeta, autoSeed),
-          }))
-        } else {
-          set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
-        }
+        const autoSeed = buildSplitOriginSeed(delta)
+        set((state) => ({
+          revision: Math.max(state.revision, delta.revision),
+          ...(autoSeed ? { displayMeta: seedDisplayMeta(state.displayMeta, autoSeed) } : {}),
+        }))
         if (runtime.mutationEpoch === cmdEpoch && get().transactionDepth === 0) {
+          const preProjBaseline = capturePlayheadShorteningBaseline()
+          const currentMeta = get().displayMeta
+          const fast = !runtime.projectionStale
+            ? tryProjectDeltaPatchToStores(delta, currentMeta, runtime.lastAcceptedDoc)
+            : null
+          if (fast) {
+            clampPlayheadAfterShortening(preProjBaseline)
+            applyDispatchUiCompanion(false)
+            markProjectionCurrent(runtime)
+            runtime.lastAcceptedDoc = fast.doc
+            runtime.lastProjectedRevision = delta.revision
+            runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterApply)
+            const hasUiCompanion = Boolean(afterCommitUi || uiCompanionUndoRedo)
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: fast.doc,
+              displayMeta: hasUiCompanion
+                ? mergeDisplayMeta(fast.displayMeta, captureUiDisplayMeta())
+                : fast.displayMeta,
+            })
+            return delta
+          }
           let json: string
           try {
             json = await bridge.projectJson()
@@ -660,18 +659,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
             runtime.recoveryEpoch !== startRecoveryEpoch ||
             get().transactionDepth > 0
           ) {
-            if (afterCommitUi || uiCompanionUndoRedo) {
-              const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
-              afterCommitUi?.()
-              entry.uiCompanion = {
-                before,
-                after: captureMarkerInOutSnapshot(),
-                ...(uiCompanionUndoRedo ?? {}),
-              }
-              set((state) => ({
-                displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
-              }))
-            }
+            applyDispatchUiCompanion(true)
             runtime.projectionStale = true
             try {
               runtime.lastAcceptedDoc = JSON.parse(json) as CanonicalProjectDoc
@@ -681,19 +669,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
             return delta
           }
           try {
-            const currentMeta = get().displayMeta
-            const preProjBaseline = capturePlayheadShorteningBaseline()
-            const projected = projectSessionOrThrow(json, currentMeta)
+            const projected = projectSessionOrThrow(json, get().displayMeta)
             clampPlayheadAfterShortening(preProjBaseline)
-            if (afterCommitUi || uiCompanionUndoRedo) {
-              const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
-              afterCommitUi?.()
-              entry.uiCompanion = {
-                before,
-                after: captureMarkerInOutSnapshot(),
-                ...(uiCompanionUndoRedo ?? {}),
-              }
-            }
+            applyDispatchUiCompanion(false)
             markProjectionCurrent(runtime)
             runtime.lastAcceptedDoc = projected
             runtime.lastProjectedRevision = delta.revision
@@ -701,7 +679,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
-              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+              displayMeta: mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta()),
             })
           } catch (projErr) {
             // The command applied in the engine; keep the undo step and mark projection stale.
@@ -710,18 +688,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
             throw markPostCommitError(projErr)
           }
         } else {
-          if (afterCommitUi || uiCompanionUndoRedo) {
-            const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
-            afterCommitUi?.()
-            entry.uiCompanion = {
-              before,
-              after: captureMarkerInOutSnapshot(),
-              ...(uiCompanionUndoRedo ?? {}),
-            }
-            set((state) => ({
-              displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
-            }))
-          }
+          applyDispatchUiCompanion(true)
           // A newer mutation started while the session applied this command; snapshot the engine
           // doc and mark projection stale so the queue tail re-projects.
           runtime.projectionStale = true

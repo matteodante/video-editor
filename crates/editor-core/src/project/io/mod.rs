@@ -1,4 +1,5 @@
 mod audio;
+mod delta_patch;
 mod helpers;
 mod items;
 mod keyframes;
@@ -17,6 +18,7 @@ mod write;
 mod tests;
 
 pub(crate) use audio::parse_audio_eq_json;
+pub(crate) use delta_patch::serialize_session_delta_patch;
 pub(crate) use helpers::hex_colour_alpha;
 pub(crate) use keyframes::expressible;
 pub use keyframes::{
@@ -40,9 +42,10 @@ pub(crate) use read::{
 pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
 pub use templates::{TEMPLATE_PACKAGE_FORMAT, parse_template_package, template_package_to_json};
 pub use text_shape::parse_text_motion_json;
+pub use ui_meta_io::ParsedProjectDocument;
 pub(crate) use ui_meta_io::{
-    extract_ui_meta_from_project_json, save_session_project_json, serialize_session_project,
-    validate_extension_overlay,
+    save_session_project_json, save_session_project_json_with_prior_value,
+    serialize_session_project, validate_extension_overlay,
 };
 pub(crate) use ui_meta_patch::{
     apply_set_ui_meta, update_ui_meta_from_composition_json, update_ui_meta_from_imported_template,

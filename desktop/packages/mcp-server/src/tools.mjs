@@ -1,10 +1,11 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { findBeatModel } from './beat-model.mjs'
 import { LIBRARY_TOOLS, handleLibraryCall, readOpenProjectPid } from './library.mjs'
@@ -136,6 +137,220 @@ function parseCliStructuredError(err) {
   return new Error(rawStderr || (err instanceof Error ? err.message : String(err)))
 }
 
+const WORKER_IDLE_TIMEOUT_MS = 15_000
+const WORKER_READY_TIMEOUT_MS = 5_000
+const applyWorkers = new Map()
+const unsupportedWorkerBins = new Set()
+let workerExitHookRegistered = false
+
+class ApplyWorkerClient {
+  constructor(cli) {
+    this.cli = cli
+    this.child = null
+    this.rl = null
+    this.nextId = 1
+    this.pending = null
+    this.queue = Promise.resolve()
+    this.idleTimer = null
+    this.readyPromise = null
+    this.closed = false
+    this.everReady = false
+  }
+
+  _clearIdle() {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+  }
+
+  _scheduleIdle() {
+    this._clearIdle()
+    if (!this.child || this.pending) return
+    this.child.unref?.()
+    this.child.stdout?.unref?.()
+    this.idleTimer = setTimeout(() => {
+      this.close()
+    }, WORKER_IDLE_TIMEOUT_MS)
+    this.idleTimer.unref?.()
+  }
+
+  _ensureStarted() {
+    if (this.child && !this.closed && this.readyPromise) return this.readyPromise
+    this.closed = false
+    const { file, finalArgs, env } = resolveCliSpawnConfig(this.cli, ['apply-worker'])
+    const child = spawn(file, finalArgs, {
+      env,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
+    })
+    this.child = child
+    this.everReady = false
+    const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity })
+    this.rl = rl
+
+    let readySettled = false
+    let resolveReady
+    let rejectReady
+    this.readyPromise = new Promise((resolve, reject) => {
+      resolveReady = resolve
+      rejectReady = reject
+    })
+
+    const readyTimer = setTimeout(() => {
+      if (!readySettled) {
+        readySettled = true
+        this.close()
+        rejectReady(new Error('WORKER_UNSUPPORTED'))
+      }
+    }, WORKER_READY_TIMEOUT_MS)
+    readyTimer.unref?.()
+
+    rl.on('line', (line) => {
+      const trimmed = line.trim()
+      if (!trimmed) return
+      let parsed
+      try {
+        parsed = JSON.parse(trimmed)
+      } catch {
+        return
+      }
+      if (!this.everReady) {
+        if (parsed && parsed.ready === true) {
+          this.everReady = true
+          clearTimeout(readyTimer)
+          if (!readySettled) {
+            readySettled = true
+            resolveReady()
+          }
+          return
+        }
+        clearTimeout(readyTimer)
+        if (!readySettled) {
+          readySettled = true
+          this.close()
+          rejectReady(new Error('WORKER_UNSUPPORTED'))
+        }
+        return
+      }
+      if (this.pending && parsed.id === this.pending.id) {
+        const current = this.pending
+        this.pending = null
+        current.resolve(parsed)
+      }
+    })
+
+    const handleDisconnect = (reason) => {
+      clearTimeout(readyTimer)
+      this._clearIdle()
+      this.closed = true
+      if (this.child === child) {
+        this.child = null
+        this.rl = null
+        this.readyPromise = null
+      }
+      if (!readySettled) {
+        readySettled = true
+        rejectReady(new Error(this.everReady ? reason : 'WORKER_UNSUPPORTED'))
+      }
+      if (this.pending) {
+        const current = this.pending
+        this.pending = null
+        current.reject(new Error(reason))
+      }
+    }
+
+    child.once('error', (err) => handleDisconnect(err.message || 'apply-worker spawn error'))
+    child.once('exit', (code, signal) =>
+      handleDisconnect(`apply-worker exited unexpectedly (${code ?? signal ?? 'closed'})`),
+    )
+    return this.readyPromise
+  }
+
+  request(payload) {
+    const task = async () => {
+      this._clearIdle()
+      try {
+        await this._ensureStarted()
+      } catch (err) {
+        if (err instanceof Error && err.message === 'WORKER_UNSUPPORTED') {
+          return { unsupported: true }
+        }
+        throw err
+      }
+      if (!this.child || !this.child.stdin || this.child.stdin.destroyed) {
+        return { unsupported: true }
+      }
+      this.child.ref?.()
+      this.child.stdout?.ref?.()
+      const id = this.nextId++
+      const reply = await new Promise((resolve, reject) => {
+        this.pending = { id, resolve, reject }
+        this.child.stdin.write(`${JSON.stringify({ id, ...payload })}\n`, (err) => {
+          if (err && this.pending?.id === id) {
+            this.pending = null
+            reject(err)
+          }
+        })
+      })
+      return reply
+    }
+    const next = this.queue.then(task, task)
+    this.queue = next.then(
+      () => {
+        this._scheduleIdle()
+      },
+      () => {
+        this._scheduleIdle()
+      },
+    )
+    return next
+  }
+
+  close() {
+    this._clearIdle()
+    this.closed = true
+    const child = this.child
+    this.child = null
+    this.readyPromise = null
+    if (this.rl) {
+      this.rl.close()
+      this.rl = null
+    }
+    if (child) {
+      try {
+        child.stdin?.end()
+      } catch {}
+      if (!child.killed && child.exitCode === null) {
+        try {
+          child.kill()
+        } catch {}
+      }
+    }
+  }
+}
+
+export function closeMcpWorkers() {
+  for (const worker of applyWorkers.values()) {
+    worker.close()
+  }
+  applyWorkers.clear()
+}
+
+function getApplyWorker(cli) {
+  if (unsupportedWorkerBins.has(cli)) return null
+  if (!workerExitHookRegistered) {
+    workerExitHookRegistered = true
+    process.once('exit', closeMcpWorkers)
+  }
+  let worker = applyWorkers.get(cli)
+  if (!worker) {
+    worker = new ApplyWorkerClient(cli)
+    applyWorkers.set(cli, worker)
+  }
+  return worker
+}
+
 async function applyRustCommands(projectPath, commandPayload, options = {}) {
   const started = performance.now()
   const isBatch = Array.isArray(commandPayload)
@@ -154,31 +369,11 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
   const dryRun = Boolean(options.dryRun)
   const summary = Boolean(options.summary)
   const beforeText = dryRun ? null : await fs.readFile(projectPath, 'utf8')
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-cmd-'))
-  const cmdFile = path.join(tmpDir, 'command.json')
-  try {
-    await fs.writeFile(cmdFile, JSON.stringify(commandPayload), 'utf8')
-    const cliArgs = ['apply', projectPath, '--command', `@${cmdFile}`]
-    if (options.baseRevision !== undefined) {
-      cliArgs.push('--base-revision', String(options.baseRevision))
-    }
-    if (!dryRun) {
-      cliArgs.push('--in-place')
-    }
-    if (summary) {
-      cliArgs.push('--summary')
-    }
-    let stdout
-    try {
-      const res = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
-      stdout = res.stdout
-    } catch (err) {
-      throw parseCliStructuredError(err)
-    }
+
+  const formatResult = async (parsed) => {
     if (!dryRun && beforeText !== null) {
       await writeBackupSnapshot(projectPath, beforeText)
     }
-    const parsed = JSON.parse(stdout)
     if (summary) {
       return {
         saved: Boolean(parsed.written),
@@ -202,6 +397,50 @@ async function applyRustCommands(projectPath, commandPayload, options = {}) {
       ...(options.label ? { label: options.label } : {}),
       durationMs: Math.round(performance.now() - started),
     }
+  }
+
+  const worker = getApplyWorker(cli)
+  if (worker) {
+    const reply = await worker.request({
+      projectPath,
+      command: commandPayload,
+      ...(options.baseRevision !== undefined ? { baseRevision: options.baseRevision } : {}),
+      dryRun,
+      summary,
+    })
+    if (reply?.unsupported) {
+      unsupportedWorkerBins.add(cli)
+      applyWorkers.delete(cli)
+    } else if (reply?.ok) {
+      return formatResult(reply.result)
+    } else {
+      const errText = typeof reply?.error === 'string' ? reply.error : JSON.stringify(reply?.error ?? {})
+      throw parseCliStructuredError({ stderr: errText })
+    }
+  }
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-cmd-'))
+  const cmdFile = path.join(tmpDir, 'command.json')
+  try {
+    await fs.writeFile(cmdFile, JSON.stringify(commandPayload), 'utf8')
+    const cliArgs = ['apply', projectPath, '--command', `@${cmdFile}`]
+    if (options.baseRevision !== undefined) {
+      cliArgs.push('--base-revision', String(options.baseRevision))
+    }
+    if (!dryRun) {
+      cliArgs.push('--in-place')
+    }
+    if (summary) {
+      cliArgs.push('--summary')
+    }
+    let stdout
+    try {
+      const res = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
+      stdout = res.stdout
+    } catch (err) {
+      throw parseCliStructuredError(err)
+    }
+    return formatResult(JSON.parse(stdout))
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true })
   }
@@ -1367,12 +1606,12 @@ export async function nativeVersion() {
   return stdout.trim()
 }
 
-function execEditorCli(cli, args, options = {}) {
-  let mergedOptions = options
+function resolveCliSpawnConfig(cli, args, options = {}) {
+  let env = options?.env ? { ...process.env, ...options.env } : process.env
   if (!process.env.EDITOR_FFMPEG_LIBDIR && !options?.env?.EDITOR_FFMPEG_LIBDIR) {
     const ffmpegDir = resolveBundledFfmpegDir()
     if (ffmpegDir) {
-      const env = { ...process.env, ...(options?.env ?? {}), EDITOR_FFMPEG_LIBDIR: ffmpegDir }
+      env = { ...process.env, ...(options?.env ?? {}), EDITOR_FFMPEG_LIBDIR: ffmpegDir }
       if (process.platform === 'win32') {
         env.PATH = env.PATH ? `${ffmpegDir}${path.delimiter}${env.PATH}` : ffmpegDir
       } else if (process.platform === 'darwin') {
@@ -1384,11 +1623,16 @@ function execEditorCli(cli, args, options = {}) {
           ? `${ffmpegDir}${path.delimiter}${env.LD_LIBRARY_PATH}`
           : ffmpegDir
       }
-      mergedOptions = { ...options, env }
     }
   }
   const file = process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cli) ? process.execPath : cli
   const finalArgs = file === cli ? args : [cli, ...args]
+  return { file, finalArgs, env }
+}
+
+function execEditorCli(cli, args, options = {}) {
+  const { file, finalArgs, env } = resolveCliSpawnConfig(cli, args, options)
+  const mergedOptions = env === process.env ? options : { ...options, env }
   return new Promise((resolve, reject) => {
     const child = execFile(file, finalArgs, mergedOptions, (err, stdout, stderr) => {
       if (err) {

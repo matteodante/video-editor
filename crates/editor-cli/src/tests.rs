@@ -705,3 +705,246 @@ fn cli_apply_and_session_eval_run_cleanly_from_1_mib_thread() {
             .expect("spawn 1 MiB thread");
     handle.join().expect("1 MiB stack thread completed cleanly");
 }
+
+#[test]
+fn apply_worker_reuses_session_detects_external_edits_and_rolls_back_dry_run_and_failures() {
+    let dir = std::env::temp_dir().join(format!("editor-cli-worker-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let project_path = dir.join("project.json");
+    let initial = r##"{
+      "schemaVersion": "2.1",
+      "revision": 1,
+      "id": "worker-test",
+      "name": "Worker Test",
+      "metadata": { "width": 1280, "height": 720, "fps": 30 },
+      "timeline": {
+        "zoomLevel": 1.5,
+        "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "height": 72, "visible": true, "order": 0, "items": [] }],
+        "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 60, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff", "transform": { "x": 0, "y": 0, "width": 100, "height": 100, "opacity": 0.9 } }],
+        "transitions": [], "keyframes": [], "compositions": []
+      }
+    }"##;
+    std::fs::write(&project_path, initial).expect("write initial");
+
+    let mut worker = apply_worker::ApplyWorkerState::default();
+    let call =
+        |w: &mut apply_worker::ApplyWorkerState, req: serde_json::Value| -> serde_json::Value {
+            let out = w.handle_line_for_test(&req.to_string());
+            serde_json::from_str(&out).expect("valid worker response JSON")
+        };
+
+    // 1. Sequential edits reuse cached session and preserve prior non-engine metadata.
+    let r1 = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 1,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.5 } },
+            "baseRevision": 1
+        }),
+    );
+    assert_eq!(r1["ok"], true, "{r1}");
+    assert_eq!(r1["result"]["revision"], 2);
+    assert_eq!(r1["result"]["written"], true);
+
+    let r2 = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 2,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.3 } },
+            "baseRevision": 2,
+            "summary": true
+        }),
+    );
+    assert_eq!(r2["ok"], true, "{r2}");
+    assert_eq!(r2["result"]["revision"], 3);
+    assert_eq!(r2["result"]["commandsApplied"], 1);
+
+    let on_disk: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read")).expect("json");
+    assert_eq!(on_disk["revision"], 3);
+    assert_eq!(on_disk["timeline"]["zoomLevel"], 1.5);
+    assert_eq!(on_disk["timeline"]["items"][0]["transform"]["opacity"], 0.3);
+
+    // 2. Dry-run and failed batch roll back cleanly without polluting cached session revision.
+    let dry = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 3,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.1 } },
+            "baseRevision": 3,
+            "dryRun": true
+        }),
+    );
+    assert_eq!(dry["ok"], true);
+    assert_eq!(dry["result"]["revision"], 4);
+    assert_eq!(dry["result"]["written"], false);
+
+    let failed_batch = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 4,
+            "projectPath": project_path,
+            "command": [
+                { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.2 } },
+                { "op": "setTransform", "itemId": "missing-item", "transform": { "opacity": 0.1 } }
+            ],
+            "baseRevision": 3
+        }),
+    );
+    assert_eq!(failed_batch["ok"], false);
+    assert_eq!(failed_batch["error"]["error"], "notFound");
+
+    // Revision on cached session must still be 3 after both dryRun and failed batch.
+    let stale = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 5,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.7 } },
+            "baseRevision": 2
+        }),
+    );
+    assert_eq!(stale["ok"], false);
+    assert_eq!(stale["error"]["error"], "revisionConflict");
+
+    // 3. External atomic rewrite on disk invalidates worker cache immediately.
+    let external = on_disk
+        .to_string()
+        .replace("\"revision\": 3", "\"revision\": 9")
+        .replace("\"revision\":3", "\"revision\":9");
+    editor_engine::api::atomic_write(&project_path, external.as_bytes()).expect("external write");
+    let r6 = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 6,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.8 } },
+            "baseRevision": 9
+        }),
+    );
+    assert_eq!(r6["ok"], true, "{r6}");
+    assert_eq!(r6["result"]["revision"], 10);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn apply_worker_invalidates_cache_on_same_len_same_mtime_in_place_edit_and_prunes_removed_meta() {
+    use std::io::Write as _;
+
+    let tmp = TempDir::new("worker-inplace");
+    let project_path = tmp.0.join("project.json");
+    let initial = r##"{
+      "schemaVersion": "2.1",
+      "revision": 1,
+      "id": "worker-inplace",
+      "name": "Worker InPlace",
+      "metadata": { "width": 1280, "height": 720, "fps": 30 },
+      "timeline": {
+        "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "height": 72, "visible": true, "order": 0, "items": [] }],
+        "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 60, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff", "customDeadField": "stale-value" }],
+        "transitions": [], "keyframes": [], "compositions": []
+      }
+    }"##;
+    std::fs::write(&project_path, initial).expect("write initial");
+
+    let mut worker = apply_worker::ApplyWorkerState::default();
+    let call =
+        |w: &mut apply_worker::ApplyWorkerState, req: serde_json::Value| -> serde_json::Value {
+            let out = w.handle_line_for_test(&req.to_string());
+            serde_json::from_str(&out).expect("valid worker response JSON")
+        };
+
+    // 1. Prime cache at revision 2.
+    let r1 = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 1,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.5 } },
+            "baseRevision": 1
+        }),
+    );
+    assert_eq!(r1["ok"], true, "{r1}");
+    assert_eq!(r1["result"]["revision"], 2);
+
+    // 2. Overwrite file IN PLACE with exact same byte length, inode, and preserved mtime.
+    let meta_before = std::fs::metadata(&project_path).expect("meta before");
+    let mtime_before = meta_before.modified().expect("mtime before");
+    let raw_before = std::fs::read_to_string(&project_path).expect("read before");
+    let raw_mutated = if raw_before.contains("\"revision\": 2") {
+        raw_before.replacen("\"revision\": 2", "\"revision\": 8", 1)
+    } else {
+        raw_before.replacen("\"revision\":2", "\"revision\":8", 1)
+    };
+    assert_eq!(
+        raw_mutated.len(),
+        raw_before.len(),
+        "in-place mutation must have identical byte length"
+    );
+    assert_ne!(raw_mutated, raw_before);
+    {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(false)
+            .open(&project_path)
+            .expect("open in-place");
+        f.write_all(raw_mutated.as_bytes()).expect("write in-place");
+        f.set_modified(mtime_before).expect("preserve mtime");
+    }
+    let meta_after = std::fs::metadata(&project_path).expect("meta after");
+    assert_eq!(meta_after.len(), meta_before.len());
+    assert_eq!(meta_after.modified().expect("mtime after"), mtime_before);
+
+    // Worker must detect the external content change and reject stale baseRevision 2.
+    let conflict = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 2,
+            "projectPath": project_path,
+            "command": { "op": "setTransform", "itemId": "s0", "transform": { "opacity": 0.6 } },
+            "baseRevision": 2
+        }),
+    );
+    assert_eq!(conflict["ok"], false, "{conflict}");
+    assert_eq!(conflict["error"]["error"], "revisionConflict");
+    assert_eq!(conflict["error"]["actual"], 8);
+
+    // 3. Remove s0 and re-insert a fresh s0: deleted non-engine `customDeadField` must NOT resurrect.
+    let rm = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 3,
+            "projectPath": project_path,
+            "command": { "op": "removeItem", "itemId": "s0" },
+            "baseRevision": 8
+        }),
+    );
+    assert_eq!(rm["ok"], true, "{rm}");
+    let reinsert = call(
+        &mut worker,
+        serde_json::json!({
+            "id": 4,
+            "projectPath": project_path,
+            "command": {
+                "op": "insertItems",
+                "itemsJson": r##"[{"id":"s0","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#00ff00"}]"##
+            },
+            "baseRevision": 9
+        }),
+    );
+    assert_eq!(reinsert["ok"], true, "{reinsert}");
+    let disk: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read disk"))
+            .expect("parse disk");
+    assert!(
+        disk["timeline"]["items"][0]
+            .get("customDeadField")
+            .is_none(),
+        "re-inserting a deleted item id must not resurrect old non-engine metadata: {disk}"
+    );
+}

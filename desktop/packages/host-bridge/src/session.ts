@@ -170,6 +170,18 @@ export type ChangeKind =
   | 'media'
   | 'composition'
 
+export interface SessionDeltaItemsPatch {
+  readonly kind: 'items'
+  readonly compositionId: string | null
+  readonly expectedItemCount: number
+  readonly compositionDurationInFrames?: number
+  readonly items: Readonly<Record<string, Record<string, unknown> | null>>
+  readonly keyframes?: Readonly<Record<string, Record<string, unknown> | null>>
+  readonly separatedVectorProperties?: Readonly<Record<string, readonly string[] | null>>
+}
+
+export type SessionDeltaPatch = SessionDeltaItemsPatch
+
 export interface SessionDelta {
   readonly revision: number
   readonly command: string
@@ -181,6 +193,7 @@ export interface SessionDelta {
   readonly splitOrigins?: readonly (readonly [string, string])[]
   readonly warnings?: readonly string[]
   readonly playbackNeedsReopen?: boolean
+  readonly patch?: SessionDeltaPatch
 }
 
 interface SessionTransitionBreakage {

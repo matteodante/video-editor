@@ -9,7 +9,7 @@ use super::read::read_document;
 use super::write::project_to_value;
 use crate::audio::mixer::Routing;
 use crate::keyframes::ItemKeyframes;
-use crate::ui_meta::{apply_map_diff, diff_map, timeline_ref};
+use crate::ui_meta::{ProjectIdIndex, apply_map_diff, diff_map, timeline_ref};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -1267,11 +1267,9 @@ impl ShadowRemovalMap {
         self.0.is_empty()
     }
 
-    pub(crate) fn from_project_json(json: &str) -> Self {
+    pub(crate) fn from_value(root: &Value) -> Self {
         let mut out = Self::default();
-        if let Ok(root) = serde_json::from_str::<Value>(json) {
-            extract_shadow_removals(&root, &mut out.0);
-        }
+        extract_shadow_removals(root, &mut out.0);
         out
     }
 
@@ -1368,13 +1366,12 @@ impl ShadowRemovalMap {
     }
 
     pub(crate) fn prune_missing(&mut self, project: &Project) {
-        self.0.retain(|(comp_id, item_id), _| {
-            timeline_ref(project, comp_id.as_deref()).is_some_and(|tl| {
-                tl.layers.iter().any(|l| {
-                    l.id == *item_id && matches!(l.content, crate::project::Content::Video { .. })
-                })
-            })
-        });
+        if self.0.is_empty() {
+            return;
+        }
+        let mut index = ProjectIdIndex::new(project);
+        self.0
+            .retain(|(comp_id, item_id), _| index.has_video_layer(comp_id.as_deref(), item_id));
     }
 
     pub(crate) fn update_from_items_json(&mut self, comp_id: Option<&str>, items_json: &str) {
@@ -1439,6 +1436,19 @@ impl ShadowRemovalMap {
     pub(super) fn apply_to_value(&self, root: &mut Value) {
         if !self.0.is_empty() {
             apply_shadow_removals(root, &self.0);
+        }
+    }
+
+    pub(super) fn apply_to_item_object(
+        &self,
+        obj: &mut Map<String, Value>,
+        comp_id: Option<&str>,
+        id: &str,
+    ) {
+        if !self.0.is_empty()
+            && let Some(sr) = self.0.get(&(comp_id.map(str::to_owned), id.to_owned()))
+        {
+            merge_shadow_removal(obj, sr, false);
         }
     }
 }

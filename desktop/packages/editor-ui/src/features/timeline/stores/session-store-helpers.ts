@@ -2,20 +2,44 @@ import {
   ProjectionError,
   type EditorCommand,
   type SessionBridge,
+  type SessionDelta,
   type SessionRecoveredEvent,
 } from '@editor/host-bridge'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
+import type { TimelineItem } from '@/types/timeline'
+import type { ItemKeyframes } from '@/types/keyframe'
 import { useMarkersStore } from './markers-store'
+import { useItemsStore } from './items-store'
+import { withItemIndexes } from './items-store-indexes'
+import { useKeyframesStore } from './keyframes-store'
+import { useCompositionsStore } from './compositions-store'
+import { useCompositionNavigationStore } from './composition-navigation-store'
+import { useTimelineSettingsStore } from './timeline-settings-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { createShadowOverlayProjector } from './runtime-media-overlay'
+import { seedSplitCuts } from './display-meta-seed'
+import { sanitizeInOutPoints } from '../utils/in-out-points'
+import { getActiveInOutMaxFrame } from './in-out-bound'
 import {
   captureUiDisplayMeta,
+  hydrateKeyframesWithSeparated,
+  hydrateProjectedItem,
   projectSessionJsonToStores,
+  reconcileTimelineSelection,
+  uiKeyframesToCanonical21,
   type CanonicalProjectDoc,
   type UiDisplayMeta,
 } from './session-projection'
 import {
   MAX_UNDO_HISTORY,
   ROOT_HISTORY_CONTEXT,
+  composeUiUndoRedo,
+  deriveConflictJournalPath,
+  isConflictJournalFileName,
+  joinJournalSiblingPath,
+  packTypedCommand,
+  sameJsonValue,
   type DisplayMetaSeed,
   type SessionHistoryEntry,
   type SessionRuntime,
@@ -23,39 +47,12 @@ import {
   type InsertProjectionGuard,
 } from './session-store-types'
 
-export function packTypedCommand(
-  list: readonly EditorCommand[],
-  activeComp: string | undefined,
-  explicitCrossScope: boolean,
-): EditorCommand {
-  const hasForeignScope = list.some((cmd) => {
-    const cmdComp = (cmd as { composition_id?: string | null }).composition_id ?? undefined
-    return cmdComp !== activeComp
-  })
-  if (list.length === 1 && !hasForeignScope) {
-    return list[0]!
-  }
-  return {
-    op: 'batch',
-    composition_id: activeComp,
-    ...(explicitCrossScope || hasForeignScope ? { cross_scope: true } : {}),
-    commands: [...list],
-  }
-}
-
-export function composeUiUndoRedo(
-  pairs: readonly { undo: () => void; redo: () => void }[],
-): { undo: () => void; redo: () => void } | undefined {
-  if (pairs.length === 0) return undefined
-  const copy = [...pairs]
-  return {
-    undo: () => {
-      for (let i = copy.length - 1; i >= 0; i -= 1) copy[i]!.undo()
-    },
-    redo: () => {
-      for (const pair of copy) pair.redo()
-    },
-  }
+export {
+  composeUiUndoRedo,
+  deriveConflictJournalPath,
+  isConflictJournalFileName,
+  joinJournalSiblingPath,
+  packTypedCommand,
 }
 
 type KeyedRecord = { id?: string; itemId?: string; [field: string]: unknown }
@@ -107,6 +104,15 @@ export function shouldDropAfterRefusal(
  * dependent edits (e.g., dragging a clip whose paste was refused) are dropped cleanly instead of
  * failing a second time on the bridge.
  */
+const SINGLE_ITEM_TARGET_OPS = new Set<string>([
+  'moveItem', 'removeItem', 'setItemKeyframes', 'setItemEffects', 'setTransform', 'setCrop',
+  'setFit', 'addEffect', 'removeEffect', 'updateEffectParam', 'setEffectEnabled', 'reorderEffects',
+  'addLayerStyle', 'removeLayerStyle', 'setTimeRemap', 'setMotionBlur', 'setSpeedCurve',
+  'rateStretch', 'insertFreezeFrame', 'setKeyframe', 'removeKeyframe', 'clearKeyframeLane',
+  'setPropertyLink', 'setPropertyExpression', 'setTransform3d', 'setBlendMode', 'trimItem',
+  'splitClip', 'edgeTrim', 'rippleTrim', 'slipTrim', 'slideTrim',
+])
+
 function commandReferencesMissingTarget(
   command: EditorCommand,
   acceptedDoc: CanonicalProjectDoc,
@@ -132,6 +138,11 @@ function commandReferencesMissingTarget(
       createdByScope.set(scopeKey, set)
     }
     set.add(id)
+  }
+
+  if (SINGLE_ITEM_TARGET_OPS.has(command.op)) {
+    const id = cmdRecord.item_id
+    return typeof id === 'string' && !hasItem(id)
   }
 
   switch (command.op) {
@@ -170,37 +181,6 @@ function commandReferencesMissingTarget(
       }
       return false
     }
-    case 'moveItem':
-    case 'removeItem':
-    case 'setItemKeyframes':
-    case 'setItemEffects':
-    case 'setTransform':
-    case 'setCrop':
-    case 'setFit':
-    case 'addEffect':
-    case 'removeEffect':
-    case 'updateEffectParam':
-    case 'setEffectEnabled':
-    case 'reorderEffects':
-    case 'addLayerStyle':
-    case 'removeLayerStyle':
-    case 'setTimeRemap':
-    case 'setMotionBlur':
-    case 'setSpeedCurve':
-    case 'rateStretch':
-    case 'insertFreezeFrame':
-    case 'setKeyframe':
-    case 'removeKeyframe':
-    case 'clearKeyframeLane':
-    case 'setPropertyLink':
-    case 'setPropertyExpression':
-    case 'setTransform3d':
-    case 'setBlendMode':
-    case 'trimItem':
-    case 'splitClip': {
-      const id = cmdRecord.item_id
-      return typeof id === 'string' && !hasItem(id)
-    }
     case 'addTransition': {
       const spec = command.transition
       return !hasItem(spec.leftClipId) || !hasItem(spec.rightClipId)
@@ -237,13 +217,6 @@ function commandReferencesMissingTarget(
     }
     case 'joinItems':
       return command.groups.some((group) => group.some((id) => !hasItem(id)))
-    case 'edgeTrim':
-    case 'rippleTrim':
-    case 'slipTrim':
-    case 'slideTrim': {
-      const id = cmdRecord.item_id
-      return typeof id === 'string' && !hasItem(id)
-    }
     default:
       return false
   }
@@ -262,6 +235,252 @@ export function projectSessionOrThrow(
       err instanceof Error ? { cause: err } : undefined,
     )
   }
+}
+
+export function buildSplitOriginSeed(delta: SessionDelta): DisplayMetaSeed | null {
+  if (!delta.splitOrigins || delta.splitOrigins.length === 0) return null
+  return {
+    itemsById: seedSplitCuts(
+      useItemsStore.getState().items,
+      delta.splitOrigins.map(([itemId, newItemId]) => ({ itemId, newItemId })),
+    ),
+  }
+}
+
+/**
+ * Applies a single-scope, in-place incremental [`SessionDeltaPatch`] directly to Zustand stores
+ * without fetching `projectJson()`, preserving `===` object identity for all unchanged clips,
+ * tracks, transitions, keyframes, and compositions. Returns `null` when full snapshot projection
+ * is required.
+ */
+function patchSeparatedVectorMap(
+  prev: Record<string, string[]> | undefined,
+  patchSep: Readonly<Record<string, readonly string[] | null>> | undefined,
+): Record<string, string[]> | undefined {
+  if (!patchSep || Object.keys(patchSep).length === 0) return prev
+  const next: Record<string, string[]> = { ...(prev ?? {}) }
+  for (const [id, props] of Object.entries(patchSep)) {
+    if (props && props.length > 0) next[id] = [...props]
+    else delete next[id]
+  }
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
+export function tryProjectDeltaPatchToStores(
+  delta: SessionDelta,
+  currentMeta: UiDisplayMeta | null,
+  lastAcceptedDoc: CanonicalProjectDoc | null,
+): { readonly doc: CanonicalProjectDoc; readonly displayMeta: UiDisplayMeta } | null {
+  const patch = delta.patch
+  if (!patch || patch.kind !== 'items' || !lastAcceptedDoc) return null
+  const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
+  if ((patch.compositionId ?? null) !== activeCompId) return null
+
+  const itemsState = useItemsStore.getState()
+  if (itemsState.items.length !== patch.expectedItemCount) return null
+  const patchEntries = Object.entries(patch.items)
+  if (patchEntries.length === 0) return null
+  for (const [id, rawItem] of patchEntries) {
+    if (!rawItem || !Object.hasOwn(itemsState.itemById, id)) return null
+  }
+
+  const targetProjectId =
+    lastAcceptedDoc.id ?? currentMeta?.projectId ?? useProjectStore.getState().currentProject?.id ?? null
+  const mergeShadowRemoval = createShadowOverlayProjector(
+    targetProjectId,
+    currentMeta?.shadowPieceSrcByPath,
+  )
+  const fps = useTimelineSettingsStore.getState().fps
+  let nextItems: TimelineItem[] | null = null
+  let timingChanged = patch.compositionDurationInFrames !== undefined
+  const updatedById = new Map<string, TimelineItem>()
+  for (const [id, rawItem] of patchEntries) {
+    const candidate = hydrateProjectedItem(
+      rawItem as unknown as TimelineItem,
+      fps,
+      currentMeta,
+      mergeShadowRemoval,
+    )
+    const prev = itemsState.itemById[id]!
+    if (!sameJsonValue(prev, candidate)) {
+      if (prev.from !== candidate.from || prev.durationInFrames !== candidate.durationInFrames) {
+        timingChanged = true
+      }
+      if (!nextItems) nextItems = itemsState.items.slice()
+      const idx = nextItems.findIndex((it) => it.id === id)
+      if (idx < 0) return null
+      nextItems[idx] = candidate
+      updatedById.set(id, candidate)
+    }
+  }
+  const finalItems = nextItems ?? itemsState.items
+  if (nextItems) {
+    useItemsStore.setState((state) => withItemIndexes(nextItems!, state))
+  }
+
+  const kfState = useKeyframesStore.getState()
+  let nextKeyframes: ItemKeyframes[] | null = null
+  if (patch.keyframes || patch.separatedVectorProperties) {
+    const kfIds = new Set<string>([
+      ...Object.keys(patch.keyframes ?? {}),
+      ...Object.keys(patch.separatedVectorProperties ?? {}),
+    ])
+    for (const id of kfIds) {
+      const rawKf = patch.keyframes?.[id] ?? null
+      const sep = patch.separatedVectorProperties?.[id] ?? null
+      const hydrated =
+        rawKf || (sep && sep.length > 0)
+          ? hydrateKeyframesWithSeparated(
+              rawKf ? [rawKf] : [],
+              new Set([id]),
+              sep && sep.length > 0 ? { [id]: [...sep] } : undefined,
+            )[0] ?? null
+          : null
+      const prevKf = kfState.keyframesByItemId[id] ?? null
+      if (!sameJsonValue(prevKf, hydrated)) {
+        if (!nextKeyframes) nextKeyframes = kfState.keyframes.slice()
+        const idx = nextKeyframes.findIndex((k) => k.itemId === id)
+        if (hydrated) {
+          if (idx >= 0) nextKeyframes[idx] = hydrated
+          else nextKeyframes.push(hydrated)
+        } else if (idx >= 0) {
+          nextKeyframes.splice(idx, 1)
+        }
+      }
+    }
+    if (nextKeyframes) {
+      useKeyframesStore.getState().setKeyframes(nextKeyframes)
+      reconcileTimelineSelection()
+    }
+  }
+  const finalKeyframes = nextKeyframes ?? kfState.keyframes
+
+  const updateActiveComp = (extra?: { inPoint?: number | null; outPoint?: number | null }): boolean => {
+    if (activeCompId === null) return true
+    const comps = useCompositionsStore.getState().compositions
+    const compIdx = comps.findIndex((c) => c.id === activeCompId)
+    if (compIdx < 0) return false
+    const prevComp = comps[compIdx]!
+    const nextComp = {
+      ...prevComp,
+      items: finalItems,
+      keyframes: finalKeyframes,
+      ...(patch.compositionDurationInFrames !== undefined
+        ? { durationInFrames: patch.compositionDurationInFrames }
+        : {}),
+      ...(extra ?? {}),
+    }
+    const nextComps = comps.slice()
+    nextComps[compIdx] = nextComp
+    useCompositionsStore.setState({
+      compositions: nextComps,
+      compositionById: { ...useCompositionsStore.getState().compositionById, [activeCompId]: nextComp },
+    })
+    return true
+  }
+
+  if (activeCompId !== null && (nextItems || nextKeyframes || patch.compositionDurationInFrames !== undefined)) {
+    if (!updateActiveComp()) return null
+  }
+
+  let sanitizedInOut: { inPoint: number | null; outPoint: number | null } | null = null
+  if (timingChanged) {
+    const m = useMarkersStore.getState()
+    if (m.inPoint !== null || m.outPoint !== null) {
+      const sanitized = sanitizeInOutPoints({
+        inPoint: m.inPoint,
+        outPoint: m.outPoint,
+        maxFrame: getActiveInOutMaxFrame(finalItems, fps),
+      })
+      if (sanitized.inPoint !== m.inPoint || sanitized.outPoint !== m.outPoint) {
+        m.setInOutPoints(sanitized.inPoint, sanitized.outPoint, m.autoMark)
+      }
+      sanitizedInOut = sanitized
+      if (activeCompId !== null) updateActiveComp(sanitized)
+    }
+  }
+
+  const canonicalKf = nextKeyframes
+    ? (uiKeyframesToCanonical21(finalKeyframes) as unknown as ItemKeyframes[])
+    : undefined
+  let nextDoc: CanonicalProjectDoc
+  if (activeCompId === null) {
+    const nextSep = patchSeparatedVectorMap(
+      lastAcceptedDoc.timeline.separatedVectorProperties,
+      patch.separatedVectorProperties,
+    )
+    const nextTimeline = {
+      ...lastAcceptedDoc.timeline,
+      items: finalItems,
+      ...(canonicalKf ? { keyframes: canonicalKf } : {}),
+    }
+    if (nextSep) nextTimeline.separatedVectorProperties = nextSep
+    else delete nextTimeline.separatedVectorProperties
+    if (sanitizedInOut) {
+      if (sanitizedInOut.inPoint !== null) nextTimeline.inPoint = sanitizedInOut.inPoint
+      else delete nextTimeline.inPoint
+      if (sanitizedInOut.outPoint !== null) nextTimeline.outPoint = sanitizedInOut.outPoint
+      else delete nextTimeline.outPoint
+    }
+    nextDoc = { ...lastAcceptedDoc, revision: delta.revision, timeline: nextTimeline }
+  } else {
+    const prevCompsDoc = lastAcceptedDoc.timeline.compositions ?? []
+    nextDoc = {
+      ...lastAcceptedDoc,
+      revision: delta.revision,
+      timeline: {
+        ...lastAcceptedDoc.timeline,
+        compositions: prevCompsDoc.map((c) => {
+          if (c.id !== activeCompId) return c
+          const nextSep = patchSeparatedVectorMap(c.separatedVectorProperties, patch.separatedVectorProperties)
+          const updated = {
+            ...c,
+            items: finalItems,
+            ...(canonicalKf ? { keyframes: canonicalKf } : {}),
+            ...(patch.compositionDurationInFrames !== undefined
+              ? { durationInFrames: patch.compositionDurationInFrames }
+              : {}),
+            ...(sanitizedInOut ?? {}),
+          }
+          if (nextSep) updated.separatedVectorProperties = nextSep
+          else delete updated.separatedVectorProperties
+          return updated
+        }),
+      },
+    }
+  }
+
+  let nextMeta: UiDisplayMeta
+  if (currentMeta) {
+    const nextItemsById = updatedById.size > 0 ? { ...currentMeta.itemsById } : currentMeta.itemsById
+    for (const [id, item] of updatedById) {
+      const entry: Record<string, unknown> = { ...(nextItemsById[id] ?? {}), label: item.label }
+      if ('transcriptCaptions' in item && item.transcriptCaptions) {
+        entry.transcriptCaptions = item.transcriptCaptions
+      } else {
+        delete entry.transcriptCaptions
+      }
+      if (item.type === 'audio') {
+        if (item.sourceDuration !== undefined) entry.sourceDuration = item.sourceDuration
+        else delete entry.sourceDuration
+      }
+      nextItemsById[id] = entry as Partial<TimelineItem>
+    }
+    const nextSep = patchSeparatedVectorMap(
+      currentMeta.separatedVectorPropertiesByItemId,
+      patch.separatedVectorProperties,
+    )
+    nextMeta = {
+      ...currentMeta,
+      itemsById: nextItemsById,
+      separatedVectorPropertiesByItemId: nextSep ?? {},
+      ...(sanitizedInOut ? { inPoint: sanitizedInOut.inPoint, outPoint: sanitizedInOut.outPoint } : {}),
+    }
+  } else {
+    nextMeta = captureUiDisplayMeta()
+  }
+
+  return { doc: nextDoc, displayMeta: nextMeta }
 }
 
 export function captureMarkerInOutSnapshot(): UiMarkerInOutSnapshot {
@@ -471,51 +690,6 @@ function commandNeedsProjectedSnapshot(command: EditorCommand, includeInserts = 
   return false
 }
 
-
-function splitJournalPath(journalPath: string): {
-  readonly dir: string
-  readonly stem: string
-  readonly ext: string
-} {
-  const lastSlash = Math.max(journalPath.lastIndexOf('/'), journalPath.lastIndexOf('\\'))
-  const dir = lastSlash >= 0 ? journalPath.slice(0, lastSlash + 1) : ''
-  const fileName = lastSlash >= 0 ? journalPath.slice(lastSlash + 1) : journalPath
-  const lastDot = fileName.lastIndexOf('.')
-  if (lastDot > 0) {
-    return {
-      dir,
-      stem: fileName.slice(0, lastDot),
-      ext: fileName.slice(lastDot),
-    }
-  }
-  return { dir, stem: fileName, ext: '' }
-}
-
-export function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
-  const { dir, stem, ext } = splitJournalPath(journalPath)
-  return `${dir}${stem}.conflict-r${baseRevision}${ext}`
-}
-
-export function isConflictJournalFileName(fileName: string, journalPath: string): boolean {
-  const { stem, ext } = splitJournalPath(journalPath)
-  const prefix = `${stem}.conflict-r`
-  if (
-    fileName.length <= prefix.length + ext.length ||
-    !fileName.startsWith(prefix) ||
-    (ext.length > 0 && !fileName.endsWith(ext))
-  ) {
-    return false
-  }
-  const mid =
-    ext.length > 0 ? fileName.slice(prefix.length, -ext.length) : fileName.slice(prefix.length)
-  return /^[0-9]+(?:-[0-9]+)?$/.test(mid)
-}
-
-export function joinJournalSiblingPath(journalPath: string, fileName: string): string {
-  const { dir } = splitJournalPath(journalPath)
-  return `${dir}${fileName}`
-}
-
 export type ConflictBackupSnapshot =
   | { readonly kind: 'names'; readonly names: Set<string> }
   | { readonly kind: 'status'; readonly backupPath: string | null }
@@ -527,12 +701,11 @@ export async function captureConflictBackupState(
   try {
     const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
     if (Array.isArray(entries)) {
-      const names = new Set<string>()
-      for (const entry of entries) {
-        if (entry.kind === 'file' && isConflictJournalFileName(entry.name, journalPath)) {
-          names.add(entry.name)
-        }
-      }
+      const names = new Set(
+        entries
+          .filter((e) => e.kind === 'file' && isConflictJournalFileName(e.name, journalPath))
+          .map((e) => e.name),
+      )
       return { kind: 'names', names }
     }
   } catch {}
@@ -553,27 +726,16 @@ export async function detectNewConflictBackups(
     try {
       const entries = await window.editorHost?.workspace?.list(`projects/${projectId}`)
       if (Array.isArray(entries)) {
-        const created: string[] = []
-        for (const entry of entries) {
-          if (
-            entry.kind === 'file' &&
-            isConflictJournalFileName(entry.name, journalPath) &&
-            !before.names.has(entry.name)
-          ) {
-            created.push(joinJournalSiblingPath(journalPath, entry.name))
-          }
-        }
-        return created
+        return entries
+          .filter((e) => e.kind === 'file' && isConflictJournalFileName(e.name, journalPath) && !before.names.has(e.name))
+          .map((e) => joinJournalSiblingPath(journalPath, e.name))
       }
     } catch {}
     return []
   }
   try {
-    const status = await window.editorHost?.session?.checkJournal(journalPath)
-    const afterBackup = status?.divergentBackupPath ?? null
-    if (afterBackup && afterBackup !== before.backupPath) {
-      return [afterBackup]
-    }
+    const afterBackup = (await window.editorHost?.session?.checkJournal(journalPath))?.divergentBackupPath ?? null
+    if (afterBackup && afterBackup !== before.backupPath) return [afterBackup]
   } catch {}
   return []
 }
@@ -590,39 +752,26 @@ export function notifyPartialJournalRecovered(reason: string | null | undefined)
 
 export function notifySessionRecoveryEvent(event: SessionRecoveredEvent): void {
   if (event.recoveryTimedOut) {
-    console.warn(
-      '[useSessionStore] worker recovery timed out; journal preserved on disk:',
-      event.recoveryWarning ?? 'recovery timeout',
-    )
+    console.warn('[useSessionStore] worker recovery timed out; journal preserved on disk:', event.recoveryWarning ?? 'recovery timeout')
     toast.warning(i18n.t('editor.recovery.workerFallback'))
     return
   }
   if (event.fallback) {
-    console.warn(
-      '[useSessionStore] worker recovery fell back to saved project:',
-      event.recoveryWarning ?? 'journal replay failed',
-      event.quarantinedJournalPath ?? '',
-    )
+    console.warn('[useSessionStore] worker recovery fell back to saved project:', event.recoveryWarning ?? 'journal replay failed', event.quarantinedJournalPath ?? '')
     toast.warning(i18n.t('editor.recovery.workerFallback'))
   } else if (event.partialRecovery) {
     notifyPartialJournalRecovered(event.recoveryWarning)
   }
 }
 
-
 export function captureInsertProjectionGuard(
   runtime: SessionRuntime,
   command: EditorCommand,
   explicitBaseRevision?: number,
 ): InsertProjectionGuard | null {
-  if (explicitBaseRevision !== undefined || !commandNeedsProjectedSnapshot(command)) {
-    return null
-  }
-  const hasUnprojectedAuthoritative =
-    runtime.projectedAuthoritativeSeq < runtime.authoritativeAppliedSeq
-  if (runtime.pendingAuthoritativeCommands === 0 && !hasUnprojectedAuthoritative) {
-    return null
-  }
+  if (explicitBaseRevision !== undefined || !commandNeedsProjectedSnapshot(command)) return null
+  const hasUnprojectedAuthoritative = runtime.projectedAuthoritativeSeq < runtime.authoritativeAppliedSeq
+  if (runtime.pendingAuthoritativeCommands === 0 && !hasUnprojectedAuthoritative) return null
   return {
     queuedProjectedRev: runtime.lastProjectedRevision,
     queuedAuthSeq: runtime.authoritativeAppliedSeq,
@@ -636,11 +785,7 @@ export function resolveBaseRevisionWithGuard(
   guard: InsertProjectionGuard | null,
 ): number | undefined {
   if (explicitBaseRevision !== undefined) return explicitBaseRevision
-  if (
-    guard &&
-    (guard.hadUnprojectedAuthoritativeAtEnqueue ||
-      runtime.authoritativeAppliedSeq !== guard.queuedAuthSeq)
-  ) {
+  if (guard && (guard.hadUnprojectedAuthoritativeAtEnqueue || runtime.authoritativeAppliedSeq !== guard.queuedAuthSeq)) {
     // Keep the stale snapshot's reference revision immutable even if an earlier rejected sibling
     // already resynced `lastProjectedRevision` / `projectedAuthoritativeSeq` (0 when queued before
     // `openWithJournal` resolved, since authoritative Rust revisions are always >= 1).

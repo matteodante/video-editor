@@ -29,7 +29,7 @@ use crate::timeline::position::ClipTiming;
 use crate::timeline::speed::{Ease, EaseSlice, SpeedCurve};
 use crate::timeline::video::VideoClip;
 use crate::transitions::{Property as TransitionProperty, Transition, Window as TransitionWindow};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 fn sha_u64(build: impl FnOnce(&mut Sha256)) -> u64 {
@@ -682,28 +682,36 @@ pub(crate) fn visual_frame_hashes(
     }
 
     let mut spans: Vec<SpanHash> = Vec::new();
-    let mut boundaries: BTreeSet<i64> = BTreeSet::new();
-    boundaries.insert(0);
-    boundaries.insert(len_i64);
+    let mut bounds: Vec<i64> = Vec::with_capacity(
+        2 + 2
+            * (project.timeline.layers.len()
+                + project.timeline.masks.len()
+                + project.timeline.adjustments.len()
+                + project.timeline.cameras().len()
+                + project.timeline.lights().len()
+                + project.timeline.windows.len()),
+    );
+    bounds.push(0);
+    bounds.push(len_i64);
 
     let mut push_span = |from: i64, dur: i64, hash: u64| {
         let start = from.clamp(0, len_i64);
         let end = (from.saturating_add(dur.max(0))).clamp(0, len_i64);
         if end > start {
-            boundaries.insert(start);
-            boundaries.insert(end);
+            bounds.push(start);
+            bounds.push(end);
             spans.push(SpanHash { start, end, hash });
         }
     };
 
-    let mut transition_extents: HashMap<String, (i64, i64)> = HashMap::new();
+    let mut transition_extents: HashMap<&str, (i64, i64)> = HashMap::new();
     for win in &project.timeline.windows {
         if let Some(tr) = project.timeline.transitions.get(win.transition) {
             let tr_start = win.start_frame.floor() as i64;
             let tr_end = win.end_frame.ceil() as i64;
-            for clip_id in [&tr.left_clip_id, &tr.right_clip_id] {
+            for clip_id in [tr.left_clip_id.as_str(), tr.right_clip_id.as_str()] {
                 transition_extents
-                    .entry(clip_id.clone())
+                    .entry(clip_id)
                     .and_modify(|(s, e)| {
                         *s = (*s).min(tr_start);
                         *e = (*e).max(tr_end);
@@ -726,7 +734,7 @@ pub(crate) fn visual_frame_hashes(
         });
         let mut start = layer.from;
         let mut end = layer.from.saturating_add(layer.duration_in_frames.max(0));
-        if let Some(&(tr_s, tr_e)) = transition_extents.get(&layer.id) {
+        if let Some(&(tr_s, tr_e)) = transition_extents.get(layer.id.as_str()) {
             start = start.min(tr_s);
             end = end.max(tr_e);
         }
@@ -782,20 +790,25 @@ pub(crate) fn visual_frame_hashes(
         );
     }
 
+    let enabled_layer_ids: HashSet<&str> = if project.timeline.windows.is_empty() {
+        HashSet::new()
+    } else {
+        project
+            .timeline
+            .layers
+            .iter()
+            .filter(|l| l.enabled)
+            .map(|l| l.id.as_str())
+            .collect()
+    };
+
     for win in &project.timeline.windows {
         let tr = project.timeline.transitions.get(win.transition);
-        if let Some(tr) = tr {
-            let enabled = |id: &str| {
-                project
-                    .timeline
-                    .layers
-                    .iter()
-                    .find(|l| l.id == id)
-                    .is_some_and(|l| l.enabled)
-            };
-            if !enabled(&tr.left_clip_id) || !enabled(&tr.right_clip_id) {
-                continue;
-            }
+        if let Some(tr) = tr
+            && (!enabled_layer_ids.contains(tr.left_clip_id.as_str())
+                || !enabled_layer_ids.contains(tr.right_clip_id.as_str()))
+        {
+            continue;
         }
         let h = sha_u64(|hasher| hash_transition(hasher, win, tr));
         let tr_start = win.start_frame.floor() as i64;
@@ -803,19 +816,65 @@ pub(crate) fn visual_frame_hashes(
         push_span(tr_start, (tr_end - tr_start).max(0), h);
     }
 
-    let mut out = vec![base_hash; total_frames];
-    let bounds: Vec<i64> = boundaries.into_iter().collect();
+    bounds.sort_unstable();
+    bounds.dedup();
+    let mut starts: Vec<(i64, usize)> = spans
+        .iter()
+        .enumerate()
+        .map(|(idx, s)| (s.start, idx))
+        .collect();
+    let mut ends: Vec<(i64, usize)> = spans
+        .iter()
+        .enumerate()
+        .map(|(idx, s)| (s.end, idx))
+        .collect();
+    starts.sort_unstable();
+    ends.sort_unstable();
+
+    let empty_seg_hash = sha_u64(|hasher| {
+        hasher.u64_le(base_hash);
+    });
+    let mut out = vec![empty_seg_hash; total_frames];
+    // Sweep elementary intervals in O(N log N) using a compact bitset of active span indices so
+    // active spans iterate in exact ascending original insertion order (bit-identical SHA-256)
+    // with zero per-span heap allocations.
+    let mut active_bits: Vec<u64> = vec![0; spans.len().div_ceil(64)];
+    let mut active_count = 0usize;
+    let mut s_ptr = 0usize;
+    let mut e_ptr = 0usize;
     for pair in bounds.windows(2) {
         let start = pair[0];
         let end = pair[1];
-        if end <= start {
+        while e_ptr < ends.len() && ends[e_ptr].0 <= start {
+            let idx = ends[e_ptr].1;
+            let mask = 1u64 << (idx & 63);
+            if active_bits[idx >> 6] & mask != 0 {
+                active_bits[idx >> 6] &= !mask;
+                active_count -= 1;
+            }
+            e_ptr += 1;
+        }
+        while s_ptr < starts.len() && starts[s_ptr].0 <= start {
+            let idx = starts[s_ptr].1;
+            let mask = 1u64 << (idx & 63);
+            if active_bits[idx >> 6] & mask == 0 {
+                active_bits[idx >> 6] |= mask;
+                active_count += 1;
+            }
+            s_ptr += 1;
+        }
+        if end <= start || active_count == 0 {
             continue;
         }
         let seg_hash = sha_u64(|hasher| {
             hasher.u64_le(base_hash);
-            for s in &spans {
-                if s.start <= start && s.end >= end {
-                    hasher.u64_le(s.hash);
+            for (word_idx, &word_val) in active_bits.iter().enumerate() {
+                let mut w = word_val;
+                let base_idx = word_idx << 6;
+                while w != 0 {
+                    let tz = w.trailing_zeros() as usize;
+                    hasher.u64_le(spans[base_idx + tz].hash);
+                    w &= w - 1;
                 }
             }
         });

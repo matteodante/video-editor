@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::project::{Project, Timeline};
+use crate::project::{Content, Project, Timeline};
 
 pub type ScopedId = (Option<String>, String);
 
@@ -291,17 +292,22 @@ impl SessionUiMeta {
     pub fn prune_missing(&mut self, project: &Project) {
         self.compositions
             .retain(|cid, meta| project.compositions.contains_key(cid) && !meta.is_empty());
+        if self.tracks.is_empty()
+            && self.items.is_empty()
+            && self.separated_vector_properties.is_empty()
+        {
+            return;
+        }
+        let mut index = ProjectIdIndex::new(project);
         self.tracks.retain(|(comp_id, track_id), meta| {
-            !meta.is_empty()
-                && timeline_ref(project, comp_id.as_deref())
-                    .is_some_and(|tl| tl.tracks.iter().any(|t| t.id == *track_id))
+            !meta.is_empty() && index.has_track(comp_id.as_deref(), track_id)
         });
         self.items.retain(|(comp_id, item_id), meta| {
-            !meta.is_empty() && item_exists_in_project(project, comp_id.as_deref(), item_id)
+            !meta.is_empty() && index.has_item(comp_id.as_deref(), item_id)
         });
         self.separated_vector_properties
             .retain(|(comp_id, item_id), props| {
-                !props.is_empty() && item_exists_in_project(project, comp_id.as_deref(), item_id)
+                !props.is_empty() && index.has_item(comp_id.as_deref(), item_id)
             });
     }
 
@@ -456,9 +462,12 @@ impl ExtensionOverlayMap {
     }
 
     pub fn prune_missing(&mut self, project: &Project) {
-        self.entries.retain(|((comp_id, item_id), _), _| {
-            item_exists_in_project(project, comp_id.as_deref(), item_id)
-        });
+        if self.entries.is_empty() {
+            return;
+        }
+        let mut index = ProjectIdIndex::new(project);
+        self.entries
+            .retain(|((comp_id, item_id), _), _| index.has_item(comp_id.as_deref(), item_id));
     }
 
     pub fn overlays_for_item(
@@ -529,6 +538,91 @@ fn timeline_item_origins(tl: &Timeline) -> Vec<(&str, Option<&str>)> {
     out
 }
 
+struct ScopeIdSet<'a> {
+    tracks: HashSet<&'a str>,
+    items: HashSet<&'a str>,
+    video_layers: HashSet<&'a str>,
+}
+
+/// Lazily-populated per-scope `HashSet` index for `O(1)` membership checks in `prune_missing`.
+pub(crate) struct ProjectIdIndex<'a> {
+    project: &'a Project,
+    scopes: HashMap<Option<&'a str>, Option<ScopeIdSet<'a>>>,
+}
+
+impl<'a> ProjectIdIndex<'a> {
+    pub(crate) fn new(project: &'a Project) -> Self {
+        Self {
+            project,
+            scopes: HashMap::new(),
+        }
+    }
+
+    fn scope(&mut self, comp_id: Option<&str>) -> Option<&ScopeIdSet<'a>> {
+        let key: Option<&'a str> = match comp_id {
+            None => None,
+            Some(cid) => {
+                let (stored_key, _) = self.project.compositions.get_key_value(cid)?;
+                Some(stored_key.as_str())
+            }
+        };
+        let project = self.project;
+        self.scopes
+            .entry(key)
+            .or_insert_with(|| {
+                let tl = timeline_ref(project, key)?;
+                let tracks = tl.tracks.iter().map(|t| t.id.as_str()).collect();
+                let mut items = HashSet::with_capacity(
+                    tl.layers.len()
+                        + tl.masks.len()
+                        + tl.controllers.len()
+                        + tl.adjustments.len()
+                        + tl.audio.len(),
+                );
+                let mut video_layers = HashSet::new();
+                for l in &tl.layers {
+                    items.insert(l.id.as_str());
+                    if matches!(l.content, Content::Video { .. }) {
+                        video_layers.insert(l.id.as_str());
+                    }
+                }
+                for m in &tl.masks {
+                    items.insert(m.id.as_str());
+                }
+                for c in &tl.controllers {
+                    items.insert(c.id.as_str());
+                }
+                for a in &tl.adjustments {
+                    items.insert(a.id.as_str());
+                }
+                for a in &tl.audio {
+                    items.insert(a.id.as_str());
+                }
+                Some(ScopeIdSet {
+                    tracks,
+                    items,
+                    video_layers,
+                })
+            })
+            .as_ref()
+    }
+
+    pub(crate) fn has_track(&mut self, comp_id: Option<&str>, track_id: &str) -> bool {
+        self.scope(comp_id)
+            .is_some_and(|s| s.tracks.contains(track_id))
+    }
+
+    pub(crate) fn has_item(&mut self, comp_id: Option<&str>, item_id: &str) -> bool {
+        self.scope(comp_id)
+            .is_some_and(|s| s.items.contains(item_id))
+    }
+
+    pub(crate) fn has_video_layer(&mut self, comp_id: Option<&str>, item_id: &str) -> bool {
+        self.scope(comp_id)
+            .is_some_and(|s| s.video_layers.contains(item_id))
+    }
+}
+
 pub(crate) fn diff_map<K, V>(
     after: &BTreeMap<K, V>,
     before: &BTreeMap<K, V>,
@@ -537,12 +631,36 @@ pub(crate) fn diff_map<K, V>(
     K: Ord + Clone,
     V: PartialEq + Clone,
 {
-    let keys: BTreeSet<&K> = after.keys().chain(before.keys()).collect();
-    for key in keys {
-        let a = after.get(key);
-        let b = before.get(key);
-        if a != b {
-            out.push((key.clone(), b.cloned()));
+    let mut a_iter = after.iter().peekable();
+    let mut b_iter = before.iter().peekable();
+    loop {
+        match (a_iter.peek(), b_iter.peek()) {
+            (Some(&(ak, av)), Some(&(bk, bv))) => match ak.cmp(bk) {
+                Ordering::Less => {
+                    out.push((ak.clone(), None));
+                    a_iter.next();
+                }
+                Ordering::Greater => {
+                    out.push((bk.clone(), Some(bv.clone())));
+                    b_iter.next();
+                }
+                Ordering::Equal => {
+                    if av != bv {
+                        out.push((ak.clone(), Some(bv.clone())));
+                    }
+                    a_iter.next();
+                    b_iter.next();
+                }
+            },
+            (Some(&(ak, _)), None) => {
+                out.push((ak.clone(), None));
+                a_iter.next();
+            }
+            (None, Some(&(bk, bv))) => {
+                out.push((bk.clone(), Some(bv.clone())));
+                b_iter.next();
+            }
+            (None, None) => break,
         }
     }
 }

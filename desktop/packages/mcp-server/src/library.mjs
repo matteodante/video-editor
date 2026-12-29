@@ -457,59 +457,144 @@ async function writeThumbnail(root, id, file, probed, editor) {
   }
 }
 
+const IMPORT_CONCURRENCY = 4
+
+async function mapWithConcurrency(items, limit, fn) {
+  if (items.length === 0) return []
+  const results = new Array(items.length)
+  let nextIdx = 0
+  let failed = false
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (!failed) {
+      const idx = nextIdx++
+      if (idx >= items.length) return
+      try {
+        results[idx] = await fn(items[idx], idx)
+      } catch (err) {
+        failed = true
+        throw err
+      }
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 /**
  * Reads every file and decides its id, writing nothing, so one bad path leaves the library as it was.
  * `wanted` entries carry an `id` when a copied timeline already refers to it.
  */
 async function planMedia(root, wanted, editor) {
   const library = await readLibraryMedia(root)
-  const planned = []
-  for (const { id, filePath } of wanted) {
-    const file = await statFile(filePath)
-    const known = library.find((record) => (id ? record.id === id : isSameFile(record, file)))
+  const files = await mapWithConcurrency(wanted, IMPORT_CONCURRENCY, ({ filePath }) => statFile(filePath))
+
+  const slots = []
+  const probeJobs = []
+  const pendingById = new Map()
+  for (let i = 0; i < wanted.length; i += 1) {
+    const { id, filePath } = wanted[i]
+    const file = files[i]
+    const knownIdx = library.findIndex((record) => (id ? record.id === id : isSameFile(record, file)))
+    const known = knownIdx >= 0 ? library[knownIdx] : null
     if (known && !isSameFile(known, file)) {
       throw new Error(`Media id "${id}" already names another file in this library: ${known.filePath ?? known.fileName}`)
     }
     if (known) {
-      if (isFileChanged(known, file)) {
-        const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
-        if (!probed.mimeType) throw new Error(`Not a video, audio or image file the app can import: ${filePath}`)
-        const refreshedRecord = {
-          ...mediaRecord(known.id, file, probed),
-          createdAt: known.createdAt ?? Date.now(),
-          tags: Array.isArray(known.tags) ? known.tags : [],
-        }
-        const warnings = Array.isArray(probed.warnings) ? probed.warnings : []
-        const idx = library.indexOf(known)
-        if (idx >= 0) library[idx] = refreshedRecord
-        planned.push({ file, probed, record: refreshedRecord, alreadyInLibrary: true, refreshed: true, warnings })
-        continue
+      if (pendingById.has(known.id)) {
+        slots.push({ kind: 'batch-dup', id: known.id, file })
+      } else if (isFileChanged(known, file)) {
+        const slot = { kind: 'refresh', id: known.id, filePath, file, known }
+        library[knownIdx] = { ...known, ...file }
+        pendingById.set(known.id, slot)
+        slots.push(slot)
+        probeJobs.push(slot)
+      } else if (known.mimeType === 'image/svg+xml') {
+        const slot = { kind: 'known-svg', id: known.id, filePath, file, known }
+        pendingById.set(known.id, slot)
+        slots.push(slot)
+        probeJobs.push(slot)
+      } else {
+        slots.push({ kind: 'known', file, known })
       }
-      let warnings = []
-      if (known.mimeType === 'image/svg+xml') {
-        const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
-        warnings = Array.isArray(probed.warnings) ? probed.warnings : []
-      }
-      planned.push({ file, record: known, alreadyInLibrary: true, refreshed: false, warnings })
+    } else {
+      const assignedId = id ?? crypto.randomUUID()
+      const placeholder = { id: assignedId, ...file }
+      library.push(placeholder)
+      const slot = { kind: 'new', id: assignedId, filePath, file, placeholder }
+      pendingById.set(assignedId, slot)
+      slots.push(slot)
+      probeJobs.push(slot)
+    }
+  }
+
+  await mapWithConcurrency(probeJobs, IMPORT_CONCURRENCY, async (slot) => {
+    const probed = JSON.parse((await editor(['probe', '--record', slot.filePath])).stdout)
+    if (slot.kind !== 'known-svg' && !probed.mimeType) {
+      throw new Error(`Not a video, audio or image file the app can import: ${slot.filePath}`)
+    }
+    slot.probed = probed
+  })
+
+  const resolvedById = new Map()
+  for (const slot of probeJobs) {
+    const warnings = Array.isArray(slot.probed?.warnings) ? slot.probed.warnings : []
+    if (slot.kind === 'known-svg') {
+      resolvedById.set(slot.id, { record: slot.known, warnings })
       continue
     }
-    const probed = JSON.parse((await editor(['probe', '--record', filePath])).stdout)
-    if (!probed.mimeType) throw new Error(`Not a video, audio or image file the app can import: ${filePath}`)
-    const record = mediaRecord(id ?? crypto.randomUUID(), file, probed)
-    const warnings = Array.isArray(probed.warnings) ? probed.warnings : []
-    library.push(record)
-    planned.push({ file, probed, record, alreadyInLibrary: false, refreshed: false, warnings })
+    if (slot.kind === 'refresh') {
+      const refreshedRecord = {
+        ...mediaRecord(slot.known.id, slot.file, slot.probed),
+        createdAt: slot.known.createdAt ?? Date.now(),
+        tags: Array.isArray(slot.known.tags) ? slot.known.tags : [],
+      }
+      resolvedById.set(slot.id, { record: refreshedRecord, probed: slot.probed, warnings })
+      continue
+    }
+    const record = mediaRecord(slot.id, slot.file, slot.probed)
+    resolvedById.set(slot.id, { record, probed: slot.probed, warnings })
+  }
+
+  const planned = []
+  for (const slot of slots) {
+    if (slot.kind === 'known') {
+      planned.push({ file: slot.file, record: slot.known, alreadyInLibrary: true, refreshed: false, warnings: [] })
+      continue
+    }
+    if (slot.kind === 'known-svg') {
+      const resolved = resolvedById.get(slot.id)
+      planned.push({ file: slot.file, record: resolved.record, alreadyInLibrary: true, refreshed: false, warnings: resolved.warnings })
+      continue
+    }
+    if (slot.kind === 'refresh') {
+      const resolved = resolvedById.get(slot.id)
+      planned.push({ file: slot.file, probed: resolved.probed, record: resolved.record, alreadyInLibrary: true, refreshed: true, warnings: resolved.warnings })
+      continue
+    }
+    if (slot.kind === 'batch-dup') {
+      const resolved = resolvedById.get(slot.id)
+      const warnings = resolved.record.mimeType === 'image/svg+xml' ? resolved.warnings : []
+      planned.push({ file: slot.file, record: resolved.record, alreadyInLibrary: true, refreshed: false, warnings })
+      continue
+    }
+    const resolved = resolvedById.get(slot.id)
+    planned.push({ file: slot.file, probed: resolved.probed, record: resolved.record, alreadyInLibrary: false, refreshed: false, warnings: resolved.warnings })
   }
   return planned
 }
 
 async function writeMedia(root, planned, editor) {
-  for (const { file, probed, record, alreadyInLibrary, refreshed } of planned) {
-    if (alreadyInLibrary && !refreshed) continue
+  const pendingById = new Map()
+  for (const entry of planned) {
+    if ((!entry.alreadyInLibrary || entry.refreshed) && !pendingById.has(entry.record.id)) {
+      pendingById.set(entry.record.id, entry)
+    }
+  }
+  await mapWithConcurrency([...pendingById.values()], IMPORT_CONCURRENCY, async ({ file, probed, record }) => {
     const thumbnailId = await writeThumbnail(root, record.id, file, probed, editor)
     await writeJson(metadataFile(root, record.id), { ...record, ...(thumbnailId && { thumbnailId }) })
     await writeJson(path.join(root, 'media', record.id, 'source.link.json'), { version: 1, ...file })
-  }
+  })
 }
 
 function filesArg(files, required) {

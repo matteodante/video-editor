@@ -4,6 +4,7 @@
 )]
 
 mod apply_summary;
+mod apply_worker;
 mod audio;
 mod captions;
 mod catalog;
@@ -15,8 +16,10 @@ mod resources;
 mod scenes;
 
 use editor_core::commands::{Command, SessionDelta, SessionError};
+use editor_core::compose::SceneLookups;
 use editor_core::project::Project;
-use editor_core::session::Session;
+use editor_core::project::io::ParsedProjectDocument;
+use editor_core::session::{ApplyTransaction, Session};
 use editor_engine::beats::KnownSong;
 use render::{assumption, export, frame, media_flags, render, run_render_queue};
 use std::path::{Path, PathBuf};
@@ -106,6 +109,7 @@ fn run_cli(args: Vec<String>) -> ExitCode {
             catalog::run_catalog(args.iter().any(|a| a == "--json")).map_err(CliError::from)
         }
         Some("--catalog") => catalog::run_catalog(true).map_err(CliError::from),
+        Some("apply-worker") => apply_worker::run().map_err(CliError::from),
         Some("apply" | "run") if args.len() >= 2 && !args[1].starts_with("--") => {
             let command_spec = flag("--command");
             let base_rev = flag("--base-revision");
@@ -570,6 +574,124 @@ fn apply_commands_to_file(
         .map(|(outcome, _, _)| outcome)
 }
 
+pub(crate) fn parse_command_items(
+    cmd_val: serde_json::Value,
+) -> Result<(Vec<serde_json::Value>, bool), CliError> {
+    match cmd_val {
+        serde_json::Value::Array(arr) => {
+            if arr.is_empty() {
+                return Err(structured_parse_error(
+                    "command array must contain at least one command".into(),
+                ));
+            }
+            Ok((arr, true))
+        }
+        obj @ serde_json::Value::Object(_) => Ok((vec![obj], false)),
+        _ => Err(structured_parse_error(
+            "--command expects a JSON command object or array".into(),
+        )),
+    }
+}
+
+pub(crate) struct ExecutedCommands {
+    pub(crate) deltas: Vec<SessionDelta>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) txs: Vec<ApplyTransaction>,
+}
+
+pub(crate) fn execute_command_values_transactional(
+    session: &mut Session,
+    items: Vec<serde_json::Value>,
+    base_revision: Option<u64>,
+    project_dir: &Path,
+    probe_cache: &mut resolve::MediaProbeCache,
+) -> Result<ExecutedCommands, CliError> {
+    let mut deltas = Vec::with_capacity(items.len());
+    let mut txs = Vec::with_capacity(items.len());
+    let mut cli_warnings = Vec::new();
+
+    for (idx, item_val) in items.into_iter().enumerate() {
+        let step_base = if idx == 0 {
+            base_revision
+        } else {
+            Some(session.revision())
+        };
+        let resolved_val = match resolve::resolve_project_command_json(
+            item_val,
+            session.project(),
+            project_dir,
+            probe_cache,
+            &mut cli_warnings,
+        ) {
+            Ok(v) => v,
+            Err(err) => {
+                for tx in txs.into_iter().rev() {
+                    session.rollback_apply(tx);
+                }
+                return Err(structured_session_error(err));
+            }
+        };
+        let cmd: Command = match serde_json::from_value(
+            editor_core::commands::normalize_command_json(resolved_val),
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                for tx in txs.into_iter().rev() {
+                    session.rollback_apply(tx);
+                }
+                return Err(structured_parse_error(format!("invalid command: {e}")));
+            }
+        };
+        let id_refs = resolve::command_id_refs(&cmd);
+        if let Err(err) = validate_cli_command_ocio_pre(&cmd) {
+            for tx in txs.into_iter().rev() {
+                session.rollback_apply(tx);
+            }
+            return Err(err);
+        }
+        let may_change_cm = cli_command_may_change_color_management(&cmd);
+        let prev_cm = may_change_cm
+            .then(|| session.project().color_management.clone())
+            .flatten();
+        let (delta, tx) =
+            match session.apply_transactional_with_lookups(cmd, step_base, SceneLookups::default())
+            {
+                Ok(res) => res,
+                Err(err) => {
+                    let formatted_err =
+                        structured_session_error_with_hint(err, &id_refs, session.project());
+                    for prev_tx in txs.into_iter().rev() {
+                        session.rollback_apply(prev_tx);
+                    }
+                    return Err(formatted_err);
+                }
+            };
+        if may_change_cm
+            && let Some(settings) = &session.project().color_management
+            && prev_cm.as_ref() != Some(settings)
+            && let Err(reason) = settings
+                .check()
+                .and_then(|()| editor_engine::color_kit::check_settings(settings))
+        {
+            session.rollback_apply(tx);
+            for prev_tx in txs.into_iter().rev() {
+                session.rollback_apply(prev_tx);
+            }
+            return Err(structured_session_error(
+                editor_core::commands::SessionError::Invalid { reason },
+            ));
+        }
+        deltas.push(delta);
+        txs.push(tx);
+    }
+
+    Ok(ExecutedCommands {
+        deltas,
+        warnings: cli_warnings,
+        txs,
+    })
+}
+
 fn apply_commands_to_file_detailed(
     project_file: &Path,
     command_spec: &str,
@@ -584,82 +706,31 @@ fn apply_commands_to_file_detailed(
     };
     let raw_project = std::fs::read_to_string(project_file)
         .map_err(|e| CliError::from(format!("{}: {e}", project_file.display())))?;
-    let input_val: serde_json::Value = serde_json::from_str(&raw_project)
-        .map_err(|e| structured_parse_error(format!("project is not JSON: {e}")))?;
-    let initial_revision = input_val
-        .get("revision")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(1);
-    let mut session =
-        Session::from_json(&raw_project, initial_revision).map_err(structured_session_error)?;
+    let parsed_doc =
+        ParsedProjectDocument::parse(&raw_project).map_err(|e| structured_parse_error(e.0))?;
+    let initial_revision = parsed_doc.revision().unwrap_or(1);
+    let mut session = Session::from_parsed_document(&parsed_doc, initial_revision)
+        .map_err(structured_session_error)?;
 
     let raw_command = read_command_spec(command_spec)?;
     let cmd_val: serde_json::Value = serde_json::from_str(&raw_command)
         .map_err(|e| structured_parse_error(format!("command is not JSON: {e}")))?;
-    let (items, is_batch) = match cmd_val {
-        serde_json::Value::Array(arr) => {
-            if arr.is_empty() {
-                return Err(structured_parse_error(
-                    "command array must contain at least one command".into(),
-                ));
-            }
-            (arr, true)
-        }
-        obj @ serde_json::Value::Object(_) => (vec![obj], false),
-        _ => {
-            return Err(structured_parse_error(
-                "--command expects a JSON command object or array".into(),
-            ));
-        }
-    };
+    let (items, is_batch) = parse_command_items(cmd_val)?;
 
-    let mut deltas = Vec::with_capacity(items.len());
     let project_dir = project_file.parent().unwrap_or_else(|| Path::new("."));
     let mut probe_cache = resolve::MediaProbeCache::default();
-    let mut cli_warnings = Vec::new();
-
-    for (idx, item_val) in items.into_iter().enumerate() {
-        let step_base = if idx == 0 {
-            base_revision
-        } else {
-            Some(session.revision())
-        };
-        let resolved_val = resolve::resolve_project_command_json(
-            item_val,
-            session.project(),
-            project_dir,
-            &mut probe_cache,
-            &mut cli_warnings,
-        )
-        .map_err(structured_session_error)?;
-        let cmd: Command =
-            serde_json::from_value(editor_core::commands::normalize_command_json(resolved_val))
-                .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
-        let id_refs = resolve::command_id_refs(&cmd);
-        validate_cli_command_ocio_pre(&cmd)?;
-        let may_change_cm = cli_command_may_change_color_management(&cmd);
-        let prev_cm = may_change_cm
-            .then(|| session.project().color_management.clone())
-            .flatten();
-        let delta = session
-            .apply(cmd, step_base)
-            .map_err(|err| structured_session_error_with_hint(err, &id_refs, session.project()))?;
-        if may_change_cm
-            && let Some(settings) = &session.project().color_management
-            && prev_cm.as_ref() != Some(settings)
-            && let Err(reason) = settings
-                .check()
-                .and_then(|()| editor_engine::color_kit::check_settings(settings))
-        {
-            return Err(structured_session_error(
-                editor_core::commands::SessionError::Invalid { reason },
-            ));
-        }
-        deltas.push(delta);
-    }
+    let executed = execute_command_values_transactional(
+        &mut session,
+        items,
+        base_revision,
+        project_dir,
+        &mut probe_cache,
+    )?;
+    let deltas = executed.deltas;
+    let cli_warnings = executed.warnings;
 
     let formatted = session
-        .saved_project_json(Some(&raw_project), None)
+        .saved_project_json_with_prior(Some(&parsed_doc), None)
         .map_err(structured_session_error)?;
 
     let dest = target.as_path(project_file);

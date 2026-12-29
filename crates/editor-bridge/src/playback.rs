@@ -35,7 +35,7 @@ use napi_derive::napi;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 type FrameCallback = ThreadsafeFunction<EngineFrame, (), EngineFrame, Status, false>;
@@ -745,6 +745,37 @@ impl EnginePlayback {
         Ok(())
     }
 
+    fn lock_journal(&self, path: &str, flush: bool) -> Result<MutexGuard<'_, Option<EngineApi>>> {
+        let mut guard = self.api.lock().map_err(|_| reason("lock poisoned"))?;
+        if let Some(prev) = guard.as_mut() {
+            prev.close_journal_handle_for(Path::new(path), flush);
+        }
+        Ok(guard)
+    }
+
+    fn open_journal(
+        &self,
+        proj: Option<&str>,
+        path: &str,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<u32> {
+        let mut guard = self.lock_journal(path, true)?;
+        let mut api = match proj {
+            Some(json) => EngineApi::open_with_journal(json, path, files_of(media.clone())),
+            None => EngineApi::recover_from_journal(path, files_of(media.clone())),
+        }
+        .map_err(reason)?
+        .with_color_spaces(registered_color_spaces())
+        .with_stage_provider(registered_stage_provider())
+        .with_stabilization_inspector(registered_stabilization_inspector());
+        api.extend_media_files(merge_media_paths(api.project(), media.clone()));
+        self.clear_preview_doc();
+        self.sync_playback_from_api(&api, media)?;
+        let rev = api.revision() as u32;
+        *guard = Some(api);
+        Ok(rev)
+    }
+
     fn request(&self, mut request: Request, number: Option<u32>) -> Result<u32> {
         self.connected()?;
         let playback = self.live()?;
@@ -1233,22 +1264,7 @@ impl EnginePlayback {
         journal_path: String,
         media: Option<HashMap<String, String>>,
     ) -> Result<u32> {
-        let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
-        let media_files = merge_media_paths(&parsed, media.clone());
-        let api = EngineApi::open_with_journal(&project_json, &journal_path, media_files)
-            .map_err(reason)?
-            .with_color_spaces(registered_color_spaces())
-            .with_stage_provider(registered_stage_provider())
-            .with_stabilization_inspector(registered_stabilization_inspector());
-        self.clear_preview_doc();
-        self.sync_playback_from_api(&api, media)?;
-        let rev = api.revision() as u32;
-        let mut guard = self
-            .api
-            .lock()
-            .map_err(|_| Error::from_reason("session lock poisoned"))?;
-        *guard = Some(api);
-        Ok(rev)
+        self.open_journal(Some(&project_json), &journal_path, media)
     }
 
     #[napi]
@@ -1257,24 +1273,12 @@ impl EnginePlayback {
         journal_path: String,
         media: Option<HashMap<String, String>>,
     ) -> Result<u32> {
-        let api = EngineApi::recover_from_journal(&journal_path, files_of(media.clone()))
-            .map_err(reason)?
-            .with_color_spaces(registered_color_spaces())
-            .with_stage_provider(registered_stage_provider())
-            .with_stabilization_inspector(registered_stabilization_inspector());
-        self.clear_preview_doc();
-        self.sync_playback_from_api(&api, media)?;
-        let rev = api.revision() as u32;
-        let mut guard = self
-            .api
-            .lock()
-            .map_err(|_| Error::from_reason("session lock poisoned"))?;
-        *guard = Some(api);
-        Ok(rev)
+        self.open_journal(None, &journal_path, media)
     }
 
     #[napi]
     pub fn discard_journal(&self, journal_path: String) -> Result<bool> {
+        let _guard = self.lock_journal(&journal_path, false)?;
         discard_journal_file(Path::new(&journal_path)).map_err(reason)
     }
 

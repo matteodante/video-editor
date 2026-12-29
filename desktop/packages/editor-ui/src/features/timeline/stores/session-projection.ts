@@ -5,6 +5,9 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { AudioBus, AudioEqSettings } from '@/types/audio'
 import type { CompositionEditorKind, ProjectResolution } from '@/types/project'
 import { useItemsStore } from './items-store'
+import { withItemIndexes } from './items-store-indexes'
+import { normalizeFrameFields, normalizeTrack } from './items-store-normalize'
+import { rescaleFrameForFpsChange, sameJsonValue, sameRefArray } from './session-store-types'
 import { useTransitionsStore } from './transitions-store'
 import { useKeyframesStore } from './keyframes-store'
 import { useMarkersStore, type InOutAutoMark } from './markers-store'
@@ -18,6 +21,7 @@ import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { getDefaultActiveTrackId } from '../utils/default-active-track'
+import { normalizeClassicTrackNames } from '../utils/classic-tracks'
 import { withPersistedTrackHeights } from '../utils/track-heights'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
@@ -46,6 +50,7 @@ export {
   recordShadowPendingDrop,
   recordShadowPendingKeep,
   recordShadowPieceSource,
+  rescaleFrameForFpsChange,
   resetRuntimeMediaOverlay,
   uiKeyframesToCanonical21,
 }
@@ -449,19 +454,26 @@ export function reconcileTimelineSelection(): void {
   })
 }
 
-export function rescaleFrameForFpsChange(
-  frame: number,
-  prevFps: number,
-  nextFps: number,
-  maxFrame?: number,
-): number {
-  if (!Number.isFinite(frame) || prevFps <= 0 || nextFps <= 0) {
-    return Math.max(0, Math.round(frame || 0))
-  }
-  const scaled = Math.max(0, Math.round((frame * nextFps) / prevFps))
-  return maxFrame !== undefined && Number.isFinite(maxFrame) && maxFrame >= 0
-    ? Math.min(scaled, Math.round(maxFrame))
-    : scaled
+export function hydrateProjectedItem(
+  item: TimelineItem,
+  fps: number,
+  displayMeta: UiDisplayMeta | null | undefined,
+  mergeShadowRemoval: (item: TimelineItem) => TimelineItem,
+): TimelineItem {
+  const meta = displayMeta?.itemsById[item.id]
+  const merged = meta ? ({ ...meta, ...item } as TimelineItem) : item
+  return normalizeFrameFields(
+    mergeShadowRemoval(
+      withDerivedAudioSourceEnd(
+        { ...merged, label: item.label ?? meta?.label ?? (merged as { id?: string }).id ?? 'Clip' } as TimelineItem,
+        fps,
+      ),
+    ),
+  )
+}
+
+function reuseIfEqual<T>(prev: T | undefined, candidate: T): T {
+  return prev !== undefined && sameJsonValue(prev, candidate) ? prev : candidate
 }
 
 export function projectSessionJsonToStores(
@@ -472,86 +484,107 @@ export function projectSessionJsonToStores(
   const prevProjectId = useProjectStore.getState().currentProject?.id ?? null
   const prevFps = useTimelineSettingsStore.getState().fps
   const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
-  const targetProjectId =
-    raw.id ?? displayMeta?.projectId ?? prevProjectId
+  const targetProjectId = raw.id ?? displayMeta?.projectId ?? prevProjectId
   const mergeShadowRemoval = createShadowOverlayProjector(
     targetProjectId,
     displayMeta?.shadowPieceSrcByPath,
   )
 
-  const mergeTrack = (track: TimelineTrack): TimelineTrack => {
-    const meta = displayMeta?.tracksById[track.id]
-    const hasRustMeta = track.name !== undefined
-    const kind = hasRustMeta
-      ? (track.kind ?? meta?.kind ?? 'video')
-      : (meta?.kind ?? track.kind ?? 'video')
-    const color = hasRustMeta ? track.color : (track.color ?? meta?.color)
-    const isGroup = hasRustMeta ? track.isGroup : (track.isGroup ?? meta?.isGroup)
-    const isCollapsed = hasRustMeta ? track.isCollapsed : (track.isCollapsed ?? meta?.isCollapsed)
-    const parentTrackId = hasRustMeta
-      ? track.parentTrackId
-      : (track.parentTrackId ?? meta?.parentTrackId)
-    return {
-      ...track,
-      name: track.name ?? meta?.name ?? track.id,
-      kind,
-      height: track.height ?? meta?.height ?? 72,
-      ...(color !== undefined ? { color } : {}),
-      ...(isGroup !== undefined ? { isGroup } : {}),
-      ...(isCollapsed !== undefined ? { isCollapsed } : {}),
-      ...(parentTrackId !== undefined ? { parentTrackId } : {}),
-      locked: track.locked ?? false,
-      syncLock: track.syncLock ?? true,
-      items: [],
-    }
+  const prevItemsState = useItemsStore.getState()
+  const prevTransitions = useTransitionsStore.getState().transitions
+  const prevKeyframesState = useKeyframesStore.getState()
+  const prevComps = useCompositionsStore.getState().compositions
+  const prevCompsById = new Map(prevComps.map((c) => [c.id, c]))
+  const prevActiveTracksById = new Map(prevItemsState.tracks.map((t) => [t.id, t]))
+  const prevActiveTransitionsById = new Map(prevTransitions.map((t) => [t.id, t]))
+
+  const mergeTracks = (
+    rawTracks: TimelineTrack[],
+    prevById?: ReadonlyMap<string, TimelineTrack>,
+  ): TimelineTrack[] => {
+    const normalized = normalizeClassicTrackNames(
+      rawTracks
+        .map((track) => {
+          const prev = prevById?.get(track.id)
+          const meta = displayMeta?.tracksById[track.id]
+          const hasRustMeta = track.name !== undefined
+          const pick = <K extends 'color' | 'isGroup' | 'isCollapsed' | 'parentTrackId'>(k: K) =>
+            hasRustMeta ? track[k] : (track[k] ?? meta?.[k])
+          const color = pick('color')
+          const isGroup = pick('isGroup')
+          const isCollapsed = pick('isCollapsed')
+          const parentTrackId = pick('parentTrackId')
+          return normalizeTrack({
+            ...track,
+            name: track.name ?? meta?.name ?? track.id,
+            kind: hasRustMeta ? (track.kind ?? meta?.kind ?? 'video') : (meta?.kind ?? track.kind ?? 'video'),
+            height: prev ? prev.height : (track.height ?? meta?.height ?? 72),
+            ...(color !== undefined ? { color } : {}),
+            ...(isGroup !== undefined ? { isGroup } : {}),
+            ...(isCollapsed !== undefined ? { isCollapsed } : {}),
+            ...(parentTrackId !== undefined ? { parentTrackId } : {}),
+            locked: track.locked ?? false,
+            syncLock: track.syncLock ?? true,
+            items: [],
+          })
+        })
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    )
+    return prevById ? normalized.map((t) => reuseIfEqual(prevById.get(t.id), t)) : normalized
   }
 
-  const mergeItemAt = (fps: number) => (item: TimelineItem): TimelineItem => {
-    const meta = displayMeta?.itemsById[item.id]
-    const merged = meta ? ({ ...meta, ...item } as TimelineItem) : item
-    return mergeShadowRemoval(
-      withDerivedAudioSourceEnd(
-        {
-          ...merged,
-          label: item.label ?? meta?.label ?? (merged as { id?: string }).id ?? 'Clip',
-        } as TimelineItem,
-        fps,
-      ),
-    )
-  }
+  const mergeItemAt =
+    (fps: number, prevById?: Readonly<Record<string, TimelineItem>>) =>
+    (item: TimelineItem): TimelineItem => {
+      const candidate = hydrateProjectedItem(item, fps, displayMeta, mergeShadowRemoval)
+      return reuseIfEqual(prevById?.[candidate.id], candidate)
+    }
+
+  const reconcileTransitions = (list: Transition[], prevById?: ReadonlyMap<string, Transition>): Transition[] =>
+    prevById?.size ? list.map((t) => reuseIfEqual(prevById.get(t.id), t)) : list
 
   const mergeKeyframes = (
     rawList: readonly unknown[],
     scopeItemIds: Set<string>,
     rustSeparated?: Record<string, string[]>,
-  ): ItemKeyframes[] => hydrateKeyframesWithSeparated(rawList, scopeItemIds, rustSeparated)
+    prevByItemId?: Readonly<Record<string, ItemKeyframes>>,
+  ): ItemKeyframes[] => {
+    const hydrated = hydrateKeyframesWithSeparated(rawList, scopeItemIds, rustSeparated)
+    return prevByItemId ? hydrated.map((kf) => reuseIfEqual(prevByItemId[kf.itemId], kf)) : hydrated
+  }
 
-  const rootFps = raw.metadata?.fps ?? useTimelineSettingsStore.getState().fps
+  const rootFps = raw.metadata?.fps ?? prevFps
   const rawComps = (raw.timeline?.compositions ?? []) as Array<
-    SubComposition & {
-      autoMark?: InOutAutoMark
-      separatedVectorProperties?: Record<string, string[]>
-    }
+    SubComposition & { autoMark?: InOutAutoMark; separatedVectorProperties?: Record<string, string[]> }
   >
   const hydratedComps: SubComposition[] = rawComps.map((c) => {
     const meta = displayMeta?.compositionsById[c.id]
-    const compItems = (c.items ?? []).map(mergeItemAt(c.fps ?? rootFps))
-    const compItemIds = new Set(compItems.map((item) => item.id))
-    return {
+    const prevComp = prevCompsById.get(c.id)
+    const isActive = c.id === activeCompId
+    const pItems = isActive
+      ? prevItemsState.itemById
+      : prevComp && Object.fromEntries(prevComp.items.map((it) => [it.id, it]))
+    const pTracks = isActive ? prevActiveTracksById : prevComp && new Map(prevComp.tracks.map((t) => [t.id, t]))
+    const pTr = isActive ? prevActiveTransitionsById : prevComp && new Map(prevComp.transitions.map((t) => [t.id, t]))
+    const pKf = isActive
+      ? prevKeyframesState.keyframesByItemId
+      : prevComp && Object.fromEntries(prevComp.keyframes.map((k) => [k.itemId, k]))
+    const compItems = (c.items ?? []).map(mergeItemAt(c.fps ?? rootFps, pItems))
+    return reuseIfEqual(prevComp, {
       ...c,
       name: c.name && c.name !== c.id ? c.name : (meta?.name ?? c.name ?? c.id),
       editorKind: (c.editorKind ?? meta?.editorKind ?? 'sequence') as CompositionEditorKind,
-      tracks: (c.tracks ?? []).map(mergeTrack),
+      tracks: mergeTracks(c.tracks ?? [], pTracks),
       items: compItems,
-      transitions: (c.transitions ?? []) as Transition[],
-      keyframes: mergeKeyframes(c.keyframes ?? [], compItemIds, c.separatedVectorProperties),
+      transitions: reconcileTransitions((c.transitions ?? []) as Transition[], pTr),
+      keyframes: mergeKeyframes(c.keyframes ?? [], new Set(compItems.map((i) => i.id)), c.separatedVectorProperties, pKf),
       markers: Array.isArray(c.markers) ? c.markers : [],
       inPoint: typeof c.inPoint === 'number' ? c.inPoint : null,
       outPoint: typeof c.outPoint === 'number' ? c.outPoint : null,
-    }
+    })
   })
 
-  useCompositionsStore.getState().setCompositions(hydratedComps)
+  if (!sameRefArray(prevComps, hydratedComps)) useCompositionsStore.getState().setCompositions(hydratedComps)
   const compNameById = new Map(hydratedComps.map((c) => [c.id, c.name]))
   const navState = useCompositionNavigationStore.getState()
   if (
@@ -571,16 +604,21 @@ export function projectSessionJsonToStores(
   const activeCompRaw = activeCompId ? rawComps.find((c) => c.id === activeCompId) : undefined
   const activeComp = activeCompId ? hydratedComps.find((c) => c.id === activeCompId) : undefined
   const didResetToRoot = activeCompId !== null && !activeComp
-  if (didResetToRoot) {
-    useCompositionNavigationStore.getState().resetToRoot()
-  }
-  const rootTracks = (raw.timeline?.tracks ?? []).map(mergeTrack)
-  const rootItems = (raw.timeline?.items ?? []).map(mergeItemAt(rootFps))
-  const rootTransitions = (raw.timeline?.transitions ?? []) as Transition[]
+  if (didResetToRoot) useCompositionNavigationStore.getState().resetToRoot()
+  const isRootActive = activeCompId === null
+  const rootTracks = mergeTracks(raw.timeline?.tracks ?? [], isRootActive ? prevActiveTracksById : undefined)
+  const rootItems = (raw.timeline?.items ?? []).map(
+    mergeItemAt(rootFps, isRootActive ? prevItemsState.itemById : undefined),
+  )
+  const rootTransitions = reconcileTransitions(
+    (raw.timeline?.transitions ?? []) as Transition[],
+    isRootActive ? prevActiveTransitionsById : undefined,
+  )
   const rootKeyframes = mergeKeyframes(
     raw.timeline?.keyframes ?? [],
     new Set(rootItems.map((item) => item.id)),
     raw.timeline?.separatedVectorProperties,
+    isRootActive ? prevKeyframesState.keyframesByItemId : undefined,
   )
   const rootMarkers = Array.isArray(raw.timeline?.markers) ? raw.timeline.markers : []
   const rootSanitized = sanitizeInOutPoints({
@@ -654,13 +692,21 @@ export function projectSessionJsonToStores(
   const activeTransitions = activeComp ? activeComp.transitions : rootTransitions
   const activeKeyframes = activeComp ? activeComp.keyframes : rootKeyframes
 
-  useItemsStore.getState().setTracks(activeTracks)
-  useItemsStore.getState().setItems(activeItems)
-  useTransitionsStore.getState().setTransitions(activeTransitions)
-  useKeyframesStore.getState().setKeyframes(activeKeyframes)
+  if (!sameRefArray(prevItemsState.tracks, activeTracks)) {
+    useItemsStore.getState().setTracks(activeTracks)
+  }
+  if (!sameRefArray(prevItemsState.items, activeItems)) {
+    useItemsStore.setState((state) => withItemIndexes(activeItems, state))
+  }
+  if (!sameRefArray(prevTransitions, activeTransitions)) {
+    useTransitionsStore.getState().setTransitions(activeTransitions)
+  }
+  if (!sameRefArray(prevKeyframesState.keyframes, activeKeyframes)) {
+    useKeyframesStore.getState().setKeyframes(activeKeyframes)
+  }
 
   const fps = activeComp?.fps ?? raw.metadata?.fps ?? prevFps
-  useTimelineSettingsStore.getState().setFps(fps)
+  if (fps !== prevFps) useTimelineSettingsStore.getState().setFps(fps)
 
   const sameProject = !prevProjectId || !raw.id || prevProjectId === raw.id
   if (sameProject && !didResetToRoot && prevFps > 0 && fps > 0 && Math.abs(fps - prevFps) > 1e-6) {
@@ -669,25 +715,11 @@ export function projectSessionJsonToStores(
       activeComp && activeComp.durationInFrames > 0
         ? activeComp.durationInFrames
         : getActiveInOutMaxFrame(activeItems, fps)
-    const nextCurrentFrame = rescaleFrameForFpsChange(
-      playback.currentFrame,
-      prevFps,
-      fps,
-      maxPlayheadFrame,
-    )
-    if (nextCurrentFrame !== playback.currentFrame) {
-      playback.setCurrentFrame(nextCurrentFrame)
-    }
+    const nextCurrent = rescaleFrameForFpsChange(playback.currentFrame, prevFps, fps, maxPlayheadFrame)
+    if (nextCurrent !== playback.currentFrame) playback.setCurrentFrame(nextCurrent)
     if (playback.previewFrame !== null) {
-      const nextPreviewFrame = rescaleFrameForFpsChange(
-        playback.previewFrame,
-        prevFps,
-        fps,
-        maxPlayheadFrame,
-      )
-      if (nextPreviewFrame !== playback.previewFrame) {
-        playback.setPreviewFrame(nextPreviewFrame, playback.previewItemId)
-      }
+      const nextPreview = rescaleFrameForFpsChange(playback.previewFrame, prevFps, fps, maxPlayheadFrame)
+      if (nextPreview !== playback.previewFrame) playback.setPreviewFrame(nextPreview, playback.previewItemId)
     }
   }
 
@@ -699,29 +731,39 @@ export function projectSessionJsonToStores(
   })
   const rawAutoMark: InOutAutoMark =
     rawScope?.autoMark === 'in' || rawScope?.autoMark === 'out' ? rawScope.autoMark : null
-  useMarkersStore.getState().setMarkers(Array.isArray(rawScope?.markers) ? rawScope.markers : [])
-  useMarkersStore.getState().setInOutPoints(sanitized.inPoint, sanitized.outPoint, rawAutoMark)
-  useTimelineSettingsStore
-    .getState()
-    .setRootCameras(Array.isArray(raw.timeline?.cameras) ? raw.timeline.cameras : [])
-  useTimelineSettingsStore
-    .getState()
-    .setRootLights(Array.isArray(raw.timeline?.lights) ? raw.timeline.lights : [])
+  const nextMarkers = Array.isArray(rawScope?.markers) ? rawScope.markers : []
+  const prevMarkersState = useMarkersStore.getState()
+  if (!sameJsonValue(prevMarkersState.markers, nextMarkers)) {
+    prevMarkersState.setMarkers(nextMarkers)
+  }
+  if (
+    prevMarkersState.inPoint !== sanitized.inPoint ||
+    prevMarkersState.outPoint !== sanitized.outPoint ||
+    prevMarkersState.autoMark !== rawAutoMark
+  ) {
+    prevMarkersState.setInOutPoints(sanitized.inPoint, sanitized.outPoint, rawAutoMark)
+  }
+  const tlSettings = useTimelineSettingsStore.getState()
+  const nextCameras = Array.isArray(raw.timeline?.cameras) ? raw.timeline.cameras : []
+  if (!sameJsonValue(tlSettings.rootCameras, nextCameras)) tlSettings.setRootCameras(nextCameras)
+  const nextLights = Array.isArray(raw.timeline?.lights) ? raw.timeline.lights : []
+  if (!sameJsonValue(tlSettings.rootLights, nextLights)) tlSettings.setRootLights(nextLights)
   const rawScene3d = raw.timeline?.scene3d
-  useTimelineSettingsStore
-    .getState()
-    .setRootScene3d(
-      rawScene3d && typeof rawScene3d === 'object' && !Array.isArray(rawScene3d)
-        ? (rawScene3d as Record<string, unknown>)
-        : null,
-    )
+  const nextScene3d =
+    rawScene3d && typeof rawScene3d === 'object' && !Array.isArray(rawScene3d)
+      ? (rawScene3d as Record<string, unknown>)
+      : null
+  if (!sameJsonValue(tlSettings.rootScene3d, nextScene3d)) tlSettings.setRootScene3d(nextScene3d)
   reconcileTimelineSelection()
 
-  usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
-  useMixerStore.getState().setBuses(raw.timeline?.audioBuses ?? [])
-  usePlaybackStore
-    .getState()
-    .setBusAudioEq((activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined)
+  const nextMasterBusDb = raw.timeline?.masterBusDb ?? 0
+  const pbState = usePlaybackStore.getState()
+  if (pbState.masterBusDb !== nextMasterBusDb) pbState.setMasterBusDb(nextMasterBusDb)
+  const nextBuses = raw.timeline?.audioBuses ?? []
+  const mixerState = useMixerStore.getState()
+  if (!sameJsonValue(mixerState.buses, nextBuses)) mixerState.setBuses(nextBuses)
+  const nextBusEq = (activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined
+  if (!sameJsonValue(pbState.busAudioEq, nextBusEq)) pbState.setBusAudioEq(nextBusEq)
 
   const projectStore = useProjectStore.getState()
   if (raw.metadata && projectStore.currentProject) {
@@ -734,15 +776,17 @@ export function projectSessionJsonToStores(
       ...(raw.metadata.workingFormat ? { workingFormat: raw.metadata.workingFormat } : {}),
       ...(raw.metadata.colorManagement ? { colorManagement: raw.metadata.colorManagement } : {}),
     }
-    const updatedProject = {
-      ...projectStore.currentProject,
-      metadata: nextMeta,
-      updatedAt: Date.now(),
+    if (!sameJsonValue(projectStore.currentProject.metadata, nextMeta)) {
+      const updatedProject = {
+        ...projectStore.currentProject,
+        metadata: nextMeta,
+        updatedAt: Date.now(),
+      }
+      useProjectStore.setState((state) => ({
+        currentProject: updatedProject,
+        projects: state.projects.map((p) => (p.id === updatedProject.id ? updatedProject : p)),
+      }))
     }
-    useProjectStore.setState((state) => ({
-      currentProject: updatedProject,
-      projects: state.projects.map((p) => (p.id === updatedProject.id ? updatedProject : p)),
-    }))
   }
 
   return buildCanonicalProjectSnapshot() ?? raw

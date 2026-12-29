@@ -1664,4 +1664,468 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
       expect(patches[0]?.speedCurve).toBeNull()
     }
   })
+
+  it('preserves === references for unchanged clips/tracks across incremental delta.patch edit, undo, redo, and full snapshot fallback', async () => {
+    const tracks = Array.from({ length: 10 }, (_, t) => ({
+      id: `t${t}`,
+      name: `V${t + 1}`,
+      kind: 'video' as const,
+      height: 72,
+      visible: true,
+      muted: false,
+      solo: false,
+      volume: 0,
+      order: t,
+      items: [],
+    }))
+    const items = Array.from({ length: 500 }, (_, i) => ({
+      id: `s${i}`,
+      trackId: `t${i % 10}`,
+      from: Math.floor(i / 10) * 30,
+      durationInFrames: 28,
+      type: 'shape' as const,
+      shapeType: 'rectangle' as const,
+      fillColor: '#336699',
+      label: `Clip ${i}`,
+      transform: { x: 0, y: 0, width: 200, height: 120, rotation: 0, opacity: 0.9 },
+    }))
+    const doc = {
+      schemaVersion: '2.1' as const,
+      revision: 1,
+      id: 'p5-2-parity',
+      name: 'P5.2 Parity',
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+      timeline: { tracks, items, transitions: [], keyframes: [], compositions: [], markers: [] },
+    }
+    let rev = 1
+    let projectJsonCalls = 0
+    const makePatch = (id: string) => ({
+      kind: 'items' as const,
+      compositionId: null,
+      expectedItemCount: doc.timeline.items.length,
+      items: { [id]: structuredClone(doc.timeline.items.find((it) => it.id === id)!) },
+      keyframes: { [id]: null },
+      separatedVectorProperties: { [id]: null },
+    })
+    const prevOpacities: number[] = []
+    const redoOpacities: number[] = []
+    let attachPatch = true
+
+    useProjectStore.getState().setCurrentProject({
+      id: doc.id,
+      name: doc.name,
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { ...doc.metadata },
+    })
+    useSessionStore.getState().resetSession()
+    const bridge = {
+      openWithJournal: async () => 1,
+      checkJournal: async () => ({
+        exists: false,
+        recoverable: false,
+        baseRevision: 1,
+        entryCount: 0,
+        ignoredTruncatedTail: false,
+      }),
+      recoverJournal: async () => 1,
+      discardJournal: async () => false,
+      saveProject: async () => rev,
+      revision: async () => rev,
+      projectJson: async () => {
+        projectJsonCalls += 1
+        return JSON.stringify(doc)
+      },
+      applyCommand: async (command: EditorCommand | string) => {
+        const cmd = (typeof command === 'string' ? JSON.parse(command) : command) as {
+          op: string
+          item_id?: string
+          transform?: { opacity?: number }
+        }
+        rev += 1
+        doc.revision = rev
+        const targetId = cmd.item_id ?? 's0'
+        const item = doc.timeline.items.find((it) => it.id === targetId)!
+        prevOpacities.push(item.transform.opacity)
+        redoOpacities.length = 0
+        if (cmd.transform?.opacity !== undefined) item.transform.opacity = cmd.transform.opacity
+        return {
+          revision: rev,
+          command: cmd.op,
+          compositionId: null,
+          changes: ['transforms'] as const,
+          affectedItemIds: [targetId],
+          affectedFrameRanges: [[0, 28]] as const,
+          ...(attachPatch ? { patch: makePatch(targetId) } : {}),
+        }
+      },
+      undo: async () => {
+        rev += 1
+        doc.revision = rev
+        const item = doc.timeline.items[0]!
+        redoOpacities.push(item.transform.opacity)
+        item.transform.opacity = prevOpacities.pop() ?? 0.9
+        return {
+          revision: rev,
+          command: 'setTransform',
+          compositionId: null,
+          changes: ['transforms'] as const,
+          affectedItemIds: ['s0'],
+          affectedFrameRanges: [[0, 28]] as const,
+          ...(attachPatch ? { patch: makePatch('s0') } : {}),
+        }
+      },
+      redo: async () => {
+        rev += 1
+        doc.revision = rev
+        const item = doc.timeline.items[0]!
+        prevOpacities.push(item.transform.opacity)
+        item.transform.opacity = redoOpacities.pop() ?? 0.4
+        return {
+          revision: rev,
+          command: 'setTransform',
+          compositionId: null,
+          changes: ['transforms'] as const,
+          affectedItemIds: ['s0'],
+          affectedFrameRanges: [[0, 28]] as const,
+          ...(attachPatch ? { patch: makePatch('s0') } : {}),
+        }
+      },
+      onDelta: () => () => {},
+    }
+    window.editorHost = {
+      ...(window.editorHost ?? {}),
+      session: bridge,
+    } as unknown as NonNullable<typeof window.editorHost>
+
+    projectSessionJsonToStores(JSON.stringify(doc), null)
+    await useSessionStore
+      .getState()
+      .openSessionForProject(doc.id, buildCanonicalProjectSnapshot()!, '/journal-p5-2', {})
+    projectJsonCalls = 0
+
+    // 1. Incremental delta.patch fast path: edit -> undo -> redo with ZERO projectJson() fetches.
+    const initialItems = [...useItemsStore.getState().items]
+    const initialTracks = useItemsStore.getState().tracks
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'setTransform', composition_id: null, item_id: 's0', transform: { opacity: 0.4 } },
+      { type: 'UPDATE_TRANSFORM' },
+    )
+    expect(projectJsonCalls).toBe(0)
+    expect(useItemsStore.getState().itemById['s0']?.transform?.opacity).toBe(0.4)
+    expect(useItemsStore.getState().items[0]).not.toBe(initialItems[0])
+    expect(useItemsStore.getState().tracks).toBe(initialTracks)
+    for (let i = 1; i < 500; i += 1) {
+      expect(useItemsStore.getState().items[i]).toBe(initialItems[i])
+    }
+
+    await useSessionStore.getState().undo()
+    expect(projectJsonCalls).toBe(0)
+    expect(useItemsStore.getState().itemById['s0']?.transform?.opacity).toBe(0.9)
+    expect(useItemsStore.getState().tracks).toBe(initialTracks)
+    for (let i = 1; i < 500; i += 1) {
+      expect(useItemsStore.getState().items[i]).toBe(initialItems[i])
+    }
+
+    await useSessionStore.getState().redo()
+    expect(projectJsonCalls).toBe(0)
+    expect(useItemsStore.getState().itemById['s0']?.transform?.opacity).toBe(0.4)
+    expect(useItemsStore.getState().tracks).toBe(initialTracks)
+    for (let i = 1; i < 500; i += 1) {
+      expect(useItemsStore.getState().items[i]).toBe(initialItems[i])
+    }
+
+    // Snapshot parity: incremental state must deeply match fresh full projection.
+    const incrementalItems = structuredClone(useItemsStore.getState().items)
+    const incrementalTracks = structuredClone(useItemsStore.getState().tracks)
+    projectSessionJsonToStores(JSON.stringify(doc), useSessionStore.getState().displayMeta)
+    expect(useItemsStore.getState().items).toEqual(incrementalItems)
+    expect(useItemsStore.getState().tracks).toEqual(incrementalTracks)
+
+    // 2. Fallback full-JSON path (no delta.patch) also preserves unchanged === refs.
+    attachPatch = false
+    const beforeFallbackItems = [...useItemsStore.getState().items]
+    const beforeFallbackTracks = useItemsStore.getState().tracks
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'setTransform', composition_id: null, item_id: 's0', transform: { opacity: 0.25 } },
+      { type: 'UPDATE_TRANSFORM' },
+    )
+    expect(projectJsonCalls).toBe(1)
+    expect(useItemsStore.getState().itemById['s0']?.transform?.opacity).toBe(0.25)
+    expect(useItemsStore.getState().tracks).toBe(beforeFallbackTracks)
+    for (let i = 1; i < 500; i += 1) {
+      expect(useItemsStore.getState().items[i]).toBe(beforeFallbackItems[i])
+    }
+  })
+
+  it('incremental delta.patch sanitizes in/out points, updates separatedVectorProperties in lastCommittedDoc, syncs transcriptCaptions & audio sourceDuration, and merges uiCompanion displayMeta', async () => {
+    const doc = {
+      schemaVersion: '2.1' as const,
+      revision: 1,
+      id: 'p5-2-invariants',
+      name: 'P5.2 Invariants',
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+      timeline: {
+        tracks: [
+          { id: 'v1', name: 'V1', kind: 'video' as const, height: 72, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
+          { id: 'a1', name: 'A1', kind: 'audio' as const, height: 72, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
+        ],
+        items: [
+          {
+            id: 'v0',
+            type: 'video' as const,
+            trackId: 'v1',
+            from: 0,
+            durationInFrames: 600,
+            mediaId: 'm1',
+            sourceStart: 0,
+            sourceEnd: 600,
+            sourceFps: 30,
+            sourceDuration: 600,
+            speed: 1,
+            label: 'Hero Video',
+            transform: { x: 0, y: 0, width: 1920, height: 1080, rotation: 0, opacity: 1 },
+          },
+          {
+            id: 'a0',
+            type: 'audio' as const,
+            trackId: 'a1',
+            from: 0,
+            durationInFrames: 300,
+            mediaId: 'm2',
+            sourceStart: 0,
+            sourceFps: 30,
+            sourceDuration: 300,
+            speed: 1,
+            label: 'Bed Audio',
+          },
+        ] as Array<Record<string, unknown>>,
+        transitions: [],
+        keyframes: [],
+        compositions: [],
+        markers: [],
+        inPoint: 100,
+        outPoint: 580,
+      },
+    }
+    let rev = 1
+    let projectJsonCalls = 0
+    let queuedPatch: SessionDelta['patch'] | null = null
+    let queuedUndoPatch: SessionDelta['patch'] | null = null
+    let queuedRedoPatch: SessionDelta['patch'] | null = null
+
+    useProjectStore.getState().setCurrentProject({
+      id: doc.id,
+      name: doc.name,
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { ...doc.metadata },
+    })
+    useSessionStore.getState().resetSession()
+    const bridge = {
+      openWithJournal: async () => 1,
+      checkJournal: async () => ({
+        exists: false,
+        recoverable: false,
+        baseRevision: 1,
+        entryCount: 0,
+        ignoredTruncatedTail: false,
+      }),
+      recoverJournal: async () => 1,
+      discardJournal: async () => false,
+      saveProject: async () => rev,
+      revision: async () => rev,
+      projectJson: async () => {
+        projectJsonCalls += 1
+        return JSON.stringify(doc)
+      },
+      applyCommand: async (command: EditorCommand | string) => {
+        const cmd = (typeof command === 'string' ? JSON.parse(command) : command) as { op: string }
+        rev += 1
+        doc.revision = rev
+        const patch = queuedPatch
+        queuedPatch = null
+        return {
+          revision: rev,
+          command: cmd.op,
+          compositionId: null,
+          changes: ['items', 'keyframes'] as const,
+          affectedItemIds: Object.keys(patch?.items ?? {}),
+          affectedFrameRanges: [[0, 600]] as const,
+          ...(patch ? { patch } : {}),
+        }
+      },
+      undo: async () => {
+        rev += 1
+        doc.revision = rev
+        return {
+          revision: rev,
+          command: 'setTransform',
+          compositionId: null,
+          changes: ['transforms'] as const,
+          affectedItemIds: ['v0'],
+          affectedFrameRanges: [[0, 360]] as const,
+          ...(queuedUndoPatch ? { patch: queuedUndoPatch } : {}),
+        }
+      },
+      redo: async () => {
+        rev += 1
+        doc.revision = rev
+        return {
+          revision: rev,
+          command: 'setTransform',
+          compositionId: null,
+          changes: ['transforms'] as const,
+          affectedItemIds: ['v0'],
+          affectedFrameRanges: [[0, 360]] as const,
+          ...(queuedRedoPatch ? { patch: queuedRedoPatch } : {}),
+        }
+      },
+      onDelta: () => () => {},
+    }
+    window.editorHost = {
+      ...(window.editorHost ?? {}),
+      session: bridge,
+    } as unknown as NonNullable<typeof window.editorHost>
+
+    projectSessionJsonToStores(JSON.stringify(doc), null)
+    await useSessionStore
+      .getState()
+      .openSessionForProject(doc.id, buildCanonicalProjectSnapshot()!, '/journal-p5-inv', {})
+    projectJsonCalls = 0
+    expect(useMarkersStore.getState().outPoint).toBe(580)
+
+    // 1. Shortening v0 timing clamps outPoint via sanitizeInOutPoints.
+    const shortenedV0 = { ...doc.timeline.items[0]!, durationInFrames: 360, sourceEnd: 360 }
+    queuedPatch = {
+      kind: 'items',
+      compositionId: null,
+      expectedItemCount: 2,
+      items: { v0: shortenedV0 },
+      keyframes: { v0: null },
+      separatedVectorProperties: { v0: null },
+    }
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'trimItem', item_id: 'v0', new_from: 0, new_duration: 360, source_start_delta: 0 },
+      { type: 'TRIM_ITEM' },
+    )
+    expect(projectJsonCalls).toBe(0)
+    expect(useMarkersStore.getState().outPoint).toBe(360)
+    expect(useSessionStore.getState().lastCommittedDoc?.timeline.outPoint).toBe(360)
+    expect(useSessionStore.getState().displayMeta?.outPoint).toBe(360)
+
+    // 2. Setting and clearing separatedVectorProperties updates lastCommittedDoc & displayMeta.
+    queuedPatch = {
+      kind: 'items',
+      compositionId: null,
+      expectedItemCount: 2,
+      items: { v0: shortenedV0 },
+      keyframes: { v0: null },
+      separatedVectorProperties: { v0: ['position'] },
+    }
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'setItemKeyframes', item_id: 'v0', keyframes_json: null },
+      { type: 'SEPARATE_DIMENSIONS' },
+    )
+    expect(useSessionStore.getState().lastCommittedDoc?.timeline.separatedVectorProperties).toEqual({
+      v0: ['position'],
+    })
+    expect(useSessionStore.getState().displayMeta?.separatedVectorPropertiesByItemId).toEqual({
+      v0: ['position'],
+    })
+
+    queuedPatch = {
+      kind: 'items',
+      compositionId: null,
+      expectedItemCount: 2,
+      items: { v0: shortenedV0 },
+      keyframes: { v0: null },
+      separatedVectorProperties: { v0: null },
+    }
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'setItemKeyframes', item_id: 'v0', keyframes_json: null },
+      { type: 'COMBINE_DIMENSIONS' },
+    )
+    expect(useSessionStore.getState().lastCommittedDoc?.timeline.separatedVectorProperties).toBeUndefined()
+
+    // 3. transcriptCaptions and audio sourceDuration sync into displayMeta.itemsById.
+    const captions = [{ id: 'cap-1', startFrame: 0, endFrame: 60, text: 'Hello' }]
+    const captionedV0 = { ...shortenedV0, transcriptCaptions: captions }
+    const updatedA0 = { ...doc.timeline.items[1]!, sourceDuration: 450 }
+    queuedPatch = {
+      kind: 'items',
+      compositionId: null,
+      expectedItemCount: 2,
+      items: { v0: captionedV0, a0: updatedA0 },
+      keyframes: { v0: null, a0: null },
+      separatedVectorProperties: { v0: null, a0: null },
+    }
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'patchItems', patches_json: '[]', repair_transitions: false },
+      { type: 'UPDATE_ITEM' },
+    )
+    expect(
+      (useSessionStore.getState().displayMeta?.itemsById['v0'] as { transcriptCaptions?: unknown })
+        ?.transcriptCaptions,
+    ).toEqual(captions)
+    expect(
+      (useSessionStore.getState().displayMeta?.itemsById['a0'] as AudioItem | undefined)
+        ?.sourceDuration,
+    ).toBe(450)
+
+    // 4. uiCompanion markers/inOut stay synced in displayMeta across dispatch, undo, and redo.
+    const dimmedV0 = {
+      ...captionedV0,
+      transform: { x: 0, y: 0, width: 1920, height: 1080, rotation: 0, opacity: 0.6 },
+    }
+    queuedPatch = {
+      kind: 'items',
+      compositionId: null,
+      expectedItemCount: 2,
+      items: { v0: dimmedV0 },
+      keyframes: { v0: null },
+      separatedVectorProperties: { v0: null },
+    }
+    queuedUndoPatch = {
+      kind: 'items',
+      compositionId: null,
+      expectedItemCount: 2,
+      items: { v0: captionedV0 },
+      keyframes: { v0: null },
+      separatedVectorProperties: { v0: null },
+    }
+    queuedRedoPatch = queuedPatch
+
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'setTransform', item_id: 'v0', transform: { opacity: 0.6 } },
+      { type: 'UPDATE_TRANSFORM' },
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        useMarkersStore.getState().addMarker(42, '#ff0000', 'Companion Beat')
+      },
+    )
+    expect(useMarkersStore.getState().markers.some((m) => m.label === 'Companion Beat')).toBe(true)
+    expect(
+      useSessionStore.getState().displayMeta?.markers.some((m) => m.label === 'Companion Beat'),
+    ).toBe(true)
+
+    await useSessionStore.getState().undo()
+    expect(useMarkersStore.getState().markers.some((m) => m.label === 'Companion Beat')).toBe(false)
+    expect(
+      useSessionStore.getState().displayMeta?.markers.some((m) => m.label === 'Companion Beat'),
+    ).toBe(false)
+
+    await useSessionStore.getState().redo()
+    expect(useMarkersStore.getState().markers.some((m) => m.label === 'Companion Beat')).toBe(true)
+    expect(
+      useSessionStore.getState().displayMeta?.markers.some((m) => m.label === 'Companion Beat'),
+    ).toBe(true)
+    expect(projectJsonCalls).toBe(0)
+  })
 })

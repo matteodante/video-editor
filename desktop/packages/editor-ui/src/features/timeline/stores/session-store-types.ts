@@ -359,3 +359,121 @@ export interface SessionActionContext {
   readonly enqueueBridgeTask: <T>(task: () => Promise<T>) => Promise<T>
   readonly ensureRecoveryListener: (bridge: SessionBridge | undefined) => void
 }
+
+export function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) if (!sameJsonValue(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const recA = a as Record<string, unknown>
+  const recB = b as Record<string, unknown>
+  const keysA = Object.keys(recA)
+  let definedA = 0
+  for (let i = 0; i < keysA.length; i += 1) {
+    const k = keysA[i]!
+    const va = recA[k]
+    if (va === undefined) continue
+    definedA += 1
+    if (!Object.prototype.hasOwnProperty.call(recB, k) || !sameJsonValue(va, recB[k])) return false
+  }
+  let definedB = 0
+  for (const k of Object.keys(recB)) if (recB[k] !== undefined) definedB += 1
+  return definedA === definedB
+}
+
+export function sameRefArray<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false
+  return true
+}
+
+function splitJournalPath(journalPath: string): {
+  readonly dir: string
+  readonly stem: string
+  readonly ext: string
+} {
+  const lastSlash = Math.max(journalPath.lastIndexOf('/'), journalPath.lastIndexOf('\\'))
+  const dir = lastSlash >= 0 ? journalPath.slice(0, lastSlash + 1) : ''
+  const fileName = lastSlash >= 0 ? journalPath.slice(lastSlash + 1) : journalPath
+  const lastDot = fileName.lastIndexOf('.')
+  return lastDot > 0
+    ? { dir, stem: fileName.slice(0, lastDot), ext: fileName.slice(lastDot) }
+    : { dir, stem: fileName, ext: '' }
+}
+
+export function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
+  const { dir, stem, ext } = splitJournalPath(journalPath)
+  return `${dir}${stem}.conflict-r${baseRevision}${ext}`
+}
+
+export function isConflictJournalFileName(fileName: string, journalPath: string): boolean {
+  const { stem, ext } = splitJournalPath(journalPath)
+  const prefix = `${stem}.conflict-r`
+  if (
+    fileName.length <= prefix.length + ext.length ||
+    !fileName.startsWith(prefix) ||
+    (ext.length > 0 && !fileName.endsWith(ext))
+  ) {
+    return false
+  }
+  const mid = ext.length > 0 ? fileName.slice(prefix.length, -ext.length) : fileName.slice(prefix.length)
+  return /^[0-9]+(?:-[0-9]+)?$/.test(mid)
+}
+
+export function joinJournalSiblingPath(journalPath: string, fileName: string): string {
+  return `${splitJournalPath(journalPath).dir}${fileName}`
+}
+
+export function rescaleFrameForFpsChange(
+  frame: number,
+  prevFps: number,
+  nextFps: number,
+  maxFrame?: number,
+): number {
+  if (!Number.isFinite(frame) || prevFps <= 0 || nextFps <= 0) {
+    return Math.max(0, Math.round(frame || 0))
+  }
+  const scaled = Math.max(0, Math.round((frame * nextFps) / prevFps))
+  return maxFrame !== undefined && Number.isFinite(maxFrame) && maxFrame >= 0
+    ? Math.min(scaled, Math.round(maxFrame))
+    : scaled
+}
+
+export function packTypedCommand(
+  list: readonly EditorCommand[],
+  activeComp: string | undefined,
+  explicitCrossScope: boolean,
+): EditorCommand {
+  const hasForeignScope = list.some((cmd) => {
+    const cmdComp = (cmd as { composition_id?: string | null }).composition_id ?? undefined
+    return cmdComp !== activeComp
+  })
+  if (list.length === 1 && !hasForeignScope) return list[0]!
+  return {
+    op: 'batch',
+    composition_id: activeComp,
+    ...(explicitCrossScope || hasForeignScope ? { cross_scope: true } : {}),
+    commands: [...list],
+  }
+}
+
+export function composeUiUndoRedo(
+  pairs: readonly { undo: () => void; redo: () => void }[],
+): { undo: () => void; redo: () => void } | undefined {
+  if (pairs.length === 0) return undefined
+  const copy = [...pairs]
+  return {
+    undo: () => {
+      for (let i = copy.length - 1; i >= 0; i -= 1) copy[i]!.undo()
+    },
+    redo: () => {
+      for (const pair of copy) pair.redo()
+    },
+  }
+}

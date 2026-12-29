@@ -7,13 +7,26 @@ use crate::{
     files_of, reason, registered_color_spaces, registered_stabilization_inspector,
     registered_stage_provider,
 };
-use editor_core::project::Project;
+use editor_core::commands::SessionDelta;
+use editor_core::session::Session;
 use editor_engine::api::EngineApi;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+
+fn attach_delta_patch(session: &Session, delta: &SessionDelta, mut delta_json: String) -> String {
+    if delta_json.ends_with('}')
+        && let Some(patch_json) = session.delta_patch_json(delta)
+    {
+        delta_json.pop();
+        delta_json.push_str(",\"patch\":");
+        delta_json.push_str(&patch_json);
+        delta_json.push('}');
+    }
+    delta_json
+}
 
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -179,13 +192,13 @@ impl EngineSession {
     ) -> Result<u32> {
         let api_slot = Arc::clone(&self.api);
         self.stack.run_with_safe_stack(move || {
-            let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
-            let media_files = merge_media_paths(&parsed, media);
-            let api = EngineApi::open(&project_json, media_files)
+            let mut api = EngineApi::open(&project_json, HashMap::new())
                 .map_err(reason)?
                 .with_color_spaces(registered_color_spaces())
                 .with_stage_provider(registered_stage_provider())
                 .with_stabilization_inspector(registered_stabilization_inspector());
+            let media_files = merge_media_paths(api.project(), media);
+            api.extend_media_files(media_files);
             let rev = api.revision() as u32;
             let mut guard = api_slot
                 .lock()
@@ -204,17 +217,22 @@ impl EngineSession {
     ) -> Result<u32> {
         let api_slot = Arc::clone(&self.api);
         self.stack.run_with_safe_stack(move || {
-            let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
-            let media_files = merge_media_paths(&parsed, media);
-            let api = EngineApi::open_with_journal(&project_json, &journal_path, media_files)
-                .map_err(reason)?
-                .with_color_spaces(registered_color_spaces())
-                .with_stage_provider(registered_stage_provider())
-                .with_stabilization_inspector(registered_stabilization_inspector());
-            let rev = api.revision() as u32;
             let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
+            if let Some(existing) = guard.as_mut() {
+                existing.close_journal_handle_for(Path::new(&journal_path), true);
+            }
+            let extra_media = media.clone();
+            let mut api =
+                EngineApi::open_with_journal(&project_json, &journal_path, files_of(media))
+                    .map_err(reason)?
+                    .with_color_spaces(registered_color_spaces())
+                    .with_stage_provider(registered_stage_provider())
+                    .with_stabilization_inspector(registered_stabilization_inspector());
+            let media_files = merge_media_paths(api.project(), extra_media);
+            api.extend_media_files(media_files);
+            let rev = api.revision() as u32;
             *guard = Some(api);
             Ok(rev)
         })
@@ -228,15 +246,18 @@ impl EngineSession {
     ) -> Result<u32> {
         let api_slot = Arc::clone(&self.api);
         self.stack.run_with_safe_stack(move || {
+            let mut guard = api_slot
+                .lock()
+                .map_err(|_| Error::from_reason("session lock poisoned"))?;
+            if let Some(existing) = guard.as_mut() {
+                existing.close_journal_handle_for(Path::new(&journal_path), true);
+            }
             let api = EngineApi::recover_from_journal(&journal_path, files_of(media))
                 .map_err(reason)?
                 .with_color_spaces(registered_color_spaces())
                 .with_stage_provider(registered_stage_provider())
                 .with_stabilization_inspector(registered_stabilization_inspector());
             let rev = api.revision() as u32;
-            let mut guard = api_slot
-                .lock()
-                .map_err(|_| Error::from_reason("session lock poisoned"))?;
             *guard = Some(api);
             Ok(rev)
         })
@@ -244,11 +265,25 @@ impl EngineSession {
 
     #[napi]
     pub fn discard_journal(&self, journal_path: String) -> Result<bool> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        if let Some(existing) = guard.as_mut() {
+            existing.close_journal_handle_for(Path::new(&journal_path), false);
+        }
         discard_journal_file(Path::new(&journal_path)).map_err(reason)
     }
 
     #[napi]
     pub fn reset_journal(&self, journal_path: String) -> Result<bool> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        if let Some(existing) = guard.as_mut() {
+            existing.close_journal_handle_for(Path::new(&journal_path), false);
+        }
         discard_journal_file(Path::new(&journal_path)).map_err(reason)
     }
 
@@ -270,9 +305,9 @@ impl EngineSession {
             if let Some(extra) = media {
                 api.extend_media_files(files_of(Some(extra)));
             }
-            let (_, delta_json) =
+            let (delta, delta_json) =
                 apply_command_json(api, &command_json, base_revision).map_err(reason)?;
-            Ok(delta_json)
+            Ok(attach_delta_patch(api.session(), &delta, delta_json))
         })
     }
 
@@ -286,8 +321,9 @@ impl EngineSession {
             let api = guard
                 .as_mut()
                 .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
-            let (_, delta_json) = undo_to_json(api, composition_id.as_deref()).map_err(reason)?;
-            Ok(delta_json)
+            let (delta, delta_json) =
+                undo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+            Ok(attach_delta_patch(api.session(), &delta, delta_json))
         })
     }
 
@@ -301,8 +337,9 @@ impl EngineSession {
             let api = guard
                 .as_mut()
                 .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
-            let (_, delta_json) = redo_to_json(api, composition_id.as_deref()).map_err(reason)?;
-            Ok(delta_json)
+            let (delta, delta_json) =
+                redo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+            Ok(attach_delta_patch(api.session(), &delta, delta_json))
         })
     }
 
@@ -730,5 +767,119 @@ mod tests {
         }
         assert!(batch["missing"].is_null(), "missing item must map to null");
         session.close();
+    }
+
+    #[test]
+    fn incremental_delta_patch_emits_on_parametric_edits_and_matches_project_json() {
+        let doc = r##"{
+            "schemaVersion": "2.1",
+            "id": "patch-test",
+            "name": "Patch Test",
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [
+                    { "id": "a", "type": "shape", "shapeType": "rectangle", "trackId": "t0", "from": 0, "durationInFrames": 60, "fillColor": "#ff0000", "label": "Red Box", "transform": { "x": 10, "y": 20, "width": 100, "height": 50, "opacity": 0.5 } },
+                    { "id": "b", "type": "shape", "shapeType": "rectangle", "trackId": "t0", "from": 60, "durationInFrames": 60, "fillColor": "#00ff00", "label": "Green Box", "transform": { "x": -30, "y": 40, "width": 200, "height": 80, "opacity": 0.8 } }
+                ],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }"##;
+        let session = EngineSession::new();
+        session.open(doc.to_owned(), None).expect("open");
+
+        let d1_raw = session
+            .apply_command(
+                r#"{"op":"setTransform","itemId":"a","transform":{"opacity":0.25}}"#.to_owned(),
+                Some(1),
+                None,
+            )
+            .expect("apply setTransform");
+        let d1: serde_json::Value = serde_json::from_str(&d1_raw).expect("parse d1");
+        let patch = d1.get("patch").expect("parametric edit emits patch");
+        assert_eq!(patch["kind"], "items");
+        assert_eq!(patch["expectedItemCount"], 2);
+        let full: serde_json::Value =
+            serde_json::from_str(&session.project_json().expect("project_json")).expect("full");
+        let full_a = full["timeline"]["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|i| i["id"] == "a")
+            .expect("item a");
+        assert_eq!(&patch["items"]["a"], full_a);
+
+        // Undo & redo also emit matching patches.
+        let u1: serde_json::Value =
+            serde_json::from_str(&session.undo(None).expect("undo")).expect("parse u1");
+        assert_eq!(u1["patch"]["items"]["a"]["transform"]["opacity"], 0.5);
+        let r1: serde_json::Value =
+            serde_json::from_str(&session.redo(None).expect("redo")).expect("parse r1");
+        assert_eq!(r1["patch"]["items"]["a"]["transform"]["opacity"], 0.25);
+
+        // Structural insertItems omits patch so UI falls back to full projection.
+        let d2_raw = session
+            .apply_command(
+                r##"{"op":"insertItems","itemsJson":"[{\"id\":\"c\",\"type\":\"shape\",\"shapeType\":\"rectangle\",\"trackId\":\"t0\",\"from\":120,\"durationInFrames\":30,\"fillColor\":\"#0000ff\"}]"}"##
+                    .to_owned(),
+                None,
+                None,
+            )
+            .expect("insertItems");
+        let d2: serde_json::Value = serde_json::from_str(&d2_raw).expect("parse d2");
+        assert!(d2.get("patch").is_none(), "structural edit must omit patch");
+        session.close();
+    }
+
+    #[test]
+    fn journal_lifecycle_closes_handle_before_reopen_recover_and_discard() {
+        let dir = std::env::temp_dir().join(format!(
+            "bridge-session-jclose-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let jpath = dir.join("session.journal.ndjson");
+        let jpath_s = jpath.to_string_lossy().into_owned();
+        let doc = r##"{"schemaVersion":"2.1","revision":1,"id":"jc","name":"JC","metadata":{"width":1280,"height":720,"fps":30},"timeline":{"tracks":[{"id":"t0","kind":"video","visible":true,"order":0,"items":[]}],"items":[],"transitions":[],"keyframes":[],"compositions":[]}}"##;
+        let session = EngineSession::new();
+        session
+            .open_with_journal(doc.to_owned(), jpath_s.clone(), None)
+            .expect("open_with_journal");
+        session
+            .apply_command(
+                r#"{"op":"setProjectMetadata","width":1920}"#.to_owned(),
+                Some(1),
+                None,
+            )
+            .expect("edit 1");
+        assert_eq!(
+            session
+                .recover_journal(jpath_s.clone(), None)
+                .expect("recover"),
+            2
+        );
+        session
+            .apply_command(
+                r#"{"op":"setProjectMetadata","width":2560}"#.to_owned(),
+                Some(2),
+                None,
+            )
+            .expect("edit 2");
+        assert_eq!(
+            session
+                .open_with_journal(doc.to_owned(), jpath_s.clone(), None)
+                .expect("reopen"),
+            1
+        );
+        assert!(session.discard_journal(jpath_s.clone()).expect("discard"));
+        assert!(!session.reset_journal(jpath_s).expect("reset missing"));
+        session.close();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

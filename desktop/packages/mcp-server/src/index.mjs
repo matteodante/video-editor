@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import readline from 'node:readline'
 import { runCli } from './cli.mjs'
-import { MCP_TOOLS, handleToolCall } from './tools.mjs'
+import { MCP_TOOLS, closeMcpWorkers, handleToolCall } from './tools.mjs'
 
 const SERVER_NAME = process.env.MCP_SERVER_NAME || 'editor'
 const SERVER_VERSION = '1'
@@ -112,11 +112,18 @@ function serveStdio() {
       }
     })
   })
+  rl.on('close', () => {
+    void chain.finally(() => closeMcpWorkers())
+  })
 }
 
 const argv = process.argv.slice(2)
 if (argv.length > 0 || process.stdin.isTTY) {
-  process.exitCode = await runCli(argv)
+  try {
+    process.exitCode = await runCli(argv)
+  } finally {
+    closeMcpWorkers()
+  }
 } else {
   serveStdio()
 }

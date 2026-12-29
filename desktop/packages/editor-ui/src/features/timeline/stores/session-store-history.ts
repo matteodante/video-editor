@@ -26,6 +26,7 @@ import {
   mergeDisplayMeta,
   markProjectionCurrent,
   projectSessionOrThrow,
+  tryProjectDeltaPatchToStores,
 } from './session-store-helpers'
 import {
   capturePlayheadShorteningBaseline,
@@ -313,6 +314,29 @@ export function createSessionHistoryActions(
             runtime.lastAcceptedDoc = null
             return
           }
+          const playheadBaseline = capturePlayheadShorteningBaseline()
+          const fastUndo = !runtime.projectionStale
+            ? tryProjectDeltaPatchToStores(delta, get().displayMeta, runtime.lastAcceptedDoc)
+            : null
+          if (fastUndo) {
+            if (popped.uiCompanion) {
+              applyMarkerInOutSnapshot(popped.uiCompanion.before)
+              popped.uiCompanion.undo?.()
+            }
+            clampPlayheadAfterShortening(playheadBaseline)
+            markProjectionCurrent(runtime)
+            runtime.lastAcceptedDoc = fastUndo.doc
+            runtime.lastProjectedRevision = delta.revision
+            runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterUndo)
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: fastUndo.doc,
+              displayMeta: popped.uiCompanion
+                ? mergeDisplayMeta(fastUndo.displayMeta, captureUiDisplayMeta())
+                : fastUndo.displayMeta,
+            })
+            return
+          }
           let json: string
           try {
             json = await bridge.projectJson()
@@ -342,7 +366,6 @@ export function createSessionHistoryActions(
           }
           try {
             const currentMeta = get().displayMeta
-            const playheadBaseline = capturePlayheadShorteningBaseline()
             const projected = projectSessionOrThrow(json, currentMeta)
             if (popped.uiCompanion) {
               applyMarkerInOutSnapshot(popped.uiCompanion.before)
@@ -502,6 +525,29 @@ export function createSessionHistoryActions(
             runtime.lastAcceptedDoc = null
             return
           }
+          const playheadBaseline = capturePlayheadShorteningBaseline()
+          const fastRedo = !runtime.projectionStale
+            ? tryProjectDeltaPatchToStores(delta, get().displayMeta, runtime.lastAcceptedDoc)
+            : null
+          if (fastRedo) {
+            if (popped.uiCompanion) {
+              applyMarkerInOutSnapshot(popped.uiCompanion.after)
+              popped.uiCompanion.redo?.()
+            }
+            clampPlayheadAfterShortening(playheadBaseline)
+            markProjectionCurrent(runtime)
+            runtime.lastAcceptedDoc = fastRedo.doc
+            runtime.lastProjectedRevision = delta.revision
+            runtime.projectedAuthoritativeSeq = Math.max(runtime.projectedAuthoritativeSeq, seqAfterRedo)
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: fastRedo.doc,
+              displayMeta: popped.uiCompanion
+                ? mergeDisplayMeta(fastRedo.displayMeta, captureUiDisplayMeta())
+                : fastRedo.displayMeta,
+            })
+            return
+          }
           let json: string
           try {
             json = await bridge.projectJson()
@@ -531,7 +577,6 @@ export function createSessionHistoryActions(
           }
           try {
             const currentMeta = get().displayMeta
-            const playheadBaseline = capturePlayheadShorteningBaseline()
             const projected = projectSessionOrThrow(json, currentMeta)
             if (popped.uiCompanion) {
               applyMarkerInOutSnapshot(popped.uiCompanion.after)

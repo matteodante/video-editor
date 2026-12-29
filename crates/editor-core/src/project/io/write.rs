@@ -512,8 +512,25 @@ fn adjustment_to_value(adj: &crate::project::types::AdjustmentLayer) -> Value {
 /// Serializes one authoritative item in `tl` to its canonical 2.1 JSON object (without
 /// engine-owned `extrusion`, which stays owned by `SetExtrusion`).
 pub(crate) fn serialize_item_in_timeline(tl: &Timeline, item_id: &str) -> Option<Value> {
+    serialize_item_in_timeline_inner(tl, item_id, false)
+}
+
+/// Serializes one authoritative item in `tl` including any layer `extrusion`, matching the exact
+/// representation emitted by `timeline_to_value`.
+pub(super) fn serialize_item_in_timeline_full(tl: &Timeline, item_id: &str) -> Option<Value> {
+    serialize_item_in_timeline_inner(tl, item_id, true)
+}
+
+fn serialize_item_in_timeline_inner(
+    tl: &Timeline,
+    item_id: &str,
+    include_extrusion: bool,
+) -> Option<Value> {
     if let Some(l) = tl.layers.iter().find(|l| l.id == item_id) {
-        return Some(layer_to_value(l, None));
+        let extrusion = include_extrusion
+            .then(|| tl.extrusions.get(&l.id))
+            .flatten();
+        return Some(layer_to_value(l, extrusion));
     }
     if let Some(m) = tl.masks.iter().find(|m| m.id == item_id) {
         return Some(mask_to_value(m));

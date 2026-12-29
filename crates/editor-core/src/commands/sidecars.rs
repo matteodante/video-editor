@@ -133,6 +133,267 @@ pub(crate) fn command_can_add_ui_meta(cmd: &Command) -> bool {
     }
 }
 
+/// Returns `true` if `cmd` can remove or replace any track, item, or composition (requiring
+/// `prune_missing` on sidecar maps). Exhaustive so new destructive commands default safely.
+pub(crate) fn command_may_remove_entities(cmd: &Command) -> bool {
+    match cmd {
+        Command::RemoveTrack { .. }
+        | Command::RemoveItem { .. }
+        | Command::RippleDelete { .. }
+        | Command::SetTracks { .. }
+        | Command::PatchItems { .. }
+        | Command::RemoveItems { .. }
+        | Command::DeleteComposition { .. }
+        | Command::UpsertComposition { .. }
+        | Command::DeleteSourceRanges { .. }
+        | Command::InsertEdit(_)
+        | Command::OverwriteEdit(_)
+        | Command::RippleTrim { .. }
+        | Command::RollTrim { .. }
+        | Command::SlipTrim { .. }
+        | Command::SlideTrim { .. }
+        | Command::SplitItems { .. }
+        | Command::EdgeTrim { .. }
+        | Command::InsertFreezeFrame { .. }
+        | Command::JoinItems { .. }
+        | Command::RateStretch { .. }
+        | Command::SetSpeedCurve { .. }
+        | Command::RippleDeleteItems { .. }
+        | Command::CloseGap { .. }
+        | Command::CreateMulticamSequence { .. }
+        | Command::FlattenMulticam { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_may_remove_entities),
+        Command::AddTrack { .. }
+        | Command::UpdateTrack { .. }
+        | Command::AddLayer { .. }
+        | Command::MoveItem { .. }
+        | Command::TrimItem { .. }
+        | Command::SplitClip { .. }
+        | Command::SetTransform { .. }
+        | Command::SetCrop { .. }
+        | Command::SetFit { .. }
+        | Command::SetGuide { .. }
+        | Command::SetItemEnabled { .. }
+        | Command::SetBlendMode { .. }
+        | Command::SetMotionBlur { .. }
+        | Command::AddTransition { .. }
+        | Command::RemoveTransition { .. }
+        | Command::SetKeyframe { .. }
+        | Command::RemoveKeyframe { .. }
+        | Command::ClearKeyframeLane { .. }
+        | Command::SetPropertyLink { .. }
+        | Command::RemovePropertyLink { .. }
+        | Command::SetPropertyExpression { .. }
+        | Command::RemovePropertyExpression { .. }
+        | Command::AddEffect { .. }
+        | Command::RemoveEffect { .. }
+        | Command::UpdateEffectParam { .. }
+        | Command::SetEffectEnabled { .. }
+        | Command::ReorderEffects { .. }
+        | Command::SetMaskExpansion { .. }
+        | Command::SetMaskBooleanMode { .. }
+        | Command::AddLayerStyle { .. }
+        | Command::RemoveLayerStyle { .. }
+        | Command::CreateComposition { .. }
+        | Command::UpdateComposition { .. }
+        | Command::SetAudioBusState { .. }
+        | Command::InsertItems { .. }
+        | Command::MoveItems { .. }
+        | Command::DuplicateItems { .. }
+        | Command::UpdateTransition { .. }
+        | Command::SetItemKeyframes { .. }
+        | Command::SetItemEffects { .. }
+        | Command::SetTimeRemap { .. }
+        | Command::SetProjectMetadata { .. }
+        | Command::SetMediaPath { .. }
+        | Command::RemoveMediaPath { .. }
+        | Command::SetMarkers { .. }
+        | Command::SetTimelineInOut { .. }
+        | Command::SetUiMeta { .. }
+        | Command::AddAudioBus { .. }
+        | Command::RemoveAudioBus { .. }
+        | Command::UpdateMixerStrip { .. }
+        | Command::SetAudioSend { .. }
+        | Command::RemoveAudioSend { .. }
+        | Command::SetAutomation { .. }
+        | Command::RecordAutomation { .. }
+        | Command::MapClipChannels { .. }
+        | Command::SetStripDsp { .. }
+        | Command::UpdateStripDsp { .. }
+        | Command::BypassStripDsp { .. }
+        | Command::ReorderStripDsp { .. }
+        | Command::NormalizeStripLoudness { .. }
+        | Command::AddAudioPlugin { .. }
+        | Command::RemoveAudioPlugin { .. }
+        | Command::BypassAudioPlugin { .. }
+        | Command::SetAudioPluginParam { .. }
+        | Command::ReorderAudioPlugins { .. }
+        | Command::SetExpressionControl { .. }
+        | Command::RemoveExpressionControl { .. }
+        | Command::SetCompositionControls { .. }
+        | Command::SetCompositionControlOverride { .. }
+        | Command::ImportTemplatePackage { .. }
+        | Command::ApplyPointTrack { .. }
+        | Command::ApplyPlanarTrack { .. }
+        | Command::ApplyMaskTrack { .. }
+        | Command::AddTextAnimator { .. }
+        | Command::RemoveTextAnimator { .. }
+        | Command::SetTextAnimators { .. }
+        | Command::SetTextPath { .. }
+        | Command::SetLayer3d { .. }
+        | Command::SetTransform3d { .. }
+        | Command::AddCamera { .. }
+        | Command::UpdateCamera { .. }
+        | Command::SteerCamera { .. }
+        | Command::AddNull3d { .. }
+        | Command::AddLight3d { .. }
+        | Command::RemoveCamera { .. }
+        | Command::UpdateLight3d { .. }
+        | Command::RemoveLight3d { .. }
+        | Command::SetExtrusion { .. }
+        | Command::SetScene3dSettings { .. }
+        | Command::SetMaterial3d { .. }
+        | Command::AddGltfModel { .. }
+        | Command::ApplyCameraSolve { .. }
+        | Command::SwitchMulticamAngle { .. } => false,
+    }
+}
+
+fn undo_op_splits_or_joins(undo_op: &InverseOp) -> bool {
+    match undo_op {
+        InverseOp::RestoreSplit { .. } | InverseOp::RestoreNleEdit { .. } => true,
+        InverseOp::RestoreBatch { steps, .. } => {
+            steps.iter().any(|(sub, _)| undo_op_splits_or_joins(sub))
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn command_touches_ui_meta(cmd: &Command, undo_op: &InverseOp) -> bool {
+    if command_can_add_ui_meta(cmd)
+        || command_may_remove_entities(cmd)
+        || undo_op_splits_or_joins(undo_op)
+    {
+        return true;
+    }
+    match cmd {
+        Command::SetItemKeyframes { .. }
+        | Command::DuplicateItems { .. }
+        | Command::DeleteSourceRanges { .. } => true,
+        Command::SetKeyframe { property, .. } => {
+            matches!(property.as_str(), "position" | "scale" | "anchor")
+        }
+        Command::Batch { commands, .. } => {
+            if let InverseOp::RestoreBatch { steps, .. } = undo_op {
+                commands
+                    .iter()
+                    .zip(steps.iter())
+                    .any(|(c, (u, _))| command_touches_ui_meta(c, u))
+            } else {
+                true
+            }
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn command_touches_shadow_removals(cmd: &Command, undo_op: &InverseOp) -> bool {
+    if command_can_add_shadow_removals(cmd)
+        || command_may_remove_entities(cmd)
+        || undo_op_splits_or_joins(undo_op)
+    {
+        return true;
+    }
+    match cmd {
+        Command::DuplicateItems { .. } | Command::DeleteSourceRanges { .. } => true,
+        Command::Batch { commands, .. } => {
+            if let InverseOp::RestoreBatch { steps, .. } = undo_op {
+                commands
+                    .iter()
+                    .zip(steps.iter())
+                    .any(|(c, (u, _))| command_touches_shadow_removals(c, u))
+            } else {
+                true
+            }
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn command_touches_extension_overlays(cmd: &Command) -> bool {
+    match cmd {
+        Command::PatchItems { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_touches_extension_overlays),
+        _ => false,
+    }
+}
+
+/// Returns `true` if applying `inv` during `Session::undo` can remove any track, item, or
+/// composition (requiring `prune_missing` on sidecars). Exhaustive so new inverses stay safe.
+pub(crate) fn inverse_may_remove_entities(inv: &InverseOp) -> bool {
+    match inv {
+        InverseOp::RemoveTrack { .. }
+        | InverseOp::RemoveAddedLayer { .. }
+        | InverseOp::RestoreSplit { .. }
+        | InverseOp::RemoveComposition { .. }
+        | InverseOp::RestoreUpsertedComposition { .. }
+        | InverseOp::RestoreTracksAndOrphans(_)
+        | InverseOp::RestoreItems(_)
+        | InverseOp::RemoveDuplicatedItems(_)
+        | InverseOp::RestorePatchedSections { .. }
+        | InverseOp::RestoreChannelMap { .. }
+        | InverseOp::RemoveImportedTemplate { .. }
+        | InverseOp::RestoreNleEdit { .. }
+        | InverseOp::RestoreScene3d(_)
+        | InverseOp::RestoreScene3dLights(_)
+        | InverseOp::RestoreCameraSolve(_)
+        | InverseOp::RestoreMulticam(_)
+        | InverseOp::RestoreMulticamSwitch(_) => true,
+        InverseOp::RestoreBatch { steps, .. } => steps
+            .iter()
+            .any(|(sub, _)| inverse_may_remove_entities(sub)),
+        InverseOp::RestoreTrack { .. }
+        | InverseOp::RestoreTrackProps { .. }
+        | InverseOp::RestoreRemovedItem { .. }
+        | InverseOp::RestoreMove { .. }
+        | InverseOp::RestoreTrim { .. }
+        | InverseOp::RestoreRippleDelete { .. }
+        | InverseOp::RestoreTransform { .. }
+        | InverseOp::RestoreCrop { .. }
+        | InverseOp::RestoreFit { .. }
+        | InverseOp::RestoreGuide { .. }
+        | InverseOp::RestoreItemEnabled { .. }
+        | InverseOp::RestoreBlendMode { .. }
+        | InverseOp::RestoreMotionBlur { .. }
+        | InverseOp::RemoveTransition { .. }
+        | InverseOp::RestoreTransition { .. }
+        | InverseOp::RestoreKeyframes { .. }
+        | InverseOp::RestoreEffects { .. }
+        | InverseOp::RestoreEffectParam { .. }
+        | InverseOp::RestoreEffectEnabled { .. }
+        | InverseOp::RestoreMaskExpansion { .. }
+        | InverseOp::RestoreMaskBooleanMode { .. }
+        | InverseOp::RestoreLayerStyles { .. }
+        | InverseOp::RestoreComposition { .. }
+        | InverseOp::RestoreCompositionMeta { .. }
+        | InverseOp::RestoreAudioBusState { .. }
+        | InverseOp::RestoreRemovedItems(_)
+        | InverseOp::RestoreMovedItems(_)
+        | InverseOp::RestoreUpdatedTransition { .. }
+        | InverseOp::RestoreTimeRemap { .. }
+        | InverseOp::RestoreProjectMetadata { .. }
+        | InverseOp::RestoreMediaPath { .. }
+        | InverseOp::RestoreMarkers { .. }
+        | InverseOp::RestoreUiMeta { .. }
+        | InverseOp::RestoreMixer { .. }
+        | InverseOp::RestoreControlOverride { .. }
+        | InverseOp::RestoreTrackBinding(_)
+        | InverseOp::RestoreTextAnimators { .. }
+        | InverseOp::RestoreTextPath { .. }
+        | InverseOp::RestoreScene3dSettings(_) => false,
+    }
+}
+
 fn insert_track_display_meta(
     ui_meta: &mut SessionUiMeta,
     composition_id: &Option<String>,

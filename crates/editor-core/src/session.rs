@@ -1,24 +1,30 @@
+#[path = "session_tx.rs"]
+mod session_tx;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub use session_tx::{ApplyTransaction, RedoTransaction, UndoTransaction};
+
 use crate::commands::dispatch::sidecars::{
     apply_shadow_removals_step, apply_ui_meta_step, command_can_add_shadow_removals,
-    command_can_add_ui_meta, sync_extension_overlays_on_command,
+    command_can_add_ui_meta, command_may_remove_entities, command_touches_extension_overlays,
+    command_touches_shadow_removals, command_touches_ui_meta, sync_extension_overlays_on_command,
 };
 use crate::commands::dispatch::{
-    collect_command_scopes, collect_direct_item_scopes, collect_existing_replaced_compositions,
-    collect_undo_removed_compositions, collect_undo_replaced_compositions,
+    collect_direct_item_scopes, collect_existing_replaced_compositions,
 };
-use crate::commands::types::{CompStackSnapshot, RedoCompositionSnapshot, RedoCompositionState};
+use crate::commands::types::{CompStackSnapshot, RedoCompositionState};
 use crate::commands::{
-    COMMAND_CATALOG, Command, InverseOp, InversePair, SessionDelta, SessionError, apply_inverse,
+    COMMAND_CATALOG, Command, InverseOp, InversePair, SessionDelta, SessionError,
     execute_with_lookups, validate_timeline_invariants,
 };
 use crate::compose::SceneLookups;
 use crate::project::Project;
 use crate::project::io::{
-    ShadowRemovalDiff, ShadowRemovalMap, extract_ui_meta_from_project_json,
-    save_session_project_json, serialize_session_project, validate_extension_overlay,
+    ParsedProjectDocument, ShadowRemovalDiff, ShadowRemovalMap, save_session_project_json,
+    save_session_project_json_with_prior_value, serialize_session_delta_patch,
+    serialize_session_project, validate_extension_overlay,
 };
 use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, UiMetaDiff, item_exists_in_project};
 
@@ -65,10 +71,23 @@ impl Session {
     }
 
     pub fn from_json(json: &str, initial_revision: u64) -> Result<Self, SessionError> {
-        let project = Project::parse(json).map_err(|e| SessionError::Parse { reason: e.0 })?;
+        let parsed =
+            ParsedProjectDocument::parse(json).map_err(|e| SessionError::Parse { reason: e.0 })?;
+        Self::from_parsed_document(&parsed, initial_revision)
+    }
+
+    /// Constructs a [`Session`] from an already-parsed [`ParsedProjectDocument`] in a single JSON
+    /// parse pass (project model, shadow removals, and UI display metadata).
+    pub fn from_parsed_document(
+        doc: &ParsedProjectDocument,
+        initial_revision: u64,
+    ) -> Result<Self, SessionError> {
+        let project = doc
+            .parse_project()
+            .map_err(|e| SessionError::Parse { reason: e.0 })?;
         let mut session = Self::new(project, initial_revision);
-        session.shadow_removals = ShadowRemovalMap::from_project_json(json);
-        session.ui_meta = extract_ui_meta_from_project_json(json);
+        session.shadow_removals = doc.extract_shadow_removals();
+        session.ui_meta = doc.extract_ui_meta();
         session.ui_meta.prune_missing(&session.project);
         Ok(session)
     }
@@ -87,6 +106,10 @@ impl Session {
 
     pub fn is_dirty(&self) -> bool {
         self.dirty
+    }
+
+    pub fn has_extension_overlays(&self) -> bool {
+        !self.extension_overlays.is_empty()
     }
 
     pub fn mark_clean(&mut self) {
@@ -136,6 +159,31 @@ impl Session {
         .map_err(|reason| SessionError::Parse { reason })
     }
 
+    /// Serializes a compact incremental JSON patch for single-scope, in-place item updates, or
+    /// returns `None` when the UI should project a full snapshot instead.
+    pub fn delta_patch_json(&self, delta: &SessionDelta) -> Option<String> {
+        let comp_key = delta.composition_id.clone();
+        // Match `delta.revision` (NOT `applied_revision`, which retains the original scope token on
+        // `redo()` and therefore never equals the newly incremented redo `delta.revision`).
+        let active_pair = self
+            .undo_stacks
+            .get(&comp_key)
+            .and_then(|s| s.last())
+            .filter(|p| p.delta.revision == delta.revision)
+            .or_else(|| self.redo_stacks.get(&comp_key).and_then(|s| s.last()));
+        if active_pair.is_some_and(|p| p.scope_prev_revs.len() > 1) {
+            return None;
+        }
+        serialize_session_delta_patch(
+            &self.project,
+            &self.shadow_removals,
+            &self.ui_meta,
+            &self.extension_overlays,
+            delta,
+            active_pair.map(|p| &p.cmd_replay),
+        )
+    }
+
     pub fn saved_project_json(
         &self,
         prior: Option<&str>,
@@ -147,6 +195,23 @@ impl Session {
             &self.ui_meta,
             &self.extension_overlays,
             prior,
+            editor,
+            self.revision,
+        )
+        .map_err(|reason| SessionError::Parse { reason })
+    }
+
+    pub fn saved_project_json_with_prior(
+        &self,
+        prior: Option<&ParsedProjectDocument>,
+        editor: Option<&str>,
+    ) -> Result<String, SessionError> {
+        save_session_project_json_with_prior_value(
+            &self.project,
+            &self.shadow_removals,
+            &self.ui_meta,
+            &self.extension_overlays,
+            prior.map(ParsedProjectDocument::as_value),
             editor,
             self.revision,
         )
@@ -203,43 +268,7 @@ impl Session {
         base_revision: Option<u64>,
         lookups: SceneLookups<'_>,
     ) -> Result<SessionDelta, SessionError> {
-        if let Some(expected) = base_revision
-            && expected != self.revision
-        {
-            return Err(SessionError::RevisionConflict {
-                expected,
-                actual: self.revision,
-            });
-        }
-        let comp_key = cmd.composition_id().map(str::to_owned);
-        let (undo_op, mut delta) = execute_with_lookups(&mut self.project, &cmd, lookups)?;
-        let (old_shadow_removals, old_ui_meta) = self.sync_sidecars(&cmd, &undo_op);
-        self.revision = self.revision.saturating_add(1);
-        self.dirty = true;
-        delta.revision = self.revision;
-        let mut touched_scopes = Vec::new();
-        let mut deleted_comp_ids = Vec::new();
-        collect_command_scopes(&cmd, &undo_op, &mut touched_scopes, &mut deleted_comp_ids);
-        let preserved_comp_states = self.record_preserved_comp_states(&undo_op, &comp_key);
-        let scope_prev_revs = self.advance_direct_scope_revisions(&cmd, &comp_key, self.revision);
-        let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
-        let pair = InversePair {
-            undo: undo_op,
-            cmd_replay: cmd,
-            delta: delta.clone(),
-            old_shadow_removals,
-            old_ui_meta,
-            stashed_comp_stacks: stashed,
-            preserved_comp_states,
-            redo_state: None,
-            applied_revision: self.revision,
-            scope_prev_revs,
-        };
-        self.push_undo(comp_key.clone(), pair);
-        self.redo_stacks.remove(&comp_key);
-        for scope in touched_scopes {
-            self.redo_stacks.remove(&scope);
-        }
+        let (delta, _tx) = self.apply_transactional_with_lookups(cmd, base_revision, lookups)?;
         Ok(delta)
     }
 
@@ -261,150 +290,7 @@ impl Session {
     }
 
     pub fn undo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
-        let comp_key = composition_id.map(str::to_owned);
-        let mut pair = self
-            .undo_stacks
-            .get_mut(&comp_key)
-            .and_then(Vec::pop)
-            .map(Arc::unwrap_or_clone)
-            .ok_or(SessionError::EmptyStack)?;
-        let mut removed_comps = Vec::new();
-        collect_undo_removed_compositions(&pair.undo, &mut removed_comps);
-        let pre_undo_own_rev = self.scope_rev(&comp_key);
-        for (scope, _) in &pair.scope_prev_revs {
-            if scope
-                .as_deref()
-                .is_some_and(|cid| !self.project.compositions.contains_key(cid))
-            {
-                continue;
-            }
-            let actual_rev = self.scope_rev(scope);
-            if actual_rev != pair.applied_revision {
-                let caused_by_removed_comp = scope == &comp_key
-                    && !removed_comps.is_empty()
-                    && self.is_rev_chain_only_from_comps(
-                        scope,
-                        actual_rev,
-                        pair.applied_revision,
-                        &removed_comps,
-                    );
-                if !caused_by_removed_comp {
-                    self.undo_stacks
-                        .entry(comp_key)
-                        .or_default()
-                        .push(Arc::new(pair));
-                    return Err(SessionError::Invalid {
-                        reason: "cannot undo edit because another timeline has newer changes; undo those changes first".into(),
-                    });
-                }
-            }
-        }
-        let mut candidate_comp_ids = Vec::new();
-        collect_undo_replaced_compositions(&pair.undo, &mut candidate_comp_ids);
-        let pre_undo_comps: Vec<RedoCompositionSnapshot> = candidate_comp_ids
-            .iter()
-            .filter_map(|cid| {
-                self.project
-                    .compositions
-                    .get(cid)
-                    .map(|comp| RedoCompositionSnapshot {
-                        id: cid.clone(),
-                        comp: comp.clone(),
-                        ui_meta: self.ui_meta.snapshot_composition(cid),
-                        extension_overlays: self.extension_overlays.snapshot_composition(cid),
-                        wrappers: crate::commands::composition_fps::snapshot_redo_wrappers(
-                            &self.project,
-                            &self.ui_meta,
-                            cid,
-                        ),
-                        was_removed: false,
-                    })
-            })
-            .collect();
-        let shadow_before_undo = (!pre_undo_comps.is_empty() && !self.shadow_removals.is_empty())
-            .then(|| self.shadow_removals.clone());
-
-        let mut delta = match apply_inverse(&mut self.project, &pair.undo, &pair.delta.command) {
-            Ok(d) => d,
-            Err(err) => {
-                self.undo_stacks
-                    .entry(comp_key)
-                    .or_default()
-                    .push(Arc::new(pair));
-                return Err(err);
-            }
-        };
-        if !pair.old_shadow_removals.is_empty() {
-            self.shadow_removals.apply_diff(&pair.old_shadow_removals);
-        }
-        if !self.shadow_removals.is_empty() {
-            self.shadow_removals.prune_missing(&self.project);
-        }
-        if let Some(diff) = &pair.old_ui_meta {
-            self.ui_meta.apply_diff(diff);
-        }
-        if !self.ui_meta.is_empty() {
-            self.ui_meta.prune_missing(&self.project);
-        }
-        if !self.extension_overlays.is_empty() {
-            self.extension_overlays.prune_missing(&self.project);
-        }
-        if !pair.stashed_comp_stacks.is_empty() {
-            let stashed = std::mem::take(&mut pair.stashed_comp_stacks);
-            self.restore_comp_stacks(stashed, &comp_key);
-        }
-
-        let mut redo_state = RedoCompositionState::default();
-        if !pre_undo_comps.is_empty() {
-            let mut split_targets = Vec::with_capacity(pre_undo_comps.len());
-            for mut snap in pre_undo_comps {
-                let removed = !self.project.compositions.contains_key(&snap.id);
-                snap.was_removed = removed;
-                if !removed {
-                    snap.extension_overlays = ExtensionOverlayMap::default();
-                }
-                let (keep_depth, keep_scope_rev) = if removed {
-                    (0, 0)
-                } else {
-                    pair.preserved_comp_states
-                        .iter()
-                        .find(|(id, _, _)| id == &snap.id)
-                        .map_or((0, 0), |(_, depth, rev)| (*depth, *rev))
-                };
-                split_targets.push((snap.id.clone(), keep_depth, keep_scope_rev));
-                redo_state.compositions.push(snap);
-            }
-            redo_state.comp_stacks = self.take_comp_stacks_from(&split_targets, &comp_key);
-        }
-        if pre_undo_own_rev != pair.applied_revision {
-            redo_state.restored_own_scope_rev = Some(pre_undo_own_rev);
-        }
-        if let Some(before_shadow) = shadow_before_undo {
-            redo_state.shadow_removals = self.shadow_removals.diff_to_revert(&before_shadow);
-        }
-        pair.redo_state = if !redo_state.compositions.is_empty()
-            || !redo_state.shadow_removals.is_empty()
-            || !redo_state.comp_stacks.is_empty()
-            || redo_state.restored_own_scope_rev.is_some()
-        {
-            Some(Box::new(redo_state))
-        } else {
-            None
-        };
-
-        self.revision = self.revision.saturating_add(1);
-        self.dirty = true;
-        delta.revision = self.revision;
-        for (scope, prev_rev) in &pair.scope_prev_revs {
-            self.set_scope_rev(scope.clone(), *prev_rev);
-            if scope != &comp_key {
-                self.redo_stacks.remove(scope);
-            }
-        }
-        self.redo_stacks
-            .entry(comp_key)
-            .or_default()
-            .push(Arc::new(pair));
+        let (delta, _tx) = self.undo_transactional(composition_id)?;
         Ok(delta)
     }
 
@@ -417,166 +303,7 @@ impl Session {
         composition_id: Option<&str>,
         lookups: SceneLookups<'_>,
     ) -> Result<SessionDelta, SessionError> {
-        let comp_key = composition_id.map(str::to_owned);
-        let pair = self
-            .redo_stacks
-            .get_mut(&comp_key)
-            .and_then(Vec::pop)
-            .map(Arc::unwrap_or_clone)
-            .ok_or(SessionError::EmptyStack)?;
-        for (scope, expected_prev_rev) in &pair.scope_prev_revs {
-            if scope != &comp_key && self.scope_rev(scope) != *expected_prev_rev {
-                self.redo_stacks
-                    .entry(comp_key)
-                    .or_default()
-                    .push(Arc::new(pair));
-                return Err(SessionError::Invalid {
-                    reason:
-                        "cannot redo cross-scope edit because another timeline has newer changes"
-                            .into(),
-                });
-            }
-        }
-        let existed_before_redo: Vec<String> = pair
-            .redo_state
-            .as_ref()
-            .map(|rs| {
-                rs.compositions
-                    .iter()
-                    .filter(|s| self.project.compositions.contains_key(&s.id))
-                    .map(|s| s.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let project_before_redo = pair
-            .redo_state
-            .as_ref()
-            .is_some_and(|rs| !rs.compositions.is_empty())
-            .then(|| self.project.clone());
-        let (undo_op, mut delta) =
-            match execute_with_lookups(&mut self.project, &pair.cmd_replay, lookups) {
-                Ok(res) => res,
-                Err(err) => {
-                    self.redo_stacks
-                        .entry(comp_key)
-                        .or_default()
-                        .push(Arc::new(pair));
-                    return Err(err);
-                }
-            };
-
-        let mut overlaid_comp_ids: Vec<String> = Vec::new();
-        if let Some(rs) = pair.redo_state.as_ref()
-            && !rs.compositions.is_empty()
-        {
-            let mut touched_wrapper_scopes: Vec<Option<String>> = Vec::new();
-            let mut restored_wrapper_kf = false;
-            for snap in &rs.compositions {
-                if self.project.compositions.contains_key(&snap.id) {
-                    self.project
-                        .compositions
-                        .insert(snap.id.clone(), snap.comp.clone());
-                    let (scopes, kf) =
-                        crate::commands::composition_fps::apply_redo_wrappers_project(
-                            &mut self.project,
-                            &snap.wrappers,
-                        );
-                    for s in scopes {
-                        if !touched_wrapper_scopes.contains(&s) {
-                            touched_wrapper_scopes.push(s);
-                        }
-                    }
-                    restored_wrapper_kf |= kf;
-                    overlaid_comp_ids.push(snap.id.clone());
-                }
-            }
-            if restored_wrapper_kf
-                && !delta
-                    .changes
-                    .contains(&crate::commands::ChangeKind::Keyframes)
-            {
-                delta.changes.push(crate::commands::ChangeKind::Keyframes);
-            }
-            let validate_res = self
-                .validate_overlaid_compositions(&overlaid_comp_ids)
-                .and_then(|()| {
-                    for scope in &touched_wrapper_scopes {
-                        let tl = match scope.as_deref() {
-                            None => &self.project.timeline,
-                            Some(cid) => match self.project.compositions.get(cid) {
-                                Some(c) => &c.timeline,
-                                None => continue,
-                            },
-                        };
-                        validate_timeline_invariants(tl, scope.as_deref())?;
-                    }
-                    Ok(())
-                });
-            if let Err(err) = validate_res {
-                if let Some(prev_project) = project_before_redo {
-                    self.project = prev_project;
-                }
-                self.redo_stacks
-                    .entry(comp_key)
-                    .or_default()
-                    .push(Arc::new(pair));
-                return Err(err);
-            }
-        }
-
-        let (old_shadow_removals, old_ui_meta) = self.sync_sidecars_with_redo(
-            &pair.cmd_replay,
-            &undo_op,
-            pair.redo_state.as_deref(),
-            &overlaid_comp_ids,
-            &existed_before_redo,
-        );
-
-        let mut touched_scopes = Vec::new();
-        let mut deleted_comp_ids = Vec::new();
-        collect_command_scopes(
-            &pair.cmd_replay,
-            &undo_op,
-            &mut touched_scopes,
-            &mut deleted_comp_ids,
-        );
-        let preserved_comp_states = self.record_preserved_comp_states(&undo_op, &comp_key);
-        let scope_token = pair.applied_revision;
-        let scope_prev_revs =
-            self.advance_direct_scope_revisions(&pair.cmd_replay, &comp_key, scope_token);
-        let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
-        for scope in touched_scopes {
-            if scope != comp_key
-                && !scope
-                    .as_deref()
-                    .is_some_and(|id| overlaid_comp_ids.iter().any(|oid| oid == id))
-            {
-                self.redo_stacks.remove(&scope);
-            }
-        }
-        if let Some(rs) = pair.redo_state {
-            self.restore_comp_stacks(rs.comp_stacks, &comp_key);
-            if let Some(own_rev) = rs.restored_own_scope_rev {
-                self.set_scope_rev(comp_key.clone(), own_rev);
-            }
-        }
-
-        self.revision = self.revision.saturating_add(1);
-        self.dirty = true;
-        delta.revision = self.revision;
-        let next_pair = InversePair {
-            undo: undo_op,
-            cmd_replay: pair.cmd_replay,
-            delta: delta.clone(),
-            old_shadow_removals,
-            old_ui_meta,
-            stashed_comp_stacks: stashed,
-            preserved_comp_states,
-            redo_state: None,
-            applied_revision: scope_token,
-            scope_prev_revs,
-        };
-        self.push_undo(comp_key, next_pair);
+        let (delta, _tx) = self.redo_transactional_with_lookups(composition_id, lookups)?;
         Ok(delta)
     }
 
@@ -775,10 +502,12 @@ impl Session {
     ) -> (ShadowRemovalDiff, Option<Box<UiMetaDiff>>) {
         let has_redo_shadow = redo_state.is_some_and(|rs| !rs.shadow_removals.is_empty());
         let has_redo_comps = !overlaid_comp_ids.is_empty();
-        let old_shadow_removals = if !self.shadow_removals.is_empty()
+        let may_remove = command_may_remove_entities(cmd);
+        let run_shadow = (!self.shadow_removals.is_empty()
+            && command_touches_shadow_removals(cmd, undo_op))
             || command_can_add_shadow_removals(cmd)
-            || has_redo_shadow
-        {
+            || has_redo_shadow;
+        let old_shadow_removals = if run_shadow {
             let before = self.shadow_removals.clone();
             apply_shadow_removals_step(
                 &mut self.shadow_removals,
@@ -792,57 +521,72 @@ impl Session {
             {
                 self.shadow_removals.apply_diff(&rs.shadow_removals);
             }
-            self.shadow_removals.prune_missing(&self.project);
+            if may_remove || has_redo_comps {
+                self.shadow_removals.prune_missing(&self.project);
+            }
             self.shadow_removals.diff_to_revert(&before)
         } else {
             ShadowRemovalDiff::default()
         };
-        let old_ui_meta =
-            if !self.ui_meta.is_empty() || command_can_add_ui_meta(cmd) || has_redo_comps {
-                let before = self.ui_meta.clone();
-                apply_ui_meta_step(
-                    &mut self.ui_meta,
-                    &mut self.extension_overlays,
-                    cmd,
-                    undo_op,
-                    &self.project,
-                );
-                if let Some(rs) = redo_state {
-                    for snap in &rs.compositions {
-                        if overlaid_comp_ids.iter().any(|id| id == &snap.id) {
-                            self.ui_meta.restore_composition(&snap.id, &snap.ui_meta);
-                            crate::commands::composition_fps::apply_redo_wrappers_ui_meta(
-                                &mut self.ui_meta,
-                                &snap.wrappers,
-                            );
-                            if snap.was_removed
-                                && !existed_before_redo.iter().any(|id| id == &snap.id)
-                            {
-                                self.extension_overlays
-                                    .restore_composition(&snap.id, &snap.extension_overlays);
-                            }
+        let run_ui_meta = (!self.ui_meta.is_empty() && command_touches_ui_meta(cmd, undo_op))
+            || command_can_add_ui_meta(cmd)
+            || has_redo_comps;
+        let old_ui_meta = if run_ui_meta {
+            let before = self.ui_meta.clone();
+            apply_ui_meta_step(
+                &mut self.ui_meta,
+                &mut self.extension_overlays,
+                cmd,
+                undo_op,
+                &self.project,
+            );
+            if let Some(rs) = redo_state {
+                for snap in &rs.compositions {
+                    if overlaid_comp_ids.iter().any(|id| id == &snap.id) {
+                        self.ui_meta.restore_composition(&snap.id, &snap.ui_meta);
+                        crate::commands::composition_fps::apply_redo_wrappers_ui_meta(
+                            &mut self.ui_meta,
+                            &snap.wrappers,
+                        );
+                        if snap.was_removed && !existed_before_redo.iter().any(|id| id == &snap.id)
+                        {
+                            self.extension_overlays
+                                .restore_composition(&snap.id, &snap.extension_overlays);
                         }
                     }
                 }
+            }
+            if may_remove || has_redo_comps {
                 self.ui_meta.prune_missing(&self.project);
                 self.extension_overlays.prune_missing(&self.project);
-                self.ui_meta.diff_to_revert(&before)
-            } else {
-                if !self.extension_overlays.is_empty() {
-                    sync_extension_overlays_on_command(&mut self.extension_overlays, cmd);
+            }
+            self.ui_meta.diff_to_revert(&before)
+        } else {
+            if !self.extension_overlays.is_empty()
+                && (command_touches_extension_overlays(cmd) || may_remove)
+            {
+                sync_extension_overlays_on_command(&mut self.extension_overlays, cmd);
+                if may_remove {
                     self.extension_overlays.prune_missing(&self.project);
                 }
-                None
-            };
+            }
+            None
+        };
         (old_shadow_removals, old_ui_meta)
     }
 
-    fn push_undo(&mut self, comp_key: Option<String>, pair: InversePair) {
+    fn push_undo_returning_evicted(
+        &mut self,
+        comp_key: Option<String>,
+        pair: InversePair,
+    ) -> Vec<Arc<InversePair>> {
         let stack = self.undo_stacks.entry(comp_key).or_default();
         stack.push(Arc::new(pair));
         if stack.len() > self.max_history {
             let excess = stack.len() - self.max_history;
-            stack.drain(..excess);
+            stack.drain(..excess).collect()
+        } else {
+            Vec::new()
         }
     }
 }
