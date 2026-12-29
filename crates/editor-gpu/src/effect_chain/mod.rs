@@ -1,5 +1,6 @@
 mod data_cache;
 mod registry;
+mod separable;
 #[cfg(test)]
 mod tests;
 
@@ -93,6 +94,7 @@ pub struct EffectChain {
     sampler: wgpu::Sampler,
     effects: HashMap<&'static str, Stage>,
     compute_effects: HashMap<&'static str, ComputeStage>,
+    separable: separable::SeparableStages,
     batch: Stage,
     look: LookStage,
     input_color: InputColorPass,
@@ -473,6 +475,7 @@ impl EffectChain {
                 }
             }
         }
+        let separable = separable::SeparableStages::new(device, working)?;
         let batch = stage(
             device,
             "colour batch",
@@ -526,6 +529,7 @@ impl EffectChain {
             sampler,
             effects,
             compute_effects,
+            separable,
             batch,
             look,
             input_color,
@@ -742,56 +746,36 @@ impl EffectChain {
                 let cstage = self.compute_effects.get(kind).ok_or_else(|| {
                     format!("the compute effect `{kind}`, which v2 does not draw yet")
                 })?;
-                if uniforms.len() as u64 != cstage.uniform_size {
-                    return Err(format!(
-                        "{} bytes of uniforms where compute `{kind}` takes {}",
-                        uniforms.len(),
-                        cstage.uniform_size
-                    ));
-                }
-                let buffer = (!uniforms.is_empty()).then(|| {
-                    let b = device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("compute effect uniforms"),
-                        size: uniforms.len() as u64,
-                        usage: wgpu::BufferUsages::UNIFORM,
-                        mapped_at_creation: true,
-                    });
-                    if let Ok(mut mapped) = b.slice(..).get_mapped_range_mut() {
-                        mapped.copy_from_slice(uniforms);
-                    }
-                    b.unmap();
-                    b
-                });
-                let mut entries = vec![
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(input_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(pong.view()),
-                    },
-                ];
-                if let Some(b) = &buffer {
-                    entries.push(wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: b.as_entire_binding(),
-                    });
-                }
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("compute effect"),
-                    layout: &cstage.layout,
-                    entries: &entries,
-                });
-                {
-                    let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("compute effect"),
-                        timestamp_writes: None,
-                    });
-                    cpass.set_pipeline(&cstage.pipeline);
-                    cpass.set_bind_group(0, &group, &[]);
-                    cpass.dispatch_workgroups(size.0.div_ceil(8), size.1.div_ceil(8), 1);
-                }
+                separable::run_compute_pass(
+                    device,
+                    encoder,
+                    &cstage.pipeline,
+                    &cstage.layout,
+                    cstage.uniform_size,
+                    kind,
+                    uniforms,
+                    size,
+                    input_view,
+                    pong.view(),
+                )?;
+                std::mem::swap(&mut ping, &mut pong);
+                continue;
+            }
+            if let ChainPass::Single { kind, uniforms } = p
+                && separable::is_separable_effect(kind)
+            {
+                self.separable.paint(
+                    device,
+                    encoder,
+                    &self.pool,
+                    &self.sampler,
+                    work_fmt,
+                    size,
+                    kind,
+                    uniforms,
+                    input_view,
+                    pong.view(),
+                )?;
                 std::mem::swap(&mut ping, &mut pong);
                 continue;
             }
@@ -910,8 +894,13 @@ impl EffectChain {
             std::mem::swap(&mut ping, &mut pong);
         }
         if self.format == work_fmt {
-            // The cross-layer passes write their output already sanitized.
-            if matches!(passes.last(), Some(ChainPass::Layer { .. })) {
+            // Cross-layer and separable blur/glow passes write sanitized output directly.
+            let sanitized = match passes.last() {
+                Some(ChainPass::Layer { .. }) => true,
+                Some(ChainPass::Single { kind, .. }) => separable::is_separable_effect(kind),
+                _ => false,
+            };
+            if sanitized {
                 return Ok(Picture::from_pooled(ping));
             }
             Self::pass(encoder, pong.view(), &self.sanitize, &load(ping.view()), 3);

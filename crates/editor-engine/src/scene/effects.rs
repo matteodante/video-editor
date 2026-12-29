@@ -145,44 +145,59 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 );
                 if !spec.bypassed {
                     let src = current.as_ref().unwrap_or(input);
-                    let in_rgba = self.readback_picture_rgba_f32(encoder, queue, src, size)?;
-                    let mut out_rgba = vec![0.0_f32; in_rgba.len()];
-                    let apply_res = if let Some(p) = passes {
-                        p.with_ofx(|pool| {
-                            if strict_export {
-                                pool.apply_effect_rgba_f32_strict(&spec, &in_rgba, &mut out_rgba)
+                    let floats_len = (size.0.max(1) as usize)
+                        .saturating_mul(size.1.max(1) as usize)
+                        .saturating_mul(4);
+                    let next_pic = self.compositor.staging_pool().with_cpu_f32_pair(
+                        floats_len,
+                        |in_rgba, out_rgba| -> Result<Option<Picture>, String> {
+                            self.readback_picture_rgba_f32_into(encoder, queue, src, size, in_rgba)?;
+                            out_rgba.fill(0.0);
+                            let apply_res = if let Some(p) = passes {
+                                p.with_ofx(|pool| {
+                                    if strict_export {
+                                        pool.apply_effect_rgba_f32_strict(&spec, in_rgba, out_rgba)
+                                    } else {
+                                        pool.apply_effect_rgba_f32(&spec, in_rgba, out_rgba)
+                                    }
+                                })
                             } else {
-                                pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
-                            }
-                        })
-                    } else {
-                        let shared = crate::render_graph::shared_ofx_plugin_pool();
-                        let mut pool = shared.lock().unwrap_or_else(|e| e.into_inner());
-                        if strict_export {
-                            pool.apply_effect_rgba_f32_strict(&spec, &in_rgba, &mut out_rgba)
-                        } else {
-                            pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
-                        }
-                    };
-                    match apply_res {
-                        Ok(crate::render_graph::PluginOfxRenderOutcome::Rendered) => {
-                            current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
-                        }
-                        Ok(crate::render_graph::PluginOfxRenderOutcome::Bypassed) => {}
-                        Ok(crate::render_graph::PluginOfxRenderOutcome::CrashedAndBypassed) => {
-                            if strict_export {
-                                return Err(format!(
-                                    "strict export: OFX plugin `{}` (`{}`) crashed on layer `{owner_id}` at frame {frame}",
+                                let shared = crate::render_graph::shared_ofx_plugin_pool();
+                                let mut pool = shared.lock().unwrap_or_else(|e| e.into_inner());
+                                if strict_export {
+                                    pool.apply_effect_rgba_f32_strict(&spec, in_rgba, out_rgba)
+                                } else {
+                                    pool.apply_effect_rgba_f32(&spec, in_rgba, out_rgba)
+                                }
+                            };
+                            match apply_res {
+                                Ok(crate::render_graph::PluginOfxRenderOutcome::Rendered) => Ok(
+                                    Some(self.upload_picture_rgba_f32(encoder, queue, out_rgba, size)?),
+                                ),
+                                Ok(crate::render_graph::PluginOfxRenderOutcome::Bypassed) => {
+                                    Ok(None)
+                                }
+                                Ok(
+                                    crate::render_graph::PluginOfxRenderOutcome::CrashedAndBypassed,
+                                ) => {
+                                    if strict_export {
+                                        Err(format!(
+                                            "strict export: OFX plugin `{}` (`{}`) crashed on layer `{owner_id}` at frame {frame}",
+                                            spec.plugin_name, spec.plugin_id
+                                        ))
+                                    } else {
+                                        Ok(None)
+                                    }
+                                }
+                                Err(e) => Err(format!(
+                                    "OFX plugin `{}` (`{}`) on layer `{owner_id}` at frame {frame} failed: {e}",
                                     spec.plugin_name, spec.plugin_id
-                                ));
+                                )),
                             }
-                        }
-                        Err(e) => {
-                            return Err(format!(
-                                "OFX plugin `{}` (`{}`) on layer `{owner_id}` at frame {frame} failed: {e}",
-                                spec.plugin_name, spec.plugin_id
-                            ));
-                        }
+                        },
+                    )?;
+                    if let Some(pic) = next_pic {
+                        current = Some(pic);
                     }
                 }
                 idx += 1;
@@ -198,87 +213,102 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 );
                 if !spec.bypassed {
                     let src = current.as_ref().unwrap_or(input);
-                    let in_rgba = self.readback_picture_rgba_f32(encoder, queue, src, size)?;
-                    let mut out_rgba = vec![0.0_f32; in_rgba.len()];
                     let wasm_path = match eff.params.get("wasmPath") {
                         Some(editor_core::effects::Param::Text(p)) if !p.is_empty() => {
                             Some(p.clone())
                         }
                         _ => None,
                     };
-                    let mut run_wasm =
-                        |pool: &mut crate::render_graph::WasmPluginPool| -> Result<bool, String> {
-                            if let Some(path) = wasm_path.as_deref()
-                                && !pool
-                                    .list_plugins()
-                                    .iter()
-                                    .any(|d| d.manifest.id == spec.plugin_id)
-                            {
-                                match std::fs::read(path) {
-                                    Ok(bytes) => {
-                                        if let Err(err) = pool.register_wasm_bytes(&bytes, false)
-                                            && strict_export
-                                        {
+                    let floats_len = (size.0.max(1) as usize)
+                        .saturating_mul(size.1.max(1) as usize)
+                        .saturating_mul(4);
+                    let next_pic = self.compositor.staging_pool().with_cpu_f32_pair(
+                        floats_len,
+                        |in_rgba, out_rgba| -> Result<Option<Picture>, String> {
+                            self.readback_picture_rgba_f32_into(encoder, queue, src, size, in_rgba)?;
+                            out_rgba.fill(0.0);
+                            let mut run_wasm = |pool: &mut crate::render_graph::WasmPluginPool|
+                             -> Result<bool, String> {
+                                if let Some(path) = wasm_path.as_deref()
+                                    && !pool
+                                        .list_plugins()
+                                        .iter()
+                                        .any(|d| d.manifest.id == spec.plugin_id)
+                                {
+                                    match std::fs::read(path) {
+                                        Ok(bytes) => {
+                                            if let Err(err) = pool.register_wasm_bytes(&bytes, false)
+                                                && strict_export
+                                            {
+                                                return Err(format!(
+                                                    "strict export: failed to load WASM plugin `{}` from `{path}` on layer `{owner_id}` at frame {frame}: {err}",
+                                                    spec.plugin_id
+                                                ));
+                                            }
+                                        }
+                                        Err(err) if strict_export => {
                                             return Err(format!(
-                                                "strict export: failed to load WASM plugin `{}` from `{path}` on layer `{owner_id}` at frame {frame}: {err}",
+                                                "strict export: failed to read WASM plugin `{}` at `{path}` on layer `{owner_id}` at frame {frame}: {err}",
                                                 spec.plugin_id
                                             ));
                                         }
+                                        Err(_) => {}
                                     }
-                                    Err(err) if strict_export => {
-                                        return Err(format!(
-                                            "strict export: failed to read WASM plugin `{}` at `{path}` on layer `{owner_id}` at frame {frame}: {err}",
-                                            spec.plugin_id
-                                        ));
-                                    }
-                                    Err(_) => {}
                                 }
-                            }
-                            let outcome = if strict_export {
-                                pool.apply_rgba_f32_strict(&spec, &in_rgba, &mut out_rgba)
+                                let outcome = if strict_export {
+                                    pool.apply_rgba_f32_strict(&spec, in_rgba, out_rgba)
+                                } else {
+                                    pool.apply_rgba_f32(&spec, in_rgba, out_rgba)
+                                }
+                                .map_err(|e| {
+                                    format!(
+                                        "WASM plugin `{}` on layer `{owner_id}` at frame {frame} failed: {e}",
+                                        spec.plugin_id
+                                    )
+                                })?;
+                                match outcome {
+                                    editor_plugins::WasmRenderOutcome::Rendered { .. } => Ok(true),
+                                    editor_plugins::WasmRenderOutcome::Bypassed => Ok(false),
+                                    editor_plugins::WasmRenderOutcome::TrappedAndBypassed {
+                                        reason,
+                                    } => {
+                                        if strict_export {
+                                            Err(format!(
+                                                "strict export: WASM plugin `{}` trapped on layer `{owner_id}` at frame {frame}: {reason}",
+                                                spec.plugin_id
+                                            ))
+                                        } else {
+                                            Ok(false)
+                                        }
+                                    }
+                                }
+                            };
+                            let rendered = if let Some(p) = passes {
+                                p.with_wasm(run_wasm)?
                             } else {
-                                pool.apply_rgba_f32(&spec, &in_rgba, &mut out_rgba)
-                            }
-                            .map_err(|e| {
-                                format!(
-                                    "WASM plugin `{}` on layer `{owner_id}` at frame {frame} failed: {e}",
-                                    spec.plugin_id
-                                )
-                            })?;
-                            match outcome {
-                                editor_plugins::WasmRenderOutcome::Rendered { .. } => Ok(true),
-                                editor_plugins::WasmRenderOutcome::Bypassed => Ok(false),
-                                editor_plugins::WasmRenderOutcome::TrappedAndBypassed {
-                                    reason,
-                                } => {
-                                    if strict_export {
-                                        Err(format!(
-                                            "strict export: WASM plugin `{}` trapped on layer `{owner_id}` at frame {frame}: {reason}",
-                                            spec.plugin_id
-                                        ))
-                                    } else {
-                                        Ok(false)
-                                    }
+                                let shared = crate::render_graph::shared_wasm_plugin_pool();
+                                let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
+                                if guard.is_none() {
+                                    let pool = crate::render_graph::WasmPluginPool::with_default_limits()
+                                        .map_err(|e| format!("WasmPluginPool init failed: {e}"))?;
+                                    *guard = Some(pool);
                                 }
+                                let Some(pool) = guard.as_mut() else {
+                                    return Err("WasmPluginPool unavailable".into());
+                                };
+                                run_wasm(pool)?
+                            };
+                            if rendered {
+                                Ok(Some(
+                                    self.upload_picture_rgba_f32(encoder, queue, out_rgba, size)?,
+                                ))
+                            } else {
+                                Ok(None)
                             }
-                        };
-                    let rendered = if let Some(p) = passes {
-                        p.with_wasm(run_wasm)?
-                    } else {
-                        let shared = crate::render_graph::shared_wasm_plugin_pool();
-                        let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
-                        if guard.is_none() {
-                            let pool = crate::render_graph::WasmPluginPool::with_default_limits()
-                                .map_err(|e| format!("WasmPluginPool init failed: {e}"))?;
-                            *guard = Some(pool);
-                        }
-                        let Some(pool) = guard.as_mut() else {
-                            return Err("WasmPluginPool unavailable".into());
-                        };
-                        run_wasm(pool)?
-                    };
-                    if rendered {
-                        current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
+                        },
+                    )?;
+                    if let Some(pic) = next_pic {
+                        current = Some(pic);
                     }
                 }
                 idx += 1;
@@ -405,6 +435,23 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         (placement, source): (LayerPlacement, Source),
         (frame, one_pass): (i64, bool),
     ) -> Result<(LayerPlacement, Picture), String> {
+        self.on_effect_canvas_with_usage(
+            encoder,
+            scene,
+            layer,
+            (placement, source),
+            (frame, one_pass, false),
+        )
+    }
+
+    fn on_effect_canvas_with_usage(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        (placement, source): (LayerPlacement, Source),
+        (frame, one_pass, need_copy_src): (i64, bool, bool),
+    ) -> Result<(LayerPlacement, Picture), String> {
         let kit = self
             .effects
             .ok_or("a layer with effects, with no effect shaders loaded")?;
@@ -426,10 +473,23 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             after.blend_mode = layer.blend_mode;
             Ok(after)
         };
-        if one_pass && let Some(picture) = self.covering_picture((&before, &source), size) {
+        if (one_pass || need_copy_src)
+            && let Some(picture) = self.covering_picture((&before, &source), size)
+            && (!need_copy_src
+                || (picture.format() == self.format
+                    && picture
+                        .level(0)
+                        .texture()
+                        .usage()
+                        .contains(wgpu::TextureUsages::COPY_SRC)))
+        {
             return Ok((after(scene)?, picture));
         }
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let mut usage =
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        if need_copy_src {
+            usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         let canvas =
             self.compositor
                 .pool()
@@ -465,8 +525,17 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         passes: Option<&PersistentScenePasses>,
     ) -> Result<(LayerPlacement, Source), String> {
         let one_pass = effects.iter().any(|e| layer_ref(e).is_some());
-        let (after, canvas_pic) =
-            self.on_effect_canvas(encoder, scene, layer, drawn, (frame, one_pass))?;
+        let has_cpu_plugin = effects.iter().any(|e| {
+            crate::render_graph::plugins::is_ofx_effect_kind(&e.kind)
+                || crate::render_graph::plugins::is_wasm_effect_kind(&e.kind)
+        });
+        let (after, canvas_pic) = self.on_effect_canvas_with_usage(
+            encoder,
+            scene,
+            layer,
+            drawn,
+            (frame, one_pass, has_cpu_plugin),
+        )?;
         let result = self.run_effect_chain_with_passes(
             encoder,
             scene,
@@ -479,218 +548,346 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok((after, Source::Drawn(Rc::new(result))))
     }
 
-    fn readback_picture_rgba_f32(
+    fn readback_picture_rgba_f32_into(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         queue: &wgpu::Queue,
         picture: &Picture,
         size: (u32, u32),
-    ) -> Result<Vec<f32>, String> {
+        out: &mut [f32],
+    ) -> Result<(), String> {
         let (w, h) = (size.0.max(1), size.1.max(1));
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC;
-        let blit = self.compositor.pool().take(
-            self.device,
-            "plugin readback src",
-            (w, h),
-            self.format,
-            usage,
-        );
-        let placement = LayerPlacement {
-            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-            media: [0.0, 0.0, w as f32, h as f32],
-            viewport: [0.0, 0.0, w as f32, h as f32],
-            opacity: 1.0,
-            blend_mode: 0,
-            rounded: None,
-            mip_level: 0,
-            feather: [0.0; 4],
-            masks: Default::default(),
-        };
-        self.compositor.encode_placed(
-            self.device,
-            encoder,
-            blit.texture(),
-            (&placement, CompositeSource::Picture(picture), None),
-        );
-        let bpp: u32 = match self.format {
-            wgpu::TextureFormat::Rgba32Float => 16,
-            wgpu::TextureFormat::Rgba16Float => 8,
-            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => 4,
-            other => return Err(format!("unsupported plugin readback format {other:?}")),
-        };
+        let view_tex = picture.level(0).texture();
+        let can_copy_directly = view_tex.width() == w
+            && view_tex.height() == h
+            && view_tex.format() == self.format
+            && view_tex.usage().contains(wgpu::TextureUsages::COPY_SRC);
+        let blit_guard = (!can_copy_directly).then(|| {
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC;
+            let blit = self.compositor.pool().take(
+                self.device,
+                "plugin readback src",
+                (w, h),
+                self.format,
+                usage,
+            );
+            let placement = LayerPlacement {
+                to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                media: [0.0, 0.0, w as f32, h as f32],
+                viewport: [0.0, 0.0, w as f32, h as f32],
+                opacity: 1.0,
+                blend_mode: 0,
+                rounded: None,
+                mip_level: 0,
+                feather: [0.0; 4],
+                masks: Default::default(),
+            };
+            self.compositor.encode_placed(
+                self.device,
+                encoder,
+                blit.texture(),
+                (&placement, CompositeSource::Picture(picture), None),
+            );
+            blit
+        });
+        let src_tex = blit_guard.as_ref().map_or(view_tex, |b| b.texture());
+        let bpp = plugin_format_bpp(self.format)?;
         let row_bytes = (w * bpp).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("plugin readback staging"),
-            size: u64::from(row_bytes) * u64::from(h),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            blit.texture().as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_bytes),
-                    rows_per_image: Some(h),
-                },
-            },
-            blit.texture().size(),
-        );
-        let prev = std::mem::replace(
-            encoder,
-            self.device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("post-plugin encoder"),
-                }),
-        );
-        queue.submit([prev.finish()]);
+        let total_bytes = u64::from(row_bytes) * u64::from(h);
 
-        let slice = staging.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
-        });
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        rx.recv()
-            .map_err(|_| "plugin readback map channel closed".to_string())?
-            .map_err(|e| format!("plugin readback map failed: {e}"))?;
-        let mapped = slice
-            .get_mapped_range()
-            .map_err(|e| format!("plugin readback mapped range failed: {e}"))?;
-        let mut out = vec![0.0_f32; (w as usize) * (h as usize) * 4];
-        for y in 0..(h as usize) {
-            let row = &mapped[y * (row_bytes as usize)..];
-            let dst_row = &mut out[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
-            match self.format {
-                wgpu::TextureFormat::Rgba32Float => {
-                    for (dst, &chunk) in dst_row.iter_mut().zip(row.as_chunks::<4>().0) {
-                        *dst = f32::from_le_bytes(chunk);
-                    }
+        let pool = self.compositor.staging_pool();
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row_bytes),
+            rows_per_image: Some(h),
+        };
+        pool.try_with_readback_buffer(self.device, total_bytes, |staging| {
+            let info = wgpu::TexelCopyBufferInfo {
+                buffer: staging,
+                layout,
+            };
+            encoder.copy_texture_to_buffer(src_tex.as_image_copy(), info, src_tex.size());
+            flush_plugin_encoder(self.device, queue, encoder, "post-plugin encoder");
+
+            let slice = staging.slice(..total_bytes);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+            let mut unmap_guard = ReadbackUnmapGuard(staging, true);
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+            match rx.recv() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    unmap_guard.1 = false;
+                    return Err(format!("plugin readback map failed: {e}"));
                 }
-                wgpu::TextureFormat::Rgba16Float => {
-                    for (dst, &chunk) in dst_row.iter_mut().zip(row.as_chunks::<2>().0) {
-                        *dst = exr::prelude::f16::from_bits(u16::from_le_bytes(chunk)).to_f32();
-                    }
-                }
-                wgpu::TextureFormat::Rgba8Unorm => {
-                    for (dst, &byte) in dst_row.iter_mut().zip(row.iter()) {
-                        *dst = f32::from(byte) / 255.0;
-                    }
-                }
-                wgpu::TextureFormat::Bgra8Unorm => {
-                    for (dst, &chunk) in dst_row
-                        .as_chunks_mut::<4>()
-                        .0
-                        .iter_mut()
-                        .zip(row.as_chunks::<4>().0)
-                    {
-                        dst[0] = f32::from(chunk[2]) / 255.0;
-                        dst[1] = f32::from(chunk[1]) / 255.0;
-                        dst[2] = f32::from(chunk[0]) / 255.0;
-                        dst[3] = f32::from(chunk[3]) / 255.0;
-                    }
-                }
-                _ => {}
+                Err(_) => return Err("plugin readback map channel closed".to_string()),
             }
-        }
-        drop(mapped);
-        staging.unmap();
-        Ok(out)
+            let mapped = slice
+                .get_mapped_range()
+                .map_err(|e| format!("plugin readback mapped range failed: {e}"))?;
+            unpack_rows_to_rgba_f32(
+                self.format,
+                &mapped,
+                out,
+                w as usize,
+                h as usize,
+                row_bytes as usize,
+            );
+            drop(mapped);
+            unmap_guard.1 = false;
+            staging.unmap();
+            Ok(())
+        })
     }
 
     fn upload_picture_rgba_f32(
         &self,
         encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
         rgba: &[f32],
         size: (u32, u32),
     ) -> Result<Picture, String> {
-        use wgpu::util::DeviceExt;
         let (w, h) = (size.0.max(1), size.1.max(1));
-        let bpp: u32 = match self.format {
-            wgpu::TextureFormat::Rgba32Float => 16,
-            wgpu::TextureFormat::Rgba16Float => 8,
-            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => 4,
-            other => return Err(format!("unsupported plugin upload format {other:?}")),
-        };
+        let bpp = plugin_format_bpp(self.format)?;
         let row_bytes = (w * bpp).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let mut raw = vec![0u8; (row_bytes as usize) * (h as usize)];
-        for y in 0..(h as usize) {
-            let src_row = &rgba[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
-            let dst_row = &mut raw[y * (row_bytes as usize)..];
-            match self.format {
-                wgpu::TextureFormat::Rgba32Float => {
-                    for (chunk, &val) in dst_row
-                        .as_chunks_mut::<4>()
-                        .0
-                        .iter_mut()
-                        .zip(src_row.iter())
-                    {
-                        *chunk = val.to_le_bytes();
-                    }
-                }
-                wgpu::TextureFormat::Rgba16Float => {
-                    for (chunk, &val) in dst_row
-                        .as_chunks_mut::<2>()
-                        .0
-                        .iter_mut()
-                        .zip(src_row.iter())
-                    {
-                        *chunk = exr::prelude::f16::from_f32(val).to_bits().to_le_bytes();
-                    }
-                }
-                wgpu::TextureFormat::Rgba8Unorm => {
-                    for (dst, &val) in dst_row.iter_mut().zip(src_row.iter()) {
-                        *dst = (val.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-                wgpu::TextureFormat::Bgra8Unorm => {
-                    for (dst, src) in dst_row
-                        .as_chunks_mut::<4>()
-                        .0
-                        .iter_mut()
-                        .zip(src_row.as_chunks::<4>().0)
-                    {
-                        dst[0] = (src[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        dst[1] = (src[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        dst[2] = (src[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        dst[3] = (src[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let staging = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("plugin upload staging"),
-                contents: &raw,
-                usage: wgpu::BufferUsages::COPY_SRC,
-            });
+        let total_bytes = (row_bytes as usize) * (h as usize);
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC;
         let tex = self.compositor.pool().take(
             self.device,
             "plugin output picture",
             (w, h),
             self.format,
-            wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC,
+            usage,
         );
-        encoder.copy_buffer_to_texture(
-            wgpu::TexelCopyBufferInfo {
-                buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_bytes),
-                    rows_per_image: Some(h),
-                },
-            },
-            tex.texture().as_image_copy(),
-            tex.texture().size(),
-        );
+        let pool = self.compositor.staging_pool();
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row_bytes),
+            rows_per_image: Some(h),
+        };
+        pool.try_with_upload_buffer(self.device, total_bytes as u64, |staging| {
+            pool.with_upload_raw(total_bytes, |raw| {
+                pack_rgba_f32_to_rows(
+                    self.format,
+                    rgba,
+                    raw,
+                    w as usize,
+                    h as usize,
+                    row_bytes as usize,
+                );
+                queue.write_buffer(staging, 0, raw);
+            });
+            let info = wgpu::TexelCopyBufferInfo {
+                buffer: staging,
+                layout,
+            };
+            encoder.copy_buffer_to_texture(
+                info,
+                tex.texture().as_image_copy(),
+                tex.texture().size(),
+            );
+            flush_plugin_encoder(self.device, queue, encoder, "post-plugin upload encoder");
+            Ok::<(), String>(())
+        })?;
         Ok(Picture::from_pooled(tex))
     }
+}
+
+fn flush_plugin_encoder(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
+    label: &str,
+) {
+    let next =
+        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+    queue.submit([std::mem::replace(encoder, next).finish()]);
+}
+
+struct ReadbackUnmapGuard<'a>(&'a wgpu::Buffer, bool);
+
+impl Drop for ReadbackUnmapGuard<'_> {
+    fn drop(&mut self) {
+        if self.1 {
+            self.0.unmap();
+        }
+    }
+}
+
+fn plugin_format_bpp(format: wgpu::TextureFormat) -> Result<u32, String> {
+    match format {
+        wgpu::TextureFormat::Rgba32Float => Ok(16),
+        wgpu::TextureFormat::Rgba16Float => Ok(8),
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => Ok(4),
+        other => Err(format!("unsupported plugin staging format {other:?}")),
+    }
+}
+
+fn parallel_row_threads(w: usize, h: usize) -> usize {
+    if w.saturating_mul(h) < 262_144 || h < 8 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .clamp(1, 8)
+        .min(h)
+}
+
+fn unpack_row_chunk(
+    format: wgpu::TextureFormat,
+    src_bytes: &[u8],
+    dst_floats: &mut [f32],
+    w: usize,
+    row_bytes: usize,
+) {
+    let dst_row_len = w * 4;
+    let rows = dst_floats.len() / dst_row_len;
+    for y in 0..rows {
+        let row = &src_bytes[y * row_bytes..];
+        let dst_row = &mut dst_floats[y * dst_row_len..(y + 1) * dst_row_len];
+        match format {
+            wgpu::TextureFormat::Rgba32Float => {
+                for (dst, &chunk) in dst_row.iter_mut().zip(row.as_chunks::<4>().0) {
+                    *dst = f32::from_le_bytes(chunk);
+                }
+            }
+            wgpu::TextureFormat::Rgba16Float => {
+                for (dst, &chunk) in dst_row.iter_mut().zip(row.as_chunks::<2>().0) {
+                    *dst = exr::prelude::f16::from_bits(u16::from_le_bytes(chunk)).to_f32();
+                }
+            }
+            wgpu::TextureFormat::Rgba8Unorm => {
+                let inv = 1.0_f32 / 255.0;
+                for (dst, &byte) in dst_row.iter_mut().zip(row.iter()) {
+                    *dst = f32::from(byte) * inv;
+                }
+            }
+            wgpu::TextureFormat::Bgra8Unorm => {
+                let inv = 1.0_f32 / 255.0;
+                for (dst, &chunk) in dst_row
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(row.as_chunks::<4>().0)
+                {
+                    dst[0] = f32::from(chunk[2]) * inv;
+                    dst[1] = f32::from(chunk[1]) * inv;
+                    dst[2] = f32::from(chunk[0]) * inv;
+                    dst[3] = f32::from(chunk[3]) * inv;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn run_parallel_row_chunks<S: Sync, D: Send>(
+    src: &[S],
+    dst: &mut [D],
+    src_row_len: usize,
+    dst_row_len: usize,
+    w: usize,
+    h: usize,
+    f: impl Fn(&[S], &mut [D]) + Sync,
+) {
+    let threads = parallel_row_threads(w, h);
+    if threads <= 1 {
+        f(src, dst);
+        return;
+    }
+    let rows_per_chunk = h.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let mut src_rest = src;
+        let mut dst_rest = dst;
+        let mut rem_rows = h;
+        while rem_rows > 0 {
+            let take = rem_rows.min(rows_per_chunk);
+            let (s_head, s_tail) = src_rest.split_at(take * src_row_len);
+            let (d_head, d_tail) = dst_rest.split_at_mut(take * dst_row_len);
+            src_rest = s_tail;
+            dst_rest = d_tail;
+            rem_rows -= take;
+            let f_ref = &f;
+            scope.spawn(move || f_ref(s_head, d_head));
+        }
+    });
+}
+
+fn unpack_rows_to_rgba_f32(
+    format: wgpu::TextureFormat,
+    mapped: &[u8],
+    out: &mut [f32],
+    w: usize,
+    h: usize,
+    row_bytes: usize,
+) {
+    run_parallel_row_chunks(mapped, out, row_bytes, w * 4, w, h, |s, d| {
+        unpack_row_chunk(format, s, d, w, row_bytes);
+    });
+}
+
+fn pack_row_chunk(
+    format: wgpu::TextureFormat,
+    src_floats: &[f32],
+    dst_bytes: &mut [u8],
+    w: usize,
+    row_bytes: usize,
+) {
+    let src_row_len = w * 4;
+    let rows = src_floats.len() / src_row_len;
+    for y in 0..rows {
+        let src_row = &src_floats[y * src_row_len..(y + 1) * src_row_len];
+        let dst_row = &mut dst_bytes[y * row_bytes..];
+        match format {
+            wgpu::TextureFormat::Rgba32Float => {
+                for (chunk, &val) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(src_row) {
+                    *chunk = val.to_le_bytes();
+                }
+            }
+            wgpu::TextureFormat::Rgba16Float => {
+                for (chunk, &val) in dst_row.as_chunks_mut::<2>().0.iter_mut().zip(src_row) {
+                    *chunk = exr::prelude::f16::from_f32(val).to_bits().to_le_bytes();
+                }
+            }
+            wgpu::TextureFormat::Rgba8Unorm => {
+                for (dst, &val) in dst_row.iter_mut().zip(src_row) {
+                    *dst = (val.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+            wgpu::TextureFormat::Bgra8Unorm => {
+                for (dst, src) in dst_row
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(src_row.as_chunks::<4>().0)
+                {
+                    dst[0] = (src[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    dst[1] = (src[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    dst[2] = (src[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    dst[3] = (src[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn pack_rgba_f32_to_rows(
+    format: wgpu::TextureFormat,
+    rgba: &[f32],
+    raw: &mut [u8],
+    w: usize,
+    h: usize,
+    row_bytes: usize,
+) {
+    run_parallel_row_chunks(rgba, raw, w * 4, row_bytes, w, h, |s, d| {
+        pack_row_chunk(format, s, d, w, row_bytes);
+    });
 }

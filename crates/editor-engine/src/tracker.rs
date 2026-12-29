@@ -8,6 +8,11 @@
 
 use std::path::Path;
 
+mod stream;
+use stream::{
+    FrameRef, LumaSpanSource, SliceLumaSource, VideoLumaSource, decode_video_luma_span_sequential,
+};
+
 use editor_core::track::{
     IDENTITY_HOMOGRAPHY, MaskTrackCurve, MaskTrackSample, PlanarTrackConfig, PlanarTrackCurve,
     PlanarTrackSample, PointTrackConfig, PointTrackCurve, TrackDirection, TrackPathVertex,
@@ -15,8 +20,7 @@ use editor_core::track::{
     normalize_homography, project_point, solve_linear_8x8, warp_mask_vertices,
 };
 use editor_gpu::effects::flow::{FlowSize, downsample_luma_2x, tracker_pyramid_levels};
-use editor_media::decode::{MemoryFrame, SoftwareDecoder};
-use editor_types::PixelFormat;
+use editor_media::decode::MemoryFrame;
 use editor_types::layer::PathVertex;
 
 /// Contiguous row-major grayscale luma image with values normalized to `[0.0, 1.0]`.
@@ -100,29 +104,6 @@ impl GrayFrame {
         })
     }
 
-    /// Extracts the Y (luma) plane directly from a decoded FFmpeg [`MemoryFrame`].
-    pub fn from_memory_frame(frame: &MemoryFrame) -> Result<Self, String> {
-        let w = frame.info.width;
-        let h = frame.info.height;
-        let count = (w as usize).saturating_mul(h as usize);
-        let plane = &frame.planes[0];
-        match frame.info.format {
-            PixelFormat::Nv12 => Self::from_luma_u8(w, h, plane),
-            PixelFormat::P010 | PixelFormat::P210 => {
-                if plane.len() < count.saturating_mul(2) {
-                    return Err("10-bit luma plane truncated".into());
-                }
-                let inv = 1.0f32 / 65535.0;
-                let mut data = Vec::with_capacity(count);
-                for &bytes in plane[..count * 2].as_chunks::<2>().0 {
-                    let word = u16::from_le_bytes(bytes);
-                    data.push(f32::from(word) * inv);
-                }
-                Self::from_luma_f32(w, h, data)
-            }
-        }
-    }
-
     #[inline]
     pub fn sample_bilinear(&self, x: f64, y: f64) -> Option<f64> {
         let w = self.width as i64;
@@ -201,13 +182,29 @@ impl GrayPyramid {
 
     /// Rebuilds the pyramid in-place, reusing existing level allocations when dimensions match.
     pub fn rebuild_from(&mut self, base: &GrayFrame, max_levels: u32) {
-        let sizes = tracker_pyramid_levels(
-            FlowSize {
-                width: base.width,
-                height: base.height,
-            },
-            max_levels,
-        );
+        self.ensure_level_slots(base.width, base.height, max_levels);
+        self.levels[0].width = base.width;
+        self.levels[0].height = base.height;
+        self.levels[0].data.clear();
+        self.levels[0].data.extend_from_slice(&base.data);
+        self.rebuild_upper_levels();
+    }
+
+    /// Rebuilds the pyramid directly from a decoded FFmpeg [`MemoryFrame`] without allocating a
+    /// temporary [`GrayFrame`], reusing all existing level buffers in-place.
+    pub fn rebuild_from_memory_frame(
+        &mut self,
+        frame: &MemoryFrame,
+        max_levels: u32,
+    ) -> Result<(), String> {
+        self.ensure_level_slots(frame.info.width, frame.info.height, max_levels);
+        self.levels[0].fill_from_memory_frame(frame)?;
+        self.rebuild_upper_levels();
+        Ok(())
+    }
+
+    fn ensure_level_slots(&mut self, width: u32, height: u32, max_levels: u32) {
+        let sizes = tracker_pyramid_levels(FlowSize { width, height }, max_levels);
         if self.levels.len() != sizes.len() {
             self.levels.resize_with(sizes.len(), || GrayFrame {
                 width: 1,
@@ -215,12 +212,10 @@ impl GrayPyramid {
                 data: vec![0.0],
             });
         }
-        self.levels[0].width = base.width;
-        self.levels[0].height = base.height;
-        self.levels[0].data.clear();
-        self.levels[0].data.extend_from_slice(&base.data);
+    }
 
-        for idx in 1..sizes.len() {
+    fn rebuild_upper_levels(&mut self) {
+        for idx in 1..self.levels.len() {
             let (left, right) = self.levels.split_at_mut(idx);
             let prev = &left[idx - 1];
             let cur = &mut right[0];
@@ -653,28 +648,13 @@ fn solve_linear_6x6(mut a: [[f64; 6]; 6], mut b: [f64; 6]) -> Option<[f64; 6]> {
     Some(x)
 }
 
-/// Tracks a single 2D point across an in-memory sequence of grayscale frames.
-///
-/// `start_frame` is the timeline/clip frame number corresponding to `frames[0]`.
-pub fn track_point_sequence(
-    frames: &[GrayFrame],
-    start_frame: i64,
-    reference_index: usize,
+fn track_point_from_source(
+    source: &mut dyn LumaSpanSource,
     reference_position: [f64; 2],
     direction: TrackDirection,
     config: &PointTrackConfig,
 ) -> Result<PointTrackCurve, String> {
-    if frames.is_empty() {
-        return Err("cannot track an empty frame sequence".into());
-    }
-    if reference_index >= frames.len() {
-        return Err(format!(
-            "reference frame index {reference_index} out of range (len {})",
-            frames.len()
-        ));
-    }
-
-    let ref_pyr = GrayPyramid::build(frames[reference_index].clone(), config.pyramid_levels);
+    let (reference_frame, ref_pyr) = source.build_reference(config.pyramid_levels)?;
     let affine_tpl = if !config.update_template {
         AffinePatchTemplate::build(
             &ref_pyr.levels[0],
@@ -685,20 +665,24 @@ pub fn track_point_sequence(
         None
     };
 
-    let mut samples = Vec::with_capacity(frames.len());
+    let mut samples = Vec::with_capacity(source.estimated_len());
     samples.push(TrackPointSample {
-        frame: start_frame + reference_index as i64,
+        frame: reference_frame,
         position: reference_position,
         confidence: 1.0,
         occluded: false,
     });
 
-    let mut track_sweep = |indices: &[usize]| {
-        if indices.is_empty() {
-            return;
-        }
-        let mut prev_pyr = ref_pyr.clone();
-        let mut cur_pyr = ref_pyr.clone();
+    let mut prev_pyr = ref_pyr.clone();
+    let mut cur_pyr = ref_pyr.clone();
+
+    let run_sweep = |source: &mut dyn LumaSpanSource,
+                     forward: bool,
+                     prev_pyr: &mut GrayPyramid,
+                     cur_pyr: &mut GrayPyramid,
+                     samples: &mut Vec<TrackPointSample>|
+     -> Result<(), String> {
+        prev_pyr.rebuild_from(&ref_pyr.levels[0], config.pyramid_levels);
         let mut prev_pos = reference_position;
         let mut prev_vel = [0.0, 0.0];
         let mut affine_warp = [
@@ -709,14 +693,13 @@ pub fn track_point_sequence(
             1.0,
             reference_position[1],
         ];
-
-        for &idx in indices {
-            cur_pyr.rebuild_from(&frames[idx], config.pyramid_levels);
+        let mut step = |frame_num: i64, frame: FrameRef<'_>| -> Result<(), String> {
+            frame.load_into_pyramid(cur_pyr, config.pyramid_levels)?;
             let guess = [prev_pos[0] + prev_vel[0], prev_pos[1] + prev_vel[1]];
-            let (f2f_pos, f2f_conf) = klt_track_point(&prev_pyr, &cur_pyr, prev_pos, guess, config);
+            let (f2f_pos, f2f_conf) = klt_track_point(prev_pyr, cur_pyr, prev_pos, guess, config);
 
             // Forward-backward drift/occlusion consistency check
-            let (back_pos, _) = klt_track_point(&cur_pyr, &prev_pyr, f2f_pos, prev_pos, config);
+            let (back_pos, _) = klt_track_point(cur_pyr, prev_pyr, f2f_pos, prev_pos, config);
             let fb_err = (back_pos[0] - prev_pos[0]).hypot(back_pos[1] - prev_pos[1]);
 
             let (mut final_pos, mut final_conf) = (f2f_pos, f2f_conf);
@@ -746,7 +729,7 @@ pub fn track_point_sequence(
                 || fb_err > config.forward_backward_threshold;
 
             samples.push(TrackPointSample {
-                frame: start_frame + idx as i64,
+                frame: frame_num,
                 position: final_pos,
                 confidence: final_conf,
                 occluded,
@@ -756,7 +739,13 @@ pub fn track_point_sequence(
                 prev_vel = [final_pos[0] - prev_pos[0], final_pos[1] - prev_pos[1]];
                 prev_pos = final_pos;
             }
-            std::mem::swap(&mut prev_pyr, &mut cur_pyr);
+            std::mem::swap(prev_pyr, cur_pyr);
+            Ok(())
+        };
+        if forward {
+            source.for_each_forward(&mut step)
+        } else {
+            source.for_each_backward(&mut step)
         }
     };
 
@@ -764,23 +753,36 @@ pub fn track_point_sequence(
         direction,
         TrackDirection::Forward | TrackDirection::Bidirectional
     ) {
-        let fwd: Vec<usize> = ((reference_index + 1)..frames.len()).collect();
-        track_sweep(&fwd);
+        run_sweep(source, true, &mut prev_pyr, &mut cur_pyr, &mut samples)?;
     }
     if matches!(
         direction,
         TrackDirection::Backward | TrackDirection::Bidirectional
     ) {
-        let bwd: Vec<usize> = (0..reference_index).rev().collect();
-        track_sweep(&bwd);
+        run_sweep(source, false, &mut prev_pyr, &mut cur_pyr, &mut samples)?;
     }
 
     samples.sort_by_key(|s| s.frame);
     Ok(PointTrackCurve {
-        reference_frame: start_frame + reference_index as i64,
+        reference_frame,
         reference_position,
         samples,
     })
+}
+
+/// Tracks a single 2D point across an in-memory sequence of grayscale frames.
+///
+/// `start_frame` is the timeline/clip frame number corresponding to `frames[0]`.
+pub fn track_point_sequence(
+    frames: &[GrayFrame],
+    start_frame: i64,
+    reference_index: usize,
+    reference_position: [f64; 2],
+    direction: TrackDirection,
+    config: &PointTrackConfig,
+) -> Result<PointTrackCurve, String> {
+    let mut source = SliceLumaSource::new(frames, start_frame, reference_index)?;
+    track_point_from_source(&mut source, reference_position, direction, config)
 }
 
 /// Tracks two 2D points simultaneously and derives position + scale + rotation + 2D stabilize curves.
@@ -1497,26 +1499,15 @@ fn seed_planar_features(
     pts
 }
 
-fn track_planar_internal(
-    frames: &[GrayFrame],
-    start_frame: i64,
-    reference_index: usize,
+fn track_planar_with_ref(
+    source: &mut dyn LumaSpanSource,
+    reference_frame: i64,
+    ref_pyr: GrayPyramid,
     reference_quad: [[f64; 2]; 4],
     direction: TrackDirection,
     config: &PlanarTrackConfig,
     mask_poly_px: Option<&[[f64; 2]]>,
 ) -> Result<PlanarTrackCurve, String> {
-    if frames.is_empty() {
-        return Err("cannot planar-track an empty frame sequence".into());
-    }
-    if reference_index >= frames.len() {
-        return Err(format!(
-            "reference frame index {reference_index} out of range (len {})",
-            frames.len()
-        ));
-    }
-
-    let ref_pyr = GrayPyramid::build(frames[reference_index].clone(), config.pyramid_levels);
     let tpl = PlanarIcTemplate::build(&ref_pyr, &reference_quad, mask_poly_px)
         .ok_or_else(|| "planar quad is degenerate or lacks trackable image contrast".to_owned())?;
     let seed_pts = seed_planar_features(
@@ -1536,9 +1527,9 @@ fn track_planar_internal(
         update_template: true,
     };
 
-    let mut samples = Vec::with_capacity(frames.len());
+    let mut samples = Vec::with_capacity(source.estimated_len());
     samples.push(PlanarTrackSample {
-        frame: start_frame + reference_index as i64,
+        frame: reference_frame,
         quad: reference_quad,
         homography: IDENTITY_HOMOGRAPHY,
         confidence: 1.0,
@@ -1546,19 +1537,23 @@ fn track_planar_internal(
         occluded: false,
     });
 
-    let mut track_sweep = |indices: &[usize]| {
-        if indices.is_empty() {
-            return;
-        }
-        let mut prev_pyr = ref_pyr.clone();
-        let mut cur_pyr = ref_pyr.clone();
+    let mut prev_pyr = ref_pyr.clone();
+    let mut cur_pyr = ref_pyr.clone();
+
+    let run_sweep = |source: &mut dyn LumaSpanSource,
+                     forward: bool,
+                     prev_pyr: &mut GrayPyramid,
+                     cur_pyr: &mut GrayPyramid,
+                     samples: &mut Vec<PlanarTrackSample>|
+     -> Result<(), String> {
+        prev_pyr.rebuild_from(&ref_pyr.levels[0], config.pyramid_levels);
         let mut prev_h = IDENTITY_HOMOGRAPHY;
         let mut prev_dh = IDENTITY_HOMOGRAPHY;
         let mut prev_src = Vec::with_capacity(seed_pts.len());
         let mut cur_dst = Vec::with_capacity(seed_pts.len());
 
-        for &idx in indices {
-            cur_pyr.rebuild_from(&frames[idx], config.pyramid_levels);
+        let mut step = |frame_num: i64, frame: FrameRef<'_>| -> Result<(), String> {
+            frame.load_into_pyramid(cur_pyr, config.pyramid_levels)?;
 
             // Stage 1: Predict interior correspondences via previous velocity & KLT, solve RANSAC DLT
             prev_src.clear();
@@ -1570,11 +1565,11 @@ fn track_planar_internal(
                     continue;
                 };
                 let p_guess = project_point(&predicted_h, sp).unwrap_or(p_prev);
-                let (p_cur, conf) = klt_track_point(&prev_pyr, &cur_pyr, p_prev, p_guess, &klt_cfg);
+                let (p_cur, conf) = klt_track_point(prev_pyr, cur_pyr, p_prev, p_guess, &klt_cfg);
                 if conf < klt_cfg.min_confidence {
                     continue;
                 }
-                let (p_back, _) = klt_track_point(&cur_pyr, &prev_pyr, p_cur, p_prev, &klt_cfg);
+                let (p_back, _) = klt_track_point(cur_pyr, prev_pyr, p_cur, p_prev, &klt_cfg);
                 if (p_back[0] - p_prev[0]).hypot(p_back[1] - p_prev[1])
                     <= klt_cfg.forward_backward_threshold
                 {
@@ -1596,12 +1591,11 @@ fn track_planar_internal(
             };
 
             // Stage 2: Multi-scale Inverse-Compositional LM refinement against reference template
-            let (mut best_h, mut best_conf) =
-                tpl.refine(&cur_pyr, init_h, config.max_ic_iterations);
+            let (mut best_h, mut best_conf) = tpl.refine(cur_pyr, init_h, config.max_ic_iterations);
 
             // Fallback check from constant-velocity prediction if Stage 1 had low inliers
             if best_conf < 0.75 || inlier_ratio < 0.5 {
-                let (alt_h, alt_conf) = tpl.refine(&cur_pyr, predicted_h, config.max_ic_iterations);
+                let (alt_h, alt_conf) = tpl.refine(cur_pyr, predicted_h, config.max_ic_iterations);
                 if alt_conf > best_conf {
                     best_h = alt_h;
                     best_conf = alt_conf;
@@ -1620,7 +1614,7 @@ fn track_planar_internal(
             let occluded = !quad_ok || best_conf < config.min_confidence;
 
             samples.push(PlanarTrackSample {
-                frame: start_frame + idx as i64,
+                frame: frame_num,
                 quad,
                 homography: best_h,
                 confidence: best_conf,
@@ -1636,7 +1630,13 @@ fn track_planar_internal(
                 }
                 prev_h = best_h;
             }
-            std::mem::swap(&mut prev_pyr, &mut cur_pyr);
+            std::mem::swap(prev_pyr, cur_pyr);
+            Ok(())
+        };
+        if forward {
+            source.for_each_forward(&mut step)
+        } else {
+            source.for_each_backward(&mut step)
         }
     };
 
@@ -1644,64 +1644,54 @@ fn track_planar_internal(
         direction,
         TrackDirection::Forward | TrackDirection::Bidirectional
     ) {
-        let fwd: Vec<usize> = ((reference_index + 1)..frames.len()).collect();
-        track_sweep(&fwd);
+        run_sweep(source, true, &mut prev_pyr, &mut cur_pyr, &mut samples)?;
     }
     if matches!(
         direction,
         TrackDirection::Backward | TrackDirection::Bidirectional
     ) {
-        let bwd: Vec<usize> = (0..reference_index).rev().collect();
-        track_sweep(&bwd);
+        run_sweep(source, false, &mut prev_pyr, &mut cur_pyr, &mut samples)?;
     }
 
     samples.sort_by_key(|s| s.frame);
     Ok(PlanarTrackCurve {
-        reference_frame: start_frame + reference_index as i64,
+        reference_frame,
         reference_quad,
         samples,
     })
 }
 
-/// Tracks a 4-corner planar quad across an in-memory sequence of grayscale frames.
-pub fn track_planar_sequence(
-    frames: &[GrayFrame],
-    start_frame: i64,
-    reference_index: usize,
+fn track_planar_from_source(
+    source: &mut dyn LumaSpanSource,
     reference_quad: [[f64; 2]; 4],
     direction: TrackDirection,
     config: &PlanarTrackConfig,
+    mask_poly_px: Option<&[[f64; 2]]>,
 ) -> Result<PlanarTrackCurve, String> {
-    track_planar_internal(
-        frames,
-        start_frame,
-        reference_index,
+    let (reference_frame, ref_pyr) = source.build_reference(config.pyramid_levels)?;
+    track_planar_with_ref(
+        source,
+        reference_frame,
+        ref_pyr,
         reference_quad,
         direction,
         config,
-        None,
+        mask_poly_px,
     )
 }
 
-/// Tracks a closed Bézier mask polygon (normalized `[0..1]` vertex coordinates) across
-/// an in-memory frame sequence by solving per-frame planar homographies and warping every
-/// vertex and handle.
-pub fn track_mask_sequence(
-    frames: &[GrayFrame],
-    start_frame: i64,
-    reference_index: usize,
+fn track_mask_from_source(
+    source: &mut dyn LumaSpanSource,
     base_vertices: &[PathVertex],
     direction: TrackDirection,
     config: &PlanarTrackConfig,
 ) -> Result<MaskTrackCurve, String> {
-    if frames.is_empty() {
-        return Err("cannot mask-track an empty frame sequence".into());
-    }
     if base_vertices.len() < 3 {
         return Err("mask polygon requires at least 3 vertices".into());
     }
-    let w = f64::from(frames[0].width);
-    let h = f64::from(frames[0].height);
+    let (reference_frame, ref_pyr) = source.build_reference(config.pyramid_levels)?;
+    let w = f64::from(ref_pyr.levels[0].width);
+    let h = f64::from(ref_pyr.levels[0].height);
     let poly_px: Vec<[f64; 2]> = base_vertices
         .iter()
         .map(|v| [v.position[0] * w, v.position[1] * h])
@@ -1724,10 +1714,10 @@ pub fn track_mask_sequence(
     let y1 = (max_y + pad).clamp(y0 + 8.0, (h - 2.0).max(y0 + 8.0));
     let ref_quad = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
-    let planar = track_planar_internal(
-        frames,
-        start_frame,
-        reference_index,
+    let planar = track_planar_with_ref(
+        source,
+        reference_frame,
+        ref_pyr,
         ref_quad,
         direction,
         config,
@@ -1753,11 +1743,39 @@ pub fn track_mask_sequence(
         .collect();
 
     Ok(MaskTrackCurve {
-        reference_frame: start_frame + reference_index as i64,
+        reference_frame,
         width: w,
         height: h,
         samples,
     })
+}
+
+/// Tracks a 4-corner planar quad across an in-memory sequence of grayscale frames.
+pub fn track_planar_sequence(
+    frames: &[GrayFrame],
+    start_frame: i64,
+    reference_index: usize,
+    reference_quad: [[f64; 2]; 4],
+    direction: TrackDirection,
+    config: &PlanarTrackConfig,
+) -> Result<PlanarTrackCurve, String> {
+    let mut source = SliceLumaSource::new(frames, start_frame, reference_index)?;
+    track_planar_from_source(&mut source, reference_quad, direction, config, None)
+}
+
+/// Tracks a closed Bézier mask polygon (normalized `[0..1]` vertex coordinates) across
+/// an in-memory frame sequence by solving per-frame planar homographies and warping every
+/// vertex and handle.
+pub fn track_mask_sequence(
+    frames: &[GrayFrame],
+    start_frame: i64,
+    reference_index: usize,
+    base_vertices: &[PathVertex],
+    direction: TrackDirection,
+    config: &PlanarTrackConfig,
+) -> Result<MaskTrackCurve, String> {
+    let mut source = SliceLumaSource::new(frames, start_frame, reference_index)?;
+    track_mask_from_source(&mut source, base_vertices, direction, config)
 }
 
 /// Decodes a bounded span of video frames `[start_frame, end_frame]` (inclusive) into grayscale
@@ -1767,33 +1785,7 @@ pub fn decode_video_luma_span(
     start_frame: i64,
     end_frame: i64,
 ) -> Result<Vec<GrayFrame>, String> {
-    if end_frame < start_frame {
-        return Err("end_frame must be >= start_frame".into());
-    }
-    let mut decoder = SoftwareDecoder::open(path).map_err(|e| format!("open video: {e}"))?;
-    let info = decoder.info().clone();
-    let fps = info
-        .frame_rate
-        .map(editor_types::Rational::as_f64)
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .unwrap_or(30.0);
-    let count = (end_frame - start_frame + 1) as usize;
-    let mut frames = Vec::with_capacity(count);
-    for offset in 0..count {
-        let f = start_frame + offset as i64;
-        let t_sec = (f.max(0) as f64) / fps;
-        let Some(mem) = decoder
-            .frame_at(t_sec)
-            .map_err(|e| format!("decode frame {f}: {e}"))?
-        else {
-            break;
-        };
-        frames.push(GrayFrame::from_memory_frame(&mem)?);
-    }
-    if frames.is_empty() {
-        return Err("no video frames decoded in requested span".into());
-    }
-    Ok(frames)
+    decode_video_luma_span_sequential(path, start_frame, end_frame)
 }
 
 pub fn track_point_video(
@@ -1805,17 +1797,8 @@ pub fn track_point_video(
     direction: TrackDirection,
     config: &PointTrackConfig,
 ) -> Result<PointTrackCurve, String> {
-    let frames = decode_video_luma_span(path, start_frame, end_frame)?;
-    let ref_idx =
-        (reference_frame - start_frame).clamp(0, (frames.len().saturating_sub(1)) as i64) as usize;
-    track_point_sequence(
-        &frames,
-        start_frame,
-        ref_idx,
-        reference_position,
-        direction,
-        config,
-    )
+    let mut source = VideoLumaSource::open(path, start_frame, end_frame, reference_frame)?;
+    track_point_from_source(&mut source, reference_position, direction, config)
 }
 
 pub fn track_planar_video(
@@ -1827,17 +1810,8 @@ pub fn track_planar_video(
     direction: TrackDirection,
     config: &PlanarTrackConfig,
 ) -> Result<PlanarTrackCurve, String> {
-    let frames = decode_video_luma_span(path, start_frame, end_frame)?;
-    let ref_idx =
-        (reference_frame - start_frame).clamp(0, (frames.len().saturating_sub(1)) as i64) as usize;
-    track_planar_sequence(
-        &frames,
-        start_frame,
-        ref_idx,
-        reference_quad,
-        direction,
-        config,
-    )
+    let mut source = VideoLumaSource::open(path, start_frame, end_frame, reference_frame)?;
+    track_planar_from_source(&mut source, reference_quad, direction, config, None)
 }
 
 pub fn track_mask_video(
@@ -1849,17 +1823,8 @@ pub fn track_mask_video(
     direction: TrackDirection,
     config: &PlanarTrackConfig,
 ) -> Result<MaskTrackCurve, String> {
-    let frames = decode_video_luma_span(path, start_frame, end_frame)?;
-    let ref_idx =
-        (reference_frame - start_frame).clamp(0, (frames.len().saturating_sub(1)) as i64) as usize;
-    track_mask_sequence(
-        &frames,
-        start_frame,
-        ref_idx,
-        base_vertices,
-        direction,
-        config,
-    )
+    let mut source = VideoLumaSource::open(path, start_frame, end_frame, reference_frame)?;
+    track_mask_from_source(&mut source, base_vertices, direction, config)
 }
 
 /// Warps a source `GrayFrame` by a forward homography `h_src_to_dst` (using inverse mapping

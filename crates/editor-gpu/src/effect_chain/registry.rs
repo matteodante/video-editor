@@ -220,13 +220,13 @@ pub const EFFECT_SHADERS: &[EffectShader] = &[
     simple(
         "gpu-gaussian-blur",
         include_str!("wgsl/gpu-gaussian-blur.wgsl"),
-        "gaussianBlurFragment",
+        "gaussianBlurH",
         16,
     ),
     simple(
         "gpu-box-blur",
         include_str!("wgsl/gpu-box-blur.wgsl"),
-        "boxBlurFragment",
+        "boxBlurH",
         16,
     ),
     simple(
@@ -250,7 +250,7 @@ pub const EFFECT_SHADERS: &[EffectShader] = &[
     simple(
         "gpu-glow",
         include_str!("wgsl/gpu-glow.wgsl"),
-        "glowFragment",
+        "glowExtract",
         32,
     ),
     simple(

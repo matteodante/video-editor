@@ -1,8 +1,10 @@
 pub mod blend;
+mod fast_path;
 pub mod masks;
 mod matte;
 mod patch_composite;
 pub mod pin;
+pub mod staging;
 
 use crate::pool::{PooledTexture, TexturePool, mip_level_count_for};
 use crate::styles::StyledLayer;
@@ -373,6 +375,8 @@ pub struct Compositor {
     /// The `layer_over` pipelines (plain, styled) when the accumulator's format blends on this device: a layer in the normal
     /// blend mode is drawn over the accumulator in place, consecutive ones in one pass, without its round trip.
     over: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    direct: fast_path::DirectPipelines,
+    staging: staging::PluginStagingPool,
     still_cache: Mutex<VecDeque<(StillCacheKey, Picture)>>,
 }
 
@@ -1152,6 +1156,14 @@ impl Compositor {
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         };
+        let direct = fast_path::DirectPipelines::new(
+            device,
+            format,
+            working,
+            &layer_layout,
+            &style_layout,
+            &styled_source,
+        );
         let over = blendable.then(|| {
             (
                 pipeline_target(
@@ -1189,12 +1201,18 @@ impl Compositor {
             matte: matte::MattePass::new(device, format),
             patch: Default::default(),
             over,
+            direct,
+            staging: staging::PluginStagingPool::new(),
             still_cache: Mutex::new(VecDeque::with_capacity(MAX_CONVERTED_STILLS)),
         }
     }
 
     pub fn pool(&self) -> &TexturePool {
         &self.pool
+    }
+
+    pub fn staging_pool(&self) -> &staging::PluginStagingPool {
+        &self.staging
     }
 
     /// Generates a full mip chain for `source` (`size` texels) in the compositor's format,
@@ -1331,6 +1349,16 @@ impl Compositor {
     /// own pass and writes the other one.
     pub fn without_blending(mut self) -> Self {
         self.over = None;
+        self.direct.disable_blending();
+        self
+    }
+
+    /// Disables all direct-to-canvas fast paths (including 1:1 blit, texture copy, and empty
+    /// clear) so tests can compare against the full ping-pong `Rgba32Float` accumulator path.
+    #[doc(hidden)]
+    pub fn without_direct_fast_paths(mut self) -> Self {
+        self.over = None;
+        self.direct.disable_all();
         self
     }
 
@@ -1347,30 +1375,6 @@ impl Compositor {
             self.pool
                 .take(device, "composite accumulator", size, ACCUMULATOR, usage),
         ]
-    }
-
-    fn clear(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, value: f64) {
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("composite mask clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: value,
-                        g: value,
-                        b: value,
-                        a: value,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
     }
 
     fn pass(
@@ -1564,22 +1568,12 @@ impl Compositor {
     ) where
         S: Into<CompositeSource<'a>> + Copy,
     {
+        if self.try_direct_composite(device, encoder, canvas, background, layers) {
+            return;
+        }
         let size = (canvas.width(), canvas.height());
         let accumulators = self.accumulators(device, size);
         let mut current = 0;
-        let ones = if layers.iter().any(|(_, _, mask)| mask.is_none()) {
-            let t = self.pool.take(
-                device,
-                "composite mask ones",
-                (1, 1),
-                wgpu::TextureFormat::R32Float,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            );
-            Self::clear(encoder, t.view(), 1.0);
-            Some(t)
-        } else {
-            None
-        };
         let mip = |placement: &LayerPlacement| {
             if self.mutation == 10 {
                 0
@@ -1587,18 +1581,16 @@ impl Compositor {
                 placement.mip_level
             }
         };
-        // A layer's bind group, `base` the accumulator it reads; none for a layer with no mask to bind.
+        // A layer's bind group, `base` the accumulator it reads; when there is no mask, `layer.mask_count.y`
+        // is 0 so `mask_tex` is never sampled and the layer's picture stands in for it.
         let group = |(placement, source, mask_pic): (
             &LayerPlacement,
             CompositeSource<'a>,
             Option<&Picture>,
         ),
                      base: &wgpu::TextureView| {
-            let mask = match (mask_pic, ones.as_ref()) {
-                (Some(m), _) => m.level(0),
-                (None, Some(o)) => o.view(),
-                (None, None) => return None,
-            };
+            let pic_view = source.layer_level(mip(placement));
+            let mask = mask_pic.map_or(pic_view, |m| m.level(0));
             let buffer = uniform(
                 device,
                 &layer_words(placement, self.mutation, size, mask_pic.is_some()),
@@ -1609,9 +1601,7 @@ impl Compositor {
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            source.layer_level(mip(placement)),
-                        ),
+                        resource: wgpu::BindingResource::TextureView(pic_view),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,

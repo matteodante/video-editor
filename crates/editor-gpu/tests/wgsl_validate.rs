@@ -504,6 +504,13 @@ fn scene3d_and_blur_uniform_buffers_match_naga_layout_and_offsets() {
 
 #[test]
 fn new_and_modified_shaders_translate_cleanly_to_dx12_hlsl() {
+    let effect_shader = |id: &str| {
+        EFFECT_SHADERS
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap_or_else(|| panic!("missing effect shader `{id}`"))
+            .source
+    };
     let shaders: &[(&str, &str)] = &[
         ("pbr_lit", PBR_LIT_WGSL),
         ("sky3d", SKY3D_WGSL),
@@ -516,6 +523,10 @@ fn new_and_modified_shaders_translate_cleanly_to_dx12_hlsl() {
         ("wireframe3d", WIREFRAME3D_WGSL),
         ("blur_velocity", VELOCITY_WGSL),
         ("blur_gather", BLUR_WGSL),
+        ("gpu-gaussian-blur", effect_shader("gpu-gaussian-blur")),
+        ("gpu-box-blur", effect_shader("gpu-box-blur")),
+        ("gpu-glow", effect_shader("gpu-glow")),
+        ("gpu-pixel-sort-hq", effect_shader("gpu-pixel-sort-hq")),
     ];
 
     for sm in [
