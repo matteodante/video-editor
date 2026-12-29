@@ -28,7 +28,8 @@ pub fn f32_to_f16(v: f32) -> u16 {
         let m = (mant | 0x0080_0000) >> (1 - unb);
         return sign | ((m + 0x1000) >> 13) as u16;
     }
-    sign | ((unb as u16) << 10) | ((mant + 0x1000) >> 13) as u16
+    let rounded = ((unb as u16) << 10) + ((mant + 0x1000) >> 13) as u16;
+    sign | rounded.min(0x7c00)
 }
 
 /// Decodes IEEE-754 half-precision (`f16`) bits to `f32` (preserving subnormals, Inf, and NaN).
@@ -556,5 +557,18 @@ impl FramePresenter for SlotPresenter {
 
     fn held(&self) -> usize {
         self.ring.held()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f32_to_f16_carries_mantissa_overflow_into_exponent() {
+        assert_eq!(f32_to_f16(0.999_999_94), 0x3c00);
+        assert_eq!(f32_to_f16(1.999_999_9), 0x4000);
+        assert_eq!(f32_to_f16(65_520.0), 0x7c00);
+        assert_eq!(f32_to_f16(-0.999_999_94), 0xbc00);
     }
 }

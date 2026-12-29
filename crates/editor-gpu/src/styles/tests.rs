@@ -1463,11 +1463,23 @@ fn styled_layers_blended_in_place_match_the_round_trip() {
         read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
     };
     let (a, b) = (draw(&blended), draw(&round_trip));
-    let differing = (a.iter().zip(&b))
-        .flat_map(|(x, y)| x.iter().zip(y))
-        .filter(|(x, y)| x.to_bits() != y.to_bits())
-        .count();
-    assert_eq!(differing, 0, "{differing} channels differ");
+    // Hardware ROP `PREMULTIPLIED_ALPHA_BLENDING` (e.g. DX12) vs shader FMA in the FP32 accumulator
+    // can differ by 1 FP32 ULP (~1e-7), which can tip a channel landing on an `Rgba16Float`
+    // halfway boundary by 1 half-float LSB (~4.9e-4 in [0.5, 1.0)).
+    let mut differing = 0usize;
+    let mut worst = 0.0f32;
+    for (pa, pb) in a.iter().zip(&b) {
+        for (x, y) in pa.iter().zip(pb) {
+            if x.to_bits() != y.to_bits() {
+                differing += 1;
+                worst = worst.max((x - y).abs());
+            }
+        }
+    }
+    assert!(
+        worst <= 5e-4 && differing <= 4,
+        "{differing} channels differ (worst={worst})"
+    );
 }
 
 #[test]
