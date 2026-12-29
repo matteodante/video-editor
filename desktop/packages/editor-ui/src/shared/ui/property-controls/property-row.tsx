@@ -5,12 +5,25 @@ interface PropertyRowProps {
   label: string
   children: React.ReactNode
   tooltip?: string
+  layout?: 'field' | 'inline'
   className?: string
 }
 
-export function PropertyRow({ label, children, tooltip, className }: PropertyRowProps) {
+export function PropertyRow({
+  label,
+  children,
+  tooltip,
+  layout = 'field',
+  className,
+}: PropertyRowProps) {
+  const isInline = layout === 'inline'
   const labelContent = (
-    <span className="text-[11px] leading-tight text-muted-foreground min-w-[56px] shrink-0">
+    <span
+      className={cn(
+        'text-[11px] leading-tight text-muted-foreground',
+        isInline ? 'min-w-0 flex-1' : 'w-[92px] shrink-0 break-words',
+      )}
+    >
       {label}
     </span>
   )
@@ -27,7 +40,9 @@ export function PropertyRow({ label, children, tooltip, className }: PropertyRow
       ) : (
         labelContent
       )}
-      <div className="flex-1 min-w-0 flex items-center">{children}</div>
+      <div className={cn('flex items-center', isInline ? 'shrink-0 justify-end' : 'flex-1 min-w-0')}>
+        {children}
+      </div>
     </div>
   )
 }

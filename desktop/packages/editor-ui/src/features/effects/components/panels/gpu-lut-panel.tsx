@@ -147,7 +147,7 @@ export const GpuLutPanel = memo(function GpuLutPanel({
       />
 
       {collapsed ? null : (
-        <div className="space-y-0">
+        <div className="px-2 py-1.5 space-y-0.5">
           <PropertyRow
             label={t('effects.lut.file')}
             className={!effect.enabled ? 'opacity-50' : undefined}
@@ -187,7 +187,7 @@ export const GpuLutPanel = memo(function GpuLutPanel({
             </div>
           </PropertyRow>
           {importError && (
-            <div className="px-2 pb-1 text-[11px] text-destructive">{importError}</div>
+            <div className="pb-1 text-[11px] text-destructive">{importError}</div>
           )}
 
           <PropertyRow

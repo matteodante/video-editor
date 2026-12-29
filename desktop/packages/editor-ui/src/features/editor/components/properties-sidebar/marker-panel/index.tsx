@@ -1,9 +1,8 @@
-import { useMemo, useCallback } from 'react'
+import { useMemo, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
-import { MapPin, Trash2 } from 'lucide-react'
+import { Trash2, X } from 'lucide-react'
 import {
   removeMarker,
   updateMarker,
@@ -13,151 +12,150 @@ import {
 import { useSelectionStore } from '@/shared/state/selection'
 import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { getMarkerOrdinals } from '@/shared/timeline/marker-names'
-import { PropertySection, PropertyRow, NumberInput, ColorPicker } from '../components'
-import { MarkerList } from './marker-list'
+import { PropertyRow, NumberInput, ColorPicker } from '../components'
 
-const DEFAULT_MARKER_COLOR = 'oklch(0.65 0.20 250)'
+const DEFAULT_MARKER_COLOR = '#3B82F6'
 
 const MARKER_PRESET_COLORS = [
-  'oklch(0.65 0.20 250)',
-  'oklch(0.65 0.20 30)',
-  'oklch(0.70 0.20 140)',
-  'oklch(0.70 0.18 85)',
-  'oklch(0.60 0.20 310)',
-  'oklch(0.70 0.15 180)',
+  '#3B82F6',
+  '#EF4444',
+  '#22C55E',
+  '#F59E0B',
+  '#A855F7',
+  '#06B6D4',
 ]
 
-export function MarkerPanel() {
+export function InlineMarkerEditor({ markerId }: { markerId: string }) {
   const { t } = useTranslation()
-  const selectedMarkerId = useSelectionStore((s) => s.selectedMarkerId)
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const markers = useMarkersStore((s) => s.markers)
   const fps = useTimelineSettingsStore((s) => s.fps)
+  const cardRef = useRef<HTMLDivElement>(null)
 
   const selectedMarker = useMemo(
-    () => markers.find((m) => m.id === selectedMarkerId),
-    [markers, selectedMarkerId],
+    () => markers.find((m) => m.id === markerId),
+    [markers, markerId],
   )
 
   const defaultName = useMemo(() => {
-    if (!selectedMarkerId) return ''
-    const ordinal = getMarkerOrdinals(markers).get(selectedMarkerId)
+    const ordinal = getMarkerOrdinals(markers).get(markerId)
     return ordinal === undefined ? '' : t('timeline.markerName', { index: ordinal })
-  }, [markers, selectedMarkerId, t])
+  }, [markers, markerId, t])
+
+  useEffect(() => {
+    cardRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [markerId])
 
   const handleFrameChange = useCallback(
     (frame: number) => {
-      if (selectedMarkerId) {
-        updateMarker(selectedMarkerId, { frame: Math.max(0, Math.round(frame)) })
-      }
+      updateMarker(markerId, { frame: Math.max(0, Math.round(frame)) })
     },
-    [selectedMarkerId],
+    [markerId],
   )
 
   const handleLabelChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (selectedMarkerId) {
-        updateMarker(selectedMarkerId, { label: e.target.value || undefined })
-      }
+      updateMarker(markerId, { label: e.target.value || undefined })
     },
-    [selectedMarkerId],
+    [markerId],
   )
 
   const handleColorChange = useCallback(
     (color: string) => {
-      if (selectedMarkerId) {
-        updateMarker(selectedMarkerId, { color })
-      }
+      updateMarker(markerId, { color })
     },
-    [selectedMarkerId],
+    [markerId],
   )
 
   const handleDelete = useCallback(() => {
-    if (selectedMarkerId) {
-      removeMarker(selectedMarkerId)
-      clearSelection()
-    }
-  }, [selectedMarkerId, clearSelection])
+    removeMarker(markerId)
+    clearSelection()
+  }, [markerId, clearSelection])
 
   const handleResetColor = useCallback(() => {
-    if (selectedMarkerId && selectedMarker?.color !== DEFAULT_MARKER_COLOR) {
-      updateMarker(selectedMarkerId, { color: DEFAULT_MARKER_COLOR })
+    if (selectedMarker && selectedMarker.color !== DEFAULT_MARKER_COLOR) {
+      updateMarker(markerId, { color: DEFAULT_MARKER_COLOR })
     }
-  }, [selectedMarkerId, selectedMarker?.color])
+  }, [markerId, selectedMarker])
 
-  if (!selectedMarker) {
-    return (
-      <div className="space-y-4">
-        <div className="flex flex-col items-center justify-center py-10 text-center">
-          <MapPin className="w-8 h-8 text-muted-foreground/50 mb-2" />
-          <p className="text-xs text-muted-foreground">{t('editor.markerPanel.notFound')}</p>
-        </div>
-        <Separator />
-        <MarkerList />
-      </div>
-    )
-  }
+  if (!selectedMarker) return null
 
   return (
-    <div className="space-y-4">
-      <PropertySection title={t('editor.markerPanel.title')} icon={MapPin} defaultOpen={true}>
-        {/* Frame position */}
-        <PropertyRow label={t('editor.markerPanel.frame')}>
-          <NumberInput
-            value={selectedMarker.frame}
-            onChange={handleFrameChange}
-            min={0}
-            step={1}
-            unit="fr"
-            className="flex-1 min-w-0"
-          />
-        </PropertyRow>
-
-        {/* Timecode (read-only) */}
-        <PropertyRow label={t('editor.markerPanel.time')}>
-          <span className="text-xs font-mono tabular-nums text-muted-foreground">
-            {formatTimecodeCompact(selectedMarker.frame, fps)}
-          </span>
-        </PropertyRow>
-
-        {/* Label */}
-        <PropertyRow label={t('editor.markerPanel.label')}>
-          <Input
-            value={selectedMarker.label || ''}
-            onChange={handleLabelChange}
-            placeholder={defaultName}
-            className="h-7 text-xs flex-1 min-w-0"
-          />
-        </PropertyRow>
-
-        {/* Color */}
-        <ColorPicker
-          label={t('editor.markerPanel.color')}
-          color={selectedMarker.color}
-          onChange={handleColorChange}
-          onReset={handleResetColor}
-          defaultColor={DEFAULT_MARKER_COLOR}
-          presets={MARKER_PRESET_COLORS}
-        />
-
-        {/* Delete button */}
-        <div className="pt-2">
+    <div
+      ref={cardRef}
+      data-testid="inline-marker-editor"
+      className="mt-1 mb-1.5 rounded-md border border-border/70 bg-secondary/25 p-2 space-y-1"
+    >
+      <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-border/50">
+        <span className="text-[11px] font-medium text-foreground truncate">
+          {t('editor.markerPanel.title')}
+        </span>
+        <div className="flex items-center gap-0.5 shrink-0">
           <Button
-            variant="destructive"
-            size="sm"
-            className="w-full h-7 text-xs"
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-5 w-5 text-muted-foreground hover:text-destructive"
             onClick={handleDelete}
+            title={t('editor.markerPanel.deleteMarker')}
+            aria-label={t('editor.markerPanel.deleteMarker')}
+            data-testid="inline-marker-delete"
           >
-            <Trash2 className="w-3 h-3 mr-1.5" />
-            {t('editor.markerPanel.deleteMarker')}
+            <Trash2 className="w-3 h-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-5 w-5 text-muted-foreground hover:text-foreground"
+            onClick={clearSelection}
+            title={t('common.close')}
+            aria-label={t('common.close')}
+            data-testid="inline-marker-close"
+          >
+            <X className="w-3 h-3" />
           </Button>
         </div>
-      </PropertySection>
+      </div>
 
-      <Separator />
+      {/* Frame position */}
+      <PropertyRow label={t('editor.markerPanel.frame')}>
+        <NumberInput
+          value={selectedMarker.frame}
+          onChange={handleFrameChange}
+          min={0}
+          step={1}
+          unit="fr"
+          className="flex-1 min-w-0"
+        />
+      </PropertyRow>
 
-      {/* All markers — jump between / manage the full set from the same panel */}
-      <MarkerList />
+      {/* Timecode (read-only) */}
+      <PropertyRow label={t('editor.markerPanel.time')}>
+        <span className="text-xs font-mono tabular-nums text-muted-foreground">
+          {formatTimecodeCompact(selectedMarker.frame, fps)}
+        </span>
+      </PropertyRow>
+
+      {/* Label */}
+      <PropertyRow label={t('editor.markerPanel.label')}>
+        <Input
+          value={selectedMarker.label || ''}
+          onChange={handleLabelChange}
+          placeholder={defaultName}
+          className="h-7 text-xs flex-1 min-w-0"
+        />
+      </PropertyRow>
+
+      {/* Color */}
+      <ColorPicker
+        label={t('editor.markerPanel.color')}
+        color={selectedMarker.color}
+        onChange={handleColorChange}
+        onReset={handleResetColor}
+        defaultColor={DEFAULT_MARKER_COLOR}
+        presets={MARKER_PRESET_COLORS}
+      />
     </div>
   )
 }

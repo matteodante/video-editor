@@ -26,6 +26,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/utils/host-policy.ts`, `desktop/packages/editor-ui/src/shared/utils/host-policy.test.ts` | `v2` | Renderer and worker network and optional feature policy |
 | `desktop/packages/editor-ui/src/shared/state/playback/prefs-store.ts` | `v2` | Persisted playback preferences store split out of high-frequency runtime playback state |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview-live-command.ts` | `v2` | Typed `previewCommand` builder for 60 Hz interactive canvas drags without full-project diffing |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/properties-sidebar-ux.test.tsx` | `v2` | Single-session inline marker editing and transition back-navigation UI regressions |
 | `desktop/packages/editor-ui/src/shared/utils/moss-cache.ts` | `v2` | Existing browser-managed speech cache inspection and removal |
 | `desktop/packages/editor-ui/src/features/editor/services/kokoro-runtime.ts` | `v2` | Optional speech engine and matching WASM loader |
 | `desktop/scripts/optional-ai.mjs`, `desktop/test/optional-ai.test.ts` | `v2` | Optional speech dependency and public asset build exclusions |

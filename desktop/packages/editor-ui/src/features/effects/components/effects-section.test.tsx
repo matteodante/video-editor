@@ -4,6 +4,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { EffectsSection } from './effects-section'
 import { GpuEffectPanel } from './panels/gpu-effect-panel'
+import { getShowcaseParams } from './effect-thumbnail/engine'
+import { LayerStylePanel } from './layer-styles/layer-style-panel'
 import { RotoKeyerSection } from '@/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section'
 import type { VideoItem } from '@/types/timeline'
 import type { ItemEffect } from '@/types/effects'
@@ -142,5 +144,50 @@ describe('Luma Key, Warp rows, and effect slider precision', () => {
     expect(blurDef.params.samples?.quality).toBe(true)
     expect(getGpuEffect('gpu-posterize')?.params.levels?.integer).toBe(true)
     expect(getGpuEffect('gpu-kaleidoscope')?.params.segments?.integer).toBe(true)
+  })
+
+  it('uses a balanced non-clipping showcase grade for gpu-color-wheels thumbnails', () => {
+    const def = getGpuEffect('gpu-color-wheels')!
+    const showcase = getShowcaseParams(def)
+    expect(showcase.exposure).toBe(def.params.exposure?.default)
+    expect(showcase.lift).toBe(def.params.lift?.default)
+    expect(showcase.gain).toBe(def.params.gain?.default)
+    expect(showcase.temperature).toBe(22)
+    expect(showcase.saturation).toBe(28)
+    expect(showcase.shadowsHue).toBe(215)
+    expect(showcase.shadowsAmount).toBe(0.35)
+    expect(showcase.highlightsHue).toBe(38)
+    expect(showcase.highlightsAmount).toBe(0.32)
+  })
+
+  it('renders LayerStylePanel color fields with a single PropertyRow label (no double label)', () => {
+    const clip = makeVideoItem([])
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <LayerStylePanel
+          item={clip}
+          style={{
+            id: 'ls-1',
+            kind: 'dropShadow',
+            enabled: true,
+            color: '#00000080',
+            secondaryColor: '#ffffff',
+            opacity: 0.75,
+            angle: 135,
+            distance: 8,
+            size: 12,
+            soften: 0,
+            depth: 100,
+            altitude: 30,
+            position: 'outside',
+            spread: 0,
+          }}
+          itemKeyframes={null}
+          currentFrame={0}
+        />
+      </TooltipProvider>,
+    )
+    const colorLabelMatches = html.match(/>Color<\/span>/g) ?? []
+    expect(colorLabelMatches).toHaveLength(1)
   })
 })

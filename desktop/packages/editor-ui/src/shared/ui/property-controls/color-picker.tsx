@@ -17,8 +17,64 @@ import { PropertyRow } from './property-row'
 
 const NON_HEX_CHARS = /[^0-9a-fA-F]/g
 
+const LEGACY_CSS_COLOR_HEX: Readonly<Record<string, string>> = {
+  'oklch(0.65 0.20 250)': '#3B82F6',
+  'oklch(0.65 0.20 30)': '#EF4444',
+  'oklch(0.70 0.20 140)': '#22C55E',
+  'oklch(0.70 0.18 85)': '#F59E0B',
+  'oklch(0.60 0.20 310)': '#A855F7',
+  'oklch(0.70 0.15 180)': '#06B6D4',
+}
+
+const resolvedCssColorCache = new Map<string, string>()
+let cachedColorCtx: CanvasRenderingContext2D | null | undefined
+
+function getColorCanvasContext(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null
+  if (cachedColorCtx !== undefined) return cachedColorCtx
+  const canvas = document.createElement('canvas')
+  canvas.width = 1
+  canvas.height = 1
+  cachedColorCtx = canvas.getContext('2d', { willReadFrequently: true })
+  return cachedColorCtx
+}
+
+function isSupportedCssColor(ctx: CanvasRenderingContext2D, value: string): boolean {
+  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+    return CSS.supports('color', value)
+  }
+  ctx.fillStyle = '#010203'
+  ctx.fillStyle = value
+  const first = ctx.fillStyle
+  ctx.fillStyle = '#fefdfc'
+  ctx.fillStyle = value
+  return first === ctx.fillStyle
+}
+
+function resolveHexForPicker(color: string): string {
+  const trimmed = color.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('#')) return trimmed
+  const mapped = LEGACY_CSS_COLOR_HEX[trimmed]
+  if (mapped) return mapped
+  const cached = resolvedCssColorCache.get(trimmed)
+  if (cached !== undefined) return cached
+  const ctx = getColorCanvasContext()
+  if (!ctx || !isSupportedCssColor(ctx, trimmed)) return ''
+  ctx.clearRect(0, 0, 1, 1)
+  ctx.fillStyle = trimmed
+  ctx.fillRect(0, 0, 1, 1)
+  const data = ctx.getImageData(0, 0, 1, 1).data
+  const toHex = (n: number) => n.toString(16).padStart(2, '0')
+  const hex = `#${toHex(data[0]!)}${toHex(data[1]!)}${toHex(data[2]!)}`
+  if (resolvedCssColorCache.size > 256) resolvedCssColorCache.clear()
+  resolvedCssColorCache.set(trimmed, hex)
+  return hex
+}
+
 function normalizeHexDraft(color: string, maxDigits: number): string {
-  return color.startsWith('#') ? color.slice(1).replace(NON_HEX_CHARS, '').slice(0, maxDigits) : ''
+  const hex = resolveHexForPicker(color)
+  return hex.startsWith('#') ? hex.slice(1).replace(NON_HEX_CHARS, '').slice(0, maxDigits) : ''
 }
 
 function isCompleteHex(draft: string, allowAlpha: boolean): boolean {
@@ -300,7 +356,7 @@ export const ColorPicker = memo(function ColorPicker({
             </div>
           )}
           {/* Full color picker */}
-          <PickerSurface color={localColor} onChange={handleColorChange} />
+          <PickerSurface color={resolveHexForPicker(localColor)} onChange={handleColorChange} />
           {/* Editable hex field */}
           <label className="mt-2 flex items-center gap-0.5 bg-input border border-border rounded px-2 py-1 text-xs font-mono uppercase focus-within:ring-1 focus-within:ring-ring">
             <span className="text-muted-foreground select-none">#</span>

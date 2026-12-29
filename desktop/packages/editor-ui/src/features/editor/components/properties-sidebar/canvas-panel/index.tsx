@@ -122,19 +122,19 @@ function ProjectDurationSection() {
 
   return (
     <PropertySection title={t('editor.canvasPanel.duration')} icon={Clock} defaultOpen>
-      <PropertyRow label={t('editor.canvasPanel.duration')}>
+      <PropertyRow label={t('editor.canvasPanel.duration')} layout="inline">
         <span className="text-xs text-muted-foreground tabular-nums">
           {formatTimecodeCompact(durationInFrames, fps)}
         </span>
       </PropertyRow>
 
-      <PropertyRow label={t('editor.canvasPanel.frameRate')}>
+      <PropertyRow label={t('editor.canvasPanel.frameRate')} layout="inline">
         <span className="text-xs text-muted-foreground tabular-nums">
           {formatProjectFps(projectFps ?? fps)} fps
         </span>
       </PropertyRow>
 
-      <PropertyRow label={t('editor.canvasPanel.totalFrames')}>
+      <PropertyRow label={t('editor.canvasPanel.totalFrames')} layout="inline">
         <span className="text-xs text-muted-foreground tabular-nums">{durationInFrames} fr</span>
       </PropertyRow>
     </PropertySection>

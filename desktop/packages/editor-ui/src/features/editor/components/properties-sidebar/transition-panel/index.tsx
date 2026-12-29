@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom'
 import { i18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Trash2, Zap, RotateCcw, ChevronDown } from 'lucide-react'
-import { HexColorPicker } from 'react-colorful'
 import {
   removeTransition,
   updateTransition,
@@ -13,7 +12,7 @@ import {
   useTransitionsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useSelectionStore } from '@/shared/state/selection'
-import { PropertySection, PropertyRow, SliderInput } from '../components'
+import { ColorPicker, PropertySection, PropertyRow, SliderInput } from '../components'
 import { TransitionBezierPopover } from './transition-bezier-popover'
 import type { SelectionState, SelectionActions } from '@/shared/state/selection'
 import {
@@ -42,75 +41,17 @@ function rgbArrayToHex(value: unknown): string {
 }
 
 function hexToRgbArray(hex: string): [number, number, number] {
-  const normalized = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.slice(1) : '000000'
+  const trimmed = hex.trim()
+  const expanded = /^#[0-9a-fA-F]{3}$/.test(trimmed)
+    ? `${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`
+    : /^#[0-9a-fA-F]{6}$/.test(trimmed)
+      ? trimmed.slice(1)
+      : '000000'
   return [
-    parseInt(normalized.slice(0, 2), 16) / 255,
-    parseInt(normalized.slice(2, 4), 16) / 255,
-    parseInt(normalized.slice(4, 6), 16) / 255,
+    parseInt(expanded.slice(0, 2), 16) / 255,
+    parseInt(expanded.slice(2, 4), 16) / 255,
+    parseInt(expanded.slice(4, 6), 16) / 255,
   ]
-}
-
-function TransitionColorPicker({
-  label,
-  initialColor,
-  onColorChange,
-}: {
-  label: string
-  initialColor: string
-  onColorChange: (color: string) => void
-}) {
-  const { t } = useTranslation()
-  const [color, setColor] = useState(initialColor)
-  const [isOpen, setIsOpen] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    setColor(initialColor)
-  }, [initialColor])
-
-  const handleColorChange = useCallback(
-    (newColor: string) => {
-      setColor(newColor)
-      onColorChange(newColor)
-    },
-    [onColorChange],
-  )
-
-  useEffect(() => {
-    if (!isOpen) return
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [isOpen])
-
-  return (
-    <div ref={containerRef} className="relative flex-1">
-      <button
-        type="button"
-        aria-label={t('editor.transitionPanel.paramColorAria', { label })}
-        onClick={() => setIsOpen((open) => !open)}
-        className="flex w-full items-center gap-2"
-      >
-        <div
-          className="h-6 w-6 flex-shrink-0 rounded border border-border"
-          style={{ backgroundColor: color }}
-        />
-        <span className="text-xs font-mono uppercase text-muted-foreground">{color}</span>
-      </button>
-
-      {isOpen && (
-        <div className="absolute left-0 top-8 z-50 rounded-lg border border-border bg-popover p-2 shadow-lg">
-          <HexColorPicker color={color} onChange={handleColorChange} />
-        </div>
-      )}
-    </div>
-  )
 }
 
 function getDefaultTransitionProperties(
@@ -690,7 +631,7 @@ export function TransitionPanel() {
           label={t('editor.transitionPanel.placement')}
           tooltip={t('editor.transitionPanel.placementTooltip')}
         >
-          <div className="flex items-center gap-0.5 p-0.5 bg-secondary rounded-md">
+          <div className="flex w-full min-w-0 items-center gap-0.5 p-0.5 bg-secondary rounded-md">
             {PLACEMENT_OPTIONS.map(({ value, labelKey, titleKey }) => {
               const maxForPlacement =
                 leftClip && rightClip
@@ -712,14 +653,14 @@ export function TransitionPanel() {
                   disabled={disabled}
                   onClick={() => handlePlacementChange(value)}
                   className={cn(
-                    'inline-flex h-7 min-w-[3.75rem] flex-1 items-center justify-center rounded px-2 text-xs transition-colors',
+                    'inline-flex h-7 min-w-0 flex-1 items-center justify-center rounded px-1.5 text-[11px] transition-colors',
                     selected
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
                     disabled && 'cursor-not-allowed opacity-40 hover:text-muted-foreground',
                   )}
                 >
-                  <span>{label}</span>
+                  <span className="truncate">{label}</span>
                 </button>
               )
             })}
@@ -760,15 +701,16 @@ export function TransitionPanel() {
             label={t('editor.transitionPanel.direction')}
             tooltip={t('editor.transitionPanel.directionTooltip')}
           >
-            <div className="flex items-center gap-0.5 p-0.5 bg-secondary rounded-md">
+            <div className="flex w-full min-w-0 items-center gap-0.5 p-0.5 bg-secondary rounded-md">
               {directionOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
                   aria-label={t(option.labelKey)}
+                  title={t(option.labelKey)}
                   onClick={() => handleDirectionChange(option.value)}
                   className={cn(
-                    'px-3 py-1 text-xs rounded transition-colors',
+                    'min-w-0 flex-1 truncate px-1.5 py-1 text-[11px] rounded transition-colors',
                     selectedDirection === option.value
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
@@ -797,11 +739,13 @@ export function TransitionPanel() {
                   className="flex-1 min-w-0"
                 />
               ) : (
-                <TransitionColorPicker
-                  label={parameter.label}
-                  initialColor={getColorParameterValue(selectedTransition.properties, parameter)}
-                  onColorChange={(color) => handleParameterChange(parameter, color)}
-                />
+                <div className="min-w-0 flex-1">
+                  <ColorPicker
+                    color={getColorParameterValue(selectedTransition.properties, parameter)}
+                    onChange={(color) => handleParameterChange(parameter, color)}
+                    onLiveChange={(color) => handleParameterChange(parameter, color)}
+                  />
+                </div>
               )}
               <Button
                 variant="ghost"

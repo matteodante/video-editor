@@ -343,12 +343,13 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
       icon={Box}
       defaultOpen
     >
-      <div className="space-y-2.5 px-1 py-1" data-testid="clip-scene3d-section">
+      <div className="space-y-2" data-testid="clip-scene3d-section">
         <Scene3DInspector
           layerTransform={layerTransform}
           onLayerTransformChange={handleLayerTransformChange}
           rotationZProperty={rotationZProperty(itemLanes)}
           renderKeyframeToggle={renderKeyframeToggle}
+          hideLayerTitle
         />
 
         {/* The inspector offers the same for a 3D layer. */}

@@ -32,7 +32,7 @@ import {
 import type { TimelineItem } from '@/types/timeline'
 
 const HEADER_CLASS =
-  'flex min-w-0 items-center justify-between gap-2 border-y border-border/60 bg-muted/35 px-2 py-1'
+  'flex min-w-0 items-center justify-between gap-1 bg-muted/35 px-1.5 py-1'
 
 /**
  * Sliders commit on release only: the engine draws layer styles, and it sees committed edits
@@ -80,22 +80,26 @@ export const LayerStylePanel = memo(function LayerStylePanel({
   )
 
   return (
-    <div className="space-y-0" data-testid={`layer-style-${style.kind}`}>
-      <div className={HEADER_CLASS}>
+    <div
+      className="overflow-hidden rounded-md border border-border/60 bg-secondary/15"
+      data-testid={`layer-style-${style.kind}`}
+    >
+      <div className={`${HEADER_CLASS} ${collapsed ? '' : 'border-b border-border/50'}`}>
         <button
           type="button"
           onClick={() => setCollapsed((value) => !value)}
           aria-expanded={!collapsed}
-          className="flex flex-1 items-center gap-1 min-w-0 text-left text-xs text-muted-foreground hover:text-foreground"
+          title={kindLabel}
+          className="flex flex-1 items-center gap-1 min-w-0 text-left text-xs font-medium text-foreground/90 hover:text-foreground"
         >
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 flex-shrink-0 text-muted-foreground" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 flex-shrink-0 text-muted-foreground" />
           )}
           <span className="truncate">{kindLabel}</span>
         </button>
-        <div className="flex items-center gap-1 min-w-0 justify-end">
+        <div className="flex items-center gap-0.5 shrink-0 justify-end">
           <Switch
             checked={style.enabled}
             onCheckedChange={(enabled) => updateLayerStyle(item.id, style.id, { enabled })}
@@ -105,7 +109,7 @@ export const LayerStylePanel = memo(function LayerStylePanel({
           <Button
             variant="ghost"
             size="icon"
-            className="h-6 w-6 flex-shrink-0"
+            className="h-5 w-5 flex-shrink-0"
             onClick={() => removeLayerStyle(item.id, style.id)}
             title={t('layerStyles.remove', { name: kindLabel })}
             aria-label={t('layerStyles.remove', { name: kindLabel })}
@@ -115,9 +119,9 @@ export const LayerStylePanel = memo(function LayerStylePanel({
         </div>
       </div>
 
-      {collapsed
-        ? null
-        : LAYER_STYLE_FIELDS[style.kind].map((field) => {
+      {collapsed ? null : (
+        <div className="px-2 py-1.5 space-y-0.5">
+          {LAYER_STYLE_FIELDS[style.kind].map((field) => {
             const label = t(field.labelKey)
             const rowClass = style.enabled ? undefined : 'opacity-50'
 
@@ -127,7 +131,6 @@ export const LayerStylePanel = memo(function LayerStylePanel({
                   <ColorPicker
                     color={style[field.param]}
                     onChange={(value) => updateLayerStyle(item.id, style.id, { [field.param]: value })}
-                    label={label}
                     allowAlpha
                   />
                 </PropertyRow>
@@ -189,6 +192,8 @@ export const LayerStylePanel = memo(function LayerStylePanel({
               </PropertyRow>
             )
           })}
+        </div>
+      )}
     </div>
   )
 })

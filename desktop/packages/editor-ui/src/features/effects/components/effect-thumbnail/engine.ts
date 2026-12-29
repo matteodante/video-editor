@@ -54,9 +54,27 @@ export function getEffectPreviewSample(): Promise<OffscreenCanvas | null> {
   return sampleCache
 }
 
+const SHOWCASE_PARAM_OVERRIDES: Readonly<Record<string, EffectParams>> = {
+  // Pushing all 26 additive lift/gamma/gain/exposure/offset params to +30% blows out to solid white.
+  'gpu-color-wheels': {
+    temperature: 22,
+    saturation: 28,
+    contrast: 1.12,
+    shadowsHue: 215,
+    shadowsAmount: 0.35,
+    highlightsHue: 38,
+    highlightsAmount: 0.32,
+  },
+}
+
 export function getShowcaseParams(def: GpuEffectDefinition): EffectParams {
+  const override = SHOWCASE_PARAM_OVERRIDES[def.id]
   const params: EffectParams = {}
   for (const [key, param] of Object.entries(def.params)) {
+    if (override) {
+      params[key] = override[key] ?? param.default
+      continue
+    }
     if (param.type === 'number') {
       const min = param.min ?? 0
       const max = param.max ?? 1

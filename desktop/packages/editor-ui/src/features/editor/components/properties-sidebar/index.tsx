@@ -13,7 +13,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Settings2, Spline } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Settings2, Spline } from 'lucide-react'
 import {
   openItemsInMotion,
   useCompositionNavigationStore,
@@ -36,9 +36,6 @@ function loadClipPropertiesPanel() {
 }
 
 const LazyClipPanel = lazy(loadClipPropertiesPanel)
-const LazyMarkerPanel = lazy(() =>
-  import('./marker-panel').then((module) => ({ default: module.MarkerPanel })),
-)
 const LazyTransitionPanel = lazy(() =>
   import('./transition-panel').then((module) => ({ default: module.TransitionPanel })),
 )
@@ -192,6 +189,7 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const selectedMarkerId = useSelectionStore((s) => s.selectedMarkerId)
   const selectedTransitionId = useSelectionStore((s) => s.selectedTransitionId)
+  const clearSelection = useSelectionStore((s) => s.clearSelection)
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const activeCompositionName = useCompositionsStore((s) =>
     activeCompositionId ? s.compositionById[activeCompositionId]?.name : undefined,
@@ -204,14 +202,14 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
     ),
   )
 
-  const hasClipSelection = selectedItemIds.length > 0
+  const hasClipSelection = selectedItemIds.length > 0 && !selectedMarkerId && !selectedTransitionId
   const clipHeader = useMemo(() => getClipHeader(selectedItems), [selectedItems])
   const activeClipHeader = !selectedTransitionId && !selectedMarkerId ? clipHeader : null
+  const transitionHeader = selectedTransitionId ? t('editor.transitionPanel.sectionTitle') : null
   const motionCompositionHeader =
     workspace === 'motion' &&
     !hasClipSelection &&
     !selectedTransitionId &&
-    !selectedMarkerId &&
     activeCompositionName
       ? activeCompositionName
       : null
@@ -221,8 +219,8 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
       : motionCompositionHeader
         ? t('editor.propertiesSidebar.composition', { defaultValue: 'Composition' })
         : t('editor.propertiesSidebar.title')
-  const headerContext = activeClipHeader?.text ?? motionCompositionHeader
-  const headerTitle = activeClipHeader?.title ?? motionCompositionHeader ?? undefined
+  const headerContext = transitionHeader ?? activeClipHeader?.text ?? motionCompositionHeader
+  const headerTitle = transitionHeader ?? activeClipHeader?.title ?? motionCompositionHeader ?? undefined
 
   const [contentVisible, setContentVisible] = useState(rightSidebarOpen)
   useEffect(() => {
@@ -302,33 +300,53 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
               style={{ height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderHeight }}
             >
               <div className="min-w-0 flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  style={{
-                    width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
-                    height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
-                  }}
-                  onClick={togglePropertiesFullColumn}
-                  aria-label={
-                    propertiesFullColumn
-                      ? t('editor.propertiesSidebar.dockToPreview')
-                      : t('editor.propertiesSidebar.expandFullColumn')
-                  }
-                  data-tooltip={
-                    propertiesFullColumn
-                      ? t('editor.propertiesSidebar.dockToPreview')
-                      : t('editor.propertiesSidebar.expandFullColumn')
-                  }
-                  data-tooltip-side="bottom"
-                >
-                  {propertiesFullColumn ? (
-                    <ChevronUp className="w-3 h-3" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3" />
-                  )}
-                </Button>
+                {selectedTransitionId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                    style={{
+                      width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                      height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                    }}
+                    data-testid="properties-back-button"
+                    onClick={clearSelection}
+                    aria-label={t('common.close')}
+                    data-tooltip={t('common.close')}
+                    data-tooltip-side="bottom"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    style={{
+                      width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                      height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                    }}
+                    onClick={togglePropertiesFullColumn}
+                    aria-label={
+                      propertiesFullColumn
+                        ? t('editor.propertiesSidebar.dockToPreview')
+                        : t('editor.propertiesSidebar.expandFullColumn')
+                    }
+                    data-tooltip={
+                      propertiesFullColumn
+                        ? t('editor.propertiesSidebar.dockToPreview')
+                        : t('editor.propertiesSidebar.expandFullColumn')
+                    }
+                    data-tooltip-side="bottom"
+                  >
+                    {propertiesFullColumn ? (
+                      <ChevronUp className="w-3 h-3" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" />
+                    )}
+                  </Button>
+                )}
                 <Settings2 className="w-3 h-3 shrink-0 text-muted-foreground" />
                 <h2 className="min-w-0 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                   <span className="shrink-0">
@@ -393,10 +411,6 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
               {selectedTransitionId ? (
                 <Suspense fallback={null}>
                   <LazyTransitionPanel />
-                </Suspense>
-              ) : selectedMarkerId ? (
-                <Suspense fallback={null}>
-                  <LazyMarkerPanel />
                 </Suspense>
               ) : (
                 <>

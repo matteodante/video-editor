@@ -81,7 +81,10 @@ export function MotionBlurRows({ items }: MotionBlurRowsProps) {
 
   return (
     <div className="space-y-1" data-testid="motion-blur-rows">
-      <PropertyRow label={t('editor.videoSection.motionBlur', { defaultValue: 'Motion blur' })}>
+      <PropertyRow
+        label={t('editor.videoSection.motionBlur', { defaultValue: 'Motion blur' })}
+        layout="inline"
+      >
         <Switch
           checked={enabled}
           onCheckedChange={(checked) =>

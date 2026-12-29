@@ -333,7 +333,7 @@ export function AudioSection({ items }: AudioSectionProps) {
   const videoItems = audioItems.filter((item) => item.type === 'video')
   const isSilent = videoItems.length === audioItems.length && videoItems.every((item) => item.embeddedAudioMuted)
   const ownSound = videoItems.length > 0 && (
-    <PropertyRow label={t('editor.audioSection.ownSound')}>
+    <PropertyRow label={t('editor.audioSection.ownSound')} layout="inline">
       <input
         type="checkbox"
         aria-label={t('editor.audioSection.ownSound')}
@@ -355,7 +355,7 @@ export function AudioSection({ items }: AudioSectionProps) {
   }
 
   return (
-    <>
+    <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
       <PropertySection title={t('editor.audioSection.audio')} icon={Volume2} defaultOpen={true}>
         {ownSound}
         <PropertyRow label={t('editor.audioSection.gain')}>
@@ -489,14 +489,8 @@ export function AudioSection({ items }: AudioSectionProps) {
       </PropertySection>
 
       <PropertySection title={t('editor.audioSection.ducking')} icon={VolumeX} defaultOpen={true}>
-        <PropertyRow label={t('editor.audioSection.duckingEnable')}>
-          <div className="flex items-center justify-between w-full">
-            <Switch
-              checked={duckingEnabled}
-              onCheckedChange={(enabled) => updateDucking({ enabled })}
-              aria-label={t('editor.audioSection.duckingEnable')}
-              data-testid="clip-ducking-switch"
-            />
+        <PropertyRow label={t('editor.audioSection.duckingEnable')} layout="inline">
+          <div className="flex items-center gap-1">
             {duckingEnabled ? (
               <Button
                 variant="ghost"
@@ -509,6 +503,12 @@ export function AudioSection({ items }: AudioSectionProps) {
                 <RotateCcw className="w-3.5 h-3.5" />
               </Button>
             ) : null}
+            <Switch
+              checked={duckingEnabled}
+              onCheckedChange={(enabled) => updateDucking({ enabled })}
+              aria-label={t('editor.audioSection.duckingEnable')}
+              data-testid="clip-ducking-switch"
+            />
           </div>
         </PropertyRow>
 
@@ -604,6 +604,6 @@ export function AudioSection({ items }: AudioSectionProps) {
       <PropertySection title={t('editor.audioSection.equalizer')} defaultOpen={true}>
         <AudioEqPanelContent items={items} targetLabel="" layoutMode="compact" />
       </PropertySection>
-    </>
+    </div>
   )
 }

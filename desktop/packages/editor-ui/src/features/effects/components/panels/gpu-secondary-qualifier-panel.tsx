@@ -271,7 +271,7 @@ export const GpuSecondaryQualifierPanel = memo(function GpuSecondaryQualifierPan
     const commitValue = (nextValue: number) => onParamChange(effect.id, key, nextValue)
     const previewValue = (nextValue: number) => onParamLiveChange(effect.id, key, nextValue)
     return (
-      <PropertyRow key={key} label={label} className={!enabled ? 'opacity-50' : undefined}>
+      <PropertyRow key={key} label={label} className={cn('px-2', !enabled && 'opacity-50')}>
         <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}
@@ -363,7 +363,7 @@ export const GpuSecondaryQualifierPanel = memo(function GpuSecondaryQualifierPan
       />
 
       {collapsed ? null : (
-        <div className="space-y-0">
+        <div className="space-y-0 pb-1.5">
           <div className="px-2 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             {t('effects.qualifier.key')}
           </div>

@@ -438,7 +438,7 @@ export const EffectsSection = memo(function EffectsSection({
     filteredCategories.length > 0 || filteredPresets.length > 0 || filteredUserPresets.length > 0
 
   const addEffectControls = (
-    <div className={isDock ? 'flex min-w-0 flex-1 gap-1' : 'px-2 pb-2 flex gap-1'}>
+    <div className={isDock ? 'flex min-w-0 flex-1 gap-1' : 'pb-1.5 flex gap-1'}>
       <Button
         ref={triggerRef}
         variant="outline"
@@ -628,7 +628,7 @@ export const EffectsSection = memo(function EffectsSection({
   )
 
   const effectList = (
-    <div className="space-y-0">
+    <div className="space-y-2">
       {items[0] && (
         <OfxEffectsHost
           itemId={items[0].id}
@@ -639,239 +639,217 @@ export const EffectsSection = memo(function EffectsSection({
         />
       )}
       {effects.map((effect, effectIndex) => {
-        if (effect.effect.type === 'gpu-effect') {
-          ensureSecondaryColorEffectsRegistered()
-          const gpuEff = effect.effect as GpuEffect
-          if (isPluginEffectType(gpuEff.gpuEffectType)) return null
-          const def = getGpuEffect(gpuEff.gpuEffectType)
-          if (!def) {
-            const warpLabelKey = WARP_EFFECT_LABEL_KEYS[gpuEff.gpuEffectType]
-            const rowLabel = warpLabelKey
-              ? t(warpLabelKey, { defaultValue: gpuEff.gpuEffectType })
-              : gpuEff.gpuEffectType
-            return (
-              <div
-                key={effect.id}
-                className="space-y-0"
-                data-testid={warpLabelKey ? `warp-effect-row-${gpuEff.gpuEffectType}` : `unknown-effect-row-${gpuEff.gpuEffectType}`}
-              >
-                <EffectPanelHeaderRow
-                  label={rowLabel}
-                  effectId={effect.id}
-                  enabled={effect.enabled}
-                  onToggle={handleToggle}
-                  onRemove={handleRemove}
-                  onMove={handleMoveEffect}
-                  canMoveUp={effectIndex > 0}
-                  canMoveDown={effectIndex < effects.length - 1}
-                />
-                {warpLabelKey && onEditInWarp ? (
-                  <div className="px-2 py-1.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-6 w-full justify-center gap-1.5 text-[11px]"
-                      data-testid={`edit-in-warp-btn-${effect.id}`}
-                      onClick={() => onEditInWarp(gpuEff.gpuEffectType)}
-                    >
-                      <Pin className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{t('effects.panel.editInWarp')}</span>
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            )
-          }
-          const displayGpuEffect = getResolvedDisplayGpuEffect(effect)
-
-          if (gpuEff.gpuEffectType === 'gpu-hue-curves') {
-            return (
-              <GpuHueCurvesPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                collapsible={gradePanelCollapsible}
-                onEditInColor={onEditInColor}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onParamsBatchChange={handleGpuParamsBatchChange}
-                onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-color-match') {
-            return (
-              <GpuColorMatchPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                collapsible={gradePanelCollapsible}
-                onEditInColor={onEditInColor}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onParamsBatchChange={handleGpuParamsBatchChange}
-                onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-                onComputeMatch={computeShotColorMatchWithHost}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-curves') {
-            return (
-              <GpuCurvesPanel
-                key={effect.id}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                collapsible={gradePanelCollapsible}
-                onEditInColor={onEditInColor}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onParamsBatchChange={handleGpuParamsBatchChange}
-                onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-lut') {
-            return (
-              <GpuLutPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onParamsBatchChange={handleGpuParamsBatchChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-color-wheels') {
-            return (
-              <GpuWheelsPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                collapsible={gradePanelCollapsible}
-                onEditInColor={onEditInColor}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onParamsBatchChange={handleGpuParamsBatchChange}
-                onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-gradient-map') {
-            return (
-              <GpuGradientMapPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-secondary-qualifier') {
-            return (
-              <GpuSecondaryQualifierPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
-          if (gpuEff.gpuEffectType === 'gpu-power-window') {
-            return (
-              <GpuPowerWindowPanel
-                key={effect.id}
-                itemIds={itemIds}
-                effect={effect}
-                gpuEffect={displayGpuEffect}
-                definition={def}
-                getKeyframeProperty={getKeyframeProperty}
-                onParamChange={handleGpuParamChange}
-                onParamLiveChange={handleGpuParamLiveChange}
-                onReset={handleResetGpuEffect}
-                onToggle={handleToggle}
-                onRemove={handleRemove}
-                onMove={handleMoveEffect}
-                canMoveUp={effectIndex > 0}
-                canMoveDown={effectIndex < effects.length - 1}
-              />
-            )
-          }
-
+        if (effect.effect.type !== 'gpu-effect') return null
+        ensureSecondaryColorEffectsRegistered()
+        const gpuEff = effect.effect as GpuEffect
+        if (isPluginEffectType(gpuEff.gpuEffectType)) return null
+        const cardClass = 'overflow-hidden rounded-md border border-border/60 bg-secondary/15'
+        const def = getGpuEffect(gpuEff.gpuEffectType)
+        if (!def) {
+          const warpLabelKey = WARP_EFFECT_LABEL_KEYS[gpuEff.gpuEffectType]
+          const rowLabel = warpLabelKey
+            ? t(warpLabelKey, { defaultValue: gpuEff.gpuEffectType })
+            : gpuEff.gpuEffectType
           return (
-            <GpuEffectPanel
+            <div
               key={effect.id}
+              className={cardClass}
+              data-testid={warpLabelKey ? `warp-effect-row-${gpuEff.gpuEffectType}` : `unknown-effect-row-${gpuEff.gpuEffectType}`}
+            >
+              <EffectPanelHeaderRow
+                label={rowLabel}
+                effectId={effect.id}
+                enabled={effect.enabled}
+                onToggle={handleToggle}
+                onRemove={handleRemove}
+                onMove={handleMoveEffect}
+                canMoveUp={effectIndex > 0}
+                canMoveDown={effectIndex < effects.length - 1}
+                hasBody={Boolean(warpLabelKey && onEditInWarp)}
+              />
+              {warpLabelKey && onEditInWarp ? (
+                <div className="px-2 py-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 w-full justify-center gap-1.5 text-[11px]"
+                    data-testid={`edit-in-warp-btn-${effect.id}`}
+                    onClick={() => onEditInWarp(gpuEff.gpuEffectType)}
+                  >
+                    <Pin className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{t('effects.panel.editInWarp')}</span>
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          )
+        }
+        const displayGpuEffect = getResolvedDisplayGpuEffect(effect)
+        let panel: React.ReactNode
+        if (gpuEff.gpuEffectType === 'gpu-hue-curves') {
+          panel = (
+            <GpuHueCurvesPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              collapsible={gradePanelCollapsible}
+              onEditInColor={onEditInColor}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onParamsBatchChange={handleGpuParamsBatchChange}
+              onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-color-match') {
+          panel = (
+            <GpuColorMatchPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              collapsible={gradePanelCollapsible}
+              onEditInColor={onEditInColor}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onParamsBatchChange={handleGpuParamsBatchChange}
+              onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+              onComputeMatch={computeShotColorMatchWithHost}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-curves') {
+          panel = (
+            <GpuCurvesPanel
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              collapsible={gradePanelCollapsible}
+              onEditInColor={onEditInColor}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onParamsBatchChange={handleGpuParamsBatchChange}
+              onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-lut') {
+          panel = (
+            <GpuLutPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onParamsBatchChange={handleGpuParamsBatchChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-color-wheels') {
+          panel = (
+            <GpuWheelsPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              collapsible={gradePanelCollapsible}
+              onEditInColor={onEditInColor}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onParamsBatchChange={handleGpuParamsBatchChange}
+              onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-gradient-map') {
+          panel = (
+            <GpuGradientMapPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-secondary-qualifier') {
+          panel = (
+            <GpuSecondaryQualifierPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else if (gpuEff.gpuEffectType === 'gpu-power-window') {
+          panel = (
+            <GpuPowerWindowPanel
+              itemIds={itemIds}
+              effect={effect}
+              gpuEffect={displayGpuEffect}
+              definition={def}
+              getKeyframeProperty={getKeyframeProperty}
+              onParamChange={handleGpuParamChange}
+              onParamLiveChange={handleGpuParamLiveChange}
+              onReset={handleResetGpuEffect}
+              onToggle={handleToggle}
+              onRemove={handleRemove}
+              onMove={handleMoveEffect}
+              canMoveUp={effectIndex > 0}
+              canMoveDown={effectIndex < effects.length - 1}
+            />
+          )
+        } else {
+          panel = (
+            <GpuEffectPanel
               itemIds={itemIds}
               effect={effect}
               gpuEffect={displayGpuEffect}
@@ -888,8 +866,11 @@ export const EffectsSection = memo(function EffectsSection({
             />
           )
         }
-
-        return null
+        return (
+          <div key={effect.id} className={cardClass}>
+            {panel}
+          </div>
+        )
       })}
     </div>
   )
@@ -915,7 +896,7 @@ export const EffectsSection = memo(function EffectsSection({
           </h3>
           {addEffectControls}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-1.5">
           {effectList}
           {emptyState}
         </div>

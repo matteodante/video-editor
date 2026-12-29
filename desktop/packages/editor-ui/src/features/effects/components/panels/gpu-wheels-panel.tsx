@@ -789,7 +789,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       const keyframeProperty = getKeyframeProperty(effect.id, key)
       const label = getEffectParamLabel(t, definition, key)
       return (
-        <PropertyRow key={key} label={label} className="[&>span]:w-[84px] [&>span]:min-w-[84px]">
+        <PropertyRow key={key} label={label} className="px-2 [&>span]:w-[84px] [&>span]:min-w-[84px]">
           <KeyedField itemIds={keyedOn.itemIds} property={lanesOf([key])}>
             <SliderInput
               value={value}
@@ -932,7 +932,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
             </div>
           </div>
         ) : (
-          <div className="px-2 pb-2">
+          <div className="p-2">
             <div ref={wheelGridRef} className="grid grid-cols-3 gap-1">
               {WHEEL_DESCRIPTORS.map((desc) => (
                 <WheelControl
@@ -970,7 +970,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
         ))}
 
       {showBody && !isDock && (
-        <>
+        <div className="pb-1.5">
           <div className="px-2 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             {t('effects.wheels.primaries', { defaultValue: 'Primaries' })}
           </div>
@@ -980,7 +980,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
             {t('effects.wheels.balance', { defaultValue: 'Balance' })}
           </div>
           {renderParamRows(TONAL_PARAMS)}
-        </>
+        </div>
       )}
     </div>
   )

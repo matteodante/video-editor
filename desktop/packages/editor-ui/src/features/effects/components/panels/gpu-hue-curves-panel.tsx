@@ -684,36 +684,38 @@ export const GpuHueCurvesPanel = memo(function GpuHueCurvesPanel({
           </div>
 
           {/* Strength slider */}
-          <PropertyRow label={strengthLabel}>
-            <KeyedField itemIds={itemIds} property={strengthKeyframe}>
-              <SliderInput
-                value={strengthValue}
-                min={0}
-                max={1}
-                step={0.01}
-                onChange={(v) => onParamChange(effect.id, 'strength', v)}
-                onLiveChange={(v) => onParamLiveChange(effect.id, 'strength', v)}
-                disabled={!effect.enabled}
-                className="min-w-0 flex-1"
-              />
-              {strengthKeyframe ? (
-                <KeyframeToggle
-                  itemIds={itemIds}
-                  property={strengthKeyframe}
-                  currentValue={strengthValue}
+          <div className="px-2 pb-1.5">
+            <PropertyRow label={strengthLabel}>
+              <KeyedField itemIds={itemIds} property={strengthKeyframe}>
+                <SliderInput
+                  value={strengthValue}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  onChange={(v) => onParamChange(effect.id, 'strength', v)}
+                  onLiveChange={(v) => onParamLiveChange(effect.id, 'strength', v)}
                   disabled={!effect.enabled}
+                  className="min-w-0 flex-1"
                 />
-              ) : null}
-              <ParamResetButton
-                effectId={effect.id}
-                paramKey="strength"
-                label={strengthLabel}
-                value={strengthValue}
-                defaultValue={strengthDefault}
-                onParamChange={onParamChange}
-              />
-            </KeyedField>
-          </PropertyRow>
+                {strengthKeyframe ? (
+                  <KeyframeToggle
+                    itemIds={itemIds}
+                    property={strengthKeyframe}
+                    currentValue={strengthValue}
+                    disabled={!effect.enabled}
+                  />
+                ) : null}
+                <ParamResetButton
+                  effectId={effect.id}
+                  paramKey="strength"
+                  label={strengthLabel}
+                  value={strengthValue}
+                  defaultValue={strengthDefault}
+                  onParamChange={onParamChange}
+                />
+              </KeyedField>
+            </PropertyRow>
+          </div>
         </div>
       )}
 

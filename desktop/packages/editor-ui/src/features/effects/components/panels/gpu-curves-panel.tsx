@@ -473,11 +473,13 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
             {channelControls}
           </div>
         ) : (
-          <PropertyRow label={t('effects.curves.channel')}>{channelControls}</PropertyRow>
+          <div className="px-2 pt-1.5">
+            <PropertyRow label={t('effects.curves.channel')}>{channelControls}</PropertyRow>
+          </div>
         ))}
 
       {showBody && (
-        <div className={cn('px-2', isDock && 'flex min-h-0 flex-1 px-1.5 pb-1.5')}>
+        <div className={cn('px-2 pb-2', isDock && 'flex min-h-0 flex-1 px-1.5 pb-1.5')}>
           <div
             className={cn(
               'relative overflow-hidden rounded border border-border/70 bg-black/50',

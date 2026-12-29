@@ -124,7 +124,7 @@ export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
       />
 
       {collapsed ? null : (
-        <div className="space-y-0">
+        <div className="px-2 py-1.5 space-y-0.5">
           <PropertyRow
             label={getEffectParamLabel(t, definition, 'preset')}
             className={!enabled ? 'opacity-50' : undefined}
@@ -157,7 +157,7 @@ export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
             ) : null}
           </PropertyRow>
 
-          <div className="px-2 pb-1">
+          <div className="pb-1">
             <div
               className="h-3 w-full rounded-sm border border-border"
               style={{ background: `linear-gradient(to right, ${previewHexes.join(', ')})` }}
@@ -193,7 +193,7 @@ export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
                   </div>
                 </PropertyRow>
               ))}
-              <div className="flex items-center gap-1 px-2 py-1">
+              <div className="flex items-center gap-1 py-1">
                 <Button
                   variant="outline"
                   size="sm"

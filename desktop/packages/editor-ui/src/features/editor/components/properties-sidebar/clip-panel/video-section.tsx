@@ -530,22 +530,25 @@ export function VideoSection({ items }: VideoSectionProps) {
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-7 flex-shrink-0 px-2 text-[11px]"
-              disabled={speedCurveDisabledReason !== null}
-              title={speedCurveDisabledReason ?? undefined}
-              onClick={() => {
-                if (!speedCurveTarget) return
-                useSelectionStore.getState().setEditKeyframePanelOpen(false)
-                openSpeedCurvePanel(speedCurveTarget.id)
-              }}
-            >
-              {t('editor.videoSection.speedCurve', { defaultValue: 'Curve…' })}
-            </Button>
           </div>
         </PropertyRow>
+
+        <div className="pb-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-6 w-full px-2 text-[11px]"
+            disabled={speedCurveDisabledReason !== null}
+            title={speedCurveDisabledReason ?? undefined}
+            onClick={() => {
+              if (!speedCurveTarget) return
+              useSelectionStore.getState().setEditKeyframePanelOpen(false)
+              openSpeedCurvePanel(speedCurveTarget.id)
+            }}
+          >
+            {t('editor.videoSection.speedCurve', { defaultValue: 'Curve…' })}
+          </Button>
+        </div>
 
         <MotionBlurRows items={items} />
 

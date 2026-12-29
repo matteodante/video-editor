@@ -24,7 +24,7 @@ export function EffectMoveButtons({
       <Button
         variant="ghost"
         size="icon"
-        className={`h-6 w-6 flex-shrink-0 ${canMoveUp ? '' : 'opacity-30'}`}
+        className={`h-5 w-5 flex-shrink-0 ${canMoveUp ? '' : 'opacity-30'}`}
         onClick={() => onMove(effectId, -1)}
         title={moveUpLabel}
         aria-label={moveUpLabel}
@@ -35,7 +35,7 @@ export function EffectMoveButtons({
       <Button
         variant="ghost"
         size="icon"
-        className={`h-6 w-6 flex-shrink-0 ${canMoveDown ? '' : 'opacity-30'}`}
+        className={`h-5 w-5 flex-shrink-0 ${canMoveDown ? '' : 'opacity-30'}`}
         onClick={() => onMove(effectId, 1)}
         title={moveDownLabel}
         aria-label={moveDownLabel}

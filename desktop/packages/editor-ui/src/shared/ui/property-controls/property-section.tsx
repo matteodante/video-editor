@@ -7,6 +7,7 @@ interface PropertySectionProps {
   title: string
   icon?: LucideIcon
   defaultOpen?: boolean
+  forceOpenKey?: string | null
   children: React.ReactNode
 }
 
@@ -16,13 +17,18 @@ export function PropertySection({
   title,
   icon: Icon,
   defaultOpen = true,
+  forceOpenKey = null,
   children,
 }: PropertySectionProps) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useState(defaultOpen || Boolean(forceOpenKey))
 
   useEffect(() => {
     if (defaultOpen) setOpen(true)
   }, [defaultOpen])
+
+  useEffect(() => {
+    if (forceOpenKey) setOpen(true)
+  }, [forceOpenKey])
 
   useEffect(() => {
     openStateSubscribers.add(setOpen)
@@ -53,7 +59,7 @@ export function PropertySection({
       <CollapsibleTrigger
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
-        className="flex items-center gap-2 w-full py-2 hover:bg-secondary/50 rounded-md px-2 -mx-2 transition-colors"
+        className="flex items-center gap-2 w-full py-1.5 hover:bg-secondary/50 rounded-md px-1.5 transition-colors"
       >
         <ChevronRight
           className={cn('w-3 h-3 text-muted-foreground transition-transform', open && 'rotate-90')}
@@ -63,7 +69,7 @@ export function PropertySection({
           {title}
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="pt-1 pb-2 space-y-0">{children}</CollapsibleContent>
+      <CollapsibleContent className="pt-1 pb-2 space-y-1">{children}</CollapsibleContent>
     </Collapsible>
   )
 }

@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { EffectMoveButtons, type EffectMoveProps } from './effect-move-buttons'
 
 const EFFECT_HEADER_CLASS =
-  'flex min-w-0 items-center justify-between gap-2 border-y border-border/60 bg-muted/35 px-2 py-1'
+  'flex min-w-0 items-center justify-between gap-1 bg-muted/35 px-1.5 py-1'
 
 interface EffectPanelHeaderActionsProps extends EffectMoveProps {
   effectId: string
@@ -42,7 +42,7 @@ function EffectPanelHeaderActions({
         <Button
           variant="ghost"
           size="icon"
-          className="h-6 w-6 flex-shrink-0"
+          className="h-5 w-5 flex-shrink-0"
           onClick={onEditInColor}
           title={editInColorLabel}
           aria-label={editInColorLabel}
@@ -60,7 +60,7 @@ function EffectPanelHeaderActions({
         <Button
           variant="ghost"
           size="icon"
-          className={`h-6 w-6 flex-shrink-0 ${isDefault ? 'opacity-30' : ''}`}
+          className={`h-5 w-5 flex-shrink-0 ${isDefault ? 'opacity-30' : ''}`}
           onClick={() => onReset(effectId)}
           title={resetLabel}
           aria-label={resetLabel}
@@ -72,7 +72,7 @@ function EffectPanelHeaderActions({
       <Button
         variant="ghost"
         size="icon"
-        className="h-6 w-6 flex-shrink-0"
+        className="h-5 w-5 flex-shrink-0"
         onClick={() => onToggle(effectId)}
         disabled={isPlaceholder}
         title={toggleLabel}
@@ -87,7 +87,7 @@ function EffectPanelHeaderActions({
       <Button
         variant="ghost"
         size="icon"
-        className="h-6 w-6 flex-shrink-0"
+        className="h-5 w-5 flex-shrink-0"
         onClick={() => onRemove(effectId)}
         disabled={isPlaceholder}
         title={removeLabel}
@@ -103,12 +103,14 @@ interface EffectPanelHeaderRowProps extends EffectPanelHeaderActionsProps {
   label: string
   collapsed?: boolean
   onToggleCollapsed?: () => void
+  hasBody?: boolean
 }
 
 export function EffectPanelHeaderRow({
   label,
   collapsed,
   onToggleCollapsed,
+  hasBody = true,
   ...actions
 }: EffectPanelHeaderRowProps) {
   const { t } = useTranslation()
@@ -118,17 +120,20 @@ export function EffectPanelHeaderRow({
       defaultValue: 'Modified from defaults',
     })
     return (
-      <div className={EFFECT_HEADER_CLASS}>
+      <div
+        className={`${EFFECT_HEADER_CLASS} ${collapsed === true ? '' : 'border-b border-border/50'}`}
+      >
         <button
           type="button"
           onClick={onToggleCollapsed}
           aria-expanded={collapsed !== true}
-          className="flex flex-1 items-center gap-1 min-w-0 text-left text-xs text-muted-foreground hover:text-foreground"
+          title={label}
+          className="flex flex-1 items-center gap-1 min-w-0 text-left text-xs font-medium text-foreground/90 hover:text-foreground"
         >
           {collapsed === true ? (
-            <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 flex-shrink-0 text-muted-foreground" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 flex-shrink-0 text-muted-foreground" />
           )}
           <span className="truncate">{label}</span>
           {showModifiedDot ? (
@@ -147,7 +152,7 @@ export function EffectPanelHeaderRow({
             </TooltipProvider>
           ) : null}
         </button>
-        <div className="flex items-center gap-1 min-w-0 justify-end">
+        <div className="flex items-center gap-0.5 shrink-0 justify-end">
           <EffectPanelHeaderActions {...actions} />
         </div>
       </div>
@@ -155,9 +160,11 @@ export function EffectPanelHeaderRow({
   }
 
   return (
-    <div className={EFFECT_HEADER_CLASS}>
-      <span className="min-w-0 truncate text-xs font-medium text-foreground/90">{label}</span>
-      <div className="flex min-w-0 items-center justify-end gap-1">
+    <div className={`${EFFECT_HEADER_CLASS} ${hasBody ? 'border-b border-border/50' : ''}`}>
+      <span className="min-w-0 truncate text-xs font-medium text-foreground/90" title={label}>
+        {label}
+      </span>
+      <div className="flex shrink-0 items-center justify-end gap-0.5">
         <EffectPanelHeaderActions {...actions} />
       </div>
     </div>

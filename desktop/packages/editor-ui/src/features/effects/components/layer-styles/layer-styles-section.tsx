@@ -39,10 +39,10 @@ export const LayerStylesSection = memo(function LayerStylesSection({
   return (
     <PropertySection title={t('layerStyles.title')} icon={Layers} defaultOpen={true}>
       {absentKinds.length > 0 ? (
-        <div className="flex justify-end px-2">
+        <div className="pb-1">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-6 gap-1 px-2 text-xs">
+              <Button variant="outline" size="sm" className="h-7 w-full gap-1 px-2 text-xs">
                 <Plus className="h-3 w-3" />
                 {t('layerStyles.add')}
               </Button>
@@ -62,7 +62,7 @@ export const LayerStylesSection = memo(function LayerStylesSection({
         </div>
       ) : null}
 
-      <div className="space-y-1">
+      <div className="space-y-2">
         {styles.map((style) => (
           <LayerStylePanel
             key={style.id}

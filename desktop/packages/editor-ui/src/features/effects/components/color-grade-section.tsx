@@ -710,9 +710,13 @@ export const ColorGradeSection = memo(function ColorGradeSection({
 
       {gradeGallery}
 
-      <div className="space-y-0">
-        {wheelsPanel}
-        {curvesPanel}
+      <div className="space-y-2">
+        <div className="overflow-hidden rounded-md border border-border/60 bg-secondary/15">
+          {wheelsPanel}
+        </div>
+        <div className="overflow-hidden rounded-md border border-border/60 bg-secondary/15">
+          {curvesPanel}
+        </div>
       </div>
     </PropertySection>
   )

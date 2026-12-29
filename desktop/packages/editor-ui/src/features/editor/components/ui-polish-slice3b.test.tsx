@@ -23,6 +23,10 @@ import {
   useExternalCanvasToolsStore,
 } from './preview-layout'
 import { TextAlignControls } from './properties-sidebar/clip-panel/text-align-controls'
+import { Scene3DInspector } from '@/features/preview/components/gizmos3d/scene3d-inspector'
+import { ExpressionControlsInspector } from '@/features/keyframes/components/expression-controls/expression-controls-inspector'
+import { ColorPicker } from '@/shared/ui/property-controls/color-picker'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { MiniTimelineRuler } from './mini-timeline/mini-timeline-ruler'
 import { runSaveAndExit } from './unsaved-changes-dialog'
 import { toast } from 'sonner'
@@ -267,6 +271,71 @@ describe('Slice 3B UI polish unit regressions', () => {
         Object.defineProperty(globalThis, 'window', originalWindow)
       } else {
         delete (globalThis as { window?: unknown }).window
+      }
+    }
+  })
+
+  it('omits duplicate Layer 3D heading when Scene3DInspector uses hideLayerTitle and stacks ExpressionControls add bar', () => {
+    const sceneHtml = renderToStaticMarkup(
+      <Scene3DInspector
+        hideLayerTitle
+        layerTransform={{
+          is3d: false,
+          collapseTransformations: false,
+          position: [0, 0, 0],
+          anchor: [0, 0, 0],
+          scale: [100, 100, 100],
+          rotation: [0, 0, 0],
+          orientation: [0, 0, 0],
+        }}
+        onLayerTransformChange={() => {}}
+      />,
+    )
+    expect(sceneHtml).not.toContain('<h3')
+    expect(sceneHtml).toContain('data-testid="scene3d-toggle-is3d"')
+
+    const clip = makeTimelineVideoItem({ id: 'v-expr', trackId: 'v1' })
+    const exprHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <ExpressionControlsInspector items={[clip]} />
+      </TooltipProvider>,
+    )
+    expect(exprHtml).toContain('[&amp;&gt;span]:truncate')
+    expect(exprHtml).toContain('flex flex-col gap-1.5')
+  })
+
+  it('keeps ColorPicker HexInput empty for mixed={true} even when a Canvas2D context exists', () => {
+    const originalDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    const fakeCtx = {
+      _fill: '#000000',
+      get fillStyle() {
+        return this._fill
+      },
+      set fillStyle(v: string) {
+        if (v.startsWith('#')) this._fill = v
+      },
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([0, 0, 0, 255]) })),
+    }
+    try {
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        writable: true,
+        value: {
+          createElement: vi.fn(() => ({ width: 0, height: 0, getContext: () => fakeCtx })),
+        },
+      })
+      const mixedHtml = renderToStaticMarkup(
+        <ColorPicker color="#123456" mixed onChange={() => {}} />,
+      )
+      expect(mixedHtml).not.toContain('value="000000"')
+      expect(mixedHtml).toContain('value=""')
+    } finally {
+      if (originalDoc) {
+        Object.defineProperty(globalThis, 'document', originalDoc)
+      } else {
+        delete (globalThis as { document?: unknown }).document
       }
     }
   })

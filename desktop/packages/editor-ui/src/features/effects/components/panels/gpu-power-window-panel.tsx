@@ -104,7 +104,7 @@ export const GpuPowerWindowPanel = memo(function GpuPowerWindowPanel({
     const commitValue = (nextValue: number) => onParamChange(effect.id, key, nextValue)
     const previewValue = (nextValue: number) => onParamLiveChange(effect.id, key, nextValue)
     return (
-      <PropertyRow key={key} label={label} className={!enabled ? 'opacity-50' : undefined}>
+      <PropertyRow key={key} label={label} className={enabled ? 'px-2' : 'px-2 opacity-50'}>
         <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}
@@ -212,7 +212,7 @@ export const GpuPowerWindowPanel = memo(function GpuPowerWindowPanel({
       />
 
       {collapsed ? null : (
-        <div className="space-y-0">
+        <div className="space-y-0 pb-1.5">
           <div className="px-2 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             {t('effects.powerWindow.window')}
           </div>

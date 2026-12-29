@@ -74,7 +74,7 @@ export const AnimationPresetLibraryEdit = memo(function AnimationPresetLibraryEd
               {t('editor.editAnimation.quickHint')}
             </p>
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {quickPresets.map((preset) => {
               const disabledReason = reasonFor(preset)
               const label = t(`editor.motionPresets.items.${preset.labelKey}`)
@@ -86,17 +86,17 @@ export const AnimationPresetLibraryEdit = memo(function AnimationPresetLibraryEd
                       disabled={disabledReason !== null}
                       onClick={() => onApplyPreset(preset)}
                       className={cn(
-                        'group flex min-h-14 flex-col items-center gap-1 rounded-md border border-border/60 p-1.5 text-[10px]',
+                        'group flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-md border border-border/60 px-2 py-2 text-[11px]',
                         disabledReason
                           ? 'cursor-not-allowed text-muted-foreground/40'
                           : 'text-muted-foreground hover:border-border hover:bg-secondary/40 hover:text-foreground',
                       )}
                     >
                       <MotionPresetThumbnail thumbnail={preset.thumbnail} />
-                      <span className="w-full truncate text-center">{label}</span>
+                      <span className="w-full line-clamp-2 text-center leading-tight">{label}</span>
                     </button>
                   </TooltipTrigger>
-                  {disabledReason ? <TooltipContent>{disabledReason}</TooltipContent> : null}
+                  <TooltipContent>{disabledReason ?? label}</TooltipContent>
                 </Tooltip>
               )
             })}

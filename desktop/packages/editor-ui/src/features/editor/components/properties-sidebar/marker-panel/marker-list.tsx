@@ -13,6 +13,7 @@ import { cn } from '@/shared/ui/cn'
 import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { resolveMarkerNames } from '@/shared/timeline/marker-names'
 import { PropertySection } from '../components'
+import { InlineMarkerEditor } from './index'
 
 export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
   const { t } = useTranslation()
@@ -30,12 +31,16 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
     [markers, t],
   )
 
-  const handleSelect = useCallback(
+  const handleToggleSelect = useCallback(
     (id: string, frame: number) => {
+      if (useSelectionStore.getState().selectedMarkerId === id) {
+        clearSelection()
+        return
+      }
       selectMarker(id)
       setCurrentFrame(frame)
     },
-    [selectMarker, setCurrentFrame],
+    [clearSelection, selectMarker, setCurrentFrame],
   )
 
   const handleRemove = useCallback(
@@ -55,7 +60,12 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
   }, [clearSelection])
 
   return (
-    <PropertySection title={t('editor.markerList.title')} icon={MapPin} defaultOpen={defaultOpen}>
+    <PropertySection
+      title={t('editor.markerList.title')}
+      icon={MapPin}
+      defaultOpen={defaultOpen}
+      forceOpenKey={selectedMarkerId}
+    >
       {sortedMarkers.length === 0 ? (
         <div className="px-2 py-3 text-center">
           <p className="text-xs text-muted-foreground">{t('editor.markerList.empty')}</p>
@@ -64,45 +74,48 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
           </p>
         </div>
       ) : (
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           {sortedMarkers.map((marker) => {
             const isActive = marker.id === selectedMarkerId
             return (
-              <div
-                key={marker.id}
-                className={cn(
-                  'group flex items-center h-7 rounded-md transition-colors',
-                  isActive ? 'bg-secondary' : 'hover:bg-secondary/50',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelect(marker.id, marker.frame)}
-                  className="flex-1 min-w-0 flex items-center gap-2 h-full pl-2 pr-1 text-left"
+              <div key={marker.id}>
+                <div
+                  className={cn(
+                    'group flex items-center h-7 rounded-md transition-colors',
+                    isActive ? 'bg-secondary' : 'hover:bg-secondary/50',
+                  )}
                 >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/20"
-                    style={{ backgroundColor: marker.color }}
-                  />
-                  <span className="flex-1 min-w-0 truncate text-xs">
-                    {markerNames.get(marker.id)}
-                  </span>
-                  <span className="text-[10px] font-mono tabular-nums text-muted-foreground shrink-0">
-                    {formatTimecodeCompact(marker.frame, fps)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => handleRemove(e, marker.id)}
-                  className="shrink-0 grid place-items-center w-6 h-full rounded-r-md text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive transition-opacity"
-                  aria-label={t('editor.markerList.remove')}
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                  <button
+                    type="button"
+                    aria-expanded={isActive}
+                    onClick={() => handleToggleSelect(marker.id, marker.frame)}
+                    className="flex-1 min-w-0 flex items-center gap-2 h-full pl-2 pr-1 text-left"
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/20"
+                      style={{ backgroundColor: marker.color }}
+                    />
+                    <span className="flex-1 min-w-0 truncate text-xs">
+                      {markerNames.get(marker.id)}
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums text-muted-foreground shrink-0">
+                      {formatTimecodeCompact(marker.frame, fps)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleRemove(e, marker.id)}
+                    className="shrink-0 grid place-items-center w-6 h-full rounded-r-md text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive transition-opacity"
+                    aria-label={t('editor.markerList.remove')}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+                {isActive && <InlineMarkerEditor markerId={marker.id} />}
               </div>
             )
           })}
-          <div className="pt-1.5 px-2">
+          <div className="pt-1 px-1">
             <button
               type="button"
               onClick={handleClearAll}

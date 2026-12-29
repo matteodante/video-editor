@@ -262,7 +262,7 @@ function ExpressionControlsPanel({ item }: { item: TimelineItem }) {
               <ControlRow key={control.id} control={control} layers={layers} target={target} />
             ))
           )}
-          <div className="flex items-center gap-1">
+          <div className="flex flex-col gap-1.5">
             <Select
               value={newKind}
               onValueChange={(value) => {
@@ -270,7 +270,7 @@ function ExpressionControlsPanel({ item }: { item: TimelineItem }) {
               }}
             >
               <SelectTrigger
-                className="h-7 min-w-0 flex-1 text-xs"
+                className="h-7 w-full min-w-0 text-xs [&>span]:truncate"
                 aria-label={t('expressions.controls.kindLabel')}
                 data-testid="expression-controls-kind"
               >
@@ -286,14 +286,14 @@ function ExpressionControlsPanel({ item }: { item: TimelineItem }) {
             </Select>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               size="sm"
-              className="h-7 shrink-0 gap-1 px-2 text-xs"
+              className="h-7 w-full gap-1 px-2 text-xs"
               onClick={addControl}
               data-testid="expression-controls-add"
             >
-              <Plus className="h-3 w-3" />
-              {t('expressions.controls.add')}
+              <Plus className="h-3 w-3 shrink-0" />
+              <span className="truncate">{t('expressions.controls.add')}</span>
             </Button>
           </div>
         </div>

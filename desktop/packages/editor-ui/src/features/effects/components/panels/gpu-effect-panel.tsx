@@ -242,6 +242,7 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
         onMove={onMove}
         canMoveUp={canMoveUp}
         canMoveDown={canMoveDown}
+        hasBody={false}
       />
     )
   }
@@ -264,9 +265,9 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
       />
 
       {collapsed ? null : (
-        <>
+        <div className="px-2 py-1.5 space-y-0.5">
           {spatialConfig ? (
-            <div className="px-2 pb-1 pt-1">
+            <div className="pb-1">
               <Button
                 type="button"
                 variant={isEditingOnCanvas ? 'default' : 'outline'}
@@ -472,7 +473,7 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
 
             return null
           })}
-        </>
+        </div>
       )}
     </div>
   )

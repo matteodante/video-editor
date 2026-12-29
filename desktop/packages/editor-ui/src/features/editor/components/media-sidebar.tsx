@@ -69,6 +69,7 @@ import { EFFECT_PRESETS } from '@/types/effects'
 import { getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import {
   EffectThumbnail,
+  getEffectCategoryLabel,
   getEffectDefinitionName,
   useGpuEffectPreviewData,
 } from '@/features/editor/deps/effects-contract'
@@ -1295,7 +1296,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 {filteredEffects.gpuCategories.map(({ category, effects: catEffects }) => (
                   <div key={category}>
                     <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
-                      {category}
+                      {getEffectCategoryLabel(t, category)}
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {catEffects.map((def) => (

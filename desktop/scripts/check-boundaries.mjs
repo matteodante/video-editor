@@ -22,7 +22,7 @@ export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
 export const FREECUT_LEGACY_IMPORT_ALLOWLIST_CAP = 1
-export const LARGE_TS_FILE_CAPS_CAP = 64
+export const LARGE_TS_FILE_CAPS_CAP = 63
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -99,7 +99,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/preview-area.tsx', 907],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/index.tsx', 1271],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 897],
-  ['packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/index.tsx', 839],
   ['packages/editor-ui/src/features/editor/components/settings-dialog.tsx', 1122],
   ['packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx', 1013],
   ['packages/editor-ui/src/features/editor/services/supertonic-tts-service.ts', 1134],

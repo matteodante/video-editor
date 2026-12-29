@@ -185,7 +185,7 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
     const label = getEffectParamLabel(t, definition, key)
     const keyframeProperty = getKeyframeProperty(effect.id, key)
     return (
-      <PropertyRow key={key} label={label} className={!effect.enabled ? 'opacity-50' : undefined}>
+      <PropertyRow key={key} label={label} className={cn('px-2', !effect.enabled && 'opacity-50')}>
         <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}
@@ -237,9 +237,9 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
       />
 
       {collapsible && collapsed ? null : (
-        <div className={cn('space-y-1.5 pb-1', !effect.enabled && 'opacity-50')}>
+        <div className={cn('space-y-1.5 py-1.5', !effect.enabled && 'opacity-50')}>
           {/* Reference clip selector */}
-          <PropertyRow label={t('effects.colorMatch.referenceClip')}>
+          <PropertyRow label={t('effects.colorMatch.referenceClip')} className="px-2">
             <Select
               value={selectValue}
               onValueChange={(value) =>

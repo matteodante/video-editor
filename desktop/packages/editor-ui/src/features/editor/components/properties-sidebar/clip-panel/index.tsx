@@ -1038,7 +1038,10 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 {value === 'effects' && activeEffectsCount > 0 && (
                   <span
                     data-testid="clip-effects-count-badge"
-                    className="ml-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center px-0.5 text-[9px] font-mono tabular-nums text-muted-foreground"
+                    className={cn(
+                      'ml-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center px-0.5 text-[9px] font-mono tabular-nums text-muted-foreground',
+                      hasDot && 'mr-1',
+                    )}
                   >
                     {activeEffectsCount}
                   </span>
@@ -1047,7 +1050,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                   <span
                     data-testid={`clip-tab-dot-${testIdSuffix}`}
                     aria-hidden="true"
-                    className="absolute right-1 top-1 h-1 w-1 rounded-full bg-primary"
+                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"
                   />
                 )}
               </TabsTrigger>
@@ -1149,24 +1152,26 @@ const ClipPanelCore = memo(function ClipPanelCore({
           </TabsContent>
 
           {/* 3. Effects Tab */}
-          <TabsContent value="effects" className="space-y-2.5 mt-2">
+          <TabsContent value="effects" className="mt-2">
             {showEffectsTab && (
-              <>
+              <div className="space-y-2">
                 {timingTab === 'effects' && timing}
                 <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/60">
-                  <span className="text-xs font-medium text-muted-foreground">
+                  <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
                     {t('editor.clipPanel.effectControls', { defaultValue: 'Effect Controls' })}
                   </span>
                   <button
                     type="button"
                     data-testid="browse-effects-presets-button"
                     onClick={handleBrowseEffects}
-                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
                   >
-                    <Search className="h-3 w-3" />
-                    {t('editor.clipPanel.browseEffectsAndPresets', {
-                      defaultValue: 'Browse Effects & Presets',
-                    })}
+                    <Search className="h-3 w-3 shrink-0" />
+                    <span>
+                      {t('editor.clipPanel.browseEffectsAndPresets', {
+                        defaultValue: 'Browse Effects & Presets',
+                      })}
+                    </span>
                   </button>
                 </div>
                 {hasAdjustmentItems && (
@@ -1187,16 +1192,18 @@ const ClipPanelCore = memo(function ClipPanelCore({
                     <MotionBlurRows items={visualItems} />
                   </div>
                 )}
-                <EffectsSection
-                  items={visualItems}
-                  onEditInColor={handleEditInColor}
-                  onEditInWarp={handleEditInWarp}
-                />
-                <LooksSection items={videoItems} />
-                <LayerStylesSection items={selectedItems} />
-                <RotoKeyerSection items={visualItems} hideLumaKey />
+                <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+                  <EffectsSection
+                    items={visualItems}
+                    onEditInColor={handleEditInColor}
+                    onEditInWarp={handleEditInWarp}
+                  />
+                  <LooksSection items={videoItems} />
+                  <LayerStylesSection items={selectedItems} />
+                  <RotoKeyerSection items={visualItems} hideLumaKey />
+                </div>
                 {hasTextItems && !isOnlyText && <Separator />}
-              </>
+              </div>
             )}
           </TabsContent>
 

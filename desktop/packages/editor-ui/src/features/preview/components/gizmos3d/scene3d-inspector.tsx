@@ -14,6 +14,8 @@ export interface Scene3DInspectorProps {
   rotationZProperty?: AnimatableProperty
   /** Draws the keyframe button of a field; a field without a lane gets none. */
   renderKeyframeToggle?: KeyframeToggleRenderer
+  /** Omit redundant heading/padding when embedded inside a titled PropertySection. */
+  hideLayerTitle?: boolean
 }
 
 type KeyframeToggleRenderer = (property: AnimatableProperty, value: number) => ReactNode
@@ -125,16 +127,22 @@ export function Scene3DInspector({
   onCameraChange,
   rotationZProperty = 'rotation',
   renderKeyframeToggle,
+  hideLayerTitle = false,
 }: Scene3DInspectorProps) {
   const { t } = useTranslation()
 
   return (
-    <div data-testid="scene3d-inspector" className="flex flex-col gap-3 p-2 text-xs">
+    <div
+      data-testid="scene3d-inspector"
+      className={hideLayerTitle ? 'flex flex-col gap-2 text-xs' : 'flex flex-col gap-3 p-2 text-xs'}
+    >
       {layerTransform && onLayerTransformChange ? (
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-foreground">{t('scene3d.inspector.layerTitle')}</h3>
-            <label className="flex items-center gap-1.5">
+            {hideLayerTitle ? null : (
+              <h3 className="font-semibold text-foreground">{t('scene3d.inspector.layerTitle')}</h3>
+            )}
+            <label className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer">
               <input
                 type="checkbox"
                 data-testid="scene3d-toggle-is3d"
