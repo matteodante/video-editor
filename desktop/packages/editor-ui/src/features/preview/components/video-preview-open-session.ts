@@ -5,6 +5,7 @@ import {
   type CanonicalProjectDoc,
 } from '@/features/preview/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
+import type { LivePreviewCommandResult } from './video-preview-live-command'
 
 const now = () => performance.timeOrigin + performance.now()
 const MAX_OPEN_RETRIES = 5
@@ -39,12 +40,14 @@ export interface PreviewOpenSessionParams {
   openedRef: { current: OpenedPreviewState | null }
   openInFlightRef: { current: Promise<void> | null }
   buildDocument: () => CanonicalProjectDoc | null
+  buildPreviewCommand?: () => LivePreviewCommandResult | null
   isTimelineLoading: () => boolean
   getActiveGizmoItemId: () => string | undefined
   isInteractiveDrag?: () => boolean
   getStreamInfoOnOpen: (info: StreamInfo & { generation: number }) => void
   onBeforeOpen?: () => void
   onRedraw: () => void
+  onPreviewCommand?: () => void
   log: (line: string) => void
   record: (kind: string, value: unknown) => void
   emit?: PreviewDiagEmit
@@ -58,12 +61,14 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     openedRef,
     openInFlightRef,
     buildDocument,
+    buildPreviewCommand,
     isTimelineLoading,
     getActiveGizmoItemId,
     isInteractiveDrag,
     getStreamInfoOnOpen,
     onBeforeOpen,
     onRedraw,
+    onPreviewCommand,
     log,
     record,
     emit,
@@ -84,6 +89,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   let firstAt: unknown = null
 
   let lastSyncedDoc: CanonicalProjectDoc | null = null
+  let lastPreviewCommandJson: string | null = null
   let wasInteractiveDrag = false
 
   const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
@@ -202,6 +208,55 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
       }
       return
     }
+    const sessionState = useSessionStore.getState()
+    const interactiveDrag = Boolean(isInteractiveDrag?.()) || sessionState.transactionDepth > 0
+    if (
+      isOpenedForBox() &&
+      host.session &&
+      sessionState.sessionOpen
+    ) {
+      if (!interactiveDrag && wasInteractiveDrag) {
+        if (sessionState.hasPendingBridgeTasks) return
+        wasInteractiveDrag = false
+        lastPreviewCommandJson = null
+        lastSyncedDoc = sessionState.lastCommittedDoc ?? null
+        if (host.document.clearPreviewPatch) {
+          host.document.clearPreviewPatch(box.compositionId ?? undefined)
+          onRedraw()
+          return
+        }
+      }
+      if (
+        interactiveDrag &&
+        sessionState.transactionDepth === 0 &&
+        host.document.previewCommand &&
+        buildPreviewCommand
+      ) {
+        const built = buildPreviewCommand()
+        if (built) {
+          wasInteractiveDrag = true
+          const active = getActiveGizmoItemId()
+          if (active) dragged = active
+          if (built.draggedAt) draggedAt = built.draggedAt
+          const serialized = JSON.stringify(built.command)
+          if (serialized === lastPreviewCommandJson) return
+          lastPreviewCommandJson = serialized
+          revision += 1
+          host.document.previewCommand(built.command, box.compositionId ?? undefined)
+          record('push', {
+            revision,
+            at: now(),
+            kind: 'previewCommand',
+            pointer: pointerSeq,
+            dragged: draggedAt,
+            first: firstAt,
+          })
+          onPreviewCommand?.()
+          return
+        }
+      }
+    }
+
     const file = buildDocument()
     if (!file) return
     latestMedia = ((file as { media?: Record<string, string> }).media) ?? {}
@@ -217,13 +272,13 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     firstAt = first ? { x: first.x ?? 0, y: first.y ?? 0 } : null
     if (!isOpenedForBox()) {
       lastSyncedDoc = null
+      lastPreviewCommandJson = null
     }
-    const sessionState = useSessionStore.getState()
-    const interactiveDrag = Boolean(isInteractiveDrag?.()) || sessionState.transactionDepth > 0
     const committedDoc = sessionState.lastCommittedDoc
     if (!interactiveDrag && wasInteractiveDrag) {
       if (sessionState.hasPendingBridgeTasks) return
       wasInteractiveDrag = false
+      lastPreviewCommandJson = null
       lastSyncedDoc = file
       if (isOpenedForBox() && host.document.clearPreviewPatch) {
         host.document.clearPreviewPatch(box.compositionId ?? undefined)

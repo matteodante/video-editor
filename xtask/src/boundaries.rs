@@ -167,10 +167,11 @@ pub fn check_platform_crates(
 pub fn check_napi_deps(name: &str, direct: &[&str]) -> Vec<String> {
     let mut problems = Vec::new();
     for d in direct {
-        if !matches!(name, "editor-bridge" | "editor-addon") && matches!(*d, "napi" | "napi-derive")
+        if !matches!(name, "editor-bridge" | "editor-addon" | "editor-surface-table")
+            && matches!(*d, "napi" | "napi-derive")
         {
             problems.push(format!(
-                "{name} depends directly on {d} (allowed only in editor-bridge and editor-addon)"
+                "{name} depends directly on {d} (allowed only in editor-bridge, editor-addon, and editor-surface-table)"
             ));
         }
     }
@@ -286,6 +287,7 @@ pub fn check_unsafe_isolation(
         || editor_rel.starts_with("crates/editor-media/src/thread")
         || editor_rel.starts_with("crates/editor-gpu/src/interop/")
         || editor_rel.starts_with("crates/editor-gpu/src/viewport/")
+        || editor_rel.starts_with("crates/editor-surface-table/src/")
         || editor_rel == "crates/editor-color/src/ffi.rs"
         || editor_rel == "crates/editor-bridge/src/stack_guard.rs"
         || editor_rel.starts_with("crates/editor-audio-host/src/ffi/")
@@ -303,6 +305,7 @@ pub fn check_platform_tokens(rel_file: &str, name: &str, code: &str, is_gate: bo
     let platform_ok = is_gate
         || editor_rel.starts_with("crates/editor-gpu/src/interop/")
         || editor_rel.starts_with("crates/editor-gpu/src/viewport/")
+        || editor_rel.starts_with("crates/editor-surface-table/src/")
         || editor_rel.starts_with("crates/editor-audio-host/src/ffi/")
         || editor_rel.starts_with("crates/editor-audio-host/src/platform/")
         || editor_rel.starts_with("crates/editor-plugins/src/ofx/ffi/")
@@ -331,8 +334,10 @@ pub fn check_presentation_tokens(
     note: &str,
 ) -> Vec<String> {
     let editor_rel = rel_file.strip_prefix("video-editor/").unwrap_or(rel_file);
-    let presentation_ok =
-        is_gate || editor_rel.starts_with("crates/editor-gpu/src/viewport/") || name == "xtask";
+    let presentation_ok = is_gate
+        || editor_rel.starts_with("crates/editor-gpu/src/viewport/")
+        || editor_rel.starts_with("crates/editor-surface-table/src/")
+        || name == "xtask";
     if presentation_ok {
         return Vec::new();
     }
@@ -388,8 +393,11 @@ pub fn check_editor_core_purity(rel_file: &str, name: &str, code: &str) -> Vec<S
 }
 
 pub fn check_napi_tokens(rel_file: &str, name: &str, code: &str) -> Option<String> {
-    (!matches!(name, "editor-bridge" | "editor-addon" | "xtask") && has_word(code, "napi"))
-        .then(|| format!("{rel_file} references `napi` (allowed only in editor-bridge)"))
+    (!matches!(
+        name,
+        "editor-bridge" | "editor-addon" | "editor-surface-table" | "xtask"
+    ) && has_word(code, "napi"))
+    .then(|| format!("{rel_file} references `napi` (allowed only in editor-bridge)"))
 }
 
 pub fn check_mutable_statics(rel_file: &str, code: &str) -> Vec<String> {

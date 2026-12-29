@@ -2420,7 +2420,7 @@ export async function handleToolCall(name, args = {}, { onProgress } = {}) {
         const projectJson = await fs.readFile(projectPath, 'utf8')
         if (addon?.renderProjectFrame) {
           const { resolvedMedia } = resolveProjectMediaMap(projectJson, path.dirname(projectPath))
-          addon.renderProjectFrame(projectJson, frame, outPath, resolvedMedia, true)
+          await addon.renderProjectFrame(projectJson, frame, outPath, resolvedMedia, true)
         } else {
           assertGenericCliFallbackAllowed(projectJson, 'frame')
           const cli = resolveEditorCliBin()

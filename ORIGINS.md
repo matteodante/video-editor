@@ -23,6 +23,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/local-model-packs.ts` | `v2` | Local pack verification and private scheme handler |
 | `desktop/packages/electron-main/test/offline-renderer.test.ts` | `v2` | Bundled animation rendering and URL import policy tests |
 | `desktop/packages/editor-ui/src/shared/utils/host-policy.ts`, `desktop/packages/editor-ui/src/shared/utils/host-policy.test.ts` | `v2` | Renderer and worker network and optional feature policy |
+| `desktop/packages/editor-ui/src/shared/state/playback/prefs-store.ts` | `v2` | Persisted playback preferences store split out of high-frequency runtime playback state |
+| `desktop/packages/editor-ui/src/features/preview/components/video-preview-live-command.ts` | `v2` | Typed `previewCommand` builder for 60 Hz interactive canvas drags without full-project diffing |
 | `desktop/packages/editor-ui/src/shared/utils/moss-cache.ts` | `v2` | Existing browser-managed speech cache inspection and removal |
 | `desktop/packages/editor-ui/src/features/editor/services/kokoro-runtime.ts` | `v2` | Optional speech engine and matching WASM loader |
 | `desktop/scripts/optional-ai.mjs`, `desktop/test/optional-ai.test.ts` | `v2` | Optional speech dependency and public asset build exclusions |
@@ -243,6 +245,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-compound-blur.wgsl` | `v2` | cross-layer Compound Blur: a disk blur whose radius follows another layer's luminance |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-calculations.wgsl` | `v2` | cross-layer Calculations: another layer composited over the layer by a separable blend mode |
 | `crates/editor-addon/` | `v2` | standalone `cdylib` wrapper over `editor-bridge` for `apps/standalone` |
+| `crates/editor-surface-table/` | `v2` | minimal N-API `SurfaceTable` addon for Electron main process (IOSurface / Win32 handle lookup, zero wgpu/FFmpeg deps) |
 | `crates/editor-gpu/src/styles/` | `v2` | layer styles (shadows, glows, bevel, stroke) drawn from the layer's alpha: a downsampled mask, separable blurs, a jump-flood edge distance for the stroke, one composite pass |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |
 | `crates/editor-media/` | `v2` | |

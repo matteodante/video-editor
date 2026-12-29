@@ -212,31 +212,54 @@ pub struct OfxReloadResultJs {
     pub reloaded: bool,
 }
 
-/// Scans standard OS OpenFX 1.5 directories and optional custom directories out-of-process,
-/// updating the cached plugin catalog.
+pub struct ScanOfxPluginsTask {
+    extra_dirs: Vec<PathBuf>,
+    include_defaults: bool,
+    out_of_process: bool,
+}
+
+impl Task for ScanOfxPluginsTask {
+    type Output = OfxScanReportJs;
+    type JsValue = OfxScanReportJs;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let report = scan_ofx_plugins(
+            &self.extra_dirs,
+            self.include_defaults,
+            self.out_of_process,
+            true,
+            None,
+        );
+        let mut guard = ofx_host_state()
+            .lock()
+            .map_err(|_| reason("OpenFX host lock poisoned"))?;
+        guard.catalog = report.plugins.clone();
+        Ok(report.into())
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+/// Scans standard OS OpenFX 1.5 directories and optional custom directories out-of-process off the
+/// JS loop, updating the cached plugin catalog.
 #[napi(js_name = "scanOfxPlugins")]
 pub fn scan_ofx_plugins_js(
     extra_dirs: Option<Vec<String>>,
     include_defaults: Option<bool>,
     out_of_process: Option<bool>,
-) -> Result<OfxScanReportJs> {
-    let dirs: Vec<PathBuf> = extra_dirs
+) -> AsyncTask<ScanOfxPluginsTask> {
+    let extra_dirs: Vec<PathBuf> = extra_dirs
         .unwrap_or_default()
         .into_iter()
         .map(PathBuf::from)
         .collect();
-    let report = scan_ofx_plugins(
-        &dirs,
-        include_defaults.unwrap_or(true),
-        out_of_process.unwrap_or(true),
-        true,
-        None,
-    );
-    let mut guard = ofx_host_state()
-        .lock()
-        .map_err(|_| reason("OpenFX host lock poisoned"))?;
-    guard.catalog = report.plugins.clone();
-    Ok(report.into())
+    AsyncTask::new(ScanOfxPluginsTask {
+        extra_dirs,
+        include_defaults: include_defaults.unwrap_or(true),
+        out_of_process: out_of_process.unwrap_or(true),
+    })
 }
 
 /// Returns the most recently scanned OpenFX 1.5 plugin catalog (including built-in reference

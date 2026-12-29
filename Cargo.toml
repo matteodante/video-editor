@@ -55,3 +55,7 @@ debug = false
 
 [profile.release]
 debug = 1
+
+[profile.release.package.editor-surface-table]
+debug = false
+opt-level = "z"

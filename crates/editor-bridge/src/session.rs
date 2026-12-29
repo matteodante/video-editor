@@ -13,7 +13,7 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -32,6 +32,17 @@ enum ExpressionQuery {
         #[serde(default)]
         composition_id: Option<String>,
         item_id: String,
+        frame: f64,
+        #[serde(default)]
+        properties: Vec<String>,
+        /// Answers for the project as this command would leave it.
+        #[serde(default)]
+        preview: Option<serde_json::Value>,
+    },
+    EvaluateItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_ids: Vec<String>,
         frame: f64,
         #[serde(default)]
         properties: Vec<String>,
@@ -96,6 +107,39 @@ fn property_value_json(v: &editor_types::property::PropertyValue) -> serde_json:
     }
 }
 
+fn evaluate_item_in_scene(
+    scene: &editor_core::compose::Scene<'_>,
+    item_id: &str,
+    frame: f64,
+    parsed_props: &[(&String, editor_types::property::PropertyId)],
+) -> serde_json::Value {
+    use editor_core::graph::Items as _;
+    let world =
+        editor_core::graph::world(scene, item_id, frame, scene.fps).map(|t| transform_json(&t));
+    let local = scene.node(item_id).map(|node| {
+        transform_json(&editor_core::graph::local(
+            scene, item_id, node, frame, scene.fps,
+        ))
+    });
+    let mut prop_values = serde_json::Map::new();
+    for (raw_prop, prop_id) in parsed_props {
+        if let Ok(val) =
+            editor_core::graph::property_value(scene, item_id, prop_id, frame, scene.fps)
+        {
+            prop_values.insert((*raw_prop).clone(), property_value_json(&val));
+        }
+    }
+    if world.is_none() && local.is_none() && prop_values.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::json!({
+            "world": world,
+            "local": local,
+            "properties": prop_values,
+        })
+    }
+}
+
 #[napi(object)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompositionHistoryDepthJs {
@@ -113,7 +157,8 @@ pub struct JournalRecoveryNoticeJs {
 
 #[napi]
 pub struct EngineSession {
-    pub(crate) api: Mutex<Option<EngineApi>>,
+    pub(crate) api: Arc<Mutex<Option<EngineApi>>>,
+    stack: stack_guard::LazyStackWorker,
 }
 
 #[napi]
@@ -121,7 +166,8 @@ impl EngineSession {
     #[napi(constructor)]
     pub fn new() -> Self {
         Self {
-            api: Mutex::new(None),
+            api: Arc::new(Mutex::new(None)),
+            stack: stack_guard::LazyStackWorker::new(),
         }
     }
 
@@ -131,7 +177,8 @@ impl EngineSession {
         project_json: String,
         media: Option<HashMap<String, String>>,
     ) -> Result<u32> {
-        stack_guard::run_with_safe_stack(move || {
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
             let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
             let media_files = merge_media_paths(&parsed, media);
             let api = EngineApi::open(&project_json, media_files)
@@ -140,8 +187,7 @@ impl EngineSession {
                 .with_stage_provider(registered_stage_provider())
                 .with_stabilization_inspector(registered_stabilization_inspector());
             let rev = api.revision() as u32;
-            let mut guard = self
-                .api
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             *guard = Some(api);
@@ -156,7 +202,8 @@ impl EngineSession {
         journal_path: String,
         media: Option<HashMap<String, String>>,
     ) -> Result<u32> {
-        stack_guard::run_with_safe_stack(move || {
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
             let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
             let media_files = merge_media_paths(&parsed, media);
             let api = EngineApi::open_with_journal(&project_json, &journal_path, media_files)
@@ -165,8 +212,7 @@ impl EngineSession {
                 .with_stage_provider(registered_stage_provider())
                 .with_stabilization_inspector(registered_stabilization_inspector());
             let rev = api.revision() as u32;
-            let mut guard = self
-                .api
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             *guard = Some(api);
@@ -180,15 +226,15 @@ impl EngineSession {
         journal_path: String,
         media: Option<HashMap<String, String>>,
     ) -> Result<u32> {
-        stack_guard::run_with_safe_stack(move || {
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
             let api = EngineApi::recover_from_journal(&journal_path, files_of(media))
                 .map_err(reason)?
                 .with_color_spaces(registered_color_spaces())
                 .with_stage_provider(registered_stage_provider())
                 .with_stabilization_inspector(registered_stabilization_inspector());
             let rev = api.revision() as u32;
-            let mut guard = self
-                .api
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             *guard = Some(api);
@@ -213,9 +259,9 @@ impl EngineSession {
         base_revision: Option<u32>,
         media: Option<HashMap<String, String>>,
     ) -> Result<String> {
-        stack_guard::run_with_safe_stack(move || {
-            let mut guard = self
-                .api
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             let api = guard
@@ -232,9 +278,9 @@ impl EngineSession {
 
     #[napi]
     pub fn undo(&self, composition_id: Option<String>) -> Result<String> {
-        stack_guard::run_with_safe_stack(move || {
-            let mut guard = self
-                .api
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             let api = guard
@@ -247,9 +293,9 @@ impl EngineSession {
 
     #[napi]
     pub fn redo(&self, composition_id: Option<String>) -> Result<String> {
-        stack_guard::run_with_safe_stack(move || {
-            let mut guard = self
-                .api
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             let api = guard
@@ -335,9 +381,9 @@ impl EngineSession {
 
     #[napi]
     pub fn project_json(&self) -> Result<String> {
-        stack_guard::run_with_safe_stack(|| {
-            let guard = self
-                .api
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
+            let guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             let api = guard
@@ -351,12 +397,15 @@ impl EngineSession {
     /// session (JSON in, JSON out): `{ op: "check", source }` -> a diagnostic or `null`;
     /// `{ op: "report", itemId, property, frame, compositionId? }` -> `{ pre, value, error }` or
     /// `null`; `{ op: "evaluateItem", itemId, frame, properties?, compositionId? }` ->
-    /// `{ world, local, properties }` or `null`; `{ op: "scene3d", frame, view: { viewPreset,
-    /// customOrbit? }, compositionId?, preview?: command }` -> the 3D scene as that view shows it; `{ op: "templatePackage", compositionId, name }`
+    /// `{ world, local, properties }` or `null`; `{ op: "evaluateItems", itemIds, frame,
+    /// properties?, compositionId? }` -> `{ [itemId]: { world, local, properties } | null }`;
+    /// `{ op: "scene3d", frame, view: { viewPreset, customOrbit? }, compositionId?, preview?: command }`
+    /// -> the 3D scene as that view shows it; `{ op: "templatePackage", compositionId, name }`
     /// -> the package as a JSON string.
     #[napi]
     pub fn query_expression(&self, request_json: String) -> Result<String> {
-        stack_guard::run_with_safe_stack(move || {
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
             let request: ExpressionQuery = serde_json::from_str(&request_json)
                 .map_err(|e| Error::from_reason(format!("not an expression query: {e}")))?;
             let answer = match request {
@@ -376,8 +425,7 @@ impl EngineSession {
                             .ok_or_else(|| {
                                 Error::from_reason(format!("unknown property `{property}`"))
                             })?;
-                    let guard = self
-                        .api
+                    let guard = api_slot
                         .lock()
                         .map_err(|_| Error::from_reason("session lock poisoned"))?;
                     let api = guard.as_ref().ok_or_else(|| {
@@ -404,13 +452,11 @@ impl EngineSession {
                     properties,
                     preview,
                 } => {
-                    use editor_core::graph::Items as _;
                     let preview = preview
                         .map(parse_command_value)
                         .transpose()
                         .map_err(reason)?;
-                    let guard = self
-                        .api
+                    let guard = api_slot
                         .lock()
                         .map_err(|_| Error::from_reason("session lock poisoned"))?;
                     let api = guard.as_ref().ok_or_else(|| {
@@ -435,38 +481,71 @@ impl EngineSession {
                     match scene {
                         None => serde_json::Value::Null,
                         Some(scene) => {
-                            let world =
-                                editor_core::graph::world(&scene, &item_id, frame, scene.fps)
-                                    .map(|t| transform_json(&t));
-                            let local = scene.node(&item_id).map(|node| {
-                                transform_json(&editor_core::graph::local(
-                                    &scene, &item_id, node, frame, scene.fps,
-                                ))
-                            });
-                            let mut prop_values = serde_json::Map::new();
-                            for raw_prop in &properties {
-                                if let Some(prop_id) =
-                                    editor_core::property_registry::PropertyRegistry::parse_id(
-                                        raw_prop,
-                                    )
-                                    && let Ok(val) = editor_core::graph::property_value(
-                                        &scene, &item_id, &prop_id, frame, scene.fps,
-                                    )
-                                {
-                                    prop_values.insert(raw_prop.clone(), property_value_json(&val));
-                                }
-                            }
-                            if world.is_none() && local.is_none() && prop_values.is_empty() {
-                                serde_json::Value::Null
-                            } else {
-                                serde_json::json!({
-                                    "world": world,
-                                    "local": local,
-                                    "properties": prop_values,
+                            let parsed_props: Vec<_> = properties
+                                .iter()
+                                .filter_map(|raw| {
+                                    editor_core::property_registry::PropertyRegistry::parse_id(raw)
+                                        .map(|id| (raw, id))
                                 })
-                            }
+                                .collect();
+                            evaluate_item_in_scene(&scene, &item_id, frame, &parsed_props)
                         }
                     }
+                }
+                ExpressionQuery::EvaluateItems {
+                    composition_id,
+                    item_ids,
+                    frame,
+                    properties,
+                    preview,
+                } => {
+                    let preview = preview
+                        .map(parse_command_value)
+                        .transpose()
+                        .map_err(reason)?;
+                    let guard = api_slot
+                        .lock()
+                        .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                    let api = guard.as_ref().ok_or_else(|| {
+                        Error::from_reason("no session yet: open a project first")
+                    })?;
+                    let measurer = editor_engine::scene::FontMeasurer(
+                        editor_engine::fonts::BundledFontBook::shared(),
+                    );
+                    let previewed = preview
+                        .map(|command| api.preview(&command))
+                        .transpose()
+                        .map_err(|e| reason(format_session_error(&e)))?;
+                    let project = previewed.as_ref().unwrap_or_else(|| api.project());
+                    let scene = match composition_id.as_deref() {
+                        None => Some(
+                            editor_core::compose::Scene::root(project).measured(Some(&measurer)),
+                        ),
+                        Some(id) => {
+                            editor_core::compose::Scene::composition(project, id, Some(&measurer))
+                        }
+                    };
+                    let mut results = serde_json::Map::with_capacity(item_ids.len());
+                    if let Some(scene) = scene {
+                        let parsed_props: Vec<_> = properties
+                            .iter()
+                            .filter_map(|raw| {
+                                editor_core::property_registry::PropertyRegistry::parse_id(raw)
+                                    .map(|id| (raw, id))
+                            })
+                            .collect();
+                        for item_id in &item_ids {
+                            results.insert(
+                                item_id.clone(),
+                                evaluate_item_in_scene(&scene, item_id, frame, &parsed_props),
+                            );
+                        }
+                    } else {
+                        for item_id in &item_ids {
+                            results.insert(item_id.clone(), serde_json::Value::Null);
+                        }
+                    }
+                    serde_json::Value::Object(results)
                 }
                 ExpressionQuery::Scene3d {
                     composition_id,
@@ -479,8 +558,7 @@ impl EngineSession {
                         .map(parse_command_value)
                         .transpose()
                         .map_err(reason)?;
-                    let guard = self
-                        .api
+                    let guard = api_slot
                         .lock()
                         .map_err(|_| Error::from_reason("session lock poisoned"))?;
                     let api = guard.as_ref().ok_or_else(|| {
@@ -523,8 +601,7 @@ impl EngineSession {
                     composition_id,
                     name,
                 } => {
-                    let guard = self
-                        .api
+                    let guard = api_slot
                         .lock()
                         .map_err(|_| Error::from_reason("session lock poisoned"))?;
                     let api = guard.as_ref().ok_or_else(|| {
@@ -551,9 +628,9 @@ impl EngineSession {
         key: String,
         value_json: Option<String>,
     ) -> Result<()> {
-        stack_guard::run_with_safe_stack(move || {
-            let mut guard = self
-                .api
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             let api = guard
@@ -576,9 +653,9 @@ impl EngineSession {
         ui_metadata_json: Option<String>,
         expected_base_revision: Option<u32>,
     ) -> Result<u32> {
-        stack_guard::run_with_safe_stack(move || {
-            let mut guard = self
-                .api
+        let api_slot = Arc::clone(&self.api);
+        self.stack.run_with_safe_stack(move || {
+            let mut guard = api_slot
                 .lock()
                 .map_err(|_| Error::from_reason("session lock poisoned"))?;
             let api = guard
@@ -599,11 +676,59 @@ impl EngineSession {
         if let Ok(mut guard) = self.api.lock() {
             guard.take();
         }
+        self.stack.shutdown();
     }
 }
 
 impl Default for EngineSession {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaluate_items_batches_multiple_items_and_matches_single_item_queries() {
+        let doc = r##"{
+            "schemaVersion": "2.1",
+            "id": "batch-eval",
+            "name": "Batch Eval",
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [
+                    { "id": "a", "type": "shape", "shapeType": "rectangle", "trackId": "t0", "from": 0, "durationInFrames": 60, "fillColor": "#ff0000", "transform": { "x": 10, "y": 20, "width": 100, "height": 50, "opacity": 0.5 } },
+                    { "id": "b", "type": "shape", "shapeType": "rectangle", "trackId": "t0", "from": 0, "durationInFrames": 60, "fillColor": "#00ff00", "transform": { "x": -30, "y": 40, "width": 200, "height": 80, "opacity": 0.8 } }
+                ],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }"##;
+        let session = EngineSession::new();
+        session.open(doc.to_owned(), None).expect("open");
+
+        let batch_raw = session
+            .query_expression(
+                r#"{"op":"evaluateItems","itemIds":["a","b","missing"],"frame":15,"properties":["opacity","x"]}"#
+                    .to_owned(),
+            )
+            .expect("evaluateItems");
+        let batch: serde_json::Value = serde_json::from_str(&batch_raw).expect("parse batch");
+
+        for id in ["a", "b"] {
+            let single_raw = session
+                .query_expression(format!(
+                    r#"{{"op":"evaluateItem","itemId":"{id}","frame":15,"properties":["opacity","x"]}}"#
+                ))
+                .expect("evaluateItem");
+            let single: serde_json::Value = serde_json::from_str(&single_raw).expect("parse");
+            assert_eq!(batch[id], single, "batched item {id} must match single");
+        }
+        assert!(batch["missing"].is_null(), "missing item must map to null");
+        session.close();
     }
 }

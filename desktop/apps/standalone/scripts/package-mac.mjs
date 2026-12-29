@@ -187,8 +187,8 @@ if (!ocioDir) {
   )
 }
 
-console.log('1/6 Building release editor-addon, editor-cli, editor-audio-worker, and editor-ofx-worker...')
-run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
+console.log('1/6 Building release editor-addon, editor-surface-table, editor-cli, editor-audio-worker, and editor-ofx-worker...')
+run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-surface-table', '-p', 'editor-cli'], {
   cwd: repoRoot,
   env: releaseCargoEnv(repoRoot),
 })
@@ -211,6 +211,7 @@ const cargoTargetDir = process.env.CARGO_TARGET_DIR
   ? path.resolve(process.env.CARGO_TARGET_DIR)
   : path.join(repoRoot, 'target')
 const addonBin = path.join(cargoTargetDir, 'release/libeditor_addon.dylib')
+const surfaceAddonBin = path.join(cargoTargetDir, 'release/libeditor_surface_table.dylib')
 const editorBin = path.join(cargoTargetDir, 'release/editor')
 const audioWorkerBin = path.join(cargoTargetDir, 'release/editor-audio-worker')
 const ofxWorkerBin = path.join(cargoTargetDir, 'release/editor-ofx-worker')
@@ -274,10 +275,12 @@ for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs']) {
 cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursive: true })
 
 const packagedAddon = path.join(distDir, 'editor_bridge.node')
+const packagedSurfaceAddon = path.join(distDir, 'editor_surface_table.node')
 const packagedEditor = path.join(binDir, 'editor')
 const packagedAudioWorker = path.join(binDir, 'editor-audio-worker')
 const packagedOfxWorker = path.join(binDir, 'editor-ofx-worker')
 cpSync(addonBin, packagedAddon)
+cpSync(surfaceAddonBin, packagedSurfaceAddon)
 cpSync(editorBin, packagedEditor)
 cpSync(audioWorkerBin, packagedAudioWorker)
 cpSync(ofxWorkerBin, packagedOfxWorker)
@@ -376,11 +379,13 @@ for (const notice of ['COPYING.LGPLv2.1', 'NOTICE.txt']) {
 }
 
 rewriteBinaryRpaths(packagedAddon, '@loader_path/../ffmpeg', '@loader_path/editor_bridge.node')
+execFileSync('install_name_tool', ['-id', '@loader_path/editor_surface_table.node', packagedSurfaceAddon], { stdio: 'inherit' })
 rewriteBinaryRpaths(packagedEditor, '@loader_path/../ffmpeg')
 rewriteBinaryRpaths(packagedAudioWorker, '@loader_path/../ffmpeg')
 rewriteBinaryRpaths(packagedOfxWorker, '@loader_path/../ffmpeg')
 
 assertSelfContainedMachO(packagedAddon, 'editor_bridge.node')
+assertSelfContainedMachO(packagedSurfaceAddon, 'editor_surface_table.node')
 assertSelfContainedMachO(packagedEditor, 'bin/editor')
 assertSelfContainedMachO(packagedAudioWorker, 'bin/editor-audio-worker')
 assertSelfContainedMachO(packagedOfxWorker, 'bin/editor-ofx-worker')

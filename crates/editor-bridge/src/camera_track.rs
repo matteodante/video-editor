@@ -44,23 +44,41 @@ fn default_true() -> bool {
     true
 }
 
-/// Runs pure-Rust bundle-adjusted SfM 3D camera solving over a decoded video span.
+pub struct SolveCameraTrackTask {
+    request_json: String,
+}
+
+impl Task for SolveCameraTrackTask {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let req: SolveCameraTrackRequest =
+            serde_json::from_str(&self.request_json).map_err(reason)?;
+        let path = PathBuf::from(&req.media_path);
+        let budget = MemoryBudget::default();
+        let result = solve_camera_track_video(
+            &path,
+            req.start_frame,
+            req.end_frame,
+            &req.config,
+            &budget,
+            None,
+            |_| {},
+        )
+        .map_err(reason)?;
+        serde_json::to_string(&result).map_err(reason)
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+/// Runs pure-Rust bundle-adjusted SfM 3D camera solving over a decoded video span off the JS loop.
 #[napi(js_name = "solveCameraTrack")]
-pub fn solve_camera_track(request_json: String) -> Result<String> {
-    let req: SolveCameraTrackRequest = serde_json::from_str(&request_json).map_err(reason)?;
-    let path = PathBuf::from(&req.media_path);
-    let budget = MemoryBudget::default();
-    let result = solve_camera_track_video(
-        &path,
-        req.start_frame,
-        req.end_frame,
-        &req.config,
-        &budget,
-        None,
-        |_| {},
-    )
-    .map_err(reason)?;
-    serde_json::to_string(&result).map_err(reason)
+pub fn solve_camera_track(request_json: String) -> AsyncTask<SolveCameraTrackTask> {
+    AsyncTask::new(SolveCameraTrackTask { request_json })
 }
 
 /// Fits a ground plane from 3+ selected 3D track points (by `pointIds` or explicit 3D coordinates)

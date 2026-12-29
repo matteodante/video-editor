@@ -55,6 +55,7 @@ import {
   type PreviewDiagEmit,
   type PreviewOpenSessionParams,
 } from './video-preview-open-session'
+import { buildLivePreviewCommand } from './video-preview-live-command'
 
 export {
   createPreviewOpenSession,
@@ -891,6 +892,7 @@ const PreviewBase = memo(function PreviewBase({
       openedRef: opened,
       openInFlightRef,
       buildDocument,
+      buildPreviewCommand: () => (mainPreview ? null : buildLivePreviewCommand(box.compositionId)),
       isTimelineLoading: () => useTimelineSettingsStore.getState().isTimelineLoading,
       getActiveGizmoItemId: () => useGizmoStore.getState().activeGizmo?.itemId,
       isInteractiveDrag: () => {
@@ -912,6 +914,9 @@ const PreviewBase = memo(function PreviewBase({
       onRedraw: () => {
         lastInteractionAtRef.current = performance.now()
         redraw.current?.()
+      },
+      onPreviewCommand: () => {
+        lastInteractionAtRef.current = performance.now()
       },
       log,
       record,

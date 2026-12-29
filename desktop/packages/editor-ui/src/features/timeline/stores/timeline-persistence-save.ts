@@ -564,6 +564,7 @@ export async function saveTimeline(
               JSON.stringify(snapshot),
               coverFrame,
               mediaFiles,
+              { width: Math.max(2, thumbWidth), height: Math.max(2, thumbHeight) },
             )
             if (isSaveSuperseded()) {
               throw new TimelineSaveAbortedError(projectId)

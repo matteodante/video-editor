@@ -12,7 +12,9 @@ import {
 } from './video-preview'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore, useKeyframesStore, useSessionStore, useTransitionsStore } from '@/features/preview/deps/timeline-store'
+import { useCornerPinStore } from '@/features/preview/stores/corner-pin-store'
 import { useGizmoStore } from '@/features/preview/stores/gizmo-store'
+import { buildLivePreviewCommand } from './video-preview-live-command'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
 import { useMarkersStore } from '@/features/timeline/stores/markers-store'
@@ -461,6 +463,330 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
     vpSession.push()
     expect(clearPreviewPatch).toHaveBeenCalledWith('comp-9')
     vpSession.dispose()
+  })
+
+  it('routes interactive drags through typed document.previewCommand without calling buildDocument or document.patch', async () => {
+    useSessionStore.getState().resetSession()
+    useSessionStore.setState({ sessionOpen: true, revision: 3, activeJournalPath: '/tmp/ws/projects/p1/session.journal.ndjson' })
+
+    let dragging = false
+    let dragX = 50
+    const buildDocument = vi.fn(
+      () =>
+        ({
+          schemaVersion: '2.1',
+          metadata: { width: 1920, height: 1080, fps: 30 },
+          timeline: {
+            tracks: [{ id: 't1' }],
+            items: [{ id: 'clip-1', trackId: 't1', from: 0, durationInFrames: 30, type: 'shape', transform: { x: 10 } }],
+            transitions: [],
+            keyframes: [],
+            compositions: [],
+          },
+        }) as unknown as CanonicalProjectDoc,
+    )
+    const previewCommand = vi.fn()
+    const clearPreviewPatch = vi.fn()
+    const patch = vi.fn()
+    const snapshot = vi.fn()
+    const onPreviewCommand = vi.fn()
+    const openEngine = vi.fn(async () => ({
+      frames: 30,
+      width: 640,
+      height: 360,
+      rate: { num: 30, den: 1 },
+      preroll: 2,
+      generation: 1,
+    }))
+    const host = {
+      playback: { play: vi.fn(), stop: vi.fn(), seek: vi.fn() },
+      document: { snapshot, patch, previewCommand, clearPreviewPatch },
+      session: {
+        applyCommand: vi.fn(),
+        undo: vi.fn(),
+        redo: vi.fn(),
+        revision: vi.fn(),
+        projectJson: vi.fn(),
+        saveProject: vi.fn(),
+        openWithJournal: vi.fn(),
+        checkJournal: vi.fn(),
+        recoverJournal: vi.fn(),
+        discardJournal: vi.fn(),
+        onDelta: () => () => {},
+      },
+    } as unknown as HostBridge
+
+    const box: PreviewBox = {
+      width: 640,
+      height: 360,
+      scale: 1,
+      projectWidth: 1920,
+      projectHeight: 1080,
+      projectFps: 30,
+      quality: 1,
+      compositionId: 'comp-9',
+    }
+    const openedRef: { current: OpenedPreviewState | null } = { current: null }
+    const openInFlightRef: { current: Promise<void> | null } = { current: null }
+
+    const vpSession = createPreviewOpenSession({
+      host,
+      box,
+      openEngine,
+      openedRef,
+      openInFlightRef,
+      buildDocument,
+      buildPreviewCommand: () =>
+        dragging
+          ? {
+              command: {
+                op: 'patchItems',
+                composition_id: 'comp-9',
+                patches_json: JSON.stringify([{ id: 'clip-1', livePreview: { transform: { x: dragX } } }]),
+                repair_transitions: false,
+              },
+              draggedAt: { id: 'clip-1', x: dragX, y: 0 },
+            }
+          : null,
+      isTimelineLoading: () => false,
+      getActiveGizmoItemId: () => (dragging ? 'clip-1' : undefined),
+      isInteractiveDrag: () => dragging,
+      getStreamInfoOnOpen: vi.fn(),
+      onRedraw: vi.fn(),
+      onPreviewCommand,
+      log: vi.fn(),
+      record: vi.fn(),
+    })
+
+    vpSession.push()
+    await vi.advanceTimersByTimeAsync(0)
+    buildDocument.mockClear()
+
+    dragging = true
+    dragX = 120
+    vpSession.push()
+    dragX = 180
+    vpSession.push()
+    // Duplicate drag coordinates are deduplicated without extra IPC
+    vpSession.push()
+
+    expect(buildDocument).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
+    expect(previewCommand).toHaveBeenCalledTimes(2)
+    expect(onPreviewCommand).toHaveBeenCalledTimes(2)
+    expect(vpSession.getDraggedAt()).toEqual({ id: 'clip-1', x: 180, y: 0 })
+
+    dragging = false
+    vpSession.push()
+    expect(clearPreviewPatch).toHaveBeenCalledWith('comp-9')
+    expect(buildDocument).not.toHaveBeenCalled()
+    vpSession.dispose()
+  })
+
+  it('refreshes lastSyncedDoc from lastCommittedDoc after previewCommand drag commit so a subsequent transaction drag back to the pre-gizmo value is not dropped', async () => {
+    const makeDocAt = (x: number): CanonicalProjectDoc =>
+      ({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [{ id: 't1' }],
+          items: [{ id: 'clip-1', trackId: 't1', from: 0, durationInFrames: 30, type: 'shape', transform: { x } }],
+          transitions: [],
+          keyframes: [],
+          compositions: [],
+        },
+      }) as unknown as CanonicalProjectDoc
+
+    const initialDoc = makeDocAt(10)
+    const postGizmoDoc = makeDocAt(200)
+    let currentX = 10
+    let gizmoDragging = false
+
+    useSessionStore.getState().resetSession()
+    useSessionStore.setState({
+      sessionOpen: true,
+      revision: 3,
+      lastCommittedDoc: initialDoc,
+      hasPendingBridgeTasks: false,
+      transactionDepth: 0,
+    })
+
+    const previewCommand = vi.fn()
+    const clearPreviewPatch = vi.fn()
+    const patch = vi.fn()
+    const snapshot = vi.fn()
+    const openEngine = vi.fn(async () => ({
+      frames: 30,
+      width: 640,
+      height: 360,
+      rate: { num: 30, den: 1 },
+      preroll: 2,
+      generation: 1,
+    }))
+    const host = {
+      playback: { play: vi.fn(), stop: vi.fn(), seek: vi.fn() },
+      document: { snapshot, patch, previewCommand, clearPreviewPatch },
+      session: {
+        applyCommand: vi.fn(),
+        undo: vi.fn(),
+        redo: vi.fn(),
+        revision: vi.fn(),
+        projectJson: vi.fn(),
+        saveProject: vi.fn(),
+        openWithJournal: vi.fn(),
+        checkJournal: vi.fn(),
+        recoverJournal: vi.fn(),
+        discardJournal: vi.fn(),
+        onDelta: () => () => {},
+      },
+    } as unknown as HostBridge
+
+    const box: PreviewBox = {
+      width: 640,
+      height: 360,
+      scale: 1,
+      projectWidth: 1920,
+      projectHeight: 1080,
+      projectFps: 30,
+      quality: 1,
+    }
+    const openedRef: { current: OpenedPreviewState | null } = { current: null }
+    const openInFlightRef: { current: Promise<void> | null } = { current: null }
+
+    const vpSession = createPreviewOpenSession({
+      host,
+      box,
+      openEngine,
+      openedRef,
+      openInFlightRef,
+      buildDocument: () => makeDocAt(currentX),
+      buildPreviewCommand: () =>
+        gizmoDragging
+          ? {
+              command: {
+                op: 'patchItems',
+                composition_id: null,
+                patches_json: JSON.stringify([{ id: 'clip-1', livePreview: { transform: { x: 200 } } }]),
+                repair_transitions: false,
+              },
+              draggedAt: { id: 'clip-1', x: 200, y: 0 },
+            }
+          : null,
+      isTimelineLoading: () => false,
+      getActiveGizmoItemId: () => (gizmoDragging ? 'clip-1' : undefined),
+      isInteractiveDrag: () => gizmoDragging,
+      getStreamInfoOnOpen: vi.fn(),
+      onRedraw: vi.fn(),
+      log: vi.fn(),
+      record: vi.fn(),
+    })
+
+    // 1. Initial open at x = 10
+    vpSession.push()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(patch).not.toHaveBeenCalled()
+
+    // 2. Gizmo previewCommand drag to x = 200
+    gizmoDragging = true
+    vpSession.push()
+    expect(previewCommand).toHaveBeenCalledTimes(1)
+
+    // 3. Gizmo drag commits x = 200 to Rust session and clears preview patch
+    gizmoDragging = false
+    currentX = 200
+    useSessionStore.setState({ lastCommittedDoc: postGizmoDoc, hasPendingBridgeTasks: false })
+    vpSession.push()
+    expect(clearPreviewPatch).toHaveBeenCalledTimes(1)
+
+    // 4. Properties slider transaction drag back to the pre-gizmo value (x = 10)
+    useSessionStore.setState({ transactionDepth: 1 })
+    currentX = 10
+    vpSession.push()
+
+    expect(patch).toHaveBeenCalledTimes(1)
+    const sentPatch = JSON.parse(patch.mock.calls[0]![0] as string) as {
+      ops: Array<{ op: string; in?: string; value?: { id?: string; transform?: { x?: number } } }>
+    }
+    expect(sentPatch.ops).toHaveLength(1)
+    expect(sentPatch.ops[0]?.op).toBe('upsert')
+    expect(sentPatch.ops[0]?.value?.transform?.x).toBe(10)
+
+    useSessionStore.setState({ transactionDepth: 0 })
+    vpSession.dispose()
+  })
+
+  it('buildLivePreviewCommand merges preview.properties.crop over source.crop for corner-pin reference size', () => {
+    const project: Project = {
+      id: 'proj-pin-crop',
+      name: 'Pin Crop',
+      description: '',
+      duration: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+    }
+    useProjectStore.getState().setCurrentProject(project)
+    const track = makeTrack('t-v1')
+    const item = {
+      id: 'img-1',
+      type: 'image',
+      trackId: 't-v1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'img-1',
+      src: '/tmp/a.png',
+      mediaId: 'm1',
+      sourceWidth: 1000,
+      sourceHeight: 500,
+      transform: { x: 0, y: 0, width: 1000, height: 1000, rotation: 0, opacity: 1 },
+      crop: { left: 0, right: 0, top: 0, bottom: 0 },
+    } as unknown as TimelineItem
+    useItemsStore.getState().setTracks([track])
+    useItemsStore.getState().setItems([item])
+
+    useGizmoStore.setState({
+      activeGizmo: null,
+      previewTransform: null,
+      preview: {
+        'img-1': {
+          properties: { crop: { left: 0.25, right: 0.25, top: 0, bottom: 0, refit: true } },
+        },
+      },
+    })
+    useCornerPinStore.setState({
+      editingItemId: 'img-1',
+      previewCornerPin: {
+        topLeft: [0, 0],
+        topRight: [0, 0],
+        bottomRight: [0, 0],
+        bottomLeft: [0, 0],
+      },
+    })
+
+    const built = buildLivePreviewCommand(null)
+    const fullDoc = buildVideoPreviewDocument()
+    expect(built).not.toBeNull()
+    expect(fullDoc).not.toBeNull()
+    const docItem = (
+      fullDoc!.timeline.items as Array<{
+        id: string
+        cornerPin?: { referenceWidth?: number; referenceHeight?: number }
+      }>
+    ).find((entry) => entry.id === 'img-1')
+    expect(built!.command.op).toBe('patchItems')
+    if (built!.command.op === 'patchItems') {
+      const patches = JSON.parse(built!.command.patches_json) as Array<{
+        id: string
+        cornerPin?: { referenceWidth?: number; referenceHeight?: number }
+      }>
+      // With refit crop (500x500 cropped area fitted into 1000x1000 container -> 2x scale),
+      // reference size is 2000x1000 (not 1000x500 from source.crop) and matches buildVideoPreviewDocument().
+      expect(patches[0]?.cornerPin?.referenceWidth).toBe(2000)
+      expect(patches[0]?.cornerPin?.referenceHeight).toBe(1000)
+      expect(patches[0]?.cornerPin).toEqual(docItem?.cornerPin)
+    }
+
+    useCornerPinStore.setState({ editingItemId: null, previewCornerPin: null })
   })
 })
 

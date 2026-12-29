@@ -630,7 +630,7 @@ async function runExportWorker() {
       '--with-stabilization requires an addon exposing stabilizationMethods()',
     )
     const probe =
-      typeof addon.probeStabilization === 'function' ? addon.probeStabilization(payload.requireStabilization) : null
+      typeof addon.probeStabilization === 'function' ? await addon.probeStabilization(payload.requireStabilization) : null
     assert.ok(probe && probe.status === 'ready', `Input media is not gyro-ready: ${JSON.stringify(probe)}`)
   }
 

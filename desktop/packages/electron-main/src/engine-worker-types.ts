@@ -299,13 +299,16 @@ export interface EngineAddon {
   exportProgress(jobId: string): Record<string, unknown>
   cancelExport(jobId: string): boolean
   stabilizationMethods(): unknown[]
-  probeStabilization(path: string): Record<string, unknown>
+  probeStabilization(path: string): Promise<Record<string, unknown>>
   renderProjectFrame?(
     projectJson: string,
     frame: number,
     outPath: string,
     media?: Record<string, string>,
-  ): { path: string; width: number; height: number; layers: number }
+    requireProviders?: boolean,
+    outputWidth?: number,
+    outputHeight?: number,
+  ): Promise<{ path: string; width: number; height: number; layers: number }>
   collectProjectFiles?(request: {
     projectJson: string
     destinationDir: string
@@ -320,14 +323,14 @@ export interface EngineAddon {
     extraDirs?: string[],
     includeDefaults?: boolean,
     outOfProcess?: boolean,
-  ): Record<string, unknown>
+  ): Promise<Record<string, unknown>>
   probeAudioPlugin?(path: string, format?: string, outOfProcess?: boolean): unknown[]
   computeAudioPdc?(strips: unknown[]): Record<string, unknown>
   scanOfxPlugins?(
     extraDirs?: string[],
     includeDefaults?: boolean,
     outOfProcess?: boolean,
-  ): Record<string, unknown>
+  ): Promise<Record<string, unknown>>
   listOfxPlugins?(): unknown[]
   getOfxPluginParams?(pluginId: string, bundlePath?: string): unknown[]
   reloadOfxPlugin?(instanceId: string): Record<string, unknown>
@@ -361,13 +364,13 @@ export interface EngineAddon {
     format?: string,
     options?: Record<string, unknown>,
   ): Record<string, unknown>
-  syncMulticamAudio?(requestJson: string): string
+  syncMulticamAudio?(requestJson: string): Promise<string>
   syncMulticamTimecode?(requestJson: string): string
   multicamGridHitTest?(layout: string, nx: number, ny: number): number | null
-  trackPoint?(requestJson: string): string
-  trackPlanar?(requestJson: string): string
-  trackMask?(requestJson: string): string
-  solveCameraTrack?(requestJson: string): string
+  trackPoint?(requestJson: string): Promise<string>
+  trackPlanar?(requestJson: string): Promise<string>
+  trackMask?(requestJson: string): Promise<string>
+  solveCameraTrack?(requestJson: string): Promise<string>
   computeGroundPlane?(requestJson: string): string
   rotoModelStatus?(modelsRoot: string): Record<string, unknown>
   rotoInstallModelPart?(modelsRoot: string, fileName: string): void

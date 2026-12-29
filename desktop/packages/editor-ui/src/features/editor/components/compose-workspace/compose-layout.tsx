@@ -69,27 +69,31 @@ export const MotionPreviewArea = memo(function MotionPreviewArea({
   const mainHolder = useCompositionNavigationStore((state) => state.mainHolder)
   const timelineItems = useItemsStore((state) => state.items)
   const selectedItemIds = useSelectionStore((state) => state.selectedItemIds)
-  const currentFrame = usePlaybackStore((state) => state.currentFrame)
+  const playheadCandidateId = usePlaybackStore((state) => {
+    if (timelineItems.length === 0 || selectedItemIds.length > 0) return null
+    const f = state.currentFrame
+    const visual = timelineItems.find(
+      (item) => item.type !== 'audio' && item.from <= f && f < item.from + item.durationInFrames,
+    )
+    if (visual) return visual.id
+    const any = timelineItems.find(
+      (item) => item.from <= f && f < item.from + item.durationInFrames,
+    )
+    return any?.id ?? null
+  })
   const isTimelineLoading = useTimelineSettingsStore((state) => state.isTimelineLoading)
   const candidateClips = useMemo(() => {
     if (timelineItems.length === 0) return []
     const selectedSet = new Set(selectedItemIds)
     const selected = timelineItems.filter((item) => selectedSet.has(item.id))
     if (selected.length > 0) return selected
-    const atPlayhead =
-      timelineItems.find(
-        (item) =>
-          item.type !== 'audio' &&
-          item.from <= currentFrame &&
-          currentFrame < item.from + item.durationInFrames,
-      ) ??
-      timelineItems.find(
-        (item) => item.from <= currentFrame && currentFrame < item.from + item.durationInFrames,
-      )
-    if (atPlayhead) return [atPlayhead]
+    if (playheadCandidateId) {
+      const hit = timelineItems.find((item) => item.id === playheadCandidateId)
+      if (hit) return [hit]
+    }
     const fallback = timelineItems.find((item) => item.type !== 'audio') ?? timelineItems[0]
     return fallback ? [fallback] : []
-  }, [currentFrame, timelineItems, selectedItemIds])
+  }, [playheadCandidateId, timelineItems, selectedItemIds])
   const candidateClipIds = useMemo(
     () => candidateClips.map((item) => item.id),
     [candidateClips],

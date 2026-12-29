@@ -359,7 +359,7 @@ export const PreviewArea = memo(function PreviewArea({
       })
     }
   }, [])
-  const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  const currentFrame = usePlaybackStore((s) => (isMulticamActive ? s.currentFrame : 0))
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
   const activeParticleConfig = useParticleEmitterUiStore((s) =>

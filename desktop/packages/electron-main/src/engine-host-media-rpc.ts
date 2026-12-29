@@ -212,9 +212,17 @@ export class EngineHostMediaRpc extends EngineHostCore {
     projectJson: string,
     frame: number,
     mediaFiles?: Record<string, string>,
+    options?: { readonly width?: number; readonly height?: number },
   ): Promise<string> {
     const res = await this.request(
-      { type: 'renderProjectFrame', projectJson, frame, mediaFiles },
+      {
+        type: 'renderProjectFrame',
+        projectJson,
+        frame,
+        mediaFiles,
+        ...(typeof options?.width === 'number' ? { outputWidth: options.width } : {}),
+        ...(typeof options?.height === 'number' ? { outputHeight: options.height } : {}),
+      },
       60000,
     )
     return String(res.dataUri ?? '')

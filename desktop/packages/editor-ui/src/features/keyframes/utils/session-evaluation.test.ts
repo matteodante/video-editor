@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import type { EvaluatedTransformSnapshot } from '@editor/host-bridge'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { EvaluatedItemAtFrame, EvaluatedTransformSnapshot } from '@editor/host-bridge'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import { resolveItemTransformAtFrame } from '@/infrastructure/composition/frame-scene'
@@ -13,6 +13,8 @@ import {
   getCachedSessionEvaluatedTransform,
   getPropertyKeyframes,
   invalidateSessionEvaluations,
+  observeSessionEvaluationCacheForTest,
+  requestItemsEvaluationBatch,
   resolveKeyframedScalarValue,
   seedSessionEvaluationCacheForTest,
 } from './session-evaluation'
@@ -308,5 +310,64 @@ describe('session-evaluation (#18)', () => {
     resolveDrag2(makeResult(410))
     await flush()
     expect(received).toEqual([120, 340, 410])
+  })
+
+  it('batches multi-select evaluation into one evaluateItemsAtFrame RPC and one store update', async () => {
+    const makeEval = (x: number): EvaluatedItemAtFrame => ({
+      world: { ...baseTransform, x, flipHorizontal: false, flipVertical: false },
+      local: { ...baseTransform, x, flipHorizontal: false, flipVertical: false },
+      properties: { x },
+    })
+
+    const evaluateItemAtFrame = vi.fn()
+    const evaluateItemsAtFrame = vi.fn(async (ids: readonly string[]) => {
+      const out: Record<string, EvaluatedItemAtFrame> = {}
+      ids.forEach((id, idx) => {
+        out[id] = makeEval(100 + idx * 10)
+      })
+      return out
+    })
+
+    let storeUpdates = 0
+    const observer = observeSessionEvaluationCacheForTest(() => {
+      storeUpdates += 1
+    })
+    try {
+      const ids = ['a', 'b', 'c', 'd', 'e', 'a']
+      requestItemsEvaluationBatch(
+        { evaluateItemAtFrame, evaluateItemsAtFrame } as never,
+        null,
+        ids,
+        42,
+        ['x'],
+        'x',
+        observer.generation,
+      )
+      await new Promise((r) => setTimeout(r, 0))
+
+      expect(evaluateItemAtFrame).not.toHaveBeenCalled()
+      expect(evaluateItemsAtFrame).toHaveBeenCalledTimes(1)
+      expect(evaluateItemsAtFrame).toHaveBeenCalledWith(['a', 'b', 'c', 'd', 'e'], 42, ['x'], null)
+      expect(storeUpdates).toBe(1)
+
+      expect(getCachedSessionEvaluatedScalar('a', 'x', 42)).toBe(100)
+      expect(getCachedSessionEvaluatedScalar('e', 'x', 42)).toBe(140)
+
+      // Repeat request for the same frame + props hits the cache without extra RPCs.
+      requestItemsEvaluationBatch(
+        { evaluateItemAtFrame, evaluateItemsAtFrame } as never,
+        null,
+        ['a', 'c', 'e'],
+        42,
+        ['x'],
+        'x',
+        observer.generation,
+      )
+      await new Promise((r) => setTimeout(r, 0))
+      expect(evaluateItemsAtFrame).toHaveBeenCalledTimes(1)
+      expect(storeUpdates).toBe(1)
+    } finally {
+      observer.unsubscribe()
+    }
   })
 })

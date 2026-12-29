@@ -108,6 +108,7 @@ export interface DesktopShellOptions extends LocalPackOptions, OperationPolicy {
   readonly cloudOrigin?: string
   readonly cloudForwardedHeaders?: readonly string[]
   readonly addonPath: string
+  readonly surfaceAddonPath?: string
   readonly ring?: number
   readonly preroll?: number
   readonly mediaMap?: Record<string, string>
@@ -255,6 +256,10 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   }
 
   app.on('before-quit', () => { appShuttingDown = true })
+  app.on('will-quit', () => {
+    appShuttingDown = true
+    liveLog?.close()
+  })
   app.on('child-process-gone', (_e, details) => {
     const released = details.type === 'GPU' ? host?.releaseFramesHeldByGpuProcess() ?? 0 : null
     if (released !== null) liveLog?.write('main', 'gpu_process_gone', { reason: details.reason, exitCode: details.exitCode, released }, 'warn')
@@ -267,9 +272,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     appShuttingDown = true
     disposeShellControllers()
     liveLog?.write('main', 'session.closing')
-    void Promise.resolve(host?.closeAndShutdown()).finally(() => {
+    void Promise.resolve(host?.closeAndShutdown()).finally(async () => {
       liveLog?.write('main', 'session.closed')
-      liveLog?.close()
+      await liveLog?.flushAndClose()
       app.quit()
     })
   })
@@ -293,7 +298,40 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         liveLog?.write(payload.source, payload.event, payload.data, payload.level ?? 'info')
       }
     })
-    const workspaceFs = await (options.openWorkspace ?? openWorkspace)(app, options, liveLog)
+    const sendToMainWin = (channel: string, payload: unknown) => {
+      if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(channel, payload)
+    }
+    const renderQueueStorePath = path.join(app.getPath('userData'), 'render-queue.json')
+    host = new EngineHost({
+      workerScript: options.workerScript,
+      addonPath: options.addonPath,
+      surfaceAddonPath: options.surfaceAddonPath,
+      renderQueueStorePath,
+      getTargetFrame: () => (mainWin && !mainWin.isDestroyed() ? mainWin.webContents.mainFrame : null),
+      onCommandError: (what, message) => {
+        console.error(`[engine] ${what}: ${message}`)
+        liveLog?.write('engine', 'command.error', { what, message }, 'error')
+      },
+      onSendError: () => liveLog?.write('engine', 'frame.send_error', undefined, 'error'),
+      onClosedReport: (report) => {
+        const hasIssue = Boolean(report.failure) || report.gpuErrors > 0 || report.releaseErrors > 0 || report.held > 0
+        liveLog?.write('engine', 'playback.closed_report', { ...report }, hasIssue ? 'warn' : 'info')
+      },
+      onCrash: (info) => {
+        liveLog?.write('worker', 'crash', { ...info }, 'error')
+        reportCrash({ kind: 'engine', reason: 'worker-crashed', exitCode: info.exitCode, detail: 'engine-worker' })
+      },
+      onRecovered: (info) => liveLog?.write('worker', 'recovered', { ...info }, 'info'),
+      onDiag: (source, event, data, level) => liveLog?.write(source, event, data, level),
+      onProxyProgress: (mediaId, progress) => sendToMainWin(MEDIA_PROXY_PROGRESS_CHANNEL, { mediaId, progress }),
+      onCacheStatus: (status) => sendToMainWin(ENGINE_CACHE_STATUS_EVENT_CHANNEL, status),
+      onSessionDelta: (delta) => sendToMainWin(SESSION_DELTA_EVENT_CHANNEL, delta),
+      onSessionRecovered: (event) => sendToMainWin(SESSION_RECOVERED_EVENT_CHANNEL, event),
+      onRenderQueueSnapshot: (snapshot) => sendToMainWin(RENDER_QUEUE_SNAPSHOT_EVENT_CHANNEL, snapshot),
+    })
+    // Overlap engine worker fork, addon load and prewarm with workspace init, BrowserWindow creation and UI load.
+    host.start()
+    const workspacePromise = (options.openWorkspace ?? openWorkspace)(app, options, liveLog)
 
     const { offlineOnly = false, disabledOptionalFeatures = [] } = options
     ipcMain.on(HOST_NETWORK_POLICY_CHANNEL, (event) => {
@@ -306,8 +344,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     const shipped = resolveShippedAi({
       isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, shellDir: path.dirname(options.workerScript),
     })
-    const serveUi = createAppProtocolHandler({ uiDir: options.uiDir, workspaceFs })
-    protocol.handle(options.scheme, offlineOnly ? withLocalModelPacks({ ...options, ...shipped, modelsRoot }, serveUi) : serveUi)
     const allowed = new Set([
       'fileSystem',
       'persistent-storage',
@@ -355,6 +391,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
     })
     mainWin = win
+    const workspaceFs = await workspacePromise
+    const serveUi = createAppProtocolHandler({ uiDir: options.uiDir, workspaceFs })
+    protocol.handle(options.scheme, offlineOnly ? withLocalModelPacks({ ...options, ...shipped, modelsRoot }, serveUi) : serveUi)
     const windowOpenHandler = createWindowOpenHandler({
       appScheme: options.scheme,
       preloadPath: options.preloadPath,
@@ -428,51 +467,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     const openedOnce = new Promise<void>((resolve) => {
       opened = resolve
     })
-
-    const renderQueueStorePath = path.join(app.getPath('userData'), 'render-queue.json')
-    host = new EngineHost({
-      workerScript: options.workerScript,
-      addonPath: options.addonPath,
-      renderQueueStorePath,
-      getTargetFrame: () => (win.isDestroyed() ? null : win.webContents.mainFrame),
-      onCommandError: (what, message) => {
-        console.error(`[engine] ${what}: ${message}`)
-        liveLog?.write('engine', 'command.error', { what, message }, 'error')
-      },
-      onSendError: () => {
-        liveLog?.write('engine', 'frame.send_error', undefined, 'error')
-      },
-      onClosedReport: (report) => {
-        const hasIssue = Boolean(report.failure) || report.gpuErrors > 0 || report.releaseErrors > 0 || report.held > 0
-        liveLog?.write('engine', 'playback.closed_report', { ...report }, hasIssue ? 'warn' : 'info')
-      },
-      onCrash: (info) => {
-        liveLog?.write('worker', 'crash', { ...info }, 'error')
-        reportCrash({ kind: 'engine', reason: 'worker-crashed', exitCode: info.exitCode, detail: 'engine-worker' })
-      },
-      onRecovered: (info) => {
-        liveLog?.write('worker', 'recovered', { ...info }, 'info')
-      },
-      onDiag: (source, event, data, level) => {
-        liveLog?.write(source, event, data, level)
-      },
-      onProxyProgress: (mediaId, progress) => {
-        if (!win.isDestroyed()) win.webContents.send(MEDIA_PROXY_PROGRESS_CHANNEL, { mediaId, progress })
-      },
-      onCacheStatus: (status) => {
-        if (!win.isDestroyed()) win.webContents.send(ENGINE_CACHE_STATUS_EVENT_CHANNEL, status)
-      },
-      onSessionDelta: (delta) => {
-        if (!win.isDestroyed()) win.webContents.send(SESSION_DELTA_EVENT_CHANNEL, delta)
-      },
-      onSessionRecovered: (event) => {
-        if (!win.isDestroyed()) win.webContents.send(SESSION_RECOVERED_EVENT_CHANNEL, event)
-      },
-      onRenderQueueSnapshot: (snapshot) => {
-        if (!win.isDestroyed()) win.webContents.send(RENDER_QUEUE_SNAPSHOT_EVENT_CHANNEL, snapshot)
-      },
-    })
-    host.start()
     registerExtendedBridgeIpc({ ipcMain, policy: options, renderQueueStorePath, getHost: () => host, modelsRoot })
     pluginWindows = new PluginWindowManager({
       createWindow: (winOpts) =>
@@ -780,6 +774,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (details.reason !== 'clean-exit') reportCrash({ kind: 'renderer', reason: details.reason, exitCode: details.exitCode })
       if (process.env.EDITOR_SMOKE === '1') {
         console.error(`[smoke] renderer crashed: ${details.reason}`)
+        liveLog?.close()
         app.exit(1)
       }
     })
@@ -861,7 +856,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       stopWatchdog()
       const report = await host.closeAndShutdown()
       liveLog?.write('main', 'smoke.done', { smokeErrors, report })
-      liveLog?.close()
+      await liveLog?.flushAndClose()
       win.destroy()
       if (smokeErrors.length > 0 || report.threads !== 0 || report.decoders !== 0 || report.leases !== 0) {
         console.error('[smoke] failed:', { smokeErrors, report })

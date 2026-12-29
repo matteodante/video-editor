@@ -27,7 +27,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   const trackerActive = useTrackerStore((s) => s.isActive)
   const cameraTrackerActive = useCameraTrackerStore((s) => s.isActive)
   const { active: isExclusiveCanvasEditorActive } = useExclusiveCanvasEditor()
-  const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  const currentFrame = usePlaybackStore((s) => (cameraTrackerActive ? s.currentFrame : 0))
 
   const coordParams: CoordinateParams | null = useMemo(
     () =>

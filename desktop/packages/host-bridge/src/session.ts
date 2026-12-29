@@ -315,6 +315,13 @@ export interface SessionBridge {
     compositionId?: string | null,
     preview?: EditorCommand,
   ): Promise<EvaluatedItemAtFrame | null>
+  evaluateItemsAtFrame?(
+    itemIds: readonly string[],
+    frame: number,
+    properties?: readonly string[],
+    compositionId?: string | null,
+    preview?: EditorCommand,
+  ): Promise<Record<string, EvaluatedItemAtFrame | null>>
   /** Where the 3D layers, cameras and lights of `frame` are on the canvas, with `preview` applied but not stored. */
   scene3dLayout?(
     frame: number,

@@ -19,11 +19,11 @@ function ensureAudioPluginWindowHost(ctx: WorkerContext): NativeAudioPluginWindo
   return state.audioPluginWindowHost
 }
 
-export function handlePluginsAndVfxMessage(
+export async function handlePluginsAndVfxMessage(
   ctx: WorkerContext,
   msg: Record<string, unknown>,
   reply: WorkerReply,
-): boolean {
+): Promise<boolean> {
   const { addon, state } = ctx
   switch (msg.type) {
     case 'computeShotColorMatch': {
@@ -50,7 +50,7 @@ export function handlePluginsAndVfxMessage(
       const extraDirs = Array.isArray(msg.extraDirs) ? msg.extraDirs.map(String) : undefined
       const includeDefaults = typeof msg.includeDefaults === 'boolean' ? msg.includeDefaults : undefined
       const outOfProcess = typeof msg.outOfProcess === 'boolean' ? msg.outOfProcess : undefined
-      const report = addon.scanAudioPlugins(extraDirs, includeDefaults, outOfProcess)
+      const report = await addon.scanAudioPlugins(extraDirs, includeDefaults, outOfProcess)
       reply({ type: 'scanAudioPluginsResult', report })
       return true
     }
@@ -119,7 +119,7 @@ export function handlePluginsAndVfxMessage(
       const extraDirs = Array.isArray(msg.extraDirs) ? msg.extraDirs.map(String) : undefined
       const includeDefaults = typeof msg.includeDefaults === 'boolean' ? msg.includeDefaults : undefined
       const outOfProcess = typeof msg.outOfProcess === 'boolean' ? msg.outOfProcess : undefined
-      const report = addon.scanOfxPlugins(extraDirs, includeDefaults, outOfProcess)
+      const report = await addon.scanOfxPlugins(extraDirs, includeDefaults, outOfProcess)
       reply({ type: 'scanOfxPluginsResult', report })
       return true
     }
@@ -248,7 +248,7 @@ export function handlePluginsAndVfxMessage(
       if (typeof addon.syncMulticamAudio !== 'function') {
         throw new Error('syncMulticamAudio is not supported by this native addon')
       }
-      const resultJson = addon.syncMulticamAudio(String(msg.requestJson ?? ''))
+      const resultJson = await addon.syncMulticamAudio(String(msg.requestJson ?? ''))
       reply({ type: 'syncMulticamAudioResult', result: JSON.parse(resultJson) })
       return true
     }
@@ -276,7 +276,7 @@ export function handlePluginsAndVfxMessage(
       if (typeof addon.trackPoint !== 'function') {
         throw new Error('trackPoint is not supported by this native addon')
       }
-      const curveJson = addon.trackPoint(String(msg.requestJson ?? ''))
+      const curveJson = await addon.trackPoint(String(msg.requestJson ?? ''))
       reply({ type: 'trackPointResult', curve: JSON.parse(curveJson) })
       return true
     }
@@ -284,7 +284,7 @@ export function handlePluginsAndVfxMessage(
       if (typeof addon.trackPlanar !== 'function') {
         throw new Error('trackPlanar is not supported by this native addon')
       }
-      const curveJson = addon.trackPlanar(String(msg.requestJson ?? ''))
+      const curveJson = await addon.trackPlanar(String(msg.requestJson ?? ''))
       reply({ type: 'trackPlanarResult', curve: JSON.parse(curveJson) })
       return true
     }
@@ -292,7 +292,7 @@ export function handlePluginsAndVfxMessage(
       if (typeof addon.trackMask !== 'function') {
         throw new Error('trackMask is not supported by this native addon')
       }
-      const curveJson = addon.trackMask(String(msg.requestJson ?? ''))
+      const curveJson = await addon.trackMask(String(msg.requestJson ?? ''))
       reply({ type: 'trackMaskResult', curve: JSON.parse(curveJson) })
       return true
     }
@@ -300,7 +300,7 @@ export function handlePluginsAndVfxMessage(
       if (typeof addon.solveCameraTrack !== 'function') {
         throw new Error('solveCameraTrack is not supported by this native addon')
       }
-      const solveJson = addon.solveCameraTrack(String(msg.requestJson ?? ''))
+      const solveJson = await addon.solveCameraTrack(String(msg.requestJson ?? ''))
       reply({ type: 'solveCameraTrackResult', result: JSON.parse(solveJson) })
       return true
     }

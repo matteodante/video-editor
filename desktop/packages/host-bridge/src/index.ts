@@ -864,9 +864,8 @@ export interface MediaPipelineBridge {
   setPreviewProxies(proxies: Record<string, string>): Promise<void>
   extractWaveform?(absPath: string, samplesPerSecond?: number): Promise<MediaWaveformResult>
   renderProjectFrame?(
-    projectJson: string,
-    frame: number,
-    mediaFiles?: Record<string, string>,
+    projectJson: string, frame: number, mediaFiles?: Record<string, string>,
+    options?: { readonly width?: number; readonly height?: number },
   ): Promise<string>
 }
 

@@ -32,7 +32,36 @@ export type SessionPatchOp =
   | { op: 'remove'; in: string; id: string; composition?: string }
   | { op: 'set'; key: 'metadata' | 'tracks' | 'masterBusDb' | 'busAudioEq'; value: unknown }
 
-const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameValue(a[i], b[i])) return false
+    }
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const recA = a as Record<string, unknown>
+  const recB = b as Record<string, unknown>
+  const keysA = Object.keys(recA)
+  let definedA = 0
+  for (let i = 0; i < keysA.length; i += 1) {
+    const k = keysA[i]!
+    const va = recA[k]
+    if (va === undefined) continue
+    definedA += 1
+    if (!Object.prototype.hasOwnProperty.call(recB, k) || !sameValue(va, recB[k])) return false
+  }
+  const keysB = Object.keys(recB)
+  let definedB = 0
+  for (let i = 0; i < keysB.length; i += 1) {
+    if (recB[keysB[i]!] !== undefined) definedB += 1
+  }
+  return definedA === definedB
+}
 
 function collectionOps(
   name: string,

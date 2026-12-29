@@ -558,6 +558,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         askSession<ExpressionReport | null>({ op: 'report', itemId, property, frame, compositionId: compositionId ?? null }),
       evaluateItemAtFrame: (itemId: string, frame: number, properties?: readonly string[], compositionId?: string | null, preview?: EditorCommand) =>
         askSession<EvaluatedItemAtFrame | null>({ op: 'evaluateItem', itemId, frame, properties: properties ?? [], compositionId: compositionId ?? null, ...(preview ? { preview } : {}) }),
+      evaluateItemsAtFrame: (itemIds: readonly string[], frame: number, properties?: readonly string[], compositionId?: string | null, preview?: EditorCommand) =>
+        askSession<Record<string, EvaluatedItemAtFrame | null>>({ op: 'evaluateItems', itemIds: [...itemIds], frame, properties: properties ?? [], compositionId: compositionId ?? null, ...(preview ? { preview } : {}) }),
       scene3dLayout: (
         frame: number,
         view: Pick<CameraViewOptions, 'viewPreset' | 'customOrbit'>,
@@ -827,13 +829,15 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(MEDIA_PROXY_SET_PREVIEW_CHANNEL, proxies) as Promise<void>,
       extractWaveform: (absPath: string, samplesPerSecond?: number) =>
         ipcRenderer.invoke(MEDIA_WAVEFORM_CHANNEL, absPath, samplesPerSecond) as Promise<MediaWaveformResult>,
-      renderProjectFrame: (projectJson: string, frame: number, mediaFiles?: Record<string, string>) =>
-        ipcRenderer.invoke(
-          MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
-          projectJson,
-          frame,
-          mediaFiles,
-        ) as Promise<string>,
+      renderProjectFrame: (
+        projectJson: string,
+        frame: number,
+        mediaFiles?: Record<string, string>,
+        options?: { readonly width?: number; readonly height?: number },
+      ) =>
+        (options
+          ? ipcRenderer.invoke(MEDIA_RENDER_PROJECT_FRAME_CHANNEL, projectJson, frame, mediaFiles, options)
+          : ipcRenderer.invoke(MEDIA_RENDER_PROJECT_FRAME_CHANNEL, projectJson, frame, mediaFiles)) as Promise<string>,
     },
     audio: {
       setMonitor: (volume: number, muted: boolean) =>

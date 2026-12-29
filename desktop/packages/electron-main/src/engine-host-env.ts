@@ -11,6 +11,37 @@ import type {
 import fs from 'node:fs'
 import path from 'node:path'
 
+export const SURFACE_TABLE_ADDON_FILENAME = 'editor_surface_table.node'
+
+/**
+ * Resolves the minimal `SurfaceTable` native addon for the Electron main process so main never
+ * has to `dlopen` the full 50–66 MB engine addon (wgpu/FFmpeg/OCIO/ONNX/Vello). Falls back to
+ * `addonPath` when the split surface addon is absent (e.g. unit tests or older local builds).
+ */
+export function resolveSurfaceAddonPath(
+  addonPath: string,
+  explicitSurfaceAddonPath?: string,
+  options?: {
+    env?: NodeJS.ProcessEnv
+    platform?: NodeJS.Platform
+    existsSync?: (p: string) => boolean
+  },
+): string {
+  const platform = options?.platform ?? process.platform
+  const pathApi = platform === 'win32' ? path.win32 : path.posix
+  const env = options?.env ?? process.env
+  const fileExists = options?.existsSync ?? fs.existsSync
+  const candidates = [
+    explicitSurfaceAddonPath?.trim(),
+    env.EDITOR_SURFACE_ADDON?.trim(),
+    pathApi.join(pathApi.dirname(addonPath), SURFACE_TABLE_ADDON_FILENAME),
+  ].filter((p): p is string => Boolean(p && p.length > 0))
+  for (const candidate of candidates) {
+    if (fileExists(candidate)) return candidate
+  }
+  return addonPath
+}
+
 const WINDOWS_RUNTIME_DLLS = ['avcodec-63.dll', 'dxcompiler.dll'] as const
 
 /**
@@ -213,6 +244,8 @@ export interface EngineFrameTiming {
 export interface EngineHostOptions {
   workerScript: string
   addonPath: string
+  /** Optional minimal N-API addon exporting `SurfaceTable` for Electron main (falls back to `addonPath`). */
+  surfaceAddonPath?: string
   getTargetFrame: () => WebFrameMain | null
   onFrameDelivered?: (timing: EngineFrameTiming) => void
   onCommandError?: (what: string, message: string) => void

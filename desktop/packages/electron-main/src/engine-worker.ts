@@ -37,7 +37,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
       handlePlaybackMessage(ctx, msg, reply) ||
       handleSessionMessage(ctx, msg, reply) ||
       (await handleMediaAndExportMessage(ctx, msg, reply)) ||
-      handlePluginsAndVfxMessage(ctx, msg, reply)
+      (await handlePluginsAndVfxMessage(ctx, msg, reply))
     if (!handled) {
       throw new Error(`unknown engine worker message: ${String(msg.type)}`)
     }

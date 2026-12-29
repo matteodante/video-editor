@@ -283,6 +283,24 @@ export class WorkspaceFs {
   private readonly writeQueues = new Map<string, Promise<void>>()
   private config: WorkspaceConfigFile | null = null
   private initPromise: Promise<void> | null = null
+  private backgroundInit: Promise<void> | null = null
+
+  trackBackgroundInit(task: Promise<void>): void {
+    const prev = this.backgroundInit
+    const combined = (prev ? prev.then(() => task, () => task) : task).then(
+      () => undefined,
+      () => undefined,
+    )
+    this.backgroundInit = combined
+    void combined.finally(() => {
+      if (this.backgroundInit === combined) this.backgroundInit = null
+    })
+  }
+
+  private async ensureReadyForRead(): Promise<void> {
+    await this.ensureInitialized()
+    if (this.backgroundInit) await this.backgroundInit
+  }
 
   constructor(options: WorkspaceFsOptions) {
     this.userDataDir = path.resolve(options.userDataDir)
@@ -422,7 +440,7 @@ export class WorkspaceFs {
   }
 
   async readBytes(relPath: string): Promise<Uint8Array> {
-    await this.ensureInitialized()
+    await this.ensureReadyForRead()
     const abs = this.resolveInside(relPath)
     const buf = await fs.readFile(abs)
     this.registerAllowedMedia(abs)
@@ -430,7 +448,7 @@ export class WorkspaceFs {
   }
 
   async readText(relPath: string, options?: { readonly backupDir?: string }): Promise<string> {
-    await this.ensureInitialized()
+    await this.ensureReadyForRead()
     const abs = this.resolveInside(relPath)
     try {
       const text = await fs.readFile(abs, 'utf8')
@@ -572,7 +590,7 @@ export class WorkspaceFs {
   }
 
   async stat(relPath: string): Promise<WorkspaceEntryStat> {
-    await this.ensureInitialized()
+    await this.ensureReadyForRead()
     const abs = this.resolveInside(relPath)
     try {
       const s = await fs.stat(abs)
@@ -589,7 +607,7 @@ export class WorkspaceFs {
   }
 
   async list(relPath: string): Promise<readonly WorkspaceDirEntry[]> {
-    await this.ensureInitialized()
+    await this.ensureReadyForRead()
     const abs = this.resolveInside(relPath)
     try {
       const entries = await fs.readdir(abs, { withFileTypes: true })

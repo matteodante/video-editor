@@ -85,4 +85,89 @@ describe('LiveLog', () => {
     expect(parsedActive.some((r) => r.ev === 'log.rotated')).toBe(true)
     expect(parsedActive[parsedActive.length - 1]?.ev).toBe('after_rotate')
   })
+
+  it('buffers writes asynchronously and preserves every line on flushAndClose()', async () => {
+    const dir = makeTempDir()
+    const log = new LiveLog({ dir, flushIntervalMs: 5 })
+    for (let i = 0; i < 200; i += 1) {
+      log.write('engine', 'frame.delivered', { n: i })
+    }
+    // Wait for async background flush to start/complete, then append more lines and close cleanly.
+    await new Promise((r) => setTimeout(r, 25))
+    for (let i = 200; i < 250; i += 1) {
+      log.write('engine', 'frame.delivered', { n: i })
+    }
+    await log.flushAndClose()
+
+    const lines = readFileSync(log.filePath, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(250)
+    const first = JSON.parse(lines[0]!) as { d?: { n?: number } }
+    const last = JSON.parse(lines[249]!) as { d?: { n?: number } }
+    expect(first.d?.n).toBe(0)
+    expect(last.d?.n).toBe(249)
+  })
+
+  it('caps queued bytes under a burst and emits a log.dropped summary record', () => {
+    const dir = makeTempDir()
+    const log = new LiveLog({ dir, maxQueuedBytes: 1024, flushIntervalMs: 5000 })
+    const payload = { blob: 'a'.repeat(120) }
+    for (let i = 0; i < 40; i += 1) {
+      log.write('engine', 'storm', { ...payload, i })
+    }
+    log.close()
+
+    const lines = readFileSync(log.filePath, 'utf8').trim().split('\n')
+    const parsed = lines.map((line) => JSON.parse(line) as { ev?: string; d?: { dropped?: number } })
+    const stormLines = parsed.filter((r) => r.ev === 'storm')
+    const droppedLine = parsed.find((r) => r.ev === 'log.dropped')
+
+    expect(stormLines.length).toBeGreaterThan(0)
+    expect(stormLines.length).toBeLessThan(15)
+    expect(droppedLine).toBeDefined()
+    expect(droppedLine?.d?.dropped).toBe(40 - stormLines.length)
+  })
+
+  it('synchronously flushes pending async writes on close() before flush timer or immediate fires', () => {
+    const dir = makeTempDir()
+    const log = new LiveLog({ dir, flushIntervalMs: 10_000 })
+    log.write('main', 'pending.one', { seq: 1 })
+    log.write('renderer', 'render_process_gone', { reason: 'crashed', exitCode: 11 }, 'error')
+
+    // Writes are still buffered in the async queue prior to close().
+    expect(readFileSync(log.filePath, 'utf8')).toBe('')
+
+    log.close()
+
+    // Synchronously flushed to disk with no await needed.
+    const lines = readFileSync(log.filePath, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(2)
+    expect((JSON.parse(lines[0]!) as { ev?: string }).ev).toBe('pending.one')
+    expect((JSON.parse(lines[1]!) as { ev?: string; level?: string }).ev).toBe('render_process_gone')
+    expect((JSON.parse(lines[1]!) as { level?: string }).level).toBe('error')
+  })
+
+  it('synchronously flushes newly queued crash lines on close() even when an async write is already in flight', async () => {
+    const dir = makeTempDir()
+    const log = new LiveLog({ dir, flushIntervalMs: 1 })
+    const chunk = 'b'.repeat(512)
+    for (let i = 0; i < 40; i += 1) {
+      log.write('engine', 'burst', { chunk, i })
+    }
+    // Let setImmediate start the async writeAsync call so inFlight can be active.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    log.write('renderer', 'render_process_gone', { reason: 'oom', exitCode: 137 }, 'error')
+    log.close()
+
+    // Crash line must already be on disk synchronously before returning from close().
+    const immediateContent = readFileSync(log.filePath, 'utf8')
+    const immediateParsed = immediateContent
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { ev?: string })
+    expect(immediateParsed.some((r) => r.ev === 'render_process_gone')).toBe(true)
+
+    // Allow any in-flight callback to settle cleanly before temp dir cleanup.
+    await log.flushAndClose()
+  })
 })

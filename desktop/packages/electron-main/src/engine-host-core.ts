@@ -12,6 +12,7 @@ import {
   DEFAULT_STARTUP_TIMEOUT_MS,
   ensureWindowsAddonRuntimeEnv,
   resolvePluginWorkerBinEnv,
+  resolveSurfaceAddonPath,
   STABLE_WORKER_MS,
   type EngineClosedReport,
   type EngineCounts,
@@ -58,8 +59,9 @@ export class EngineHostCore {
   constructor(options: EngineHostOptions) {
     this.options = options
     ensureWindowsAddonRuntimeEnv(options.addonPath)
+    const surfaceAddonPath = resolveSurfaceAddonPath(options.addonPath, options.surfaceAddonPath)
     const callerRef = typeof __filename === 'string' ? __filename : import.meta.url
-    const addon = createRequire(callerRef)(options.addonPath) as MainAddon
+    const addon = createRequire(callerRef)(surfaceAddonPath) as MainAddon
     this.SurfaceTableCtor = addon.SurfaceTable
   }
 

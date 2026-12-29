@@ -27,6 +27,10 @@ interface SessionEvaluationCacheState {
   generation: number
   byKey: Record<string, EvaluatedItemAtFrame>
   setEvaluated: (key: string, value: EvaluatedItemAtFrame, requestedProps?: readonly string[]) => void
+  setEvaluatedBatch: (
+    entries: readonly { readonly key: string; readonly value: EvaluatedItemAtFrame }[],
+    requestedProps?: readonly string[],
+  ) => void
   bumpRevision: (revision: number) => void
   invalidate: () => void
   clear: () => void
@@ -90,6 +94,40 @@ const useSessionEvaluationStore = create<SessionEvaluationCacheState>((set) => (
       }
       return { byKey: next }
     }),
+  setEvaluatedBatch: (entries, requestedProps) => {
+    if (entries.length === 0) return
+    set((state) => {
+      const next = { ...state.byKey }
+      for (const { key, value } of entries) {
+        const prev = next[key]
+        next[key] = prev
+          ? {
+              world: value.world ?? prev.world,
+              local: value.local ?? prev.local,
+              properties: { ...prev.properties, ...value.properties },
+            }
+          : value
+        if (requestedProps && requestedProps.length > 0) {
+          let seen = evaluatedPropsByKey.get(key)
+          if (!seen) {
+            seen = new Set<string>()
+            evaluatedPropsByKey.set(key, seen)
+          }
+          for (const prop of requestedProps) {
+            seen.add(prop)
+          }
+        }
+      }
+      const keys = Object.keys(next)
+      let excess = keys.length - MAX_CACHE_ENTRIES
+      for (let i = 0; i < keys.length && excess > 0; i += 1, excess -= 1) {
+        const evicted = keys[i]!
+        delete next[evicted]
+        evaluatedPropsByKey.delete(evicted)
+      }
+      return { byKey: next }
+    })
+  },
   bumpRevision: (revision) => {
     resetRequestTracking()
     set((state) => ({
@@ -163,6 +201,60 @@ function requestItemEvaluation(
       },
       () => {
         inFlightRequests.delete(flightKey)
+      },
+    )
+}
+
+export function requestItemsEvaluationBatch(
+  session: NonNullable<ReturnType<typeof getHostBridge>>['session'],
+  compositionId: string | null | undefined,
+  itemIds: readonly string[],
+  frame: number,
+  props: readonly string[] | undefined,
+  propListKey: string,
+  reqGeneration: number,
+): void {
+  const missing: Array<{ itemId: string; key: string; flightKey: string }> = []
+  const seenIds = new Set<string>()
+  for (const itemId of itemIds) {
+    if (!itemId || seenIds.has(itemId)) continue
+    seenIds.add(itemId)
+    const key = cacheKey(compositionId, itemId, frame)
+    if (hasEvaluatedProps(key, props)) continue
+    const flightKey = `${reqGeneration}\u0000${key}\u0000${propListKey}`
+    if (inFlightRequests.has(flightKey)) continue
+    missing.push({ itemId, key, flightKey })
+  }
+  if (missing.length === 0) return
+  if (missing.length === 1 || !session?.evaluateItemsAtFrame) {
+    for (const item of missing) {
+      requestItemEvaluation(session, compositionId, item.itemId, frame, props, propListKey, reqGeneration)
+    }
+    return
+  }
+  for (const item of missing) inFlightRequests.add(item.flightKey)
+  void session
+    .evaluateItemsAtFrame(
+      missing.map((m) => m.itemId),
+      frame,
+      props ? [...props] : undefined,
+      compositionId,
+    )
+    .then(
+      (evaluatedMap) => {
+        for (const item of missing) inFlightRequests.delete(item.flightKey)
+        if (!evaluatedMap) return
+        const current = useSessionEvaluationStore.getState()
+        if (current.generation !== reqGeneration) return
+        const batch: Array<{ key: string; value: EvaluatedItemAtFrame }> = []
+        for (const item of missing) {
+          const val = evaluatedMap[item.itemId]
+          if (val) batch.push({ key: item.key, value: val })
+        }
+        current.setEvaluatedBatch(batch, props)
+      },
+      () => {
+        for (const item of missing) inFlightRequests.delete(item.flightKey)
       },
     )
 }
@@ -405,7 +497,7 @@ export function useSessionEvaluatedItems(
   properties?: readonly string[],
 ): ReadonlyMap<string, EvaluatedItemAtFrame> {
   const session = getHostBridge()?.session
-  const canEvaluate = Boolean(session?.evaluateItemAtFrame)
+  const canEvaluate = Boolean(session?.evaluateItemsAtFrame || session?.evaluateItemAtFrame)
   const compositionId = getActiveCompositionId()
   const generation = useSessionEvaluationStore((s) => s.generation)
   const idsKey = itemIds.join('\u0000')
@@ -422,12 +514,10 @@ export function useSessionEvaluatedItems(
   }, [session])
 
   useEffect(() => {
-    if (!canEvaluate || !idsKey || !session?.evaluateItemAtFrame) return
+    if (!canEvaluate || !idsKey || !session) return
     const ids = idsKey.split('\u0000')
     const props = propListKey ? propListKey.split('\u0000') : undefined
-    for (const itemId of ids) {
-      requestItemEvaluation(session, compositionId, itemId, frame, props, propListKey, generation)
-    }
+    requestItemsEvaluationBatch(session, compositionId, ids, frame, props, propListKey, generation)
   }, [canEvaluate, compositionId, frame, generation, idsKey, propListKey, session])
 
   return useMemo(() => {
@@ -454,6 +544,17 @@ export function seedSessionEvaluationCacheForTest(
   compositionId: string | null = null,
 ): void {
   useSessionEvaluationStore.getState().setEvaluated(cacheKey(compositionId, itemId, frame), value)
+}
+
+/** Test-only helper to observe cache store updates and read current generation. */
+export function observeSessionEvaluationCacheForTest(listener: () => void): {
+  readonly generation: number
+  readonly unsubscribe: () => void
+} {
+  return {
+    generation: useSessionEvaluationStore.getState().generation,
+    unsubscribe: useSessionEvaluationStore.subscribe(listener),
+  }
 }
 
 /** Clears cached session evaluations (used in unit tests). */

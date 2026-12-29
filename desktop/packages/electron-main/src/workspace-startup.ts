@@ -37,12 +37,15 @@ export async function openWorkspace(
     app.isPackaged ? path.join(process.resourcesPath, 'examples') : options.developmentExamples,
   )
   if (activePath && examplesDir) {
-    try {
-      const added = await installExampleProjects({ examplesDir, workspaceDir: activePath, userDataDir })
-      if (added.length > 0) log.write('main', 'examples.installed', { added })
-    } catch (error) {
-      log.write('main', 'examples.error', { message: String(error) }, 'warn')
-    }
+    workspace.trackBackgroundInit(
+      installExampleProjects({ examplesDir, workspaceDir: activePath, userDataDir })
+        .then((added) => {
+          if (added.length > 0) log.write('main', 'examples.installed', { added })
+        })
+        .catch((error) => {
+          log.write('main', 'examples.error', { message: String(error) }, 'warn')
+        }),
+    )
   }
   return workspace
 }

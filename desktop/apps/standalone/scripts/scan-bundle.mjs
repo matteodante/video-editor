@@ -4,7 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const OWN_BINARIES =
-  /^(editor_bridge\.node|editor(\.exe)?|editor-audio-worker(\.exe)?|editor-ofx-worker(\.exe)?|libeditor_addon\.dylib)$/
+  /^(editor_bridge\.node|editor_surface_table\.node|editor(\.exe)?|editor-audio-worker(\.exe)?|editor-ofx-worker(\.exe)?|libeditor_addon\.dylib)$/
 
 function buildNeedles(repoRoot, extra = []) {
   const needles = new Map()

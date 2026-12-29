@@ -1362,6 +1362,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor-surface-table"
+version = "0.0.0"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+]
+
+[[package]]
 name = "editor-text"
 version = "0.0.0"
 dependencies = [

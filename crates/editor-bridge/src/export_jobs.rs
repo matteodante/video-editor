@@ -507,31 +507,50 @@ pub fn stabilization_methods() -> Result<Vec<SmoothingMethodJs>> {
         .collect())
 }
 
+pub struct ProbeStabilizationTask {
+    path: String,
+}
+
+impl Task for ProbeStabilizationTask {
+    type Output = StabilizationProbeJs;
+    type JsValue = StabilizationProbeJs;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let Some(inspector) = registered_stabilization_inspector() else {
+            return Ok(StabilizationProbeJs {
+                status: "unsupported".to_string(),
+                error: Some("Stabilization is not loaded in this build".to_string()),
+                lens_name: None,
+                lens_profile_json: None,
+                frame_count: 0,
+                input_width: 0,
+                input_height: 0,
+                fps: 0.0,
+            });
+        };
+        let info = inspector
+            .probe_clip(Path::new(&self.path))
+            .map_err(reason)?;
+        Ok(StabilizationProbeJs {
+            status: info.status,
+            error: info.error,
+            lens_name: info.lens_name,
+            lens_profile_json: info.lens_profile_json,
+            frame_count: info.frame_count,
+            input_width: info.input_width,
+            input_height: info.input_height,
+            fps: info.fps,
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
 #[napi]
-pub fn probe_stabilization(path: String) -> Result<StabilizationProbeJs> {
-    let Some(inspector) = registered_stabilization_inspector() else {
-        return Ok(StabilizationProbeJs {
-            status: "unsupported".to_string(),
-            error: Some("Stabilization is not loaded in this build".to_string()),
-            lens_name: None,
-            lens_profile_json: None,
-            frame_count: 0,
-            input_width: 0,
-            input_height: 0,
-            fps: 0.0,
-        });
-    };
-    let info = inspector.probe_clip(Path::new(&path)).map_err(reason)?;
-    Ok(StabilizationProbeJs {
-        status: info.status,
-        error: info.error,
-        lens_name: info.lens_name,
-        lens_profile_json: info.lens_profile_json,
-        frame_count: info.frame_count,
-        input_width: info.input_width,
-        input_height: info.input_height,
-        fps: info.fps,
-    })
+pub fn probe_stabilization(path: String) -> AsyncTask<ProbeStabilizationTask> {
+    AsyncTask::new(ProbeStabilizationTask { path })
 }
 
 #[cfg(test)]

@@ -1,0 +1,23 @@
+[package]
+name = "editor-surface-table"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+description = "Minimal N-API SurfaceTable addon for Electron main process (zero wgpu/FFmpeg deps)"
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+napi = { workspace = true, default-features = false, features = ["napi4"] }
+napi-derive.workspace = true
+
+[build-dependencies]
+napi-build = "2"
+
+[lints]
+workspace = true

@@ -573,7 +573,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
     const createdDirs: string[] = []
     let shouldFailRender = false
     const mockAddon = {
-      renderProjectFrame: vi.fn((_json: string, _frame: number, outPath: string) => {
+      renderProjectFrame: vi.fn(async (_json: string, _frame: number, outPath: string) => {
         createdDirs.push(path.dirname(outPath))
         if (shouldFailRender) throw new Error('render boom')
         const fsSync = require('node:fs')
@@ -701,6 +701,17 @@ describe('engine-worker renderProjectFrame & preload', () => {
         '{"timeline":{}}',
         9,
         { m1: '/tmp/a.mp4' },
+      )
+      await bridge.media?.renderProjectFrame?.('{"timeline":{}}', 9, { m1: '/tmp/a.mp4' }, {
+        width: 320,
+        height: 180,
+      })
+      expect(invoke).toHaveBeenCalledWith(
+        MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
+        '{"timeline":{}}',
+        9,
+        { m1: '/tmp/a.mp4' },
+        { width: 320, height: 180 },
       )
     } finally {
       vi.doUnmock('electron')

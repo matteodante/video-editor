@@ -474,9 +474,15 @@ export function registerMediaIpc(options: { policy?: OperationPolicy
 
   ipcMain.handle(
     MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
-    async (_e, projectJson: string, frame: number, mediaFiles?: Record<string, string>): Promise<string> => {
+    async (
+      _e,
+      projectJson: string,
+      frame: number,
+      mediaFiles?: Record<string, string>,
+      renderOptions?: { readonly width?: number; readonly height?: number },
+    ): Promise<string> => {
       await authorize(options.policy ?? {}, 'export')
-      return requireHost().renderProjectFrame(projectJson, frame, mediaFiles)
+      return requireHost().renderProjectFrame(projectJson, frame, mediaFiles, renderOptions)
     },
   )
 

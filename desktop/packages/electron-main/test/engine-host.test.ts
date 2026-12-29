@@ -100,6 +100,7 @@ import {
   EngineHost,
   ensureWindowsAddonRuntimeEnv,
   resolvePluginWorkerBinEnv,
+  resolveSurfaceAddonPath,
   type EngineOpenParams,
 } from '../src/engine-host'
 import { handleSessionMessage } from '../src/engine-worker-session'
@@ -2183,5 +2184,55 @@ describe('EngineHost media viewers', () => {
       redoDepth: 1,
       compositionDepths: { 'comp-b': { undoDepth: 3, redoDepth: 1 } },
     })
+  })
+
+  it('resolves minimal SurfaceTable addon in order: explicit -> env -> sibling -> fallback', () => {
+    const existing = new Set<string>([
+      '/opt/explicit/editor_surface_table.node',
+      '/opt/env/editor_surface_table.node',
+      '/app/dist/editor_surface_table.node',
+      'C:\\App\\dist\\editor_surface_table.node',
+    ])
+    const existsSync = (p: string) => existing.has(p)
+
+    expect(
+      resolveSurfaceAddonPath('/app/dist/editor_bridge.node', '/opt/explicit/editor_surface_table.node', {
+        env: { EDITOR_SURFACE_ADDON: '/opt/env/editor_surface_table.node' },
+        platform: 'darwin',
+        existsSync,
+      }),
+    ).toBe('/opt/explicit/editor_surface_table.node')
+
+    expect(
+      resolveSurfaceAddonPath('/app/dist/editor_bridge.node', '/missing/explicit.node', {
+        env: { EDITOR_SURFACE_ADDON: '/opt/env/editor_surface_table.node' },
+        platform: 'darwin',
+        existsSync,
+      }),
+    ).toBe('/opt/env/editor_surface_table.node')
+
+    expect(
+      resolveSurfaceAddonPath('/app/dist/editor_bridge.node', undefined, {
+        env: {},
+        platform: 'darwin',
+        existsSync,
+      }),
+    ).toBe('/app/dist/editor_surface_table.node')
+
+    expect(
+      resolveSurfaceAddonPath('C:\\App\\dist\\editor_bridge.node', undefined, {
+        env: {},
+        platform: 'win32',
+        existsSync,
+      }),
+    ).toBe('C:\\App\\dist\\editor_surface_table.node')
+
+    expect(
+      resolveSurfaceAddonPath('/no-sibling/editor_bridge.node', undefined, {
+        env: {},
+        platform: 'darwin',
+        existsSync,
+      }),
+    ).toBe('/no-sibling/editor_bridge.node')
   })
 })

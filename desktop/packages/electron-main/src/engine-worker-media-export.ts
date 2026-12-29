@@ -5,6 +5,40 @@ import path from 'node:path'
 import type { NativeRenderQueue, WorkerContext, WorkerReply } from './engine-worker-types'
 
 const RENDER_QUEUE_SIDECARS_FILENAME = 'render-queue-sidecars.json'
+const MAX_RENDER_FRAME_DIMENSION = 16384
+
+function parseRenderOutputDimensions(
+  rawWidth: unknown,
+  rawHeight: unknown,
+): { width: number; height: number } | undefined {
+  const hasWidth = rawWidth !== undefined && rawWidth !== null
+  const hasHeight = rawHeight !== undefined && rawHeight !== null
+  if (!hasWidth && !hasHeight) return undefined
+  if (!hasWidth || !hasHeight) {
+    throw new Error(
+      'renderProjectFrame: outputWidth and outputHeight must either both be provided or both be omitted',
+    )
+  }
+  if (
+    typeof rawWidth !== 'number' ||
+    typeof rawHeight !== 'number' ||
+    !Number.isFinite(rawWidth) ||
+    !Number.isFinite(rawHeight)
+  ) {
+    throw new Error('renderProjectFrame: outputWidth and outputHeight must be finite numbers')
+  }
+  if (
+    rawWidth < 2 ||
+    rawHeight < 2 ||
+    rawWidth > MAX_RENDER_FRAME_DIMENSION ||
+    rawHeight > MAX_RENDER_FRAME_DIMENSION
+  ) {
+    throw new Error(
+      `renderProjectFrame: outputWidth (${rawWidth}) and outputHeight (${rawHeight}) must be between 2 and ${MAX_RENDER_FRAME_DIMENSION}`,
+    )
+  }
+  return { width: Math.round(rawWidth), height: Math.round(rawHeight) }
+}
 
 function sidecarManifestPathFor(storePath: string): string {
   return path.join(path.dirname(path.resolve(storePath)), RENDER_QUEUE_SIDECARS_FILENAME)
@@ -369,7 +403,7 @@ export async function handleMediaAndExportMessage(
     case 'probeStabilization':
       reply({
         type: 'probeStabilizationResult',
-        result: addon.probeStabilization(String(msg.path ?? '')),
+        result: await addon.probeStabilization(String(msg.path ?? '')),
       })
       return true
     case 'renderProjectFrame': {
@@ -383,10 +417,23 @@ export async function handleMediaAndExportMessage(
         msg.mediaFiles && typeof msg.mediaFiles === 'object'
           ? (msg.mediaFiles as Record<string, string>)
           : undefined
+      const outputDims = parseRenderOutputDimensions(msg.outputWidth, msg.outputHeight)
       const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-project-frame-'))
       const outPath = path.join(tmpDir, 'frame.png')
       try {
-        addon.renderProjectFrame(projectJson, frame, outPath, mediaFiles)
+        if (outputDims !== undefined) {
+          await addon.renderProjectFrame(
+            projectJson,
+            frame,
+            outPath,
+            mediaFiles,
+            false,
+            outputDims.width,
+            outputDims.height,
+          )
+        } else {
+          await addon.renderProjectFrame(projectJson, frame, outPath, mediaFiles)
+        }
         const png = await fs.readFile(outPath)
         reply({
           type: 'renderProjectFrameResult',

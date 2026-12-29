@@ -271,7 +271,10 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
       await saveTimeline('proj-1')
       expect(captureSpy).not.toHaveBeenCalled()
       expect(renderFrameMock).toHaveBeenCalledTimes(1)
-      expect(renderFrameMock).toHaveBeenCalledWith(expect.any(String), 20, expect.any(Object))
+      expect(renderFrameMock).toHaveBeenCalledWith(expect.any(String), 20, expect.any(Object), {
+        width: 320,
+        height: 180,
+      })
 
       // Second save with unchanged content skips re-rendering cover
       await saveTimeline('proj-1')
@@ -283,7 +286,10 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
       await saveTimeline('proj-1')
       expect(renderFrameMock).toHaveBeenCalledTimes(2)
       // Root duration is now 30 + 60 = 90 -> 1/3 is frame 30
-      expect(renderFrameMock).toHaveBeenLastCalledWith(expect.any(String), 30, expect.any(Object))
+      expect(renderFrameMock).toHaveBeenLastCalledWith(expect.any(String), 30, expect.any(Object), {
+        width: 320,
+        height: 180,
+      })
     } finally {
       if (previousImpl) {
         getProjectMock.mockImplementation(previousImpl)

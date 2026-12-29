@@ -1,20 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AudioBridge, AudioTelemetry } from '@editor/host-bridge'
 import { getResolvedPlaybackFrame } from './frame-resolution'
+import { usePlaybackPrefsStore } from './prefs-store'
 import { subscribeNativeAudioTelemetry, usePlaybackStore } from './store'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 
 // The persist middleware takes `window.localStorage` when the store module loads, so it exists first.
-const stored = vi.hoisted(() => {
+const storageSpy = vi.hoisted(() => {
   const items = new Map<string, string>()
+  const setItem = vi.fn((key: string, value: string) => void items.set(key, value))
   const localStorage = {
     getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
+    setItem,
     removeItem: (key: string) => void items.delete(key),
   }
   Object.defineProperty(globalThis, 'window', { value: { localStorage }, configurable: true })
-  return items
+  return { items, setItem }
 })
+const stored = storageSpy.items
 
 function savedPlayback(): Record<string, unknown> {
   return JSON.parse(stored.get('playback-storage') ?? '{}').state ?? {}
@@ -108,6 +111,45 @@ describe('usePlaybackStore HDR view', () => {
     stored.set('playback-storage', JSON.stringify({ state: { useProxy: false }, version: 0 }))
     await usePlaybackStore.persist.rehydrate()
     expect(usePlaybackStore.getState()).toMatchObject({ useProxy: false, hdrView: false })
+  })
+
+  it('never calls localStorage.setItem during 60fps currentFrame/scrub/transport updates while persisting preferences', () => {
+    storageSpy.setItem.mockClear()
+    usePlaybackStore.getState().play()
+    for (let frame = 1; frame <= 60; frame += 1) {
+      usePlaybackStore.getState().setCurrentFrame(frame)
+    }
+    usePlaybackStore.getState().pause()
+    usePlaybackStore.getState().setScrubFrame(12)
+    usePlaybackStore.getState().finishScrub(15)
+    expect(storageSpy.setItem).not.toHaveBeenCalled()
+
+    usePlaybackStore.getState().setPreviewQuality(0.5)
+    expect(storageSpy.setItem).toHaveBeenCalledTimes(1)
+    expect(savedPlayback().previewQuality).toBe(0.5)
+  })
+
+  it('syncs only changed pref keys so direct usePlaybackStore.setState edits to unrelated prefs are not clobbered', () => {
+    usePlaybackPrefsStore.setState({ loop: false, zoom: -1, volume: 1, previewQuality: 1 })
+    usePlaybackStore.setState({ loop: true, zoom: 2.5, volume: 1, previewQuality: 1 })
+
+    // Updating volume via store action must not clobber direct setState edits to loop or zoom.
+    usePlaybackStore.getState().setVolume(0.4)
+    expect(usePlaybackStore.getState()).toMatchObject({
+      volume: 0.4,
+      loop: true,
+      zoom: 2.5,
+      previewQuality: 1,
+    })
+
+    // Updating previewQuality directly in usePlaybackPrefsStore must sync only previewQuality.
+    usePlaybackPrefsStore.getState().setPreviewQuality(0.5)
+    expect(usePlaybackStore.getState()).toMatchObject({
+      volume: 0.4,
+      loop: true,
+      zoom: 2.5,
+      previewQuality: 0.5,
+    })
   })
 })
 

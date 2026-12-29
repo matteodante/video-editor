@@ -1,5 +1,6 @@
-use crate::{EngineDevice, files_of, reason, registered_color_spaces, registered_stage_provider};
+use crate::{files_of, reason, registered_color_spaces, registered_stage_provider};
 use editor_core::project::RenderProject;
+use editor_gpu::device::Gpu;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashMap;
@@ -13,16 +14,130 @@ pub struct RenderFrameResultJs {
     pub layers: u32,
 }
 
+pub struct RenderProjectFrameTask {
+    project_json: String,
+    frame: u32,
+    out_path: String,
+    media: Option<HashMap<String, String>>,
+    require_providers: Option<bool>,
+    output_width: Option<u32>,
+    output_height: Option<u32>,
+}
+
+impl Task for RenderProjectFrameTask {
+    type Output = RenderFrameResultJs;
+    type JsValue = RenderFrameResultJs;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        render_project_frame_impl(
+            &self.project_json,
+            self.frame,
+            &self.out_path,
+            self.media.clone(),
+            self.require_providers.unwrap_or(false),
+            self.output_width,
+            self.output_height,
+        )
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
 /// `require_providers` runs with export semantics: omits guide layers, uses export sampling, and
 /// fails on a clip whose stabilization or input color has no provider or whose cleaned piece cannot
 /// be read. Without it, the frame renders as in the preview.
+///
+/// Optional `output_width` / `output_height` render directly at the requested canvas size (e.g.
+/// `320×180` project covers) while reusing the process-shared GPU device.
 #[napi]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "N-API flat positional JS arguments"
+)]
 pub fn render_project_frame(
     project_json: String,
     frame: u32,
     out_path: String,
     media: Option<HashMap<String, String>>,
     require_providers: Option<bool>,
+    output_width: Option<u32>,
+    output_height: Option<u32>,
+) -> AsyncTask<RenderProjectFrameTask> {
+    AsyncTask::new(RenderProjectFrameTask {
+        project_json,
+        frame,
+        out_path,
+        media,
+        require_providers,
+        output_width,
+        output_height,
+    })
+}
+
+fn resolve_render_dimensions(
+    project_width: u32,
+    project_height: u32,
+    output_width: Option<u32>,
+    output_height: Option<u32>,
+    bpp: u32,
+    max_texture_dimension_2d: u32,
+    max_buffer_size: u64,
+) -> Result<(u32, u32, u32, u64)> {
+    let (width, height) = match (output_width, output_height) {
+        (Some(w), Some(h)) => {
+            if w < 2 || h < 2 {
+                return Err(reason(format!(
+                    "render_project_frame: output_width ({w}) and output_height ({h}) must both be >= 2"
+                )));
+            }
+            (w, h)
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            return Err(reason(
+                "render_project_frame: output_width and output_height must either both be provided or both be omitted",
+            ));
+        }
+        (None, None) => (project_width.max(2), project_height.max(2)),
+    };
+
+    if width > max_texture_dimension_2d || height > max_texture_dimension_2d {
+        return Err(reason(format!(
+            "render_project_frame: dimensions {width}x{height} exceed GPU max_texture_dimension_2d ({max_texture_dimension_2d})"
+        )));
+    }
+
+    let row_bytes = u64::from(width)
+        .checked_mul(u64::from(bpp))
+        .ok_or_else(|| reason("render_project_frame: row byte stride overflow"))?;
+    let padded_row_u64 = row_bytes
+        .checked_next_multiple_of(256)
+        .ok_or_else(|| reason("render_project_frame: padded row stride overflow"))?;
+    let padded_row = u32::try_from(padded_row_u64).map_err(|_| {
+        reason(format!(
+            "render_project_frame: padded row stride {padded_row_u64} exceeds u32::MAX"
+        ))
+    })?;
+    let buffer_size = padded_row_u64
+        .checked_mul(u64::from(height))
+        .ok_or_else(|| reason("render_project_frame: readback buffer size overflow"))?;
+    if buffer_size > max_buffer_size {
+        return Err(reason(format!(
+            "render_project_frame: readback buffer size {buffer_size} exceeds GPU max_buffer_size ({max_buffer_size})"
+        )));
+    }
+    Ok((width, height, padded_row, buffer_size))
+}
+
+pub(crate) fn render_project_frame_impl(
+    project_json: &str,
+    frame: u32,
+    out_path: &str,
+    media: Option<HashMap<String, String>>,
+    export_mode: bool,
+    output_width: Option<u32>,
+    output_height: Option<u32>,
 ) -> Result<RenderFrameResultJs> {
     use editor_core::lottie::LottieTiming;
     use editor_engine::kits::{Effects, Texts, Transitions};
@@ -33,16 +148,31 @@ pub fn render_project_frame(
     use editor_gpu::compositing::pin::PinWarper;
     use editor_gpu::interop::Importer;
 
-    let project = RenderProject::parse(&project_json).map_err(|e| reason(e.0))?;
+    let project = RenderProject::parse(project_json).map_err(|e| reason(e.0))?;
     let mut merged = project.media.clone();
     if let Some(m) = media {
         merged.extend(m);
     }
     let mut resolved_media = files_of(Some(merged));
 
-    let dev = EngineDevice::new().map_err(reason)?;
-    let gpu = &dev.gpu;
-    let importer = Importer::new(gpu).map_err(reason)?;
+    let gpu = Gpu::shared(false).map_err(reason)?;
+    // Match working texture format to the adapter's capabilities (`Rgba16Float` when
+    // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.
+    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
+    let format = editor_engine::export::rgba_canvas_format(&gpu.device, working);
+    let bpp = editor_engine::export::readback_bytes_per_pixel(format);
+    let limits = gpu.device.limits();
+    let (width, height, row, size) = resolve_render_dimensions(
+        project.width,
+        project.height,
+        output_width,
+        output_height,
+        bpp,
+        limits.max_texture_dimension_2d,
+        limits.max_buffer_size,
+    )?;
+
+    let importer = Importer::new(&gpu).map_err(reason)?;
 
     let missing_media = |media_id: &str| format!("the media `{media_id}` has no file path");
     let editor_engine::svg_targets::PreloadedFrameMedia {
@@ -50,7 +180,7 @@ pub fn render_project_frame(
         pictures,
         lotties: lottie_files,
     } = editor_engine::svg_targets::preload_frame_media(
-        gpu,
+        &gpu,
         &project,
         i64::from(frame),
         &resolved_media,
@@ -58,9 +188,6 @@ pub fn render_project_frame(
     )
     .map_err(reason)?;
 
-    // Match working texture format to the adapter's capabilities (`Rgba16Float` when
-    // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.
-    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
     let videos =
         Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
     let color =
@@ -72,9 +199,7 @@ pub fn render_project_frame(
     };
     let orig_path = |m: &str| resolved_media.get(m).cloned();
     let stage_provider = registered_stage_provider();
-    let format = editor_engine::export::rgba_canvas_format(&gpu.device, working);
     let retime = editor_engine::retime::RetimePasses::new(working);
-    let export_mode = require_providers.unwrap_or(false);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -137,12 +262,11 @@ pub fn render_project_frame(
         color: color.as_ref(),
     };
 
-    let (width, height) = (project.width.max(2), project.height.max(2));
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let (placed, _) = match drawer.layers_with_passes(
         &mut encoder,
         i64::from(frame),
-        (project.width, project.height),
+        (width, height),
         export_mode,
         Default::default(),
         Some(&scene_passes),
@@ -177,17 +301,16 @@ pub fn render_project_frame(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    drawer
-        .composite_frame(
-            &mut encoder,
-            &canvas,
-            &resolved,
-            editor_engine::color_kit::OutputTarget::Sdr,
-        )
-        .map_err(reason)?;
-    let bpp = editor_engine::export::readback_bytes_per_pixel(format);
-    let row = (u64::from(width) * u64::from(bpp)).next_multiple_of(256) as u32;
-    let size = u64::from(row) * u64::from(height);
+    if let Err(e) = drawer.composite_frame(
+        &mut encoder,
+        &canvas,
+        &resolved,
+        editor_engine::color_kit::OutputTarget::Sdr,
+    ) {
+        drop(encoder);
+        videos.abandon();
+        return Err(reason(e));
+    }
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("mcp render readback"),
         size,
@@ -229,10 +352,10 @@ pub fn render_project_frame(
     drop(data);
     buffer.unmap();
 
-    let out = PathBuf::from(&out_path);
+    let out = PathBuf::from(out_path);
     editor_media::picture::write_rgba8_png(&out, width, height, &pixels).map_err(reason)?;
     Ok(RenderFrameResultJs {
-        path: out_path,
+        path: out_path.to_owned(),
         width,
         height,
         layers: layer_count,
@@ -407,7 +530,80 @@ pub fn compute_shot_color_match(
 
 #[cfg(test)]
 mod tests {
-    use super::render_project_frame;
+    use super::{render_project_frame_impl, resolve_render_dimensions};
+
+    #[test]
+    fn resolve_render_dimensions_rejects_invalid_and_oversized_bounds() {
+        // Explicit < 2 dimensions must be rejected, not silently coerced to 2.
+        assert!(resolve_render_dimensions(64, 64, Some(0), Some(180), 4, 8192, 1 << 28).is_err());
+        assert!(resolve_render_dimensions(64, 64, Some(320), Some(1), 4, 8192, 1 << 28).is_err());
+        assert!(resolve_render_dimensions(64, 64, Some(0), Some(0), 4, 8192, 1 << 28).is_err());
+
+        // Half-specified dimensions must be rejected.
+        assert!(resolve_render_dimensions(64, 64, Some(320), None, 4, 8192, 1 << 28).is_err());
+        assert!(resolve_render_dimensions(64, 64, None, Some(180), 4, 8192, 1 << 28).is_err());
+
+        // Exceeding GPU max_texture_dimension_2d must be rejected.
+        assert!(
+            resolve_render_dimensions(64, 64, Some(8193), Some(180), 4, 8192, 1 << 28).is_err()
+        );
+        assert!(
+            resolve_render_dimensions(64, 64, Some(320), Some(8193), 4, 8192, 1 << 28).is_err()
+        );
+
+        // Exceeding GPU max_buffer_size must be rejected.
+        assert!(resolve_render_dimensions(64, 64, Some(1024), Some(1024), 16, 8192, 1024).is_err());
+
+        // Overflowing u32 padded_bytes_per_row must be rejected cleanly without wrapping.
+        assert!(
+            resolve_render_dimensions(64, 64, Some(300_000_000), Some(2), 16, u32::MAX, u64::MAX)
+                .is_err()
+        );
+
+        // Valid dimensions return exact aligned row and buffer size.
+        let (w, h, row, size) =
+            resolve_render_dimensions(1920, 1080, Some(320), Some(180), 16, 16384, 1 << 28)
+                .expect("valid 320x180");
+        assert_eq!((w, h, row, size), (320, 180, 5120, 5120 * 180));
+    }
+
+    #[test]
+    fn render_project_frame_rejects_invalid_output_dimensions() {
+        let project_json = r##"{
+            "schemaVersion": "2.1",
+            "id": "bounds-check",
+            "name": "bounds-check",
+            "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }"##;
+        let dir = std::env::temp_dir().join(format!("bridge-bounds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let out = dir.join("out.png");
+        let out_str = out.to_string_lossy();
+
+        for dims in [
+            (Some(0), Some(180)),
+            (Some(320), Some(0)),
+            (Some(320), None),
+            (None, Some(180)),
+            (Some(u32::MAX), Some(180)),
+        ] {
+            let res =
+                render_project_frame_impl(project_json, 0, &out_str, None, false, dims.0, dims.1);
+            assert!(res.is_err(), "expected error for output dims {dims:?}");
+        }
+        assert!(
+            !out.exists(),
+            "rejected render_project_frame calls must not write output PNG"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn render_project_frame_omits_guide_layers_only_in_export_mode() {
@@ -439,20 +635,24 @@ mod tests {
         let preview_path = dir.join("preview.png");
         let export_path = dir.join("export.png");
 
-        let preview = render_project_frame(
-            project_json.to_owned(),
+        let preview = render_project_frame_impl(
+            project_json,
             0,
-            preview_path.to_string_lossy().into_owned(),
+            &preview_path.to_string_lossy(),
+            None,
+            false,
             None,
             None,
         )
         .expect("preview frame");
-        let exported = render_project_frame(
-            project_json.to_owned(),
+        let exported = render_project_frame_impl(
+            project_json,
             0,
-            export_path.to_string_lossy().into_owned(),
+            &export_path.to_string_lossy(),
             None,
-            Some(true),
+            true,
+            None,
+            None,
         )
         .expect("export-mode frame");
 
@@ -461,6 +661,71 @@ mod tests {
             exported.layers, 0,
             "export mode (require_providers=true) must omit guide layers"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn render_project_frame_scales_4k_cover_directly_to_320x180_with_zero_leaks() {
+        let project_json = r##"{
+            "schemaVersion": "2.1",
+            "id": "cover-4k",
+            "name": "cover-4k",
+            "metadata": { "width": 3840, "height": 2160, "fps": 30, "backgroundColor": "#000000" },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{
+                    "id": "hero-rect",
+                    "type": "shape",
+                    "shapeType": "rectangle",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "fillColor": "#ff0000",
+                    "transform": { "x": 0, "y": 0, "width": 3840, "height": 2160 }
+                }],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }"##;
+        let dir = std::env::temp_dir().join(format!("bridge-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let cover_path = dir.join("cover.png");
+
+        let rendered = render_project_frame_impl(
+            project_json,
+            0,
+            &cover_path.to_string_lossy(),
+            None,
+            false,
+            Some(320),
+            Some(180),
+        )
+        .expect("320x180 cover render");
+
+        assert_eq!((rendered.width, rendered.height), (320, 180));
+        assert_eq!(rendered.layers, 1);
+        let (rgba, (w, h)) = editor_media::picture::read_picture(&cover_path).expect("read png");
+        assert_eq!((w, h), (320, 180));
+        let center = ((h / 2) * w + (w / 2)) as usize * 4;
+        assert!(
+            rgba[center] > 240,
+            "expected red channel > 240, got {}",
+            rgba[center]
+        );
+        assert!(
+            rgba[center + 1] < 15,
+            "expected green channel < 15, got {}",
+            rgba[center + 1]
+        );
+        assert!(
+            rgba[center + 2] < 15,
+            "expected blue channel < 15, got {}",
+            rgba[center + 2]
+        );
+
+        let counts = crate::engine_counts();
+        assert_eq!((counts.threads, counts.decoders, counts.leases), (0, 0, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

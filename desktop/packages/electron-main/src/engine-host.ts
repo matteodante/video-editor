@@ -9,6 +9,7 @@ import {
   absNow,
   ensureWindowsAddonRuntimeEnv,
   resolvePluginWorkerBinEnv,
+  resolveSurfaceAddonPath,
   type EngineClosedReport,
   type EngineCounts,
   type EngineFrameTiming,
@@ -34,6 +35,7 @@ import { EngineHostTransportBase } from './engine-host-transport'
 export {
   ensureWindowsAddonRuntimeEnv,
   resolvePluginWorkerBinEnv,
+  resolveSurfaceAddonPath,
   type EngineClosedReport,
   type EngineCounts,
   type EngineFrameTiming,

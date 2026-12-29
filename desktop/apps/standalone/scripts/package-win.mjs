@@ -93,8 +93,8 @@ if (!ocioDir) {
   )
 }
 
-console.log('1/6 Building release editor-addon, editor-cli, editor-audio-worker, and editor-ofx-worker...')
-run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
+console.log('1/6 Building release editor-addon, editor-surface-table, editor-cli, editor-audio-worker, and editor-ofx-worker...')
+run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-surface-table', '-p', 'editor-cli'], {
   cwd: repoRoot,
   env: releaseCargoEnv(repoRoot),
 })
@@ -125,6 +125,7 @@ const cargoTargetDir = process.env.CARGO_TARGET_DIR
   ? path.resolve(process.env.CARGO_TARGET_DIR)
   : path.join(repoRoot, 'target')
 const addonBin = path.join(cargoTargetDir, 'release/editor_addon.dll')
+const surfaceAddonBin = path.join(cargoTargetDir, 'release/editor_surface_table.dll')
 const editorBin = path.join(cargoTargetDir, 'release/editor.exe')
 const audioWorkerBin = path.join(cargoTargetDir, 'release/editor-audio-worker.exe')
 const ofxWorkerBin = path.join(cargoTargetDir, 'release/editor-ofx-worker.exe')
@@ -225,10 +226,12 @@ if (existsSync(winIconSrc)) {
 }
 
 const packagedAddon = path.join(distDir, 'editor_bridge.node')
+const packagedSurfaceAddon = path.join(distDir, 'editor_surface_table.node')
 const packagedEditor = path.join(binDir, 'editor.exe')
 const packagedAudioWorker = path.join(binDir, 'editor-audio-worker.exe')
 const packagedOfxWorker = path.join(binDir, 'editor-ofx-worker.exe')
 copyFileSync(addonBin, packagedAddon)
+copyFileSync(surfaceAddonBin, packagedSurfaceAddon)
 copyFileSync(editorBin, packagedEditor)
 copyFileSync(audioWorkerBin, packagedAudioWorker)
 copyFileSync(ofxWorkerBin, packagedOfxWorker)

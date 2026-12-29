@@ -182,24 +182,42 @@ pub fn audio_plugin_default_search_paths() -> Vec<String> {
         .collect()
 }
 
-/// Scans standard OS directories and optional user directories for CLAP, VST3, and macOS AU plugins.
+pub struct ScanAudioPluginsTask {
+    extra_dirs: Vec<PathBuf>,
+    include_defaults: bool,
+    out_of_process: bool,
+}
+
+impl Task for ScanAudioPluginsTask {
+    type Output = AudioPluginScanReportJs;
+    type JsValue = AudioPluginScanReportJs;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        Ok(scan_plugins(&self.extra_dirs, self.include_defaults, self.out_of_process).into())
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+/// Scans standard OS directories and optional user directories for CLAP, VST3, and macOS AU plugins off the JS loop.
 #[napi(js_name = "scanAudioPlugins")]
 pub fn scan_audio_plugins(
     extra_dirs: Option<Vec<String>>,
     include_defaults: Option<bool>,
     out_of_process: Option<bool>,
-) -> AudioPluginScanReportJs {
-    let dirs: Vec<PathBuf> = extra_dirs
+) -> AsyncTask<ScanAudioPluginsTask> {
+    let extra_dirs: Vec<PathBuf> = extra_dirs
         .unwrap_or_default()
         .into_iter()
         .map(PathBuf::from)
         .collect();
-    scan_plugins(
-        &dirs,
-        include_defaults.unwrap_or(true),
-        out_of_process.unwrap_or(true),
-    )
-    .into()
+    AsyncTask::new(ScanAudioPluginsTask {
+        extra_dirs,
+        include_defaults: include_defaults.unwrap_or(true),
+        out_of_process: out_of_process.unwrap_or(true),
+    })
 }
 
 /// Probes a single `.clap` or `.vst3` bundle, returning its exported plugin descriptors.
