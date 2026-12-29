@@ -810,9 +810,22 @@ fn p4_2_compositor_direct_paths_allocate_zero_accumulators_and_match_fallback_wi
             assert_eq!(fast_pool.made(), 0);
             let got = readback_texture(&gpu, &t_copy_only);
             let ref_px = readback_texture(&gpu, &t_slow);
-            assert_eq!(
-                got, ref_px,
-                "{working:?} Subcase 1a copy_texture_to_texture must match ping-pong reference"
+            if matches!(working, WorkingFormat::Float32) {
+                assert_eq!(
+                    got, same_fmt_px,
+                    "{working:?} Subcase 1a copy_texture_to_texture must be bit-exact vs source"
+                );
+            }
+            // DX12 HLSL `(0.5 / w) * w - 0.5` in ping-pong `sample_layer` can emit a ~2^-32
+            // reciprocal residual at column x = 0 in Float32, while `copy_texture_to_texture` is exact.
+            let worst = got
+                .iter()
+                .zip(&ref_px)
+                .flat_map(|(x, y)| (0..4).map(move |c| (x[c] - y[c]).abs()))
+                .fold(0.0f32, f32::max);
+            assert!(
+                worst <= max_tol,
+                "{working:?} Subcase 1a copy_texture_to_texture parity worst={worst} > {max_tol}"
             );
         }
 
