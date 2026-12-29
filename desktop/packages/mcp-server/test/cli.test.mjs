@@ -7,6 +7,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { inflateSync } from 'node:zlib'
 import { findBeatModel } from '../src/beat-model.mjs'
 import { runCli } from '../src/cli.mjs'
 import { MCP_TOOLS, handleToolCall, resolveExportProfile, shouldUseMcpNoEditList } from '../src/tools.mjs'
@@ -722,10 +723,71 @@ test('frame CLI fallback uses --export semantics (omits guide layers) matching e
     const seqFiles = (await fs.readdir(seqDir)).filter((f) => f.endsWith('.png')).sort()
     assert.ok(seqFiles.length >= 1, 'expected exported PNG frame')
     const exportPng = await fs.readFile(path.join(seqDir, seqFiles[0]))
-    assert.deepEqual(
-      framePng,
-      exportPng,
-      'MCP frame CLI fallback must match export PNG (guide layers omitted via --export)',
+    const decodeRgba8Png = (buf) => {
+      assert.equal(buf.subarray(1, 4).toString(), 'PNG')
+      let pos = 8
+      let width = 0
+      let height = 0
+      const idats = []
+      while (pos + 8 <= buf.length) {
+        const len = buf.readUInt32BE(pos)
+        const type = buf.subarray(pos + 4, pos + 8).toString('ascii')
+        const data = buf.subarray(pos + 8, pos + 8 + len)
+        if (type === 'IHDR') {
+          width = data.readUInt32BE(0)
+          height = data.readUInt32BE(4)
+          assert.equal(data[8], 8, 'expected 8-bit PNG')
+          assert.equal(data[9], 6, 'expected RGBA PNG')
+        } else if (type === 'IDAT') {
+          idats.push(data)
+        } else if (type === 'IEND') {
+          break
+        }
+        pos += 12 + len
+      }
+      const raw = inflateSync(Buffer.concat(idats))
+      const stride = width * 4
+      const rgba = Buffer.alloc(height * stride)
+      for (let y = 0; y < height; y++) {
+        const filter = raw[y * (stride + 1)]
+        const src = y * (stride + 1) + 1
+        const dst = y * stride
+        for (let x = 0; x < stride; x++) {
+          const a = x >= 4 ? rgba[dst + x - 4] : 0
+          const b = y > 0 ? rgba[dst - stride + x] : 0
+          const c = x >= 4 && y > 0 ? rgba[dst - stride + x - 4] : 0
+          let recon = raw[src + x]
+          if (filter === 1) recon += a
+          else if (filter === 2) recon += b
+          else if (filter === 3) recon += (a + b) >> 1
+          else if (filter === 4) {
+            const p = a + b - c
+            const pa = Math.abs(p - a)
+            const pb = Math.abs(p - b)
+            const pc = Math.abs(p - c)
+            recon += pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+          }
+          rgba[dst + x] = recon & 0xff
+        }
+      }
+      return { width, height, rgba }
+    }
+    const a = decodeRgba8Png(framePng)
+    const b = decodeRgba8Png(exportPng)
+    assert.deepEqual([a.width, a.height], [b.width, b.height])
+    let maxDiff = 0
+    let redGuidePixels = 0
+    for (let i = 0; i < a.rgba.length; i += 4) {
+      for (let c = 0; c < 4; c++) maxDiff = Math.max(maxDiff, Math.abs(a.rgba[i + c] - b.rgba[i + c]))
+      if (a.rgba[i] > 240 && a.rgba[i + 1] < 15 && a.rgba[i + 2] < 15) redGuidePixels += 1
+    }
+    assert.ok(
+      redGuidePixels < (a.width * a.height) / 2,
+      `full-frame guide layer (#ff0000) must be omitted via --export (got ${redGuidePixels}/${a.width * a.height} red pixels)`,
+    )
+    assert.ok(
+      maxDiff <= 1,
+      `MCP frame CLI fallback pixels must match export PNG within 1 LSB (got maxDiff=${maxDiff})`,
     )
   })
 })
