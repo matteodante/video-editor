@@ -35,13 +35,11 @@ import {
   HardDrive,
   Cpu,
   Play,
-  Bot,
   ShieldCheck,
   Palette,
   SwatchBook,
 } from 'lucide-react'
 import {
-  AgentAccessPanel,
   ColorManagementPanel,
   hasColorManagementHost,
   LocalInferenceUnloadControl,
@@ -52,7 +50,6 @@ import {
   resolveCaptioningIntervalSec,
   type CaptioningIntervalUnit,
 } from '@/features/editor/deps/settings'
-import { hasAgentAccess } from '@/studio/agent/access'
 import { useEditorExtensions } from '@/extensions'
 import {
   useMediaLibraryStore,
@@ -90,7 +87,6 @@ const SETTINGS_SECTIONS = [
   { id: 'colorManagement', labelKey: 'colorManagement.title', icon: Palette },
   { id: 'ai', labelKey: 'settings.sections.ai', icon: Cpu },
   { id: 'storage', labelKey: 'settings.sections.storage', icon: HardDrive },
-  { id: 'agentAccess', labelKey: 'settings.agentAccess.title', icon: Bot },
   { id: 'privacy', labelKey: 'settings.privacy.title', icon: ShieldCheck },
 ] as const
 
@@ -565,7 +561,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const sections = SETTINGS_SECTIONS.filter(
     (section) =>
       (section.id !== 'colorManagement' || hasColorManagementHost()) &&
-      (section.id !== 'agentAccess' || hasAgentAccess()) &&
       (section.id !== 'privacy' || (extensions.telemetry?.hasPrivacySettings === true && Boolean(PrivacyPanel))),
   )
   return (
@@ -1085,8 +1080,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                     )}
 
                     {activeSection === 'colorManagement' && <ColorManagementPanel />}
-
-                    {activeSection === 'agentAccess' && <AgentAccessPanel />}
 
                     {activeSection === 'privacy' && PrivacyPanel ? <PrivacyPanel /> : null}
                   </motion.div>

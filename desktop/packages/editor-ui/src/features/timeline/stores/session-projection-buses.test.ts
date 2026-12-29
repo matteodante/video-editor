@@ -3,7 +3,6 @@ import type { AudioBus } from '@/types/audio'
 import type { Project } from '@/types/project'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useSelectionStore } from '@/shared/state/selection'
-import { createSelectionApi } from '@/studio/sdk/namespaces/selection'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { makeTimelineTrack } from '../test-helpers'
 import { useCompositionNavigationStore } from './composition-navigation-store'
@@ -66,8 +65,8 @@ describe('project settings across session projection, snapshots, save and load',
     useSelectionStore.getState().selectSceneObject(sun)
     project([], [{ id: 'sun' }])
     expect(selected()).toEqual(sun)
-    // An extension that selects something else takes the light's place.
-    createSelectionApi().set({ tracks: ['a1'] })
+    // Selecting something else takes the light's place.
+    useSelectionStore.getState().selectTracks(['a1'])
     expect(selected()).toBeNull()
     useSelectionStore.getState().selectSceneObject(sun)
     project([], [])

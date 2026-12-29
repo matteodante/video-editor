@@ -21,13 +21,12 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const FREECUT_LEGACY_IMPORT_ALLOWLIST_CAP = 2
-export const LARGE_TS_FILE_CAPS_CAP = 68
+export const FREECUT_LEGACY_IMPORT_ALLOWLIST_CAP = 1
+export const LARGE_TS_FILE_CAPS_CAP = 64
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', new Set(["the canvas's webgpu context"])],
-  ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', new Set(["the canvas's webgpu context"])],
   ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', new Set(['VideoFrame'])],
 ])
 
@@ -80,7 +79,6 @@ const DIRECT_MUTATOR_UI_ALLOWLIST = new Set([
 const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([])
 
 const FREECUT_LEGACY_IMPORT_ALLOWLIST = new Set([
-  'packages/editor-ui/src/features/project-bundle/services/json-import-service.ts',
   'packages/editor-ui/src/features/project-bundle/types/bundle.ts',
 ])
 
@@ -119,7 +117,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
   ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
   ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1353],
-  ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 845],
   ['packages/editor-ui/src/features/settings/components/hotkey-editor.tsx', 1599],
   ['packages/editor-ui/src/features/timeline/components/filler-removal-dialog.tsx', 986],
   ['packages/editor-ui/src/features/timeline/components/silence-removal-dialog.tsx', 841],
@@ -141,7 +138,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/timeline/stores/timeline-persistence-save.ts', 886],
   ['packages/editor-ui/src/infrastructure/audio/audio-decode-cache.ts', 1214],
   ['packages/editor-ui/src/infrastructure/audio/audio-scene.ts', 806],
-  ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', 1229],
+  ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', 920],
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects/color.ts', 1528],
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects/distort.ts', 1713],
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects/stylize.ts', 2853],
@@ -149,11 +146,8 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/shared/timeline/transitions/renderers/gpu.ts', 1241],
   ['packages/editor-ui/src/shared/typography/text-style-presets.ts', 849],
   ['packages/editor-ui/src/shared/utils/audio-eq.ts', 1369],
-  ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', 1212],
-  ['packages/editor-ui/src/studio/sdk/types.ts', 3278],
   ['packages/electron-main/src/app-shell.ts', 878],
   ['packages/electron-main/src/preload.ts', 1198],
-  ['packages/electron-main/src/workspace-ipc.ts', 888],
   ['packages/host-bridge/src/index.ts', 1573],
 ])
 
@@ -1128,8 +1122,6 @@ function selfTest() {
     ['packages/mcp-server/src/tools.mjs', "import { execFile } from 'node:child_process'\n", 0],
     ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', "canvas.getContext('webgpu')\n", 0],
     ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', "canvas.getContext('webgpu'); sharedTexture.importSharedTexture(x)\n", 2],
-    ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', "canvas.getContext('webgpu')\n", 0],
-    ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', "canvas.getContext('webgpu'); host.frames.subscribe(f)\n", 1],
     ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', 'const f: VideoFrame = x\n', 0],
     ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', 'const f: VideoFrame = x; host.frames.subscribe(f)\n', 1],
     // AST-specific cases added in PR-07

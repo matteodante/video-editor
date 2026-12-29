@@ -4,10 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  CLOUD_AUTH_REQUEST_CHANNEL,
-  CLOUD_AUTH_SET_TOKEN_CHANNEL,
-  CLOUD_AUTH_SIGN_OUT_CHANNEL,
-  CLOUD_AUTH_STATUS_CHANNEL,
   SHELL_OPEN_EXTERNAL_CHANNEL,
   LIVE_LOG_CHANNEL,
   MEDIA_PROXY_DELETE_CHANNEL,
@@ -33,7 +29,7 @@ import {
 import {
   createAppProtocolHandler,
   registerMediaIpc,
-  registerShellAndCloudAuthIpc,
+  registerShellIpc,
   registerWorkspaceIpc,
 } from '../src/workspace-ipc'
 import { handlePlaybackMessage } from '../src/engine-worker-playback'
@@ -718,305 +714,26 @@ describe('engine-worker renderProjectFrame & preload', () => {
     }
   })
 
-  it('blocks external links, cloud fetch and sign-out even with a configured cloud origin offline', async () => {
+  it('blocks external links offline and rejects non-HTTPS URLs online', async () => {
     const handlers = new Map<string, (...args: unknown[]) => unknown>()
-    const network = vi.fn(async () => { throw new Error('unexpected request') })
     const openExternal = vi.fn(async () => {})
-    registerShellAndCloudAuthIpc({
-      ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn) } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+    registerShellIpc({
+      ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn) } as unknown as Parameters<typeof registerShellIpc>[0]['ipcMain'],
       shell: { openExternal },
-      safeStorage: { isEncryptionAvailable: () => false, encryptString: vi.fn(), decryptString: vi.fn() },
-      userDataDir: await makeTempDir('offline-'),
-      offlineOnly: true, cloudOrigin: 'https://cloud.example.org', fetch: network,
+      offlineOnly: true,
     })
-    await expect(handlers.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/v1/balance')).rejects.toThrow('cloudOrigin')
     await expect(handlers.get(SHELL_OPEN_EXTERNAL_CHANNEL)!(null, 'https://example.org')).rejects.toThrow('Offline')
-    await handlers.get(CLOUD_AUTH_SIGN_OUT_CHANNEL)!(null)
-    expect(network).not.toHaveBeenCalled()
     expect(openExternal).not.toHaveBeenCalled()
-  })
 
-  it('hardens cloudAuth IPC against non-relative URLs, basic_text, keychain prompts on status, and signed-out/sign-out flows', async () => {
-    const userDataDir = await makeTempDir('cloud-auth-ipc-')
-    const handlers = new Map<string, (...args: unknown[]) => unknown>()
-    const ipcMain = {
-      handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
-        handlers.set(ch, fn)
-      },
-    }
-    const decryptSpy = vi.fn((buf: Buffer) => buf.toString('utf8'))
-    const encryptSpy = vi.fn((text: string) => Buffer.from(text, 'utf8'))
-    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const target = String(url)
-      if (target.endsWith('/api/auth/device/token')) {
-        return new Response(JSON.stringify({ access_token: 'secret-tok-1', email: 'a@b.test' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json', 'set-cookie': 'sess=leak; HttpOnly' },
-        })
-      }
-      if (target.endsWith('/api/auth/sign-out')) {
-        return new Response('{}', { status: 200, headers: { 'set-cookie': 'sess=; Max-Age=0' } })
-      }
-      if (target.endsWith('/v1/balance')) {
-        return new Response(
-          JSON.stringify({ auth: new Headers(init?.headers).get('authorization') }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        )
-      }
-      return new Response('{}', { status: 404 })
+    const onlineHandlers = new Map<string, (...args: unknown[]) => unknown>()
+    registerShellIpc({
+      ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => onlineHandlers.set(ch, fn) } as unknown as Parameters<typeof registerShellIpc>[0]['ipcMain'],
+      shell: { openExternal },
+      offlineOnly: false,
     })
-
-    await fs.writeFile(
-      path.join(userDataDir, 'cloud-auth.bin'),
-      JSON.stringify({ token: 'disk-tok', email: 'disk@b.test' }),
-      { mode: 0o600 },
-    )
-
-    registerShellAndCloudAuthIpc({
-      ipcMain: ipcMain as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
-      shell: { openExternal: vi.fn(async () => {}) },
-      safeStorage: {
-        isEncryptionAvailable: () => true,
-        encryptString: encryptSpy,
-        decryptString: decryptSpy,
-        getSelectedStorageBackend: () => 'kwallet5',
-      },
-      userDataDir,
-      cloudOrigin: 'https://cloud.example.com',
-      cloudForwardedHeaders: ['x-test-contract'],
-      fetch: fetchMock as unknown as typeof fetch,
-    })
-
-    const call = (ch: string, ...args: unknown[]) => handlers.get(ch)!(null, ...args)
-
-    expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: true })
-    expect(decryptSpy).not.toHaveBeenCalled()
-
-    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, 'https://evil.test/v1/balance')).rejects.toThrow(
-      /non-relative/,
-    )
-    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '//evil.test/v1/balance')).rejects.toThrow(
-      /non-relative/,
-    )
-    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '/admin/secret')).rejects.toThrow(
-      /disallowed cloud route/,
-    )
-    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/%2e%2e/admin/secret')).rejects.toThrow(
-      /encoded path characters/,
-    )
-    await expect(call(CLOUD_AUTH_SET_TOKEN_CHANNEL, 'injected')).rejects.toThrow(
-      /managed exclusively/,
-    )
-
-    await call(CLOUD_AUTH_SIGN_OUT_CHANNEL)
-    expect(decryptSpy).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://cloud.example.com/api/auth/sign-out',
-      expect.objectContaining({ method: 'POST' }),
-    )
-    expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
-
-    const unauthRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
-      status: number
-      body: string
-    }
-    expect(unauthRes.status).toBe(401)
-    expect(JSON.parse(unauthRes.body).error).toBe('unauthorized')
-
-    const tokenRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/device/token', {
-      method: 'POST',
-      body: '{}',
-    })) as { status: number; headers: Record<string, string>; body: string }
-    expect(JSON.parse(tokenRes.body).access_token).toBe('held-by-the-desktop-app')
-    expect(tokenRes.headers['set-cookie']).toBeUndefined()
-    const stat = await fs.stat(path.join(userDataDir, 'cloud-auth.bin'))
-    if (process.platform !== 'win32') expect(stat.mode & 0o777).toBe(0o600)
-
-    const relaySignOut = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/sign-out', {
-      method: 'POST',
-      body: '{}',
-    })) as { status: number; headers: Record<string, string> }
-    expect(relaySignOut.status).toBe(200)
-    expect(relaySignOut.headers['set-cookie']).toBeUndefined()
-    expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
-
-    const basicDir = await makeTempDir('cloud-auth-basic-')
-    const handlersBasic = new Map<string, (...args: unknown[]) => unknown>()
-    registerShellAndCloudAuthIpc({
-      ipcMain: {
-        handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
-          handlersBasic.set(ch, fn)
-        },
-      } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
-      shell: { openExternal: vi.fn(async () => {}) },
-      safeStorage: {
-        isEncryptionAvailable: () => true,
-        encryptString: encryptSpy,
-        decryptString: decryptSpy,
-        getSelectedStorageBackend: () => 'basic_text',
-      },
-      userDataDir: basicDir,
-      cloudOrigin: 'https://cloud.example.com',
-      fetch: fetchMock as unknown as typeof fetch,
-    })
-    await handlersBasic.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/api/auth/device/token', {
-      method: 'POST',
-      body: '{}',
-    })
-    await expect(fs.stat(path.join(basicDir, 'cloud-auth.bin'))).rejects.toThrow()
-    expect(await handlersBasic.get(CLOUD_AUTH_STATUS_CHANNEL)!(null)).toEqual({
-      signedIn: true,
-      email: 'a@b.test',
-    })
-
-    const handlersUnconfigured = new Map<string, (...args: unknown[]) => unknown>()
-    registerShellAndCloudAuthIpc({
-      ipcMain: {
-        handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
-          handlersUnconfigured.set(ch, fn)
-        },
-      } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
-      shell: { openExternal: vi.fn(async () => {}) },
-      safeStorage: {
-        isEncryptionAvailable: () => false,
-        encryptString: encryptSpy,
-        decryptString: decryptSpy,
-      },
-      userDataDir: basicDir,
-      fetch: fetchMock as unknown as typeof fetch,
-    })
-    await expect(
-      handlersUnconfigured.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/v1/balance'),
-    ).rejects.toThrow(/cloudOrigin is not configured/)
-
-    const handlersBasicRestart = new Map<string, (...args: unknown[]) => unknown>()
-    registerShellAndCloudAuthIpc({
-      ipcMain: {
-        handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
-          handlersBasicRestart.set(ch, fn)
-        },
-      } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
-      shell: { openExternal: vi.fn(async () => {}) },
-      safeStorage: {
-        isEncryptionAvailable: () => true,
-        encryptString: encryptSpy,
-        decryptString: decryptSpy,
-        getSelectedStorageBackend: () => 'basic_text',
-      },
-      userDataDir: basicDir,
-    })
-    expect(await handlersBasicRestart.get(CLOUD_AUTH_STATUS_CHANNEL)!(null)).toEqual({
-      signedIn: false,
-    })
-  })
-
-  it('avoids macOS Keychain probes via safeStorage.isEncryptionAvailable when signed out or checking status', async () => {
-    const createHarness = (opts: {
-      userDataDir: string
-      platform: NodeJS.Platform
-      isEncryptionAvailable?: () => boolean
-      getSelectedStorageBackend?: () => string
-      fetch?: typeof fetch
-    }) => {
-      const handlers = new Map<string, (...args: unknown[]) => unknown>()
-      const isEncryptionAvailable = vi.fn(opts.isEncryptionAvailable ?? (() => true))
-      const encryptString = vi.fn((text: string) => Buffer.from(text, 'utf8'))
-      const decryptString = vi.fn((buf: Buffer) => buf.toString('utf8'))
-      registerShellAndCloudAuthIpc({
-        ipcMain: {
-          handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
-            handlers.set(ch, fn)
-          },
-        } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
-        shell: { openExternal: vi.fn(async () => {}) },
-        safeStorage: {
-          isEncryptionAvailable,
-          encryptString,
-          decryptString,
-          ...(opts.getSelectedStorageBackend
-            ? { getSelectedStorageBackend: opts.getSelectedStorageBackend }
-            : {}),
-        },
-        userDataDir: opts.userDataDir,
-        cloudOrigin: 'https://cloud.example.com',
-        platform: opts.platform,
-        fetch: (opts.fetch ?? vi.fn()) as unknown as typeof fetch,
-      })
-      return {
-        call: (ch: string, ...args: unknown[]) => handlers.get(ch)!(null, ...args),
-        isEncryptionAvailable,
-        encryptString,
-        decryptString,
-      }
-    }
-
-    const emptyDir = await makeTempDir('cloud-auth-empty-')
-    for (const platform of ['darwin', 'win32', 'linux'] as const) {
-      const statusHarness = createHarness({ userDataDir: emptyDir, platform })
-      expect(await statusHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
-      expect(statusHarness.isEncryptionAvailable).not.toHaveBeenCalled()
-      expect(statusHarness.decryptString).not.toHaveBeenCalled()
-
-      const signOutHarness = createHarness({ userDataDir: emptyDir, platform })
-      await signOutHarness.call(CLOUD_AUTH_SIGN_OUT_CHANNEL)
-      expect(signOutHarness.isEncryptionAvailable).not.toHaveBeenCalled()
-      expect(signOutHarness.decryptString).not.toHaveBeenCalled()
-
-      const coldApiHarness = createHarness({ userDataDir: emptyDir, platform })
-      const unauth = (await coldApiHarness.call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
-        status: number
-      }
-      expect(unauth.status).toBe(401)
-      expect(coldApiHarness.isEncryptionAvailable).not.toHaveBeenCalled()
-      expect(coldApiHarness.decryptString).not.toHaveBeenCalled()
-      expect(coldApiHarness.encryptString).not.toHaveBeenCalled()
-    }
-
-    const tokenDir = await makeTempDir('cloud-auth-token-')
-    await fs.writeFile(
-      path.join(tokenDir, 'cloud-auth.bin'),
-      JSON.stringify({ token: 'disk-tok', email: 'pilot@example.com' }),
-      { mode: 0o600 },
-    )
-
-    const darwinHarness = createHarness({
-      userDataDir: tokenDir,
-      platform: 'darwin',
-      fetch: vi.fn(async () => new Response('{"ok":true}', { status: 200 })) as unknown as typeof fetch,
-    })
-    expect(await darwinHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: true })
-    expect(darwinHarness.isEncryptionAvailable).not.toHaveBeenCalled()
-    expect(darwinHarness.decryptString).not.toHaveBeenCalled()
-
-    const apiRes = (await darwinHarness.call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
-      status: number
-    }
-    expect(apiRes.status).toBe(200)
-    expect(darwinHarness.isEncryptionAvailable).toHaveBeenCalledTimes(1)
-    expect(darwinHarness.decryptString).toHaveBeenCalledTimes(1)
-
-    const winHarness = createHarness({
-      userDataDir: tokenDir,
-      platform: 'win32',
-      isEncryptionAvailable: () => false,
-    })
-    expect(await winHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
-    expect(winHarness.isEncryptionAvailable).toHaveBeenCalledTimes(1)
-
-    const linuxBasicHarness = createHarness({
-      userDataDir: tokenDir,
-      platform: 'linux',
-      getSelectedStorageBackend: () => 'basic_text',
-    })
-    expect(await linuxBasicHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
-    expect(linuxBasicHarness.isEncryptionAvailable).not.toHaveBeenCalled()
-    const linuxUnauth = (await linuxBasicHarness.call(
-      CLOUD_AUTH_REQUEST_CHANNEL,
-      '/v1/balance',
-    )) as { status: number }
-    expect(linuxUnauth.status).toBe(401)
-    expect(linuxBasicHarness.isEncryptionAvailable).not.toHaveBeenCalled()
-    expect(linuxBasicHarness.decryptString).not.toHaveBeenCalled()
+    await expect(onlineHandlers.get(SHELL_OPEN_EXTERNAL_CHANNEL)!(null, 'http://example.org')).rejects.toThrow('non-HTTPS')
+    await onlineHandlers.get(SHELL_OPEN_EXTERNAL_CHANNEL)!(null, 'https://example.org/docs')
+    expect(openExternal).toHaveBeenCalledWith('https://example.org/docs')
   })
 
   it('exposes HostBridge.session and HostBridge.viewports in preload and routes keyed sharedTexture frames', async () => {

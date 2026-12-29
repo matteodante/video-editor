@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { EditorCommand, SessionDelta, ViewportKey } from './session'
+import type { SessionDelta, ViewportKey } from './session'
 
 export interface LogoProps {
   variant?: 'full' | 'icon'
@@ -107,15 +107,6 @@ export interface TelemetryExtension {
   readonly hasPrivacySettings?: boolean
   readonly PrivacyPanel?: ComponentType
   readonly AppNotices?: ComponentType
-}
-
-export interface SdkExtension {
-  readonly createShadowApi?: () => unknown
-  readonly getStabilization?: (id: string) => unknown
-  readonly setStabilization?: (id: string, patch: unknown) => Promise<unknown>
-  readonly dispatchCommand?: (command: EditorCommand, baseRevision?: number) => Promise<SessionDelta>
-  readonly onSessionDelta?: (delta: SessionDelta) => void
-  readonly onInstall?: () => void
 }
 
 type RotoPromptKind = 'foreground' | 'background'
@@ -274,7 +265,6 @@ export interface EditorExtensions {
   readonly animatableProperties?: AnimatablePropertiesExtension
   readonly colorProfiles?: ColorProfilesExtension
   readonly telemetry?: TelemetryExtension
-  readonly sdk?: SdkExtension
   readonly rotoProvider?: RotoProviderExtension
   readonly inpaintProvider?: InpaintProviderExtension
   readonly onSessionDelta?: (delta: SessionDelta) => void

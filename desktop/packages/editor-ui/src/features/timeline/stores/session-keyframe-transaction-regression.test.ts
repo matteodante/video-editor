@@ -25,7 +25,6 @@ import {
   cancelMotionModifierEdit,
 } from './actions/motion-modifier-actions'
 import { transaction } from '@/studio/sdk/transaction'
-import { createHistoryApi } from '@/studio/sdk/namespaces/history'
 import type { TimelineItem } from '@/types/timeline'
 
 function makeBaseDoc(overrides?: {
@@ -803,7 +802,7 @@ describe('P0 regressions from Windows live session (keyframes, transactionDepth,
     }
   })
 
-  it('restores queued undo stack when a drag opens mid-queue and reports 0 steps from studio.history.undo while dragging', async () => {
+  it('restores queued undo stack when a drag opens mid-queue and skips undo/redo while dragging', async () => {
     let releaseFirst!: () => void
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve
@@ -871,9 +870,8 @@ describe('P0 regressions from Windows live session (keyframes, transactionDepth,
     const queuedUndo = useSessionStore.getState().undo()
 
     const tx = useSessionStore.getState().openTransaction('dopesheet-drag')
-    const historyApi = createHistoryApi()
-    expect(historyApi.undo(2)).toBe(0)
-    expect(historyApi.redo(2)).toBe(0)
+    await useSessionStore.getState().undo()
+    await useSessionStore.getState().redo()
 
     releaseFirst()
     await inflightApply

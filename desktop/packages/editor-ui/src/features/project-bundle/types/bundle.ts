@@ -50,10 +50,6 @@ export function getBundleExtension(): string {
   return `.${getBrandFileSlug()}.zip`
 }
 
-export function getSnapshotJsonExtension(): string {
-  return `.${getBrandFileSlug()}.json`
-}
-
 export function isSupportedBundleFilename(fileName: string): boolean {
   const slug = escapeRegex(getBrandFileSlug())
   return new RegExp(`\\.(?:${slug}|${DEFAULT_BRAND_FILE_SLUG}|freecut)(\\s*\\(\\d+\\))?\\.zip$`, 'i').test(

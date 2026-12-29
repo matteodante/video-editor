@@ -1,5 +1,3 @@
-const PRECISE_RENDER_FORMAT = 'rgba16float' as const
-
 export interface EffectParam {
   /** `layer` holds the id of another item in the same composition, `''` for none. */
   type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text' | 'layer'
@@ -29,11 +27,9 @@ export interface EffectDataTextureSpec {
   build: (params: Record<string, number | boolean | string>) => EffectDataTexturePayload
 }
 
-export const EFFECT_TEXTURE_FORMAT = PRECISE_RENDER_FORMAT
-
 const EFFECT_BYTE_TEXTURE_FORMAT = 'rgba8unorm' as const satisfies GPUTextureFormat
 
-export type EffectChainFormat = typeof EFFECT_TEXTURE_FORMAT | typeof EFFECT_BYTE_TEXTURE_FORMAT
+export type EffectChainFormat = typeof EFFECT_BYTE_TEXTURE_FORMAT
 
 export const EFFECT_CHAIN_STORAGE_FORMAT = 'EFFECT_CHAIN_STORAGE_FORMAT'
 

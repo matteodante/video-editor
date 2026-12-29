@@ -975,7 +975,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/e2e-effects-mixer-parity.mjs` | `v2` | hidden Electron CDP E2E suite for Luma Key, Warp rows, Audio Ducking, Audio Mixer UX, custom transition bezier, text spanLayout, workingFormat, and multicam cut rolling |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/transition-bezier-popover.test.tsx` | `v2` | Vitest specs for TransitionBezierPopover drag-end commit, close flush, and toolbar-safe popover layout |
 | `desktop/packages/editor-ui/src/features/audio-mixer/components/master-strip.test.tsx` | `v2` | Vitest specs for MasterStrip pointercancel pre-drag restoration and single-commit release |
-| `desktop/packages/editor-ui/src/studio/sdk/namespaces/keyframes.test.ts` | `v2` | Vitest specs for studio.keyframes value range validation aligned with Rust property descriptors |
+| `desktop/packages/editor-ui/src/studio/media/path-media.ts` | `v2` | Desktop path-linked media URL resolver and store registration subscriber |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-beat-model.sh` | `v2` | fetches the pinned "Beat This!" small ONNX model and its licence into `vendor/models/beat-this-small/`, checking each SHA-256 |

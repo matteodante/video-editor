@@ -84,8 +84,6 @@
     "settings": "Configurações",
     "keyboardShortcuts": "Atalhos de teclado",
     "keyboardShortcutsAria": "Atalhos de teclado",
-    "debugPanel": "Painel de depuração",
-    "debugPanelAria": "Painel de depuração",
     "save": "Salvar",
     "saveAria": "Salvar projeto",
     "export": "Exportar",
@@ -196,32 +194,6 @@
       "couldntProcessItems_one": "{{action}}: não foi possível processar {{count}} item{{detail}}",
       "couldntProcessItems_other": "{{action}}: não foi possível processar {{count}} itens{{detail}}",
       "partialOutcome": "{{action}}: {{succeeded}}/{{total}} concluídos. Requer atenção: {{failed}}."
-    },
-    "agentAccess": {
-      "title": "Acesso de agentes",
-      "description": "Permite que um agente de IA em execução neste Mac leia o projeto aberto, altere-o e inicie exportações. Nada sai do seu Mac; ativado por padrão, e só o seu usuário pode acessá-lo.",
-      "enable": "Permitir agentes de IA",
-      "socketPath": "Socket",
-      "socketDescription": "O app escuta aqui enquanto o interruptor está ligado; somente o seu usuário pode lê-lo.",
-      "copy": "Copiar",
-      "copied": "Copiado",
-      "conflict": "Outra janela do Video Editor já está servindo o acesso de agentes.",
-      "error": "Não foi possível iniciar o acesso de agentes.",
-      "stateFailed": "Não foi possível ler o estado do acesso de agentes.",
-      "snippetsTitle": "Conectar um cliente",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "Genérico (stdio)",
-        "claudeCode": "Execute isto uma vez em um terminal.",
-        "codex": "Adicione isto a ~/.codex/config.toml.",
-        "generic": "A entrada mcpServers de um cliente stdio, como o claude_desktop_config.json do Claude Desktop."
-      },
-      "lastCalls": "Últimas chamadas",
-      "noCalls": "Nenhuma chamada ainda.",
-      "logFailed": "Não foi possível ler o registro.",
-      "duration": "{{ms}} ms",
-      "undoSteps": "Desfazer × {{count}}"
     },
     "privacy": {
       "title": "Privacidade",

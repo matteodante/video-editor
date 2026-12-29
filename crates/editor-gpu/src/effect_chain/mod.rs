@@ -15,8 +15,12 @@ use crate::working::{self, WorkingFormat};
 use data_cache::DataTextureCache;
 use std::sync::{Arc, Mutex};
 
-const COLOR_BATCH: &str = include_str!("wgsl/color-batch.wgsl");
-const LOOK_PASS: &str = include_str!("wgsl/look-pass.wgsl");
+pub const COLOR_BATCH: &str = concat!(
+    include_str!("wgsl/prelude_vertex.wgsl"),
+    include_str!("wgsl/prelude_common.wgsl"),
+    include_str!("wgsl/color-batch.wgsl"),
+);
+pub const LOOK_PASS: &str = include_str!("wgsl/look-pass.wgsl");
 
 const SANITIZE_WGSL: &str = r"
 @group(0) @binding(0) var picture: texture_2d<f32>;

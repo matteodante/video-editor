@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { validateProject } from '@/features/project-bundle/schemas/project-schema'
 import { normalizeSubComposition } from '@/features/timeline/utils/sub-composition-normalizer'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
@@ -90,45 +89,12 @@ describe('composition controls schema parity with the session', () => {
     expect(parsed?.controls.map((control) => control.id)).toEqual(['title'])
   })
 
-  it('validates the same shapes in saved projects, typed overrides included', () => {
-    const composition = {
-      id: 'tpl',
-      name: 'Lower third',
-      items: [],
-      tracks: [],
-      fps: 30,
-      width: 1920,
-      height: 1080,
-      durationInFrames: 90,
-      compositionControls: RUST_SCHEMA,
-    }
-    const instance = {
-      id: 'inst',
-      type: 'composition',
-      trackId: 'v1',
-      from: 0,
-      durationInFrames: 90,
-      label: 'Lower third',
-      compositionId: 'tpl',
-      compositionControlOverrides: { title: 'Bye', size: 12, pos: [1, 2], show: false, tint: [1, 0, 0, 1] },
-    }
-    const project = {
-      id: 'p',
-      name: 'P',
-      description: '',
-      createdAt: 0,
-      updatedAt: 0,
-      duration: 3,
-      schemaVersion: 1,
-      metadata: { width: 1920, height: 1080, fps: 30 },
-      timeline: { tracks: [], items: [instance], compositions: [composition] },
-    }
-    const result = validateProject(project)
-    expect(result.success, JSON.stringify(result.errors?.issues)).toBe(true)
-
-    const mismatched = structuredClone(project)
-    mismatched.timeline.compositions[0]!.compositionControls.controls[2]!.kind = 'angle'
-    expect(validateProject(mismatched).success).toBe(false)
+  it('normalizes schema and rejects mismatched control kinds cleanly', () => {
+    const mismatched = structuredClone(RUST_SCHEMA)
+    mismatched.controls[2]!.kind = 'angle'
+    const parsed = parseCompositionControlSchema(mismatched)
+    expect(parsed?.controls.find((c) => c.id === 'size')).toBeUndefined()
+    expect(parsed?.controls).toHaveLength(RUST_SCHEMA.controls.length - 1)
   })
 })
 

@@ -33,7 +33,9 @@
       "entry": [
         "src/main.tsx",
         "src/bootstrap.ts",
-        "src/studio/**/*.{ts,tsx}"
+        "src/studio/sdk/{context,errors,transaction,types}.ts",
+        "src/studio/color/types.ts",
+        "src/studio/presets/{batch-update,drone-model}.ts"
       ]
     },
     "packages/electron-main": {

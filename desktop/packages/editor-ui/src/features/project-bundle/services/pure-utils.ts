@@ -1,5 +1,4 @@
 import type { BundleManifest } from '../types/bundle'
-import type { ProjectSnapshot } from '../types/snapshot'
 
 const HEX_RADIX = 16
 
@@ -50,11 +49,6 @@ export function getUniqueBundleFileName(
     counter++
   }
   return bundleFileName
-}
-
-export async function computeSnapshotChecksum(snapshot: ProjectSnapshot): Promise<string> {
-  const dataForHash = { ...snapshot, checksum: undefined }
-  return sha256Hex(JSON.stringify(dataForHash))
 }
 
 export async function computeBundleManifestChecksum(manifest: BundleManifest): Promise<string> {

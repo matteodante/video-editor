@@ -84,8 +84,6 @@
     "settings": "Einstellungen",
     "keyboardShortcuts": "Tastenkürzel",
     "keyboardShortcutsAria": "Tastenkürzel",
-    "debugPanel": "Debug-Bereich",
-    "debugPanelAria": "Debug-Bereich",
     "save": "Speichern",
     "saveAria": "Projekt speichern",
     "export": "Exportieren",
@@ -196,32 +194,6 @@
       "couldntProcessItems_one": "{{action}}: {{count}} Element konnte nicht verarbeitet werden{{detail}}",
       "couldntProcessItems_other": "{{action}}: {{count}} Elemente konnten nicht verarbeitet werden{{detail}}",
       "partialOutcome": "{{action}}: {{succeeded}}/{{total}} erledigt. Prüfung nötig: {{failed}}."
-    },
-    "agentAccess": {
-      "title": "Agenten-Zugriff",
-      "description": "Erlaubt einem KI-Agenten auf diesem Mac, das geöffnete Projekt zu lesen, zu ändern und Exporte zu starten. Nichts verlässt deinen Mac; standardmäßig an, und nur dein Benutzerkonto kann darauf zugreifen.",
-      "enable": "KI-Agenten erlauben",
-      "socketPath": "Socket",
-      "socketDescription": "Die App lauscht hier, solange der Schalter an ist; nur dein Benutzer kann ihn lesen.",
-      "copy": "Kopieren",
-      "copied": "Kopiert",
-      "conflict": "Ein anderes Video Editor-Fenster bedient bereits den Agenten-Zugriff.",
-      "error": "Der Agenten-Zugriff konnte nicht gestartet werden.",
-      "stateFailed": "Der Zustand des Agenten-Zugriffs konnte nicht gelesen werden.",
-      "snippetsTitle": "Client verbinden",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "Allgemein (stdio)",
-        "claudeCode": "Führe dies einmal in einem Terminal aus.",
-        "codex": "Füge dies zu ~/.codex/config.toml hinzu.",
-        "generic": "Der mcpServers-Eintrag eines stdio-Clients, etwa claude_desktop_config.json von Claude Desktop."
-      },
-      "lastCalls": "Letzte Aufrufe",
-      "noCalls": "Noch keine Aufrufe.",
-      "logFailed": "Das Protokoll konnte nicht gelesen werden.",
-      "duration": "{{ms}} ms",
-      "undoSteps": "Rückgängig × {{count}}"
     },
     "privacy": {
       "title": "Datenschutz",

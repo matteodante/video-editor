@@ -11,8 +11,7 @@ import {
 } from '@/shared/projects/last-editor-project'
 import './index.css'
 import './studio/fonts/ui-fonts'
-import { installStudio } from '@/studio/sdk/install'
-import { installAgentBridges } from '@/studio/agent/install'
+import { installPathMediaRegistry } from '@/studio/media/path-media'
 import { registerTimelineProjectSaver } from '@/features/timeline/stores/timeline-persistence'
 
 const log = createLogger('App')
@@ -48,8 +47,7 @@ export function mountEditor(extensions: EditorExtensions = {}, rootElement?: HTM
         <App />
       </StrictMode>,
     )
-    installStudio()
-    installAgentBridges()
+    installPathMediaRegistry()
     extensions.onStartup?.()
   })
 }

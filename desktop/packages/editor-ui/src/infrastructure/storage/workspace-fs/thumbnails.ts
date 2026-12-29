@@ -1,6 +1,5 @@
 import type { ThumbnailData } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
-import { requireWorkspaceOwnership } from '@/studio/agent/workspace-owner'
 
 import { requireWorkspaceRoot } from './root'
 import { readBlob, removeEntry, writeBlob } from './fs-primitives'
@@ -82,7 +81,6 @@ export async function deleteThumbnailsByMediaId(mediaId: string): Promise<void> 
 
 export async function saveProjectThumbnail(projectId: string, blob: Blob): Promise<void> {
   const root = requireWorkspaceRoot()
-  await requireWorkspaceOwnership()
   try {
     const bytes = new Uint8Array(await blobToArrayBuffer(blob))
     await writeBlob(root, projectThumbnailPath(projectId), bytes)

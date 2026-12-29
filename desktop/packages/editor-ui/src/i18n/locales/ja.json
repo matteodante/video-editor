@@ -84,8 +84,6 @@
     "settings": "設定",
     "keyboardShortcuts": "キーボードショートカット",
     "keyboardShortcutsAria": "キーボードショートカット",
-    "debugPanel": "デバッグパネル",
-    "debugPanelAria": "デバッグパネル",
     "save": "保存",
     "saveAria": "プロジェクトを保存",
     "export": "書き出し",
@@ -196,32 +194,6 @@
       "couldntProcessItems_one": "{{action}}: {{count}} 件を処理できませんでした{{detail}}",
       "couldntProcessItems_other": "{{action}}: {{count}} 件を処理できませんでした{{detail}}",
       "partialOutcome": "{{action}}: {{succeeded}}/{{total}} 件完了。要確認: {{failed}}。"
-    },
-    "agentAccess": {
-      "title": "エージェントアクセス",
-      "description": "このMacで動作するAIエージェントが、開いているプロジェクトを読み、変更し、書き出しを開始できるようにします。データはMacの外に出ません。初期状態はオンで、アクセスできるのはあなたのユーザーだけです。",
-      "enable": "AIエージェントを許可",
-      "socketPath": "ソケット",
-      "socketDescription": "スイッチがオンの間、アプリはここで待ち受けます。読み取れるのはご自身のユーザーだけです。",
-      "copy": "コピー",
-      "copied": "コピーしました",
-      "conflict": "別のVideo Editorウィンドウがすでにエージェントアクセスを提供しています。",
-      "error": "エージェントアクセスを開始できませんでした。",
-      "stateFailed": "エージェントアクセスの状態を読み取れませんでした。",
-      "snippetsTitle": "クライアントを接続",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "汎用 (stdio)",
-        "claudeCode": "ターミナルで一度だけ実行してください。",
-        "codex": "~/.codex/config.toml に追加してください。",
-        "generic": "stdioクライアントの mcpServers エントリです（例: Claude Desktop の claude_desktop_config.json）。"
-      },
-      "lastCalls": "最近の呼び出し",
-      "noCalls": "まだ呼び出しはありません。",
-      "logFailed": "ログを読み取れませんでした。",
-      "duration": "{{ms}} ms",
-      "undoSteps": "元に戻す × {{count}}"
     },
     "privacy": {
       "title": "プライバシー",

@@ -1,9 +1,18 @@
 use crate::pool::{PooledTexture, TexturePool};
 use crate::working::{self, WorkingFormat};
 
-const GAUSSIAN_WGSL: &str = include_str!("wgsl/gpu-gaussian-blur.wgsl");
-const BOX_WGSL: &str = include_str!("wgsl/gpu-box-blur.wgsl");
-const GLOW_WGSL: &str = include_str!("wgsl/gpu-glow.wgsl");
+const GAUSSIAN_WGSL: &str = concat!(
+    include_str!("wgsl/prelude_vertex.wgsl"),
+    include_str!("wgsl/gpu-gaussian-blur.wgsl"),
+);
+const BOX_WGSL: &str = concat!(
+    include_str!("wgsl/prelude_vertex.wgsl"),
+    include_str!("wgsl/gpu-box-blur.wgsl"),
+);
+const GLOW_WGSL: &str = concat!(
+    include_str!("wgsl/prelude_vertex.wgsl"),
+    include_str!("wgsl/gpu-glow.wgsl"),
+);
 
 /// Compiled multi-pass separable stages for `gpu-gaussian-blur`, `gpu-box-blur`, and `gpu-glow`.
 pub(super) struct SeparableStages {

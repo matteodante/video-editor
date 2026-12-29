@@ -4,10 +4,6 @@ import { createLogger } from '@/shared/logging/logger'
 import { cn } from '@/shared/ui/cn'
 import type { WipeDirection, SlideDirection, FlipDirection } from '@/types/transition'
 import { getSampleFrames, PREVIEW_WIDTH, PREVIEW_HEIGHT, type SampleFrames } from './sample-frames'
-import {
-  ensureGpuTransitionPipeline,
-  getReadyGpuTransitionPipeline,
-} from './gpu-transition-preview'
 
 const log = createLogger('TransitionPreview')
 
@@ -24,33 +20,6 @@ interface TransitionPreviewProps {
 }
 
 type PreviewDirection = WipeDirection | SlideDirection | FlipDirection | undefined
-
-function tryDrawGpuTransitionPreview(
-  ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
-  frames: SampleFrames,
-  presentationId: string,
-  direction: PreviewDirection,
-  progress: number,
-): boolean {
-  const gpuId = transitionRegistry.getRenderer(presentationId)?.gpuTransitionId
-  if (!gpuId) return false
-  const pipeline = getReadyGpuTransitionPipeline()
-  if (!pipeline?.has(gpuId)) return false
-  const result = pipeline.render(
-    gpuId,
-    frames.a,
-    frames.b,
-    progress,
-    PREVIEW_WIDTH,
-    PREVIEW_HEIGHT,
-    direction,
-  )
-  if (!result) return false
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  ctx.drawImage(result, 0, 0, canvas.width, canvas.height)
-  return true
-}
 
 function drawCanvasTransitionPreview(
   ctx: CanvasRenderingContext2D,
@@ -100,10 +69,6 @@ export const TransitionPreview = memo(function TransitionPreview({
       if (!canvas || !frames) return
       const ctx = canvas.getContext('2d')
       if (!ctx) return
-
-      if (tryDrawGpuTransitionPreview(ctx, canvas, frames, presentationId, direction, progress)) {
-        return
-      }
       drawCanvasTransitionPreview(ctx, canvas, frames, presentationId, direction, outRef, progress)
     },
     [presentationId, direction],
@@ -115,9 +80,6 @@ export const TransitionPreview = memo(function TransitionPreview({
       if (cancelled || !frames) return
       framesRef.current = frames
       draw(posterProgress)
-      void ensureGpuTransitionPipeline().then(() => {
-        if (!cancelled) draw(posterProgress)
-      })
     })
     return () => {
       cancelled = true

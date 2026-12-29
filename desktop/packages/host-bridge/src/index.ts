@@ -143,7 +143,6 @@ export type {
   MissingExtensionFile,
   PreviewOverlayProps,
   ReplacedClipMediaInfo,
-  SdkExtension,
   TelemetryExtension,
 } from './extensions'
 
@@ -173,7 +172,6 @@ export interface HostBridge {
   readonly stabilization?: StabilizationBridge
   readonly color?: ColorBridge
   readonly shell?: ShellBridge
-  readonly cloudAuth?: CloudAuthBridge
   readonly ai?: AiBridge
   readonly captions?: CaptionsBridge
   readonly projectCollect?: ProjectCollectBridge
@@ -328,30 +326,6 @@ export interface StabilizationBridge {
 
 export interface ShellBridge {
   openExternal(url: string): Promise<void>
-}
-
-export interface CloudAuthStatus {
-  readonly signedIn: boolean
-  readonly email?: string
-}
-
-export interface CloudAuthRequestOptions {
-  readonly method?: string
-  readonly headers?: Record<string, string>
-  readonly body?: string
-}
-
-export interface CloudAuthResponse {
-  readonly status: number
-  readonly headers: Record<string, string>
-  readonly body: string
-}
-
-export interface CloudAuthBridge {
-  status(): Promise<CloudAuthStatus>
-  request(url: string, init?: CloudAuthRequestOptions): Promise<CloudAuthResponse>
-  setToken(token: string, email?: string): Promise<void>
-  signOut(): Promise<void>
 }
 
 export interface ExportCapabilities {

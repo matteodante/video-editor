@@ -15,9 +15,6 @@ import {
   type AudioTelemetry,
   type CameraSolveResult,
   type CameraViewOptions,
-  type CloudAuthRequestOptions,
-  type CloudAuthResponse,
-  type CloudAuthStatus,
   type ColorConfigDescription,
   type ComputeGroundPlaneRequest,
   type DesktopMicrophoneAccess,
@@ -117,10 +114,6 @@ import {
   AUDIO_SET_MIXER_LIVE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
-  CLOUD_AUTH_REQUEST_CHANNEL,
-  CLOUD_AUTH_SET_TOKEN_CHANNEL,
-  CLOUD_AUTH_SIGN_OUT_CHANNEL,
-  CLOUD_AUTH_STATUS_CHANNEL,
   CAPTIONS_FOR_TIMELINE_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
   CAPTIONS_SAVE_FILE_CHANNEL,
@@ -918,14 +911,6 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     shell: {
       openExternal: (url: string) =>
         ipcRenderer.invoke(SHELL_OPEN_EXTERNAL_CHANNEL, url) as Promise<void>,
-    },
-    cloudAuth: {
-      status: () => ipcRenderer.invoke(CLOUD_AUTH_STATUS_CHANNEL) as Promise<CloudAuthStatus>,
-      request: (url: string, init?: CloudAuthRequestOptions) =>
-        ipcRenderer.invoke(CLOUD_AUTH_REQUEST_CHANNEL, url, init) as Promise<CloudAuthResponse>,
-      setToken: (token: string, email?: string) =>
-        ipcRenderer.invoke(CLOUD_AUTH_SET_TOKEN_CHANNEL, token, email) as Promise<void>,
-      signOut: () => ipcRenderer.invoke(CLOUD_AUTH_SIGN_OUT_CHANNEL) as Promise<void>,
     },
     ai: aiBridge(ipcRenderer),
     captions: {

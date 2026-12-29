@@ -84,8 +84,6 @@
     "settings": "Paramètres",
     "keyboardShortcuts": "Raccourcis clavier",
     "keyboardShortcutsAria": "Raccourcis clavier",
-    "debugPanel": "Panneau de débogage",
-    "debugPanelAria": "Panneau de débogage",
     "save": "Enregistrer",
     "saveAria": "Enregistrer le projet",
     "export": "Exporter",
@@ -196,32 +194,6 @@
       "couldntProcessItems_one": "{{action}} : impossible de traiter {{count}} élément{{detail}}",
       "couldntProcessItems_other": "{{action}} : impossible de traiter {{count}} éléments{{detail}}",
       "partialOutcome": "{{action}} : {{succeeded}}/{{total}} terminés. À vérifier : {{failed}}."
-    },
-    "agentAccess": {
-      "title": "Accès des agents",
-      "description": "Permet à un agent IA exécuté sur ce Mac de lire le projet ouvert, de le modifier et de lancer des exports. Rien ne quitte votre Mac ; activé par défaut, et seul votre compte utilisateur peut y accéder.",
-      "enable": "Autoriser les agents IA",
-      "socketPath": "Socket",
-      "socketDescription": "L'application écoute ici tant que l'interrupteur est activé ; seul votre utilisateur peut le lire.",
-      "copy": "Copier",
-      "copied": "Copié",
-      "conflict": "Une autre fenêtre de Video Editor sert déjà l'accès des agents.",
-      "error": "L'accès des agents n'a pas pu démarrer.",
-      "stateFailed": "L'état de l'accès des agents n'a pas pu être lu.",
-      "snippetsTitle": "Connecter un client",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "Générique (stdio)",
-        "claudeCode": "Exécutez ceci une fois dans un terminal.",
-        "codex": "Ajoutez ceci à ~/.codex/config.toml.",
-        "generic": "L'entrée mcpServers d'un client stdio, comme claude_desktop_config.json de Claude Desktop."
-      },
-      "lastCalls": "Derniers appels",
-      "noCalls": "Aucun appel pour l'instant.",
-      "logFailed": "Le journal n'a pas pu être lu.",
-      "duration": "{{ms}} ms",
-      "undoSteps": "Annuler × {{count}}"
     },
     "privacy": {
       "title": "Confidentialité",

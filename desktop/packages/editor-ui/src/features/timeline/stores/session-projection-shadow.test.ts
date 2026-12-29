@@ -3,14 +3,15 @@ import type { ShadowPendingClean, ShadowPiece } from '@/types/extensions-data'
 import type { Project } from '@/types/project'
 import type { VideoItem } from '@/types/timeline'
 import { useProjectStore } from '@/features/timeline/deps/projects'
-import { createMarkersApi } from '@/studio/sdk/namespaces/markers'
 import { syncInactiveTranscriptCaptions } from '@/features/media-library/deps/timeline-stores'
 import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
 import { renameCompoundClip } from './actions/composition-lifecycle-actions'
 import { setVectorDimensionsSeparated } from './actions/keyframe-actions'
 import {
+  addMarker,
   clearInPoint,
   clearOutPoint,
+  removeMarker,
   setInOutPoints,
   setInOutPointsWithoutHistory,
 } from './actions/marker-actions'
@@ -474,23 +475,22 @@ describe('shadowRemoval runtime metadata across session projection', () => {
     expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties).toEqual(['scale'])
   })
 
-  it('returns the new marker id from studio.markers.add() when inserting earlier than existing markers', async () => {
+  it('returns the new marker id from addMarker() when inserting earlier than existing markers', async () => {
     useItemsStore.getState().setItems([makeClip({ id: 'clip-1', trackId: 't1', from: 0, durationInFrames: 200 })])
     useMarkersStore.getState().setMarkers([])
     installTestSessionBridge()
 
-    const api = createMarkersApi()
-    const idLate = api.add({ frame: 100, label: 'Late' })
-    const idEarly = api.add({ frame: 10, label: 'Early' })
+    const idLate = addMarker(100, undefined, 'Late')
+    const idEarly = addMarker(10, undefined, 'Early')
     await useSessionStore.getState().flush()
 
     expect(idEarly).not.toBe(idLate)
-    expect(api.list().find((m) => m.id === idEarly)?.frame).toBe(10)
-    expect(api.list().find((m) => m.id === idLate)?.frame).toBe(100)
+    expect(useMarkersStore.getState().markers.find((m) => m.id === idEarly)?.frame).toBe(10)
+    expect(useMarkersStore.getState().markers.find((m) => m.id === idLate)?.frame).toBe(100)
 
-    api.remove(idEarly)
+    removeMarker(idEarly)
     await useSessionStore.getState().flush()
-    expect(api.list().map((m) => m.id)).toEqual([idLate])
+    expect(useMarkersStore.getState().markers.map((m) => m.id)).toEqual([idLate])
   })
 
   it('does not resurrect cleared parentTrackId or color from displayMeta across ungroup/undo/redo and group/undo', async () => {

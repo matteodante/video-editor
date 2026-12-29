@@ -46,7 +46,6 @@ function tableToHalf(data: Uint8Array | Float32Array): Uint16Array {
 }
 import {
   EFFECT_CHAIN_STORAGE_FORMAT,
-  EFFECT_TEXTURE_FORMAT,
   type EffectChainFormat,
   type EffectDataTexturePayload,
   type EffectDataTextureSpec,
@@ -97,25 +96,7 @@ fn blitFragment(input: VertexOutput) -> @location(0) vec4f {
 }
 `
 
-const TEXTURE_CONVERT_SHADER = `
-${FULLSCREEN_VERTEX}
-@group(0) @binding(0) var inputTex: texture_2d<f32>;
-@fragment
-fn convertFragment(input: VertexOutput) -> @location(0) vec4f {
-  // The fragment's built-in position is its pixel centre (x.5, y.5); truncating
-  // gives this pixel's texel, so no sampler interpolation can shift the copy.
-  return textureLoad(inputTex, vec2i(i32(input.position.x), i32(input.position.y)), 0);
-}
-`
-
 const BYTE_CHAIN_FORMAT: EffectChainFormat = 'rgba8unorm'
-const CHAIN_FORMATS: readonly EffectChainFormat[] = [BYTE_CHAIN_FORMAT, EFFECT_TEXTURE_FORMAT]
-
-function chainFormatFor(format: GPUTextureFormat): EffectChainFormat | null {
-  return (CHAIN_FORMATS as readonly GPUTextureFormat[]).includes(format)
-    ? (format as EffectChainFormat)
-    : null
-}
 
 const MAX_INLINE_COLOR_EFFECTS = 12
 const COLOR_BATCH_UNIFORM_SIZE = 16 + MAX_INLINE_COLOR_EFFECTS * 48
@@ -272,10 +253,6 @@ function getExternalImageSourceDimensions(source: GpuExternalImageSource): {
   return { width: sizedSource.width, height: sizedSource.height }
 }
 
-function isFrameSized(texture: GPUTexture, width: number, height: number): boolean {
-  return texture.width === width && texture.height === height
-}
-
 export class EffectsPipeline {
   private static sharedPipelineState = new WeakMap<GPUDevice, SharedEffectPipelineState>()
 
@@ -288,8 +265,6 @@ export class EffectsPipeline {
   private sampler: GPUSampler
   private blitPipeline: GPURenderPipeline | null = null
   private blitBindGroupLayout: GPUBindGroupLayout | null = null
-  private convertBindGroupLayout: GPUBindGroupLayout | null = null
-  private convertPipelines = new Map<GPUTextureFormat, GPURenderPipeline | null>()
   private colorBatchPipelines = new Map<string, GPURenderPipeline>()
   private colorBatchBindGroupLayout: GPUBindGroupLayout | null = null
   private pingTexture: GPUTexture | null = null
@@ -310,10 +285,6 @@ export class EffectsPipeline {
   private outputCtx: GPUCanvasContext | null = null
   private outputW = 0
   private outputH = 0
-  private poolMode = false
-  private outputPool: { canvas: OffscreenCanvas; ctx: GPUCanvasContext; w: number; h: number }[] =
-    []
-  private batchIndex = 0
 
   private constructor(device: GPUDevice) {
     this.device = device
@@ -324,7 +295,7 @@ export class EffectsPipeline {
   private static _cachedDevice: GPUDevice | null = null
   private static _devicePromise: Promise<GPUDevice | null> | null = null
 
-  static async requestCachedDevice(): Promise<GPUDevice | null> {
+  private static async requestCachedDevice(): Promise<GPUDevice | null> {
     if (EffectsPipeline._cachedDevice) return EffectsPipeline._cachedDevice
     if (EffectsPipeline._devicePromise) return EffectsPipeline._devicePromise
     EffectsPipeline._devicePromise = (async () => {
@@ -383,14 +354,12 @@ export class EffectsPipeline {
     this.createBlitPipeline()
     this.createColorBatchResources()
 
-    for (const format of CHAIN_FORMATS) {
-      this.createColorBatchPipeline(format)
-      for (const [id, effect] of GPU_EFFECT_REGISTRY) {
-        if (effect.compute) {
-          this.createComputeEffectPipeline(format, id, effect)
-        } else {
-          this.createEffectPipeline(format, id, effect)
-        }
+    this.createColorBatchPipeline(BYTE_CHAIN_FORMAT)
+    for (const [id, effect] of GPU_EFFECT_REGISTRY) {
+      if (effect.compute) {
+        this.createComputeEffectPipeline(BYTE_CHAIN_FORMAT, id, effect)
+      } else {
+        this.createEffectPipeline(BYTE_CHAIN_FORMAT, id, effect)
       }
     }
     EffectsPipeline.sharedPipelineState.set(this.device, {
@@ -422,73 +391,6 @@ export class EffectsPipeline {
       fragment: { module, entryPoint: 'blitFragment', targets: [{ format: this.format }] },
       primitive: { topology: 'triangle-list' },
     })
-  }
-
-  private getConvertBindGroupLayout(): GPUBindGroupLayout | null {
-    if (this.convertBindGroupLayout) return this.convertBindGroupLayout
-    try {
-      this.convertBindGroupLayout = this.device.createBindGroupLayout({
-        label: 'effect-texture-convert-layout',
-        entries: [
-          { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        ],
-      })
-    } catch (error) {
-      getLogger().warn('Failed to create the texture conversion layout', error)
-      this.convertBindGroupLayout = null
-    }
-    return this.convertBindGroupLayout
-  }
-
-  private getConvertPipeline(format: GPUTextureFormat): GPURenderPipeline | null {
-    const cached = this.convertPipelines.get(format)
-    if (cached !== undefined) return cached
-    let pipeline: GPURenderPipeline | null = null
-    const layout = this.getConvertBindGroupLayout()
-    if (layout) {
-      try {
-        const module = this.device.createShaderModule({
-          label: 'effect-texture-convert',
-          code: TEXTURE_CONVERT_SHADER,
-        })
-        pipeline = this.device.createRenderPipeline({
-          label: `effect-texture-convert-${format}`,
-          layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-          vertex: { module, entryPoint: 'vertexMain' },
-          fragment: { module, entryPoint: 'convertFragment', targets: [{ format }] },
-          primitive: { topology: 'triangle-list' },
-        })
-      } catch (error) {
-        getLogger().warn(`Failed to create the ${format} texture conversion pipeline`, error)
-      }
-    }
-    this.convertPipelines.set(format, pipeline)
-    return pipeline
-  }
-
-  private encodeTextureConvert(
-    commandEncoder: GPUCommandEncoder,
-    sourceView: GPUTextureView,
-    targetView: GPUTextureView,
-    targetFormat: GPUTextureFormat,
-  ): boolean {
-    const layout = this.getConvertBindGroupLayout()
-    const pipeline = layout ? this.getConvertPipeline(targetFormat) : null
-    if (!layout || !pipeline) return false
-    const pass = commandEncoder.beginRenderPass({
-      colorAttachments: [{ view: targetView, loadOp: 'clear', storeOp: 'store' }],
-    })
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(
-      0,
-      this.device.createBindGroup({
-        layout,
-        entries: [{ binding: 0, resource: sourceView }],
-      }),
-    )
-    pass.draw(6)
-    pass.end()
-    return true
   }
 
   private createColorBatchResources(): void {
@@ -932,33 +834,7 @@ export class EffectsPipeline {
     return inputTex
   }
 
-  private finishChainIntoTexture(
-    commandEncoder: GPUCommandEncoder,
-    effects: GpuEffectInstance[],
-    width: number,
-    height: number,
-    format: EffectChainFormat,
-    outputTexture: GPUTexture,
-  ): boolean {
-    const finalTex = this.runEffectChain(
-      commandEncoder,
-      effects,
-      this.pingTexture!,
-      this.pongTexture!,
-      width,
-      height,
-      format,
-    )
-    const finalView = finalTex === this.pingTexture ? this.pingView! : this.pongView!
-    return this.encodeTextureConvert(
-      commandEncoder,
-      finalView,
-      outputTexture.createView(),
-      outputTexture.format,
-    )
-  }
-
-  configureCanvas(canvas: HTMLCanvasElement | OffscreenCanvas): GPUCanvasContext | null {
+  private configureCanvas(canvas: HTMLCanvasElement | OffscreenCanvas): GPUCanvasContext | null {
     try {
       const ctx = canvas.getContext('webgpu') as GPUCanvasContext | null
       if (!ctx) return null
@@ -967,50 +843,6 @@ export class EffectsPipeline {
     } catch {
       return null
     }
-  }
-
-  beginBatch(): void {
-    this.poolMode = true
-    this.batchIndex = 0
-  }
-
-  endBatch(): void {
-    this.poolMode = false
-    this.batchIndex = 0
-  }
-
-  isBatching(): boolean {
-    return this.poolMode
-  }
-
-  async waitForSubmittedWork(): Promise<void> {
-    await this.device.queue.onSubmittedWorkDone()
-  }
-
-  private acquirePooledOutput(
-    w: number,
-    h: number,
-  ): { canvas: OffscreenCanvas; ctx: GPUCanvasContext } | null {
-    let entry = this.outputPool[this.batchIndex]
-    if (entry) {
-      if (entry.w !== w || entry.h !== h) {
-        entry.canvas.width = w
-        entry.canvas.height = h
-        const ctx = this.configureCanvas(entry.canvas)
-        if (!ctx) return null
-        entry.ctx = ctx
-        entry.w = w
-        entry.h = h
-      }
-    } else {
-      const canvas = new OffscreenCanvas(w, h)
-      const ctx = this.configureCanvas(canvas)
-      if (!ctx) return null
-      entry = { canvas, ctx, w, h }
-      this.outputPool.push(entry)
-    }
-    this.batchIndex++
-    return entry
   }
 
   applyEffectsToCanvas(
@@ -1024,25 +856,15 @@ export class EffectsPipeline {
     const { width: w, height: h } = getExternalImageSourceDimensions(source)
     if (w < 2 || h < 2) return null
 
-    let outCanvas: OffscreenCanvas
-    let outCtx: GPUCanvasContext
-
-    if (this.poolMode) {
-      const entry = this.acquirePooledOutput(w, h)
-      if (!entry) return null
-      outCanvas = entry.canvas
-      outCtx = entry.ctx
-    } else {
-      if (!this.outputCanvas || this.outputW !== w || this.outputH !== h) {
-        this.outputCanvas = new OffscreenCanvas(w, h)
-        this.outputCtx = this.configureCanvas(this.outputCanvas)
-        this.outputW = w
-        this.outputH = h
-      }
-      if (!this.outputCtx) return null
-      outCanvas = this.outputCanvas
-      outCtx = this.outputCtx
+    if (!this.outputCanvas || this.outputW !== w || this.outputH !== h) {
+      this.outputCanvas = new OffscreenCanvas(w, h)
+      this.outputCtx = this.configureCanvas(this.outputCanvas)
+      this.outputW = w
+      this.outputH = h
     }
+    if (!this.outputCtx) return null
+    const outCanvas = this.outputCanvas
+    const outCtx = this.outputCtx
 
     this.ensurePingPong(w, h, BYTE_CHAIN_FORMAT)
     if (!this.pingTexture || !this.pongTexture) return null
@@ -1091,139 +913,5 @@ export class EffectsPipeline {
     })
 
     return outCanvas
-  }
-
-  applyEffectsToTexture(
-    source: GpuExternalImageSource,
-    effects: GpuEffectInstance[],
-    outputTexture: GPUTexture,
-  ): boolean {
-    const enabled = effects.filter((e) => e.enabled)
-
-    const { width: w, height: h } = getExternalImageSourceDimensions(source)
-    if (w < 2 || h < 2) return false
-    if (!isFrameSized(outputTexture, w, h)) return false
-
-    if (enabled.length === 0) {
-      this.device.queue.copyExternalImageToTexture(
-        { source, flipY: false },
-        { texture: outputTexture },
-        { width: w, height: h },
-      )
-      return true
-    }
-    const chainFormat = chainFormatFor(outputTexture.format)
-    if (!chainFormat) return false
-    this.ensurePingPong(w, h, chainFormat)
-    if (!this.pingTexture || !this.pongTexture) return false
-
-    this.device.queue.copyExternalImageToTexture(
-      { source, flipY: false },
-      { texture: this.pingTexture },
-      { width: w, height: h },
-    )
-
-    const commandEncoder = this.device.createCommandEncoder()
-    if (!this.finishChainIntoTexture(commandEncoder, enabled, w, h, chainFormat, outputTexture)) {
-      return false
-    }
-    this.device.queue.submit([commandEncoder.finish()])
-    return true
-  }
-
-  applyTextureEffectsToTexture(
-    sourceTexture: GPUTexture,
-    effects: GpuEffectInstance[],
-    outputTexture: GPUTexture,
-    width: number,
-    height: number,
-  ): boolean {
-    const enabled = effects.filter((e) => e.enabled)
-    if (width < 2 || height < 2) return false
-    if (!isFrameSized(sourceTexture, width, height)) return false
-    if (!isFrameSized(outputTexture, width, height)) return false
-    const chainFormat = chainFormatFor(outputTexture.format)
-    if (!chainFormat || !chainFormatFor(sourceTexture.format)) return false
-
-    const outputView = outputTexture.createView()
-    const commandEncoder = this.device.createCommandEncoder()
-    if (enabled.length === 0) {
-      const converted = this.encodeTextureConvert(
-        commandEncoder,
-        sourceTexture.createView(),
-        outputView,
-        outputTexture.format,
-      )
-      if (!converted) return false
-      this.device.queue.submit([commandEncoder.finish()])
-      return true
-    }
-
-    this.ensurePingPong(width, height, chainFormat)
-    if (!this.pingTexture || !this.pongTexture) return false
-    const readIntoPing = this.encodeTextureConvert(
-      commandEncoder,
-      sourceTexture.createView(),
-      this.pingView!,
-      chainFormat,
-    )
-    if (!readIntoPing) return false
-    if (
-      !this.finishChainIntoTexture(
-        commandEncoder,
-        enabled,
-        width,
-        height,
-        chainFormat,
-        outputTexture,
-      )
-    ) {
-      return false
-    }
-    this.device.queue.submit([commandEncoder.finish()])
-    return true
-  }
-
-  getDevice(): GPUDevice {
-    return this.device
-  }
-
-  destroy(): void {
-    this.pingTexture?.destroy()
-    this.pongTexture?.destroy()
-    this.pingTexture = null
-    this.pongTexture = null
-    this.pingView = null
-    this.pongView = null
-    this.texFormat = null
-    this.outputCanvas = null
-    this.outputCtx = null
-    this.outputW = 0
-    this.outputH = 0
-    this.poolMode = false
-    this.outputPool = []
-    this.batchIndex = 0
-    for (const buf of this.uniformBuffers) {
-      buf?.destroy()
-    }
-    this.uniformBuffers = []
-    for (const entry of this.dataTextureCache.values()) {
-      entry.texture.destroy()
-    }
-    this.dataTextureCache.clear()
-    this.effectBindGroupCache.clear()
-    this.blitBindGroupPing = null
-    this.blitBindGroupPong = null
-    this.pipelines.clear()
-    this.bindGroupLayouts.clear()
-    this.computePipelines.clear()
-    this.computeBindGroupLayouts.clear()
-    this.blitPipeline = null
-    this.blitBindGroupLayout = null
-    this.convertBindGroupLayout = null
-    this.convertPipelines.clear()
-    this.colorBatchPipelines.clear()
-    this.colorBatchBindGroupLayout = null
-    this.initialized = false
   }
 }

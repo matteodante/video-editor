@@ -945,6 +945,12 @@ const PreviewBase = memo(function PreviewBase({
       __m3Seek?: (frame: number) => void
       __m3EnterComposition?: (compositionId: string, label: string) => void
       __m3Dispatch?: (command: EditorCommand) => Promise<SessionDelta | null>
+      __m3Prerendered?: () => {
+        ranges: Array<{ startFrame: number; endFrame: number }>
+        bytes: number
+        running: { startFrame: number; endFrame: number; done: number; total: number } | null
+        last: ReturnType<typeof usePreviewCacheStore.getState>['lastResult']
+      }
     }
     helpers.__m3SetQuality = (q) => usePlaybackStore.getState().setPreviewQuality(q)
     helpers.__m3SetCanvasSize = (w, h) => {
@@ -959,6 +965,22 @@ const PreviewBase = memo(function PreviewBase({
     helpers.__m3EnterComposition = (compositionId, label) =>
       useCompositionNavigationStore.getState().enterComposition(compositionId, label)
     helpers.__m3Dispatch = (command) => useSessionStore.getState().dispatchCommand(command)
+    helpers.__m3Prerendered = () => {
+      const s = usePreviewCacheStore.getState()
+      const total = Math.max(0, s.rangeEnd - s.rangeStart)
+      const done =
+        s.active && s.currentFrame !== null
+          ? Math.max(0, Math.min(total, s.currentFrame - s.rangeStart))
+          : 0
+      return {
+        ranges: s.cachedRanges.map((r) => ({ startFrame: r.start, endFrame: r.end })),
+        bytes: s.usedBytes,
+        running: s.active
+          ? { startFrame: s.rangeStart, endFrame: s.rangeEnd, done, total }
+          : null,
+        last: s.lastResult,
+      }
+    }
     const stores = [
       useItemsStore,
       useKeyframesStore,

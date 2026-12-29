@@ -84,8 +84,6 @@
     "settings": "Settings",
     "keyboardShortcuts": "Keyboard Shortcuts",
     "keyboardShortcutsAria": "Keyboard shortcuts",
-    "debugPanel": "Debug Panel",
-    "debugPanelAria": "Debug panel",
     "save": "Save",
     "saveAria": "Save project",
     "export": "Export",
@@ -196,32 +194,6 @@
       "actionClearCache": "Clear cache",
       "actionRegenerateThumbnails": "Regenerate thumbnails",
       "actionDeleteProxies": "Delete proxies"
-    },
-    "agentAccess": {
-      "title": "Agent access",
-      "description": "Lets an AI agent running on this Mac read the open project, change it and start exports. Nothing leaves your Mac; on by default, and only your user can reach it.",
-      "enable": "Allow AI agents",
-      "socketPath": "Socket",
-      "socketDescription": "The app listens here while the switch is on; only your user can read it.",
-      "copy": "Copy",
-      "copied": "Copied",
-      "conflict": "Another Video Editor window is already serving agent access.",
-      "error": "Agent access could not start.",
-      "stateFailed": "The Agent access state could not be read.",
-      "snippetsTitle": "Connect a client",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "Generic (stdio)",
-        "claudeCode": "Run this once in a terminal.",
-        "codex": "Add this to ~/.codex/config.toml.",
-        "generic": "The mcpServers entry of a stdio client, such as Claude Desktop's claude_desktop_config.json."
-      },
-      "lastCalls": "Last calls",
-      "noCalls": "No calls yet.",
-      "logFailed": "The log could not be read.",
-      "duration": "{{ms}} ms",
-      "undoSteps": "Undo × {{count}}"
     },
     "privacy": {
       "title": "Privacy",

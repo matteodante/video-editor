@@ -1,10 +1,8 @@
 use super::{Path, PathBuf, strip_cfg_test_items, strip_comments_keep_strings};
 
-pub const MAX_FREECUT_FILENAME_ALLOWLIST: usize = 2;
-pub const FREECUT_FILENAME_ALLOWLIST: &[&str] = &[
-    "desktop/packages/editor-ui/src/features/project-bundle/services/json-import-service.ts",
-    "desktop/packages/editor-ui/src/features/project-bundle/types/bundle.ts",
-];
+pub const MAX_FREECUT_FILENAME_ALLOWLIST: usize = 1;
+pub const FREECUT_FILENAME_ALLOWLIST: &[&str] =
+    &["desktop/packages/editor-ui/src/features/project-bundle/types/bundle.ts"];
 
 pub const STALE_SDK_MCP_TERMS: &[&str] =
     &["costCredits", "followCredits", "ShadowQuote", "gyroflow"];

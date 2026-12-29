@@ -15,7 +15,7 @@ async function linkedPathUrl(media: {
   filePath?: string
 }): Promise<string | null> {
   if (media.storageType !== 'path' || !media.filePath) return null
-  const { pathMediaUrl } = await import('@/studio/agent/media')
+  const { pathMediaUrl } = await import('@/studio/media/path-media')
   const url = await pathMediaUrl({ id: media.id, filePath: media.filePath })
   if (url) useMediaLibraryStore.getState().markMediaHealthy(media.id)
   return url

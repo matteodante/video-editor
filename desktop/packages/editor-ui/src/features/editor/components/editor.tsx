@@ -29,7 +29,6 @@ import {
 } from '@/features/editor/deps/timeline-ui'
 import { toast } from 'sonner'
 import { isRevisionConflictError } from '@editor/host-bridge'
-import { WorkspaceNotOwnedError } from '@/studio/agent/workspace-owner'
 import { prewarmEffectPreviews } from '@/features/editor/deps/effects-contract'
 import { hydrateProjectLooksAfterLoad } from '@/studio/looks/store'
 import { useEditorHotkeys } from '@/features/editor/hooks/use-editor-hotkeys'
@@ -685,7 +684,7 @@ const LoadedEditor = memo(function LoadedEditor({
         })
       } catch (error) {
         logger.error('Failed to load timeline:', error)
-        if (error instanceof WorkspaceNotOwnedError) {
+        if (error instanceof Error && error.name === 'WorkspaceNotOwnedError') {
           toast.error(i18n.t('editor.editor.readOnlyUpgrade'), { duration: Infinity })
         }
       }
@@ -868,7 +867,6 @@ const LoadedEditor = memo(function LoadedEditor({
       {/* Top Toolbar */}
       <InteractionLockRegion locked={isMaskEditingActive}>
         <Toolbar
-          projectId={projectId}
           project={project}
           onSave={handleSave}
           onExport={handleExport}

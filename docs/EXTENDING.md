@@ -121,7 +121,6 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |
 | `telemetry` | Optional host diagnostics & privacy hook (`install`, `reportError`, `track`, `trackExportFinished`, `exportedFormat`, `hasPrivacySettings`, `PrivacyPanel`, `AppNotices`); no-op in standalone `video-editor`, which stays 100% offline with zero telemetry |
-| `sdk` | Custom host callbacks (`createShadowApi`, `getStabilization`, `setStabilization`, `dispatchCommand`, `onSessionDelta`, `onInstall`) for the scripting/SDK layer |
 | `rotoProvider` | Optional custom foreground/background rotoscoping and mask propagation backend (`segmentFrame`, optional `propagate`, model install/status, and cache clearing) |
 | `inpaintProvider` | Optional custom object-removal / video inpainting backend (`removeObject`, optional `cancelJob`, local or remote progress reporting) |
 | `onSessionDelta` | Optional listener notified on authoritative Rust `SessionDelta` updates |
@@ -163,7 +162,6 @@ Downstream desktop shells call `launchDesktopShell` from `@editor/electron-main/
 - `offlineOnly`, `disabledOptionalFeatures`, `localModelsDir`, `localModelSha256`: `HostBridge.networkPolicy` and local SHA-256 verified model-pack rules (`LocalPackOptions`; standalone builds keep network access disabled by default).
 - `authorizeOperation`, `wrapSave`, `onReady`: `OperationPolicy` hooks for host-level gating of mutating workspace/export/edit operations and extra IPC registration.
 - `openWorkspace`, `validateSessionPath`, `developmentExamples`: workspace bootstrap, session path validation, and non-packaged example library root.
-- `cloudOrigin`, `cloudForwardedHeaders`: optional remote API origin and forwarded headers for commercial host shells.
 - `enableAgentSetupMenu`: enables the native `AI Agents` top-level application menu (enabled in `apps/standalone/electron/main.ts`, omitted when a downstream shell manages agent setup inside the app).
 
 For headless agent integrations, `@editor/mcp-server` reads `MCP_SERVER_NAME` from the environment (direct server invocations default to `editor`, while the standalone launcher sets `video-editor`) alongside `EDITOR_*` binary, addon, media, and project paths.

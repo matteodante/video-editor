@@ -463,13 +463,6 @@ fn freecut_filename_leaks_are_rejected_outside_legacy_import_allowlist_and_tests
     );
     assert!(
         check_freecut_filename_leaks(
-            "desktop/packages/editor-ui/src/features/project-bundle/services/json-import-service.ts",
-            "new Set(['.json', '.veproj.json', '.freecut.json'])\n",
-        )
-        .is_empty()
-    );
-    assert!(
-        check_freecut_filename_leaks(
             "desktop/packages/editor-ui/src/features/export/export.test.ts",
             "expect(name).toBe('clip.freecut.zip')\n",
         )

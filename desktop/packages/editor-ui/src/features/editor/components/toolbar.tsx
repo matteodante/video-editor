@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
   BookOpen,
-  Bug,
   Captions,
   ChevronDown,
   Download,
@@ -29,10 +28,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import { LocalInferenceStatusPill } from './local-inference-status-pill'
-import { ProjectDebugPanel } from './project-debug-panel'
 import { SettingsDialog } from './settings-dialog'
 import { ShortcutsDialog } from './shortcuts-dialog'
 import { UnsavedChangesDialog } from './unsaved-changes-dialog'
@@ -41,12 +38,10 @@ import { WhatsNewDialog } from './whats-new-dialog'
 import { hasUnseenChangelog } from './whats-new-seen'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { formatHotkeyBinding } from '@/config/hotkeys'
-import { cn } from '@/shared/ui/cn'
 import { storePendingDrafts } from '@/shared/ui/property-controls'
 import { LanguageSwitcher } from '@/shared/ui/language-switcher'
 import { formatProjectFps } from '@/features/editor/deps/projects'
 import { useResolvedHotkeys } from '@/features/editor/deps/settings'
-import { useDebugStore } from '@/features/editor/stores/debug-store'
 import { useEditorExtensions } from '@/extensions'
 import { collectProjectMissingExtensionFiles } from '@/shared/utils/missing-extension-files'
 import {
@@ -79,7 +74,6 @@ const SaveDirtyIndicator = memo(function SaveDirtyIndicator() {
 })
 
 interface ToolbarProps {
-  projectId: string
   project: {
     id: string
     name: string
@@ -96,7 +90,6 @@ interface ToolbarProps {
 }
 
 export const Toolbar = memo(function Toolbar({
-  projectId,
   project,
   onSave,
   onExport,
@@ -418,10 +411,6 @@ export const Toolbar = memo(function Toolbar({
       <ToolbarFeatureDialogs {...featureDialogProps} />
 
       <div className="flex shrink-0 min-w-0 items-center gap-1">
-        {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEBUG_PANEL === 'true') && (
-          <DebugPopover projectId={projectId} />
-        )}
-
         <Separator orientation="vertical" className="hidden min-[1360px]:block h-4" />
 
         {headerActions && headerActions.length > 0 && (
@@ -709,38 +698,5 @@ function SaveAnimationIcon({ className }: { className?: string }) {
         />
       </rect>
     </svg>
-  )
-}
-
-function DebugPopover({ projectId }: { projectId: string }) {
-  const { t } = useTranslation()
-  const debugPanelOpen = useDebugStore((s) => s.debugPanelOpen)
-  const setDebugPanelOpen = useDebugStore((s) => s.setDebugPanelOpen)
-
-  return (
-    <Popover open={debugPanelOpen} onOpenChange={setDebugPanelOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon"
-          className={cn(
-            'h-7 w-7',
-            debugPanelOpen && 'bg-amber-500/20 border-amber-500/50 text-amber-400',
-          )}
-          data-tooltip={debugPanelOpen ? undefined : t('toolbar.debugPanel')}
-          data-tooltip-side="bottom"
-          aria-label={t('toolbar.debugPanelAria')}
-        >
-          <Bug className="h-4 w-4" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={8}
-        className="w-64 p-0 bg-zinc-900 border-zinc-700 text-zinc-100"
-      >
-        <ProjectDebugPanel projectId={projectId} />
-      </PopoverContent>
-    </Popover>
   )
 }

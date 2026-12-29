@@ -1,6 +1,5 @@
 import type { Project } from '@/types/project'
 import { createLogger } from '@/shared/logging/logger'
-import { requireWorkspaceOwnership } from '@/studio/agent/workspace-owner'
 
 import { requireWorkspaceRoot, type WorkspaceRoot } from './root'
 import {
@@ -174,7 +173,6 @@ export async function getProject(id: string): Promise<Project | undefined> {
 export async function createProject(project: Project): Promise<Project> {
   const root = requireWorkspaceRoot()
   try {
-    await requireWorkspaceOwnership()
     const existing = await readJson<Project>(root, projectJsonPath(project.id))
     if (existing) {
       throw new Error(`Project already exists: ${project.id}`)
@@ -199,7 +197,6 @@ export async function updateProjectIndexOnly(
 ): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
-    await requireWorkspaceOwnership()
     await upsertIndexEntry(root, { id, name, updatedAt })
   } catch (error) {
     logger.error(`updateProjectIndexOnly(${id}) failed`, error)
@@ -218,7 +215,6 @@ export async function updateProject(
 ): Promise<Project> {
   const root = requireWorkspaceRoot()
   try {
-    await requireWorkspaceOwnership()
     const existing = await readJson<Project>(root, projectJsonPath(id))
     if (!existing) {
       throw new Error(`Project not found: ${id}`)

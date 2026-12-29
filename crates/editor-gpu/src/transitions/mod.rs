@@ -14,130 +14,136 @@ pub struct Shader {
     pub uniform_size: u64,
 }
 
+macro_rules! transition_wgsl {
+    ($body:expr) => {
+        concat!(include_str!("wgsl/prelude_transition.wgsl"), $body,)
+    };
+}
+
 pub const SHADERS: &[Shader] = &[
     Shader {
         id: "dissolve",
-        source: include_str!("wgsl/dissolve.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/dissolve.wgsl")),
         entry: "dissolveFragment",
         uniform_size: 16,
     },
     Shader {
         id: "additiveDissolve",
-        source: include_str!("wgsl/additiveDissolve.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/additiveDissolve.wgsl")),
         entry: "additiveDissolveFragment",
         uniform_size: 16,
     },
     Shader {
         id: "blurDissolve",
-        source: include_str!("wgsl/blurDissolve.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/blurDissolve.wgsl")),
         entry: "blurDissolveFragment",
         uniform_size: 16,
     },
     Shader {
         id: "dipToColorDissolve",
-        source: include_str!("wgsl/dipToColorDissolve.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/dipToColorDissolve.wgsl")),
         entry: "dipToColorDissolveFragment",
         uniform_size: 32,
     },
     Shader {
         id: "nonAdditiveDissolve",
-        source: include_str!("wgsl/nonAdditiveDissolve.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/nonAdditiveDissolve.wgsl")),
         entry: "nonAdditiveDissolveFragment",
         uniform_size: 16,
     },
     Shader {
         id: "smoothCut",
-        source: include_str!("wgsl/smoothCut.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/smoothCut.wgsl")),
         entry: "smoothCutFragment",
         uniform_size: 16,
     },
     Shader {
         id: "sparkles",
-        source: include_str!("wgsl/sparkles.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/sparkles.wgsl")),
         entry: "sparklesFragment",
         uniform_size: 32,
     },
     Shader {
         id: "glitch",
-        source: include_str!("wgsl/glitch.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/glitch.wgsl")),
         entry: "glitchFragment",
         uniform_size: 32,
     },
     Shader {
         id: "pixelate",
-        source: include_str!("wgsl/pixelate.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/pixelate.wgsl")),
         entry: "pixelateFragment",
         uniform_size: 32,
     },
     Shader {
         id: "chromatic",
-        source: include_str!("wgsl/chromatic.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/chromatic.wgsl")),
         entry: "chromaticFragment",
         uniform_size: 32,
     },
     Shader {
         id: "radialBlur",
-        source: include_str!("wgsl/radialBlur.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/radialBlur.wgsl")),
         entry: "radialBlurFragment",
         uniform_size: 32,
     },
     Shader {
         id: "fade",
-        source: include_str!("wgsl/fade.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/fade.wgsl")),
         entry: "fadeFragment",
         uniform_size: 16,
     },
     Shader {
         id: "wipe",
-        source: include_str!("wgsl/wipe.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/wipe.wgsl")),
         entry: "wipeFragment",
         uniform_size: 16,
     },
     Shader {
         id: "slide",
-        source: include_str!("wgsl/slide.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/slide.wgsl")),
         entry: "slideFragment",
         uniform_size: 16,
     },
     Shader {
         id: "flip",
-        source: include_str!("wgsl/flip.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/flip.wgsl")),
         entry: "flipFragment",
         uniform_size: 16,
     },
     Shader {
         id: "clockWipe",
-        source: include_str!("wgsl/clockWipe.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/clockWipe.wgsl")),
         entry: "clockWipeFragment",
         uniform_size: 16,
     },
     Shader {
         id: "iris",
-        source: include_str!("wgsl/iris.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/iris.wgsl")),
         entry: "irisFragment",
         uniform_size: 16,
     },
     Shader {
         id: "liquidDistort",
-        source: include_str!("wgsl/liquidDistort.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/liquidDistort.wgsl")),
         entry: "liquidDistortFragment",
         uniform_size: 48,
     },
     Shader {
         id: "lensWarpZoom",
-        source: include_str!("wgsl/lensWarpZoom.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/lensWarpZoom.wgsl")),
         entry: "lensWarpZoomFragment",
         uniform_size: 48,
     },
     Shader {
         id: "lightLeakBurn",
-        source: include_str!("wgsl/lightLeakBurn.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/lightLeakBurn.wgsl")),
         entry: "lightLeakBurnFragment",
         uniform_size: 48,
     },
     Shader {
         id: "filmGateSlip",
-        source: include_str!("wgsl/filmGateSlip.wgsl"),
+        source: transition_wgsl!(include_str!("wgsl/filmGateSlip.wgsl")),
         entry: "filmGateSlipFragment",
         uniform_size: 48,
     },

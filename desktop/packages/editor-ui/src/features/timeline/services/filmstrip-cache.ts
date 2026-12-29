@@ -63,7 +63,6 @@ interface PendingExtraction {
   duration: number
   skipIndices: number[]
   priorityRange: PriorityFrameRange | null
-  forceSingleWorker: boolean
   fallbackAttempted: boolean
   isVideoFallback: boolean
   workers: WorkerState[]
@@ -875,7 +874,6 @@ class FilmstripCacheService {
         existingIndices,
         existingFrames,
         undefined,
-        false,
         normalizedPriorityRange,
         { priorityOnly: true },
       )
@@ -984,7 +982,6 @@ class FilmstripCacheService {
         existingIndices,
         cached.frames,
         onProgress,
-        false,
         normalizedPriorityRange ?? undefined,
         {
           priorityOnly: true,
@@ -1085,7 +1082,6 @@ class FilmstripCacheService {
         const skipIndices = Array.from(
           new Set([...pending.skipIndices, ...currentFrames.map((frame) => frame.index)]),
         )
-        const forceSingleWorker = pending.forceSingleWorker
         const pendingOnProgress = nextOnProgress
 
         this.finalizeExtractionMetrics(pending.metrics, 'aborted', currentFrames.length)
@@ -1097,7 +1093,6 @@ class FilmstripCacheService {
           skipIndices,
           currentFrames,
           pendingOnProgress,
-          forceSingleWorker,
           nextPriorityRange ?? undefined,
           {
             priorityOnly: nextPriorityOnly,
@@ -1221,7 +1216,6 @@ class FilmstripCacheService {
       existingIndices,
       existingFrames,
       onProgress,
-      false,
       priorityRange,
       {
         targetFrameCount: options?.targetFrameCount,
@@ -1239,7 +1233,6 @@ class FilmstripCacheService {
     skipIndices: number[],
     existingFrames: FilmstripFrame[],
     onProgress?: (progress: number) => void,
-    forceSingleWorker = false,
     priorityRange?: PriorityFrameRange,
     options?: StartExtractionOptions,
   ): void {
@@ -1292,7 +1285,6 @@ class FilmstripCacheService {
       duration,
       skipIndices,
       priorityRange: normalizedPriorityRange,
-      forceSingleWorker,
       fallbackAttempted: false,
       isVideoFallback: false,
       workers: [],
@@ -1481,7 +1473,7 @@ class FilmstripCacheService {
     const diskPath = this.mediaPathResolver?.(mediaId)
 
     if (!mediaBridge || !diskPath) {
-      this.handleWorkerError(mediaId, 'Native media bridge or disk path missing for filmstrip')
+      this.handleWorkerError(mediaId)
       return
     }
 
@@ -1583,16 +1575,8 @@ class FilmstripCacheService {
       }
       const message = error instanceof Error ? error.message : String(error)
       logger.warn(`Native filmstrip extraction failed for ${mediaId}:`, message)
-      this.handleWorkerError(mediaId, message)
+      this.handleWorkerError(mediaId)
     }
-  }
-
-  private shouldRetryWithSingleWorker(error: string): boolean {
-    const normalized = error.toLowerCase()
-    return (
-      normalized.includes('key frame is required after configure() or flush()') ||
-      normalized.includes("marked as type `key` but wasn't a key frame")
-    )
   }
 
   private startVideoElementFallback(
@@ -1652,7 +1636,6 @@ class FilmstripCacheService {
       duration,
       skipIndices,
       priorityRange: normalizedPriorityRange,
-      forceSingleWorker: true,
       fallbackAttempted: true,
       isVideoFallback: true,
       workers: [],
@@ -1905,75 +1888,13 @@ class FilmstripCacheService {
     })
   }
 
-  private handleWorkerError(mediaId: string, error = ''): void {
+  private handleWorkerError(mediaId: string): void {
     const pending = this.pendingExtractions.get(mediaId)
     if (!pending) return
 
     const currentFrames = Array.from(pending.extractedFrames.values()).sort(
       (a, b) => a.index - b.index,
     )
-
-    if (
-      !pending.forceSingleWorker &&
-      !pending.fallbackAttempted &&
-      this.shouldRetryWithSingleWorker(error)
-    ) {
-      logger.warn(`Retrying filmstrip extraction for ${mediaId} with a single worker`)
-
-      const skipIndices = Array.from(
-        new Set([...pending.skipIndices, ...currentFrames.map((frame) => frame.index)]),
-      )
-
-      pending.fallbackAttempted = true
-      this.finalizeExtractionMetrics(pending.metrics, 'failed', currentFrames.length)
-      this.cleanupExtraction(mediaId)
-      this.startExtraction(
-        mediaId,
-        pending.blobUrl,
-        pending.duration,
-        skipIndices,
-        currentFrames,
-        pending.onProgress,
-        true,
-        pending.priorityRange ?? undefined,
-        {
-          priorityOnly: pending.priorityOnly,
-          targetFrameCount: pending.targetFrameCount ?? undefined,
-          targetFrameIndices: pending.requestedFrameIndices ?? undefined,
-        },
-      )
-      return
-    }
-
-    if (
-      pending.forceSingleWorker &&
-      !pending.isVideoFallback &&
-      this.shouldRetryWithSingleWorker(error)
-    ) {
-      logger.warn(`Single-worker decode failed for ${mediaId}; switching to video element fallback`)
-
-      const skipIndices = Array.from(
-        new Set([...pending.skipIndices, ...currentFrames.map((frame) => frame.index)]),
-      )
-
-      this.finalizeExtractionMetrics(pending.metrics, 'failed', currentFrames.length)
-      this.cleanupExtraction(mediaId)
-      this.startVideoElementFallback(
-        mediaId,
-        pending.blobUrl,
-        pending.duration,
-        skipIndices,
-        currentFrames,
-        pending.onProgress,
-        pending.priorityRange ?? undefined,
-        {
-          priorityOnly: pending.priorityOnly,
-          targetFrameCount: pending.targetFrameCount ?? undefined,
-          targetFrameIndices: pending.requestedFrameIndices ?? undefined,
-        },
-      )
-      return
-    }
 
     if (!pending.isVideoFallback && !pending.fallbackAttempted) {
       logger.warn(`Worker extraction failed for ${mediaId}; switching to video fallback`)

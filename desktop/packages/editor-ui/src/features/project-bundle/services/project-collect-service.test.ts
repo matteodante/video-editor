@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostBridge, ProjectCollectRequest, ProjectCollectSummary } from '@editor/host-bridge'
 import { COLLECT_HANDLE_PRESETS, collectProjectToFolder } from './project-collect-service'
 import { runBundleExport } from '../components/bundle-export-dialog'
-import { getBundleExtension, getSnapshotJsonExtension, isSupportedBundleFilename } from '../types/bundle'
+import { getBundleExtension, isSupportedBundleFilename } from '../types/bundle'
 import { getEditorExtensions, setEditorExtensions } from '@/extensions'
 
 vi.mock('@/infrastructure/storage', () => ({
@@ -227,7 +227,6 @@ describe('project-collect-service', () => {
         brand: { appName: 'Acme Studio', mcpServerName: 'acmestudio' },
       })
       expect(getBundleExtension()).toBe('.acmestudio.zip')
-      expect(getSnapshotJsonExtension()).toBe('.acmestudio.json')
       expect(isSupportedBundleFilename('clip.acmestudio.zip')).toBe(true)
       expect(isSupportedBundleFilename('clip.veproj.zip')).toBe(true)
       expect(isSupportedBundleFilename('clip.freecut.zip')).toBe(true)

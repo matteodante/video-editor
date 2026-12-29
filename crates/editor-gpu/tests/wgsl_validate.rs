@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use editor_gpu::effect_chain::EFFECT_SHADERS;
+use editor_gpu::effect_chain::{COLOR_BATCH, EFFECT_SHADERS, LOOK_PASS};
 use editor_gpu::effects::blur::{
     BLUR_UNIFORM_BYTES, BLUR_WGSL, VELOCITY_UNIFORM_BYTES, VELOCITY_WGSL,
 };
@@ -76,75 +76,133 @@ fn validate_uniform_layouts(id: &str, source: &str, declared_uniform_size: u64) 
     }
 }
 
-#[test]
-fn all_repo_wgsl_shaders_validate_on_cpu_under_one_second() {
+fn is_assembled_wgsl_fragment(src_dir: &Path, file: &Path) -> bool {
+    let Ok(rel) = file.strip_prefix(src_dir) else {
+        return false;
+    };
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    rel.starts_with("effect_chain/wgsl/") || rel.starts_with("transitions/wgsl/")
+}
+
+fn collect_all_assembled_wgsl_sources() -> Vec<(String, String)> {
     let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     collect_wgsl_files(&src_dir, &mut files);
     files.sort();
+
+    // Verify every non-prelude WGSL fragment under effect_chain/wgsl and transitions/wgsl
+    // is registered in EFFECT_SHADERS / COLOR_BATCH / LOOK_PASS / TRANSITION_SHADERS.
+    let effect_ids: std::collections::HashSet<&str> = EFFECT_SHADERS
+        .iter()
+        .map(|s| s.id)
+        .chain(["color-batch", "look-pass"])
+        .collect();
+    let transition_ids: std::collections::HashSet<&str> =
+        TRANSITION_SHADERS.iter().map(|s| s.id).collect();
+
+    let mut shaders = Vec::new();
+    for shader in EFFECT_SHADERS {
+        shaders.push((
+            format!("effect_chain/{}", shader.id),
+            shader.source.to_owned(),
+        ));
+    }
+    shaders.push((
+        "effect_chain/color-batch".to_owned(),
+        COLOR_BATCH.to_owned(),
+    ));
+    shaders.push(("effect_chain/look-pass".to_owned(), LOOK_PASS.to_owned()));
+    for shader in TRANSITION_SHADERS {
+        shaders.push((
+            format!("transitions/{}", shader.id),
+            shader.source.to_owned(),
+        ));
+    }
+
+    for file in &files {
+        let rel = file
+            .strip_prefix(&src_dir)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_assembled_wgsl_fragment(&src_dir, file) {
+            let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            if stem.starts_with("prelude_") {
+                continue;
+            }
+            if rel.starts_with("effect_chain/wgsl/") {
+                assert!(
+                    effect_ids.contains(stem),
+                    "unregistered effect WGSL fragment `{rel}`"
+                );
+            } else if rel.starts_with("transitions/wgsl/") {
+                assert!(
+                    transition_ids.contains(stem),
+                    "unregistered transition WGSL fragment `{rel}`"
+                );
+            }
+            continue;
+        }
+        let source = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+        shaders.push((rel, source));
+    }
+
+    shaders
+}
+
+#[test]
+fn all_repo_wgsl_shaders_validate_on_cpu_under_one_second() {
+    let shaders = collect_all_assembled_wgsl_sources();
     assert!(
-        files.len() >= 75,
-        "expected >= 75 .wgsl shaders under {}, found {}",
-        src_dir.display(),
-        files.len()
+        shaders.len() >= 85,
+        "expected >= 85 assembled WGSL shaders, found {}",
+        shaders.len()
     );
 
     let started = Instant::now();
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all());
-    for file in &files {
-        let source = std::fs::read_to_string(file)
-            .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
-        let module = naga::front::wgsl::parse_str(&source)
-            .unwrap_or_else(|e| panic!("parse {}: {}", file.display(), e.emit_to_string(&source)));
+    for (label, source) in &shaders {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("parse {label}: {}", e.emit_to_string(source)));
         validator
             .validate(&module)
-            .unwrap_or_else(|e| panic!("validate {}: {e:?}", file.display()));
+            .unwrap_or_else(|e| panic!("validate {label}: {e:?}"));
     }
     let elapsed = started.elapsed();
     assert!(
         elapsed.as_secs_f64() < 1.0,
-        "CPU naga validation of {} WGSL files took {:.3}s (>= 1.0s limit)",
-        files.len(),
+        "CPU naga validation of {} WGSL shaders took {:.3}s (>= 1.0s limit)",
+        shaders.len(),
         elapsed.as_secs_f64()
     );
 }
 
 #[test]
 fn every_float32_shader_variant_validates_on_cpu() {
-    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    collect_wgsl_files(&src_dir, &mut files);
-    files.sort();
+    let shaders = collect_all_assembled_wgsl_sources();
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all());
     let mut marked = 0;
-    for file in &files {
-        let source = std::fs::read_to_string(file)
-            .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+    for (label, source) in &shaders {
         if !source.contains(FLOAT32_MARKER) {
             continue;
         }
         marked += 1;
-        let float32 = shader_source(WorkingFormat::Float32, &source);
+        let float32 = shader_source(WorkingFormat::Float32, source);
         assert_ne!(
-            float32,
-            source,
-            "{} has a marker that changes nothing",
-            file.display()
+            float32.as_ref(),
+            source.as_str(),
+            "{label} has a marker that changes nothing"
         );
-        let module = naga::front::wgsl::parse_str(&float32).unwrap_or_else(|e| {
-            panic!(
-                "parse float32 {}: {}",
-                file.display(),
-                e.emit_to_string(&float32)
-            )
-        });
+        let module = naga::front::wgsl::parse_str(&float32)
+            .unwrap_or_else(|e| panic!("parse float32 {label}: {}", e.emit_to_string(&float32)));
         validator
             .validate(&module)
-            .unwrap_or_else(|e| panic!("validate float32 {}: {e:?}", file.display()));
+            .unwrap_or_else(|e| panic!("validate float32 {label}: {e:?}"));
     }
     assert!(
         marked >= 20,
-        "only {marked} WGSL files carry float32 variants"
+        "only {marked} WGSL shaders carry float32 variants"
     );
 }
 
@@ -504,38 +562,35 @@ fn scene3d_and_blur_uniform_buffers_match_naga_layout_and_offsets() {
 
 #[test]
 fn new_and_modified_shaders_translate_cleanly_to_dx12_hlsl() {
-    let effect_shader = |id: &str| {
-        EFFECT_SHADERS
-            .iter()
-            .find(|s| s.id == id)
-            .unwrap_or_else(|| panic!("missing effect shader `{id}`"))
-            .source
-    };
-    let shaders: &[(&str, &str)] = &[
-        ("pbr_lit", PBR_LIT_WGSL),
-        ("sky3d", SKY3D_WGSL),
-        ("accum3d", ACCUM3D_WGSL),
-        ("dof_bokeh", DOF_BOKEH_WGSL),
-        ("quad3d", QUAD3D_WGSL),
-        ("quad3d_blend", QUAD3D_BLEND_WGSL),
-        ("mip_downsample", MIP_DOWNSAMPLE_WGSL),
-        ("shadow_map", SHADOW_MAP_WGSL),
-        ("wireframe3d", WIREFRAME3D_WGSL),
-        ("blur_velocity", VELOCITY_WGSL),
-        ("blur_gather", BLUR_WGSL),
+    let mut shaders: Vec<(String, &str)> = vec![
+        ("pbr_lit".into(), PBR_LIT_WGSL),
+        ("sky3d".into(), SKY3D_WGSL),
+        ("accum3d".into(), ACCUM3D_WGSL),
+        ("dof_bokeh".into(), DOF_BOKEH_WGSL),
+        ("quad3d".into(), QUAD3D_WGSL),
+        ("quad3d_blend".into(), QUAD3D_BLEND_WGSL),
+        ("mip_downsample".into(), MIP_DOWNSAMPLE_WGSL),
+        ("shadow_map".into(), SHADOW_MAP_WGSL),
+        ("wireframe3d".into(), WIREFRAME3D_WGSL),
+        ("blur_velocity".into(), VELOCITY_WGSL),
+        ("blur_gather".into(), BLUR_WGSL),
         (
-            "flow_interpolate",
+            "flow_interpolate".into(),
             include_str!("../src/effects/wgsl/flow_interpolate.wgsl"),
         ),
         (
-            "flow_interpolate_unfiltered",
+            "flow_interpolate_unfiltered".into(),
             include_str!("../src/effects/wgsl/flow_interpolate_unfiltered.wgsl"),
         ),
-        ("gpu-gaussian-blur", effect_shader("gpu-gaussian-blur")),
-        ("gpu-box-blur", effect_shader("gpu-box-blur")),
-        ("gpu-glow", effect_shader("gpu-glow")),
-        ("gpu-pixel-sort-hq", effect_shader("gpu-pixel-sort-hq")),
+        ("color-batch".into(), COLOR_BATCH),
+        ("look-pass".into(), LOOK_PASS),
     ];
+    for shader in EFFECT_SHADERS {
+        shaders.push((shader.id.into(), shader.source));
+    }
+    for shader in TRANSITION_SHADERS {
+        shaders.push((format!("transition-{}", shader.id), shader.source));
+    }
 
     for sm in [
         naga::back::hlsl::ShaderModel::V5_1,
@@ -566,7 +621,7 @@ fn new_and_modified_shaders_translate_cleanly_to_dx12_hlsl() {
             );
         };
 
-        for &(id, src) in shaders {
+        for (id, src) in &shaders {
             translate(id, src);
             if src.contains(FLOAT32_MARKER) {
                 let f32_src = shader_source(WorkingFormat::Float32, src);

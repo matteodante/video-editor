@@ -1,7 +1,32 @@
-import { FULLSCREEN_QUAD_WGSL } from '@/infrastructure/gpu-shared/fullscreen-quad'
+struct VertexOutput {
+  @builtin(position) position: vec4f,
+  @location(0) uv: vec2f,
+};
 
-export const TRANSITION_COMMON_WGSL = `
-${FULLSCREEN_QUAD_WGSL}
+@vertex
+fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
+  var positions = array<vec2f, 6>(
+    vec2f(-1.0, -1.0),
+    vec2f(1.0, -1.0),
+    vec2f(-1.0, 1.0),
+    vec2f(-1.0, 1.0),
+    vec2f(1.0, -1.0),
+    vec2f(1.0, 1.0)
+  );
+  var uvs = array<vec2f, 6>(
+    vec2f(0.0, 1.0),
+    vec2f(1.0, 1.0),
+    vec2f(0.0, 0.0),
+    vec2f(0.0, 0.0),
+    vec2f(1.0, 1.0),
+    vec2f(1.0, 0.0)
+  );
+  var output: VertexOutput;
+  output.position = vec4f(positions[vertexIndex], 0.0, 1.0);
+  output.uv = uvs[vertexIndex];
+  return output;
+}
+
 
 const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
@@ -33,11 +58,5 @@ fn fbm(p: vec2f) -> f32 {
   }
   return value;
 }
-`
 
-export const SCALE_UV_WGSL = `
-fn scaleUv(uv: vec2f, scale: f32) -> vec2f {
-  let safeScale = max(scale, 0.001);
-  return ((uv - vec2f(0.5, 0.5)) / safeScale) + vec2f(0.5, 0.5);
-}
-`
+

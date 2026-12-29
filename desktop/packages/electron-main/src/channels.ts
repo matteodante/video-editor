@@ -157,10 +157,6 @@ export const STABILIZATION_METHODS_CHANNEL = 'editor:stabilization:methods'
 export const STABILIZATION_PROBE_CHANNEL = 'editor:stabilization:probe'
 
 export const SHELL_OPEN_EXTERNAL_CHANNEL = 'editor:shell:openExternal'
-export const CLOUD_AUTH_STATUS_CHANNEL = 'editor:cloudAuth:status'
-export const CLOUD_AUTH_REQUEST_CHANNEL = 'editor:cloudAuth:request'
-export const CLOUD_AUTH_SET_TOKEN_CHANNEL = 'editor:cloudAuth:setToken'
-export const CLOUD_AUTH_SIGN_OUT_CHANNEL = 'editor:cloudAuth:signOut'
 
 export const AI_MODELS_CHANNEL = 'editor:ai:models'
 export const AI_DOWNLOAD_MODEL_CHANNEL = 'editor:ai:downloadModel'

@@ -53,7 +53,6 @@ import {
 } from '@/features/media-library/components/media-card-file-actions'
 import { computeSpeedPanelHeight } from '@/studio/speed/panel/speed-curve-panel'
 import { SpeedCurveGraph } from '@/studio/speed/panel/speed-curve-graph'
-import { createHistoryApi } from '@/studio/sdk/namespaces/history'
 import { resolveTransitionTargetForEdge } from './utils/transition-targets'
 import { buildDopesheetEditorProps } from './components/build-dopesheet-editor-props'
 import { HOTKEYS } from '@/config/hotkeys'
@@ -675,7 +674,7 @@ describe('Slice 2B — Timeline, Media & Export Human UX', () => {
       useCompositionNavigationStore.getState().exitComposition()
       expect(useSessionStore.getState().undoDepth).toBe(0)
 
-      createHistoryApi().undo(1)
+      await useSessionStore.getState().undo()
       expect(infoSpy).not.toHaveBeenCalled()
 
       await undoFromUi()

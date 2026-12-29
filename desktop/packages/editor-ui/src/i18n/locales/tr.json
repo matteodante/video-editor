@@ -84,8 +84,6 @@
     "settings": "Ayarlar",
     "keyboardShortcuts": "Klavye Kısayolları",
     "keyboardShortcutsAria": "Klavye kısayolları",
-    "debugPanel": "Hata Ayıklama Paneli",
-    "debugPanelAria": "Hata ayıklama paneli",
     "save": "Kaydet",
     "saveAria": "Projeyi kaydet",
     "export": "Dışa Aktar",
@@ -196,32 +194,6 @@
       "actionClearCache": "Önbelleği temizle",
       "actionRegenerateThumbnails": "Küçük resimleri yeniden oluştur",
       "actionDeleteProxies": "Proxy'leri sil"
-    },
-    "agentAccess": {
-      "title": "Ajan erişimi",
-      "description": "Bu Mac'te çalışan bir yapay zekâ ajanının açık projeyi okumasına, değiştirmesine ve dışa aktarma başlatmasına izin verir. Hiçbir şey Mac'inizden ayrılmaz; varsayılan olarak açıktır ve yalnızca sizin kullanıcı hesabınız erişebilir.",
-      "enable": "Yapay zekâ ajanlarına izin ver",
-      "socketPath": "Soket",
-      "socketDescription": "Anahtar açıkken uygulama burada dinler; yalnızca kullanıcınız okuyabilir.",
-      "copy": "Kopyala",
-      "copied": "Kopyalandı",
-      "conflict": "Başka bir Video Editor penceresi ajan erişimini zaten sunuyor.",
-      "error": "Ajan erişimi başlatılamadı.",
-      "stateFailed": "Ajan erişimi durumu okunamadı.",
-      "snippetsTitle": "Bir istemci bağla",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "Genel (stdio)",
-        "claudeCode": "Bunu bir uçbirimde bir kez çalıştırın.",
-        "codex": "Bunu ~/.codex/config.toml dosyasına ekleyin.",
-        "generic": "Bir stdio istemcisinin mcpServers girdisi; örneğin Claude Desktop'ın claude_desktop_config.json dosyası."
-      },
-      "lastCalls": "Son çağrılar",
-      "noCalls": "Henüz çağrı yok.",
-      "logFailed": "Günlük okunamadı.",
-      "duration": "{{ms}} ms",
-      "undoSteps": "Geri al × {{count}}"
     },
     "privacy": {
       "title": "Gizlilik",

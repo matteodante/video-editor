@@ -6,7 +6,6 @@ import {
   ipcMain,
   Menu,
   protocol,
-  safeStorage,
   screen,
   session,
   shell,
@@ -85,7 +84,7 @@ import { openWorkspace } from './workspace-startup'
 import {
   createAppProtocolHandler,
   registerMediaIpc,
-  registerShellAndCloudAuthIpc,
+  registerShellIpc,
   registerWorkspaceIpc,
 } from './workspace-ipc'
 import {
@@ -105,8 +104,6 @@ export interface DesktopShellOptions extends LocalPackOptions, OperationPolicy {
   readonly uiDir: string
   readonly preloadPath: string
   readonly workerScript: string
-  readonly cloudOrigin?: string
-  readonly cloudForwardedHeaders?: readonly string[]
   readonly addonPath: string
   readonly surfaceAddonPath?: string
   readonly ring?: number
@@ -437,13 +434,10 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       workspaceFs,
       getHost: () => host,
     })
-    registerShellAndCloudAuthIpc({
+    registerShellIpc({
       ipcMain,
       shell,
-      safeStorage,
-      userDataDir: app.getPath('userData'),
-      offlineOnly, cloudOrigin: options.cloudOrigin,
-      cloudForwardedHeaders: options.cloudForwardedHeaders,
+      offlineOnly,
     })
     if (!offlineOnly) removeEarlierWhisperCache(modelsRoot).catch((error: unknown) => {
       console.error(`[ai] could not remove the earlier Whisper cache: ${String(error)}`)

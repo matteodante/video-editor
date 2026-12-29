@@ -84,8 +84,6 @@
     "settings": "Impostazioni",
     "keyboardShortcuts": "Scorciatoie da tastiera",
     "keyboardShortcutsAria": "Scorciatoie da tastiera",
-    "debugPanel": "Pannello di debug",
-    "debugPanelAria": "Pannello di debug",
     "save": "Salva",
     "saveAria": "Salva progetto",
     "export": "Esporta",
@@ -196,32 +194,6 @@
       "actionClearCache": "Svuota cache",
       "actionRegenerateThumbnails": "Rigenera miniature",
       "actionDeleteProxies": "Elimina proxy"
-    },
-    "agentAccess": {
-      "title": "Accesso degli agenti",
-      "description": "Permette a un agente IA in esecuzione su questo Mac di leggere il progetto aperto, modificarlo e avviare esportazioni. Nulla lascia il tuo Mac; è attivo per impostazione predefinita e solo il tuo utente può raggiungerlo.",
-      "enable": "Consenti agenti IA",
-      "socketPath": "Socket",
-      "socketDescription": "L'app resta in ascolto qui finché l'interruttore è attivo; solo il tuo utente può leggerlo.",
-      "copy": "Copia",
-      "copied": "Copiato",
-      "conflict": "Un'altra finestra di Video Editor sta già servendo l'accesso degli agenti.",
-      "error": "Impossibile avviare l'accesso degli agenti.",
-      "stateFailed": "Impossibile leggere lo stato dell'accesso degli agenti.",
-      "snippetsTitle": "Collega un client",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "Generico (stdio)",
-        "claudeCode": "Esegui questo una volta in un terminale.",
-        "codex": "Aggiungi questo a ~/.codex/config.toml.",
-        "generic": "La voce mcpServers di un client stdio, come il claude_desktop_config.json di Claude Desktop."
-      },
-      "lastCalls": "Ultime chiamate",
-      "noCalls": "Ancora nessuna chiamata.",
-      "logFailed": "Impossibile leggere il registro.",
-      "duration": "{{ms}} ms",
-      "undoSteps": "Annulla × {{count}}"
     },
     "privacy": {
       "title": "Privacy",

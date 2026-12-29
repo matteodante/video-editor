@@ -84,8 +84,6 @@
     "settings": "设置",
     "keyboardShortcuts": "键盘快捷键",
     "keyboardShortcutsAria": "键盘快捷键",
-    "debugPanel": "调试面板",
-    "debugPanelAria": "调试面板",
     "save": "保存",
     "saveAria": "保存项目",
     "export": "导出",
@@ -196,32 +194,6 @@
       "couldntProcessItems_one": "{{action}}：无法处理 {{count}} 项{{detail}}",
       "couldntProcessItems_other": "{{action}}：无法处理 {{count}} 项{{detail}}",
       "partialOutcome": "{{action}}：已完成 {{succeeded}}/{{total}}。需要处理：{{failed}}。"
-    },
-    "agentAccess": {
-      "title": "代理访问",
-      "description": "允许在这台 Mac 上运行的 AI 代理读取已打开的项目、修改它并开始导出。数据不会离开你的 Mac；默认开启，只有你的用户账户可以访问。",
-      "enable": "允许 AI 代理",
-      "socketPath": "套接字",
-      "socketDescription": "开关打开时应用在此监听；只有你的用户账户可以读取。",
-      "copy": "复制",
-      "copied": "已复制",
-      "conflict": "另一个 Video Editor 窗口已在提供代理访问。",
-      "error": "代理访问无法启动。",
-      "stateFailed": "无法读取代理访问状态。",
-      "snippetsTitle": "连接客户端",
-      "snippets": {
-        "claudeCodeTitle": "Claude Code",
-        "codexTitle": "Codex",
-        "genericTitle": "通用 (stdio)",
-        "claudeCode": "在终端中运行一次。",
-        "codex": "将此添加到 ~/.codex/config.toml。",
-        "generic": "stdio 客户端的 mcpServers 条目，例如 Claude Desktop 的 claude_desktop_config.json。"
-      },
-      "lastCalls": "最近的调用",
-      "noCalls": "还没有调用。",
-      "logFailed": "无法读取日志。",
-      "duration": "{{ms}} ms",
-      "undoSteps": "撤销 × {{count}}"
     },
     "privacy": {
       "title": "隐私",

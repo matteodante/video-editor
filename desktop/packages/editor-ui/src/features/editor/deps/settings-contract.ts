@@ -7,7 +7,6 @@ export {
 export type { CaptioningIntervalUnit } from '@/features/settings/stores/settings-store'
 export { LocalInferenceUnloadControl } from '@/features/settings/components/local-inference-unload-control'
 export { LocalModelCacheControl } from '@/features/settings/components/local-model-cache-control'
-export { AgentAccessPanel } from '@/features/settings/components/agent-access-panel'
 export {
   ColorManagementPanel,
   hasColorManagementHost,
