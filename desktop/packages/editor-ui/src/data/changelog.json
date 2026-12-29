@@ -2,6 +2,22 @@
   "current": null,
   "releases": [
     {
+      "version": "2.3.1",
+      "date": "2026-12-29",
+      "groups": {
+        "changed": [
+          { "title": "Non-blocking native preview and project rendering, lightweight surface-table addon in the main process, and 60 Hz live drag updates without synchronous localStorage writes." },
+          { "title": "Separable 1D Gaussian blur, box blur and glow passes, direct-to-canvas normal compositing with zero extra 4K accumulators, streaming O(1)-memory video tracking, and lower 4K export VRAM and idle memory." },
+          { "title": "Faster media probing via container stream indexes, GPU-accelerated YUV/RGBA export with async readback rings, parallel PNG/EXR export, streaming WAV writing, and faster backward playback and reverse audio." },
+          { "title": "Transactional inverse undo/redo journal rollback, incremental timeline UI projection, persistent MCP apply worker, and parallel media import." }
+        ],
+        "fixed": [
+          { "title": "Windows systems without an NVIDIA GPU now fall back cleanly to Media Foundation H.264/HEVC export." },
+          { "title": "Fixed Motion timeline layout clipping at 1280×720 and 150% DPI scaling." }
+        ]
+      }
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-27",
       "groups": {
