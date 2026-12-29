@@ -11,10 +11,7 @@ vi.mock('@/components/ui/input', () => ({
     return null
   },
 }))
-vi.mock('react-i18next', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('react-i18next')>()),
-  useTranslation: () => ({ t: (key: string) => key, ready: true }),
-}))
+vi.mock('react-i18next')
 
 import { DopesheetHeaderFrameInputs } from './dopesheet-header-frame-inputs'
 import { planLocalHeaderFrameCommit } from './header-frame-input-actions'

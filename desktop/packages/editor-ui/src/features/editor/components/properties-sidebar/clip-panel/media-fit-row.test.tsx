@@ -5,27 +5,12 @@ import { buildSetFitCommand, MediaFitRow } from './media-fit-row'
 import { calculateMediaCropLayout, resolveMediaCropFitMode } from '@/shared/utils/media-crop'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import type { ImageItem, TextItem, TimelineItem, VideoItem } from '@/types/timeline'
+import { makeTimelineTextItem, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
-function makeVideo(id: string, fit?: 'contain' | 'cover' | 'stretch'): VideoItem {
-  return {
-    id,
-    type: 'video',
-    trackId: 't1',
-    from: 0,
-    durationInFrames: 30,
-    label: 'clip.mp4',
-    src: 'clip.mp4',
-    sourceWidth: 1920,
-    sourceHeight: 1080,
-    ...(fit ? { fit } : {}),
-  }
-}
+const makeVideo = (id: string, fit?: 'contain' | 'cover' | 'stretch'): VideoItem =>
+  makeTimelineVideoItem({ id, trackId: 't1', durationInFrames: 30, src: 'clip.mp4', sourceWidth: 1920, sourceHeight: 1080, ...(fit ? { fit } : {}) })
 
 function makeImage(id: string, fit?: 'contain' | 'cover' | 'stretch'): ImageItem {
   return {
@@ -42,18 +27,8 @@ function makeImage(id: string, fit?: 'contain' | 'cover' | 'stretch'): ImageItem
   }
 }
 
-function makeText(id: string): TextItem {
-  return {
-    id,
-    type: 'text',
-    trackId: 't1',
-    from: 0,
-    durationInFrames: 30,
-    label: 'Title',
-    text: 'Title',
-    color: '#ffffff',
-  }
-}
+const makeText = (id: string): TextItem =>
+  makeTimelineTextItem({ id, trackId: 't1', durationInFrames: 30, label: 'Title', text: 'Title' })
 
 function renderRow(items: TimelineItem[]): string {
   return renderToStaticMarkup(

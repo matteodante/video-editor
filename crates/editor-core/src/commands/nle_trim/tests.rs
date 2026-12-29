@@ -382,6 +382,173 @@ fn slide(item: &str, delta: i64, linked: &[&str]) -> Command {
     }
 }
 
+fn split_cut(item: &str, frame: i64, new_id: &str) -> crate::commands::SplitCut {
+    crate::commands::SplitCut {
+        item_id: item.into(),
+        frame,
+        new_item_id: Some(new_id.into()),
+    }
+}
+
+fn split_items(cuts: Vec<crate::commands::SplitCut>) -> Command {
+    Command::SplitItems {
+        composition_id: None,
+        cuts,
+        locked_track_ids: vec![],
+        split_group_ids: None,
+    }
+}
+
+fn split_one(item: &str, frame: i64, new_id: &str) -> Command {
+    split_items(vec![split_cut(item, frame, new_id)])
+}
+
+fn split_clip(item: &str, split_frame: i64, new_item_id: &str) -> Command {
+    Command::SplitClip {
+        composition_id: None,
+        item_id: item.into(),
+        split_frame,
+        new_item_id: new_item_id.into(),
+    }
+}
+
+struct EdgeTrimCmd {
+    item_id: String,
+    edge: TrimEdge,
+    delta: i64,
+    linked_item_ids: Option<Vec<String>>,
+    break_transition_ids: Vec<String>,
+    attached_captions: Vec<crate::commands::AttachedCaption>,
+    media_durations: BTreeMap<String, f64>,
+}
+
+impl EdgeTrimCmd {
+    fn solo(mut self) -> Self {
+        self.linked_item_ids = Some(vec![]);
+        self
+    }
+
+    fn linked(mut self, ids: &[&str]) -> Self {
+        self.linked_item_ids = Some(strings(ids));
+        self
+    }
+
+    fn break_transitions(mut self, ids: &[&str]) -> Self {
+        self.break_transition_ids = strings(ids);
+        self
+    }
+
+    fn caption(mut self, caption_id: &str, clip_id: &str) -> Self {
+        self.attached_captions
+            .push(crate::commands::AttachedCaption {
+                caption_id: caption_id.into(),
+                clip_id: clip_id.into(),
+            });
+        self
+    }
+
+    fn media(mut self, durations: BTreeMap<String, f64>) -> Self {
+        self.media_durations = durations;
+        self
+    }
+
+    fn cmd(self) -> Command {
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: self.item_id,
+            edge: self.edge,
+            delta: self.delta,
+            linked_item_ids: self.linked_item_ids,
+            locked_track_ids: vec![],
+            break_transition_ids: self.break_transition_ids,
+            attached_captions: self.attached_captions,
+            media_durations: self.media_durations,
+        }
+    }
+}
+
+fn edge_trim(item: &str, edge: TrimEdge, delta: i64) -> EdgeTrimCmd {
+    EdgeTrimCmd {
+        item_id: item.into(),
+        edge,
+        delta,
+        linked_item_ids: None,
+        break_transition_ids: vec![],
+        attached_captions: vec![],
+        media_durations: BTreeMap::new(),
+    }
+}
+
+fn stretch_target(
+    item: &str,
+    new_from: i64,
+    new_duration: i64,
+    new_speed: f64,
+    linked: Option<&[&str]>,
+) -> crate::commands::RateStretchTarget {
+    crate::commands::RateStretchTarget {
+        item_id: item.into(),
+        new_from,
+        new_duration,
+        new_speed,
+        linked_item_ids: linked.map(strings),
+        keep_speed_curve: false,
+    }
+}
+
+fn rate_stretch(
+    targets: Vec<crate::commands::RateStretchTarget>,
+    ripple_mode: crate::commands::RateStretchRippleMode,
+) -> Command {
+    Command::RateStretch {
+        composition_id: None,
+        targets,
+        ripple_mode,
+        locked_track_ids: vec![],
+    }
+}
+
+fn join_groups(groups: &[&[&str]]) -> Command {
+    Command::JoinItems {
+        composition_id: None,
+        groups: groups.iter().map(|g| strings(g)).collect(),
+        locked_track_ids: vec![],
+    }
+}
+
+fn ripple_delete(item_ids: &[&str], sync: &[&str]) -> Command {
+    Command::RippleDeleteItems {
+        composition_id: None,
+        item_ids: strings(item_ids),
+        sync_locked_track_ids: strings(sync),
+        locked_track_ids: vec![],
+        linked_selection: true,
+    }
+}
+
+fn move_item(item: &str, new_from: i64, new_track_id: Option<&str>) -> Command {
+    Command::MoveItem {
+        composition_id: None,
+        item_id: item.into(),
+        new_from,
+        new_track_id: new_track_id.map(str::to_owned),
+    }
+}
+
+fn update_track_locks(id: &str, locked: Option<bool>, sync_locked: Option<bool>) -> Command {
+    Command::UpdateTrack {
+        composition_id: None,
+        id: id.into(),
+        order: None,
+        visible: None,
+        solo: None,
+        muted: None,
+        volume: None,
+        locked,
+        sync_locked,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Edit points
 // ---------------------------------------------------------------------------
@@ -542,20 +709,7 @@ fn insert_splits_the_straddler_and_pushes_later_items_on_the_target() {
         image("c", "v2", 0, 300),
     ]);
     // Tracks default to sync-locked; turn off sync-lock on v2 so only target v1 ripples.
-    run(
-        &mut s,
-        Command::UpdateTrack {
-            composition_id: None,
-            id: "v2".into(),
-            order: None,
-            visible: None,
-            solo: None,
-            muted: None,
-            volume: None,
-            locked: None,
-            sync_locked: Some(false),
-        },
-    );
+    run(&mut s, update_track_locks("v2", None, Some(false)));
     let delta = run(
         &mut s,
         Edit::at(50)
@@ -3028,16 +3182,7 @@ fn deleting_the_middle_clip_leaves_one_transition_at_the_new_cut() {
         1,
     )
     .expect("parse");
-    let delta = run(
-        &mut s,
-        Command::RippleDeleteItems {
-            composition_id: None,
-            item_ids: strings(&["b"]),
-            sync_locked_track_ids: vec![],
-            locked_track_ids: vec![],
-            linked_selection: true,
-        },
-    );
+    let delta = run(&mut s, ripple_delete(&["b"], &[]));
     assert_eq!(transitions_of(&s), vec![joined("ab", "a", "c", 10.0)]);
     assert_eq!(delta.transition_breakages.len(), 1);
     assert_eq!(delta.transition_breakages[0].transition_id, "bc");
@@ -3624,34 +3769,8 @@ fn session_owned_track_locks_and_sync_locks_drive_insert_and_ripple_without_ui_o
         image("o", "a1", 40, 100),
     ]);
     // Lock `v3` and disable sync-lock on `a1` directly in Rust Session via UpdateTrack.
-    run(
-        &mut s,
-        Command::UpdateTrack {
-            composition_id: None,
-            id: "v3".into(),
-            order: None,
-            visible: None,
-            solo: None,
-            muted: None,
-            volume: None,
-            locked: Some(true),
-            sync_locked: None,
-        },
-    );
-    run(
-        &mut s,
-        Command::UpdateTrack {
-            composition_id: None,
-            id: "a1".into(),
-            order: None,
-            visible: None,
-            solo: None,
-            muted: None,
-            volume: None,
-            locked: None,
-            sync_locked: Some(false),
-        },
-    );
+    run(&mut s, update_track_locks("v3", Some(true), None));
+    run(&mut s, update_track_locks("a1", None, Some(false)));
 
     // JSON round-trip preserves non-default locked/syncLock and omits defaults.
     let saved = s.to_json().expect("serialize");
@@ -3744,19 +3863,7 @@ fn splitting_the_exposed_video_of_an_l_cut_keeps_the_audio_with_its_piece() {
         )
         .expect("trim only audio"),
     );
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![SplitCut {
-                item_id: "v-a".into(),
-                frame: 15,
-                new_item_id: Some("video-tail".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("v-a", 15, "video-tail"));
     assert_eq!(layer(&s, "v-a").linked_group_id, None);
     assert_eq!(layer(&s, "video-tail").linked_group_id, group("g-a"));
     assert_eq!(audio_item(&s, "a-a").linked_group_id, group("g-a"));
@@ -3775,20 +3882,8 @@ fn scene_cuts_before_late_audio_keep_the_link_even_if_sound_outlasts_picture() {
             .expect("stagger sound and picture"),
         );
     }
-    let cuts = [10, 20].map(|frame| SplitCut {
-        item_id: "v-a".into(),
-        frame,
-        new_item_id: Some(format!("v-{frame}")),
-    });
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: cuts.into(),
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    let cuts = [10, 20].map(|frame| split_cut("v-a", frame, &format!("v-{frame}")));
+    run(&mut s, split_items(cuts.into()));
     assert_eq!(layer(&s, "v-a").linked_group_id, None);
     assert_eq!(layer(&s, "v-10").linked_group_id, None);
     assert_eq!(layer(&s, "v-20").linked_group_id, group("g-a"));
@@ -3815,21 +3910,9 @@ fn scene_cuts_preserve_links_on_both_sides_of_the_shared_cut_only() {
         ("v-a", 15, "v-left"),
     ]
     .into_iter()
-    .map(|(id, frame, new)| SplitCut {
-        item_id: id.into(),
-        frame,
-        new_item_id: Some(new.into()),
-    })
+    .map(|(id, frame, new)| split_cut(id, frame, new))
     .collect();
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts,
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_items(cuts));
     assert_eq!(layer(&s, "v-a").linked_group_id, None);
     assert_eq!(layer(&s, "tail").linked_group_id, None);
     assert_eq!(layer(&s, "v-left").linked_group_id, group("g-a"));
@@ -3987,24 +4070,8 @@ fn split_clip_propagates_origin_id_and_slide_derives_continuity_from_session() {
     assert_eq!(layer(&s, "take").origin_id, None);
 
     // Two splits create and propagate origin_id = Some("take") to all 3 halves.
-    run(
-        &mut s,
-        Command::SplitClip {
-            composition_id: None,
-            item_id: "take".into(),
-            split_frame: 60,
-            new_item_id: "take-m".into(),
-        },
-    );
-    run(
-        &mut s,
-        Command::SplitClip {
-            composition_id: None,
-            item_id: "take-m".into(),
-            split_frame: 120,
-            new_item_id: "take-r".into(),
-        },
-    );
+    run(&mut s, split_clip("take", 60, "take-m"));
+    run(&mut s, split_clip("take-m", 120, "take-r"));
     assert_eq!(layer(&s, "take").origin_id.as_deref(), Some("take"));
     assert_eq!(layer(&s, "take-m").origin_id.as_deref(), Some("take"));
     assert_eq!(layer(&s, "take-r").origin_id.as_deref(), Some("take"));
@@ -4103,15 +4170,7 @@ fn ripple_roll_slip_and_slide_preserve_reversed_24fps_video_frames_and_undo() {
     // 2. Roll between two reversed clips from one split take keeps frame continuity across the cut.
     let mut roll_s = session(&[reversed_clip("take", 0, 100, 20.0, 100.0)]);
     let full_frames: Vec<i64> = (0..100).map(|f| source_at(&roll_s, "take", f)).collect();
-    run(
-        &mut roll_s,
-        Command::SplitClip {
-            composition_id: None,
-            item_id: "take".into(),
-            split_frame: 40,
-            new_item_id: "take-r".into(),
-        },
-    );
+    run(&mut roll_s, split_clip("take", 40, "take-r"));
     run(&mut roll_s, roll("take", "take-r", 11, &[]));
     assert_eq!(
         spans(&roll_s, "v1"),
@@ -4127,24 +4186,8 @@ fn ripple_roll_slip_and_slide_preserve_reversed_24fps_video_frames_and_undo() {
     // 3. Slide middle piece of a 3-way split reversed take keeps continuous reversed playback.
     let mut slide_s = session(&[reversed_clip("s", 0, 90, 28.0, 100.0)]);
     let slide_full: Vec<i64> = (0..90).map(|f| source_at(&slide_s, "s", f)).collect();
-    run(
-        &mut slide_s,
-        Command::SplitClip {
-            composition_id: None,
-            item_id: "s".into(),
-            split_frame: 30,
-            new_item_id: "s-m".into(),
-        },
-    );
-    run(
-        &mut slide_s,
-        Command::SplitClip {
-            composition_id: None,
-            item_id: "s-m".into(),
-            split_frame: 60,
-            new_item_id: "s-r".into(),
-        },
-    );
+    run(&mut slide_s, split_clip("s", 30, "s-m"));
+    run(&mut slide_s, split_clip("s-m", 60, "s-r"));
     run(&mut slide_s, slide("s-m", 10, &[]));
     assert_eq!(
         spans(&slide_s, "v1"),
@@ -4191,33 +4234,12 @@ fn split_items_and_edge_trim_multi_edit_replay_preserves_phase_links_captions_an
     //    - 24-in-30 fractional phase matches original clip at every single frame.
     run(
         &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![
-                crate::commands::SplitCut {
-                    item_id: "v1".into(),
-                    frame: 11,
-                    new_item_id: Some("v1-m".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "v1".into(),
-                    frame: 41,
-                    new_item_id: Some("v1-r".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "a1".into(),
-                    frame: 11,
-                    new_item_id: Some("a1-m".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "a1".into(),
-                    frame: 41,
-                    new_item_id: Some("a1-r".into()),
-                },
-            ],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
+        split_items(vec![
+            split_cut("v1", 11, "v1-m"),
+            split_cut("v1", 41, "v1-r"),
+            split_cut("a1", 11, "a1-m"),
+            split_cut("a1", 41, "a1-r"),
+        ]),
     );
     assert_eq!(
         spans(&s, "v1"),
@@ -4263,17 +4285,9 @@ fn split_items_and_edge_trim_multi_edit_replay_preserves_phase_links_captions_an
     media_durations.insert("m1".into(), 200.0);
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "v1-r".into(),
-            edge: TrimEdge::End,
-            delta: 25,
-            linked_item_ids: None,
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![],
-            media_durations: media_durations.clone(),
-        },
+        edge_trim("v1-r", TrimEdge::End, 25)
+            .media(media_durations.clone())
+            .cmd(),
     );
     assert_eq!(
         spans(&s, "v1"),
@@ -4293,20 +4307,10 @@ fn split_items_and_edge_trim_multi_edit_replay_preserves_phase_links_captions_an
     //    exact fractional source phase stays locked on both video and audio.
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "v1-m".into(),
-            edge: TrimEdge::Start,
-            delta: 5,
-            linked_item_ids: None,
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![crate::commands::AttachedCaption {
-                caption_id: "cap1".into(),
-                clip_id: "v1-m".into(),
-            }],
-            media_durations: media_durations.clone(),
-        },
+        edge_trim("v1-m", TrimEdge::Start, 5)
+            .caption("cap1", "v1-m")
+            .media(media_durations.clone())
+            .cmd(),
     );
     assert_eq!(layer(&s, "v1-m").from, 16);
     assert_eq!(layer(&s, "v1-m").duration_in_frames, 25);
@@ -4319,35 +4323,16 @@ fn split_items_and_edge_trim_multi_edit_replay_preserves_phase_links_captions_an
     // 4. Solo EdgeTrim (`linked_item_ids: Some([])`) trims ONLY v1-r, leaving a1-r untouched.
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "v1-r".into(),
-            edge: TrimEdge::End,
-            delta: -10,
-            linked_item_ids: Some(vec![]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![],
-            media_durations,
-        },
+        edge_trim("v1-r", TrimEdge::End, -10)
+            .solo()
+            .media(media_durations)
+            .cmd(),
     );
     assert_eq!(layer(&s, "v1-r").duration_in_frames, 49);
     assert_eq!(audio_item(&s, "a1-r").duration_in_frames, 59);
 
     // 5. Lone-item SplitItems on v1-m unlinks BOTH v1-m and its right half from untouched a1-m.
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![crate::commands::SplitCut {
-                item_id: "v1-m".into(),
-                frame: 28,
-                new_item_id: Some("v1-m2".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("v1-m", 28, "v1-m2"));
     assert_eq!(layer(&s, "v1-m").linked_group_id, None);
     assert_eq!(layer(&s, "v1-m2").linked_group_id, None);
 
@@ -4382,19 +4367,7 @@ fn split_items_refuses_transition_zone_and_edge_trim_breaks_explicit_transitions
 
     // Splitting inside the 20-frame centered crossfade (frames 50..60 on `a`) is refused.
     let err = s
-        .apply(
-            Command::SplitItems {
-                composition_id: None,
-                cuts: vec![crate::commands::SplitCut {
-                    item_id: "a".into(),
-                    frame: 55,
-                    new_item_id: Some("a-r".into()),
-                }],
-                locked_track_ids: vec![],
-                split_group_ids: None,
-            },
-            None,
-        )
+        .apply(split_one("a", 55, "a-r"), None)
         .expect_err("split inside transition zone must fail");
     assert!(
         err.to_string().contains("transition zone"),
@@ -4405,17 +4378,10 @@ fn split_items_refuses_transition_zone_and_edge_trim_breaks_explicit_transitions
     // EdgeTrim with explicit break_transition_ids removes transition `t` and reports breakage.
     let delta = run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "a".into(),
-            edge: TrimEdge::End,
-            delta: -5,
-            linked_item_ids: Some(vec![]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec!["t".into()],
-            attached_captions: vec![],
-            media_durations: BTreeMap::new(),
-        },
+        edge_trim("a", TrimEdge::End, -5)
+            .solo()
+            .break_transitions(&["t"])
+            .cmd(),
     );
     assert!(s.project().timeline.transitions.is_empty());
     assert_eq!(delta.transition_breakages.len(), 1);
@@ -4426,17 +4392,10 @@ fn split_items_refuses_transition_zone_and_edge_trim_breaks_explicit_transitions
     // EdgeTrim with delta == 0 and valid break_transition_ids removes transition cleanly + undo.
     let zero_delta = run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "a".into(),
-            edge: TrimEdge::End,
-            delta: 0,
-            linked_item_ids: Some(vec![]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec!["t".into()],
-            attached_captions: vec![],
-            media_durations: BTreeMap::new(),
-        },
+        edge_trim("a", TrimEdge::End, 0)
+            .solo()
+            .break_transitions(&["t"])
+            .cmd(),
     );
     assert!(s.project().timeline.transitions.is_empty());
     assert_eq!(zero_delta.transition_breakages.len(), 1);
@@ -4447,17 +4406,10 @@ fn split_items_refuses_transition_zone_and_edge_trim_breaks_explicit_transitions
     // Nonexistent break_transition_ids is refused with NotFound (both delta == 0 and non-zero).
     let missing_err = s
         .apply(
-            Command::EdgeTrim {
-                composition_id: None,
-                item_id: "a".into(),
-                edge: TrimEdge::End,
-                delta: 0,
-                linked_item_ids: Some(vec![]),
-                locked_track_ids: vec![],
-                break_transition_ids: vec!["missing-transition".into()],
-                attached_captions: vec![],
-                media_durations: BTreeMap::new(),
-            },
+            edge_trim("a", TrimEdge::End, 0)
+                .solo()
+                .break_transitions(&["missing-transition"])
+                .cmd(),
             None,
         )
         .expect_err("nonexistent break transition must fail");
@@ -4481,38 +4433,13 @@ fn split_items_and_edge_trim_handle_adjustments_masks_controllers_and_vector_ord
     //    plus multi-frame split on v1 verifying chronological vector order [v1, v1-m, v1-r].
     run(
         &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![
-                crate::commands::SplitCut {
-                    item_id: "v1".into(),
-                    frame: 30,
-                    new_item_id: Some("v1-m".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "v1".into(),
-                    frame: 60,
-                    new_item_id: Some("v1-r".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "adj1".into(),
-                    frame: 30,
-                    new_item_id: Some("adj1-r".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "mk1".into(),
-                    frame: 30,
-                    new_item_id: Some("mk1-r".into()),
-                },
-                crate::commands::SplitCut {
-                    item_id: "ct1".into(),
-                    frame: 30,
-                    new_item_id: Some("ct1-r".into()),
-                },
-            ],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
+        split_items(vec![
+            split_cut("v1", 30, "v1-m"),
+            split_cut("v1", 60, "v1-r"),
+            split_cut("adj1", 30, "adj1-r"),
+            split_cut("mk1", 30, "mk1-r"),
+            split_cut("ct1", 30, "ct1-r"),
+        ]),
     );
     let layer_ids: Vec<&str> = s
         .project()
@@ -4553,17 +4480,9 @@ fn split_items_and_edge_trim_handle_adjustments_masks_controllers_and_vector_ord
     // 2. Multi-select EdgeTrim includes adjustment, mask, and controller via explicit linked_item_ids.
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "v1".into(),
-            edge: TrimEdge::Start,
-            delta: 5,
-            linked_item_ids: Some(vec!["adj1".into(), "mk1".into(), "ct1".into()]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![],
-            media_durations: BTreeMap::new(),
-        },
+        edge_trim("v1", TrimEdge::Start, 5)
+            .linked(&["adj1", "mk1", "ct1"])
+            .cmd(),
     );
     assert_eq!(layer(&s, "v1").from, 5);
     assert_eq!(s.project().timeline.adjustments[0].from, 5);
@@ -4573,17 +4492,9 @@ fn split_items_and_edge_trim_handle_adjustments_masks_controllers_and_vector_ord
     // 3. Explicit nonexistent linked_item_ids returns NotFound instead of silently dropping.
     let err = s
         .apply(
-            Command::EdgeTrim {
-                composition_id: None,
-                item_id: "v1".into(),
-                edge: TrimEdge::Start,
-                delta: 2,
-                linked_item_ids: Some(vec!["does-not-exist".into()]),
-                locked_track_ids: vec![],
-                break_transition_ids: vec![],
-                attached_captions: vec![],
-                media_durations: BTreeMap::new(),
-            },
+            edge_trim("v1", TrimEdge::Start, 2)
+                .linked(&["does-not-exist"])
+                .cmd(),
             None,
         )
         .expect_err("nonexistent linked item must fail");
@@ -4654,34 +4565,20 @@ fn reversed_24_in_30_split_items_and_edge_trim_preserve_reload_audio_and_handles
     let mut s2 = session(&[shifted_rev.into()]);
     run(
         &mut s2,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "rev2".into(),
-            edge: TrimEdge::Start,
-            delta: -40,
-            linked_item_ids: Some(vec![]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![],
-            media_durations: media.clone(),
-        },
+        edge_trim("rev2", TrimEdge::Start, -40)
+            .solo()
+            .media(media.clone())
+            .cmd(),
     );
     assert_eq!(layer(&s2, "rev2").from, 15);
     assert_eq!(layer(&s2, "rev2").duration_in_frames, 85);
     // Extending tail past source frame 0 clamps to remaining bottom frames (32 / 0.8 = 40 frames).
     run(
         &mut s2,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "rev2".into(),
-            edge: TrimEdge::End,
-            delta: 100,
-            linked_item_ids: Some(vec![]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![],
-            media_durations: media,
-        },
+        edge_trim("rev2", TrimEdge::End, 100)
+            .solo()
+            .media(media)
+            .cmd(),
     );
     assert_eq!(layer(&s2, "rev2").duration_in_frames, 125);
     assert_eq!(source_at(&s2, "rev2", 139), 0);
@@ -4721,26 +4618,11 @@ fn edge_trim_removes_fully_trimmed_attached_caption_with_keyframes_and_skips_loc
     // and its keyframes are removed; cap-lock sits on locked track v3 so it stays intact.
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "clip".into(),
-            edge: TrimEdge::Start,
-            delta: 30,
-            linked_item_ids: Some(vec![]),
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![
-                crate::commands::AttachedCaption {
-                    caption_id: "cap-del".into(),
-                    clip_id: "clip".into(),
-                },
-                crate::commands::AttachedCaption {
-                    caption_id: "cap-lock".into(),
-                    clip_id: "clip".into(),
-                },
-            ],
-            media_durations: BTreeMap::new(),
-        },
+        edge_trim("clip", TrimEdge::Start, 30)
+            .solo()
+            .caption("cap-del", "clip")
+            .caption("cap-lock", "clip")
+            .cmd(),
     );
     assert!(
         s.project()
@@ -4827,19 +4709,7 @@ fn joining_split_pieces_keeps_local_animation_edits_without_reviving_stale_keys(
         1,
     )
     .expect("animated still");
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![SplitCut {
-                item_id: "a".into(),
-                frame: 50,
-                new_item_id: Some("b".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("a", 50, "b"));
     for (item, frame) in [("a", 20.0), ("b", 10.0)] {
         run(
             &mut s,
@@ -4864,14 +4734,7 @@ fn joining_split_pieces_keeps_local_animation_edits_without_reviving_stale_keys(
             },
         );
     }
-    run(
-        &mut s,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![strings(&["a", "b"])],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s, join_groups(&[&["a", "b"]]));
     assert_eq!(
         key_frames(&s, "a"),
         Some(vec![-5.0, 10.0, 55.25, 55.375, 110.0])
@@ -4907,29 +4770,10 @@ fn join_items_merges_keyframes_coalesces_speed_curves_and_drops_internal_transit
     let mut s = Session::from_json(raw, 1).expect("parse");
     let before_split = s.to_json().expect("before");
 
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![crate::commands::SplitCut {
-                item_id: "v-a".into(),
-                frame: 25,
-                new_item_id: Some("v-b".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("v-a", 25, "v-b"));
     let after_split = s.to_json().expect("after split");
 
-    run(
-        &mut s,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![vec!["v-a".into(), "v-b".into()]],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s, join_groups(&[&["v-a", "v-b"]]));
 
     assert_eq!(s.project().timeline.layers.len(), 1);
     let joined = layer(&s, "v-a");
@@ -4987,19 +4831,10 @@ fn rate_stretch_scales_off_clip_keyframes_stretches_curve_and_ripples_linked_dow
 
     run(
         &mut s,
-        Command::RateStretch {
-            composition_id: None,
-            targets: vec![crate::commands::RateStretchTarget {
-                item_id: "v1c".into(),
-                new_from: 10,
-                new_duration: 60,
-                new_speed: 0.5,
-                linked_item_ids: None,
-                keep_speed_curve: false,
-            }],
-            ripple_mode: crate::commands::RateStretchRippleMode::Always,
-            locked_track_ids: vec![],
-        },
+        rate_stretch(
+            vec![stretch_target("v1c", 10, 60, 0.5, None)],
+            crate::commands::RateStretchRippleMode::Always,
+        ),
     );
 
     assert_eq!(layer(&s, "v1c").duration_in_frames, 60);
@@ -5119,16 +4954,7 @@ fn ripple_delete_closes_only_vacated_frames_at_overlapping_transitions() {
         (vec!["left", "mid"], 0, 180),
     ] {
         let mut s = Session::from_json(&raw, 1).expect("crossfades");
-        run(
-            &mut s,
-            Command::RippleDeleteItems {
-                composition_id: None,
-                item_ids: strings(&deleted),
-                sync_locked_track_ids: strings(&["v2"]),
-                locked_track_ids: vec![],
-                linked_selection: true,
-            },
-        );
+        run(&mut s, ripple_delete(&deleted, &["v2"]));
         if !deleted.contains(&"left") {
             assert_eq!(key_frames(&s, "left"), Some(vec![5.0]));
             assert_eq!(layer(&s, "left").duration_in_frames, 100);
@@ -5153,16 +4979,7 @@ fn ripple_delete_does_not_overwrite_unselected_audio_under_linked_follower() {
             .replace(r#""sourceFps""#, r#""linkedGroupId":"g","sourceFps""#),
         audio("intro", "a1", 0, 50, 0, 30.0),
     ]);
-    refuse(
-        &mut s,
-        Command::RippleDeleteItems {
-            composition_id: None,
-            item_ids: strings(&["cut"]),
-            sync_locked_track_ids: strings(&["v2"]),
-            locked_track_ids: vec![],
-            linked_selection: true,
-        },
-    );
+    refuse(&mut s, ripple_delete(&["cut"], &["v2"]));
 }
 
 #[test]
@@ -5213,16 +5030,7 @@ fn ripple_delete_items_and_close_gap_propagate_to_sync_locked_tracks_with_exact_
     assert_eq!(v2_total, 90);
 
     // Ripple delete c1 [0, 30) on v1; c2 shifts to 0 and v2 loses [0, 30) -> total 60f.
-    run(
-        &mut s,
-        Command::RippleDeleteItems {
-            composition_id: None,
-            item_ids: vec!["c1".into()],
-            sync_locked_track_ids: vec!["v2".into()],
-            locked_track_ids: vec![],
-            linked_selection: true,
-        },
-    );
+    run(&mut s, ripple_delete(&["c1"], &["v2"]));
     assert_eq!(layer(&s, "c2").from, 0);
     let v2_after_del: i64 = s
         .project()
@@ -5268,20 +5076,7 @@ fn batch_command_applies_atomically_rolls_back_on_error_and_undoes_in_one_step()
             Command::Batch {
                 composition_id: None,
                 cross_scope: false,
-                commands: vec![
-                    Command::MoveItem {
-                        composition_id: None,
-                        item_id: "c1".into(),
-                        new_from: 100,
-                        new_track_id: None,
-                    },
-                    Command::MoveItem {
-                        composition_id: None,
-                        item_id: "missing".into(),
-                        new_from: 200,
-                        new_track_id: None,
-                    },
-                ],
+                commands: vec![move_item("c1", 100, None), move_item("missing", 200, None)],
             },
             Some(1),
         )
@@ -5297,20 +5092,7 @@ fn batch_command_applies_atomically_rolls_back_on_error_and_undoes_in_one_step()
             Command::Batch {
                 composition_id: None,
                 cross_scope: false,
-                commands: vec![
-                    Command::MoveItem {
-                        composition_id: None,
-                        item_id: "c1".into(),
-                        new_from: 10,
-                        new_track_id: None,
-                    },
-                    Command::MoveItem {
-                        composition_id: None,
-                        item_id: "c2".into(),
-                        new_from: 40,
-                        new_track_id: None,
-                    },
-                ],
+                commands: vec![move_item("c1", 10, None), move_item("c2", 40, None)],
             },
             Some(1),
         )
@@ -5352,19 +5134,7 @@ fn captions_preserve_role_source_and_remap_across_split_trim_and_join() {
     let mut s = Session::from_json(raw, 1).expect("parse");
 
     // Split c1 at 40 -> cap-r remaps captionSource.clipId to c1-r, cap-l stays on c1.
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![SplitCut {
-                item_id: "c1".into(),
-                frame: 40,
-                new_item_id: Some("c1-r".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("c1", 40, "c1-r"));
     let reloaded = Session::from_json(&s.to_json().expect("json"), 2).expect("reload");
     let text_meta = |sess: &Session, id: &str| {
         let Content::Text(ts) = &layer(sess, id).content else {
@@ -5387,39 +5157,17 @@ fn captions_preserve_role_source_and_remap_across_split_trim_and_join() {
     // Two consecutive edge trims on c1-r using cap-r still work because captionSource persisted.
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "c1-r".into(),
-            edge: TrimEdge::Start,
-            delta: 15,
-            linked_item_ids: None,
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![AttachedCaption {
-                caption_id: "cap-r".into(),
-                clip_id: "c1-r".into(),
-            }],
-            media_durations: BTreeMap::new(),
-        },
+        edge_trim("c1-r", TrimEdge::Start, 15)
+            .caption("cap-r", "c1-r")
+            .cmd(),
     );
     assert_eq!(layer(&s, "cap-r").from, 55);
     assert_eq!(layer(&s, "cap-r").duration_in_frames, 15);
     run(
         &mut s,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "c1-r".into(),
-            edge: TrimEdge::End,
-            delta: -25,
-            linked_item_ids: None,
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![AttachedCaption {
-                caption_id: "cap-r".into(),
-                clip_id: "c1-r".into(),
-            }],
-            media_durations: BTreeMap::new(),
-        },
+        edge_trim("c1-r", TrimEdge::End, -25)
+            .caption("cap-r", "c1-r")
+            .cmd(),
     );
     assert_eq!(layer(&s, "cap-r").from, 55);
     assert_eq!(layer(&s, "cap-r").duration_in_frames, 10);
@@ -5427,14 +5175,7 @@ fn captions_preserve_role_source_and_remap_across_split_trim_and_join() {
     // Undo back to split, then join c1 + c1-r -> cap-r remaps back to c1.
     s.undo(None).expect("undo trim 2");
     s.undo(None).expect("undo trim 1");
-    run(
-        &mut s,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![vec!["c1".into(), "c1-r".into()]],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s, join_groups(&[&["c1", "c1-r"]]));
     let reloaded_join = Session::from_json(&s.to_json().expect("json"), 3).expect("reload");
     assert_eq!(
         text_meta(&reloaded_join, "cap-r"),
@@ -5569,29 +5310,13 @@ fn rate_stretch_multi_target_accumulates_shifts_without_overlap() {
     let mut s = Session::from_json(raw, 1).expect("parse");
     run(
         &mut s,
-        Command::RateStretch {
-            composition_id: None,
-            targets: vec![
-                RateStretchTarget {
-                    item_id: "b".into(),
-                    new_from: 30,
-                    new_duration: 60,
-                    new_speed: 0.5,
-                    linked_item_ids: Some(vec![]),
-                    keep_speed_curve: false,
-                },
-                RateStretchTarget {
-                    item_id: "a".into(),
-                    new_from: 0,
-                    new_duration: 60,
-                    new_speed: 0.5,
-                    linked_item_ids: Some(vec![]),
-                    keep_speed_curve: false,
-                },
+        rate_stretch(
+            vec![
+                stretch_target("b", 30, 60, 0.5, Some(&[])),
+                stretch_target("a", 0, 60, 0.5, Some(&[])),
             ],
-            ripple_mode: RateStretchRippleMode::Always,
-            locked_track_ids: vec![],
-        },
+            RateStretchRippleMode::Always,
+        ),
     );
     assert_eq!(layer(&s, "a").from, 0);
     assert_eq!(layer(&s, "a").duration_in_frames, 60);
@@ -5627,48 +5352,18 @@ fn join_items_handles_reversed_windows_restores_fade_out_and_rejects_mismatched_
     let expected_frames: Vec<i64> = (0..60).map(|f| source_at(&s, "vr", f)).collect();
     run(
         &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![
-                SplitCut {
-                    item_id: "vr".into(),
-                    frame: 30,
-                    new_item_id: Some("vr-r".into()),
-                },
-                SplitCut {
-                    item_id: "ar".into(),
-                    frame: 30,
-                    new_item_id: Some("ar-r".into()),
-                },
-            ],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
+        split_items(vec![
+            split_cut("vr", 30, "vr-r"),
+            split_cut("ar", 30, "ar-r"),
+        ]),
     );
     // Joining clips with mismatched media must be rejected.
     let err = s
-        .apply(
-            Command::JoinItems {
-                composition_id: None,
-                groups: vec![vec!["vr-r".into(), "other".into()]],
-                locked_track_ids: vec![],
-            },
-            None,
-        )
+        .apply(join_groups(&[&["vr-r", "other"]]), None)
         .expect_err("mismatched media join must fail");
     assert!(matches!(err, SessionError::Invalid { .. }));
 
-    run(
-        &mut s,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![
-                vec!["vr".into(), "vr-r".into()],
-                vec!["ar".into(), "ar-r".into()],
-            ],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s, join_groups(&[&["vr", "vr-r"], &["ar", "ar-r"]]));
     let rejoined_frames: Vec<i64> = (0..60).map(|f| source_at(&s, "vr", f)).collect();
     assert_eq!(rejoined_frames, expected_frames);
     assert!((layer(&s, "vr").fade_out_seconds - 0.5).abs() < 1e-6);
@@ -5744,16 +5439,7 @@ fn close_gap_relinks_sync_locked_split_halves_and_ripple_delete_moves_attached_c
     assert_eq!(layer(&s, "cap-b").from, 35);
 
     // RippleDelete v1-a deletes cap-a and shifts v1-b (30->0) and cap-b (35->5)!
-    run(
-        &mut s,
-        Command::RippleDeleteItems {
-            composition_id: None,
-            item_ids: vec!["v1-a".into()],
-            sync_locked_track_ids: vec![],
-            locked_track_ids: vec![],
-            linked_selection: true,
-        },
-    );
+    run(&mut s, ripple_delete(&["v1-a"], &[]));
     assert!(s.project().timeline.layers.iter().all(|l| l.id != "cap-a"));
     assert_eq!(layer(&s, "v1-b").from, 0);
     assert_eq!(layer(&s, "cap-b").from, 5);
@@ -5788,20 +5474,7 @@ fn edge_trim_rejects_non_caption_and_unrelated_transition_ids() {
     // Passing a video clip as attached caption must be rejected, never deleted.
     let err = s
         .apply(
-            Command::EdgeTrim {
-                composition_id: None,
-                item_id: "a".into(),
-                edge: TrimEdge::Start,
-                delta: 30,
-                linked_item_ids: None,
-                locked_track_ids: vec![],
-                break_transition_ids: vec![],
-                attached_captions: vec![AttachedCaption {
-                    caption_id: "b".into(),
-                    clip_id: "a".into(),
-                }],
-                media_durations: BTreeMap::new(),
-            },
+            edge_trim("a", TrimEdge::Start, 30).caption("b", "a").cmd(),
             Some(1),
         )
         .expect_err("non-caption item must be refused");
@@ -5811,17 +5484,9 @@ fn edge_trim_rejects_non_caption_and_unrelated_transition_ids() {
     // Passing an unrelated transition in break_transition_ids must be rejected.
     let err = s
         .apply(
-            Command::EdgeTrim {
-                composition_id: None,
-                item_id: "a".into(),
-                edge: TrimEdge::End,
-                delta: -10,
-                linked_item_ids: None,
-                locked_track_ids: vec![],
-                break_transition_ids: vec!["tr-bc".into()],
-                attached_captions: vec![],
-                media_durations: BTreeMap::new(),
-            },
+            edge_trim("a", TrimEdge::End, -10)
+                .break_transitions(&["tr-bc"])
+                .cmd(),
             Some(1),
         )
         .expect_err("unrelated transition must be refused");
@@ -5836,23 +5501,10 @@ fn slide_reversed_fractional_continuity_at_single_frame_24_in_30() {
     let expected_full: Vec<i64> = (0..90).map(|f| source_at(&base, "v1", f)).collect();
     run(
         &mut base,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![
-                SplitCut {
-                    item_id: "v1".into(),
-                    frame: 30,
-                    new_item_id: Some("v1-m".into()),
-                },
-                SplitCut {
-                    item_id: "v1".into(),
-                    frame: 60,
-                    new_item_id: Some("v1-r".into()),
-                },
-            ],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
+        split_items(vec![
+            split_cut("v1", 30, "v1-m"),
+            split_cut("v1", 60, "v1-r"),
+        ]),
     );
     let split_json = base.to_json().expect("split json");
     for delta in [1, -1, 11, -11] {
@@ -5909,35 +5561,11 @@ fn split_items_blocks_cut_inside_overlapping_transition_window() {
     let mut s = Session::from_json(raw, 1).expect("parse");
     // Frame 45 is inside the actual [40, 60) overlap even though nominal left_portion is 10 (50..60).
     let err = s
-        .apply(
-            Command::SplitItems {
-                composition_id: None,
-                cuts: vec![SplitCut {
-                    item_id: "a".into(),
-                    frame: 45,
-                    new_item_id: Some("a-r".into()),
-                }],
-                locked_track_ids: vec![],
-                split_group_ids: None,
-            },
-            Some(1),
-        )
+        .apply(split_one("a", 45, "a-r"), Some(1))
         .expect_err("split inside overlap window must be refused");
     assert!(matches!(err, SessionError::Invalid { .. }));
     // Frame 35 is outside [40, 60) and succeeds.
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![SplitCut {
-                item_id: "a".into(),
-                frame: 35,
-                new_item_id: Some("a-r".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("a", 35, "a-r"));
     assert_eq!(layer(&s, "a").duration_in_frames, 35);
 }
 
@@ -5947,39 +5575,14 @@ fn reversed_clip_from_source_zero_with_step_lt_one_splits_and_head_trims() {
     // splitting at frame 2 and head-trimming must succeed rather than failing on floored tail.
     let slow_rev = r#"{"id":"v1","type":"video","trackId":"v1","from":0,"durationInFrames":5,"mediaId":"m1","sourceStart":0,"sourceEnd":2,"sourceFps":30,"sourceDuration":60,"speed":0.5,"isReversed":true,"embeddedAudioMuted":true}"#;
     let mut s = session(&[slow_rev.into()]);
-    run(
-        &mut s,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![SplitCut {
-                item_id: "v1".into(),
-                frame: 2,
-                new_item_id: Some("v1-r".into()),
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s, split_one("v1", 2, "v1-r"));
     assert_eq!(layer(&s, "v1").duration_in_frames, 2);
     assert_eq!(layer(&s, "v1-r").duration_in_frames, 3);
 
     // 24-in-30 reversed clip starting at sourceStart 0: head trim must succeed too.
     let rate_rev = r#"{"id":"v2","type":"video","trackId":"v1","from":0,"durationInFrames":11,"mediaId":"m1","sourceStart":0,"sourceEnd":8,"sourceFps":24,"sourceDuration":60,"speed":1,"isReversed":true,"embeddedAudioMuted":true}"#;
     let mut s2 = session(&[rate_rev.into()]);
-    run(
-        &mut s2,
-        Command::EdgeTrim {
-            composition_id: None,
-            item_id: "v2".into(),
-            edge: TrimEdge::Start,
-            delta: 3,
-            linked_item_ids: None,
-            locked_track_ids: vec![],
-            break_transition_ids: vec![],
-            attached_captions: vec![],
-            media_durations: BTreeMap::new(),
-        },
-    );
+    run(&mut s2, edge_trim("v2", TrimEdge::Start, 3).cmd());
     assert_eq!(layer(&s2, "v2").from, 3);
     assert_eq!(layer(&s2, "v2").duration_in_frames, 8);
 }
@@ -6000,20 +5603,7 @@ fn edge_trim_clamps_before_overlapping_kept_transition_partner() {
     )
     .expect("parse");
     let err = s
-        .apply(
-            Command::EdgeTrim {
-                composition_id: None,
-                item_id: "a".into(),
-                edge: TrimEdge::End,
-                delta: 10,
-                linked_item_ids: Some(vec![]),
-                locked_track_ids: vec![],
-                break_transition_ids: vec![],
-                attached_captions: vec![],
-                media_durations: BTreeMap::new(),
-            },
-            Some(1),
-        )
+        .apply(edge_trim("a", TrimEdge::End, 10).solo().cmd(), Some(1))
         .expect_err("extending end over adjacent transition partner must clamp to 0");
     assert!(matches!(err, SessionError::Invalid { .. }));
     assert_eq!(layer(&s, "a").duration_in_frames, 60);
@@ -6137,19 +5727,10 @@ fn rate_stretch_overlap_only_preserves_upstream_and_shifts_attached_captions() {
     let mut s = Session::from_json(raw, 1).expect("parse");
     run(
         &mut s,
-        Command::RateStretch {
-            composition_id: None,
-            targets: vec![crate::commands::RateStretchTarget {
-                item_id: "mid".into(),
-                new_from: 40,
-                new_duration: 60,
-                new_speed: 0.5,
-                linked_item_ids: Some(vec![]),
-                keep_speed_curve: false,
-            }],
-            ripple_mode: crate::commands::RateStretchRippleMode::OverlapOnly,
-            locked_track_ids: vec![],
-        },
+        rate_stretch(
+            vec![stretch_target("mid", 40, 60, 0.5, Some(&[]))],
+            crate::commands::RateStretchRippleMode::OverlapOnly,
+        ),
     );
     // Upstream pre-existing overlap (up1 [0,20), up2 [10,30)) must NOT be touched!
     assert_eq!(layer(&s, "up2").from, 10);
@@ -6191,29 +5772,9 @@ fn smooth_edit_timeline_batch_with_fractional_offset_and_single_undo() {
             composition_id: None,
             cross_scope: false,
             commands: vec![
-                Command::MoveItem {
-                    composition_id: None,
-                    item_id: "v1".into(),
-                    new_from: 1000,
-                    new_track_id: None,
-                },
-                Command::MoveItem {
-                    composition_id: None,
-                    item_id: "v2".into(),
-                    new_from: 1500,
-                    new_track_id: None,
-                },
-                Command::EdgeTrim {
-                    composition_id: None,
-                    item_id: "v1".into(),
-                    edge: TrimEdge::End,
-                    delta: -10,
-                    linked_item_ids: Some(vec![]),
-                    locked_track_ids: vec![],
-                    break_transition_ids: vec![],
-                    attached_captions: vec![],
-                    media_durations: Default::default(),
-                },
+                move_item("v1", 1000, None),
+                move_item("v2", 1500, None),
+                edge_trim("v1", TrimEdge::End, -10).solo().cmd(),
                 Command::SetSpeedCurve {
                     composition_id: None,
                     item_id: "v1".into(),
@@ -6266,18 +5827,8 @@ fn smooth_edit_timeline_batch_with_fractional_offset_and_single_undo() {
                     value: crate::commands::CommandPropertyValue::Scalar(2073.6),
                     easing: "ease-in-out".into(),
                 },
-                Command::MoveItem {
-                    composition_id: None,
-                    item_id: "v1".into(),
-                    new_from: 0,
-                    new_track_id: Some("v1".into()),
-                },
-                Command::MoveItem {
-                    composition_id: None,
-                    item_id: "v2".into(),
-                    new_from: 65,
-                    new_track_id: Some("v1".into()),
-                },
+                move_item("v1", 0, Some("v1")),
+                move_item("v2", 65, Some("v1")),
             ],
         },
     );
@@ -6324,27 +5875,13 @@ fn join_rejects_discontinuous_source_mismatched_speed_and_origin_and_freeze_shif
 
     // Discontinuous source [0..30] and [100..130] must be refused.
     let err = s
-        .apply(
-            Command::JoinItems {
-                composition_id: None,
-                groups: vec![vec!["a".into(), "b-gap".into()]],
-                locked_track_ids: vec![],
-            },
-            Some(1),
-        )
+        .apply(join_groups(&[&["a", "b-gap"]]), Some(1))
         .expect_err("discontinuous source join must fail");
     assert!(matches!(err, SessionError::Invalid { .. }));
 
     // Mismatched constant speed (1x vs 2x) must be refused.
     let err = s
-        .apply(
-            Command::JoinItems {
-                composition_id: None,
-                groups: vec![vec!["b-gap".into(), "c-spd".into()]],
-                locked_track_ids: vec![],
-            },
-            Some(1),
-        )
+        .apply(join_groups(&[&["b-gap", "c-spd"]]), Some(1))
         .expect_err("mismatched speed join must fail");
     assert!(matches!(err, SessionError::Invalid { .. }));
 
@@ -6397,19 +5934,10 @@ fn overlap_only_fixed_point_pushes_neighbors_of_linked_companion_on_earlier_trac
     let mut s = Session::from_json(raw, 1).expect("parse");
     run(
         &mut s,
-        Command::RateStretch {
-            composition_id: None,
-            targets: vec![crate::commands::RateStretchTarget {
-                item_id: "v1-a".into(),
-                new_from: 0,
-                new_duration: 60,
-                new_speed: 0.5,
-                keep_speed_curve: false,
-                linked_item_ids: None,
-            }],
-            ripple_mode: crate::commands::RateStretchRippleMode::OverlapOnly,
-            locked_track_ids: vec![],
-        },
+        rate_stretch(
+            vec![stretch_target("v1-a", 0, 60, 0.5, None)],
+            crate::commands::RateStretchRippleMode::OverlapOnly,
+        ),
     );
     assert_eq!(layer(&s, "v1-b").from, 60);
     assert_eq!(audio_item(&s, "a1-b").from, 50);
@@ -6436,27 +5964,8 @@ fn split_then_join_roundtrips_reversed_fractional_curved_and_nested_fps_composit
         }
     }"##;
     let mut s_rev = Session::from_json(raw_rev, 1).expect("parse rev");
-    run(
-        &mut s_rev,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![crate::commands::SplitCut {
-                item_id: "v-rev".into(),
-                new_item_id: Some("v-rev-r".into()),
-                frame: 3,
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
-    run(
-        &mut s_rev,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![vec!["v-rev".into(), "v-rev-r".into()]],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s_rev, split_one("v-rev", 3, "v-rev-r"));
+    run(&mut s_rev, join_groups(&[&["v-rev", "v-rev-r"]]));
     assert_eq!(layer(&s_rev, "v-rev").duration_in_frames, 20);
 
     // 2. Forward 0.3x video split at frame 1 (remainder 3/10 on right) -> join succeeds.
@@ -6476,27 +5985,8 @@ fn split_then_join_roundtrips_reversed_fractional_curved_and_nested_fps_composit
         }
     }"##;
     let mut s_fwd = Session::from_json(raw_fwd, 1).expect("parse fwd");
-    run(
-        &mut s_fwd,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![crate::commands::SplitCut {
-                item_id: "v-fwd".into(),
-                new_item_id: Some("v-fwd-r".into()),
-                frame: 1,
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
-    run(
-        &mut s_fwd,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![vec!["v-fwd".into(), "v-fwd-r".into()]],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s_fwd, split_one("v-fwd", 1, "v-fwd-r"));
+    run(&mut s_fwd, join_groups(&[&["v-fwd", "v-fwd-r"]]));
     assert_eq!(layer(&s_fwd, "v-fwd").duration_in_frames, 10);
 
     // 3. Nested 60fps composition in 30fps timeline with source_fps=None and 0.75x speed -> join succeeds.
@@ -6535,38 +6025,11 @@ fn split_then_join_roundtrips_reversed_fractional_curved_and_nested_fps_composit
             );
         }
     };
-    run(
-        &mut s_comp,
-        Command::SplitItems {
-            composition_id: None,
-            cuts: vec![crate::commands::SplitCut {
-                item_id: "c-item".into(),
-                new_item_id: Some("c-item-r".into()),
-                frame: 3,
-            }],
-            locked_track_ids: vec![],
-            split_group_ids: None,
-        },
-    );
+    run(&mut s_comp, split_one("c-item", 3, "c-item-r"));
     assert_right_frames(&s_comp);
-    run(
-        &mut s_comp,
-        Command::JoinItems {
-            composition_id: None,
-            groups: vec![vec!["c-item".into(), "c-item-r".into()]],
-            locked_track_ids: vec![],
-        },
-    );
+    run(&mut s_comp, join_groups(&[&["c-item", "c-item-r"]]));
     assert_eq!(layer(&s_comp, "c-item").duration_in_frames, 10);
-    run(
-        &mut s_comp,
-        Command::SplitClip {
-            composition_id: None,
-            item_id: "c-item".into(),
-            new_item_id: "c-item-r".into(),
-            split_frame: 3,
-        },
-    );
+    run(&mut s_comp, split_clip("c-item", 3, "c-item-r"));
     assert_right_frames(&s_comp);
 }
 
@@ -6600,19 +6063,10 @@ fn overlap_only_rate_stretch_converges_across_multi_hop_two_track_chain() {
     let mut s = Session::from_json(raw, 1).expect("parse chain");
     run(
         &mut s,
-        Command::RateStretch {
-            composition_id: None,
-            targets: vec![crate::commands::RateStretchTarget {
-                item_id: "v0".into(),
-                new_from: 0,
-                new_duration: 20,
-                new_speed: 0.5,
-                keep_speed_curve: false,
-                linked_item_ids: None,
-            }],
-            ripple_mode: crate::commands::RateStretchRippleMode::OverlapOnly,
-            locked_track_ids: vec![],
-        },
+        rate_stretch(
+            vec![stretch_target("v0", 0, 20, 0.5, None)],
+            crate::commands::RateStretchRippleMode::OverlapOnly,
+        ),
     );
     // Every linked pair shifts by +10 with zero remaining overlap on either track.
     assert_eq!(layer(&s, "v1").from, 20);

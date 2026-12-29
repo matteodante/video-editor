@@ -7,6 +7,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
@@ -388,30 +390,15 @@ fn nested_2d_covering_placed_fast_path_skips_subcomp_blit_and_is_bit_identical()
         };
 
         let size = (256u32, 144u32);
-        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("covering-placed-check"),
-            size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+        let target = support::make_texture(
+            &gpu.device,
+            "covering-placed-check",
+            size,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let bpp = editor_gpu::pool::bytes_per_texel(format) as u32;
-        let row = (size.0 * bpp).div_ceil(256) * 256;
-        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("covering-placed-readback"),
-            size: u64::from(row * size.1),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        );
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -427,45 +414,18 @@ fn nested_2d_covering_placed_fast_path_skips_subcomp_blit_and_is_bit_identical()
                 editor_engine::color_kit::OutputTarget::Sdr,
             )
             .expect("composite");
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(size.1),
-                },
-            },
-            wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
-        );
         let made = pool.made();
         drop(layers);
         drop(placed);
         gpu.queue.submit([enc.finish()]);
         videos.retire(&gpu.queue);
-        let slice = readback.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("poll");
-        let mapped = slice.get_mapped_range().expect("mapped");
-        let mut raw_pixels = Vec::with_capacity((size.0 * size.1 * bpp) as usize);
-        for y in 0..size.1 {
-            let at = (y * row) as usize;
-            raw_pixels.extend_from_slice(&mapped[at..at + (size.0 * bpp) as usize]);
+        let bpp = editor_gpu::pool::bytes_per_texel(format) as usize;
+        let (w, h, padded, mapped) = support::readback_bytes(&gpu, &target);
+        let mut raw_pixels = Vec::with_capacity(w as usize * h as usize * bpp);
+        for y in 0..h as usize {
+            let at = y * padded as usize;
+            raw_pixels.extend_from_slice(&mapped[at..at + w as usize * bpp]);
         }
-        drop(mapped);
-        readback.unmap();
         (raw_pixels, made)
     };
 

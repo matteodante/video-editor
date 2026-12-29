@@ -22,12 +22,14 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/operation-policy.ts` | `v2` | Optional host authorization and save lifetime |
 | `desktop/packages/electron-main/src/local-model-packs.ts` | `v2` | Local pack verification and private scheme handler |
 | `desktop/packages/electron-main/test/offline-renderer.test.ts` | `v2` | Bundled animation rendering and URL import policy tests |
+| `desktop/packages/electron-main/test/test-helpers.ts` | `v2` | Shared temp-directory lifecycle helper for electron-main tests |
 | `desktop/packages/editor-ui/src/shared/utils/host-policy.ts`, `desktop/packages/editor-ui/src/shared/utils/host-policy.test.ts` | `v2` | Renderer and worker network and optional feature policy |
 | `desktop/packages/editor-ui/src/shared/state/playback/prefs-store.ts` | `v2` | Persisted playback preferences store split out of high-frequency runtime playback state |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview-live-command.ts` | `v2` | Typed `previewCommand` builder for 60 Hz interactive canvas drags without full-project diffing |
 | `desktop/packages/editor-ui/src/shared/utils/moss-cache.ts` | `v2` | Existing browser-managed speech cache inspection and removal |
 | `desktop/packages/editor-ui/src/features/editor/services/kokoro-runtime.ts` | `v2` | Optional speech engine and matching WASM loader |
 | `desktop/scripts/optional-ai.mjs`, `desktop/test/optional-ai.test.ts` | `v2` | Optional speech dependency and public asset build exclusions |
+| `desktop/__mocks__/react-i18next.ts` | `v2` | Shared Vitest identity `useTranslation` manual mock |
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
 | `crates/editor-plugins/` | `v2` | crash-isolated OpenFX 1.5 out-of-process image effect host, ABI FFI, shared-memory RGBA float32 IPC, scanner, and worker binary |
 | `crates/editor-cli/` | `v2` | |
@@ -299,11 +301,12 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/e2e-track-sync.mjs` | `v2` | mouse-driven track history, save coherence and frame parity on ruler and playhead release |
 | `desktop/scripts/e2e-clip-geometry.mjs` | `v2` | animated crop and resize during drag, after release, undo, reload and export |
 | `desktop/scripts/e2e-all-effects-and-transitions.mjs` | `v2` | CDP live E2E sweep of all 62 GPU effects, 44 transitions, 3D scene, layer styles, masks, text path/animator, and 3-way MP4 export parity |
+| `desktop/scripts/cdp-client.mjs` | `v2` | shared WebSocket Chrome DevTools Protocol client, page-target polling, and live-log reader for Electron E2E scripts |
 | `desktop/scripts/e2e-cdp-utils.mjs` | `v2` | shared CLI arg parsing, free-port, synthetic fixture, CDP input/UI readers, and sRGB math utilities for Electron E2E scripts |
 | `desktop/scripts/e2e-parity-helpers.mjs` | `v2` | shared CDP sampling, offline render parity, and live session helpers for Electron E2E scripts |
+| `desktop/scripts/live-helpers.mjs` | `v2` | shared preview capture, playback arrival stats, PNG reader, luma PSNR comparison, and selector click helpers for live CDP scripts |
 | `desktop/scripts/e2e-ui-sync-and-presets.mjs` | `v2` | CDP live E2E check of built-in effect/text presets, keyframe UI scrub & auto-keyframe edits, and cross-panel Edit/Motion/Color/Audio sync |
 | `desktop/scripts/e2e-weird-paths.mjs` | `v2` | CDP live E2E check of mid-playback quality switches, aspect swaps, workspace chaos, 3-level nested comps, J/K/L shuttle, and track visibility |
-| `desktop/scripts/e2e-oracle-coherence.mjs` | `v2` | synthetic mathematical visual oracle E2E checking full-frame live WebGPU, on-screen viewport, offline render, H.264 export, project coherence, and cross-panel UI sync |
 | `desktop/scripts/e2e-full-ui-workflow.mjs` | `v2` | real-mouse full-UI E2E driving 2D and 3D canvas gizmos in Edit and Motion, Esc-cancel selection preservation, entrance/exit animation presets, timeline drag/trim, Color workspace grading, aspect swap, and full-frame export parity |
 | `desktop/scripts/e2e-mega-step-oracle.mjs` | `v2` | step-by-step mega-project mathematical visual and Audio DSP oracle E2E checking frame-coded 2x speed, cubic-bezier keyframes, 2D/3D gizmos, effects, wipe transition, Color/Motion/Audio workspaces, SHA-256 undo/redo round-trip, 16x16 tile full-frame parity, and H.264/AAC MP4 export |
 | `desktop/scripts/e2e-workspaces-and-timelines.mjs` | `v2` | CDP live E2E 40-track workspace sync, Edit/Motion aspect-ratio swap, compound clip thumbnails, speed/time-remap, and pixel parity oracle |
@@ -316,7 +319,6 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/live-analysis.mjs` | `v2` | CDP live check of the engine's analyses in the app: Mark Beats on a trimmed song against the `beats` tool, Detect Scenes & Split on a clip at double speed, the smooth edit on the bars, each one undo step |
 | `desktop/scripts/e2e-cli-library-beats.mjs` | `v2` | CDP live check of live project list sync on CLI create_project, open-project PID marker warning and cleanup, and Mark Beats -> Strong Beats submenu |
 | `desktop/scripts/e2e-editorial-core.mjs` | `v2` | CDP live check of clip enable/disable (menu + hotkey + dimmed clip + preview/undo), editable nested composition FPS rescaling, and reload-from-disk inside a nested composition with Rust text auto-label sync |
-| `desktop/scripts/live-compose-keyframes.mjs` | `v2` | CDP live check of Compose workspace dopesheet scrubbing (Opacity and Anchor), animated keyframe viewport pixels, multi-step undo across composition removal, non-black preview recovery, and clean save |
 | `desktop/scripts/editorial-live.mjs` | `v2` | CDP live check of the Source Monitor on native viewers, 3-point insert/overwrite, the 2-up trim preview for ripple/roll/slip/slide with backward and forward drags, the transition-removal toast and J/K/L shuttle (fixture or a clip from an env var) |
 | `desktop/scripts/live-transcript.mjs` | `v2` | CDP live check of local transcription on a 60 s spoken clip: the model download prompt and pinned-file check, Generate captions, sentences deleted from the text and pauses removed across sync-locked tracks, SRT export from the captions dialog, captions in playback, and the export judged by its own transcription |
 | `desktop/scripts/media-viewer-perf.mjs` | `v2` | CDP perf driver for media viewer cold and late-GOP opens and presented 2-up trim preview fps |
@@ -399,7 +401,6 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-prompt-host.tsx` | `v2` | the model download prompt (opt-in download, byte progress, cancel, checksum failures) and the over-budget prompt |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-messages.ts` | `v2` | user-facing messages for transcription failures |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/use-transcription-models.ts` | `v2` | the engine's transcription models as React state |
-| `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/engine-source.ts` | `v2` | the absolute path the engine opens a media file at, for transcription, beats and scene cuts |
 | `desktop/packages/editor-ui/src/studio/beats/mark.test.ts`, `desktop/packages/editor-ui/src/studio/smooth-edit/plan.test.ts` | `v2` | Vitest specs for beat markers and for shots cut on the bars of a song |
 | `desktop/packages/editor-ui/src/studio/looks/clip-look.test.ts` | `v2` | Vitest specs for hydrating LUT tables onto clips that carry only a look id |
@@ -416,7 +417,6 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/range-removal-actions.test.ts` | `v2` | Vitest specs for cutting source ranges through the engine's `deleteSourceRanges` (one dispatch per clip, refusals, partial results) |
 | `desktop/packages/editor-ui/src/features/timeline/utils/silence-removal-preview.test.ts` | `v2` | Vitest specs for the silence dialog's speech mode on engine pauses |
 | `desktop/packages/editor-ui/src/features/timeline/utils/transcript-edit-model.test.ts` | `v2` | Vitest specs for transcript pause collection and sentence indexing |
-| `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-editing-locales.test.ts` | `v2` | Vitest locale completeness for the text-based editing strings |
 | `desktop/packages/editor-ui/src/features/captions/` | `v2` | caption import and export dialog for SRT, WebVTT and ASS over the engine's `CaptionsBridge`: transcripts as the cut timeline plays them or caption items as cues, a file's cues added as caption items in one session edit, with specs |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-target.ts` | `v2` | which selected clip the Layer Styles section edits: a single visual layer |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |

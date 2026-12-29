@@ -7,19 +7,10 @@ import { GpuEffectPanel } from './panels/gpu-effect-panel'
 import { RotoKeyerSection } from '@/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section'
 import type { VideoItem } from '@/types/timeline'
 import type { ItemEffect } from '@/types/effects'
+import { makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 
-function makeVideoItem(effects: ItemEffect[]): VideoItem {
-  return {
-    id: 'clip-1',
-    type: 'video',
-    trackId: 'track-1',
-    from: 0,
-    durationInFrames: 90,
-    label: 'Test Clip',
-    src: '',
-    effects,
-  }
-}
+const makeVideoItem = (effects: ItemEffect[]): VideoItem =>
+  makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', durationInFrames: 90, label: 'Test Clip', src: '', effects })
 
 describe('Luma Key, Warp rows, and effect slider precision', () => {
   it('registers gpu-luma-key with uniforms matching Rust and avoids duplication with RotoKeyerSection', () => {

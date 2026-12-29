@@ -9,7 +9,9 @@ mod producer;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use kits::{SharedEffects, SharedTexts, shared_pipelines};
+pub(crate) use kits::{
+    SharedEffects, SharedPipelines, SharedTexts, SharedTransitions, shared_pipelines,
+};
 pub use kits::{parked_project_kits, prewarm_project_kits};
 pub use maker::Maker;
 

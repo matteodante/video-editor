@@ -26,62 +26,14 @@ fn half_float_effect_chain_preserves_sub_8bit_precision_and_reuses_pool() {
         pool.clone(),
     )
     .expect("chain");
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("src"),
-        size: wgpu::Extent3d {
-            width: 4,
-            height: 4,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    fn f32_to_f16(v: f32) -> [u8; 2] {
-        if v == 0.0 {
-            return [0, 0];
-        }
-        let bits = v.to_bits();
-        let sign = ((bits >> 16) & 0x8000) as u16;
-        let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-        let mant = ((bits >> 13) & 0x3ff) as u16;
-        (sign | ((exp as u16) << 10) | mant).to_le_bytes()
-    }
-    fn f16_to_f32(bytes: [u8; 2]) -> f32 {
-        let h = u16::from_le_bytes(bytes);
-        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-        let exp = i32::from((h >> 10) & 0x1f);
-        let frac = f32::from(h & 0x3ff);
-        sign * match exp {
-            0 => frac * 2f32.powi(-24),
-            31 => f32::INFINITY,
-            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-        }
-    }
     let v = 0.5f32;
-    let h = f32_to_f16(v);
-    let one = f32_to_f16(1.0);
-    let mut bytes = Vec::with_capacity(4 * 4 * 8);
-    for _ in 0..16 {
-        bytes.extend_from_slice(&h);
-        bytes.extend_from_slice(&h);
-        bytes.extend_from_slice(&h);
-        bytes.extend_from_slice(&one);
-    }
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
-        &bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(32),
-            rows_per_image: Some(4),
-        },
-        tex.size(),
+    let (_tex, src) = crate::test_support::upload_float_picture(
+        &gpu,
+        "src",
+        (4, 4),
+        wgpu::TextureFormat::Rgba16Float,
+        &[[v, v, v, 1.0]; 16],
     );
-    let src = Picture::from_view(tex.create_view(&Default::default()));
     let delta = 1.0f32 / 1024.0;
     let uniforms: Vec<u8> = [delta, 0.0, 0.0, 0.0]
         .into_iter()
@@ -112,64 +64,7 @@ fn half_float_effect_chain_preserves_sub_8bit_precision_and_reuses_pool() {
     assert_eq!(pool.made(), made_after_steady, "steady-state pool reuse");
 
     let pic = out_pic.unwrap();
-    let comp = crate::compositing::Compositor::new(
-        &gpu.device,
-        wgpu::TextureFormat::Rgba16Float,
-        WorkingFormat::Float16,
-    );
-    let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("out"),
-        size: wgpu::Extent3d {
-            width: 4,
-            height: 4,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let placement = crate::compositing::LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, 4.0, 4.0],
-        viewport: [0.0, 0.0, 4.0, 4.0],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    };
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback"),
-        size: 256 * 4,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    comp.encode_picture(&gpu.device, &mut enc, &out_tex, &[(placement, &pic)]);
-    enc.copy_texture_to_buffer(
-        out_tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(256),
-                rows_per_image: Some(4),
-            },
-        },
-        out_tex.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let raw = slice.get_mapped_range().unwrap();
-    let got = f16_to_f32([raw[0], raw[1]]);
+    let got = read_picture_rgba(&gpu, &pic, 4, 4)[0][0];
     let expected = v + delta;
     assert!(
         (got - expected).abs() < 0.0006,
@@ -180,34 +75,7 @@ fn half_float_effect_chain_preserves_sub_8bit_precision_and_reuses_pool() {
 }
 
 fn f32_to_f16_word(v: f32) -> u16 {
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-    if exp <= 0 {
-        return sign;
-    }
-    if exp >= 31 {
-        return sign | 0x7c00;
-    }
-    sign | ((exp as u16) << 10) | (((bits >> 13) & 0x3ff) as u16)
-}
-
-fn f16_words_to_f32(lo: u8, hi: u8) -> f32 {
-    let h = u16::from_le_bytes([lo, hi]);
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exp = ((h >> 10) & 0x1f) as i32;
-    let frac = f32::from(h & 0x3ff);
-    if exp == 31 {
-        return if frac == 0.0 {
-            sign * f32::INFINITY
-        } else {
-            f32::NAN
-        };
-    }
-    sign * match exp {
-        0 => frac * 2f32.powi(-24),
-        _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-    }
+    crate::test_support::f32_to_f16(v)
 }
 
 fn upload_rgba16f_picture(
@@ -217,39 +85,21 @@ fn upload_rgba16f_picture(
     h: u32,
     pixels: &[[f32; 4]],
 ) -> (wgpu::Texture, Picture) {
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("test src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let row_bytes = (w as usize) * 8;
-    let align = 256usize;
-    let padded = row_bytes.div_ceil(align) * align;
-    let mut raw = vec![0u8; padded * h as usize];
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let p = pixels[y * w as usize + x];
-            for (c, &v) in p.iter().enumerate() {
-                let off = y * padded + x * 8 + c * 2;
-                raw[off..off + 2].copy_from_slice(&f32_to_f16_word(v).to_le_bytes());
-            }
-        }
-    }
+    let tex = crate::test_support::make_texture(
+        device,
+        "test src",
+        (w, h),
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
+    let (_, raw) =
+        crate::test_support::encode_float_pixels(wgpu::TextureFormat::Rgba16Float, pixels);
     queue.write_texture(
         tex.as_image_copy(),
         &raw,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(padded as u32),
+            bytes_per_row: Some(w * 8),
             rows_per_image: Some(h),
         },
         tex.size(),
@@ -259,78 +109,13 @@ fn upload_rgba16f_picture(
 }
 
 fn read_picture_rgba(gpu: &crate::device::Gpu, pic: &Picture, w: u32, h: u32) -> Vec<[f32; 4]> {
-    let comp = crate::compositing::Compositor::new(
-        &gpu.device,
+    crate::test_support::readback_picture_f32(
+        gpu,
+        pic,
+        (w, h),
         wgpu::TextureFormat::Rgba16Float,
         WorkingFormat::Float16,
-    );
-    let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("test out"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let placement = crate::compositing::LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w as f32, h as f32],
-        viewport: [0.0, 0.0, w as f32, h as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    };
-    let row_bytes = (w as usize) * 8;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("test readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    comp.encode_picture(&gpu.device, &mut enc, &out_tex, &[(placement, pic)]);
-    enc.copy_texture_to_buffer(
-        out_tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        out_tex.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let off = y * padded + x * 8;
-            out.push([
-                f16_words_to_f32(mapped[off], mapped[off + 1]),
-                f16_words_to_f32(mapped[off + 2], mapped[off + 3]),
-                f16_words_to_f32(mapped[off + 4], mapped[off + 5]),
-                f16_words_to_f32(mapped[off + 6], mapped[off + 7]),
-            ]);
-        }
-    }
-    out
+    )
 }
 
 #[test]

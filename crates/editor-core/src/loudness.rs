@@ -48,8 +48,11 @@ const STAGE2: Biquad = Biquad::new(
     [-1.990_047_454_833_98, 0.990_072_250_366_21],
 );
 
+/// Number of polyphase taps per phase in [`TRUE_PEAK_TAPS`].
+pub const TRUE_PEAK_FIR_TAPS: usize = 12;
+
 /// BS.1770-5 Annex 2: the order-48, 4-phase interpolating FIR, one row per tap, one column per phase.
-const TRUE_PEAK_TAPS: [[f64; 4]; 12] = [
+pub const TRUE_PEAK_TAPS: [[f64; 4]; TRUE_PEAK_FIR_TAPS] = [
     [
         0.001_708_984_375,
         -0.029_174_804_687_5,
@@ -373,24 +376,31 @@ impl LoudnessMeter {
     }
 }
 
+/// Evaluates the ITU-R BS.1770-5 Annex 2 4x oversampled true-peak amplitude over a 12-sample
+/// circular `history` whose newest sample sits at `at`.
+#[inline]
+pub fn eval_true_peak_4x(history: &[f64; TRUE_PEAK_FIR_TAPS], at: usize) -> f64 {
+    let mut phases = [0.0f64; 4];
+    for (tap, row) in TRUE_PEAK_TAPS.iter().enumerate() {
+        let sample = history[(at + TRUE_PEAK_FIR_TAPS - tap) % TRUE_PEAK_FIR_TAPS];
+        for (p, coeff) in row.iter().enumerate() {
+            phases[p] += coeff * sample;
+        }
+    }
+    let mut peak = history[at].abs();
+    for value in phases {
+        peak = peak.max(value.abs());
+    }
+    peak
+}
+
 impl TruePeak {
     fn push(&mut self, frame: &[f32]) {
-        self.at = (self.at + 1) % 12;
+        self.at = (self.at + 1) % TRUE_PEAK_FIR_TAPS;
         for (c, &x) in frame.iter().enumerate() {
             let history = &mut self.history[c];
             history[self.at] = f64::from(x);
-            let mut phases = [0.0f64; 4];
-            for (tap, row) in TRUE_PEAK_TAPS.iter().enumerate() {
-                let sample = history[(self.at + 12 - tap) % 12];
-                for (p, coeff) in row.iter().enumerate() {
-                    phases[p] += coeff * sample;
-                }
-            }
-            let mut peak = f64::from(x).abs();
-            for value in phases {
-                peak = peak.max(value.abs());
-            }
-            self.peak = self.peak.max(peak);
+            self.peak = self.peak.max(eval_true_peak_4x(history, self.at));
         }
     }
 }

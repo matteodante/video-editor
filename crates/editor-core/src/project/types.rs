@@ -416,6 +416,49 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// Creates a layer with default neutral properties (enabled, normal blend, no effects/styles/masks).
+    pub fn new(
+        id: String,
+        track_id: String,
+        from: i64,
+        duration_in_frames: i64,
+        content: Content,
+    ) -> Self {
+        Self {
+            id,
+            track_id,
+            from,
+            duration_in_frames,
+            content,
+            source_size: None,
+            transform: None,
+            transform_3d: Transform3D::default(),
+            material_3d: None,
+            collapse_transformations: false,
+            crop: None,
+            blend_mode: 0,
+            effects: Vec::new(),
+            layer_styles: Vec::new(),
+            is_guide: false,
+            enabled: true,
+            auto_orient: AutoOrientMode::Off,
+            time_remap: None,
+            parent: None,
+            motion_layers: Vec::new(),
+            motion_modifiers: Vec::new(),
+            pin: None,
+            live: None,
+            live_effects: None,
+            fade_in_seconds: 0.0,
+            fade_out_seconds: 0.0,
+            metadata: None,
+            track_matte: None,
+            control_overrides: std::collections::BTreeMap::new(),
+            linked_group_id: None,
+            origin_id: None,
+        }
+    }
+
     /// Explicit media fit mode (`contain`, `cover`, `stretch`) on video and image layers.
     pub fn media_fit(&self) -> Option<MediaFit> {
         match &self.content {

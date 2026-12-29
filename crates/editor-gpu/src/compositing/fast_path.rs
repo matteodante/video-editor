@@ -3,6 +3,7 @@ use super::{
     PICTURE_SOURCE_WGSL, Picture, layer_words, pipeline, pipeline_target, texture_entry, uniform,
     uniform_entry,
 };
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 
 const DIRECT_1TO1_WGSL: &str = r#"
@@ -212,22 +213,12 @@ impl DirectPipelines {
             let hw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("composite direct hw over"),
                 entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
+                    wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, true),
+                    wgpu_util::bgl_sampler(
+                        1,
+                        wgpu::ShaderStages::FRAGMENT,
+                        wgpu::SamplerBindingType::Filtering,
+                    ),
                     uniform_entry(2),
                     texture_entry(3),
                 ],
@@ -247,14 +238,7 @@ impl DirectPipelines {
                 &[Some(&hw_layout)],
                 (target, "layer_over_exact"),
             );
-            let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("composite direct linear"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                ..Default::default()
-            });
+            let linear_sampler = wgpu_util::linear_sampler(device, "composite direct linear");
             let f32_filterable = device
                 .features()
                 .contains(wgpu::Features::FLOAT32_FILTERABLE);

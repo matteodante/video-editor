@@ -2,23 +2,7 @@ mod float;
 
 use super::*;
 use crate::device::Gpu;
-
-fn half_to_f32(h: u16) -> f32 {
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exp = i32::from((h >> 10) & 0x1f);
-    let frac = f32::from(h & 0x3ff);
-    if exp == 31 {
-        return if frac == 0.0 {
-            sign * f32::INFINITY
-        } else {
-            f32::NAN
-        };
-    }
-    sign * match exp {
-        0 => frac * 2f32.powi(-24),
-        _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-    }
-}
+use crate::test_support;
 
 fn picture(gpu: &Gpu, size: (u32, u32), rgba: &[u8]) -> wgpu::Texture {
     upload_pixels(gpu, size, wgpu::TextureFormat::Rgba8Unorm, rgba)
@@ -30,22 +14,15 @@ fn upload_pixels(
     format: wgpu::TextureFormat,
     bytes: &[u8],
 ) -> wgpu::Texture {
-    let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("picture"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    let t = test_support::make_texture(
+        &gpu.device,
+        "picture",
+        (w, h),
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
+        wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
+    );
     gpu.queue.write_texture(
         t.as_image_copy(),
         bytes,
@@ -59,123 +36,23 @@ fn upload_pixels(
     t
 }
 
-fn canvas(gpu: &Gpu, (w, h): (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("canvas"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
+fn canvas(gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
+    test_support::make_render_target(&gpu.device, "canvas", size, format)
 }
 
-fn codes(gpu: &Gpu, canvas: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<u8> {
-    let (w, h) = (canvas.width(), canvas.height());
-    let texel = if canvas.format() == wgpu::TextureFormat::Rgba32Float {
-        16
-    } else {
-        8
-    };
-    let row = (w * texel).next_multiple_of(256);
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        canvas.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        canvas.size(),
-    );
+fn codes(gpu: &Gpu, canvas: &wgpu::Texture, encoder: wgpu::CommandEncoder) -> Vec<u8> {
     gpu.queue.submit([encoder.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let bytes = slice.get_mapped_range().expect("mapped").to_vec();
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w * 4 {
-            let v = if texel == 16 {
-                let at = (y * row + x * 4) as usize;
-                f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-            } else {
-                let at = (y * row + x * 2) as usize;
-                half_to_f32(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
-            };
-            out.push((v * 255.0).round().clamp(0.0, 255.0) as u8);
-        }
-    }
-    out
+    test_support::readback_rgba8(gpu, canvas)
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
-fn stored(gpu: &Gpu, canvas: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<f32> {
-    let (w, h) = (canvas.width(), canvas.height());
-    let texel = match canvas.format() {
-        wgpu::TextureFormat::Rgba32Float => 16,
-        wgpu::TextureFormat::Rgba16Float => 8,
-        wgpu::TextureFormat::Rgba8Unorm => 4,
-        f => panic!("{f:?}"),
-    };
-    let row = (w * texel).next_multiple_of(256);
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        canvas.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        canvas.size(),
-    );
+fn stored(gpu: &Gpu, canvas: &wgpu::Texture, encoder: wgpu::CommandEncoder) -> Vec<f32> {
     gpu.queue.submit([encoder.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let bytes = slice.get_mapped_range().expect("mapped").to_vec();
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w * 4 {
-            out.push(if texel == 16 {
-                let at = (y * row + x * 4) as usize;
-                f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-            } else if texel == 8 {
-                let at = (y * row + x * 2) as usize;
-                half_to_f32(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
-            } else {
-                f32::from(bytes[(y * row + x) as usize]) / 255.0
-            });
-        }
-    }
-    out
+    test_support::readback_rgba_f32(gpu, canvas)
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 #[test]

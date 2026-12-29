@@ -5,11 +5,7 @@ import type { GpuEffect, ItemEffect } from '@/types/effects'
 import { gpuColorMatchDefinition } from '../../utils/secondary-color-definitions'
 import { GpuColorMatchPanel } from './gpu-color-match-panel'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 function makeColorMatchEffect(params: Record<string, number | boolean | string> = {}): {
   itemEffect: ItemEffect

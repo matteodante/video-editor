@@ -26,6 +26,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -178,42 +179,6 @@ const track = (id, name, kind, order) => ({
 
 function seedWorkspace(workspace, clip, probe) {
   const now = Date.now()
-  fs.mkdirSync(path.join(workspace, 'media', 'clip0'), { recursive: true })
-  fs.writeFileSync(
-    path.join(workspace, 'media', 'clip0', 'metadata.json'),
-    JSON.stringify({
-      ...probe.library,
-      id: 'clip0',
-      storageType: 'path',
-      filePath: clip,
-      fileName: 'clip0.mp4',
-      fileSize: fs.statSync(clip).size,
-      mimeType: 'video/mp4',
-      duration: CLIP_SECONDS,
-      width: W,
-      height: H,
-      fps: FPS,
-      frameRateIsConstant: true,
-      audioCodec: probe.library?.audioCodec ?? 'aac',
-      audioCodecSupported: true,
-      createdAt: now,
-      updatedAt: now,
-    }),
-  )
-  fs.writeFileSync(
-    path.join(workspace, 'index.json'),
-    JSON.stringify({
-      version: '1.0',
-      updatedAt: now,
-      projects: [{ id: PROJECT_ID, name: 'Live Transcript', updatedAt: now }],
-    }),
-  )
-  const dir = path.join(workspace, 'projects', PROJECT_ID)
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(
-    path.join(dir, 'media-links.json'),
-    JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }),
-  )
   const timing = {
     from: 0,
     durationInFrames: CLIP_FRAMES,
@@ -223,50 +188,65 @@ function seedWorkspace(workspace, clip, probe) {
     sourceDuration: CLIP_FRAMES,
     sourceFps: FPS,
   }
-  fs.writeFileSync(
-    path.join(dir, 'project.json'),
-    JSON.stringify({
-      schemaVersion: '2.1',
-      id: PROJECT_ID,
-      name: 'Live Transcript',
-      createdAt: now,
-      updatedAt: now,
-      duration: CLIP_SECONDS,
-      metadata: { width: W, height: H, fps: FPS, backgroundColor: '#101820' },
-      media: { clip0: clip },
-      timeline: {
-        tracks: [track('t-title', 'Title', 'video', 0), track('v1', 'V1', 'video', 1), track('a1', 'A1', 'audio', 2)],
-        items: [
-          {
-            id: 'title',
-            type: 'text',
-            trackId: 't-title',
-            from: 0,
-            durationInFrames: CLIP_FRAMES,
-            label: 'Title',
-            text: 'Live transcript',
-            color: '#ffffff',
-            fontSize: 28,
-            transform: { x: 0, y: -140, width: 500, height: 50, rotation: 0, opacity: 1 },
-          },
-          {
-            id: 'cam',
-            type: 'video',
-            trackId: 'v1',
-            label: 'Clip',
-            linkedGroupId: 'g1',
-            sourceWidth: W,
-            sourceHeight: H,
-            ...timing,
-            transform: { x: 0, y: 0, width: W, height: H, rotation: 0, opacity: 1, aspectRatioLocked: true },
-          },
-          { id: 'snd', type: 'audio', trackId: 'a1', label: 'Clip', linkedGroupId: 'g1', ...timing },
-        ],
-        transitions: [],
-        keyframes: [],
-        compositions: [],
+  const doc = {
+    schemaVersion: '2.1',
+    id: PROJECT_ID,
+    name: 'Live Transcript',
+    createdAt: now,
+    updatedAt: now,
+    duration: CLIP_SECONDS,
+    metadata: { width: W, height: H, fps: FPS, backgroundColor: '#101820' },
+    media: { clip0: clip },
+    timeline: {
+      tracks: [track('t-title', 'Title', 'video', 0), track('v1', 'V1', 'video', 1), track('a1', 'A1', 'audio', 2)],
+      items: [
+        {
+          id: 'title',
+          type: 'text',
+          trackId: 't-title',
+          from: 0,
+          durationInFrames: CLIP_FRAMES,
+          label: 'Title',
+          text: 'Live transcript',
+          color: '#ffffff',
+          fontSize: 28,
+          transform: { x: 0, y: -140, width: 500, height: 50, rotation: 0, opacity: 1 },
+        },
+        {
+          id: 'cam',
+          type: 'video',
+          trackId: 'v1',
+          label: 'Clip',
+          linkedGroupId: 'g1',
+          sourceWidth: W,
+          sourceHeight: H,
+          ...timing,
+          transform: { x: 0, y: 0, width: W, height: H, rotation: 0, opacity: 1, aspectRatioLocked: true },
+        },
+        { id: 'snd', type: 'audio', trackId: 'a1', label: 'Clip', linkedGroupId: 'g1', ...timing },
+      ],
+      transitions: [],
+      keyframes: [],
+      compositions: [],
+    },
+  }
+  seedSimpleWorkspace(
+    workspace,
+    doc,
+    [
+      {
+        id: 'clip0',
+        filePath: clip,
+        fileName: 'clip0.mp4',
+        duration: CLIP_SECONDS,
+        width: W,
+        height: H,
+        fps: FPS,
+        base: probe.library,
+        extra: { audioCodec: probe.library?.audioCodec ?? 'aac', audioCodecSupported: true },
       },
-    }),
+    ],
+    { now },
   )
 }
 

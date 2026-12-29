@@ -6,6 +6,8 @@
 //! keeping `linearShading: false` (unmanaged) unchanged, plus unclamped linear-light
 //! sub-frame motion-blur accumulation with zero intermediate sRGB round-trip.
 
+mod support;
+
 use editor_core::project::{ColorManagement, Project, SCHEMA_VERSION};
 use editor_engine::api::EngineApi;
 use editor_engine::color_kit::OutputTarget;
@@ -125,20 +127,8 @@ fn render_rgba8_center(
         compositor.pool().clone(),
     );
     let mut cache = Scene3dAssetCache::default();
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("color consistency target"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
+    let target =
+        support::make_render_target(&gpu.device, "color consistency target", (w, h), format);
     let lookup = |id: &str| pics.get(id).map(|(p, s)| (p, *s));
     let drawer = FrameDrawer {
         device: &gpu.device,
@@ -175,41 +165,9 @@ fn render_rgba8_center(
     drawer
         .composite_frame(&mut enc, &target, &resolved, OutputTarget::Sdr)
         .unwrap();
-    let row = (w * 8).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    enc.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        target.size(),
-    );
     gpu.queue.submit([enc.finish()]);
-    let sl = buf.slice(..);
-    sl.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let m = sl.get_mapped_range().unwrap();
-    let rgba_f32 = editor_engine::export::decode_rgba_readback_to_f32(format, &m, w, h, row);
-    let off = ((h as usize / 2) * w as usize + (w as usize / 2)) * 4;
-    let to_u8 = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    [
-        to_u8(rgba_f32[off]),
-        to_u8(rgba_f32[off + 1]),
-        to_u8(rgba_f32[off + 2]),
-        to_u8(rgba_f32[off + 3]),
-    ]
+    let rgba = support::readback_rgba8(gpu, &target);
+    support::pixel(&rgba, w, w / 2, h / 2)
 }
 
 #[test]

@@ -1,10 +1,10 @@
 import { usePlaybackStore } from '@/shared/state/playback'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { EditorCommand } from '@editor/host-bridge'
-import type { CompositionItem, TimelineItem } from '@/types/timeline'
+import type { CompositionItem } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { createLayerStyle } from '@/types/layer-style'
-import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import { makeTimelineTrack, makeTimelineVideoItem, openRecordedTestSession } from '../test-helpers'
 import { useItemsStore } from './items-store'
 import { useKeyframesStore } from './keyframes-store'
 import { useSessionStore } from './session-store'
@@ -52,21 +52,7 @@ function lane(itemId: string, property: string): ItemKeyframes {
   }
 }
 
-/** Seed the stores, open the in-memory session, and record every command it receives. */
-async function openSession(items: TimelineItem[], keyframes: ItemKeyframes[] = []) {
-  useItemsStore.getState().setItems(items)
-  useKeyframesStore.getState().setKeyframes(keyframes)
-  installTestSessionBridge()
-  const bridge = window.editorHost!.session!
-  const sent: EditorCommand[] = []
-  const original = bridge.applyCommand.bind(bridge)
-  vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, base, media) => {
-    sent.push(typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command)
-    return original(command, base, media)
-  })
-  await useSessionStore.getState().flush()
-  return { sent, bridge }
-}
+const openSession = openRecordedTestSession
 
 function flattenCommands(command: EditorCommand | undefined): EditorCommand[] {
   if (!command) return []

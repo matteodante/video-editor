@@ -1,4 +1,4 @@
-use super::{FramePresenter, PresentError, Ring, SharedFrame, Target};
+use super::{PresentError, SharedSlot};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, kCFBooleanTrue};
@@ -20,7 +20,7 @@ unsafe extern "C" {
     fn IOSurfaceLookup(csid: u32) -> *mut IOSurfaceRef;
 }
 
-struct Slot {
+pub struct Slot {
     texture: wgpu::Texture,
     surface: CFRetained<IOSurfaceRef>,
     surface_id: u32,
@@ -32,52 +32,36 @@ struct Slot {
 unsafe impl Send for Slot {}
 unsafe impl Sync for Slot {}
 
-pub struct SharedTexturePresenter {
-    slots: Vec<Slot>,
-    ring: Ring,
-    format: wgpu::TextureFormat,
-    size: (u32, u32),
-}
-
-impl SharedTexturePresenter {
-    pub fn new(
+impl SharedSlot for Slot {
+    fn create(
         device: &wgpu::Device,
         size: (u32, u32),
         format: wgpu::TextureFormat,
-        slots: usize,
     ) -> Result<Self, PresentError> {
-        if slots == 0 || size.0 == 0 || size.1 == 0 {
-            return Err(PresentError(
-                "a presenter needs at least one slot of at least 1x1".into(),
-            ));
-        }
-        let made = (0..slots)
-            .map(|_| slot(device, size, format))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
-            slots: made,
-            ring: Ring::new(slots),
-            format,
-            size,
-        })
+        slot(device, size, format)
     }
 
-    pub fn electron_pixel_format(&self) -> &'static str {
-        match self.format {
-            wgpu::TextureFormat::Rgba16Float => "rgbaf16",
-            _ => "bgra",
-        }
+    fn texture(&self) -> wgpu::Texture {
+        self.texture.clone()
     }
 
-    pub fn surface_ids(&self) -> Vec<u32> {
-        self.slots.iter().map(|s| s.surface_id).collect()
+    fn handle(&self) -> [u8; size_of::<usize>()] {
+        let surface: *const IOSurfaceRef = &*self.surface;
+        (surface as usize).to_ne_bytes()
     }
 
-    #[cfg(test)]
+    fn surface_id(&self) -> u32 {
+        self.surface_id
+    }
+}
+
+#[cfg(test)]
+impl super::SharedTexturePresenter {
     fn texel(&self, slot: usize, x: u32, y: u32) -> Vec<u8> {
+        use super::FramePresenter;
         use objc2_io_surface::IOSurfaceLockOptions;
-        let bpp = bytes_per_pixel(self.format).unwrap() as usize;
-        let surface = &self.slots[slot].surface;
+        let bpp = bytes_per_pixel(self.format()).unwrap() as usize;
+        let surface = &self.slot(slot).surface;
         // SAFETY: lock and unlock are paired; the read stays inside the surface's rows.
         unsafe {
             assert_eq!(
@@ -90,60 +74,6 @@ impl SharedTexturePresenter {
             surface.unlock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut());
             texel
         }
-    }
-}
-
-impl FramePresenter for SharedTexturePresenter {
-    type Delivery = SharedFrame;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        self.format
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let (slot, generation) = self.ring.acquire()?;
-        Some(Target {
-            slot,
-            generation,
-            texture: self.slots[slot].texture.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        device: &wgpu::Device,
-        slot: usize,
-        after: wgpu::SubmissionIndex,
-    ) -> Result<SharedFrame, PresentError> {
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(after),
-                timeout: None,
-            })
-            .map_err(|e| PresentError(format!("waiting for the frame's GPU work: {e}")))?;
-        self.ring.deliver(slot)?;
-        let surface: *const IOSurfaceRef = &*self.slots[slot].surface;
-        Ok(SharedFrame {
-            slot,
-            generation: self.ring.generation(slot),
-            handle: (surface as usize).to_ne_bytes(),
-        })
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        self.ring.release(slot, generation)
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.ring.cancel(slot)
-    }
-
-    fn held(&self) -> usize {
-        self.ring.held()
     }
 }
 
@@ -312,9 +242,8 @@ impl SurfaceTable {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::device::Gpu;
-    use crate::viewport::Blit;
+    use crate::viewport::{Blit, FramePresenter, SharedTexturePresenter};
 
     #[test]
     fn a_frame_reaches_the_shared_surface_and_its_slot_comes_back_only_when_released() {
@@ -339,7 +268,7 @@ mod tests {
         });
         let texel: Vec<u8> = [0.25f32, 0.5, 1.5, 1.0]
             .iter()
-            .flat_map(|v| f16_bits(*v).to_le_bytes())
+            .flat_map(|v| crate::test_support::f32_to_f16(*v).to_le_bytes())
             .collect();
         let pixels: Vec<u8> = texel.iter().copied().cycle().take(64 * 32 * 8).collect();
         gpu.queue.write_texture(
@@ -382,13 +311,5 @@ mod tests {
         presenter.release(frame.slot, frame.generation).unwrap();
         assert_eq!(presenter.acquire().map(|t| t.slot), Some(frame.slot));
         assert_ne!(other.slot, frame.slot);
-    }
-
-    fn f16_bits(v: f32) -> u16 {
-        let bits = v.to_bits();
-        let sign = ((bits >> 16) & 0x8000) as u16;
-        let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-        let mant = ((bits >> 13) & 0x3ff) as u16;
-        sign | ((exp as u16) << 10) | mant
     }
 }

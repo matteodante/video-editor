@@ -1,6 +1,7 @@
 use super::{
     Compositor, FULL_TRIANGLE_WGSL, Picture, pipeline, texture_entry, uniform, uniform_entry,
 };
+use crate::wgpu_util;
 
 impl Compositor {
     /// Apply a vertically stacked colour/matte pair in native source coordinates. Keep the
@@ -61,18 +62,9 @@ impl Compositor {
             label: Some("stacked patch"),
             layout: &pass.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(original.level(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(stacked.level(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, original.level(0)),
+                wgpu_util::bg_view(1, stacked.level(0)),
+                wgpu_util::bg_buffer(2, &params),
             ],
         });
         let output = self.pool.take(

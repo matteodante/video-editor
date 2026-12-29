@@ -4,10 +4,10 @@
 use crate::pool::TexturePool;
 use crate::scene3d::lights::Scene3dShadingOptions;
 use crate::scene3d::{Scene3dBinTarget, Scene3dCamera};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use editor_types::scene3d::{Sky3dKind, Sky3dSettings};
 use glam::Mat4;
-use wgpu::util::DeviceExt;
 
 pub const SKY3D_WGSL: &str = include_str!("shaders/sky3d.wgsl");
 pub const SKY_UNIFORM_BYTES: u64 = 128;
@@ -43,45 +43,22 @@ impl SkyRenderer {
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d sky bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                wgpu_util::bgl_uniform(0, wgpu::ShaderStages::FRAGMENT, None),
+                wgpu_util::bgl_texture_2d(1, wgpu::ShaderStages::FRAGMENT, true),
+                wgpu_util::bgl_sampler(
+                    2,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::SamplerBindingType::Filtering,
+                ),
             ],
         });
 
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d sky3d"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, SKY3D_WGSL)),
-        });
-
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d sky layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
+        let module = wgpu_util::wgsl_module(
+            device,
+            "scene3d sky3d",
+            working::shader_source(working, SKY3D_WGSL),
+        );
+        let layout = wgpu_util::single_group_layout(device, "scene3d sky layout", &bgl);
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene3d sky pipeline"),
@@ -195,11 +172,7 @@ impl SkyRenderer {
         );
         debug_assert_eq!(bytes.len(), SKY_UNIFORM_BYTES as usize);
 
-        let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scene3d sky uniform"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let ubuf = wgpu_util::uniform_buffer(device, "scene3d sky uniform", &bytes);
 
         let dummy = sky.image_view.is_none().then(|| {
             let tex = pool.take(
@@ -209,20 +182,12 @@ impl SkyRenderer {
                 wgpu::TextureFormat::Rgba8Unorm,
                 wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
             );
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d sky dummy clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: tex.view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
+            drop(wgpu_util::begin_color_pass(
+                encoder,
+                Some("scene3d sky dummy clear"),
+                tex.view(),
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            ));
             tex
         });
         let tex_view = match sky.image_view {
@@ -237,18 +202,9 @@ impl SkyRenderer {
             label: Some("scene3d sky bg"),
             layout: &self.bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: ubuf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(tex_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
+                wgpu_util::bg_buffer(0, &ubuf),
+                wgpu_util::bg_view(1, tex_view),
+                wgpu_util::bg_sampler(2, &self.sampler),
             ],
         });
 

@@ -1,8 +1,8 @@
 pub use crate::input_color::{ColorSpaceRegistry, InputColorPass, InputColorSpace};
 use crate::interop::Planes;
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use editor_types::{ColorInfo, FrameInfo, Matrix, PixelFormat, Primaries, Range, Transfer};
-use wgpu::util::DeviceExt;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Conversion {
@@ -464,70 +464,33 @@ impl YuvToLinear {
             (false, true) => "yuv hdr to sdr display",
             (true, true) => "yuv hdr to sdr display (uint16)",
         };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(
-                working::shader_source(working, &yuv_to_linear_wgsl(uint16_inputs, hdr))
-                    .into_owned()
-                    .into(),
-            ),
-        });
+        let module = wgpu_util::wgsl_module(
+            device,
+            label,
+            working::shader_source(working, &yuv_to_linear_wgsl(uint16_inputs, hdr)).into_owned(),
+        );
         let sample_type = if uint16_inputs {
             wgpu::TextureSampleType::Uint
         } else {
             wgpu::TextureSampleType::Float { filterable: false }
         };
-        let texture = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Texture {
-                sample_type,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(label),
             entries: &[
-                texture(0),
-                texture(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: working::texture_format(working),
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d_typed(0, wgpu::ShaderStages::COMPUTE, sample_type),
+                wgpu_util::bgl_texture_2d_typed(1, wgpu::ShaderStages::COMPUTE, sample_type),
+                wgpu_util::bgl_storage_texture_2d(
+                    2,
+                    wgpu::ShaderStages::COMPUTE,
+                    working::texture_format(working),
+                    wgpu::StorageTextureAccess::WriteOnly,
+                ),
+                wgpu_util::bgl_uniform(3, wgpu::ShaderStages::COMPUTE, None),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(label),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = wgpu_util::single_group_layout(device, label, &layout);
         let entry = |name: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+            wgpu_util::compute_pipeline(device, label, Some(&pipeline_layout), &module, name)
         };
         (entry("main"), entry("reduced"), layout)
     }
@@ -695,11 +658,7 @@ impl YuvToLinear {
             .flatten()
             .flat_map(|v| v.to_ne_bytes())
             .collect();
-        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("yuv to linear params"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniforms = wgpu_util::uniform_buffer(device, "yuv to linear params", &bytes);
         let use_uint16 = matches!(planes.luma.format, wgpu::TextureFormat::R16Uint)
             || matches!(planes.chroma.format, wgpu::TextureFormat::Rg16Uint);
         let (layout, pipeline, reduced) = if hdr {
@@ -714,28 +673,16 @@ impl YuvToLinear {
         } else {
             (&self.layout, &self.pipeline, &self.reduced)
         };
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let out_view = output.create_view(&Default::default());
         let (luma, chroma) = (planes.luma.view(), planes.chroma.view());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("yuv to linear"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&luma),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&chroma),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view(output)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: uniforms.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, &luma),
+                wgpu_util::bg_view(1, &chroma),
+                wgpu_util::bg_view(2, &out_view),
+                wgpu_util::bg_buffer(3, &uniforms),
             ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -843,62 +790,25 @@ fn chroma(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
 
 impl LinearToYuv {
     pub fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("linear bt2020 to yuv"),
-            source: wgpu::ShaderSource::Wgsl(OUT_SHADER.into()),
-        });
+        let module = wgpu_util::wgsl_module(device, "linear bt2020 to yuv", OUT_SHADER);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("linear to yuv"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_uniform(1, wgpu::ShaderStages::FRAGMENT, None),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("linear to yuv"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = wgpu_util::single_group_layout(device, "linear to yuv", &layout);
         let pipeline = |entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            wgpu_util::fullscreen_pipeline(
+                device,
+                entry,
+                Some(&pipeline_layout),
+                &module,
+                "vs",
+                entry,
+                format.into(),
+            )
         };
         Self {
             luma: [
@@ -962,25 +872,14 @@ impl LinearToYuv {
             .flatten()
             .flat_map(|v| v.to_ne_bytes())
             .collect();
-        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("linear to yuv params"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniforms = wgpu_util::uniform_buffer(device, "linear to yuv params", &bytes);
+        let linear_view = linear.create_view(&Default::default());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("linear to yuv"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &linear.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: uniforms.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, &linear_view),
+                wgpu_util::bg_buffer(1, &uniforms),
             ],
         });
         let which = usize::from(format.bytes_per_sample() == 2);
@@ -989,25 +888,14 @@ impl LinearToYuv {
             (&planes.chroma, &self.chroma[which]),
         ] {
             let view = target.view();
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("linear to yuv"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.draw(0..3, 0..1);
+            wgpu_util::draw_fullscreen(
+                encoder,
+                Some("linear to yuv"),
+                &view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                pipeline,
+                &bind,
+            );
         }
     }
 }
@@ -1041,58 +929,28 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 impl LinearToSrgb8 {
     pub fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("linear bt2020 to srgb8"),
-            source: wgpu::ShaderSource::Wgsl(SRGB8_SHADER.into()),
-        });
+        let module = wgpu_util::wgsl_module(device, "linear bt2020 to srgb8", SRGB8_SHADER);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("linear to srgb8"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::COMPUTE, false),
+                wgpu_util::bgl_storage_texture_2d(
+                    1,
+                    wgpu::ShaderStages::COMPUTE,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    wgpu::StorageTextureAccess::WriteOnly,
+                ),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::COMPUTE, None),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("linear to srgb8"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("linear to srgb8"),
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let pipeline_layout = wgpu_util::single_group_layout(device, "linear to srgb8", &layout);
+        let pipeline = wgpu_util::compute_pipeline(
+            device,
+            "linear to srgb8",
+            Some(&pipeline_layout),
+            &module,
+            "main",
+        );
         Self { pipeline, layout }
     }
 
@@ -1128,31 +986,16 @@ impl LinearToSrgb8 {
             .flatten()
             .flat_map(|v| v.to_ne_bytes())
             .collect();
-        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("linear to srgb8 params"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniforms = wgpu_util::uniform_buffer(device, "linear to srgb8 params", &bytes);
+        let linear_view = linear.create_view(&Default::default());
+        let out_view = output.create_view(&Default::default());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("linear to srgb8"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &linear.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &output.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniforms.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, &linear_view),
+                wgpu_util::bg_view(1, &out_view),
+                wgpu_util::bg_buffer(2, &uniforms),
             ],
         });
         let size = linear.size();
@@ -1310,42 +1153,16 @@ pub struct Lut3dPass {
 
 impl Lut3dPass {
     pub fn new(device: &wgpu::Device) -> Self {
-        let texture = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension,
-                multisampled: false,
-            },
-            count: None,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("colour lut"),
             entries: &[
-                texture(0, wgpu::TextureViewDimension::D2),
-                texture(1, wgpu::TextureViewDimension::D3),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_texture_3d(1, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::FRAGMENT, None),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("colour lut"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("colour lut"),
-            source: wgpu::ShaderSource::Wgsl(LUT_SHADER.into()),
-        });
+        let pipeline_layout = wgpu_util::single_group_layout(device, "colour lut", &layout);
+        let module = wgpu_util::wgsl_module(device, "colour lut", LUT_SHADER);
         Self {
             layout,
             pipeline_layout,
@@ -1359,31 +1176,15 @@ impl Lut3dPass {
         if let Some((_, p)) = pipelines.iter().find(|(f, _)| *f == format) {
             return p.clone();
         }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("colour lut"),
-            layout: Some(&self.pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &self.module,
-                entry_point: Some("vs"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.module,
-                entry_point: Some("fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = wgpu_util::fullscreen_pipeline(
+            device,
+            "colour lut",
+            Some(&self.pipeline_layout),
+            &self.module,
+            "vs",
+            "fs",
+            wgpu_util::plain_color_target(format),
+        );
         pipelines.push((format, pipeline.clone()));
         pipeline
     }
@@ -1401,52 +1202,30 @@ impl Lut3dPass {
             LutShaper::Linear { min, max } => (0.0, min, max),
             LutShaper::Log2 { min, max } => (1.0, min, max),
         };
-        let params = [kind, lo, hi, lut.size as f32];
-        let bytes: Vec<u8> = params.iter().flat_map(|v| v.to_ne_bytes()).collect();
-        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("colour lut params"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniforms = wgpu_util::uniform_buffer_f32(
+            device,
+            "colour lut params",
+            &[kind, lo, hi, lut.size as f32],
+        );
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("colour lut"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(src),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&lut.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniforms.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, src),
+                wgpu_util::bg_view(1, &lut.view),
+                wgpu_util::bg_buffer(2, &uniforms),
             ],
         });
         let pipeline = self.pipeline(device, dst.format());
         let view = dst.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("colour lut"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &bind, &[]);
-        pass.draw(0..3, 0..1);
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("colour lut"),
+            &view,
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &pipeline,
+            &bind,
+        );
     }
 }
 

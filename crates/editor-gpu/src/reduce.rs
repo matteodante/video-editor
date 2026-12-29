@@ -1,3 +1,5 @@
+use crate::wgpu_util;
+
 pub struct Reduce {
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
@@ -35,36 +37,17 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
 impl Reduce {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("reduce"),
-            source: wgpu::ShaderSource::Wgsl(REDUCE_WGSL.into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("reduce"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vertexMain"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fragmentMain"),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let module = wgpu_util::wgsl_module(device, "reduce", REDUCE_WGSL);
+        let pipeline = wgpu_util::fullscreen_pipeline(
+            device,
+            "reduce",
+            None,
+            &module,
+            "vertexMain",
+            "fragmentMain",
+            format.into(),
+        );
+        let sampler = wgpu_util::linear_sampler(device, "reduce");
         Self { pipeline, sampler }
     }
 
@@ -75,58 +58,33 @@ impl Reduce {
         source: &wgpu::Texture,
         target: &wgpu::Texture,
     ) {
-        use wgpu::util::DeviceExt;
         let sx = source.width() as f32 / target.width() as f32;
         let sy = source.height() as f32 / target.height() as f32;
         let taps = |s: f32| ((s / 2.0).ceil() as u32).max(1);
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(16);
         bytes.extend_from_slice(&sx.to_le_bytes());
         bytes.extend_from_slice(&sy.to_le_bytes());
         bytes.extend_from_slice(&taps(sx).to_le_bytes());
         bytes.extend_from_slice(&taps(sy).to_le_bytes());
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("reduce"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniform = wgpu_util::uniform_buffer(device, "reduce", &bytes);
         let view = source.create_view(&Default::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("reduce"),
             layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, &view),
+                wgpu_util::bg_sampler(1, &self.sampler),
+                wgpu_util::bg_buffer(2, &uniform),
             ],
         });
         let target_view = target.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("reduce"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("reduce"),
+            &target_view,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            &self.pipeline,
+            &group,
+        );
     }
 }

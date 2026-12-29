@@ -4,11 +4,9 @@ use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
 };
 use crate::project::{
-    AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode, Content, Layer, Project,
-    Transform3D,
+    Camera3D, CameraDepthOfField, CameraNodeMode, Content, Layer, Project, Transform3D,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Typed partial patch for 3D layer transform properties.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -506,37 +504,14 @@ pub(super) fn exec(
                 t3.scale = *s;
             }
             tl.layers.push(Layer {
-                id: id.clone(),
-                track_id: track_id.clone(),
-                from: *from,
-                duration_in_frames: *duration_in_frames,
-                content: Content::Null,
-                source_size: None,
-                transform: None,
                 transform_3d: t3,
-                material_3d: None,
-                collapse_transformations: false,
-                crop: None,
-                blend_mode: 0,
-                effects: Vec::new(),
-                layer_styles: Vec::new(),
-                is_guide: false,
-                enabled: true,
-                auto_orient: AutoOrientMode::Off,
-                time_remap: None,
-                parent: None,
-                motion_layers: Vec::new(),
-                motion_modifiers: Vec::new(),
-                pin: None,
-                live: None,
-                live_effects: None,
-                fade_in_seconds: 0.0,
-                fade_out_seconds: 0.0,
-                metadata: None,
-                track_matte: None,
-                control_overrides: BTreeMap::new(),
-                linked_group_id: None,
-                origin_id: None,
+                ..Layer::new(
+                    id.clone(),
+                    track_id.clone(),
+                    *from,
+                    *duration_in_frames,
+                    Content::Null,
+                )
             });
             tl.last_end = tl.last_end.max(*from + *duration_in_frames);
             delta.changes.push(ChangeKind::Items);

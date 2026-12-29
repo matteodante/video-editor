@@ -8,11 +8,7 @@ import { TimeRemapSection } from './time-remap-section'
 
 // The assertions name translation keys, so `t` returns its key whether or not a store module imported on the way
 // has already started i18next.
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 // Server rendering reads a zustand store's initial state, so the nested composition and keyframes
 // the section looks up come from controlled lookups instead of the live store.

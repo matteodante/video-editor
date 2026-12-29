@@ -1,5 +1,7 @@
 import type { EditorCommand, HostBridge, SessionBridge, SessionDelta } from '@editor/host-bridge'
-import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import type { ItemKeyframes } from '@/types/keyframe'
+import type { MediaMetadata } from '@/types/storage'
+import type { AudioItem, TextItem, TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import type { TimelineState } from './types'
 import { useItemsStore } from './stores/items-store'
 import { useTimelineSettingsStore } from './stores/timeline-settings-store'
@@ -17,10 +19,15 @@ import { getActiveInOutMaxFrame } from './stores/in-out-bound'
 import { sanitizeInOutPoints } from './utils/in-out-points'
 import { createLayerStyle, isLayerStyleKind } from '@/types/layer-style'
 
-type TimelineTrackOverrides = Partial<TimelineTrack> & Pick<TimelineTrack, 'id' | 'name' | 'order'>
+type TimelineTrackOverrides = Partial<TimelineTrack>
 
-export function makeTimelineTrack(overrides: TimelineTrackOverrides): TimelineTrack {
+export function makeTimelineTrack(overrides: TimelineTrackOverrides = {}): TimelineTrack {
+  const order = overrides.order ?? 0
+  const name = overrides.name ?? (overrides.kind === 'audio' ? `A${order + 1}` : `V${order + 1}`)
   return {
+    id: 'track-v1',
+    name,
+    order,
     height: 80,
     locked: false,
     visible: true,
@@ -64,6 +71,41 @@ export function makeTimelineAudioItem(overrides: Partial<AudioItem> = {}): Audio
     sourceEnd: 60,
     sourceDuration: 120,
     sourceFps: 30,
+    ...overrides,
+  }
+}
+
+export function makeTimelineTextItem(overrides: Partial<TextItem> = {}): TextItem {
+  return {
+    id: 'text-1',
+    type: 'text',
+    trackId: 'track-v1',
+    from: 0,
+    durationInFrames: 60,
+    label: 'Title',
+    text: 'Hello',
+    color: '#ffffff',
+    ...overrides,
+  }
+}
+
+export function makeTimelineMedia(overrides: Partial<MediaMetadata> = {}): MediaMetadata {
+  const id = overrides.id ?? 'media-1'
+  return {
+    id,
+    storageType: 'workspace',
+    fileName: `${id}.mp4`,
+    fileSize: 1024,
+    mimeType: 'video/mp4',
+    duration: 10,
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    codec: 'h264',
+    bitrate: 5_000_000,
+    tags: [],
+    createdAt: 1,
+    updatedAt: 1,
     ...overrides,
   }
 }
@@ -846,4 +888,23 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
   }
   syncCurrentDoc()
   return { syncCurrentDoc }
+}
+
+/** Seed items/keyframes, install the in-memory session bridge, and record every applied command. */
+export async function openRecordedTestSession(
+  items: TimelineItem[],
+  keyframes: ItemKeyframes[] = [],
+): Promise<{ sent: EditorCommand[]; bridge: SessionBridge }> {
+  useItemsStore.getState().setItems(items)
+  useKeyframesStore.getState().setKeyframes(keyframes)
+  installTestSessionBridge()
+  const bridge = window.editorHost!.session!
+  const sent: EditorCommand[] = []
+  const original = bridge.applyCommand.bind(bridge)
+  bridge.applyCommand = async (command, base, media) => {
+    sent.push(typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command)
+    return original(command, base, media)
+  }
+  await useSessionStore.getState().flush()
+  return { sent, bridge }
 }

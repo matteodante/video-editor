@@ -23,88 +23,10 @@ use editor_gpu::working::WorkingFormat;
 use editor_types::text::TextPaint;
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use support::{max_abs_diff_f32 as max_abs_diff, readback_rgba_f32};
 
 const W: u32 = 320;
 const H: u32 = 180;
-
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
-
-fn readback_rgba_f32(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let w = texture.width();
-    let h = texture.height();
-    let row_bytes = (w * 8) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("review m readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let src = y * padded + x * 8;
-            let r = f16_to_f32(u16::from_le_bytes([mapped[src], mapped[src + 1]]));
-            let g = f16_to_f32(u16::from_le_bytes([mapped[src + 2], mapped[src + 3]]));
-            let b = f16_to_f32(u16::from_le_bytes([mapped[src + 4], mapped[src + 5]]));
-            let a = f16_to_f32(u16::from_le_bytes([mapped[src + 6], mapped[src + 7]]));
-            out.push([r, g, b, a]);
-        }
-    }
-    drop(mapped);
-    buf.unmap();
-    out
-}
-
-fn max_abs_diff(a: &[[f32; 4]], b: &[[f32; 4]]) -> f32 {
-    a.iter()
-        .zip(b.iter())
-        .flat_map(|(pa, pb)| (0..4).map(move |c| (pa[c] - pb[c]).abs()))
-        .fold(0.0f32, f32::max)
-}
 
 #[allow(clippy::too_many_arguments)]
 fn render_frame(

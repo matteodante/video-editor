@@ -1,23 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { LiveLog } from '../src/live-log'
+import { useTempDirTracker } from './test-helpers'
 
-const tempDirs: string[] = []
-
-function makeTempDir(): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'live-log-test-'))
-  tempDirs.push(dir)
-  return dir
-}
-
-afterEach(() => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
+const { makeTempDirSync } = useTempDirTracker()
+const makeTempDir = () => makeTempDirSync('live-log-test-')
 
 describe('LiveLog', () => {
   it('rotates existing non-empty live.jsonl to live-prev.jsonl on startup', () => {

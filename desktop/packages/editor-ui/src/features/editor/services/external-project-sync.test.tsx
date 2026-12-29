@@ -9,7 +9,8 @@ import {
   type WorkspaceProjectChangeEvent,
 } from '@editor/host-bridge'
 import type { Project } from '@/types/project'
-import type { TimelineTrack, VideoItem } from '@/types/timeline'
+import type { VideoItem } from '@/types/timeline'
+import { makeTimelineTrack, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 
 let diskProjectJson = ''
 let mockJournalStatus: JournalStatus = {
@@ -113,38 +114,10 @@ import { useSequencesStore } from '@/features/timeline/stores/sequences-store'
 
 const PROJECT_ID = 'proj-sync-1'
 
-function makeTrack(id = 'track-v1'): TimelineTrack {
-  return {
-    id,
-    name: 'V1',
-    kind: 'video',
-    order: 0,
-    height: 64,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    items: [],
-  }
-}
+const makeTrack = (id = 'track-v1') => makeTimelineTrack({ id, name: 'V1', kind: 'video', order: 0, height: 64 })
 
-function makeClip(id: string, from: number, durationInFrames: number): VideoItem {
-  return {
-    id,
-    type: 'video',
-    trackId: 'track-v1',
-    from,
-    durationInFrames,
-    label: id,
-    mediaId: 'm1',
-    src: '',
-    sourceStart: 0,
-    sourceEnd: durationInFrames,
-    sourceDuration: 300,
-    sourceFps: 30,
-    speed: 1,
-  }
-}
+const makeClip = (id: string, from: number, durationInFrames: number): VideoItem =>
+  makeTimelineVideoItem({ id, from, durationInFrames, label: id, mediaId: 'm1', src: '', sourceEnd: durationInFrames, sourceDuration: 300, speed: 1 })
 
 function makeProject(
   revision: number,

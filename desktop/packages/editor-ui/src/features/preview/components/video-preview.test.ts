@@ -26,23 +26,11 @@ import {
   startRamPreviewSession,
   usePreviewCacheStore,
 } from '@/shared/state/preview-cache'
-import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import type { TimelineItem } from '@/types/timeline'
+import { makeTimelineTrack } from '@/features/timeline/test-helpers'
 import type { Project } from '@/types/project'
 
-function makeTrack(id: string, name = 'V1'): TimelineTrack {
-  return {
-    id,
-    name,
-    height: 60,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    order: 0,
-    kind: 'video',
-    items: [],
-  }
-}
+const makeTrack = (id: string, name = 'V1') => makeTimelineTrack({ id, name, kind: 'video', order: 0, height: 60 })
 
 function makeShapeItem(id: string, trackId: string, from = 0, durationInFrames = 60): TimelineItem {
   return {

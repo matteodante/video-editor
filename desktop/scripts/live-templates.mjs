@@ -9,12 +9,17 @@
 // Needs `npm --prefix desktop/apps/standalone run build` and an `editor` CLI build (`cargo build -p editor-cli`).
 // Usage: node desktop/scripts/live-templates.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
-import { parseArgs } from './e2e-cdp-utils.mjs'
+import { parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import zlib from 'node:zlib'
 import { cleanupScratchDir } from './e2e-parity-helpers.mjs'
+import {
+  comparePngLuma as compare,
+  meanAbs,
+  previewAt as captureLivePreviewAt,
+  readPng,
+} from './live-helpers.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -142,14 +147,7 @@ function project(now) {
 
 function seedWorkspace(workspaceDir) {
   const now = Date.now()
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify({ version: '1.0', updatedAt: now, projects: [{ id: PROJECT_ID, name: 'Live Templates', updatedAt: now }] }),
-  )
-  const dir = path.join(workspaceDir, 'projects', PROJECT_ID)
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'media-links.json'), JSON.stringify({ version: '1.0', mediaIds: [] }))
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(project(now), null, 2))
+  seedSimpleWorkspace(workspaceDir, project(now), [], { now })
 }
 
 const expr = (item, target, source) => ({
@@ -184,95 +182,8 @@ const BUILD = [
   { op: 'setCompositionControlOverride', composition_id: null, item_id: 'lt-b', control_id: 'accent', value: '#1da1f2' },
 ]
 
-// Seeks to `frame`, waits until the engine delivers it, then crops the preview from a full-page capture (a clipped
-// capture returns the engine surface black on macOS).
-async function previewAt(cdp, frame, outDir) {
-  const delivered = await cdp.evalValue(`(async () => {
-    const got = new Promise((resolve) => {
-      let unsub = () => {};
-      const timer = setTimeout(() => { unsub(); resolve(false); }, 8000);
-      unsub = window.editorHost.frames.subscribe((f) => {
-        try { f.open().close(); } catch {}
-        if (f.n === ${frame}) { clearTimeout(timer); unsub(); resolve(true); }
-      });
-    });
-    window.__m3Seek(${frame});
-    return got;
-  })()`)
-  await sleep(400)
-  const rect = await cdp.evalValue(`(() => {
-    const host = document.querySelector('[data-engine-preview]');
-    const target = host && (host.querySelector('canvas') || host);
-    if (!target) return null;
-    const r = target.getBoundingClientRect();
-    return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
-  })()`)
-  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-  const png = await cdp.evalValue(`(async () => {
-    const bin = atob(${JSON.stringify(shot.data)});
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const sx = bmp.width / window.innerWidth;
-    const sy = bmp.height / window.innerHeight;
-    const r = ${JSON.stringify(rect)};
-    const full = document.createElement('canvas');
-    full.width = Math.round(r.width * sx);
-    full.height = Math.round(r.height * sy);
-    full.getContext('2d').drawImage(bmp, r.x * sx, r.y * sy, r.width * sx, r.height * sy, 0, 0, full.width, full.height);
-    bmp.close();
-    return full.toDataURL('image/png').split(',')[1];
-  })()`)
-  const file = path.join(outDir, `preview-${String(frame).padStart(3, '0')}.png`)
-  fs.writeFileSync(file, Buffer.from(png, 'base64'))
-  return { frame, delivered, file }
-}
-
-// RGB(A) 8-bit, non-interlaced PNGs as the editor CLI and the canvas write them.
-function readPng(file) {
-  const b = fs.readFileSync(file)
-  let i = 8
-  let w = 0
-  let h = 0
-  let channels = 0
-  const idat = []
-  while (i < b.length) {
-    const n = b.readUInt32BE(i)
-    const type = b.toString('latin1', i + 4, i + 8)
-    const data = b.subarray(i + 8, i + 8 + n)
-    if (type === 'IHDR') {
-      w = data.readUInt32BE(0)
-      h = data.readUInt32BE(4)
-      if (data[8] !== 8 || data[12] !== 0) throw new Error(`${file}: not an 8-bit non-interlaced PNG`)
-      channels = { 2: 3, 6: 4 }[data[9]]
-      if (!channels) throw new Error(`${file}: colour type ${data[9]}`)
-    } else if (type === 'IDAT') idat.push(data)
-    i += 12 + n
-  }
-  const raw = zlib.inflateSync(Buffer.concat(idat))
-  const stride = w * channels
-  const out = Buffer.alloc(h * stride)
-  for (let y = 0; y < h; y++) {
-    const filter = raw[y * (stride + 1)]
-    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1))
-    for (let x = 0; x < stride; x++) {
-      const a = x >= channels ? out[y * stride + x - channels] : 0
-      const up = y > 0 ? out[(y - 1) * stride + x] : 0
-      const c = x >= channels && y > 0 ? out[(y - 1) * stride + x - channels] : 0
-      let pred = 0
-      if (filter === 1) pred = a
-      else if (filter === 2) pred = up
-      else if (filter === 3) pred = (a + up) >> 1
-      else if (filter === 4) {
-        const p = a + up - c
-        const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - up), Math.abs(p - c)]
-        pred = pa <= pb && pa <= pc ? a : pb <= pc ? up : c
-      }
-      out[y * stride + x] = (line[x] + pred) & 255
-    }
-  }
-  return { w, h, channels, px: out }
-}
+const previewAt = (cdp, frame, outDir) =>
+  captureLivePreviewAt(cdp, frame, outDir, { settleMs: 400, withLuma: false })
 
 // A 96x54 luma grid (box average) of a PNG of any size.
 function lumaGrid(img) {
@@ -290,8 +201,6 @@ function lumaGrid(img) {
   }
   return Array.from(sum, (s, i) => s / Math.max(1, count[i]))
 }
-
-const meanAbs = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length
 
 // Where a colour is drawn: pixel count and bounding box as fractions of the frame (so preview and export compare).
 function colourRegion(img, rgb, tolerance = 28) {
@@ -366,27 +275,6 @@ function dominantColours(img, n = 4) {
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, n)
-}
-
-// Luma PSNR of two same-size PNGs, plus the share of pixels more than 24 codes apart.
-function compare(fileA, fileB) {
-  const a = readPng(fileA)
-  const b = readPng(fileB)
-  if (a.w !== b.w || a.h !== b.h) return { psnr: 0, badPct: 100, size: [a.w, a.h, b.w, b.h] }
-  let se = 0
-  let bad = 0
-  const n = a.w * a.h
-  for (let p = 0; p < n; p++) {
-    const ya = 0.2126 * a.px[p * a.channels] + 0.7152 * a.px[p * a.channels + 1] + 0.0722 * a.px[p * a.channels + 2]
-    const yb = 0.2126 * b.px[p * b.channels] + 0.7152 * b.px[p * b.channels + 1] + 0.0722 * b.px[p * b.channels + 2]
-    se += (ya - yb) ** 2
-    if (Math.abs(ya - yb) > 24) bad++
-  }
-  const mse = se / n
-  return {
-    psnr: Number((mse === 0 ? 99 : 10 * Math.log10((255 * 255) / mse)).toFixed(2)),
-    badPct: Number(((bad * 100) / n).toFixed(4)),
-  }
 }
 
 // The colours a full-page capture gives two CSS swatches of the accents: the reference for the preview's boxes, since

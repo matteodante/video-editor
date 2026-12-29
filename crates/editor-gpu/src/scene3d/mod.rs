@@ -15,6 +15,7 @@ pub mod sky;
 
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 pub use editor_types::scene3d::{ResolvedLight3D, Scene3dCameraState as Scene3dCamera};
 pub use extrude::{
@@ -138,164 +139,75 @@ impl Scene3dRenderer {
         let quad_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d quad bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, true),
+                wgpu_util::bgl_sampler(
+                    1,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::SamplerBindingType::Filtering,
+                ),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
             ],
         });
 
         let quad_blend_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d quad blend bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, true),
+                wgpu_util::bgl_sampler(
+                    1,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::SamplerBindingType::Filtering,
+                ),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
+                wgpu_util::bgl_texture_2d(3, wgpu::ShaderStages::FRAGMENT, false),
             ],
         });
 
         let dof_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d dof bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_texture_2d_typed(
+                    1,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::TextureSampleType::Depth,
+                ),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::FRAGMENT, None),
             ],
         });
 
         let wire_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d wireframe bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_uniform(0, wgpu::ShaderStages::VERTEX, None)],
         });
 
-        let quad_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d quad3d"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, QUAD3D_WGSL)),
-        });
-        let quad_blend_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d quad3d_blend"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, QUAD3D_BLEND_WGSL)),
-        });
-        let dof_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d dof_bokeh"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, DOF_BOKEH_WGSL)),
-        });
-        let wire_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d wireframe3d"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, WIREFRAME3D_WGSL)),
-        });
+        let quad_module = wgpu_util::wgsl_module(
+            device,
+            "scene3d quad3d",
+            working::shader_source(working, QUAD3D_WGSL),
+        );
+        let quad_blend_module = wgpu_util::wgsl_module(
+            device,
+            "scene3d quad3d_blend",
+            working::shader_source(working, QUAD3D_BLEND_WGSL),
+        );
+        let dof_module = wgpu_util::wgsl_module(
+            device,
+            "scene3d dof_bokeh",
+            working::shader_source(working, DOF_BOKEH_WGSL),
+        );
+        let wire_module = wgpu_util::wgsl_module(
+            device,
+            "scene3d wireframe3d",
+            working::shader_source(working, WIREFRAME3D_WGSL),
+        );
 
-        let quad_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d quad layout"),
-            bind_group_layouts: &[Some(&quad_bgl)],
-            immediate_size: 0,
-        });
-        let quad_blend_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d quad blend layout"),
-            bind_group_layouts: &[Some(&quad_blend_bgl)],
-            immediate_size: 0,
-        });
-        let dof_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d dof layout"),
-            bind_group_layouts: &[Some(&dof_bgl)],
-            immediate_size: 0,
-        });
-        let wire_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d wireframe layout"),
-            bind_group_layouts: &[Some(&wire_bgl)],
-            immediate_size: 0,
-        });
+        let quad_layout = wgpu_util::single_group_layout(device, "scene3d quad layout", &quad_bgl);
+        let quad_blend_layout =
+            wgpu_util::single_group_layout(device, "scene3d quad blend layout", &quad_blend_bgl);
+        let dof_layout = wgpu_util::single_group_layout(device, "scene3d dof layout", &dof_bgl);
+        let wire_layout =
+            wgpu_util::single_group_layout(device, "scene3d wireframe layout", &wire_bgl);
 
         let depth_opaque = wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
@@ -406,31 +318,15 @@ impl Scene3dRenderer {
             });
 
         let make_post = |label: &str, entry: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&dof_layout),
-                vertex: wgpu::VertexState {
-                    module: &dof_module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &dof_module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            wgpu_util::fullscreen_pipeline(
+                device,
+                label,
+                Some(&dof_layout),
+                &dof_module,
+                "vs",
+                entry,
+                wgpu_util::plain_color_target(format),
+            )
         };
         let dof_pipeline = make_post("scene3d dof bokeh", "fs_dof");
         let unpremul_pipeline = make_post("scene3d unpremultiply", "fs_unpremultiply");

@@ -1,71 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSelectionStore } from '@/shared/state/selection'
-import type { TextItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import type { TextItem, VideoItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useKeyframeSelectionStore } from '../keyframe-selection-store'
 import { reconcileTimelineSelection } from '../session-projection'
 import { removeItems } from './item-move-delete-actions'
 import { useSessionStore } from '../session-store'
-import { installTestSessionBridge } from '../../test-helpers'
+import {
+  installTestSessionBridge,
+  makeTimelineTextItem,
+  makeTimelineTrack,
+  makeTimelineVideoItem,
+} from '../../test-helpers'
 import { useTransitionsStore } from '../transitions-store'
 import { setTracks } from './track-actions'
 import { getEmptyTrackIdsForRemoval, getRemovableTrackIds } from '../../utils/track-removal'
 
-function makeVideo(id: string, trackId: string): VideoItem {
-  return {
-    id,
-    type: 'video',
-    trackId,
-    from: 0,
-    durationInFrames: 60,
-    label: id,
-    mediaId: 'm1',
-    src: 'blob:test',
-  }
-}
+const makeVideo = (id: string, trackId: string): VideoItem =>
+  makeTimelineVideoItem({ id, trackId, label: id, mediaId: 'm1', src: 'blob:test' })
 
-function makeText(id: string, trackId: string): TextItem {
-  return {
-    id,
-    type: 'text',
-    trackId,
-    from: 0,
-    durationInFrames: 60,
-    label: id,
-    text: 'Hello',
-    color: '#ffffff',
-  }
-}
+const makeText = (id: string, trackId: string): TextItem => makeTimelineTextItem({ id, trackId, label: id })
 
 describe('track-actions setTracks', () => {
   beforeEach(() => {
     useSelectionStore.getState().clearSelection()
     useKeyframeSelectionStore.getState().clearSelection()
-    const v1: TimelineTrack = {
-      id: 'track-v1',
-      name: 'V1',
-      kind: 'video',
-      order: 0,
-      height: 64,
-      locked: false,
-      visible: true,
-      muted: false,
-      solo: false,
-      items: [],
-    }
-    const v2: TimelineTrack = {
-      id: 'track-v2',
-      name: 'V2',
-      kind: 'video',
-      order: 1,
-      height: 64,
-      locked: false,
-      visible: true,
-      muted: false,
-      solo: false,
-      items: [],
-    }
+    const v1 = makeTimelineTrack({ id: 'track-v1', name: 'V1', kind: 'video', order: 0, height: 64 })
+    const v2 = makeTimelineTrack({ id: 'track-v2', name: 'V2', kind: 'video', order: 1, height: 64 })
     useItemsStore.getState().setTracks([v1, v2])
     useItemsStore.getState().setItems([makeText('txt-1', 'track-v1'), makeVideo('vid-1', 'track-v2')])
     useKeyframesStore.getState().setKeyframes([

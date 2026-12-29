@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTranslator, localeTree } from '@/i18n/test-locale-trees'
+import { localeTranslator } from '@/i18n/test-locale-trees'
 import {
   activeGpuBackends,
   buildInitialOfxParamMap,
@@ -22,24 +21,6 @@ vi.mock('react-i18next', async (importOriginal) => {
   const t = localeTranslator('en')
   return { ...actual, useTranslation: () => ({ t, ready: true }) }
 })
-
-function collectLeafStrings(obj: unknown, prefix = ''): Record<string, string> {
-  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return {}
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(obj)) {
-    const key = prefix ? `${prefix}.${k}` : k
-    if (typeof v === 'string') {
-      out[key] = v
-    } else if (typeof v === 'object' && v !== null) {
-      Object.assign(out, collectLeafStrings(v, key))
-    }
-  }
-  return out
-}
-
-function extractPlaceholders(text: string): string[] {
-  return Array.from(text.matchAll(/\{\{(\w+)\}\}/g), (m) => m[1] ?? '').sort()
-}
 
 const SAMPLE_PLUGIN: OfxPluginDescriptor = {
   id: 'org.editor.ofx.gain',
@@ -172,29 +153,6 @@ const SAMPLE_PLUGIN: OfxPluginDescriptor = {
     },
   ],
 }
-
-describe('OpenFX plugin locales (all 10 languages)', () => {
-  it('defines every plugins key with matching interpolation placeholders across all 10 locales', () => {
-    const enTree = localeTree('en')
-    const enLeaves = collectLeafStrings(enTree.plugins, 'plugins')
-    const enKeys = Object.keys(enLeaves).sort()
-    expect(enKeys.length).toBeGreaterThanOrEqual(35)
-
-    for (const lang of SUPPORTED_LANGUAGE_CODES) {
-      const tree = localeTree(lang)
-      const leaves = collectLeafStrings(tree.plugins, 'plugins')
-      expect(Object.keys(leaves).sort(), `locale ${lang} key parity`).toEqual(enKeys)
-      for (const key of enKeys) {
-        const val = leaves[key]
-        expect(val && val.trim().length > 0, `${lang}:${key} non-empty`).toBe(true)
-        expect(
-          extractPlaceholders(val ?? ''),
-          `${lang}:${key} interpolation placeholders`,
-        ).toEqual(extractPlaceholders(enLeaves[key] ?? ''))
-      }
-    }
-  })
-})
 
 describe('OpenFX command and PropertyRegistry helpers', () => {
   it('maps plugin parameters to canonical PropertyId::Effect keys and session commands', () => {

@@ -5,6 +5,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::compose::Scene;
 use editor_core::particles::{
     EmitterShape, ParticleBlendMode, ParticlePhysics, ParticleSystemSpec, ParticleVisual,
@@ -15,38 +17,14 @@ use editor_core::scene3d_camera::{evaluate_camera_3d, resolve_camera_state};
 use editor_engine::render_graph::{
     ParticleLayerInput, ParticlePass, build_sim_uniforms, collect_scene_particle_emitters,
 };
-use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
+use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 use editor_gpu::pool::TexturePool;
 use editor_gpu::scene3d::{Scene3dQuad, Scene3dRenderer};
 use editor_gpu::working::WorkingFormat;
 use glam::{Mat4, Vec3};
 use std::time::Instant;
-
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
+use support::solid_picture;
 
 fn readback_picture_rgba8(
     gpu: &Gpu,
@@ -55,91 +33,16 @@ fn readback_picture_rgba8(
     size: (u32, u32),
     format: wgpu::TextureFormat,
 ) -> Vec<u8> {
-    let (w, h) = size;
-    let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("particles test target"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let placement = LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w as f32, h as f32],
-        viewport: [0.0, 0.0, w as f32, h as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    };
-    let bpp: u32 = match format {
-        wgpu::TextureFormat::Rgba16Float => 8,
-        wgpu::TextureFormat::Rgba32Float => 16,
-        other => panic!("unexpected format {other:?}"),
-    };
-    let row_bytes = (w * bpp) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("particles test readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
+    let out_tex = support::make_render_target(&gpu.device, "particles test target", size, format);
     let mut enc = gpu.device.create_command_encoder(&Default::default());
-    compositor.encode_picture(&gpu.device, &mut enc, &out_tex, &[(placement, pic)]);
-    enc.copy_texture_to_buffer(
-        out_tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        out_tex.size(),
+    compositor.encode_picture(
+        &gpu.device,
+        &mut enc,
+        &out_tex,
+        &[(support::identity_placement(size), pic)],
     );
     gpu.queue.submit([enc.finish()]);
-
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-
-    let mut rgba = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let dst = (y * w as usize + x) * 4;
-            let src = y * padded + x * bpp as usize;
-            for c in 0..4 {
-                let f = if bpp == 8 {
-                    let bits = u16::from_le_bytes([mapped[src + c * 2], mapped[src + c * 2 + 1]]);
-                    f16_to_f32(bits)
-                } else {
-                    f32::from_le_bytes(mapped[src + c * 4..src + c * 4 + 4].try_into().unwrap())
-                };
-                rgba[dst + c] = (f.clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
-        }
-    }
-    rgba
-}
-
-fn solid_picture(gpu: &Gpu, rgba: [u8; 4], size: (u32, u32)) -> Picture {
-    let pixels: Vec<u8> = (0..(size.0 * size.1)).flat_map(|_| rgba).collect();
-    Picture::upload(&gpu.device, &gpu.queue, &pixels, size)
+    support::readback_rgba8(gpu, &out_tex)
 }
 
 fn empty_project(w: u32, h: u32, fps: f64) -> Project {

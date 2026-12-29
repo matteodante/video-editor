@@ -42,6 +42,7 @@
 
 use crate::compositing::{Picture, StyledPicture};
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StrokeAt {
@@ -647,25 +648,21 @@ fn layout_entries(bindings: &[Binding]) -> Vec<wgpu::BindGroupLayoutEntry> {
     bindings
         .iter()
         .enumerate()
-        .map(|(i, binding)| wgpu::BindGroupLayoutEntry {
-            binding: i as u32,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: match binding {
-                Binding::Load | Binding::Sample => wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float {
-                        filterable: matches!(binding, Binding::Sample),
-                    },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                Binding::Sampler => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                Binding::Uniform => wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            },
-            count: None,
+        .map(|(i, binding)| match binding {
+            Binding::Load => {
+                wgpu_util::bgl_texture_2d(i as u32, wgpu::ShaderStages::FRAGMENT, false)
+            }
+            Binding::Sample => {
+                wgpu_util::bgl_texture_2d(i as u32, wgpu::ShaderStages::FRAGMENT, true)
+            }
+            Binding::Sampler => wgpu_util::bgl_sampler(
+                i as u32,
+                wgpu::ShaderStages::FRAGMENT,
+                wgpu::SamplerBindingType::Filtering,
+            ),
+            Binding::Uniform => {
+                wgpu_util::bgl_uniform(i as u32, wgpu::ShaderStages::FRAGMENT, None)
+            }
         })
         .collect()
 }
@@ -679,41 +676,18 @@ fn build_pass(
         label: Some(spec.label),
         entries: &layout_entries(spec.bindings),
     });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(spec.label),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
+    let pipeline_layout = wgpu_util::single_group_layout(device, spec.label, &layout);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(spec.label),
-        source: wgpu::ShaderSource::Wgsl(spec.source.into()),
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(spec.label),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some(spec.entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: spec.target.unwrap_or(format),
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let module = wgpu_util::wgsl_module(device, spec.label, spec.source);
+    let pipeline = wgpu_util::fullscreen_pipeline(
+        device,
+        spec.label,
+        Some(&pipeline_layout),
+        &module,
+        "vs",
+        spec.entry,
+        wgpu_util::plain_color_target(spec.target.unwrap_or(format)),
+    );
     if let Some(e) = pollster::block_on(scope.pop()) {
         return Err(format!("the shader `{}` does not compile: {e}", spec.label));
     }
@@ -726,19 +700,7 @@ fn uniform(device: &wgpu::Device, label: &str, rows: &[[f32; 4]]) -> Result<wgpu
         .flatten()
         .flat_map(|v| v.to_le_bytes())
         .collect();
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: bytes.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM,
-        mapped_at_creation: true,
-    });
-    buffer
-        .slice(..)
-        .get_mapped_range_mut()
-        .map_err(|e| format!("the {label} buffer does not map: {e}"))?
-        .copy_from_slice(&bytes);
-    buffer.unmap();
-    Ok(buffer)
+    Ok(wgpu_util::uniform_buffer(device, label, &bytes))
 }
 
 /// Writes the first pass's start and the last pass's end into a timestamp query set (indices 0 and 1).
@@ -870,12 +832,7 @@ impl LayerStyler {
         };
         let extract = [next()?, next()?, next()?];
         let (blur, composite, seed, flood) = (next()?, next()?, next()?, next()?);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("layer style masks"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = wgpu_util::linear_sampler(device, "layer style masks");
         let unused = pool.take(
             device,
             "layer style unused mask",

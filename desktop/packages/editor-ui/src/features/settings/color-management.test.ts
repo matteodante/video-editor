@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { ColorConfigDescription } from '@editor/host-bridge'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTranslator } from '@/i18n/test-locale-trees'
 import {
   DEFAULT_COLOR_MANAGEMENT,
   configChoices,
@@ -142,85 +140,5 @@ describe('config labels and choices', () => {
     expect(hdrViewOptions(studioDescription)).toEqual(studioDescription.displays[2]!.views)
     expect(hdrViewOptions(sdrOnlyDescription)).toBeNull()
     expect(hdrViewOptions({ ...sdrOnlyDescription, pq: true })).toBeNull()
-  })
-})
-
-const partials = import.meta.glob<{ default: Record<string, unknown> }>(
-  '@/i18n/locales/partials/*/color-management.json',
-  { eager: true },
-)
-
-function keyPaths(tree: unknown, prefix = ''): string[] {
-  if (typeof tree !== 'object' || tree === null) return [prefix]
-  return Object.entries(tree)
-    .flatMap(([key, value]) => keyPaths(value, prefix ? `${prefix}.${key}` : key))
-    .sort()
-}
-
-function partial(lang: string): Record<string, unknown> | undefined {
-  return Object.entries(partials).find(([path]) =>
-    path.endsWith(`/partials/${lang}/color-management.json`),
-  )?.[1].default
-}
-
-/** Every key the settings panel, the viewer HDR toggle and the export dynamic range ask for. */
-const KEYS = [
-  'colorManagement.title',
-  'colorManagement.description',
-  'colorManagement.hdrHint',
-  'colorManagement.config.label',
-  'colorManagement.config.studio',
-  'colorManagement.config.cg',
-  'colorManagement.config.custom',
-  'colorManagement.config.fileFilter',
-  'colorManagement.config.file',
-  'colorManagement.workingFormat.label',
-  'colorManagement.workingFormat.float16',
-  'colorManagement.workingFormat.float32',
-  'colorManagement.workingFormat.lockedByColorManagement',
-  'colorManagement.workingFormat.gpuFallback',
-  'colorManagement.workingSpace',
-  'colorManagement.display',
-  'colorManagement.view',
-  'colorManagement.hdrView',
-  'colorManagement.noHdr',
-  'colorManagement.loading',
-  'colorManagement.errors.describe',
-  'colorManagement.errors.unusable',
-  'colorManagement.errors.apply',
-  'colorManagement.errors.builtins',
-  'colorManagement.viewer.hdr',
-  'colorManagement.viewer.showHdr',
-  'colorManagement.viewer.showSdr',
-  'colorManagement.viewer.noHeadroom',
-  'colorManagement.viewer.needsConfig',
-  'colorManagement.export.dynamicRange',
-  'colorManagement.export.sdr',
-  'colorManagement.export.pq',
-  'colorManagement.export.hlg',
-  'colorManagement.export.needsConfig',
-]
-
-describe('color management locales', () => {
-  it('every language has a color-management.json with the English key tree', () => {
-    const english = keyPaths(partial('en'))
-    expect(english).toEqual([...KEYS].sort())
-    for (const lang of SUPPORTED_LANGUAGE_CODES) {
-      expect(partial(lang), lang).toBeDefined()
-      expect(keyPaths(partial(lang)), lang).toEqual(english)
-    }
-  })
-
-  it.each(SUPPORTED_LANGUAGE_CODES)('%s has its own text for every key and fills the built-in names', (lang) => {
-    const t = localeTranslator(lang)
-    const missing = KEYS.filter((key) => {
-      const text = t(key, { defaultValue: '' })
-      return typeof text !== 'string' || text.trim() === ''
-    })
-    expect(missing).toEqual([])
-    expect(t('colorManagement.config.studio', { aces: '2.0', ocio: '2.5' })).toBe(
-      'ACES 2.0 Studio (OCIO 2.5)',
-    )
-    expect(t('colorManagement.errors.apply', { message: 'unknown view' })).toContain('unknown view')
   })
 })

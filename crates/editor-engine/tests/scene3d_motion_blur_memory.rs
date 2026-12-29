@@ -104,43 +104,7 @@ fn make_4k_four_lights_project(samples: u32) -> Project {
     .unwrap()
 }
 
-fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
-    let (w, h) = (texture.width(), texture.height());
-    let row = (w * 4).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("mb mem readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let sl = buf.slice(..);
-    sl.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = sl.get_mapped_range().unwrap();
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        let src = y * row as usize;
-        let dst = y * (w as usize) * 4;
-        out[dst..dst + (w as usize) * 4].copy_from_slice(&mapped[src..src + (w as usize) * 4]);
-    }
-    out
-}
+use support::readback_rgba8;
 
 #[test]
 fn motion_blur_4k_4x4096_reuses_targets_without_pool_thrash() {

@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::Project;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::video::Videos;
@@ -66,50 +68,14 @@ fn render_checked(
         svg_cache: None,
         color: None,
     };
-    let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("shadow canvas"),
-        size: wgpu::Extent3d {
-            width: 256,
-            height: 144,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
+    let canvas = support::make_render_target(&gpu.device, "shadow canvas", (256, 144), format);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let placed = drawer.layers(&mut encoder, frame)?;
     let resolved = drawer.resolve(&placed).expect("resolve");
     compositor.encode_layers(&gpu.device, &mut encoder, &canvas, [0, 0, 0], &resolved);
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("shadow readback"),
-        size: 1024 * 144,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        canvas.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(1024),
-                rows_per_image: Some(144),
-            },
-        },
-        canvas.size(),
-    );
     gpu.queue.submit([encoder.finish()]);
     videos.retire(&gpu.queue);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let bytes = slice.get_mapped_range().unwrap().to_vec();
+    let bytes = support::readback_rgba8(gpu, &canvas);
     drop(videos);
     Ok(bytes)
 }

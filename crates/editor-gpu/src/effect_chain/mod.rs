@@ -11,6 +11,7 @@ pub use registry::*;
 use crate::compositing::Picture;
 use crate::input_color::{ColorSpaceRegistry, InputColorSpace};
 use crate::pool::TexturePool;
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use data_cache::DataTextureCache;
 use std::sync::{Arc, Mutex};
@@ -109,92 +110,38 @@ pub(super) fn stage(
     data: Option<DataBinding>,
     working: WorkingFormat,
 ) -> Result<Stage, String> {
+    let frag = wgpu::ShaderStages::FRAGMENT;
     let mut entries = vec![
-        wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        },
-        wgpu::BindGroupLayoutEntry {
-            binding: 1,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        },
+        wgpu_util::bgl_sampler(0, frag, wgpu::SamplerBindingType::Filtering),
+        wgpu_util::bgl_texture_2d(1, frag, true),
     ];
     if uniform_size > 0 {
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 2,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        });
+        entries.push(wgpu_util::bgl_uniform(2, frag, None));
     }
     if let Some(dim) = data {
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 3,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float {
-                    filterable: dim != DataBinding::Layer,
-                },
-                view_dimension: match dim {
-                    DataBinding::D2 | DataBinding::Layer => wgpu::TextureViewDimension::D2,
-                    DataBinding::D3 => wgpu::TextureViewDimension::D3,
-                },
-                multisampled: false,
-            },
-            count: None,
+        entries.push(match dim {
+            DataBinding::D2 | DataBinding::Layer => {
+                wgpu_util::bgl_texture_2d(3, frag, dim != DataBinding::Layer)
+            }
+            DataBinding::D3 => wgpu_util::bgl_texture_3d(3, frag, true),
         });
     }
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &entries,
     });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
+    let pipeline_layout = wgpu_util::single_group_layout(device, label, &layout);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(working::shader_source(working, source)),
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vertexMain"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: working::texture_format(working),
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let module = wgpu_util::wgsl_module(device, label, working::shader_source(working, source));
+    let pipeline = wgpu_util::fullscreen_pipeline(
+        device,
+        label,
+        Some(&pipeline_layout),
+        &module,
+        "vertexMain",
+        entry,
+        wgpu_util::plain_color_target(working::texture_format(working)),
+    );
     if let Some(e) = pollster::block_on(scope.pop()) {
         return Err(format!("the effect shader `{label}` does not compile: {e}"));
     }
@@ -214,62 +161,28 @@ pub(super) fn compute_stage(
     uniform_size: u64,
     working: WorkingFormat,
 ) -> Result<ComputeStage, String> {
+    let comp = wgpu::ShaderStages::COMPUTE;
     let mut entries = vec![
-        wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        },
-        wgpu::BindGroupLayoutEntry {
-            binding: 1,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::StorageTexture {
-                access: wgpu::StorageTextureAccess::WriteOnly,
-                format: working::texture_format(working),
-                view_dimension: wgpu::TextureViewDimension::D2,
-            },
-            count: None,
-        },
+        wgpu_util::bgl_texture_2d(0, comp, false),
+        wgpu_util::bgl_storage_texture_2d(
+            1,
+            comp,
+            working::texture_format(working),
+            wgpu::StorageTextureAccess::WriteOnly,
+        ),
     ];
     if uniform_size > 0 {
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 2,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        });
+        entries.push(wgpu_util::bgl_uniform(2, comp, None));
     }
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &entries,
     });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
+    let pipeline_layout = wgpu_util::single_group_layout(device, label, &layout);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(working::shader_source(working, source)),
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some(entry),
-        compilation_options: Default::default(),
-        cache: None,
-    });
+    let module = wgpu_util::wgsl_module(device, label, working::shader_source(working, source));
+    let pipeline =
+        wgpu_util::compute_pipeline(device, label, Some(&pipeline_layout), &module, entry);
     if let Some(e) = pollster::block_on(scope.pop()) {
         return Err(format!(
             "the compute shader `{label}` does not compile: {e}"
@@ -286,86 +199,32 @@ pub(super) fn look_stage(
     device: &wgpu::Device,
     working: WorkingFormat,
 ) -> Result<LookStage, String> {
+    let frag = wgpu::ShaderStages::FRAGMENT;
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("look pass"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D3,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            wgpu_util::bgl_uniform(0, frag, None),
+            wgpu_util::bgl_texture_2d(1, frag, false),
+            wgpu_util::bgl_texture_3d(2, frag, false),
+            wgpu_util::bgl_texture_2d(3, frag, false),
         ],
     });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("look pass"),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
+    let pipeline_layout = wgpu_util::single_group_layout(device, "look pass", &layout);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("look pass"),
-        source: wgpu::ShaderSource::Wgsl(working::shader_source(working, LOOK_PASS)),
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("look pass"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fragmentMain"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: working::texture_format(working),
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let module = wgpu_util::wgsl_module(
+        device,
+        "look pass",
+        working::shader_source(working, LOOK_PASS),
+    );
+    let pipeline = wgpu_util::fullscreen_pipeline(
+        device,
+        "look pass",
+        Some(&pipeline_layout),
+        &module,
+        "vs",
+        "fragmentMain",
+        wgpu_util::plain_color_target(working::texture_format(working)),
+    );
     if let Some(e) = pollster::block_on(scope.pop()) {
         return Err(format!("the look pass shader does not compile: {e}"));
     }
@@ -379,31 +238,15 @@ fn convert_pipeline(
     entry: &str,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(entry),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    wgpu_util::fullscreen_pipeline(
+        device,
+        entry,
+        Some(layout),
+        module,
+        "vs",
+        entry,
+        wgpu_util::plain_color_target(format),
+    )
 }
 
 impl EffectChainPipelines {

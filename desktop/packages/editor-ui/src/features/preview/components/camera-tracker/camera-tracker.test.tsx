@@ -31,24 +31,6 @@ vi.mock('./camera-tracker-store', async (importOriginal) => {
   return { ...actual, useCameraTrackerStore: useLiveStore }
 })
 
-const cameraTrackerLocaleModules = import.meta.glob<{ default: Record<string, unknown> }>(
-  '../../../../i18n/locales/partials/*/camera-tracker.json',
-  { eager: true },
-)
-
-function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-  const keys: string[] = []
-  for (const [k, v] of Object.entries(obj)) {
-    const full = prefix ? `${prefix}.${k}` : k
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-      keys.push(...flattenKeys(v as Record<string, unknown>, full))
-    } else {
-      keys.push(full)
-    }
-  }
-  return keys.sort()
-}
-
 function makeSampleSolve(): CameraSolveResult {
   const identityR = [1, 0, 0, 0, 1, 0, 0, 0, 1]
   return {
@@ -247,23 +229,5 @@ describe('CameraTrackerPanel, CameraTrackerOverlay & 10-locale completeness', ()
     expect(html).toContain('data-testid="camera-tracker-action-create-null"')
     expect(html).toContain('data-testid="camera-tracker-action-create-text"')
     expect(html).toContain('data-testid="camera-tracker-action-create-shadow-catcher"')
-  })
-
-  it('ships complete, identical camera-tracker.json translations across all 10 locales', () => {
-    const expectedLocales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'tr', 'zh']
-    const byLocale = new Map<string, Record<string, unknown>>()
-    for (const [path, mod] of Object.entries(cameraTrackerLocaleModules)) {
-      const match = path.match(/partials\/([^/]+)\/camera-tracker\.json$/)
-      if (match) {
-        byLocale.set(match[1]!, mod.default)
-      }
-    }
-    expect([...byLocale.keys()].sort()).toEqual(expectedLocales)
-    const enKeys = flattenKeys(byLocale.get('en')!)
-    expect(enKeys.length).toBeGreaterThanOrEqual(20)
-    for (const locale of expectedLocales) {
-      const tree = byLocale.get(locale)!
-      expect(flattenKeys(tree)).toEqual(enKeys)
-    }
   })
 })

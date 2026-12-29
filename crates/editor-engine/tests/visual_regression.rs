@@ -457,100 +457,13 @@ fn assert_visual_scenario(scenario: &str, render_fn: impl FnOnce(&Gpu) -> Vec<u8
 
 // ---- GPU readback & procedural asset helpers ----
 
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
-
 fn readback_texture_rgba8(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
-    let w = texture.width();
-    let h = texture.height();
-    let bpp = match texture.format() {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4u32,
-        wgpu::TextureFormat::Rgba16Float => 8u32,
-        wgpu::TextureFormat::Rgba32Float => 16u32,
-        other => panic!("unsupported texture readback format {other:?}"),
-    };
-    let row_bytes = (w * bpp) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("visual_regression readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-
-    let mut rgba = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let dst = (y * w as usize + x) * 4;
-            match bpp {
-                4 => {
-                    let src = y * padded + x * 4;
-                    rgba[dst..dst + 4].copy_from_slice(&mapped[src..src + 4]);
-                }
-                8 => {
-                    let src = y * padded + x * 8;
-                    for c in 0..4 {
-                        let bits =
-                            u16::from_le_bytes([mapped[src + c * 2], mapped[src + c * 2 + 1]]);
-                        let f = f16_to_f32(bits);
-                        assert!(f.is_finite(), "non-finite f16 channel at ({x}, {y})");
-                        rgba[dst + c] = (f.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-                16 => {
-                    let src = y * padded + x * 16;
-                    for c in 0..4 {
-                        let f = f32::from_le_bytes(
-                            mapped[src + c * 4..src + c * 4 + 4].try_into().unwrap(),
-                        );
-                        assert!(f.is_finite(), "non-finite f32 channel at ({x}, {y})");
-                        rgba[dst + c] = (f.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-                _ => unreachable!(),
-            }
+    let pixels = support::readback_rgba_f32(gpu, texture);
+    let mut rgba = Vec::with_capacity(pixels.len() * 4);
+    for (idx, px) in pixels.iter().enumerate() {
+        for &f in px {
+            assert!(f.is_finite(), "non-finite channel at pixel {idx}");
+            rgba.push((f.clamp(0.0, 1.0) * 255.0).round() as u8);
         }
     }
     rgba
@@ -564,81 +477,35 @@ fn readback_picture_rgba8(
     format: wgpu::TextureFormat,
     background: [u8; 3],
 ) -> Vec<u8> {
-    let (w, h) = size;
-    let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("visual_regression composite target"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    let out_tex = support::make_render_target(
+        &gpu.device,
+        "visual_regression composite target",
+        size,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let placement = LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w as f32, h as f32],
-        viewport: [0.0, 0.0, w as f32, h as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    };
+    );
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     compositor.encode_layers(
         &gpu.device,
         &mut enc,
         &out_tex,
         background,
-        &[(placement, pic, None)],
+        &[(support::identity_placement(size), pic, None)],
     );
     gpu.queue.submit([enc.finish()]);
     readback_texture_rgba8(gpu, &out_tex)
 }
 
 fn upload_rgba32f(gpu: &Gpu, w: u32, h: u32, pixels: &[[f32; 4]]) -> (wgpu::Texture, Picture) {
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("visual_regression rgba32f src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let raw: Vec<u8> = pixels
-        .iter()
-        .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
-        .collect();
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
-        &raw,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * 16),
-            rows_per_image: Some(h),
-        },
-        tex.size(),
-    );
-    let pic = Picture::from_view(tex.create_view(&Default::default()));
-    (tex, pic)
+    support::upload_float_picture(
+        gpu,
+        "visual_regression rgba32f src",
+        (w, h),
+        wgpu::TextureFormat::Rgba32Float,
+        pixels,
+    )
 }
 
-fn solid_picture(gpu: &Gpu, rgba: [u8; 4], size: (u32, u32)) -> Picture {
-    let pixels: Vec<u8> = (0..(size.0 * size.1)).flat_map(|_| rgba).collect();
-    Picture::upload(&gpu.device, &gpu.queue, &pixels, size)
-}
+use support::solid_picture;
 
 fn track(id: &str, order: u32, visible: bool) -> Value {
     json!({

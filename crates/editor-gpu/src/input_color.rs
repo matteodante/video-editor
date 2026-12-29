@@ -277,24 +277,17 @@ pub struct InputColorPass {
 
 impl InputColorPass {
     pub fn new(device: &wgpu::Device, working: WorkingFormat) -> Self {
+        use crate::wgpu_util;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("input color layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_texture_2d(
+                0,
+                wgpu::ShaderStages::FRAGMENT,
+                false,
+            )],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("input color pipeline layout"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout =
+            wgpu_util::single_group_layout(device, "input color pipeline layout", &layout);
         Self {
             working,
             layout,
@@ -312,6 +305,7 @@ impl InputColorPass {
         size: (u32, u32),
         space: &dyn InputColorSpace,
     ) -> Result<Picture, String> {
+        use crate::wgpu_util;
         if should_skip_declared_hdr(space.id(), source.stream_transfer()) {
             return Ok(source.clone());
         }
@@ -329,35 +323,17 @@ impl InputColorPass {
                     space.wgsl_transform_fn()
                 );
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some(id),
-                    source: wgpu::ShaderSource::Wgsl(working::shader_source(self.working, &wgsl)),
-                });
-                let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(id),
-                    layout: Some(&self.pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some("fs"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: working::texture_format(self.working),
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                });
+                let module =
+                    wgpu_util::wgsl_module(device, id, working::shader_source(self.working, &wgsl));
+                let pipeline = wgpu_util::fullscreen_pipeline(
+                    device,
+                    id,
+                    Some(&self.pipeline_layout),
+                    &module,
+                    "vs",
+                    "fs",
+                    wgpu_util::plain_color_target(working::texture_format(self.working)),
+                );
                 if let Some(e) = pollster::block_on(scope.pop()) {
                     return Err(format!("input color space `{id}` shader failed: {e}"));
                 }
@@ -378,30 +354,16 @@ impl InputColorPass {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("input color bind"),
             layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(source.level(0)),
-            }],
+            entries: &[wgpu_util::bg_view(0, source.level(0))],
         });
-        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("input color"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: out.view(),
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        rpass.set_pipeline(&pipeline);
-        rpass.set_bind_group(0, &group, &[]);
-        rpass.draw(0..3, 0..1);
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("input color"),
+            out.view(),
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &pipeline,
+            &group,
+        );
         Ok(Picture::from_pooled(out).with_has_alpha_opt(source.has_alpha()))
     }
 }
@@ -427,30 +389,7 @@ mod tests {
         }
     }
 
-    fn f32_to_f16_word(v: f32) -> u16 {
-        let bits = v.to_bits();
-        let sign = ((bits >> 16) & 0x8000) as u16;
-        let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-        if exp <= 0 {
-            return sign;
-        }
-        if exp >= 31 {
-            return sign | 0x7c00;
-        }
-        sign | ((exp as u16) << 10) | (((bits >> 13) & 0x3ff) as u16)
-    }
-
-    fn f16_to_f32(lo: u8, hi: u8) -> f32 {
-        let h = u16::from_le_bytes([lo, hi]);
-        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-        let exp = ((h >> 10) & 0x1f) as i32;
-        let frac = f32::from(h & 0x3ff);
-        sign * match exp {
-            0 => frac * 2f32.powi(-24),
-            31 => f32::INFINITY,
-            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-        }
-    }
+    use crate::test_support::{f16_bytes_to_f32 as f16_to_f32, f32_to_f16 as f32_to_f16_word};
 
     #[test]
     fn defaults_and_custom_registered_space_match_cpu_reference_on_gpu() {

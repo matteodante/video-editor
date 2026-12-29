@@ -3,9 +3,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::color_kit::OutputTarget;
-use editor_engine::gltf_loader::procedural_cube;
 use editor_engine::render_graph::{
     Scene3dAssetCache, Scene3dViewOptions, execute_scene_3d_with_cache,
 };
@@ -17,142 +18,10 @@ use editor_gpu::working::WorkingFormat;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use support::{pixel, readback_rgba8};
 
 fn build_solid_cube_glb(rgba: [u8; 4], extra_pad_bytes: usize) -> Vec<u8> {
-    let (vertices, indices) = procedural_cube(40.0);
-    let mut png_bytes = Vec::new();
-    {
-        let mut enc = png::Encoder::new(&mut png_bytes, 4, 4);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().unwrap();
-        let px: Vec<u8> = (0..16).flat_map(|_| rgba).collect();
-        writer.write_image_data(&px).unwrap();
-    }
-    let mut bin = Vec::new();
-    let pos_off = bin.len();
-    let mut min_p = [f32::INFINITY; 3];
-    let mut max_p = [f32::NEG_INFINITY; 3];
-    for v in &vertices {
-        for k in 0..3 {
-            min_p[k] = min_p[k].min(v.position[k]);
-            max_p[k] = max_p[k].max(v.position[k]);
-            bin.extend_from_slice(&v.position[k].to_le_bytes());
-        }
-    }
-    let pos_len = bin.len() - pos_off;
-    let norm_off = bin.len();
-    for v in &vertices {
-        for f in v.normal {
-            bin.extend_from_slice(&f.to_le_bytes());
-        }
-    }
-    let norm_len = bin.len() - norm_off;
-    let uv_off = bin.len();
-    for v in &vertices {
-        for f in v.uv {
-            bin.extend_from_slice(&f.to_le_bytes());
-        }
-    }
-    let uv_len = bin.len() - uv_off;
-    let idx_off = bin.len();
-    for &idx in &indices {
-        bin.extend_from_slice(&idx.to_le_bytes());
-    }
-    let idx_len = bin.len() - idx_off;
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-    let png_off = bin.len();
-    bin.extend_from_slice(&png_bytes);
-    let png_len = bin.len() - png_off;
-    bin.resize(bin.len() + extra_pad_bytes, 0);
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-    let json = format!(
-        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":3,"material":0}}]}}],"images":[{{"bufferView":4,"mimeType":"image/png"}}],"textures":[{{"source":0}}],"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[1,1,1,1],"baseColorTexture":{{"index":0}},"metallicFactor":0.0,"roughnessFactor":0.9}}}}],"buffers":[{{"byteLength":{}}}],"bufferViews":[{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":1,"componentType":5126,"count":{},"type":"VEC3"}},{{"bufferView":2,"componentType":5126,"count":{},"type":"VEC2"}},{{"bufferView":3,"componentType":5125,"count":{},"type":"SCALAR"}}]}}"#,
-        bin.len(),
-        pos_off,
-        pos_len,
-        norm_off,
-        norm_len,
-        uv_off,
-        uv_len,
-        idx_off,
-        idx_len,
-        png_off,
-        png_len,
-        vertices.len(),
-        min_p[0],
-        min_p[1],
-        min_p[2],
-        max_p[0],
-        max_p[1],
-        max_p[2],
-        vertices.len(),
-        vertices.len(),
-        indices.len()
-    );
-    let mut jb = json.into_bytes();
-    while !jb.len().is_multiple_of(4) {
-        jb.push(b' ');
-    }
-    let total = 12 + 8 + jb.len() + 8 + bin.len();
-    let mut glb = Vec::with_capacity(total);
-    glb.extend_from_slice(&0x4654_6C67u32.to_le_bytes());
-    glb.extend_from_slice(&2u32.to_le_bytes());
-    glb.extend_from_slice(&(total as u32).to_le_bytes());
-    glb.extend_from_slice(&(jb.len() as u32).to_le_bytes());
-    glb.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
-    glb.extend_from_slice(&jb);
-    glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    glb.extend_from_slice(&0x004E_4942u32.to_le_bytes());
-    glb.extend_from_slice(&bin);
-    glb
-}
-
-fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
-    let (w, h) = (texture.width(), texture.height());
-    let row = (w * 4).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("asset cache readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let sl = buf.slice(..);
-    sl.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = sl.get_mapped_range().unwrap();
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        let src = y * row as usize;
-        let dst = y * (w as usize) * 4;
-        out[dst..dst + (w as usize) * 4].copy_from_slice(&mapped[src..src + (w as usize) * 4]);
-    }
-    out
-}
-
-fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
-    let i = ((y * w + x) * 4) as usize;
-    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    support::build_solid_cube_glb(40.0, rgba, (4, 4), extra_pad_bytes)
 }
 
 #[test]

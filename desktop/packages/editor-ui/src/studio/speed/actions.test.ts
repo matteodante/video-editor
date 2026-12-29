@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
-import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import type { AudioItem, VideoItem } from '@/types/timeline'
+import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
@@ -8,58 +9,14 @@ import { useProjectStore } from '@/features/timeline/deps/projects'
 import { canHoldSpeedCurve, setSpeedCurve } from './actions'
 import { splitClipTiming, trimClipTiming } from './edits'
 
-function makeTrack(id: string, kind: 'video' | 'audio', order: number): TimelineTrack {
-  return {
-    id,
-    name: kind === 'video' ? 'V1' : 'A1',
-    kind,
-    order,
-    height: 64,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    items: [],
-  }
-}
+const makeTrack = (id: string, kind: 'video' | 'audio', order: number) =>
+  makeTimelineTrack({ id, name: kind === 'video' ? 'V1' : 'A1', kind, order, height: 64 })
 
-function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
-  return {
-    id: 'vid-1',
-    type: 'video',
-    trackId: 'track-v1',
-    from: 0,
-    durationInFrames: 60,
-    label: 'Clip',
-    mediaId: 'm1',
-    src: 'blob:video',
-    sourceStart: 0,
-    sourceEnd: 60,
-    sourceDuration: 120,
-    sourceFps: 30,
-    speed: 1,
-    ...overrides,
-  }
-}
+const makeVideo = (overrides: Partial<VideoItem> = {}): VideoItem =>
+  makeTimelineVideoItem({ id: 'vid-1', label: 'Clip', mediaId: 'm1', speed: 1, ...overrides })
 
-function makeAudio(overrides: Partial<AudioItem> = {}): AudioItem {
-  return {
-    id: 'aud-1',
-    type: 'audio',
-    trackId: 'track-a1',
-    from: 0,
-    durationInFrames: 60,
-    label: 'Clip Audio',
-    mediaId: 'm1',
-    src: 'blob:audio',
-    sourceStart: 0,
-    sourceEnd: 60,
-    sourceDuration: 120,
-    sourceFps: 30,
-    speed: 1,
-    ...overrides,
-  }
-}
+const makeAudio = (overrides: Partial<AudioItem> = {}): AudioItem =>
+  makeTimelineAudioItem({ id: 'aud-1', label: 'Clip Audio', mediaId: 'm1', speed: 1, ...overrides })
 
 describe('UI-1 speed curve & sub-frame timing Rust contract', () => {
   beforeEach(() => {

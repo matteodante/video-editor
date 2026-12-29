@@ -1,8 +1,9 @@
+use crate::lru::ByteLruCache;
 use editor_core::lottie::{LottieTiming, lottie_frame};
 use editor_gpu::compositing::Picture;
 use editor_lottie::Animation;
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -26,120 +27,72 @@ struct FrameKey {
     size: (u32, u32),
 }
 
-#[derive(Default)]
 struct AnimationCache {
-    order: VecDeque<AnimationKey>,
-    entries: HashMap<AnimationKey, Animation>,
+    inner: ByteLruCache<AnimationKey, Animation>,
+}
+
+impl Default for AnimationCache {
+    fn default() -> Self {
+        Self {
+            inner: ByteLruCache::with_max_entries(MAX_ANIMATIONS),
+        }
+    }
 }
 
 impl AnimationCache {
-    fn touch(&mut self, key: &AnimationKey) {
-        if let Some(pos) = self.order.iter().position(|k| k == key) {
-            self.order.remove(pos);
-        }
-        self.order.push_back(key.clone());
-    }
-
     fn get_mut(&mut self, key: &AnimationKey) -> Option<&mut Animation> {
-        if self.entries.contains_key(key) {
-            self.touch(key);
-        }
-        self.entries.get_mut(key)
+        self.inner.get_mut(key)
     }
 
     fn insert(&mut self, key: AnimationKey, anim: Animation) {
-        self.entries.insert(key.clone(), anim);
-        self.touch(&key);
-        while self.order.len() > MAX_ANIMATIONS {
-            if let Some(old) = self.order.pop_front() {
-                self.entries.remove(&old);
-            }
-        }
+        self.inner.insert(key, anim, 0);
     }
 
     fn evict_media(&mut self, media_id: &str) {
-        self.order.retain(|k| k.media_id != media_id);
-        self.entries.retain(|k, _| k.media_id != media_id);
+        self.inner.retain(|k| k.media_id != media_id);
     }
 
     fn clear(&mut self) {
-        self.order.clear();
-        self.entries.clear();
+        self.inner.clear();
     }
 
     fn len(&self) -> usize {
-        self.entries.len()
+        self.inner.len()
     }
 }
 
-struct CachedFrame {
-    picture: Rc<Picture>,
-    bytes: usize,
+struct FrameCache {
+    inner: ByteLruCache<FrameKey, Rc<Picture>>,
 }
 
-#[derive(Default)]
-struct FrameCache {
-    order: VecDeque<FrameKey>,
-    entries: HashMap<FrameKey, CachedFrame>,
-    total_bytes: usize,
+impl Default for FrameCache {
+    fn default() -> Self {
+        Self {
+            inner: ByteLruCache::with_limits(MAX_CACHED_FRAMES, MAX_CACHED_FRAME_BYTES)
+                .with_min_entries_on_evict(1),
+        }
+    }
 }
 
 impl FrameCache {
-    fn touch(&mut self, key: &FrameKey) {
-        if let Some(pos) = self.order.iter().position(|k| k == key) {
-            self.order.remove(pos);
-        }
-        self.order.push_back(key.clone());
-    }
-
     fn get(&mut self, key: &FrameKey) -> Option<Rc<Picture>> {
-        let pic = self.entries.get(key).map(|f| Rc::clone(&f.picture))?;
-        self.touch(key);
-        Some(pic)
+        self.inner.get(key).map(Rc::clone)
     }
 
     fn insert(&mut self, key: FrameKey, picture: Rc<Picture>, bytes: usize) {
-        if let Some(prev) = self
-            .entries
-            .insert(key.clone(), CachedFrame { picture, bytes })
-        {
-            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
-        }
-        self.total_bytes = self.total_bytes.saturating_add(bytes);
-        self.touch(&key);
-        while self.order.len() > 1
-            && (self.order.len() > MAX_CACHED_FRAMES || self.total_bytes > MAX_CACHED_FRAME_BYTES)
-        {
-            if let Some(old) = self.order.pop_front()
-                && let Some(evicted) = self.entries.remove(&old)
-            {
-                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes);
-            }
-        }
+        self.inner.insert(key, picture, bytes);
     }
 
     fn evict_media(&mut self, media_id: &str) {
-        self.order.retain(|k| k.media_id != media_id);
-        let mut removed_bytes = 0usize;
-        self.entries.retain(|k, v| {
-            if k.media_id == media_id {
-                removed_bytes = removed_bytes.saturating_add(v.bytes);
-                false
-            } else {
-                true
-            }
-        });
-        self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
+        self.inner.retain(|k| k.media_id != media_id);
     }
 
     fn clear(&mut self) {
-        self.order.clear();
-        self.entries.clear();
-        self.total_bytes = 0;
+        self.inner.clear();
     }
 
     fn len(&self) -> usize {
-        self.entries.len()
+        self.inner.len()
     }
 }
 

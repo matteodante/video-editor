@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TimelineTrack, VideoItem } from '@/types/timeline'
+import type { VideoItem } from '@/types/timeline'
+import { makeTimelineTrack, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 import type { VectorKeyframe } from '@/types/keyframe'
 import { applyEasingConfig, cubicBezier, easeIn, easeOut } from '@/shared/utils/easing'
 import { getBezierPresetForEasing } from './easing-presets'
@@ -18,44 +19,16 @@ import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
 
-function makeTrack(): TimelineTrack {
-  return {
-    id: 'track-v1',
-    name: 'V1',
-    kind: 'video',
-    order: 0,
-    height: 64,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    items: [],
-  }
-}
+const makeTrack = () => makeTimelineTrack({ id: 'track-v1', name: 'V1', kind: 'video', order: 0, height: 64 })
 
-function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
-  return {
+const makeVideo = (overrides: Partial<VideoItem> = {}): VideoItem =>
+  makeTimelineVideoItem({
     id: 'vid-1',
-    type: 'video',
-    trackId: 'track-v1',
-    from: 0,
-    durationInFrames: 60,
     label: 'Clip',
     mediaId: 'm1',
-    src: 'blob:video',
-    transform: {
-      x: 0,
-      y: 0,
-      width: 200,
-      height: 100,
-      anchorX: 30,
-      anchorY: 42,
-      rotation: 0,
-      opacity: 1,
-    },
+    transform: { x: 0, y: 0, width: 200, height: 100, anchorX: 30, anchorY: 42, rotation: 0, opacity: 1 },
     ...overrides,
-  }
-}
+  })
 
 describe('UI-6 & KFRM-1/2 TS easing and keyframe graph editor sync', () => {
   beforeEach(() => {

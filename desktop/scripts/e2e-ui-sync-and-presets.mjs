@@ -3,10 +3,18 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseArgs, readDopesheetInput as readDopesheetInputInShell } from './e2e-cdp-utils.mjs'
+import {
+  makeVideoItem,
+  parseArgs,
+  readDopesheetInput as readDopesheetInputInShell,
+  readPropertyInput,
+  readPropertySlider,
+  setPropertySlider,
+} from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
+  measurePreviewViewport,
   openProjectFromDashboard,
   readLiveLogEvents,
   sleep,
@@ -31,6 +39,7 @@ import {
 } from './e2e-parity-helpers.mjs'
 
 const PROJECT_ID = 'e2e-ui-sync-presets'
+const COMPOSE_EMPTY_PROJECT_ID = 'e2e-compose-empty'
 const FIXTURE = path.resolve(
   import.meta.dirname,
   '../../crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
@@ -176,94 +185,49 @@ function buildProject() {
   }
 }
 
-async function readPropertyRowSlider(cdp, rowLabelPattern) {
-  return waitFor(`PropertyRow slider ${rowLabelPattern}`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(rowLabelPattern)}, 'i');
-      const spans = Array.from(document.querySelectorAll('span'));
-      for (const span of spans) {
-        const txt = (span.textContent || '').trim();
-        if (!re.test(txt)) continue;
-        const row = span.parentElement;
-        if (!row) continue;
-        const slider = row.querySelector('[role="slider"]');
-        if (!slider) continue;
-        slider.scrollIntoView({ block: 'center', inline: 'center' });
-        const r = slider.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const rawText = (slider.textContent || '').trim();
-        const ariaNow = slider.getAttribute('aria-valuenow');
-        const num = ariaNow !== null ? Number(ariaNow) : Number(rawText.replace(/[^0-9.+-]/g, ''));
-        return {
-          x: r.left + r.width / 2,
-          y: r.top + r.height / 2,
-          text: rawText,
-          ariaNow: ariaNow !== null ? Number(ariaNow) : null,
-          num: Number.isFinite(num) ? num : null,
-        };
-      }
-      return null;
-    })()`),
-  )
-}
-
-async function setPropertyRowSlider(cdp, rowLabelPattern, textValue) {
-  const slider = await readPropertyRowSlider(cdp, rowLabelPattern)
-  await cdp.click(slider.x, slider.y, 1)
-  let opened = await waitFor(
-    `inline input for ${rowLabelPattern}`,
-    () =>
-      cdp.evalValue(
-        `Boolean(document.activeElement && document.activeElement.tagName === 'INPUT')`,
-      ),
-    1500,
-  ).catch(() => false)
-  if (!opened) {
-    const again = await readPropertyRowSlider(cdp, rowLabelPattern)
-    await cdp.click(again.x, again.y, 2)
-    await waitFor(
-      `inline input (dblclick) for ${rowLabelPattern}`,
-      () =>
-        cdp.evalValue(
-          `Boolean(document.activeElement && document.activeElement.tagName === 'INPUT')`,
-        ),
-      5000,
-    )
+function buildComposeEmptyProject(fixtureCopy) {
+  const now = Date.now()
+  return {
+    schemaVersion: '2.1',
+    id: COMPOSE_EMPTY_PROJECT_ID,
+    name: 'E2E Compose Empty Bootstrap',
+    createdAt: now,
+    updatedAt: now,
+    duration: 3,
+    metadata: { width: 640, height: 360, fps: 30, backgroundColor: '#000000' },
+    media: { clip0: fixtureCopy },
+    timeline: {
+      tracks: [
+        { id: 't-video', name: 'V1', kind: 'video', height: 60, locked: false, visible: true, muted: false, solo: false, order: 0 },
+      ],
+      items: [makeVideoItem({ id: 'v0', trackId: 't-video', from: 0, durationInFrames: 90, label: 'Clip 1' })],
+      transitions: [],
+      keyframes: [],
+      compositions: [],
+    },
   }
-  await cdp.evalValue(`document.activeElement?.select?.()`)
-  await cdp.send('Input.insertText', { text: String(textValue) })
-  await sleep(60)
-  await cdp.keyChord({ key: 'Enter', code: 'Enter', keyCode: 13 })
-  await sleep(180)
 }
 
-async function readPropertyRowNumberInput(cdp, rowLabelPattern, inputIndex = 0) {
-  return waitFor(`PropertyRow input ${rowLabelPattern}[${inputIndex}]`, () =>
-    cdp.evalValue(`(() => {
-      const re = new RegExp(${JSON.stringify(rowLabelPattern)}, 'i');
-      const spans = Array.from(document.querySelectorAll('span'));
-      for (const span of spans) {
-        const txt = (span.textContent || '').trim();
-        if (!re.test(txt)) continue;
-        const row = span.parentElement;
-        if (!row) continue;
-        const inputs = Array.from(row.querySelectorAll('input')).filter((i) => {
-          const r = i.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        });
-        const input = inputs[${inputIndex}];
-        if (!input) continue;
-        const r = input.getBoundingClientRect();
-        return {
-          x: r.left + r.width / 2,
-          y: r.top + r.height / 2,
-          value: input.value,
-          num: Number(String(input.value).replace(/[^0-9.+-]/g, '')),
-        };
-      }
-      return null;
-    })()`),
-  )
+async function getComposeSessionSummary(cdp) {
+  return cdp.evalValue(`(async () => {
+    const rev = await window.editorHost.session.revision();
+    const doc = JSON.parse(await window.editorHost.session.projectJson());
+    const rootItems = doc.timeline?.items ?? [];
+    const comps = doc.timeline?.compositions ?? [];
+    const firstComp = comps[0] ?? null;
+    const innerVideo = firstComp?.items?.find((i) => i.type === 'video') ?? null;
+    const rootComp = rootItems.find((i) => i.type === 'composition') ?? null;
+    return {
+      rev,
+      rootItemIds: rootItems.map((i) => i.id),
+      domItemIds: Array.from(document.querySelectorAll('[data-item-id]')).map((el) => el.getAttribute('data-item-id')),
+      compCount: comps.length,
+      compDuration: firstComp?.durationInFrames ?? null,
+      innerVideoId: innerVideo?.id ?? null,
+      innerVideoSpeed: innerVideo?.speed ?? null,
+      rootCompDuration: rootComp?.durationInFrames ?? null,
+    };
+  })()`)
 }
 
 function readDopesheetInput(cdp, property) {
@@ -350,10 +314,12 @@ async function main() {
     fs.mkdirSync(cacheDir, { recursive: true })
     const fixtureCopy = path.join(scratchDir, 'fixture.mp4')
     fs.copyFileSync(FIXTURE, fixtureCopy)
-    seedSimpleWorkspace(workspaceDir, buildProject(), [
+    seedSimpleWorkspace(workspaceDir, [buildProject(), buildComposeEmptyProject(fixtureCopy)], [
       { id: 'clip0', filePath: fixtureCopy, fileName: 'fixture.mp4' },
     ])
     const projectSavePath = path.join(workspaceDir, 'projects', PROJECT_ID, 'project.json')
+    const emptyProjectSavePath = path.join(workspaceDir, 'projects', COMPOSE_EMPTY_PROJECT_ID, 'project.json')
+    const emptyJournalPath = path.join(workspaceDir, 'projects', COMPOSE_EMPTY_PROJECT_ID, 'session.journal.ndjson')
 
     const session = await withElectronSession({
       userDataDir,
@@ -527,9 +493,9 @@ async function main() {
         const readEditPropsAt = async (frame) => {
           await cdp.evalValue(`window.__m3Seek?.(${frame})`)
           await sleep(220)
-          const rot = await readPropertyRowSlider(cdp, '^Rotation$')
-          const op = await readPropertyRowSlider(cdp, '^Opacity$')
-          const posX = await readPropertyRowNumberInput(cdp, '^Position$', 0)
+          const rot = await readPropertySlider(cdp, '^Rotation$')
+          const op = await readPropertySlider(cdp, '^Opacity$')
+          const posX = await readPropertyInput(cdp, '^Position$', 0)
           const direct = await readPreviewGrid(cdp)
           const meanLuma =
             direct.reduce((s, p) => s + 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2], 0) /
@@ -551,9 +517,9 @@ async function main() {
         // Edit Rotation BETWEEN keyframes at frame 20 via real Edit Properties Sidebar slider
         await cdp.evalValue(`window.__m3Seek?.(20)`)
         await sleep(160)
-        await setPropertyRowSlider(cdp, '^Rotation$', '120')
+        await setPropertySlider(cdp, '^Rotation$', '120')
         const afterEditBetween = await waitFor('Rotation auto-keyframed to 120 at frame 20', async () => {
-          const rot = await readPropertyRowSlider(cdp, '^Rotation$')
+          const rot = await readPropertySlider(cdp, '^Rotation$')
           const kfVal = await cdp.evalValue(`(async () => {
             const p = JSON.parse(await window.editorHost.session.projectJson());
             const entry = (p?.timeline?.keyframes ?? []).find((k) => k.itemId === 'v-base');
@@ -572,9 +538,9 @@ async function main() {
         // Edit Opacity ON existing keyframe at frame 0 via real Edit Properties Sidebar slider (20% -> 50%)
         await cdp.evalValue(`window.__m3Seek?.(0)`)
         await sleep(160)
-        await setPropertyRowSlider(cdp, '^Opacity$', '50')
+        await setPropertySlider(cdp, '^Opacity$', '50')
         const afterEditOnKf = await waitFor('Opacity keyframe at frame 0 updated to 50%', async () => {
-          const op = await readPropertyRowSlider(cdp, '^Opacity$')
+          const op = await readPropertySlider(cdp, '^Opacity$')
           const kfInfo = await cdp.evalValue(`(async () => {
             const p = JSON.parse(await window.editorHost.session.projectJson());
             const entry = (p?.timeline?.keyframes ?? []).find((k) => k.itemId === 'v-base');
@@ -611,12 +577,12 @@ async function main() {
           rotation: (await readDopesheetInput(cdp, 'Rotation')).num,
         }
         const motionPropsAt20 = {
-          opacity: (await readPropertyRowSlider(cdp, '^Opacity$')).num,
-          rotation: (await readPropertyRowSlider(cdp, '^Rotation$')).num,
+          opacity: (await readPropertySlider(cdp, '^Opacity$')).num,
+          rotation: (await readPropertySlider(cdp, '^Rotation$')).num,
         }
 
         // Change Rotation in Motion Properties Sidebar -> Motion Dopesheet MUST reflect 90 immediately
-        await setPropertyRowSlider(cdp, '^Rotation$', '90')
+        await setPropertySlider(cdp, '^Rotation$', '90')
         const dopeAfterPropsEdit = await waitFor('Motion Dopesheet reflects Properties rotation=90', async () => {
           const inp = await readDopesheetInput(cdp, 'Rotation')
           return approx(inp.num, 90, 1) ? inp.num : null
@@ -625,12 +591,33 @@ async function main() {
         // Change Opacity in Motion Dopesheet (0..1 scale) -> Motion Properties Sidebar MUST reflect 40% immediately
         await setDopesheetInput(cdp, 'Opacity', '0.4')
         const propsAfterDopeEdit = await waitFor('Motion Properties reflects Dopesheet opacity=40', async () => {
-          const sl = await readPropertyRowSlider(cdp, '^Opacity$')
+          const sl = await readPropertySlider(cdp, '^Opacity$')
           return approx(sl.num, 40, 1) ? sl.num : null
         })
 
-        // Bidirectional Speed UI sync between Motion and Edit
+        // Playhead sync across Motion <-> Edit (ported from live-compose-keyframes; comp-wrap-1 starts at root frame 60)
+        await cdp.evalValue(`window.__m3Seek?.(42)`)
+        await sleep(150)
+        await clickTestId(cdp, 'workspace-tab-edit')
+        await assertWorkspaceTab(cdp, 'edit', 'Motion->Edit playhead sync')
+        const editFrameAfterMotionSwitch = await cdp.evalValue(`window.__m3Playhead?.() ?? -1`)
+        await cdp.evalValue(`window.__m3Seek?.(78)`)
+        await sleep(150)
+        await clickTestId(cdp, 'workspace-tab-motion')
+        await assertWorkspaceTab(cdp, 'motion', 'Edit->Motion playhead sync')
+        const motionFrameAfterEditSwitch = await cdp.evalValue(`window.__m3Playhead?.() ?? -1`)
+        await cdp.evalValue(`window.__m3Select?.(['comp-v0'])`)
+
+        // Bidirectional Speed UI + exact Rust duration sync + Edit Undo cross-scope revert
         await setSpeedSlider(cdp, '1.5')
+        const afterMotionSpeed = await waitFor(
+          'Motion speed 1.5x synced inner clip, comp duration=40, and root wrapper=40',
+          async () => {
+            const s = await getComposeSessionSummary(cdp)
+            return s.innerVideoSpeed === 1.5 && s.compDuration === 40 && s.rootCompDuration === 40 ? s : null
+          },
+          6000,
+        )
         await waitFor('Motion speed 1.50x', async () => {
           const s = await readSpeedSlider(cdp)
           return /1\.50x/i.test(s.text) ? s.text : null
@@ -643,12 +630,41 @@ async function main() {
           return /1\.50x/i.test(s.text) ? s.text : null
         })
         await setSpeedSlider(cdp, '2')
+        const afterEditSpeed = await waitFor(
+          'Edit speed 2.0x synced inner clip, comp duration=30, and root wrapper=30',
+          async () => {
+            const s = await getComposeSessionSummary(cdp)
+            return s.rev > afterMotionSpeed.rev &&
+              s.innerVideoSpeed === 2 &&
+              s.compDuration === 30 &&
+              s.rootCompDuration === 30
+              ? s
+              : null
+          },
+          6000,
+        )
         await clickTestId(cdp, 'workspace-tab-motion')
         await assertWorkspaceTab(cdp, 'motion', 'back to Motion to check Edit 2.00x speed')
         await cdp.evalValue(`window.__m3Select?.(['comp-v0'])`)
         const motionSpeedSynced = await waitFor('Motion speed reflects Edit 2.00x', async () => {
           const s = await readSpeedSlider(cdp)
           return /2\.00x/i.test(s.text) ? s.text : null
+        })
+        await clickTestId(cdp, 'workspace-tab-edit')
+        await assertWorkspaceTab(cdp, 'edit', 'back to Edit to test cross-scope speed undo')
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        const afterEditSpeedUndo = await waitFor(
+          'Edit undo reverted cross-scope speed back to 1.5x and 40 frames',
+          async () => {
+            const s = await getComposeSessionSummary(cdp)
+            return s.innerVideoSpeed === 1.5 && s.compDuration === 40 && s.rootCompDuration === 40 ? s : null
+          },
+          6000,
+        )
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD | 8 })
+        await waitFor('Redo restored 2.0x speed', async () => {
+          const s = await getComposeSessionSummary(cdp)
+          return s.innerVideoSpeed === 2 && s.compDuration === 30 ? s : null
         })
 
         // Phase 5: Audio Mixer <-> Edit Timeline Mute Sync
@@ -715,6 +731,122 @@ async function main() {
           tag: 'uisync-20-post',
         })
 
+        // Phase 7 (ported from live-compose-keyframes): Empty Motion bootstrap -> Dopesheet mouse-drag Opacity+Anchor ->
+        // Main Timeline breadcrumb + Undo storm removing Compound Clip -> re-enter non-black -> Toolbar Save + empty journal
+        await clickBackToProjects(cdp)
+        await openProjectFromDashboard(cdp, COMPOSE_EMPTY_PROJECT_ID)
+        await waitForEditorReady(cdp, liveLogPath, 1)
+        const emptyInitial = await getComposeSessionSummary(cdp)
+        await clickTestId(cdp, 'workspace-tab-motion')
+        await clickTestId(cdp, 'motion-empty-animate-clip')
+        const afterCompound = await waitFor('Composite composition created via motion-empty-animate-clip', async () => {
+          const s = await getComposeSessionSummary(cdp)
+          return s.compCount === 1 && s.rev > emptyInitial.rev ? s : null
+        })
+        await sleep(300)
+        const composeInitialViewport = await measurePreviewViewport(cdp)
+        await expandMotionLayer(cdp, afterCompound.innerVideoId)
+        await cdp.evalValue(`window.__m3Seek?.(0)`)
+        await sleep(150)
+        const beforeOpacityViewport = await measurePreviewViewport(cdp)
+        const opDrag0 = await readDopesheetInputInShell(cdp, {
+          shellTestId: `motion-dopesheet-shell-${afterCompound.innerVideoId}`,
+          ariaLabelPattern: 'Opacity',
+        })
+        await cdp.drag(opDrag0.x, opDrag0.y, opDrag0.x - 160, opDrag0.y, 10)
+        const afterOpacity0 = await waitFor('Opacity drag at f0 committed', async () => {
+          const s = await getComposeSessionSummary(cdp)
+          return s.rev > afterCompound.rev ? s : null
+        }, 6000)
+        await sleep(220)
+        const dimmedViewport0 = await measurePreviewViewport(cdp)
+        await cdp.evalValue(`window.__m3Seek?.(20)`)
+        await sleep(180)
+        const opDrag20 = await readDopesheetInputInShell(cdp, {
+          shellTestId: `motion-dopesheet-shell-${afterCompound.innerVideoId}`,
+          ariaLabelPattern: 'Opacity',
+        })
+        await cdp.drag(opDrag20.x, opDrag20.y, opDrag20.x + 160, opDrag20.y, 10)
+        const afterOpacity20 = await waitFor('Opacity drag at f20 committed', async () => {
+          const s = await getComposeSessionSummary(cdp)
+          return s.rev > afterOpacity0.rev ? s : null
+        }, 6000)
+        await sleep(220)
+        const brightViewport20 = await waitFor('bright frame at f20', async () => {
+          const vp = await measurePreviewViewport(cdp)
+          return vp?.meanLuma > dimmedViewport0.meanLuma + 10 ? vp : null
+        }, 5000)
+        await cdp.evalValue(`window.__m3Seek?.(0)`)
+        await sleep(220)
+        const verifyViewport0 = await waitFor('dimmed frame back at f0', async () => {
+          const vp = await measurePreviewViewport(cdp)
+          return vp && vp.meanLuma < brightViewport20.meanLuma - 10 ? vp : null
+        }, 5000)
+        const anchorInput = await cdp.evalValue(`(() => {
+          const inputs = Array.from(document.querySelectorAll('input[aria-label]'));
+          const el = inputs.find((i) => !i.disabled && /Anchor/i.test(i.getAttribute('aria-label') || ''));
+          if (!el) return null;
+          el.scrollIntoView({ block: 'center', inline: 'center' });
+          const r = el.getBoundingClientRect();
+          return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+        })()`)
+        let afterAnchorRev = afterOpacity20.rev
+        if (anchorInput) {
+          await cdp.drag(anchorInput.x, anchorInput.y, anchorInput.x + 60, anchorInput.y, 8)
+          const afterAnchor = await waitFor('Anchor drag committed', async () => {
+            const s = await getComposeSessionSummary(cdp)
+            return s.rev > afterOpacity20.rev ? s : null
+          }, 6000)
+          afterAnchorRev = afterAnchor.rev
+        }
+        const mainBreadcrumb = await cdp.evalValue(`(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find((b) => /Main Timeline|Timeline principale/i.test(b.textContent || ''));
+          if (!btn) return null;
+          const r = btn.getBoundingClientRect();
+          return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+        })()`)
+        if (mainBreadcrumb) {
+          await cdp.click(mainBreadcrumb.x, mainBreadcrumb.y, 1)
+          await sleep(200)
+        } else {
+          await clickTestId(cdp, 'workspace-tab-edit')
+          await sleep(200)
+        }
+        for (let i = 0; i < 6; i++) {
+          await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+          await sleep(160)
+        }
+        const afterUndoStorm = await waitFor('Undo storm removed Compound Clip and synced DOM', async () => {
+          const s = await getComposeSessionSummary(cdp)
+          return s.compCount === 0 && s.rootItemIds.includes('v0') && s.domItemIds.includes('v0') ? s : null
+        }, 6000)
+        await clickTestId(cdp, 'workspace-tab-motion')
+        await sleep(300)
+        if (await cdp.evalValue(`Boolean(document.querySelector('[data-testid="motion-empty-animate-clip"]'))`)) {
+          await clickTestId(cdp, 'motion-empty-animate-clip')
+          await sleep(300)
+        }
+        const postUndoMotionViewport = await measurePreviewViewport(cdp)
+        const saveBtn = await waitFor('toolbar Save button', () =>
+          cdp.evalValue(`(() => {
+            const direct = document.querySelector('button[data-testid="toolbar-save-btn"]');
+            const bar = document.querySelector('[role="toolbar"]');
+            const btns = bar ? Array.from(bar.querySelectorAll('button')) : [];
+            const btn = direct || btns.find((b) => /(Save|Salva)/i.test((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-tooltip') || '')));
+            if (!btn) return null;
+            const r = btn.getBoundingClientRect();
+            return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+          })()`),
+        )
+        await cdp.click(saveBtn.x, saveBtn.y, 1)
+        const journalCleanAfterToolbarSave = await waitFor('toolbar Save emptied journal', async () => {
+          if (!fs.existsSync(emptyProjectSavePath)) return false
+          const saved = JSON.parse(fs.readFileSync(emptyProjectSavePath, 'utf8'))
+          if (saved.schemaVersion !== '2.1') return false
+          const status = await cdp.evalValue(`window.editorHost.session.checkJournal(${JSON.stringify(emptyJournalPath)})`)
+          return Boolean(status && status.entryCount === 0 && !status.recoverable)
+        }, 8000)
+
         return {
           crtEffectCount: afterCrt.effects.length,
           crtPixelDiff,
@@ -742,6 +874,23 @@ async function main() {
           propsAfterDopeEdit,
           editSpeedSynced,
           motionSpeedSynced,
+          editFrameAfterMotionSwitch,
+          motionFrameAfterEditSwitch,
+          afterMotionSpeedDur: { comp: afterMotionSpeed.compDuration, root: afterMotionSpeed.rootCompDuration, inner: afterMotionSpeed.innerVideoSpeed },
+          afterEditSpeedDur: { comp: afterEditSpeed.compDuration, root: afterEditSpeed.rootCompDuration, inner: afterEditSpeed.innerVideoSpeed },
+          afterEditSpeedUndoDur: { comp: afterEditSpeedUndo.compDuration, root: afterEditSpeedUndo.rootCompDuration, inner: afterEditSpeedUndo.innerVideoSpeed },
+          composeBootstrap: {
+            composeInitialViewport,
+            beforeOpacityViewport,
+            dimmedViewport0,
+            brightViewport20,
+            verifyViewport0,
+            afterAnchorRev,
+            anchorTested: Boolean(anchorInput),
+            afterUndoStormCompCount: afterUndoStorm.compCount,
+            postUndoMotionViewport,
+            journalCleanAfterToolbarSave,
+          },
           audioMutedInRust,
           mixerShowsMuted,
           reloadedEditF20: {
@@ -768,7 +917,17 @@ async function main() {
     const liveLogPath = path.join(userDataDir, 'logs', 'live.jsonl')
     const events = readLiveLogEvents(liveLogPath)
     const commandErrors = events.filter((e) => e.ev === 'command.error')
-    const producerFails = events.filter((e) => e.ev === 'producer_fail')
+    const producerFails = events.filter(
+      (e) =>
+        e.ev === 'producer_fail' ||
+        (e.ev === 'stderr' && String(e.d?.line ?? '').includes('producer_fail')),
+    )
+    const missingCompErrors = events.filter(
+      (e) =>
+        e.ev === 'open.error' &&
+        String(e.d?.error ?? e.d?.msg ?? e.d?.message ?? '').includes('is not there'),
+    )
+    const engineFailures = events.filter((e) => e.ev === 'engine.failure')
 
     const r = session.result
     const presetsOk =
@@ -801,7 +960,25 @@ async function main() {
       approx(r.dopeAfterPropsEdit, 90) &&
       approx(r.propsAfterDopeEdit, 40) &&
       r.audioMutedInRust === true &&
-      r.mixerShowsMuted === true
+      r.mixerShowsMuted === true &&
+      r.editFrameAfterMotionSwitch === 102 &&
+      r.motionFrameAfterEditSwitch === 18 &&
+      r.afterMotionSpeedDur.comp === 40 &&
+      r.afterMotionSpeedDur.root === 40 &&
+      r.afterEditSpeedDur.comp === 30 &&
+      r.afterEditSpeedDur.root === 30 &&
+      r.afterEditSpeedUndoDur.inner === 1.5 &&
+      r.afterEditSpeedUndoDur.root === 40
+    const cb = r.composeBootstrap
+    const composeBootstrapOk =
+      cb.composeInitialViewport.nonBlackPct >= 5 &&
+      cb.composeInitialViewport.lumaStdDev > 1.0 &&
+      cb.dimmedViewport0.meanLuma < cb.beforeOpacityViewport.meanLuma - 10 &&
+      cb.brightViewport20.meanLuma > cb.verifyViewport0.meanLuma + 10 &&
+      cb.afterUndoStormCompCount === 0 &&
+      cb.postUndoMotionViewport.nonBlackPct >= 5 &&
+      cb.postUndoMotionViewport.lumaStdDev > 1.0 &&
+      cb.journalCleanAfterToolbarSave === true
     const parityOk =
       r.preReloadParity.fullFrame.meanAbsDiff <= 0.03 &&
       r.preReloadParity.fullFrame.p99Diff <= 0.14 &&
@@ -815,17 +992,22 @@ async function main() {
       session.windowErrorsCount === 0 &&
       session.exceptions.length === 0 &&
       commandErrors.length === 0 &&
-      producerFails.length === 0
+      producerFails.length === 0 &&
+      missingCompErrors.length === 0 &&
+      engineFailures.length === 0
 
     const summary = {
-      passed: Boolean(presetsOk && keyframeUiOk && crossPanelOk && parityOk && cleanHost),
+      passed: Boolean(presetsOk && keyframeUiOk && crossPanelOk && composeBootstrapOk && parityOk && cleanHost),
       cleanHost,
       presetsOk,
       keyframeUiOk,
       crossPanelOk,
+      composeBootstrapOk,
       parityOk,
       commandErrorCount: commandErrors.length,
       producerFailCount: producerFails.length,
+      missingCompErrorCount: missingCompErrors.length,
+      engineFailureCount: engineFailures.length,
       leaked: session.leaked,
       exitCode: session.exitCode,
       ...r,

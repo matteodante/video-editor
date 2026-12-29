@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { toast } from 'sonner'
 import * as mediaStorage from '@/features/media-library/deps/storage'
 import type { MediaMetadata } from '@/types/storage'
-import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import type { TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import { parseGoToTimeInput } from '@/shared/utils/time-utils'
 import { TimecodeDisplay } from '@/features/preview/components/timecode-display'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -56,34 +56,19 @@ import { SpeedCurveGraph } from '@/studio/speed/panel/speed-curve-graph'
 import { resolveTransitionTargetForEdge } from './utils/transition-targets'
 import { buildDopesheetEditorProps } from './components/build-dopesheet-editor-props'
 import { HOTKEYS } from '@/config/hotkeys'
+import { makeTimelineMedia, makeTimelineTrack, makeTimelineVideoItem } from './test-helpers'
 
-function makeTrack(
+const makeTrack = (
   id: string,
   kind: 'video' | 'audio',
   order: number,
   overrides: Partial<TimelineTrack> = {},
-): TimelineTrack {
-  return {
-    id,
-    name: kind === 'video' ? `V${order + 1}` : `A${order + 1}`,
-    kind,
-    height: 44,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    order,
-    items: [],
-    ...overrides,
-  }
-}
+): TimelineTrack => makeTimelineTrack({ id, kind, order, height: 44, ...overrides })
 
-function makeVideoItem(id: string, overrides: Partial<TimelineItem> = {}): TimelineItem {
-  return {
+const makeVideoItem = (id: string, overrides: Partial<TimelineItem> = {}): TimelineItem =>
+  makeTimelineVideoItem({
     id,
-    type: 'video',
     trackId: 't-v1',
-    from: 0,
     durationInFrames: 90,
     label: 'clip-a.mp4',
     mediaId: 'm-a',
@@ -91,34 +76,14 @@ function makeVideoItem(id: string, overrides: Partial<TimelineItem> = {}): Timel
     sourceStart: 30,
     sourceEnd: 120,
     sourceDuration: 300,
-    sourceFps: 30,
     speed: 1,
     sourceWidth: 1920,
     sourceHeight: 1080,
-    ...overrides,
-  } as TimelineItem
-}
+    ...(overrides as Partial<VideoItem>),
+  })
 
-function makeMedia(id: string, overrides: Partial<MediaMetadata> = {}): MediaMetadata {
-  return {
-    id,
-    storageType: 'path',
-    filePath: `/media/${id}.mp4`,
-    fileName: `${id}.mp4`,
-    fileSize: 1024,
-    mimeType: 'video/mp4',
-    duration: 10,
-    width: 1920,
-    height: 1080,
-    fps: 30,
-    codec: 'h264',
-    bitrate: 5_000_000,
-    tags: [],
-    createdAt: 1,
-    updatedAt: 1,
-    ...overrides,
-  }
-}
+const makeMedia = (id: string, overrides: Partial<MediaMetadata> = {}): MediaMetadata =>
+  makeTimelineMedia({ id, storageType: 'path', filePath: `/media/${id}.mp4`, ...overrides })
 
 describe('Slice 2B — Timeline, Media & Export Human UX', () => {
   beforeEach(() => {

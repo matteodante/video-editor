@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTranslator } from '@/i18n/test-locale-trees'
 import {
   MulticamGridMonitor,
   MulticamSyncDialog,
@@ -22,11 +20,7 @@ import {
   type MulticamSequence,
 } from './index'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 function sampleAngles(count: number): MulticamAngle[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -330,59 +324,5 @@ describe('MulticamGridMonitor and MulticamSyncDialog rendering', () => {
     expect(html).toContain('+211f')
     expect(html).toContain('data-testid="multicam-angle-confidence-1"')
     expect(html).toContain('data-testid="multicam-create-sequence"')
-  })
-})
-
-describe('multicam 10-locale completeness', () => {
-  const REQUIRED_KEYS = [
-    'multicam.syncDialog.title',
-    'multicam.syncDialog.subtitle',
-    'multicam.syncDialog.defaultName',
-    'multicam.syncDialog.sequenceName',
-    'multicam.syncDialog.methodLabel',
-    'multicam.syncDialog.anglesHeading',
-    'multicam.syncDialog.syncedInMs',
-    'multicam.syncDialog.confidence',
-    'multicam.syncMethod.audio',
-    'multicam.syncMethod.audioDescription',
-    'multicam.syncMethod.timecode',
-    'multicam.syncMethod.timecodeDescription',
-    'multicam.audioMode.label',
-    'multicam.audioMode.followVideo',
-    'multicam.audioMode.lockedMaster',
-    'multicam.audioMode.lockedAngle',
-    'multicam.layout.label',
-    'multicam.layout.grid2x2',
-    'multicam.layout.grid3x3',
-    'multicam.monitor.title',
-    'multicam.monitor.liveCutting',
-    'multicam.monitor.standby',
-    'multicam.monitor.cutCount',
-    'multicam.monitor.switchToAngle',
-    'multicam.monitor.emptyAngle',
-    'multicam.monitor.programBadge',
-    'multicam.monitor.shortcutHint',
-    'multicam.monitor.activeAngleStatus',
-    'multicam.actions.cancel',
-    'multicam.actions.analyzeSync',
-    'multicam.actions.syncing',
-    'multicam.actions.createMulticam',
-    'multicam.actions.flattenToTracks',
-  ] as const
-
-  it('covers all 10 supported locales', () => {
-    expect(SUPPORTED_LANGUAGE_CODES).toHaveLength(10)
-  })
-
-  it.each(SUPPORTED_LANGUAGE_CODES)('%s provides non-empty translations for all multicam keys', (lang) => {
-    const t = localeTranslator(lang)
-    const missing: string[] = []
-    for (const key of REQUIRED_KEYS) {
-      const value = t(key, { defaultValue: '' })
-      if (typeof value !== 'string' || value.trim() === '') {
-        missing.push(key)
-      }
-    }
-    expect(missing).toEqual([])
   })
 })

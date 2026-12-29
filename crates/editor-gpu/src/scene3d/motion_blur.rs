@@ -3,10 +3,10 @@
 
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use editor_types::scene3d::Scene3dCameraState;
 use glam::{Mat4, Vec3};
-use wgpu::util::DeviceExt;
 
 pub const ACCUM3D_WGSL: &str = include_str!("shaders/accum3d.wgsl");
 pub const ACCUM3D_UNIFORM_BYTES: u64 = 16;
@@ -37,80 +37,37 @@ impl MotionBlurAccumulator {
         output_format: wgpu::TextureFormat,
         working: WorkingFormat,
     ) -> Self {
-        let src = working::shader_source(working, ACCUM3D_WGSL);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d accum3d wgsl"),
-            source: wgpu::ShaderSource::Wgsl(src),
-        });
+        let module = wgpu_util::wgsl_module(
+            device,
+            "scene3d accum3d wgsl",
+            working::shader_source(working, ACCUM3D_WGSL),
+        );
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d accum3d bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_texture_2d(1, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::FRAGMENT, None),
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d accum3d layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
+        let layout = wgpu_util::single_group_layout(device, "scene3d accum3d layout", &bgl);
         let make = |label: &str,
                     entry: &str,
                     format: wgpu::TextureFormat,
                     blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            wgpu_util::fullscreen_pipeline(
+                device,
+                label,
+                Some(&layout),
+                &module,
+                "vs",
+                entry,
+                wgpu::ColorTargetState {
+                    format,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
                 },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let add_pipeline = make(
             "scene3d accum add",
@@ -200,32 +157,18 @@ impl MotionBlurAccumulator {
         convert_srgb: bool,
     ) {
         if let (Some(blend_pipe), None) = (&self.add_blend_pipeline, &state.b) {
-            let params: [f32; 4] = [1.0, if convert_srgb { 1.0 } else { 0.0 }, 1.0, 0.0];
-            let mut bytes = [0u8; 16];
-            for (i, &v) in params.iter().enumerate() {
-                bytes[i * 4..(i + 1) * 4].copy_from_slice(&v.to_le_bytes());
-            }
-            let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("scene3d accum add blend uniform"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+            let ubuf = wgpu_util::uniform_buffer_f32(
+                device,
+                "scene3d accum add blend uniform",
+                &[1.0, if convert_srgb { 1.0 } else { 0.0 }, 1.0, 0.0],
+            );
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("scene3d accum add blend bg"),
                 layout: &self.bgl,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(sample.sampled_view()),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(sample.sampled_view()),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: ubuf.as_entire_binding(),
-                    },
+                    wgpu_util::bg_view(0, sample.sampled_view()),
+                    wgpu_util::bg_view(1, sample.sampled_view()),
+                    wgpu_util::bg_buffer(2, &ubuf),
                 ],
             });
             let load = if sample_index == 0 {
@@ -233,23 +176,14 @@ impl MotionBlurAccumulator {
             } else {
                 wgpu::LoadOp::Load
             };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d accum add blend pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: state.a.view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            pass.set_pipeline(blend_pipe);
-            pass.set_bind_group(0, &bg, &[]);
-            pass.draw(0..3, 0..1);
+            wgpu_util::draw_fullscreen(
+                encoder,
+                Some("scene3d accum add blend pass"),
+                state.a.view(),
+                load,
+                blend_pipe,
+                &bg,
+            );
             state.latest_is_b = false;
             return;
         }
@@ -264,58 +198,33 @@ impl MotionBlurAccumulator {
         } else {
             (b_tex, &state.a, false)
         };
-        let params: [f32; 4] = [
-            1.0,
-            if convert_srgb { 1.0 } else { 0.0 },
-            if sample_index == 0 { 1.0 } else { 0.0 },
-            0.0,
-        ];
-        let mut bytes = [0u8; 16];
-        for (i, &v) in params.iter().enumerate() {
-            bytes[i * 4..(i + 1) * 4].copy_from_slice(&v.to_le_bytes());
-        }
-        let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scene3d accum add uniform"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let ubuf = wgpu_util::uniform_buffer_f32(
+            device,
+            "scene3d accum add uniform",
+            &[
+                1.0,
+                if convert_srgb { 1.0 } else { 0.0 },
+                if sample_index == 0 { 1.0 } else { 0.0 },
+                0.0,
+            ],
+        );
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene3d accum add bg"),
             layout: &self.bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(prev_tex.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(sample.sampled_view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: ubuf.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, prev_tex.view()),
+                wgpu_util::bg_view(1, sample.sampled_view()),
+                wgpu_util::bg_buffer(2, &ubuf),
             ],
         });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d accum add pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: dst_tex.view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.add_pipeline);
-            pass.set_bind_group(0, &bg, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("scene3d accum add pass"),
+            dst_tex.view(),
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &self.add_pipeline,
+            &bg,
+        );
         state.latest_is_b = next_is_b;
     }
 
@@ -374,58 +283,33 @@ impl MotionBlurAccumulator {
             (Some(b), false) => (&state.a, b),
             (None, _) => (&state.a, &state.a),
         };
-        let params: [f32; 4] = [
-            1.0 / (total_samples.max(1) as f32),
-            if convert_srgb { 1.0 } else { 0.0 },
-            0.0,
-            0.0,
-        ];
-        let mut bytes = [0u8; 16];
-        for (i, &v) in params.iter().enumerate() {
-            bytes[i * 4..(i + 1) * 4].copy_from_slice(&v.to_le_bytes());
-        }
-        let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scene3d accum resolve uniform"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let ubuf = wgpu_util::uniform_buffer_f32(
+            device,
+            "scene3d accum resolve uniform",
+            &[
+                1.0 / (total_samples.max(1) as f32),
+                if convert_srgb { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ],
+        );
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene3d accum resolve bg"),
             layout: &self.bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(sum_tex.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(other_tex.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: ubuf.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, sum_tex.view()),
+                wgpu_util::bg_view(1, other_tex.view()),
+                wgpu_util::bg_buffer(2, &ubuf),
             ],
         });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d accum resolve pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: out_pic.level(0),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.resolve_pipeline);
-            pass.set_bind_group(0, &bg, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("scene3d accum resolve pass"),
+            out_pic.level(0),
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &self.resolve_pipeline,
+            &bg,
+        );
         drop(state);
         out_pic
     }

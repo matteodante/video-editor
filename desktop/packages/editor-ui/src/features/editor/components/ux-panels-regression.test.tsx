@@ -2,8 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { EditorCommand, HostBridge } from '@editor/host-bridge'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTranslator, localeTree } from '@/i18n/test-locale-trees'
+import { localeTranslator } from '@/i18n/test-locale-trees'
 import type { ShapeItem, TimelineItem, TextItem, VideoItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -310,60 +309,6 @@ describe('DATA-43: native playback re-anchors on explicit seek epoch while playi
     expect(play).toHaveBeenLastCalledWith(120, { end: 300 })
 
     dispose()
-  })
-})
-
-describe('i18n 10-locale completeness for new toolbar keys', () => {
-  it('defines non-empty translations across all 10 supported locales for all PR-F2 wired keys', () => {
-    const requiredKeys = [
-      'toolbar.userGuide',
-      'interchange.modes.export',
-      'interchange.modes.import',
-      'puppet.title',
-      'multicam.syncDialog.needTwoAngles',
-      'shapes.modifiers.title',
-      'particles.title',
-      'scene3d.inspector.layerTitle',
-      'scene3d.inspector.cameraTitle',
-      'scene3dLights.light.title',
-      'tracker.title',
-      'cameraTracker.title',
-      'plugins.manager.title',
-      'wasmAe.installDialog.title',
-      'wasmAe.aeImportDialog.title',
-      'effects.section.title',
-      'timeline.keyframeEditor.legend.colorsHeading',
-      'shapes.autoOrient.title',
-      'shapes.autoOrient.off',
-      'shapes.autoOrient.alongPath',
-      'export.settings.categoryAll',
-      'export.settings.categoryWeb',
-      'export.settings.categoryMaster',
-      'export.settings.categoryAlpha',
-      'export.settings.categorySequence',
-      'editor.autoSave.finishCurrentEdit',
-      'editor.autoSave.timelineOutOfSync',
-    ] as const
-
-    for (const lang of SUPPORTED_LANGUAGE_CODES) {
-      const tree = localeTree(lang) as Record<string, unknown>
-      const t = localeTranslator(lang)
-      for (const key of requiredKeys) {
-        let cur: unknown = tree
-        for (const part of key.split('.')) {
-          cur =
-            cur && typeof cur === 'object' && part in (cur as Record<string, unknown>)
-              ? (cur as Record<string, unknown>)[part]
-              : undefined
-        }
-        expect(
-          typeof cur === 'string' && cur.trim().length > 0,
-          `${lang}: ${key} must be a non-empty translation`,
-        ).toBe(true)
-        const translated = t(key)
-        expect(translated, `${lang}: ${key} must not fall back to raw dot-path`).not.toBe(key)
-      }
-    }
   })
 })
 

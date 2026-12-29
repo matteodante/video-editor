@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { makeVideoItem, parseArgs } from './e2e-cdp-utils.mjs'
+import { makeVideoItem, parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import {
   captureDirectPreviewPng,
   cleanupScratchDir,
@@ -42,32 +42,6 @@ const CHANGED = 0.03
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
-  const mediaDir = path.join(workspaceDir, 'media', 'clip0')
-  fs.mkdirSync(mediaDir, { recursive: true })
-  const stat = fs.statSync(fixtureCopy)
-  fs.writeFileSync(
-    path.join(mediaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'clip0',
-        storageType: 'path',
-        filePath: fixtureCopy,
-        fileName: path.basename(fixtureCopy),
-        fileSize: stat.size,
-        mimeType: 'video/mp4',
-        duration: 3,
-        width: 256,
-        height: 144,
-        fps: 30,
-        frameRateIsConstant: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
-
   const project = {
     schemaVersion: '2.1',
     id: PROJECT_ID,
@@ -208,27 +182,7 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
     },
   }
 
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify(
-      {
-        version: '1.0',
-        updatedAt: now,
-        projects: [{ id: PROJECT_ID, name: project.name, updatedAt: now }],
-      },
-      null,
-      2,
-    ),
-  )
-  const projDir = path.join(workspaceDir, 'projects', PROJECT_ID)
-  fs.mkdirSync(projDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(projDir, 'media-links.json'),
-    JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }, null, 2),
-  )
-  const projectFile = path.join(projDir, 'project.json')
-  fs.writeFileSync(projectFile, JSON.stringify(project, null, 2))
-  return projectFile
+  return seedSimpleWorkspace(workspaceDir, project, [{ id: 'clip0', filePath: fixtureCopy }], { now })
 }
 
 async function openContextMenuOnItem(cdp, me, itemId) {

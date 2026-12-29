@@ -3,15 +3,17 @@ import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { CdpClient, readLiveLogEvents } from './cdp-client.mjs'
 import {
   getFreePort,
   makeVideoItem,
   parseArgs,
+  seedSimpleWorkspace,
   sleep,
   waitFor,
 } from './e2e-cdp-utils.mjs'
 
-export { sleep, waitFor }
+export { readLiveLogEvents, sleep, waitFor }
 
 const SCRIPT_DIR = import.meta.dirname
 const DESKTOP_ROOT = path.resolve(SCRIPT_DIR, '..')
@@ -118,168 +120,6 @@ export function runtimeEnv(baseEnv) {
   return env
 }
 
-class CDP {
-  constructor(wsUrl, outDir) {
-    this.outDir = outDir
-    this.ws = new WebSocket(wsUrl)
-    this.nextId = 1
-    this.pending = new Map()
-    this.consoleErrors = []
-    this.exceptions = []
-    this.ready = new Promise((resolve, reject) => {
-      this.ws.addEventListener('open', resolve, { once: true })
-      this.ws.addEventListener('error', reject, { once: true })
-    })
-    this.ws.addEventListener('message', (ev) => {
-      let msg
-      try {
-        msg = JSON.parse(String(ev.data))
-      } catch {
-        return
-      }
-      if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
-        const entry = this.pending.get(msg.id)
-        this.pending.delete(msg.id)
-        if (msg.error) {
-          entry.reject(new Error(`${entry.method}: ${msg.error.message ?? JSON.stringify(msg.error)}`))
-        } else {
-          entry.resolve(msg.result ?? {})
-        }
-      } else if (msg.method === 'Runtime.exceptionThrown') {
-        const txt =
-          msg.params?.exceptionDetails?.exception?.description ||
-          msg.params?.exceptionDetails?.text ||
-          'exception'
-        this.exceptions.push(txt)
-      } else if (msg.method === 'Console.messageAdded' && msg.params?.message?.level === 'error') {
-        this.consoleErrors.push(msg.params.message.text)
-      }
-    })
-  }
-
-  send(method, params = {}, timeoutMs = 20000) {
-    const id = this.nextId++
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new Error(`CDP timeout: ${method}`))
-      }, timeoutMs)
-      this.pending.set(id, {
-        method,
-        resolve: (v) => {
-          clearTimeout(timer)
-          resolve(v)
-        },
-        reject: (e) => {
-          clearTimeout(timer)
-          reject(e)
-        },
-      })
-      this.ws.send(JSON.stringify({ id, method, params }))
-    })
-  }
-
-  async evalValue(expression) {
-    const res = await this.send('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    })
-    if (res.exceptionDetails) {
-      throw new Error(
-        res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'eval exception',
-      )
-    }
-    return res.result?.value
-  }
-
-  async click(x, y, clickCount = 1) {
-    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 })
-    await this.send('Input.dispatchMouseEvent', {
-      type: 'mousePressed',
-      x,
-      y,
-      button: 'left',
-      clickCount,
-      buttons: 1,
-    })
-    await sleep(40)
-    await this.send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
-      x,
-      y,
-      button: 'left',
-      clickCount,
-      buttons: 0,
-    })
-  }
-
-  async drag(x1, y1, x2, y2, steps = 8) {
-    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, buttons: 0 })
-    await sleep(40)
-    await this.send('Input.dispatchMouseEvent', {
-      type: 'mousePressed',
-      x: x1,
-      y: y1,
-      button: 'left',
-      clickCount: 1,
-      buttons: 1,
-    })
-    for (let i = 1; i <= steps; i++) {
-      const x = x1 + ((x2 - x1) * i) / steps
-      const y = y1 + ((y2 - y1) * i) / steps
-      await this.send('Input.dispatchMouseEvent', {
-        type: 'mouseMoved',
-        x,
-        y,
-        button: 'left',
-        buttons: 1,
-      })
-      await sleep(16)
-    }
-    await this.send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
-      x: x2,
-      y: y2,
-      button: 'left',
-      clickCount: 1,
-      buttons: 0,
-    })
-  }
-
-  async keyChord({ key, code, keyCode, modifiers = 0 }) {
-    await this.send('Input.dispatchKeyEvent', {
-      type: 'rawKeyDown',
-      key,
-      code,
-      windowsVirtualKeyCode: keyCode,
-      nativeVirtualKeyCode: keyCode,
-      modifiers,
-    })
-    await sleep(25)
-    await this.send('Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key,
-      code,
-      windowsVirtualKeyCode: keyCode,
-      nativeVirtualKeyCode: keyCode,
-      modifiers,
-    })
-  }
-
-  async capturePng(fileName) {
-    await sleep(180)
-    const shot = await this.send('Page.captureScreenshot', { format: 'png' })
-    fs.writeFileSync(path.join(this.outDir, fileName), Buffer.from(shot.data, 'base64'))
-  }
-
-  close() {
-    try {
-      this.ws.close()
-    } catch {}
-  }
-}
-
 function getProcessTreeMemoryMb(rootPid) {
   try {
     if (process.platform === 'win32') {
@@ -343,32 +183,6 @@ function getProcessTreeMemoryMb(rootPid) {
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
-  const mediaMetaDir = path.join(workspaceDir, 'media', 'clip0')
-  fs.mkdirSync(mediaMetaDir, { recursive: true })
-  const stat = fs.statSync(fixtureCopy)
-  fs.writeFileSync(
-    path.join(mediaMetaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'clip0',
-        storageType: 'path',
-        filePath: fixtureCopy,
-        fileName: path.basename(fixtureCopy),
-        fileSize: stat.size,
-        mimeType: 'video/mp4',
-        duration: 3,
-        width: 256,
-        height: 144,
-        fps: 30,
-        frameRateIsConstant: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
-
   const projectsSpec = [
     {
       id: 'smoke-main',
@@ -388,70 +202,26 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
       ],
     },
   ]
-
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify(
-      {
-        version: '1.0',
-        updatedAt: now,
-        projects: projectsSpec.map((p) => ({ id: p.id, name: p.name, updatedAt: now })),
-      },
-      null,
-      2,
-    ),
-  )
-
-  for (const p of projectsSpec) {
-    const projDir = path.join(workspaceDir, 'projects', p.id)
-    fs.mkdirSync(projDir, { recursive: true })
-    fs.writeFileSync(
-      path.join(projDir, 'media-links.json'),
-      JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }, null, 2),
-    )
-    fs.writeFileSync(
-      path.join(projDir, 'project.json'),
-      JSON.stringify(
-        {
-          schemaVersion: '2.1',
-          id: p.id,
-          name: p.name,
-          createdAt: now,
-          updatedAt: now,
-          duration: p.duration,
-          metadata: { width: 640, height: 360, fps: 30, backgroundColor: '#101820' },
-          media: { clip0: fixtureCopy },
-          timeline: {
-            tracks: [
-              { id: 't-video', name: 'V1', kind: 'video', height: 60, locked: false, visible: true, muted: false, solo: false, order: 0 },
-            ],
-            items: p.items,
-            transitions: [],
-            keyframes: [],
-            compositions: [],
-          },
-        },
-        null,
-        2,
-      ),
-    )
-  }
-}
-
-export function readLiveLogEvents(logPath) {
-  if (!fs.existsSync(logPath)) return []
-  return fs
-    .readFileSync(logPath, 'utf8')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .flatMap((l) => {
-      try {
-        return [JSON.parse(l)]
-      } catch {
-        return []
-      }
-    })
+  const docs = projectsSpec.map((p) => ({
+    schemaVersion: '2.1',
+    id: p.id,
+    name: p.name,
+    createdAt: now,
+    updatedAt: now,
+    duration: p.duration,
+    metadata: { width: 640, height: 360, fps: 30, backgroundColor: '#101820' },
+    media: { clip0: fixtureCopy },
+    timeline: {
+      tracks: [
+        { id: 't-video', name: 'V1', kind: 'video', height: 60, locked: false, visible: true, muted: false, solo: false, order: 0 },
+      ],
+      items: p.items,
+      transitions: [],
+      keyframes: [],
+      compositions: [],
+    },
+  }))
+  seedSimpleWorkspace(workspaceDir, docs, [{ id: 'clip0', filePath: fixtureCopy }], { now })
 }
 
 export async function openProjectFromDashboard(cdp, projectId) {
@@ -507,7 +277,7 @@ export async function withElectronSession({ userDataDir, workspaceDir, cacheDir,
       )
     })
 
-    cdp = new CDP(target.webSocketDebuggerUrl, outDir)
+    cdp = new CdpClient(target.webSocketDebuggerUrl, { outDir })
     await cdp.ready
     await cdp.send('Runtime.enable')
     await cdp.send('Console.enable')

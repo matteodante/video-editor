@@ -1,16 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::commands::Command;
 use editor_core::session::Session;
 use editor_engine::api::EngineApi;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup};
 use editor_engine::schedule::Request;
 use editor_gpu::device::Gpu;
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use support::SlotPresenter;
 
 const WAIT: Duration = Duration::from_secs(10);
 const TRACKS: usize = 20;
@@ -43,95 +45,13 @@ fn project() -> String {
     )
 }
 
-struct Slots {
-    targets: Vec<(wgpu::Texture, u64, bool)>,
-}
-
-impl Slots {
-    fn new(gpu: &Gpu) -> Self {
-        let targets = (0..3)
-            .map(|_| {
-                let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("slot"),
-                    size: wgpu::Extent3d {
-                        width: 256,
-                        height: 144,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                });
-                (t, 0, false)
-            })
-            .collect();
-        Self { targets }
-    }
-}
-
-impl FramePresenter for Slots {
-    type Delivery = (usize, u64);
-
-    fn format(&self) -> wgpu::TextureFormat {
-        wgpu::TextureFormat::Rgba8Unorm
-    }
-
-    fn size(&self) -> (u32, u32) {
-        (256, 144)
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.targets.iter().position(|t| !t.2)?;
-        let t = &mut self.targets[slot];
-        t.1 += 1;
-        t.2 = true;
-        Some(Target {
-            slot,
-            generation: t.1,
-            texture: t.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        _device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<(usize, u64), PresentError> {
-        Ok((slot, self.targets[slot].1))
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        let t = &mut self.targets[slot];
-        if t.1 != generation || !t.2 {
-            return Err(PresentError(format!(
-                "slot {slot} round {generation} not out"
-            )));
-        }
-        t.2 = false;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.targets[slot].2 = false;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.targets.iter().filter(|t| t.2).count()
-    }
-}
-
 #[test]
 fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let files = HashMap::from([("m".to_string(), clip)]);
     let gpu = Gpu::new(false).expect("the GPU");
-    let slots = Slots::new(&gpu);
+    let slots = SlotPresenter::new(&gpu, (256, 144), wgpu::TextureFormat::Rgba8Unorm, 3);
     let mut doc = Session::from_json(&project(), 1).expect("the project");
     assert_eq!(doc.project().layers().len(), CLIPS);
     let (tx, frames) = mpsc::channel::<Delivered<(usize, u64)>>();
@@ -250,7 +170,7 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
 #[test]
 fn a_redraw_draws_the_paused_frame_from_the_new_document() {
     let gpu = Gpu::new(false).expect("the GPU");
-    let slots = Slots::new(&gpu);
+    let slots = SlotPresenter::new(&gpu, (256, 144), wgpu::TextureFormat::Rgba8Unorm, 3);
     let json = r##"{
         "schemaVersion": "2.1",
         "metadata": { "width": 256, "height": 144, "fps": 30 },
@@ -307,7 +227,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let gpu = Gpu::new(false).expect("the GPU");
-    let slots = Slots::new(&gpu);
+    let slots = SlotPresenter::new(&gpu, (256, 144), wgpu::TextureFormat::Rgba8Unorm, 3);
 
     let short_json = r##"{
         "schemaVersion": "2.1",

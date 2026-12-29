@@ -2,6 +2,8 @@
 
 //! Wave PERF-4 GPU parity & zero-accumulator invariant tests (`P4.1` and `P4.2`).
 
+mod support;
+
 use editor_gpu::compositing::staging::PluginStagingPool;
 use editor_gpu::compositing::{CompositeSource, Compositor, LayerPlacement, Picture, blend_index};
 use editor_gpu::device::Gpu;
@@ -9,67 +11,12 @@ use editor_gpu::effect_chain::{ChainPass, EffectChain};
 use editor_gpu::pool::TexturePool;
 use editor_gpu::styles::{CanvasStyle, LayerStyler};
 use editor_gpu::working::WorkingFormat;
+use support::{
+    self as test_support, identity_placement as whole, readback_rgba_f32 as readback_texture,
+};
 
 fn words(vals: &[f32]) -> Vec<u8> {
     vals.iter().flat_map(|v| v.to_le_bytes()).collect()
-}
-
-fn f32_to_f16_bits(v: f32) -> u16 {
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32;
-    let frac = bits & 0x7f_ffff;
-    if exp == 0xff {
-        return sign | 0x7c00 | if frac == 0 { 0 } else { 1 };
-    }
-    let exp16 = exp - 127 + 15;
-    if exp16 >= 31 {
-        return sign | 0x7c00;
-    }
-    if exp16 <= 0 {
-        if exp16 < -10 {
-            return sign;
-        }
-        let mant = (frac | 0x80_0000) >> (14 - exp16);
-        return sign | (mant as u16);
-    }
-    sign | ((exp16 as u16) << 10) | ((frac >> 13) as u16)
-}
-
-fn f16_bits_to_f32(h: u16) -> f32 {
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exp = i32::from((h >> 10) & 0x1f);
-    let frac = f32::from(h & 0x3ff);
-    if exp == 31 {
-        return if frac == 0.0 {
-            sign * f32::INFINITY
-        } else {
-            f32::NAN
-        };
-    }
-    sign * match exp {
-        0 => frac * 2f32.powi(-24),
-        _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-    }
-}
-
-fn encode_float_bytes(format: wgpu::TextureFormat, pixels: &[[f32; 4]]) -> (u32, Vec<u8>) {
-    let bpp = if format == wgpu::TextureFormat::Rgba32Float {
-        16
-    } else {
-        8
-    };
-    let mut raw = Vec::with_capacity(pixels.len() * bpp as usize);
-    for px in pixels {
-        for &c in px {
-            if bpp == 16 {
-                raw.extend_from_slice(&c.to_le_bytes());
-            } else {
-                raw.extend_from_slice(&f32_to_f16_bits(c).to_le_bytes());
-            }
-        }
-    }
-    (bpp, raw)
 }
 
 fn upload_float_picture(
@@ -79,35 +26,7 @@ fn upload_float_picture(
     format: wgpu::TextureFormat,
     pixels: &[[f32; 4]],
 ) -> (wgpu::Texture, Picture) {
-    let (bpp, raw) = encode_float_bytes(format, pixels);
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("perf4 parity src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
-        &raw,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * bpp),
-            rows_per_image: Some(h),
-        },
-        tex.size(),
-    );
-    let pic = Picture::from_view(tex.create_view(&Default::default()));
-    (tex, pic)
+    test_support::upload_float_picture(gpu, "perf4 parity src", (w, h), format, pixels)
 }
 
 fn upload_pooled_float_picture(
@@ -119,85 +38,7 @@ fn upload_pooled_float_picture(
     pixels: &[[f32; 4]],
     has_alpha: bool,
 ) -> Picture {
-    let (bpp, raw) = encode_float_bytes(format, pixels);
-    let pooled = pool.take(
-        &gpu.device,
-        "perf4 pooled float pic",
-        (w, h),
-        format,
-        wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC,
-    );
-    gpu.queue.write_texture(
-        pooled.texture().as_image_copy(),
-        &raw,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * bpp),
-            rows_per_image: Some(h),
-        },
-        pooled.texture().size(),
-    );
-    Picture::from_pooled(pooled).with_has_alpha(has_alpha)
-}
-
-fn readback_texture(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let (w, h) = (tex.width(), tex.height());
-    let bpp: u32 = match tex.format() {
-        wgpu::TextureFormat::Rgba32Float => 16,
-        wgpu::TextureFormat::Rgba16Float => 8,
-        wgpu::TextureFormat::Rgba8Unorm => 4,
-        other => panic!("unsupported format {other:?}"),
-    };
-    let row = (w * bpp).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("parity readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        tex.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let mut px = [0.0f32; 4];
-            for (c, slot) in px.iter_mut().enumerate() {
-                *slot = match bpp {
-                    16 => {
-                        let off = (y * row + x * 16 + c as u32 * 4) as usize;
-                        f32::from_le_bytes(mapped[off..off + 4].try_into().unwrap())
-                    }
-                    8 => {
-                        let off = (y * row + x * 8 + c as u32 * 2) as usize;
-                        f16_bits_to_f32(u16::from_le_bytes([mapped[off], mapped[off + 1]]))
-                    }
-                    _ => f32::from(mapped[(y * row + x * 4 + c as u32) as usize]) / 255.0,
-                };
-            }
-            out.push(px);
-        }
-    }
-    out
+    test_support::upload_pooled_float_picture(gpu, pool, (w, h), format, pixels, has_alpha)
 }
 
 fn readback_picture(
@@ -208,39 +49,7 @@ fn readback_picture(
     format: wgpu::TextureFormat,
     working: WorkingFormat,
 ) -> Vec<[f32; 4]> {
-    let comp = Compositor::new(&gpu.device, format, working);
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("parity target"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    comp.encode_picture(&gpu.device, &mut enc, &target, &[(whole((w, h)), pic)]);
-    gpu.queue.submit([enc.finish()]);
-    readback_texture(gpu, &target)
-}
-
-fn whole(size: (u32, u32)) -> LayerPlacement {
-    LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, size.0 as f32, size.1 as f32],
-        viewport: [0.0, 0.0, size.0 as f32, size.1 as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    }
+    test_support::readback_picture_f32(gpu, pic, (w, h), format, working)
 }
 
 fn ssim_rgba(a: &[[f32; 4]], b: &[[f32; 4]]) -> f64 {

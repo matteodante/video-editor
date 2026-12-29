@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::{Project, RenderProject, SCHEMA_VERSION};
 use editor_core::render_plan::ContentHash;
 use editor_engine::disk_cache::{DiskCache, DiskCacheConfig};
@@ -27,100 +29,20 @@ use editor_gpu::interop::Importer;
 use editor_gpu::pool::TexturePool;
 use editor_gpu::text::{TextPainter, TextPainterPipelines};
 use editor_gpu::transitions::{TransitionPainter, TransitionPipelines};
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
+use support::SlotPresenter;
 
 /// Serializes tests in this integration binary that inspect or mutate the process-wide
 /// device-keyed `PARKED_KITS` cache so distinct `Gpu::new(true)` devices do not evict each other.
 static PARKED_KITS_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-struct TestPresenter {
-    size: (u32, u32),
-    format: wgpu::TextureFormat,
-    textures: Vec<wgpu::Texture>,
-    in_use: Vec<bool>,
-}
-
-impl TestPresenter {
-    fn new(gpu: &Gpu, size: (u32, u32), slots: usize) -> Self {
-        let format = wgpu::TextureFormat::Bgra8Unorm;
-        let textures = (0..slots)
-            .map(|_| {
-                gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("perf2-reg-presenter"),
-                    size: wgpu::Extent3d {
-                        width: size.0,
-                        height: size.1,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                })
-            })
-            .collect();
-        Self {
-            size,
-            format,
-            textures,
-            in_use: vec![false; slots],
-        }
-    }
-}
-
-impl FramePresenter for TestPresenter {
-    type Delivery = usize;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        self.format
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.in_use.iter().position(|u| !*u)?;
-        self.in_use[slot] = true;
-        Some(Target {
-            slot,
-            generation: 1,
-            texture: self.textures[slot].clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        _device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<Self::Delivery, PresentError> {
-        Ok(slot)
-    }
-
-    fn release(&mut self, slot: usize, _generation: u64) -> Result<(), PresentError> {
-        self.in_use[slot] = false;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.in_use[slot] = false;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.in_use.iter().filter(|u| **u).count()
-    }
+fn test_presenter(gpu: &Gpu, size: (u32, u32), slots: usize) -> SlotPresenter {
+    SlotPresenter::new(gpu, size, wgpu::TextureFormat::Bgra8Unorm, slots)
 }
 
 #[test]
@@ -519,7 +441,7 @@ fn p2_2_paused_idle_sweep_closes_decoders_and_releases_video_pool_and_stills() {
             stage_provider: None,
             disk_cache: None,
         },
-        TestPresenter::new(&gpu, (256, 144), 2),
+        test_presenter(&gpu, (256, 144), 2),
         MemoryBudget::for_gpu(&gpu),
         move |d| {
             let _ = tx.send((d.n, d.frame));
@@ -528,9 +450,9 @@ fn p2_2_paused_idle_sweep_closes_decoders_and_releases_video_pool_and_stills() {
     .expect("spawn playback");
 
     pb.request(Request::Seek(0)).expect("seek 0");
-    let (n0, slot0) = rx.recv_timeout(Duration::from_secs(5)).expect("frame 0");
+    let (n0, (slot0, gen0)) = rx.recv_timeout(Duration::from_secs(5)).expect("frame 0");
     assert_eq!(n0, 0);
-    pb.release(slot0, 1);
+    pb.release(slot0, gen0);
 
     assert_eq!(pb.idle_sweep_count(), 0);
     assert!(
@@ -542,11 +464,11 @@ fn p2_2_paused_idle_sweep_closes_decoders_and_releases_video_pool_and_stills() {
 
     // Seeking after idle sweep transparently reopens decoder and delivers frame 5.
     pb.request(Request::Seek(5)).expect("seek 5");
-    let (n5, slot5) = rx
+    let (n5, (slot5, gen5)) = rx
         .recv_timeout(Duration::from_secs(5))
         .expect("frame 5 after idle sweep");
     assert_eq!(n5, 5);
-    pb.release(slot5, 1);
+    pb.release(slot5, gen5);
 }
 
 #[test]
@@ -732,7 +654,7 @@ fn p2_2_project_kits_sole_holder_lowers_budget_and_trim_idle_clears_shared_pool(
             stage_provider: None,
             disk_cache: None,
         },
-        TestPresenter::new(&gpu, (256, 144), 2),
+        test_presenter(&gpu, (256, 144), 2),
         budget,
         move |d| {
             let _ = tx.send((d.n, d.frame));
@@ -749,9 +671,9 @@ fn p2_2_project_kits_sole_holder_lowers_budget_and_trim_idle_clears_shared_pool(
         repeat: None,
     }))
     .expect("play span 0..1");
-    let (n0, slot0) = rx.recv_timeout(Duration::from_secs(5)).expect("frame 0");
+    let (n0, (slot0, gen0)) = rx.recv_timeout(Duration::from_secs(5)).expect("frame 0");
     assert_eq!(n0, 0);
-    pb.release(slot0, 1);
+    pb.release(slot0, gen0);
 
     let active = shared_compositor_pool_stats(&gpu, PICTURE, WorkingFormat::Float16).unwrap();
     assert_eq!(
@@ -1096,7 +1018,7 @@ fn p2_2_idle_sweep_is_noop_while_cached_playback_is_active() {
             stage_provider: None,
             disk_cache: None,
         },
-        TestPresenter::new(&gpu, (256, 144), 1),
+        test_presenter(&gpu, (256, 144), 1),
         MemoryBudget::for_gpu(&gpu),
         move |d| {
             let _ = tx.send((d.n, d.frame));
@@ -1106,21 +1028,21 @@ fn p2_2_idle_sweep_is_noop_while_cached_playback_is_active() {
 
     // Start cached playback with 1 presenter slot so producer blocks in acquire() right after frame 0.
     pb.request(Request::Cached(clip)).expect("start cached");
-    let (n0, slot0) = rx
+    let (n0, (slot0, gen0)) = rx
         .recv_timeout(Duration::from_secs(5))
         .expect("cached frame 0");
     assert_eq!(n0, 0);
     // Send IdleSweep while cached playback is actively waiting for the next slot.
     pb.trigger_idle_sweep().expect("trigger idle sweep");
     std::thread::sleep(Duration::from_millis(30));
-    pb.release(slot0, 1);
+    pb.release(slot0, gen0);
 
     for expected in 1..6usize {
-        let (n, slot) = rx
+        let (n, (slot, gen_id)) = rx
             .recv_timeout(Duration::from_secs(5))
             .unwrap_or_else(|e| panic!("cached frame {expected} failed: {e}"));
         assert_eq!(n, expected);
-        pb.release(slot, 1);
+        pb.release(slot, gen_id);
     }
     assert_eq!(
         pb.failure(),

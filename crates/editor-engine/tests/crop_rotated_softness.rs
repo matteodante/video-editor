@@ -61,59 +61,16 @@ fn render_2d(gpu: &Gpu, project: &Project) -> Vec<u8> {
         svg_cache: None,
         color: None,
     };
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rotated-crop-target"),
-        size: wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
+    let target = support::make_render_target(&gpu.device, "rotated-crop-target", (W, H), format);
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let placed = drawer.layers(&mut enc, 0).expect("layers");
     let resolved = drawer.resolve(&placed).expect("resolve");
     drawer
         .composite_frame(&mut enc, &target, &resolved, OutputTarget::Sdr)
         .expect("composite");
-    let row = (W * 4).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("rotated-crop-readback"),
-        size: u64::from(row * H),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    enc.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(H),
-            },
-        },
-        target.size(),
-    );
     gpu.queue.submit([enc.finish()]);
     text_painter.borrow_mut().after_submit();
-    let sl = buf.slice(..);
-    sl.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = sl.get_mapped_range().unwrap();
-    let mut out = vec![0u8; (W * H * 4) as usize];
-    for y in 0..H as usize {
-        let src = &mapped[y * row as usize..y * row as usize + (W * 4) as usize];
-        out[y * (W * 4) as usize..(y + 1) * (W * 4) as usize].copy_from_slice(src);
-    }
-    out
+    support::readback_rgba8(gpu, &target)
 }
 
 /// Rotates local point `(lx, ly)` around canvas center `(W/2, H/2)` by `deg` degrees clockwise.

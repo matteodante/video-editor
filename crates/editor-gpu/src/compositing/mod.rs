@@ -8,6 +8,7 @@ pub mod staging;
 
 use crate::pool::{PooledTexture, TexturePool, mip_level_count_for};
 use crate::styles::StyledLayer;
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 pub use editor_types::blend::{BLEND_MODES, blend_index};
 pub use editor_types::compose::LayerPlacement;
@@ -381,29 +382,11 @@ pub struct Compositor {
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
+    wgpu_util::bgl_texture_2d(binding, wgpu::ShaderStages::FRAGMENT, false)
 }
 
 fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
+    wgpu_util::bgl_uniform(binding, wgpu::ShaderStages::FRAGMENT, None)
 }
 
 fn pipeline(
@@ -444,36 +427,21 @@ fn pipeline_target(
     layouts: &[Option<&wgpu::BindGroupLayout>],
     (target, entry): (wgpu::ColorTargetState, &str),
 ) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
+    let module = wgpu_util::wgsl_module(device, label, source);
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: layouts,
         immediate_size: 0,
     });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(target)],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    wgpu_util::fullscreen_pipeline(
+        device,
+        label,
+        Some(&pipeline_layout),
+        &module,
+        "vs",
+        entry,
+        target,
+    )
 }
 
 const LAYER_MEMBERS: [&str; 11] = [
@@ -1048,22 +1016,7 @@ pub(crate) fn styled_layer_wgsl(working: WorkingFormat) -> String {
 }
 
 fn uniform(device: &wgpu::Device, words: &[f32]) -> wgpu::Buffer {
-    buffer(device, words, wgpu::BufferUsages::UNIFORM)
-}
-
-fn buffer(device: &wgpu::Device, words: &[f32], usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("composite"),
-        size: bytes.len() as u64,
-        usage,
-        mapped_at_creation: true,
-    });
-    if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
-        mapped.copy_from_slice(&bytes);
-    }
-    buffer.unmap();
-    buffer
+    wgpu_util::uniform_buffer_f32(device, "composite", words)
 }
 
 impl Compositor {
@@ -1260,14 +1213,8 @@ impl Compositor {
                 label: Some("composite mip"),
                 layout: &self.mip_layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(src_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: params.as_entire_binding(),
-                    },
+                    wgpu_util::bg_view(0, src_view),
+                    wgpu_util::bg_buffer(1, &params),
                 ],
             });
             Self::pass(encoder, dst_view, Some((&self.mip_pipeline, &group)));
@@ -1395,22 +1342,12 @@ impl Compositor {
         target: &wgpu::TextureView,
         draw: Option<(&wgpu::RenderPipeline, [&wgpu::BindGroup; N])>,
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("composite"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = wgpu_util::begin_color_pass(
+            encoder,
+            Some("composite"),
+            target,
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        );
         if let Some((pipeline, groups)) = draw {
             pass.set_pipeline(pipeline);
             for (index, group) in groups.iter().enumerate() {
@@ -1513,24 +1450,10 @@ impl Compositor {
             label: Some("composite place"),
             layout: &self.layer_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source.layer_level(level)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(source.layer_level(level)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        mask.map_or(source.layer_level(level), |m| m.level(0)),
-                    ),
-                },
+                wgpu_util::bg_view(0, source.layer_level(level)),
+                wgpu_util::bg_view(1, source.layer_level(level)),
+                wgpu_util::bg_buffer(2, &buffer),
+                wgpu_util::bg_view(3, mask.map_or(source.layer_level(level), |m| m.level(0))),
             ],
         });
         let view = canvas.create_view(&Default::default());
@@ -1599,22 +1522,10 @@ impl Compositor {
                 label: Some("composite layer"),
                 layout: &self.layer_layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(pic_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(base),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(mask),
-                    },
+                    wgpu_util::bg_view(0, pic_view),
+                    wgpu_util::bg_view(1, base),
+                    wgpu_util::bg_buffer(2, &buffer),
+                    wgpu_util::bg_view(3, mask),
                 ],
             }))
         };
@@ -1643,22 +1554,12 @@ impl Compositor {
                     } else {
                         wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
                     };
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("composite over"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: accumulators[current].view(),
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load,
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
+                    let mut pass = wgpu_util::begin_color_pass(
+                        encoder,
+                        Some("composite over"),
+                        accumulators[current].view(),
+                        load,
+                    );
                     for (bound, styles) in &draws {
                         match styles {
                             Some(styles) => {
@@ -1708,14 +1609,8 @@ impl Compositor {
             label: Some("composite final"),
             layout: &self.final_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(accumulators[current].view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buffer.as_entire_binding(),
-                },
+                wgpu_util::bg_view(1, accumulators[current].view()),
+                wgpu_util::bg_buffer(2, &buffer),
             ],
         });
         let canvas_view = canvas.create_view(&Default::default());

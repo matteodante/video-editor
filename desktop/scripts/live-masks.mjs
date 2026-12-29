@@ -7,11 +7,19 @@
 // Needs `npm --prefix desktop/apps/standalone run build` and an `editor` CLI build (`cargo build -p editor-cli`).
 // Usage: node desktop/scripts/live-masks.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
-import { parseArgs } from './e2e-cdp-utils.mjs'
+import { parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import zlib from 'node:zlib'
+import {
+  clickElement as clickLiveElement,
+  comparePngLuma,
+  lumaAt,
+  meanAbs,
+  playback,
+  previewAt,
+  readPng,
+} from './live-helpers.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -143,103 +151,12 @@ function project(now) {
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
-  const mediaDir = path.join(workspaceDir, 'media', 'clip0')
-  fs.mkdirSync(mediaDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(mediaDir, 'metadata.json'),
-    JSON.stringify({
-      id: 'clip0',
-      storageType: 'path',
-      filePath: fixtureCopy,
-      fileName: path.basename(fixtureCopy),
-      fileSize: fs.statSync(fixtureCopy).size,
-      mimeType: 'video/mp4',
-      duration: 3,
-      width: 256,
-      height: 144,
-      fps: 30,
-      frameRateIsConstant: true,
-      createdAt: now,
-      updatedAt: now,
-    }),
-  )
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify({ version: '1.0', updatedAt: now, projects: [{ id: PROJECT_ID, name: 'Live Masks', updatedAt: now }] }),
-  )
-  const dir = path.join(workspaceDir, 'projects', PROJECT_ID)
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'media-links.json'), JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }))
   const doc = project(now)
   doc.media = { clip0: fixtureCopy }
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(doc, null, 2))
+  seedSimpleWorkspace(workspaceDir, doc, [{ id: 'clip0', filePath: fixtureCopy }], { now })
 }
 
-// Seeks to `frame`, waits until the engine delivers it, then crops the preview from a full-page capture (a clipped
-// capture returns the engine surface black on macOS): a PNG of it and a 96x54 luma grid.
-async function previewAt(cdp, frame, outDir) {
-  const delivered = await cdp.evalValue(`(async () => {
-    const got = new Promise((resolve) => {
-      let unsub = () => {};
-      const timer = setTimeout(() => { unsub(); resolve(false); }, 8000);
-      unsub = window.editorHost.frames.subscribe((f) => {
-        try { f.open().close(); } catch {}
-        if (f.n === ${frame}) { clearTimeout(timer); unsub(); resolve(true); }
-      });
-    });
-    window.__m3Seek(${frame});
-    return got;
-  })()`)
-  await sleep(350)
-  const rect = await cdp.evalValue(`(() => {
-    const host = document.querySelector('[data-engine-preview]');
-    const target = host && (host.querySelector('canvas') || host);
-    if (!target) return null;
-    const r = target.getBoundingClientRect();
-    return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
-  })()`)
-  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-  const crop = await cdp.evalValue(`(async () => {
-    const bin = atob(${JSON.stringify(shot.data)});
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const sx = bmp.width / window.innerWidth;
-    const sy = bmp.height / window.innerHeight;
-    const r = ${JSON.stringify(rect)};
-    const full = document.createElement('canvas');
-    full.width = Math.round(r.width * sx);
-    full.height = Math.round(r.height * sy);
-    full.getContext('2d').drawImage(bmp, r.x * sx, r.y * sy, r.width * sx, r.height * sy, 0, 0, full.width, full.height);
-    const grid = document.createElement('canvas');
-    grid.width = 96;
-    grid.height = 54;
-    const g = grid.getContext('2d');
-    g.drawImage(full, 0, 0, 96, 54);
-    const data = g.getImageData(0, 0, 96, 54).data;
-    const luma = [];
-    for (let i = 0; i < data.length; i += 4) luma.push(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]);
-    bmp.close();
-    return { png: full.toDataURL('image/png').split(',')[1], luma };
-  })()`)
-  fs.writeFileSync(path.join(outDir, `preview-${String(frame).padStart(3, '0')}.png`), Buffer.from(crop.png, 'base64'))
-  return { frame, delivered, luma: crop.luma }
-}
-
-// Clicks the first element `selector` matches, near its left end (a long timeline clip runs off screen).
-async function clickElement(cdp, selector) {
-  const at = await waitFor(selector, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return null;
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 } : null;
-    })()`),
-  )
-  await cdp.click(at.x, at.y)
-  await sleep(300)
-}
+const clickElement = (cdp, selector) => clickLiveElement(cdp, selector, { leftOffsetMax: 40 })
 
 // Opens the select whose trigger is `testId` and picks the option `pick` names: an index (the UI language does not
 // move it) or an option's exact text (a layer's label).
@@ -285,121 +202,9 @@ async function editInPanel(cdp) {
   }
 }
 
-const meanAbs = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length
-
-// Plays from frame 0 for `ms` and records each frame the engine delivers until the pause key goes down.
-async function playback(cdp, ms) {
-  await cdp.evalValue(`(() => {
-    window.__liveArrivals = [];
-    window.__liveUnsub = window.editorHost.frames.subscribe((f) => {
-      window.__liveArrivals.push([f.n, performance.now()]);
-      try { f.open().close(); } catch {}
-    });
-    window.__m3Seek(0);
-  })()`)
-  await sleep(600)
-  await cdp.evalValue(`window.__liveArrivals.length = 0`)
-  await cdp.keyChord({ key: ' ', code: 'Space', keyCode: 32 })
-  await sleep(ms)
-  const pausedAt = await cdp.evalValue('performance.now()')
-  await cdp.keyChord({ key: ' ', code: 'Space', keyCode: 32 })
-  await sleep(300)
-  const all = await cdp.evalValue(`(() => { window.__liveUnsub(); return window.__liveArrivals; })()`)
-  const arrivals = all.filter(([, t]) => t < pausedAt)
-  const frames = arrivals.map(([n]) => n)
-  const gaps = arrivals.slice(1).map(([, t], i) => t - arrivals[i][1])
-  const sorted = [...gaps].sort((a, b) => a - b)
-  const span = arrivals.length > 1 ? arrivals[arrivals.length - 1][1] - arrivals[0][1] : 0
-  return {
-    delivered: arrivals.length,
-    distinct: new Set(frames).size,
-    firstFrame: frames[0] ?? null,
-    lastFrame: frames[frames.length - 1] ?? null,
-    backwards: frames.slice(1).filter((n, i) => n < frames[i]).length,
-    skipped: frames.slice(1).reduce((s, n, i) => s + Math.max(0, n - frames[i] - 1), 0),
-    spanMs: Math.round(span),
-    fps: span > 0 ? Number((((arrivals.length - 1) * 1000) / span).toFixed(2)) : 0,
-    p95GapMs: Number((sorted[Math.floor(sorted.length * 0.95)] ?? 0).toFixed(1)),
-    maxGapMs: Number((sorted[sorted.length - 1] ?? 0).toFixed(1)),
-    frames,
-  }
-}
-
-// RGB(A) 8-bit, non-interlaced PNGs as the editor CLI writes them.
-function readPng(file) {
-  const b = fs.readFileSync(file)
-  let i = 8
-  let w = 0
-  let h = 0
-  let channels = 0
-  const idat = []
-  while (i < b.length) {
-    const n = b.readUInt32BE(i)
-    const type = b.toString('latin1', i + 4, i + 8)
-    const data = b.subarray(i + 8, i + 8 + n)
-    if (type === 'IHDR') {
-      w = data.readUInt32BE(0)
-      h = data.readUInt32BE(4)
-      if (data[8] !== 8 || data[12] !== 0) throw new Error(`${file}: not an 8-bit non-interlaced PNG`)
-      channels = { 2: 3, 6: 4 }[data[9]]
-      if (!channels) throw new Error(`${file}: colour type ${data[9]}`)
-    } else if (type === 'IDAT') idat.push(data)
-    i += 12 + n
-  }
-  const raw = zlib.inflateSync(Buffer.concat(idat))
-  const stride = w * channels
-  const out = Buffer.alloc(h * stride)
-  for (let y = 0; y < h; y++) {
-    const filter = raw[y * (stride + 1)]
-    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1))
-    for (let x = 0; x < stride; x++) {
-      const a = x >= channels ? out[y * stride + x - channels] : 0
-      const up = y > 0 ? out[(y - 1) * stride + x] : 0
-      const c = x >= channels && y > 0 ? out[(y - 1) * stride + x - channels] : 0
-      let pred = 0
-      if (filter === 1) pred = a
-      else if (filter === 2) pred = up
-      else if (filter === 3) pred = (a + up) >> 1
-      else if (filter === 4) {
-        const p = a + up - c
-        const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - up), Math.abs(p - c)]
-        pred = pa <= pb && pa <= pc ? a : pb <= pc ? up : c
-      }
-      out[y * stride + x] = (line[x] + pred) & 255
-    }
-  }
-  return { w, h, channels, px: out }
-}
-
-const lumaAt = (img, x, y) => {
-  const p = (y * img.w + x) * img.channels
-  return 0.2126 * img.px[p] + 0.7152 * img.px[p + 1] + 0.0722 * img.px[p + 2]
-}
 const bgLuma = 0.2126 * BACKGROUND[0] + 0.7152 * BACKGROUND[1] + 0.0722 * BACKGROUND[2]
 const offBackground = (img, x, y) => Math.abs(lumaAt(img, x, y) - bgLuma)
-
-// Luma PSNR of two same-size PNGs, over every pixel or over `where` only, plus the share more than 24 codes apart.
-function compare(a, b, where = () => true) {
-  if (a.w !== b.w || a.h !== b.h) return { psnr: 0, badPct: 100, size: [a.w, a.h, b.w, b.h] }
-  let se = 0
-  let bad = 0
-  let n = 0
-  for (let y = 0; y < a.h; y++) {
-    for (let x = 0; x < a.w; x++) {
-      if (!where(x, y)) continue
-      const d = lumaAt(a, x, y) - lumaAt(b, x, y)
-      se += d * d
-      if (Math.abs(d) > 24) bad++
-      n++
-    }
-  }
-  const mse = se / Math.max(1, n)
-  return {
-    psnr: Number((mse === 0 ? 99 : 10 * Math.log10((255 * 255) / mse)).toFixed(2)),
-    badPct: Number(((bad * 100) / Math.max(1, n)).toFixed(4)),
-    pixels: n,
-  }
-}
+const compare = (a, b, where = () => true) => comparePngLuma(a, b, where)
 
 // Where a render leaves the background, every other row: the cut's edges (each row's first and last shown pixel,
 // and every switch in between), the area shown, and the halos: an edge pixel darker or lighter than both the

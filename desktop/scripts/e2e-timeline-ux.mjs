@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { makeVideoItem, parseArgs } from './e2e-cdp-utils.mjs'
+import { makeVideoItem, parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   openProjectFromDashboard,
@@ -40,32 +40,6 @@ const SHIFT_MOD = 8
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
-  const mediaDir = path.join(workspaceDir, 'media', 'clip0')
-  fs.mkdirSync(mediaDir, { recursive: true })
-  const stat = fs.statSync(fixtureCopy)
-  fs.writeFileSync(
-    path.join(mediaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'clip0',
-        storageType: 'path',
-        filePath: fixtureCopy,
-        fileName: path.basename(fixtureCopy),
-        fileSize: stat.size,
-        mimeType: 'video/mp4',
-        duration: 3,
-        width: 256,
-        height: 144,
-        fps: 30,
-        frameRateIsConstant: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
-
   // Project 1: 15 tracks (9 video + 6 audio) for auto-fit & sticky manual resize check
   const autofitTracks = []
   for (let i = 0; i < 9; i++) {
@@ -247,31 +221,7 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
     },
   }
 
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify(
-      {
-        version: '1.0',
-        updatedAt: now,
-        projects: [
-          { id: PROJECT_AUTOFIT, name: autofitProject.name, updatedAt: now },
-          { id: PROJECT_MAIN, name: mainProject.name, updatedAt: now },
-        ],
-      },
-      null,
-      2,
-    ),
-  )
-
-  for (const project of [autofitProject, mainProject]) {
-    const projDir = path.join(workspaceDir, 'projects', project.id)
-    fs.mkdirSync(projDir, { recursive: true })
-    fs.writeFileSync(
-      path.join(projDir, 'media-links.json'),
-      JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }, null, 2),
-    )
-    fs.writeFileSync(path.join(projDir, 'project.json'), JSON.stringify(project, null, 2))
-  }
+  seedSimpleWorkspace(workspaceDir, [autofitProject, mainProject], [{ id: 'clip0', filePath: fixtureCopy }], { now })
 }
 
 async function readSessionDoc(cdp) {

@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::{Project, RenderProject};
 use editor_engine::export::{
     ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
@@ -7,12 +9,12 @@ use editor_engine::export::{
 use editor_engine::playback::{Delivered, Playback, ProjectSetup};
 use editor_engine::schedule::Request;
 use editor_gpu::device::Gpu;
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use std::collections::HashMap;
 use std::fs;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::time::Duration;
+use support::{ReadbackDelivery as Read, ReadbackPresenter};
 
 const W: u32 = 256;
 const H: u32 = 144;
@@ -115,136 +117,8 @@ const LOTTIE_PROJECT: &str = r##"{
   }
 }"##;
 
-#[derive(Clone, Copy, PartialEq)]
-enum State {
-    Free,
-    Drawing,
-    Held,
-}
-
-struct Readback {
-    slots: Vec<(wgpu::Texture, u64, State)>,
-    queue: wgpu::Queue,
-}
-
-impl Readback {
-    fn new(gpu: &Gpu) -> Self {
-        let slots = (0..RING)
-            .map(|_| {
-                let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("lottie readback slot"),
-                    size: wgpu::Extent3d {
-                        width: W,
-                        height: H,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
-                (t, 0, State::Free)
-            })
-            .collect();
-        Self {
-            slots,
-            queue: gpu.queue.clone(),
-        }
-    }
-}
-
-struct Read {
-    slot: usize,
-    generation: u64,
-    pixels: Vec<u8>,
-}
-
-impl FramePresenter for Readback {
-    type Delivery = Read;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        FORMAT
-    }
-
-    fn size(&self) -> (u32, u32) {
-        (W, H)
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.slots.iter().position(|s| s.2 == State::Free)?;
-        let s = &mut self.slots[slot];
-        s.1 += 1;
-        s.2 = State::Drawing;
-        Some(Target {
-            slot,
-            generation: s.1,
-            texture: s.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<Read, PresentError> {
-        let texture = &self.slots[slot].0;
-        let row = W * 4;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("lottie readback"),
-            size: u64::from(row * H),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(H),
-                },
-            },
-            texture.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| PresentError(e.to_string()))?;
-        let pixels = slice.get_mapped_range().expect("mapped").to_vec();
-        self.slots[slot].2 = State::Held;
-        Ok(Read {
-            slot,
-            generation: self.slots[slot].1,
-            pixels,
-        })
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        let s = &mut self.slots[slot];
-        if s.1 != generation || s.2 != State::Held {
-            return Err(PresentError(format!(
-                "slot {slot} round {generation} not held"
-            )));
-        }
-        s.2 = State::Free;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.slots[slot].2 = State::Free;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.slots.iter().filter(|s| s.2 == State::Held).count()
-    }
+fn readback(gpu: &Gpu) -> ReadbackPresenter {
+    ReadbackPresenter::new(gpu, (W, H), FORMAT, RING)
 }
 
 fn red_pixel_stats(pixels: &[u8]) -> (usize, f64) {
@@ -269,7 +143,7 @@ fn red_pixel_stats(pixels: &[u8]) -> (usize, f64) {
 #[test]
 fn playback_renders_lottie_frames_with_distinct_motion() {
     let gpu = Gpu::new(false).expect("GPU");
-    let presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
     let pid = std::process::id();
     let lottie_path = std::env::temp_dir().join(format!("dcs_lottie_playback_{pid}.json"));
     fs::write(&lottie_path, MOVING_SQUARE_LOTTIE).expect("write lottie fixture");
@@ -382,7 +256,7 @@ fn playback_renders_dotlottie_archive_frames() {
     use zip::write::SimpleFileOptions;
 
     let gpu = Gpu::new(false).expect("GPU");
-    let presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
     let pid = std::process::id();
     let archive_path = std::env::temp_dir().join(format!("dcs_lottie_archive_{pid}.lottie"));
     {

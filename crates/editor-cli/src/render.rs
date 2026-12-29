@@ -1,13 +1,9 @@
-use editor_core::lottie::LottieTiming;
 use editor_core::project::Project;
+use editor_engine::api::{SingleFrameRenderOptions, render_single_frame};
 use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig};
-use editor_engine::lottie::LottieKit;
 use editor_engine::render_graph::TwoTierNodeCache;
-use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::source::{self, Policy, backend_for};
-use editor_engine::video::Videos;
-use editor_gpu::color::{ChromaFilter, Conversion, LinearToSrgb8, YuvToLinear};
-use editor_gpu::compositing::Compositor;
+use editor_gpu::color::{ChromaFilter, ColorSpaceRegistry, Conversion, LinearToSrgb8, YuvToLinear};
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
 use editor_gpu::working::WorkingFormat;
@@ -387,58 +383,6 @@ pub(super) fn render(
     let missing_media =
         |media_id: &str| format!("the media `{media_id}` has no file (--media {media_id}=<file>)");
     let gpu = Gpu::new(false)?;
-    let importer = Importer::new(&gpu).map_err(|e| e.0)?;
-    let editor_engine::svg_targets::PreloadedFrameMedia {
-        videos: videos_used,
-        pictures,
-        lotties: lottie_files,
-    } = editor_engine::svg_targets::preload_frame_media(
-        &gpu,
-        &project,
-        frame,
-        &resolved_media,
-        Some(&missing_media),
-    )?;
-    // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
-    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
-    let videos =
-        Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
-    let color = editor_engine::color_kit::kit_for(&gpu.device, &project, &videos)?;
-    let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
-    let frame_from_path =
-        |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, s: f64| {
-            videos.frame_from_path(e, l, k, p, s)
-        };
-    let orig_path = |m: &str| resolved_media.get(m).cloned();
-    let format = wgpu::TextureFormat::Rgba32Float;
-    let retime = editor_engine::retime::RetimePasses::new(working);
-    let kit = VideoKit {
-        frames: &frames,
-        frame_from_path: Some(&frame_from_path),
-        original_path: Some(&orig_path),
-        resolved_path: None,
-        stages: None,
-        queue: Some(&gpu.queue),
-        retime: Some(&retime),
-        require_providers: true,
-    };
-    let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let compositor = Compositor::new(&gpu.device, format, working);
-    let pool = compositor.pool().clone();
-    let effects =
-        editor_engine::kits::Effects::with_pool(&gpu.device, format, working, pool.clone())?;
-    let effect_kit = effects.kit();
-    let texts = editor_engine::kits::Texts::new(&gpu.device, format);
-    let text_kit = texts.kit(&gpu.queue);
-    let lotties = LottieKit::new(lottie_files);
-    let lottie_frames =
-        |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
-            lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
-        };
-    let transitions =
-        editor_engine::kits::Transitions::with_pool(&gpu.device, format, working, pool.clone())?;
-    let transition_kit = transitions.kit();
-    let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
     let node_cache = cache_dir
         .map(|dir| {
             let quota_bytes = cache_quota_mb
@@ -450,88 +394,25 @@ pub(super) fn render(
             )
         })
         .transpose()?;
-    let drawer = FrameDrawer {
-        device: &gpu.device,
-        queue: Some(&gpu.queue),
-        compositor: &compositor,
-        format,
-        project: &project,
-        pictures: &picture_of,
-        place: &place,
-        text: Some(&text_kit),
-        lottie: Some(&lottie_frames),
-        transitions: Some(&transition_kit),
-        effects: Some(&effect_kit),
-        pin: Some(&pin),
-        video: Some(&kit),
-        media_paths: Some(&resolved_media),
-        node_cache: node_cache.as_ref(),
-        svg_cache: None,
-        color: color.as_ref(),
-    };
-    let (width, height) = (project.width, project.height);
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let (placed, mut diag) = match drawer.layers_with_diagnostics(
-        &mut encoder,
-        frame,
-        (width, height),
-        omit_guide_layers,
-    ) {
-        Ok(p) => p,
-        Err(e) => {
-            drop(encoder);
-            videos.abandon();
-            return Err(format!("frame {frame}: {e}"));
-        }
-    };
-    let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("canvas"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
+    let rendered = render_single_frame(
+        &gpu,
+        &project,
+        resolved_media,
+        SingleFrameRenderOptions {
+            frame,
+            output_width: None,
+            output_height: None,
+            omit_guide_layers,
+            require_providers: true,
+            missing_media: Some(&missing_media),
+            stage_provider: None,
+            color_spaces: std::sync::Arc::new(ColorSpaceRegistry::with_defaults()),
+            font_book: editor_engine::fonts::BundledFontBook::shared().clone(),
+            node_cache: node_cache.as_ref(),
         },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let resolved = drawer.resolve(&placed)?;
-    drawer.composite_frame(
-        &mut encoder,
-        &canvas,
-        &resolved,
-        editor_engine::color_kit::OutputTarget::Sdr,
     )?;
-    let row = (width * 16).next_multiple_of(256);
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("render readback"),
-        size: u64::from(row * height),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        canvas.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(height),
-            },
-        },
-        canvas.size(),
-    );
-    gpu.queue.submit([encoder.finish()]);
-    texts.after_submit();
-    videos.retire(&gpu.queue);
-    if let Some(cache) = &node_cache {
-        cache.flush_pending_disk_writes(&gpu.device)?;
-        let (vram_bytes, ssd_bytes) = cache.snapshot_sizes();
-        diag.vram_bytes = vram_bytes;
-        diag.ssd_bytes = ssd_bytes;
+    if node_cache.is_some() {
+        let diag = &rendered.diagnostics;
         eprintln!(
             "render-cache: {{\"totalNodes\":{},\"vramHits\":{},\"ssdHits\":{},\"renderedNodes\":{},\"vramBytes\":{},\"ssdBytes\":{}}}",
             diag.total_nodes,
@@ -542,31 +423,26 @@ pub(super) fn render(
             diag.ssd_bytes
         );
     }
-    let data = map_read_buffer(&gpu.device, &buffer)?;
-    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        let row_start = (y * row) as usize;
-        let row_end = row_start + (width * 16) as usize;
-        for chunk in data[row_start..row_end].as_chunks::<4>().0 {
-            let v = f32::from_le_bytes(*chunk) * 255.0;
-            pixels.push(v.round().clamp(0.0, 255.0) as u8);
-        }
-    }
-    drop(data);
     let file = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let mut png = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    let mut png = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        rendered.width,
+        rendered.height,
+    );
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
     png.write_header()
-        .and_then(|mut w| w.write_image_data(&pixels))
+        .and_then(|mut w| w.write_image_data(&rendered.rgba8))
         .map_err(|e| e.to_string())?;
-    for (id, refusal) in videos.refusals() {
+    for (id, refusal) in &rendered.software_refusals {
         eprintln!("editor: the media `{id}` was decoded in software: {refusal}");
     }
     eprintln!(
-        "editor: frame {frame} of {} ({} layer(s)), {width}x{height}, written to {}",
+        "editor: frame {frame} of {} ({} layer(s)), {}x{}, written to {}",
         project_file.display(),
-        resolved.len(),
+        rendered.layer_count,
+        rendered.width,
+        rendered.height,
         out.display()
     );
     Ok(())

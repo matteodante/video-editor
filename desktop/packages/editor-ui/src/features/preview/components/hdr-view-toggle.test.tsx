@@ -3,11 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HdrViewToggle, subscribeDisplayHeadroom } from './hdr-view-toggle'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 const capabilities = { pq: false, hlg: false }
 vi.mock('../deps/settings', () => ({ useHdrCapabilities: () => capabilities }))

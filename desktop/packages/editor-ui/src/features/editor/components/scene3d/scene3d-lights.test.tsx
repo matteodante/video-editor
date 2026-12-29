@@ -32,11 +32,7 @@ import { LightFields } from './light-controls'
 import { lightAtPlayhead, lightEditCommand } from './light-edit'
 import { lightDiffPatch, sceneEnvironmentCommand } from './scene-controls'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 describe('scene3d lights, extrusion, and glTF UI', () => {
   it('normalizes light, extrusion and glTF safely', () => {

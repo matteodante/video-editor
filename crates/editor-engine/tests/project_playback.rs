@@ -1,15 +1,17 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, ScopeDelivered};
 use editor_engine::schedule::{Request, Span};
 use editor_gpu::device::Gpu;
 use editor_gpu::scopes::{ScopeConfig, ScopeMode};
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
+use support::{ReadbackDelivery as Read, ReadbackPresenter};
 
 const FRAMES: usize = 60;
 const RING: usize = 3;
@@ -23,144 +25,16 @@ const PROJECT: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
     "transitions": [], "keyframes": [], "compositions": []}}"##;
 
-struct Readback {
-    slots: Vec<(wgpu::Texture, u64, State)>,
-    queue: wgpu::Queue,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum State {
-    Free,
-    Drawing,
-    Held,
-}
-
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-impl Readback {
-    fn new(gpu: &Gpu) -> Self {
-        let slots = (0..RING)
-            .map(|_| {
-                let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("readback slot"),
-                    size: wgpu::Extent3d {
-                        width: 256,
-                        height: 144,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
-                (t, 0, State::Free)
-            })
-            .collect();
-        Self {
-            slots,
-            queue: gpu.queue.clone(),
-        }
-    }
-}
-
-struct Read {
-    slot: usize,
-    generation: u64,
-    pixels: Vec<u8>,
-}
-
-impl FramePresenter for Readback {
-    type Delivery = Read;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        FORMAT
-    }
-
-    fn size(&self) -> (u32, u32) {
-        (256, 144)
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.slots.iter().position(|s| s.2 == State::Free)?;
-        let s = &mut self.slots[slot];
-        s.1 += 1;
-        s.2 = State::Drawing;
-        Some(Target {
-            slot,
-            generation: s.1,
-            texture: s.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<Read, PresentError> {
-        let texture = &self.slots[slot].0;
-        let row = 256 * 4;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: (row * 144) as u64,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(144),
-                },
-            },
-            texture.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| PresentError(e.to_string()))?;
-        let pixels = slice.get_mapped_range().expect("mapped").to_vec();
-        self.slots[slot].2 = State::Held;
-        Ok(Read {
-            slot,
-            generation: self.slots[slot].1,
-            pixels,
-        })
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        let s = &mut self.slots[slot];
-        if s.1 != generation || s.2 != State::Held {
-            return Err(PresentError(format!(
-                "slot {slot} round {generation} not held"
-            )));
-        }
-        s.2 = State::Free;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.slots[slot].2 = State::Free;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.slots.iter().filter(|s| s.2 == State::Held).count()
-    }
+fn readback(gpu: &Gpu) -> ReadbackPresenter {
+    ReadbackPresenter::new(gpu, (256, 144), FORMAT, RING)
 }
 
 #[test]
 fn a_project_plays_every_frame_in_order_each_the_frame_a_seek_shows() {
     let gpu = Gpu::new(false).expect("the GPU");
-    let presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let (tx, frames) = mpsc::channel::<Delivered<Read>>();
@@ -220,7 +94,7 @@ fn a_project_plays_every_frame_in_order_each_the_frame_a_seek_shows() {
 #[test]
 fn a_span_plays_at_its_rate_to_its_out_point_and_loops() {
     let gpu = Gpu::new(false).expect("the GPU");
-    let presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let (tx, frames) = mpsc::channel::<Delivered<Read>>();
@@ -280,7 +154,7 @@ fn a_span_plays_at_its_rate_to_its_out_point_and_loops() {
 #[test]
 fn offline_media_renders_slate_and_recovers_on_relink() {
     let gpu = Gpu::new(false).expect("the GPU");
-    let presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
     let (tx, frames) = mpsc::channel::<Delivered<Read>>();
     let project = Project::parse(PROJECT).expect("the project");
     let playback = Playback::spawn_project(
@@ -463,8 +337,8 @@ fn proxy_swaps_preview_while_export_uses_original() {
 #[test]
 fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
     let gpu = Gpu::new(false).expect("the GPU");
-    let presenter = Readback::new(&gpu);
-    let scope_presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
+    let scope_presenter = readback(&gpu);
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let (tx, frames) = mpsc::channel::<Delivered<Read>>();
@@ -590,7 +464,7 @@ fn multitrack_bidirectional_scrub_burst_lands_exact_composited_final_frame() {
         ("m3".into(), clip),
     ]);
 
-    let presenter = Readback::new(&gpu);
+    let presenter = readback(&gpu);
     let (tx, frames) = mpsc::channel::<Delivered<Read>>();
     let playback = Playback::spawn_project(
         gpu.clone(),
@@ -648,7 +522,7 @@ fn multitrack_bidirectional_scrub_burst_lands_exact_composited_final_frame() {
     drop(playback);
 
     // Compare against a clean cold single-frame seek at frame 42 (exact compositing parity).
-    let ref_presenter = Readback::new(&gpu);
+    let ref_presenter = readback(&gpu);
     let (rtx, rframes) = mpsc::channel::<Delivered<Read>>();
     let ref_pb = Playback::spawn_project(
         gpu,

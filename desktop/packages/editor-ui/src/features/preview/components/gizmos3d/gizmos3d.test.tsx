@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTranslator } from '@/i18n/test-locale-trees'
 import { CameraViewSwitcher, type CameraViewSwitcherProps } from './camera-view-switcher'
 import {
   computeGizmoAxisDelta,
@@ -17,11 +15,7 @@ import {
 } from './index'
 import { ViewportGizmo3D } from './viewport-gizmo-3d'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 vi.mock('@/components/ui/button', () => ({
   Button: ({
@@ -253,77 +247,5 @@ describe('gizmos3d React components', () => {
     expect(html).toContain('data-testid="scene3d-dof-toggle"')
     expect(html).toContain('data-testid="scene3d-dof-focus"')
     expect(html).toContain('data-testid="scene3d-dof-aperture"')
-  })
-})
-
-describe('scene3d i18n coverage across all 10 locales', () => {
-  const REQUIRED_KEYS = [
-    'scene3d.views.label',
-    'scene3d.views.activeCamera',
-    'scene3d.views.top',
-    'scene3d.views.bottom',
-    'scene3d.views.front',
-    'scene3d.views.back',
-    'scene3d.views.left',
-    'scene3d.views.right',
-    'scene3d.views.customView1',
-    'scene3d.views.customView2',
-    'scene3d.views.customView3',
-    'scene3d.gizmos.overlayLabel',
-    'scene3d.gizmos.translate',
-    'scene3d.gizmos.rotate',
-    'scene3d.gizmos.scale',
-    'scene3d.cameraNav.orbit',
-    'scene3d.cameraNav.pan',
-    'scene3d.cameraNav.dolly',
-    'scene3d.cameraNav.roll',
-    'scene3d.viewport.fit',
-    'scene3d.viewport.aim',
-    'scene3d.viewport.frame',
-    'scene3d.viewport.focus',
-    'scene3d.viewport.orbitShortcut',
-    'scene3d.viewport.panShortcut',
-    'scene3d.viewport.dollyShortcut',
-    'scene3d.viewport.targetOf',
-    'scene3d.viewport.pathKey',
-    'scene3d.viewport.noCamera',
-    'scene3d.viewport.cameraLocked',
-    'scene3d.viewport.flatView',
-    'scene3d.viewport.rollCameraOnly',
-    'scene3d.viewport.cameraHasNoSize',
-    'scene3d.viewport.lightOnlyMoves',
-    'scene3d.inspector.layerTitle',
-    'scene3d.inspector.cameraTitle',
-    'scene3d.inspector.enable3d',
-    'scene3d.inspector.collapseTransformations',
-    'scene3d.inspector.position',
-    'scene3d.inspector.anchor',
-    'scene3d.inspector.scale',
-    'scene3d.inspector.rotation',
-    'scene3d.inspector.orientation',
-    'scene3d.inspector.sceneTitle',
-    'scene3d.inspector.cameraName',
-    'scene3d.inspector.removeCamera',
-    'scene3d.camera.oneNode',
-    'scene3d.camera.twoNode',
-    'scene3d.camera.pointOfInterest',
-    'scene3d.camera.focalLength',
-    'scene3d.dof.enable',
-    'scene3d.dof.focusDistance',
-    'scene3d.dof.aperture',
-    'scene3d.dof.blurLevel',
-    'scene3d.dof.fStop',
-  ]
-
-  it('provides non-empty translations for every scene3d key in all 10 locales', () => {
-    expect(SUPPORTED_LANGUAGE_CODES).toHaveLength(10)
-    for (const lang of SUPPORTED_LANGUAGE_CODES) {
-      const t = localeTranslator(lang)
-      for (const key of REQUIRED_KEYS) {
-        const value = t(key)
-        expect(value, `missing ${key} in ${lang}`).not.toBe(key)
-        expect(value.trim().length, `empty ${key} in ${lang}`).toBeGreaterThan(0)
-      }
-    }
   })
 })

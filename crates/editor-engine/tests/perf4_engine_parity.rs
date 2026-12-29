@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 //! Wave PERF-4 Engine parity & pooling tests (`P4.3a` streaming tracker bit-exact parity vs
 //! materialized `decode_video_luma_span`, and `P4.3b` pooled OFX/WASM staging & conversion parity).
+
+mod support;
 
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_core::track::{PlanarTrackConfig, PointTrackConfig, TrackDirection};
@@ -150,62 +151,7 @@ fn p4_3a_streaming_video_trackers_are_bit_identical_to_materialized_sequences() 
     }
 }
 
-fn readback_canvas_rgba(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let (w, h) = (tex.width(), tex.height());
-    let bpp: u32 = if tex.format() == wgpu::TextureFormat::Rgba32Float {
-        16
-    } else {
-        8
-    };
-    let row = (w * bpp).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("p4.3b verify readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        tex.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let mut px = [0.0f32; 4];
-            for (c, slot) in px.iter_mut().enumerate() {
-                if bpp == 16 {
-                    let off = (y * row + x * 16 + c as u32 * 4) as usize;
-                    *slot = f32::from_le_bytes(mapped[off..off + 4].try_into().unwrap());
-                } else {
-                    let off = (y * row + x * 8 + c as u32 * 2) as usize;
-                    *slot = exr::prelude::f16::from_bits(u16::from_le_bytes([
-                        mapped[off],
-                        mapped[off + 1],
-                    ]))
-                    .to_f32();
-                }
-            }
-            out.push(px);
-        }
-    }
-    out
-}
+use support::readback_rgba_f32 as readback_canvas_rgba;
 
 #[test]
 fn p4_3b_wasm_staging_reuses_buffers_skips_redundant_blit_and_matches_values() {

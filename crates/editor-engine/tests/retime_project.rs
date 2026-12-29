@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::Project;
 use editor_engine::kits::Effects;
 use editor_engine::retime::RetimePasses;
@@ -71,70 +73,12 @@ fn project_json(
     )
 }
 
-fn f16_to_f32(bits: u16) -> f32 {
-    let sign = u32::from(bits & 0x8000) << 16;
-    let exp = u32::from((bits >> 10) & 0x1F);
-    let frac = u32::from(bits & 0x03FF);
-    if exp == 0 {
-        if frac == 0 {
-            return f32::from_bits(sign);
-        }
-        let mut e = 127 - 14;
-        let mut f = frac;
-        while (f & 0x0400) == 0 {
-            f <<= 1;
-            e -= 1;
-        }
-        f &= 0x03FF;
-        f32::from_bits(sign | (e << 23) | (f << 13))
-    } else if exp == 31 {
-        f32::from_bits(sign | 0x7F80_0000 | (frac << 13))
-    } else {
-        f32::from_bits(sign | ((exp + 127 - 15) << 23) | (frac << 13))
-    }
-}
-
-fn readback_rgba16f(
-    gpu: &Gpu,
-    texture: &wgpu::Texture,
-    mut encoder: wgpu::CommandEncoder,
-) -> Vec<f32> {
-    let (w, h) = (texture.width(), texture.height());
-    let row = (w * 8).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("retime readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
+fn readback_rgba16f(gpu: &Gpu, texture: &wgpu::Texture, encoder: wgpu::CommandEncoder) -> Vec<f32> {
     gpu.queue.submit([encoder.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let raw = slice.get_mapped_range().expect("mapped");
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..(w * 4) {
-            let at = (y * row + x * 2) as usize;
-            let bits = u16::from_le_bytes([raw[at], raw[at + 1]]);
-            out.push(f16_to_f32(bits));
-        }
-    }
-    out
+    support::readback_rgba_f32(gpu, texture)
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 fn render_project_pixels(

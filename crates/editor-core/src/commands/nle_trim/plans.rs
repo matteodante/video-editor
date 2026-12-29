@@ -6,7 +6,7 @@ use super::window::*;
 use crate::commands::SessionError;
 use crate::lottie::{LoopMode, LottieTiming};
 use crate::project::types::{AudioItem, Track};
-use crate::project::{AutoOrientMode, Content, EmbeddedAudio, Layer, Timeline, Transform3D};
+use crate::project::{Content, EmbeddedAudio, Layer, Timeline};
 use crate::time::{fraction_to_f64, rate_ratio, to_rate};
 use crate::timeline::position::ClipTiming;
 use crate::timeline::video::VideoClip;
@@ -323,37 +323,8 @@ pub(super) fn fresh_visual(
         }
     };
     Ok(AnyItem::Layer(Box::new(Layer {
-        id: id.to_owned(),
-        track_id: track.to_owned(),
-        from,
-        duration_in_frames: frames,
-        content,
         source_size,
-        transform: None,
-        transform_3d: Transform3D::default(),
-        material_3d: None,
-        collapse_transformations: false,
-        crop: None,
-        blend_mode: 0,
-        effects: Vec::new(),
-        layer_styles: Vec::new(),
-        is_guide: false,
-        enabled: true,
-        auto_orient: AutoOrientMode::Off,
-        time_remap: None,
-        parent: None,
-        motion_layers: Vec::new(),
-        motion_modifiers: Vec::new(),
-        pin: None,
-        live: None,
-        live_effects: None,
-        fade_in_seconds: 0.0,
-        fade_out_seconds: 0.0,
-        track_matte: None,
-        control_overrides: BTreeMap::new(),
-        linked_group_id: None,
-        origin_id: None,
-        metadata: None,
+        ..Layer::new(id.to_owned(), track.to_owned(), from, frames, content)
     })))
 }
 

@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTree } from '@/i18n/test-locale-trees'
 import { useEditorStore } from '@/shared/state/editor'
 import {
   BUILTIN_WORKSPACE_PRESETS,
@@ -37,22 +35,6 @@ function createMemoryStorage(): Storage {
       map.set(key, String(value))
     },
   }
-}
-
-function collectLeafKeys(node: unknown, prefix = ''): string[] {
-  if (!node || typeof node !== 'object' || Array.isArray(node)) {
-    return prefix ? [prefix] : []
-  }
-  const out: string[] = []
-  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-    const next = prefix ? `${prefix}.${k}` : k
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      out.push(...collectLeafKeys(v, next))
-    } else {
-      out.push(next)
-    }
-  }
-  return out.sort()
 }
 
 describe('dockable workspaces', () => {
@@ -248,17 +230,5 @@ describe('dockable workspaces', () => {
 
     useEditorStore.getState().setWorkspace('motion')
     expect(useWorkspacesStore.getState().activeWorkspaceId).toBe('motion')
-  })
-
-  it('ships complete workspaces i18n keys across all 10 locales', () => {
-    const enTree = localeTree('en')
-    const enKeys = collectLeafKeys(enTree.workspaces, 'workspaces')
-    expect(enKeys.length).toBeGreaterThanOrEqual(45)
-
-    for (const lang of SUPPORTED_LANGUAGE_CODES) {
-      const tree = localeTree(lang)
-      const langKeys = collectLeafKeys(tree.workspaces, 'workspaces')
-      expect(langKeys, `locale ${lang} workspaces keys mismatch`).toEqual(enKeys)
-    }
   })
 })

@@ -6,6 +6,7 @@ import type { TimelineItem } from '@/types/timeline'
 import {
   installTestSessionBridge,
   makeTimelineAudioItem,
+  makeTimelineMedia,
   makeTimelineTrack,
   makeTimelineVideoItem,
   resetTimelineItemsTestState,
@@ -14,25 +15,8 @@ import { useItemsStore } from '../items-store'
 import { useSessionStore } from '../session-store'
 import { computeReplacedClipMediaUpdates, replaceClipMedia } from './replace-media-actions'
 
-function makeMedia(overrides: Partial<MediaMetadata>): MediaMetadata {
-  return {
-    id: 'media-1',
-    storageType: 'workspace',
-    fileName: 'clip.mp4',
-    fileSize: 1024,
-    mimeType: 'video/mp4',
-    duration: 10,
-    width: 1920,
-    height: 1080,
-    fps: 30,
-    codec: 'h264',
-    bitrate: 5_000_000,
-    tags: [],
-    createdAt: 1,
-    updatedAt: 1,
-    ...overrides,
-  }
-}
+const makeMedia = (overrides: Partial<MediaMetadata>): MediaMetadata =>
+  makeTimelineMedia({ fileName: 'clip.mp4', ...overrides })
 
 describe('replace-media-actions extension hooks', () => {
   beforeEach(() => {

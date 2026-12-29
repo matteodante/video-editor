@@ -6,6 +6,7 @@
 
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use wgpu::util::DeviceExt;
 
@@ -56,63 +57,30 @@ impl PuppetRenderer {
         pool: TexturePool,
     ) -> Self {
         let supports_hw_blend = working::blends(device, format);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("puppet-mesh-shader"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, PUPPET_MESH_WGSL)),
-        });
-
+        let module = wgpu_util::wgsl_module(
+            device,
+            "puppet-mesh-shader",
+            working::shader_source(working, PUPPET_MESH_WGSL),
+        );
+        let frag = wgpu::ShaderStages::FRAGMENT;
         let mesh_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("puppet-mesh-bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(PUPPET_UNIFORM_BYTES),
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, frag, false),
+                wgpu_util::bgl_uniform(
+                    1,
+                    wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    Some(PUPPET_UNIFORM_BYTES),
+                ),
             ],
         });
-
         let blend_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("puppet-mesh-blend-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_texture_2d(0, frag, false)],
         });
-
         let unpremul_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("puppet-unpremul-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_texture_2d(0, frag, false)],
         });
 
         let vertex_attrs = [
@@ -232,36 +200,17 @@ impl PuppetRenderer {
                 cache: None,
             });
 
-        let unpremul_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("puppet-unpremul-layout"),
-            bind_group_layouts: &[Some(&unpremul_bgl)],
-            immediate_size: 0,
-        });
-        let unpremul_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("puppet-unpremul"),
-            layout: Some(&unpremul_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_unpremul"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_unpremul"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let unpremul_layout =
+            wgpu_util::single_group_layout(device, "puppet-unpremul-layout", &unpremul_bgl);
+        let unpremul_pipeline = wgpu_util::fullscreen_pipeline(
+            device,
+            "puppet-unpremul",
+            Some(&unpremul_layout),
+            &module,
+            "vs_unpremul",
+            "fs_unpremul",
+            wgpu_util::plain_color_target(format),
+        );
 
         Self {
             format,

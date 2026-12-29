@@ -4,6 +4,8 @@
 //! output transforms, HDR export writes tagged 10-bit HEVC holding the HDR view's codes, and a project without colour
 //! management draws its colours untouched.
 
+mod support;
+
 use editor_color::{Config, ConfigSource, STUDIO_CONFIG, Shaper};
 use editor_core::project::ColorManagement;
 use editor_engine::api::EngineApi;
@@ -18,7 +20,6 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
-use wgpu::util::DeviceExt;
 
 const W: u32 = 64;
 const H: u32 = 36;
@@ -114,82 +115,28 @@ fn gpu_output(
     target: OutputTarget,
 ) -> Vec<[f32; 3]> {
     let width = values.len() as u32;
-    let texels: Vec<f32> = values
-        .iter()
-        .flat_map(|v| [v[0], v[1], v[2], 1.0])
-        .collect();
-    let bytes: Vec<u8> = texels.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let extent = wgpu::Extent3d {
-        width,
-        height: 1,
-        depth_or_array_layers: 1,
-    };
-    let src = gpu.device.create_texture_with_data(
-        &gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some("scene values"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        &bytes,
+    let pixels: Vec<[f32; 4]> = values.iter().map(|v| [v[0], v[1], v[2], 1.0]).collect();
+    let src = support::upload_float_texture(
+        gpu,
+        "scene values",
+        (width, 1),
+        wgpu::TextureFormat::Rgba32Float,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        &pixels,
     );
-    let dst = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("display values"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let row = (width * 16).next_multiple_of(256);
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback"),
-        size: u64::from(row),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let dst = support::make_render_target(
+        &gpu.device,
+        "display values",
+        (width, 1),
+        wgpu::TextureFormat::Rgba32Float,
+    );
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let view = src.create_view(&Default::default());
     kit.to_target(&gpu.device, &gpu.queue, &mut encoder, &view, &dst, target)
         .unwrap();
-    encoder.copy_texture_to_buffer(
-        dst.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(1),
-            },
-        },
-        extent,
-    );
     gpu.queue.submit([encoder.finish()]);
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let data = buffer.slice(..).get_mapped_range().unwrap();
-    let floats: Vec<f32> = data[..(width * 16) as usize]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
-    floats
-        .as_chunks::<4>()
-        .0
-        .iter()
+    support::readback_rgba_f32(gpu, &dst)
+        .into_iter()
         .map(|p| [p[0], p[1], p[2]])
         .collect()
 }
@@ -471,121 +418,6 @@ fn the_engine_refuses_colour_settings_its_config_does_not_hold() {
     assert_eq!(api.project().color_management, Some(aces()));
 }
 
-/// A presenter that reads each delivered slot back as `Rgba16Float` floats.
-struct FloatReadback {
-    slots: Vec<(wgpu::Texture, u64, bool)>,
-    queue: wgpu::Queue,
-}
-
-struct FloatFrame {
-    slot: usize,
-    generation: u64,
-    pixels: Vec<[f32; 3]>,
-}
-
-fn f16_to_f32(lo: u8, hi: u8) -> f32 {
-    let h = u16::from_le_bytes([lo, hi]);
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exp = ((h >> 10) & 0x1f) as i32;
-    let frac = f32::from(h & 0x3ff);
-    sign * match exp {
-        0 => frac * 2f32.powi(-24),
-        31 => f32::INFINITY,
-        _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-    }
-}
-
-impl editor_gpu::viewport::FramePresenter for FloatReadback {
-    type Delivery = FloatFrame;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        wgpu::TextureFormat::Rgba16Float
-    }
-
-    fn size(&self) -> (u32, u32) {
-        (W, H)
-    }
-
-    fn acquire(&mut self) -> Option<editor_gpu::viewport::Target> {
-        let slot = self.slots.iter().position(|s| !s.2)?;
-        let s = &mut self.slots[slot];
-        s.1 += 1;
-        s.2 = true;
-        Some(editor_gpu::viewport::Target {
-            slot,
-            generation: s.1,
-            texture: s.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<FloatFrame, editor_gpu::viewport::PresentError> {
-        let texture = &self.slots[slot].0;
-        let row = (W * 8).next_multiple_of(256);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(row * H),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(H),
-                },
-            },
-            texture.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| editor_gpu::viewport::PresentError(e.to_string()))?;
-        let data = buffer.slice(..).get_mapped_range().unwrap();
-        let mut pixels = Vec::with_capacity((W * H) as usize);
-        for y in 0..H {
-            for x in 0..W {
-                let at = (y * row + x * 8) as usize;
-                pixels.push([0, 2, 4].map(|o| f16_to_f32(data[at + o], data[at + o + 1])));
-            }
-        }
-        Ok(FloatFrame {
-            slot,
-            generation: self.slots[slot].1,
-            pixels,
-        })
-    }
-
-    fn release(
-        &mut self,
-        slot: usize,
-        _generation: u64,
-    ) -> Result<(), editor_gpu::viewport::PresentError> {
-        self.slots[slot].2 = false;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), editor_gpu::viewport::PresentError> {
-        self.slots[slot].2 = false;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.slots.iter().filter(|s| s.2).count()
-    }
-}
-
 #[test]
 fn the_hdr_viewport_shows_the_hdr_views_pq_codes_as_extended_srgb_with_mid_grey_matched() {
     use editor_core::project::Project;
@@ -599,29 +431,8 @@ fn the_hdr_viewport_shows_the_hdr_views_pq_codes_as_extended_srgb_with_mid_grey_
     let white = kit.hdr_white_nits();
     assert!((white - 145.1).abs() < 1.0, "matched SDR white {white}");
 
-    let slots = (0..3)
-        .map(|_| {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("hdr slot"),
-                size: wgpu::Extent3d {
-                    width: W,
-                    height: H,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            (texture, 0, false)
-        })
-        .collect();
-    let presenter = FloatReadback {
-        slots,
-        queue: gpu.queue.clone(),
-    };
+    let presenter =
+        support::ReadbackPresenter::new(&gpu, (W, H), wgpu::TextureFormat::Rgba16Float, 3);
     let (tx, frames) = std::sync::mpsc::channel();
     let playback = Playback::spawn_project(
         gpu,
@@ -655,7 +466,10 @@ fn the_hdr_viewport_shows_the_hdr_views_pq_codes_as_extended_srgb_with_mid_grey_
                 r[0] * relative[0] + r[1] * relative[1] + r[2] * relative[2],
             )
         });
-        let got = frame.frame.pixels[(H / 2 * W + x) as usize];
+        let at = ((H / 2 * W + x) * 8) as usize;
+        let got = [0, 2, 4].map(|o| {
+            support::f16_bytes_to_f32(frame.frame.pixels[at + o], frame.frame.pixels[at + o + 1])
+        });
         for c in 0..3 {
             assert!(
                 (f64::from(got[c]) - want[c]).abs() < 0.02 * want[c].abs().max(1.0),
@@ -979,103 +793,28 @@ fn sdr_extended_shaper_and_named_ocio_input_space_preserve_super_whites() {
     let pool = TexturePool::default();
 
     let upload_f32 = |rgb: [f32; 3]| -> (wgpu::Texture, Picture) {
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cm test f32 src"),
-            size: wgpu::Extent3d {
-                width: 2,
-                height: 2,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let px: [[f32; 4]; 4] = [[rgb[0], rgb[1], rgb[2], 1.0]; 4];
-        let bytes: Vec<u8> = px
-            .iter()
-            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
-            .collect();
-        gpu.queue.write_texture(
-            tex.as_image_copy(),
-            &bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(2 * 16),
-                rows_per_image: Some(2),
-            },
-            tex.size(),
+        let pixels = [[rgb[0], rgb[1], rgb[2], 1.0]; 4];
+        let tex = support::upload_float_texture(
+            &gpu,
+            "cm test f32 src",
+            (2, 2),
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            &pixels,
         );
         let pic = Picture::from_view(tex.create_view(&Default::default()));
         (tex, pic)
     };
 
     let read_f32 = |pic: &Picture| -> [f32; 3] {
-        // Copy rendered texture into a COPY_SRC Rgba32Float target via Compositor or direct blit.
-        let dst = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cm test f32 read"),
-            size: wgpu::Extent3d {
-                width: 2,
-                height: 2,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let comp = editor_gpu::compositing::Compositor::new(
-            &gpu.device,
+        let px = support::readback_picture_f32(
+            &gpu,
+            pic,
+            (2, 2),
             wgpu::TextureFormat::Rgba32Float,
             editor_gpu::working::WorkingFormat::Float32,
-        );
-        let placement = editor_gpu::compositing::LayerPlacement {
-            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-            media: [0.0, 0.0, 2.0, 2.0],
-            viewport: [0.0, 0.0, 2.0, 2.0],
-            opacity: 1.0,
-            blend_mode: 0,
-            rounded: None,
-            mip_level: 0,
-            feather: [0.0; 4],
-            masks: Default::default(),
-        };
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        comp.encode_picture(&gpu.device, &mut enc, &dst, &[(placement, pic)]);
-        let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cm test readback"),
-            size: 256 * 2,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            dst.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(2),
-                },
-            },
-            dst.size(),
-        );
-        gpu.queue.submit([enc.finish()]);
-        let slice = buf.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        [
-            f32::from_le_bytes(data[0..4].try_into().unwrap()),
-            f32::from_le_bytes(data[4..8].try_into().unwrap()),
-            f32::from_le_bytes(data[8..12].try_into().unwrap()),
-        ]
+        )[0];
+        [px[0], px[1], px[2]]
     };
 
     // 1. SDR input shaper [-0.1, 1.1] preserves float32 super-whites without clipping at [0, 1].
@@ -1157,29 +896,7 @@ fn missing_ocio_config_falls_back_to_unmanaged_playback_with_warning() {
     let parsed = Project::parse(&doc).expect("valid local .ocio path syntax parses");
 
     let gpu = Gpu::new(false).expect("GPU");
-    let slots = (0..3)
-        .map(|_| {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("fallback slot"),
-                size: wgpu::Extent3d {
-                    width: W,
-                    height: H,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            (texture, 0, false)
-        })
-        .collect();
-    let presenter = FloatReadback {
-        slots,
-        queue: gpu.queue.clone(),
-    };
+    let presenter = support::SlotPresenter::new(&gpu, (W, H), wgpu::TextureFormat::Rgba16Float, 3);
     let (tx, rx) = mpsc::channel();
     let playback = Playback::spawn_project(
         gpu,
@@ -1211,7 +928,7 @@ fn missing_ocio_config_falls_back_to_unmanaged_playback_with_warning() {
         .expect("fallback unmanaged frame must render");
     assert_eq!(delivered.n, 0);
     assert!(playback.failure().is_none());
-    playback.release(delivered.frame.slot, delivered.frame.generation);
+    playback.release(delivered.frame.0, delivered.frame.1);
 }
 
 #[test]

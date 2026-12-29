@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { EditorCommand } from '@editor/host-bridge'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { ShapeItem, TimelineItem, VideoItem } from '@/types/timeline'
 import {
-  installTestSessionBridge,
   makeTimelineTrack,
   makeTimelineVideoItem,
+  openRecordedTestSession,
 } from '@/features/timeline/test-helpers'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
@@ -45,18 +45,7 @@ function expansionLane(itemId: string): ItemKeyframes {
 
 /** Seed the stores, open the in-memory session, and record every command it receives. */
 async function openSession(items: TimelineItem[], keyframes: ItemKeyframes[] = []) {
-  useItemsStore.getState().setItems(items)
-  useKeyframesStore.getState().setKeyframes(keyframes)
-  installTestSessionBridge()
-  const bridge = window.editorHost!.session!
-  const sent: EditorCommand[] = []
-  const original = bridge.applyCommand.bind(bridge)
-  vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, base, media) => {
-    sent.push(typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command)
-    return original(command, base, media)
-  })
-  await useSessionStore.getState().flush()
-  return sent
+  return (await openRecordedTestSession(items, keyframes)).sent
 }
 
 /** The commands a step sent, after the session settles. */

@@ -4,15 +4,16 @@
 // timeline mouse drag & edge trim, Color workspace real grade edits, Motion aspect swap,
 // workspace tab round-trips, full-frame Live/Offline/Export coherence, and reload verification.
 // Usage: node desktop/scripts/e2e-full-ui-workflow.mjs [--out-dir <dir>]
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  escapeCancelMouseDrag,
   getElementRect,
   getItemFromSession,
   mouseDrag,
   parseArgs,
+  readGizmo3dAxisMidpoint,
   readPropertyInput,
   readPropertySlider,
 } from './e2e-cdp-utils.mjs'
@@ -21,7 +22,6 @@ import {
   findEditorCli,
   measurePreviewViewport,
   openProjectFromDashboard,
-  readLiveLogEvents,
   sleep,
   waitFor,
   waitForEditorReady,
@@ -33,7 +33,6 @@ import {
   assertColorExpectations,
   assertFullFrameParity as assertFullFrameClose,
   assertWorkspaceTab,
-  bt709Source,
   captureDirectPreviewPng,
   captureLiveViewportPng,
   cleanupScratchDir,
@@ -44,8 +43,10 @@ import {
   gizmoMovePoint,
   compareFrameParity,
   comparePngFullFrame,
+  dumpLiveLogOnError,
   exportAndExtractFrames,
-  findFfmpeg,
+  finalizeCleanHostReport,
+  generateQuadrantsClip,
   getLiveSessionProject,
   samplePngRegions,
   saveAndWaitRevision,
@@ -56,35 +57,6 @@ import {
 const PROJECT_ID = 'e2e-full-ui-workflow'
 const CMD_MOD = process.platform === 'darwin' ? 4 : 2
 const ALT_MOD = 1
-
-function generateQuadrantsClip(scratchDir) {
-  const ffmpeg = findFfmpeg()
-  if (!ffmpeg) {
-    throw new Error('Missing ffmpeg binary required for full UI workflow E2E')
-  }
-  const quadPath = path.join(scratchDir, 'quadrants.mp4')
-  execFileSync(
-    ffmpeg,
-    [
-      '-y',
-      '-f', 'lavfi', '-i', bt709Source('color=c=0xe62020:s=320x180:r=30:d=5'),
-      '-f', 'lavfi', '-i', bt709Source('color=c=0x20c820:s=320x180:r=30:d=5'),
-      '-f', 'lavfi', '-i', bt709Source('color=c=0x2040e6:s=320x180:r=30:d=5'),
-      '-f', 'lavfi', '-i', bt709Source('color=c=0xe6d020:s=320x180:r=30:d=5'),
-      '-filter_complex', '[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[v]',
-      '-map', '[v]',
-      '-c:v', 'libx264',
-      '-crf', '10',
-      '-pix_fmt', 'yuv420p',
-      '-colorspace', 'bt709',
-      '-color_primaries', 'bt709',
-      '-color_trc', 'bt709',
-      quadPath,
-    ],
-    { stdio: 'pipe' },
-  )
-  return quadPath
-}
 
 function buildWorkflowProject(quadPath) {
   const now = Date.now()
@@ -374,36 +346,7 @@ async function main() {
 
         // 1c-esc. Esc-cancelled 2D gizmo drag while mouse button is STILL DOWN must revert AND keep selection!
         const gizmoBeforeEsc = await gizmoMovePoint(cdp, 'Edit gizmo border pre-esc')
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: gizmoBeforeEsc.x, y: gizmoBeforeEsc.y, buttons: 0 })
-        await sleep(30)
-        await cdp.send('Input.dispatchMouseEvent', {
-          type: 'mousePressed',
-          x: gizmoBeforeEsc.x,
-          y: gizmoBeforeEsc.y,
-          button: 'left',
-          clickCount: 1,
-          buttons: 1,
-        })
-        await sleep(40)
-        await cdp.send('Input.dispatchMouseEvent', {
-          type: 'mouseMoved',
-          x: gizmoBeforeEsc.x + 75,
-          y: gizmoBeforeEsc.y + 40,
-          button: 'left',
-          buttons: 1,
-        })
-        await sleep(60)
-        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
-        await sleep(220)
-        await cdp.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased',
-          x: gizmoBeforeEsc.x + 75,
-          y: gizmoBeforeEsc.y + 40,
-          button: 'left',
-          clickCount: 1,
-          buttons: 0,
-        })
-        await sleep(200)
+        await escapeCancelMouseDrag(cdp, gizmoBeforeEsc.x, gizmoBeforeEsc.y, 75, 40, { afterEscMs: 220, afterReleaseMs: 200 })
         const pipAfterEsc = await getItemFromSession(cdp, 'clip-pip')
         const stillSelectedAfterEsc = await cdp.evalValue(`Boolean(document.querySelector('[data-gizmo="border"]'))`)
         if (!stillSelectedAfterEsc) {
@@ -516,16 +459,7 @@ async function main() {
 
         // 3D Esc-cancel keeps selection & leaves revision unchanged
         const revBefore3dEsc = await cdp.evalValue(`window.editorHost.session.revision()`)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxis3d.x, y: xAxis3d.y, buttons: 0 })
-        await sleep(20)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAxis3d.x, y: xAxis3d.y, button: 'left', clickCount: 1, buttons: 1 })
-        await sleep(30)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxis3d.x + 70, y: xAxis3d.y, button: 'left', buttons: 1 })
-        await sleep(40)
-        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
-        await sleep(180)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAxis3d.x + 70, y: xAxis3d.y, button: 'left', clickCount: 1, buttons: 0 })
-        await sleep(180)
+        await escapeCancelMouseDrag(cdp, xAxis3d.x, xAxis3d.y, 70, 0)
         const revAfter3dEsc = await cdp.evalValue(`window.editorHost.session.revision()`)
         const still3dAfterEsc = await cdp.evalValue(`Boolean(document.querySelector('[data-testid="viewport-gizmo-3d"]'))`)
         if (!still3dAfterEsc || revAfter3dEsc !== revBefore3dEsc) {
@@ -559,16 +493,7 @@ async function main() {
           const r = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin post-mid-drag-space')
           return r.x < originBeforeMidDragExt.x - 40 ? r : null
         })
-        const yAxisAfterSpace = await waitFor('3D gizmo Y after Space', () =>
-          cdp.evalValue(`(() => {
-            const ln = document.querySelector('[data-testid="gizmo3d-translate-y"] line');
-            const svg = ln?.closest('svg')?.getBoundingClientRect();
-            if (!ln || !svg) return null;
-            const x = svg.left + (Number(ln.getAttribute('x1')) + Number(ln.getAttribute('x2'))) / 2;
-            const y = svg.top + (Number(ln.getAttribute('y1')) + Number(ln.getAttribute('y2'))) / 2;
-            return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-          })()`),
-        )
+        const yAxisAfterSpace = await readGizmo3dAxisMidpoint(cdp, 'y', '3D gizmo Y after Space')
         await mouseDrag(cdp, yAxisAfterSpace.x, yAxisAfterSpace.y, yAxisAfterSpace.x, yAxisAfterSpace.y + 55, 6)
         await waitFor('Y-only drag after Space preserved mid-drag external X=-100', async () => {
           const item = await getItemFromSession(cdp, 'clip-3d')
@@ -584,27 +509,15 @@ async function main() {
           return item && Math.abs(item.transform3d?.position?.[0] ?? 999) < 0.5 ? item : null
         })
         await sleep(140)
-        const xAxisForEscExt = await waitFor('3D gizmo X for Esc mid-drag ext', () =>
-          cdp.evalValue(`(() => {
-            const ln = document.querySelector('[data-testid="gizmo3d-translate-x"] line');
-            const svg = ln?.closest('svg')?.getBoundingClientRect();
-            if (!ln || !svg) return null;
-            const x = svg.left + (Number(ln.getAttribute('x1')) + Number(ln.getAttribute('x2'))) / 2;
-            const y = svg.top + (Number(ln.getAttribute('y1')) + Number(ln.getAttribute('y2'))) / 2;
-            return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-          })()`),
-        )
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxisForEscExt.x, y: xAxisForEscExt.y, buttons: 0 })
-        await sleep(20)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAxisForEscExt.x, y: xAxisForEscExt.y, button: 'left', clickCount: 1, buttons: 1 })
-        await sleep(30)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAxisForEscExt.x + 55, y: xAxisForEscExt.y, button: 'left', buttons: 1 })
-        await sleep(40)
-        await cdp.evalValue(`window.__m3Dispatch({ op: 'setTransform3d', item_id: 'clip-3d', patch: { position: [-100, 0, 0] } })`)
-        await sleep(60)
-        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
-        await sleep(60)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAxisForEscExt.x + 55, y: xAxisForEscExt.y, button: 'left', clickCount: 1, buttons: 0 })
+        const xAxisForEscExt = await readGizmo3dAxisMidpoint(cdp, 'x', '3D gizmo X for Esc mid-drag ext')
+        await escapeCancelMouseDrag(cdp, xAxisForEscExt.x, xAxisForEscExt.y, 55, 0, {
+          midDrag: async () => {
+            await cdp.evalValue(`window.__m3Dispatch({ op: 'setTransform3d', item_id: 'clip-3d', patch: { position: [-100, 0, 0] } })`)
+            await sleep(60)
+          },
+          afterEscMs: 60,
+          afterReleaseMs: 0,
+        })
         await waitFor('3D gizmo origin immediately synced to mid-drag external position -100 after Esc', async () => {
           const r = await getElementRect(cdp, '[data-testid="gizmo3d-origin"]', '3D gizmo origin post-mid-drag-esc')
           return r.x < originBeforeMidDragExt.x - 40 ? r : null
@@ -965,41 +878,9 @@ async function main() {
       },
     })
 
-    const liveLogPath = path.join(userDataDir, 'logs', 'live.jsonl')
-    const events = readLiveLogEvents(liveLogPath)
-    const commandErrors = events.filter((e) => e.ev === 'command.error')
-    const producerFails = events.filter((e) => e.ev === 'producer_fail')
-
-    const cleanHost =
-      session.exitCode === 0 &&
-      !session.leaked &&
-      session.windowErrorsCount === 0 &&
-      session.exceptions.length === 0 &&
-      commandErrors.length === 0 &&
-      producerFails.length === 0
-
-    const summary = {
-      passed: Boolean(cleanHost),
-      cleanHost,
-      commandErrorCount: commandErrors.length,
-      producerFailCount: producerFails.length,
-      leaked: session.leaked,
-      exitCode: session.exitCode,
-      ...session.result,
-    }
-    fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2))
-    console.log(JSON.stringify(summary, null, 2))
-    if (!summary.passed) {
-      if (commandErrors.length > 0) console.error('commandErrors:', commandErrors)
-      if (producerFails.length > 0) console.error('producerFails:', producerFails)
-      process.exitCode = 1
-    }
+    finalizeCleanHostReport({ outDir, userDataDir, session })
   } catch (err) {
-    const liveLogPath = path.join(scratchDir, 'user-data', 'logs', 'live.jsonl')
-    if (fs.existsSync(liveLogPath)) {
-      fs.copyFileSync(liveLogPath, path.join(outDir, 'live.jsonl'))
-      console.error('--- live.jsonl tail ---\n' + fs.readFileSync(liveLogPath, 'utf8').slice(-3000))
-    }
+    dumpLiveLogOnError(scratchDir, outDir, 3000)
     throw err
   } finally {
     cleanupScratchDir(scratchDir)

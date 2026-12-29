@@ -5,6 +5,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::puppet::{
     BezierWarpSpec, LiquifyBrush, LiquifySpec, LiquifyStroke, MeshWarpGrid, PuppetArapSolver,
     PuppetMesh, PuppetMeshConfig, PuppetPin, bake_liquify_field, triangulate_rgba_silhouette,
@@ -17,90 +19,7 @@ use editor_gpu::effects::puppet::PuppetRenderOptions;
 use editor_gpu::pool::TexturePool;
 use editor_gpu::working::{self, WorkingFormat};
 use std::time::Instant;
-
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
-
-fn readback_rgba_f32(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let w = texture.width();
-    let h = texture.height();
-    let bpp = match texture.format() {
-        wgpu::TextureFormat::Rgba16Float => 8u32,
-        wgpu::TextureFormat::Rgba32Float => 16u32,
-        other => panic!("unsupported readback format {other:?}"),
-    };
-    let row_bytes = (w * bpp) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("puppet_warp readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            if bpp == 8 {
-                let at = y * padded + x * 8;
-                let ch = |c: usize| {
-                    let bits = u16::from_le_bytes([mapped[at + c * 2], mapped[at + c * 2 + 1]]);
-                    f16_to_f32(bits)
-                };
-                out.push([ch(0), ch(1), ch(2), ch(3)]);
-            } else {
-                let at = y * padded + x * 16;
-                let ch = |c: usize| {
-                    f32::from_le_bytes(mapped[at + c * 4..at + c * 4 + 4].try_into().unwrap())
-                };
-                out.push([ch(0), ch(1), ch(2), ch(3)]);
-            }
-        }
-    }
-    out
-}
+use support::readback_rgba_f32;
 
 fn rgba_f32_to_u8(pixels: &[[f32; 4]]) -> Vec<u8> {
     let mut out = Vec::with_capacity(pixels.len() * 4);

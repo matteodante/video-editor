@@ -1,4 +1,4 @@
-use super::{FramePresenter, PresentError, Ring, SharedFrame, Target};
+use super::{PresentError, SharedSlot};
 use std::mem::ManuallyDrop;
 use wgpu_hal::api::Dx12;
 use windows::Win32::Foundation::{
@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
 
-struct Slot {
+pub struct Slot {
     resource: ManuallyDrop<ID3D12Resource>,
     texture: ManuallyDrop<wgpu::Texture>,
     handle: HANDLE,
@@ -37,58 +37,27 @@ impl Drop for Slot {
     }
 }
 
-pub struct SharedTexturePresenter {
-    slots: Vec<Slot>,
-    ring: Ring,
-    format: wgpu::TextureFormat,
-    size: (u32, u32),
-    _device: wgpu::Device,
-}
-
-impl Drop for SharedTexturePresenter {
-    fn drop(&mut self) {
-        self.slots.clear();
-    }
-}
-
-impl SharedTexturePresenter {
-    pub fn new(
+impl SharedSlot for Slot {
+    fn create(
         device: &wgpu::Device,
         size: (u32, u32),
         format: wgpu::TextureFormat,
-        slots: usize,
     ) -> Result<Self, PresentError> {
-        if slots == 0 || size.0 == 0 || size.1 == 0 {
-            return Err(PresentError(
-                "a presenter needs at least one slot of at least 1x1".into(),
-            ));
-        }
-        let made = (0..slots)
-            .map(|_| slot(device, size, format))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
-            slots: made,
-            ring: Ring::new(slots),
-            format,
-            size,
-            _device: device.clone(),
-        })
+        slot(device, size, format)
     }
 
-    pub fn electron_pixel_format(&self) -> &'static str {
-        match self.format {
-            wgpu::TextureFormat::Rgba16Float => "rgbaf16",
-            _ => "bgra",
-        }
+    fn texture(&self) -> wgpu::Texture {
+        (*self.texture).clone()
+    }
+
+    fn handle(&self) -> [u8; size_of::<usize>()] {
+        (self.handle.0 as usize).to_ne_bytes()
     }
 
     /// Raw NT handle values in ring order (`u32` truncated only within a 32-bit handle index; NT kernel handles on
     /// Windows always fit in 32 bits), duplicated across processes via [`SurfaceTable::lookup_from_pid`].
-    pub fn surface_ids(&self) -> Vec<u32> {
-        self.slots
-            .iter()
-            .map(|s| s.handle.0 as usize as u32)
-            .collect()
+    fn surface_id(&self) -> u32 {
+        self.handle.0 as usize as u32
     }
 }
 
@@ -177,59 +146,6 @@ impl SurfaceTable {
 impl Drop for SurfaceTable {
     fn drop(&mut self) {
         self.clear();
-    }
-}
-
-impl FramePresenter for SharedTexturePresenter {
-    type Delivery = SharedFrame;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        self.format
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let (slot, generation) = self.ring.acquire()?;
-        Some(Target {
-            slot,
-            generation,
-            texture: (*self.slots[slot].texture).clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        device: &wgpu::Device,
-        slot: usize,
-        after: wgpu::SubmissionIndex,
-    ) -> Result<SharedFrame, PresentError> {
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(after),
-                timeout: None,
-            })
-            .map_err(|e| PresentError(format!("waiting for the frame's GPU work: {e}")))?;
-        self.ring.deliver(slot)?;
-        Ok(SharedFrame {
-            slot,
-            generation: self.ring.generation(slot),
-            handle: (self.slots[slot].handle.0 as usize).to_ne_bytes(),
-        })
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        self.ring.release(slot, generation)
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.ring.cancel(slot)
-    }
-
-    fn held(&self) -> usize {
-        self.ring.held()
     }
 }
 
@@ -334,6 +250,7 @@ fn slot(
 mod tests {
     use super::*;
     use crate::device::Gpu;
+    use crate::viewport::SharedTexturePresenter;
 
     #[test]
     fn dx12_surface_table_duplicates_handles_for_same_process() {

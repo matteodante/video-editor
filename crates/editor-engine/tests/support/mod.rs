@@ -2,7 +2,10 @@
 //! system font, so a result is the same on every machine), text laid out and painted as a text layer draws it, the
 //! paint rendered by the GPU text painter and read back, and golden images compared as `visual_golden.rs` compares
 //! them. Each test binary uses part of it.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
+
+pub mod gpu;
+pub use gpu::*;
 
 use editor_core::compose::TextFrame;
 use editor_core::text::{Font, HAlign, Span, TextStyle, VAlign, layout};
@@ -167,48 +170,7 @@ pub fn render(paints: &[TextPaint], (width, height): (u32, u32), background: [u8
             (width, height),
         )
         .expect("paint on the GPU");
-    let row = (width * 4).div_ceil(256) * 256;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("text golden readback"),
-        size: u64::from(row * height),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: picture.level(0).texture(),
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(height),
-            },
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
-    gpu.queue.submit([encoder.finish()]);
-    let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let data = slice.get_mapped_range().expect("range").to_vec();
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        let at = (y * row) as usize;
-        rgba.extend_from_slice(&data[at..at + (width * 4) as usize]);
-    }
-    rgba
+    gpu::readback_rgba8(&gpu, picture.level(0).texture())
 }
 
 pub fn pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {

@@ -2,7 +2,16 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runtimeEnv, sleep, waitFor } from './e2e-smoke.mjs'
+import { seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
+import {
+  measurePreviewViewport,
+  readLiveLogEvents,
+  runtimeEnv,
+  sleep,
+  waitFor,
+} from './e2e-smoke.mjs'
+
+export { seedSimpleWorkspace }
 
 export const SAMPLE_GRID = [
   [0.15, 0.15], [0.325, 0.15], [0.5, 0.15], [0.675, 0.15], [0.85, 0.15],
@@ -16,6 +25,109 @@ export const SAMPLE_GRID = [
 // Generate RGB first so the numeric oracle and the file use the same matrix.
 export function bt709Source(filter) {
   return `${filter},format=rgb24,scale=out_color_matrix=bt709,format=yuv420p`
+}
+
+export function generateQuadrantsClip(scratchDir, { durationSec = 5, fileName = 'quadrants.mp4' } = {}) {
+  const ffmpeg = findFfmpeg()
+  if (!ffmpeg) {
+    throw new Error('Missing ffmpeg binary required to synthesize deterministic quadrants video')
+  }
+  const quadPath = path.join(scratchDir, fileName)
+  execFileSync(
+    ffmpeg,
+    [
+      '-y',
+      '-f', 'lavfi', '-i', bt709Source(`color=c=0xe62020:s=320x180:r=30:d=${durationSec}`),
+      '-f', 'lavfi', '-i', bt709Source(`color=c=0x20c820:s=320x180:r=30:d=${durationSec}`),
+      '-f', 'lavfi', '-i', bt709Source(`color=c=0x2040e6:s=320x180:r=30:d=${durationSec}`),
+      '-f', 'lavfi', '-i', bt709Source(`color=c=0xe6d020:s=320x180:r=30:d=${durationSec}`),
+      '-filter_complex', '[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[v]',
+      '-map', '[v]',
+      '-c:v', 'libx264',
+      '-crf', '10',
+      '-pix_fmt', 'yuv420p',
+      '-colorspace', 'bt709',
+      '-color_primaries', 'bt709',
+      '-color_trc', 'bt709',
+      quadPath,
+    ],
+    { stdio: 'pipe' },
+  )
+  return quadPath
+}
+
+export async function assertLiveAndDirectRegions(cdp, expectations, label) {
+  await waitFor(`${label}: preview viewport painted`, async () => {
+    const vp = await measurePreviewViewport(cdp)
+    return vp && vp.width >= 32 && vp.height >= 32 && vp.nonBlackPct >= 20 ? vp : null
+  }, 5000)
+  await sleep(120)
+  const directRes = await waitFor(`${label}: presented pixels`, async () => {
+    const directBuf = await captureDirectPreviewPng(cdp)
+    return assertColorExpectations(
+      await samplePngRegions(cdp, directBuf, expectations),
+      expectations,
+      `${label} direct-webgpu`,
+    )
+  }, 5000)
+  const { pngBuffer: liveBuf, rect } = await captureLiveViewportPng(cdp)
+  const viewportExpectations = expectations.map((e) => {
+    if (!e.rgb) return e
+    const luma = 0.2126 * e.rgb[0] + 0.7152 * e.rgb[1] + 0.0722 * e.rgb[2]
+    return {
+      name: e.name,
+      u: e.u,
+      v: e.v,
+      radius: e.radius,
+      minLuma: Math.max(0, Number((luma - 0.12).toFixed(4))),
+      maxLuma: Math.min(1, Number((luma + 0.12).toFixed(4))),
+    }
+  })
+  const liveRes = assertColorExpectations(
+    await samplePngRegions(cdp, liveBuf, viewportExpectations),
+    viewportExpectations,
+    `${label} live-viewport`,
+  )
+  return { direct: directRes.regions, live: liveRes.regions, rect }
+}
+
+export function finalizeCleanHostReport({ outDir, userDataDir, session }) {
+  const liveLogPath = path.join(userDataDir, 'logs', 'live.jsonl')
+  const events = readLiveLogEvents(liveLogPath)
+  const commandErrors = events.filter((e) => e.ev === 'command.error')
+  const producerFails = events.filter((e) => e.ev === 'producer_fail')
+  const cleanHost =
+    session.exitCode === 0 &&
+    !session.leaked &&
+    session.windowErrorsCount === 0 &&
+    session.exceptions.length === 0 &&
+    commandErrors.length === 0 &&
+    producerFails.length === 0
+  const summary = {
+    passed: Boolean(cleanHost),
+    cleanHost,
+    commandErrorCount: commandErrors.length,
+    producerFailCount: producerFails.length,
+    leaked: session.leaked,
+    exitCode: session.exitCode,
+    ...session.result,
+  }
+  fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2))
+  console.log(JSON.stringify(summary, null, 2))
+  if (!summary.passed) {
+    if (commandErrors.length > 0) console.error('commandErrors:', commandErrors)
+    if (producerFails.length > 0) console.error('producerFails:', producerFails)
+    process.exitCode = 1
+  }
+  return summary
+}
+
+export function dumpLiveLogOnError(scratchDir, outDir, tailBytes = 4000) {
+  const liveLogPath = path.join(scratchDir, 'user-data', 'logs', 'live.jsonl')
+  if (fs.existsSync(liveLogPath)) {
+    fs.copyFileSync(liveLogPath, path.join(outDir, 'live.jsonl'))
+    console.error('--- live.jsonl tail ---\n' + fs.readFileSync(liveLogPath, 'utf8').slice(-tailBytes))
+  }
 }
 
 export function findFfmpeg() {
@@ -1026,60 +1138,6 @@ export async function compareFrameParity({
     directGrid,
     refGrid,
   }
-}
-
-export function seedSimpleWorkspace(workspaceDir, projectDoc, mediaEntries) {
-  const now = Date.now()
-  const projDir = path.join(workspaceDir, 'projects', projectDoc.id)
-  fs.mkdirSync(projDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify(
-      {
-        version: '1.0',
-        updatedAt: now,
-        projects: [{ id: projectDoc.id, name: projectDoc.name, updatedAt: now }],
-      },
-      null,
-      2,
-    ),
-  )
-  for (const entry of mediaEntries) {
-    const stat = fs.statSync(entry.filePath)
-    const mediaDir = path.join(workspaceDir, 'media', entry.id)
-    fs.mkdirSync(mediaDir, { recursive: true })
-    fs.writeFileSync(
-      path.join(mediaDir, 'metadata.json'),
-      JSON.stringify(
-        {
-          id: entry.id,
-          storageType: 'path',
-          filePath: entry.filePath,
-          fileName: entry.fileName,
-          fileSize: stat.size,
-          mimeType: entry.mimeType ?? 'video/mp4',
-          duration: entry.duration ?? 3,
-          width: entry.width ?? 256,
-          height: entry.height ?? 144,
-          fps: entry.fps ?? 30,
-          frameRateIsConstant: true,
-          createdAt: now,
-          updatedAt: now,
-        },
-        null,
-        2,
-      ),
-    )
-  }
-  fs.writeFileSync(
-    path.join(projDir, 'media-links.json'),
-    JSON.stringify(
-      { version: '1.0', mediaIds: mediaEntries.map((e) => ({ id: e.id, addedAt: now })) },
-      null,
-      2,
-    ),
-  )
-  fs.writeFileSync(path.join(projDir, 'project.json'), JSON.stringify(projectDoc, null, 2))
 }
 
 export function extractStereoPcmF32(mp4Path, sampleRate = 48000) {

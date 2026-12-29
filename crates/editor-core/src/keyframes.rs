@@ -424,7 +424,7 @@ const GL5_WEIGHTS: [f64; 5] = [
 ];
 const SPATIAL_LUT_SEGMENTS: usize = 64;
 
-struct SpatialBezier {
+pub(crate) struct SpatialBezier {
     p0: [f64; 2],
     c1: [f64; 2],
     c2: [f64; 2],
@@ -433,7 +433,7 @@ struct SpatialBezier {
 }
 
 impl SpatialBezier {
-    fn new(p0: [f64; 2], c1: [f64; 2], c2: [f64; 2], p3: [f64; 2]) -> Self {
+    pub(crate) fn new(p0: [f64; 2], c1: [f64; 2], c2: [f64; 2], p3: [f64; 2]) -> Self {
         let mut s = Self {
             p0,
             c1,
@@ -452,21 +452,18 @@ impl SpatialBezier {
         s
     }
 
-    fn total_length(&self) -> f64 {
+    pub(crate) fn total_length(&self) -> f64 {
         self.cum_s[SPATIAL_LUT_SEGMENTS]
     }
 
     fn speed(&self, u: f64) -> f64 {
         let inv = 1.0 - u;
-        let w0 = 3.0 * inv * inv;
-        let w1 = 6.0 * inv * u;
-        let w2 = 3.0 * u * u;
-        let dx = w0 * (self.c1[0] - self.p0[0])
-            + w1 * (self.c2[0] - self.c1[0])
-            + w2 * (self.p3[0] - self.c2[0]);
-        let dy = w0 * (self.c1[1] - self.p0[1])
-            + w1 * (self.c2[1] - self.c1[1])
-            + w2 * (self.p3[1] - self.c2[1]);
+        let (w0, w1, w2) = (3.0 * inv * inv, 6.0 * inv * u, 3.0 * u * u);
+        let [dx, dy] = [0, 1].map(|k| {
+            w0 * (self.c1[k] - self.p0[k])
+                + w1 * (self.c2[k] - self.c1[k])
+                + w2 * (self.p3[k] - self.c2[k])
+        });
         dx.hypot(dy)
     }
 
@@ -492,6 +489,16 @@ impl SpatialBezier {
     }
 
     fn parameter_at_arc_fraction(&self, p: f64) -> f64 {
+        self.parameter_at_arc_fraction_tol(p, 16, 1e-9, 1e-12)
+    }
+
+    pub(crate) fn parameter_at_arc_fraction_tol(
+        &self,
+        p: f64,
+        max_iters: usize,
+        err_tol: f64,
+        bracket_tol: f64,
+    ) -> f64 {
         let total = self.total_length();
         if total <= f64::EPSILON || p <= 0.0 {
             return 0.0;
@@ -500,17 +507,11 @@ impl SpatialBezier {
             return 1.0;
         }
         let target = p * total;
-        // Binary search cumulative LUT for segment i with cum_s[i] <= target <= cum_s[i + 1].
-        let mut lo_i = 0usize;
-        let mut hi_i = SPATIAL_LUT_SEGMENTS;
-        while lo_i + 1 < hi_i {
-            let mid = (lo_i + hi_i) / 2;
-            if self.cum_s[mid] <= target {
-                lo_i = mid;
-            } else {
-                hi_i = mid;
-            }
-        }
+        let lo_i = self
+            .cum_s
+            .partition_point(|&s| s <= target)
+            .saturating_sub(1)
+            .min(SPATIAL_LUT_SEGMENTS - 1);
         let inv_n = 1.0 / SPATIAL_LUT_SEGMENTS as f64;
         let seg_start = lo_i as f64 * inv_n;
         let mut lo = seg_start;
@@ -522,10 +523,10 @@ impl SpatialBezier {
         }
         let local_target = target - s0;
         let mut u = lo + (local_target / seg_len) * (hi - lo);
-        for _ in 0..16 {
+        for _ in 0..max_iters {
             let s = self.segment_arc_length(seg_start, u);
             let err = s - local_target;
-            if err.abs() <= 1e-9 * total.max(1.0) {
+            if err.abs() <= err_tol * total.max(1.0) {
                 break;
             }
             if err < 0.0 {
@@ -533,7 +534,7 @@ impl SpatialBezier {
             } else {
                 hi = u;
             }
-            if hi - lo < 1e-12 {
+            if hi - lo < bracket_tol {
                 u = 0.5 * (lo + hi);
                 break;
             }
@@ -553,7 +554,7 @@ impl SpatialBezier {
     }
 }
 
-fn temporal_timing(
+pub(crate) fn temporal_timing(
     prev: &UnifiedKeyframe,
     next: &UnifiedKeyframe,
     progress: f64,

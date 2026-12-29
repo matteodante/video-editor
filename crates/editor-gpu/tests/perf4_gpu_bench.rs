@@ -6,12 +6,15 @@
 //! Run serialized via `./scripts/heavy.sh --`:
 //! `cargo test --manifest-path video-editor/Cargo.toml --release -p editor-gpu --test perf4_gpu_bench -- --ignored --nocapture`
 
+mod support;
+
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture, blend_index};
 use editor_gpu::device::Gpu;
 use editor_gpu::effect_chain::{ChainPass, EffectChain};
 use editor_gpu::pool::TexturePool;
 use editor_gpu::working::WorkingFormat;
 use std::time::Instant;
+use support::identity_placement as whole;
 
 fn words(vals: &[f32]) -> Vec<u8> {
     vals.iter().flat_map(|v| v.to_le_bytes()).collect()
@@ -92,20 +95,6 @@ fn upload_rgba16f(gpu: &Gpu, w: u32, h: u32, seed: u64) -> (wgpu::Texture, Pictu
     );
     let pic = Picture::from_view(tex.create_view(&Default::default()));
     (tex, pic)
-}
-
-fn whole(size: (u32, u32)) -> LayerPlacement {
-    LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, size.0 as f32, size.1 as f32],
-        viewport: [0.0, 0.0, size.0 as f32, size.1 as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    }
 }
 
 fn measure_effect(

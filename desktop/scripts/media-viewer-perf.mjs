@@ -32,7 +32,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { getFreePort as freePort } from './e2e-cdp-utils.mjs'
+import { CdpClient, readLiveLogEvents as liveEvents } from './cdp-client.mjs'
+import { getFreePort as freePort, sleep, waitFor } from './e2e-cdp-utils.mjs'
 import { hiddenWindowArgs } from './e2e-smoke.mjs'
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, '..')
@@ -87,23 +88,6 @@ function parseArgs(argv) {
   opts.drags ??= opts.quick ? 1 : 3
   opts.dragSeconds ??= opts.quick ? 3 : 10
   return opts
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
-async function waitFor(label, fn, timeoutMs = 30000, intervalMs = 100) {
-  const deadline = Date.now() + timeoutMs
-  let lastErr = null
-  while (Date.now() < deadline) {
-    try {
-      const value = await fn()
-      if (value) return value
-    } catch (err) {
-      lastErr = err
-    }
-    await sleep(intervalMs)
-  }
-  throw new Error(`timed out waiting for ${label}${lastErr ? ` (${lastErr.message})` : ''}`)
 }
 
 function electronExe() {
@@ -174,92 +158,8 @@ const stats = (values) => {
 
 const round1 = (v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v)
 
-class CDP {
-  constructor(wsUrl) {
-    this.ws = new WebSocket(wsUrl)
-    this.nextId = 1
-    this.pending = new Map()
-    this.exceptions = []
-    this.ready = new Promise((resolve, reject) => {
-      this.ws.addEventListener('open', resolve, { once: true })
-      this.ws.addEventListener('error', reject, { once: true })
-    })
-    this.ws.addEventListener('message', (event) => {
-      let msg
-      try {
-        msg = JSON.parse(String(event.data))
-      } catch {
-        return
-      }
-      if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
-        const entry = this.pending.get(msg.id)
-        this.pending.delete(msg.id)
-        if (msg.error) entry.reject(new Error(`${entry.method}: ${msg.error.message}`))
-        else entry.resolve(msg.result ?? {})
-      } else if (msg.method === 'Runtime.exceptionThrown') {
-        this.exceptions.push(msg.params?.exceptionDetails?.exception?.description ?? msg.params?.exceptionDetails?.text)
-      }
-    })
-  }
-
-  send(method, params = {}, timeoutMs = 60000) {
-    const id = this.nextId++
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new Error(`CDP timeout: ${method}`))
-      }, timeoutMs)
-      this.pending.set(id, {
-        method,
-        resolve: (value) => (clearTimeout(timer), resolve(value)),
-        reject: (err) => (clearTimeout(timer), reject(err)),
-      })
-      this.ws.send(JSON.stringify({ id, method, params }))
-    })
-  }
-
-  async eval(expression) {
-    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-    if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text)
-    return res.result?.value
-  }
-
-  mouse(type, x, y, extra = {}) {
-    return this.send('Input.dispatchMouseEvent', { type, x, y, ...extra })
-  }
-
-  async click(x, y, clickCount = 1) {
-    await this.mouse('mouseMoved', x, y)
-    await this.mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount })
-    await sleep(40)
-    await this.mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount })
-  }
-
-  async key(key, code, keyCode, modifiers = 0) {
-    const base = { key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }
-    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base })
-    await sleep(25)
-    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
-    await sleep(25)
-  }
-}
-
 const MOD_ALT = 1
 const MOD_META = 4
-
-function liveEvents(logPath) {
-  if (!fs.existsSync(logPath)) return []
-  return fs
-    .readFileSync(logPath, 'utf8')
-    .split('\n')
-    .flatMap((line) => {
-      try {
-        return line.trim() ? [JSON.parse(line)] : []
-      } catch {
-        return []
-      }
-    })
-}
 
 /** Records each Source Monitor frame's arrival (wall-clock ms, comparable across processes) and holds it until the next. */
 const PAGE_HELPERS = String.raw`(() => {
@@ -387,7 +287,7 @@ async function launchApp({ runDir, label, isolatePrefixes, scrub, seed, helpers 
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
       return list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !String(t.url).startsWith('devtools://'))
     })
-    cdp = new CDP(target.webSocketDebuggerUrl)
+    cdp = new CdpClient(target.webSocketDebuggerUrl, { defaultTimeoutMs: 60000 })
     await cdp.ready
     await cdp.send('Runtime.enable')
     await cdp.send('Page.enable')

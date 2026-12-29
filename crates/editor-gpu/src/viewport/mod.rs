@@ -3,10 +3,16 @@ mod dx12;
 #[cfg(target_os = "macos")]
 mod iosurface;
 
+use crate::wgpu_util;
+
 #[cfg(windows)]
-pub use dx12::{SharedTexturePresenter, SurfaceTable};
+pub use dx12::SurfaceTable;
+#[cfg(windows)]
+pub type SharedTexturePresenter = SharedRingPresenter<dx12::Slot>;
 #[cfg(target_os = "macos")]
-pub use iosurface::{SharedTexturePresenter, SurfaceTable};
+pub use iosurface::SurfaceTable;
+#[cfg(target_os = "macos")]
+pub type SharedTexturePresenter = SharedRingPresenter<iosurface::Slot>;
 
 #[derive(Clone, Debug)]
 pub struct SharedFrame {
@@ -125,6 +131,132 @@ impl Ring {
             .iter()
             .filter(|s| **s == SlotState::Held)
             .count()
+    }
+}
+
+pub trait SharedSlot: Sized {
+    fn create(
+        device: &wgpu::Device,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+    ) -> Result<Self, PresentError>;
+
+    fn texture(&self) -> wgpu::Texture;
+
+    fn handle(&self) -> [u8; size_of::<usize>()];
+
+    fn surface_id(&self) -> u32;
+}
+
+/// Ring-buffered presenter shared by platform shared-texture backends (IOSurface on macOS,
+/// DX12 shared resources on Windows).
+pub struct SharedRingPresenter<S> {
+    slots: Vec<S>,
+    ring: Ring,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+    // Declared after `slots` and cleared explicitly in `Drop` so platform resources always drop
+    // while the underlying wgpu device is still alive (required by DX12 `ManuallyDrop` slots).
+    _device: wgpu::Device,
+}
+
+impl<S> Drop for SharedRingPresenter<S> {
+    fn drop(&mut self) {
+        self.slots.clear();
+    }
+}
+
+impl<S: SharedSlot> SharedRingPresenter<S> {
+    pub fn new(
+        device: &wgpu::Device,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        slots: usize,
+    ) -> Result<Self, PresentError> {
+        if slots == 0 || size.0 == 0 || size.1 == 0 {
+            return Err(PresentError(
+                "a presenter needs at least one slot of at least 1x1".into(),
+            ));
+        }
+        let made = (0..slots)
+            .map(|_| S::create(device, size, format))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            slots: made,
+            ring: Ring::new(slots),
+            format,
+            size,
+            _device: device.clone(),
+        })
+    }
+
+    pub fn electron_pixel_format(&self) -> &'static str {
+        match self.format {
+            wgpu::TextureFormat::Rgba16Float => "rgbaf16",
+            _ => "bgra",
+        }
+    }
+
+    pub fn surface_ids(&self) -> Vec<u32> {
+        self.slots.iter().map(S::surface_id).collect()
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn slot(&self, idx: usize) -> &S {
+        &self.slots[idx]
+    }
+}
+
+impl<S: SharedSlot> FramePresenter for SharedRingPresenter<S> {
+    type Delivery = SharedFrame;
+
+    fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+
+    fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    fn acquire(&mut self) -> Option<Target> {
+        let (slot, generation) = self.ring.acquire()?;
+        Some(Target {
+            slot,
+            generation,
+            texture: self.slots[slot].texture(),
+        })
+    }
+
+    fn deliver(
+        &mut self,
+        device: &wgpu::Device,
+        slot: usize,
+        after: wgpu::SubmissionIndex,
+    ) -> Result<SharedFrame, PresentError> {
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(after),
+                timeout: None,
+            })
+            .map_err(|e| PresentError(format!("waiting for the frame's GPU work: {e}")))?;
+        self.ring.deliver(slot)?;
+        Ok(SharedFrame {
+            slot,
+            generation: self.ring.generation(slot),
+            handle: self.slots[slot].handle(),
+        })
+    }
+
+    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
+        self.ring.release(slot, generation)
+    }
+
+    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
+        self.ring.cancel(slot)
+    }
+
+    fn held(&self) -> usize {
+        self.ring.held()
     }
 }
 
@@ -276,31 +408,17 @@ impl Blit {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present blit"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
+            entries: &[wgpu_util::bg_view(0, &view)],
         });
         let target_view = target.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("present blit"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("present blit"),
+            &target_view,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            pipeline,
+            &group,
+        );
         Ok(())
     }
 }
@@ -368,18 +486,6 @@ mod tests {
         drop(presenter);
     }
 
-    fn f16_to_f32(lo: u8, hi: u8) -> f32 {
-        let h = u16::from_le_bytes([lo, hi]);
-        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-        let exp = ((h >> 10) & 0x1f) as i32;
-        let frac = f32::from(h & 0x3ff);
-        sign * match exp {
-            0 => frac * 2f32.powi(-24),
-            31 => f32::INFINITY,
-            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-        }
-    }
-
     /// Blits one row of `codes` (an `Rgba32Float` picture) into a `target` texture and reads it back as floats.
     fn blit_row(
         gpu: &crate::device::Gpu,
@@ -387,88 +493,26 @@ mod tests {
         target: wgpu::TextureFormat,
         presentation: Presentation,
     ) -> Vec<[f32; 3]> {
-        use wgpu::util::DeviceExt;
         let width = codes.len() as u32;
-        let extent = wgpu::Extent3d {
-            width,
-            height: 1,
-            depth_or_array_layers: 1,
-        };
-        let bytes: Vec<u8> = codes
-            .iter()
-            .flat_map(|c| [c[0], c[1], c[2], 1.0])
-            .flat_map(f32::to_le_bytes)
-            .collect();
-        let picture = gpu.device.create_texture_with_data(
-            &gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("codes"),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &bytes,
+        let pixels: Vec<[f32; 4]> = codes.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
+        let picture = crate::test_support::upload_float_texture(
+            gpu,
+            "codes",
+            (width, 1),
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+            &pixels,
         );
-        let shown = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shown"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: target,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let texel = target.block_copy_size(None).expect("a plain colour format");
-        let row = (width * texel).next_multiple_of(256);
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(row),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let shown =
+            crate::test_support::make_render_target(&gpu.device, "shown", (width, 1), target);
         let mut blit = Blit::new(&gpu.device, target);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         blit.encode(&gpu.device, &mut encoder, &picture, &shown, presentation)
             .expect("the blit");
-        encoder.copy_texture_to_buffer(
-            shown.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(1),
-                },
-            },
-            extent,
-        );
         gpu.queue.submit([encoder.finish()]);
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.expect("mapped"));
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("the readback");
-        let data = buffer
-            .slice(..)
-            .get_mapped_range()
-            .expect("the mapped range");
-        (0..width as usize)
-            .map(|x| {
-                let b = &data[x * texel as usize..];
-                match target {
-                    wgpu::TextureFormat::Rgba16Float => {
-                        [0, 2, 4].map(|o| f16_to_f32(b[o], b[o + 1]))
-                    }
-                    _ => [2, 1, 0].map(|o| f32::from(b[o]) / 255.0),
-                }
-            })
+        crate::test_support::readback_rgba_f32(gpu, &shown)
+            .into_iter()
+            .map(|[r, g, b, _]| [r, g, b])
             .collect()
     }
 

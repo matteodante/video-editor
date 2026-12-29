@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TimelineTrack, VideoItem } from '@/types/timeline'
+import type { VideoItem } from '@/types/timeline'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useProjectStore } from '@/features/projects/stores/project-store'
-import { installTestSessionBridge } from '@/features/timeline/test-helpers'
+import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 import type { LookEntry } from './types'
 
 const readLookTextMock = vi.fn(async (entry: LookEntry) => `LUT_3D_SIZE 2\n# ${entry.id}\n0 0 0\n1 1 1\n`)
@@ -23,37 +23,10 @@ vi.mock('./workspace', () => ({
 import { hydrateLookIntensityUpdates, hydrateMissingProjectLooks, refreshClipLooks } from './clip-look'
 import { hydrateProjectLooksAfterLoad, useLooksStore } from './store'
 
-const TRACK: TimelineTrack = {
-  id: 'track-v1',
-  name: 'V1',
-  kind: 'video',
-  order: 0,
-  height: 64,
-  locked: false,
-  visible: true,
-  muted: false,
-  solo: false,
-  items: [],
-}
+const TRACK = makeTimelineTrack({ id: 'track-v1', name: 'V1', kind: 'video', order: 0, height: 64 })
 
-function makeVideo(id: string, look?: VideoItem['look']): VideoItem {
-  return {
-    id,
-    type: 'video',
-    trackId: 'track-v1',
-    from: 0,
-    durationInFrames: 60,
-    label: id,
-    mediaId: 'm1',
-    src: 'blob:video',
-    sourceStart: 0,
-    sourceEnd: 60,
-    sourceDuration: 120,
-    sourceFps: 30,
-    speed: 1,
-    ...(look ? { look } : {}),
-  }
-}
+const makeVideo = (id: string, look?: VideoItem['look']): VideoItem =>
+  makeTimelineVideoItem({ id, label: id, mediaId: 'm1', speed: 1, ...(look ? { look } : {}) })
 
 const ENTRY_A: LookEntry = {
   id: 'look-a',

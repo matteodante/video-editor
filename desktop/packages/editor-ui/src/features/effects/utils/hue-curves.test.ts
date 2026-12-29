@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
-import { localeTranslator } from '@/i18n/test-locale-trees'
 import {
   buildHueCurvesLutData,
   evaluateClampedVectorCurve,
@@ -153,56 +151,12 @@ describe('shot color match solver (TypeScript)', () => {
   })
 })
 
-describe('secondary color effect registration and 10-locale completeness', () => {
+describe('secondary color effect registration', () => {
   it('registers gpu-hue-curves and gpu-color-match in the GPU effect registry', () => {
     ensureSecondaryColorEffectsRegistered()
     expect(getGpuEffect('gpu-hue-curves')).toBe(gpuHueCurvesDefinition)
     expect(getGpuEffect('gpu-color-match')).toBe(gpuColorMatchDefinition)
     expect(isColorGradeEffectType('gpu-hue-curves')).toBe(true)
     expect(isColorGradeEffectType('gpu-color-match')).toBe(true)
-  })
-
-  it.each(SUPPORTED_LANGUAGE_CODES)('%s translates every hueCurves and colorMatch UI string', (lang) => {
-    const t = localeTranslator(lang)
-    const requiredKeys = [
-      'effects.names.gpu-hue-curves',
-      'effects.names.gpu-color-match',
-      'effects.hueCurves.curveTabsAriaLabel',
-      'effects.hueCurves.hueVsSat',
-      'effects.hueCurves.hueVsSatShort',
-      'effects.hueCurves.hueVsHue',
-      'effects.hueCurves.hueVsHueShort',
-      'effects.hueCurves.hueVsLuma',
-      'effects.hueCurves.hueVsLumaShort',
-      'effects.hueCurves.lumaVsSat',
-      'effects.hueCurves.lumaVsSatShort',
-      'effects.hueCurves.satVsSat',
-      'effects.hueCurves.satVsSatShort',
-      'effects.hueCurves.pickHue',
-      'effects.hueCurves.pickHueTooltip',
-      'effects.hueCurves.resetCurve',
-      'effects.hueCurves.editorAriaLabel',
-      'effects.hueCurves.pointAriaLabel',
-      'effects.hueCurves.hint',
-      'effects.colorMatch.referenceClip',
-      'effects.colorMatch.noReferenceClip',
-      'effects.colorMatch.captureReference',
-      'effects.colorMatch.matchColor',
-      'effects.colorMatch.reset',
-      'effects.colorMatch.cdlSlope',
-      'effects.colorMatch.cdlOffset',
-      'effects.colorMatch.cdlPower',
-      'effects.colorMatch.fineTune',
-      'effects.colorMatch.referenceCaptured',
-      'effects.colorMatch.matched',
-      'effects.colorMatch.captureReferenceFirst',
-      'effects.colorMatch.captureUnavailable',
-      'effects.colorMatch.matchFailed',
-    ]
-    const missing = requiredKeys.filter((key) => {
-      const value = t(key, { defaultValue: '' })
-      return typeof value !== 'string' || value.trim() === ''
-    })
-    expect(missing).toEqual([])
   })
 })

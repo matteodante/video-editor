@@ -5,6 +5,7 @@
 
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use std::sync::Mutex;
 use wgpu::util::DeviceExt;
@@ -50,42 +51,23 @@ impl MeshWarpRenderer {
         working: WorkingFormat,
         pool: TexturePool,
     ) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("mesh-warp-shader"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, MESH_WARP_WGSL)),
-        });
-
+        let module = wgpu_util::wgsl_module(
+            device,
+            "mesh-warp-shader",
+            working::shader_source(working, MESH_WARP_WGSL),
+        );
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mesh-warp-bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(MESH_WARP_UNIFORM_BYTES),
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_uniform(
+                    1,
+                    wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    Some(MESH_WARP_UNIFORM_BYTES),
+                ),
             ],
         });
-
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("mesh-warp-layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
+        let layout = wgpu_util::single_group_layout(device, "mesh-warp-layout", &bgl);
 
         let attrs = [
             wgpu::VertexAttribute {

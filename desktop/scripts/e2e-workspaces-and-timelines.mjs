@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseArgs } from './e2e-cdp-utils.mjs'
+import { parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -417,51 +417,11 @@ function buildFortyTrackProject(fixtureCopy, now) {
 
 function seedFortyTrackWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
-  const stat = fs.statSync(fixtureCopy)
-  fs.mkdirSync(path.join(workspaceDir, 'media', 'clip0'), { recursive: true })
-  fs.writeFileSync(
-    path.join(workspaceDir, 'media', 'clip0', 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'clip0',
-        storageType: 'path',
-        filePath: fixtureCopy,
-        fileName: 'fixture.mp4',
-        fileSize: stat.size,
-        mimeType: 'video/mp4',
-        duration: 3,
-        width: 256,
-        height: 144,
-        fps: 30,
-        frameRateIsConstant: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify(
-      {
-        version: '1.0',
-        updatedAt: now,
-        projects: [{ id: PROJECT_ID, name: 'E2E 40-Track Workspaces Parity', updatedAt: now }],
-      },
-      null,
-      2,
-    ),
-  )
-  const projDir = path.join(workspaceDir, 'projects', PROJECT_ID)
-  fs.mkdirSync(projDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(projDir, 'media-links.json'),
-    JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }, null, 2),
-  )
-  fs.writeFileSync(
-    path.join(projDir, 'project.json'),
-    JSON.stringify(buildFortyTrackProject(fixtureCopy, now), null, 2),
+  seedSimpleWorkspace(
+    workspaceDir,
+    buildFortyTrackProject(fixtureCopy, now),
+    [{ id: 'clip0', filePath: fixtureCopy, fileName: 'fixture.mp4' }],
+    { now },
   )
 }
 
@@ -606,6 +566,48 @@ async function main() {
         await sleep(150)
         await clickButtonByText(cdp, '^Swap$', 'Edit Swap 640x360 -> 360x640')
         await waitFor('Edit meta 360x640', async () => {
+          const s = await getSessionSummary(cdp)
+          return s.metaWidth === 360 && s.metaHeight === 640 ? s : null
+        })
+        // Ported from live-compose-keyframes: verify [data-player-container] flips portrait & non-black,
+        // and Cmd+Z Undo restores 640x360 landscape & non-black before Redo continues.
+        await sleep(350)
+        const editSwappedViewport = await measurePreviewViewport(cdp)
+        const editSwappedContainer = await cdp.evalValue(`(() => {
+          const el = document.querySelector('[data-player-container]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        })()`)
+        if (
+          editSwappedViewport.nonBlackPct < 5 ||
+          editSwappedViewport.lumaStdDev <= 1.0 ||
+          !(editSwappedContainer && editSwappedContainer.width < editSwappedContainer.height)
+        ) {
+          throw new Error(`Edit Swap portrait viewport/container invalid: ${JSON.stringify({ editSwappedViewport, editSwappedContainer })}`)
+        }
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await waitFor('Undo restored Edit canvas 640x360', async () => {
+          const s = await getSessionSummary(cdp)
+          return s.metaWidth === 640 && s.metaHeight === 360 ? s : null
+        })
+        await sleep(350)
+        const editUndoViewport = await measurePreviewViewport(cdp)
+        const editUndoContainer = await cdp.evalValue(`(() => {
+          const el = document.querySelector('[data-player-container]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        })()`)
+        if (
+          editUndoViewport.nonBlackPct < 5 ||
+          editUndoViewport.lumaStdDev <= 1.0 ||
+          !(editUndoContainer && editUndoContainer.width > editUndoContainer.height)
+        ) {
+          throw new Error(`Edit Swap undo landscape viewport/container invalid: ${JSON.stringify({ editUndoViewport, editUndoContainer })}`)
+        }
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD | 8 })
+        await waitFor('Redo restored Edit meta 360x640', async () => {
           const s = await getSessionSummary(cdp)
           return s.metaWidth === 360 && s.metaHeight === 640 ? s : null
         })

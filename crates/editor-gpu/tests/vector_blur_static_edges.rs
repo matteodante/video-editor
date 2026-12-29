@@ -12,136 +12,24 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_gpu::device::Gpu;
 use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
 use editor_gpu::effects::flow::{FlowDetail, FlowSize, OpticalFlow};
 use editor_gpu::working::WorkingFormat;
 use std::time::Instant;
-
-fn f32_to_f16(v: f32) -> u16 {
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-    let mant = bits & 0x007f_ffff;
-    if exp <= 0 {
-        if exp < -10 {
-            return sign;
-        }
-        let m = (mant | 0x0080_0000) >> (1 - exp);
-        return sign | ((m + 0x1000) >> 13) as u16;
-    }
-    if exp >= 31 {
-        return sign | 0x7c00;
-    }
-    sign | ((exp as u16) << 10) | ((mant + 0x1000) >> 13) as u16
-}
-
-fn f16_to_f32(lo: u8, hi: u8) -> f32 {
-    let h = u16::from_le_bytes([lo, hi]);
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
+use support::{readback_rgba_f32 as read_rgba16f, upload_float_texture};
 
 fn upload_rgba16f(gpu: &Gpu, w: u32, h: u32, pixels: &[[f32; 4]]) -> wgpu::Texture {
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("vector-blur-test-src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let mut raw = Vec::with_capacity(pixels.len() * 8);
-    for px in pixels {
-        for &c in px {
-            raw.extend_from_slice(&f32_to_f16(c).to_le_bytes());
-        }
-    }
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
-        &raw,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * 8),
-            rows_per_image: Some(h),
-        },
-        tex.size(),
-    );
-    tex
-}
-
-fn read_rgba16f(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let (w, h) = (tex.width(), tex.height());
-    let row_bytes = (w as usize) * 8;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("vector-blur-test-readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        tex.size(),
-    );
-    gpu.queue.submit([encoder.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let data = slice.get_mapped_range().unwrap();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        let row = &data[y * padded..y * padded + row_bytes];
-        for x in 0..w as usize {
-            let b = &row[x * 8..x * 8 + 8];
-            out.push([
-                f16_to_f32(b[0], b[1]),
-                f16_to_f32(b[2], b[3]),
-                f16_to_f32(b[4], b[5]),
-                f16_to_f32(b[6], b[7]),
-            ]);
-        }
-    }
-    out
+    upload_float_texture(
+        gpu,
+        "vector-blur-test-src",
+        (w, h),
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        pixels,
+    )
 }
 
 /// Paints crisp 2px high-contrast static UI text-like glyph strokes into `pixels`.

@@ -3,7 +3,7 @@ use crate::commands::{
 };
 use crate::keyframes::ItemKeyframes;
 use crate::project::types::AudioItem;
-use crate::project::{AutoOrientMode, Content, EmbeddedAudio, Layer, Timeline, Transform3D};
+use crate::project::{Content, EmbeddedAudio, Layer, Timeline};
 use crate::text::{HAlign, Span, TextStyle, VAlign};
 use crate::time::to_rate;
 use crate::timeline::position::ClipTiming;
@@ -72,37 +72,15 @@ pub(in crate::commands) fn item_enabled_mut<'a>(
 
 pub(super) fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), SessionError> {
     let base_layer = |content: Content| Layer {
-        id: spec.id.clone(),
-        track_id: spec.track_id.clone(),
-        from: spec.from,
-        duration_in_frames: spec.duration_in_frames,
-        content,
         source_size: spec.source_size,
-        transform: None,
-        transform_3d: Transform3D::default(),
-        material_3d: None,
-        collapse_transformations: false,
-        crop: None,
-        blend_mode: 0,
-        effects: Vec::new(),
-        layer_styles: Vec::new(),
         is_guide: spec.is_guide.unwrap_or(false),
-        enabled: true,
-        auto_orient: AutoOrientMode::Off,
-        time_remap: None,
-        parent: None,
-        motion_layers: Vec::new(),
-        motion_modifiers: Vec::new(),
-        pin: None,
-        live: None,
-        live_effects: None,
-        fade_in_seconds: 0.0,
-        fade_out_seconds: 0.0,
-        metadata: None,
-        track_matte: None,
-        control_overrides: std::collections::BTreeMap::new(),
-        linked_group_id: None,
-        origin_id: None,
+        ..Layer::new(
+            spec.id.clone(),
+            spec.track_id.clone(),
+            spec.from,
+            spec.duration_in_frames,
+            content,
+        )
     };
     match &spec.payload {
         NewLayerKind::Image { media_id } => {

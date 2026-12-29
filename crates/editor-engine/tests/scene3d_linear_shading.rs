@@ -5,6 +5,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::color_kit::OutputTarget;
 use editor_engine::render_graph::{
@@ -17,31 +19,7 @@ use editor_gpu::scene3d::Scene3dRenderer;
 use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::time::Instant;
-
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
+use support::{make_render_target, solid_picture};
 
 fn srgb_to_linear(c: f32) -> f32 {
     let x = c.max(0.0);
@@ -52,93 +30,8 @@ fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
-fn readback_rgba_f32(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let w = texture.width();
-    let h = texture.height();
-    let bpp = match texture.format() {
-        wgpu::TextureFormat::Rgba16Float => 8u32,
-        wgpu::TextureFormat::Rgba32Float => 16u32,
-        other => panic!("unsupported readback format {other:?}"),
-    };
-    let row_bytes = (w * bpp) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("scene3d linear readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            if bpp == 8 {
-                let src = y * padded + x * 8;
-                let mut px = [0.0f32; 4];
-                for (c, slot) in px.iter_mut().enumerate() {
-                    let bits = u16::from_le_bytes([mapped[src + c * 2], mapped[src + c * 2 + 1]]);
-                    *slot = f16_to_f32(bits);
-                }
-                out.push(px);
-            } else {
-                let src = y * padded + x * 16;
-                let mut px = [0.0f32; 4];
-                for (c, slot) in px.iter_mut().enumerate() {
-                    let off = src + c * 4;
-                    *slot = f32::from_le_bytes([
-                        mapped[off],
-                        mapped[off + 1],
-                        mapped[off + 2],
-                        mapped[off + 3],
-                    ]);
-                }
-                out.push(px);
-            }
-        }
-    }
-    out
-}
-
-fn solid_picture(gpu: &Gpu, rgba: [u8; 4], size: (u32, u32)) -> Picture {
-    let pixels: Vec<u8> = (0..(size.0 * size.1)).flat_map(|_| rgba).collect();
-    Picture::upload(&gpu.device, &gpu.queue, &pixels, size)
-}
-
 fn make_target(gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("scene3d linear target"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
+    make_render_target(&gpu.device, "scene3d linear target", size, format)
 }
 
 fn render_center_px(
@@ -146,60 +39,8 @@ fn render_center_px(
     project: &Project,
     media: &HashMap<String, (Picture, (u32, u32))>,
 ) -> [f32; 4] {
-    let format = wgpu::TextureFormat::Rgba16Float;
-    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
-    let renderer = Scene3dRenderer::new(
-        &gpu.device,
-        format,
-        WorkingFormat::Float16,
-        compositor.pool().clone(),
-    );
-    let mut cache = Scene3dAssetCache::default();
     let size = (project.width, project.height);
-    let pictures = |id: &str| media.get(id).map(|(p, sz)| (p, *sz));
-    let drawer = FrameDrawer {
-        device: &gpu.device,
-        queue: Some(&gpu.queue),
-        compositor: &compositor,
-        format,
-        project,
-        pictures: &pictures,
-        place: &place,
-        text: None,
-        lottie: None,
-        transitions: None,
-        effects: None,
-        pin: None,
-        video: None,
-        media_paths: None,
-        node_cache: None,
-        color: None,
-        svg_cache: None,
-    };
-    let target = make_target(gpu, size, format);
-
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    let (placed, _) = execute_scene_3d_with_cache(
-        &drawer,
-        &renderer,
-        &mut cache,
-        &mut enc,
-        0,
-        size,
-        false,
-        Scene3dViewOptions::default(),
-    )
-    .expect("3D execute");
-    let resolved = drawer.resolve(&placed).expect("resolve");
-    drawer
-        .composite_frame(&mut enc, &target, &resolved, OutputTarget::Sdr)
-        .expect("composite");
-    gpu.queue.submit([enc.finish()]);
-    let px = readback_rgba_f32(gpu, &target);
-    drop(resolved);
-    drop(placed);
-    cache.clear();
-    assert_eq!(compositor.pool().live_bytes(), 0, "pool must leak 0 bytes");
+    let px = support::render_scene3d_f32(gpu, project, media, 0, false, false);
     px[((size.1 / 2) * size.0 + (size.0 / 2)) as usize]
 }
 

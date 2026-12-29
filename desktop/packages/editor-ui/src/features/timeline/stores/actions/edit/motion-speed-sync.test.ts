@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorCommand } from '@editor/host-bridge'
-import type { AudioItem, CompositionItem, TextItem, TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import type { AudioItem, CompositionItem, TextItem, TimelineItem, VideoItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useProjectStore } from '@/features/timeline/deps/projects'
@@ -12,6 +12,9 @@ import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useSessionStore } from '../../session-store'
 import { projectSessionJsonToStores } from '../../session-projection'
 import {
+  makeTimelineAudioItem,
+  makeTimelineTrack,
+  makeTimelineVideoItem,
   resetTimelineCompositionTestState,
   resetTimelineItemsTestState,
 } from '../../../test-helpers'
@@ -22,58 +25,35 @@ import {
   resolveSingleVideoMotionDelegate,
 } from './motion-speed-sync'
 
-function makeTrack(id: string, kind: 'video' | 'audio', order: number): TimelineTrack {
-  return {
-    id,
-    name: kind === 'video' ? 'V1' : 'A1',
-    kind,
-    height: 60,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    order,
-    items: [],
-  }
-}
+const makeTrack = (id: string, kind: 'video' | 'audio', order: number) =>
+  makeTimelineTrack({ id, name: kind === 'video' ? 'V1' : 'A1', kind, order, height: 60 })
 
-function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
-  return {
+const makeVideo = (overrides: Partial<VideoItem> = {}): VideoItem =>
+  makeTimelineVideoItem({
     id: 'inner-v1',
-    type: 'video',
     trackId: 'comp-v1',
-    from: 0,
     durationInFrames: 1642,
-    label: 'clip.mp4',
     mediaId: 'm1',
     src: 'blob:m1',
-    sourceStart: 0,
     sourceEnd: 822,
     sourceDuration: 822,
-    sourceFps: 30,
     speed: 1,
     ...overrides,
-  }
-}
+  })
 
-function makeAudio(overrides: Partial<AudioItem> = {}): AudioItem {
-  return {
+const makeAudio = (overrides: Partial<AudioItem> = {}): AudioItem =>
+  makeTimelineAudioItem({
     id: 'inner-a1',
-    type: 'audio',
     trackId: 'comp-a1',
-    from: 0,
     durationInFrames: 1642,
     label: 'clip.mp4',
     mediaId: 'm1',
     src: 'blob:m1',
-    sourceStart: 0,
     sourceEnd: 822,
     sourceDuration: 822,
-    sourceFps: 30,
     speed: 1,
     ...overrides,
-  }
-}
+  })
 
 function makeCompWrapper(overrides: Partial<CompositionItem> = {}): CompositionItem {
   return {

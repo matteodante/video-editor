@@ -11,6 +11,7 @@
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
 use crate::scene3d::Scene3dCamera;
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
@@ -284,165 +285,71 @@ impl ParticleRenderer {
             wgpu::TextureFormat::Rgba16Float
         };
 
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("particles sprite sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-            ..Default::default()
-        });
+        let sampler = wgpu_util::linear_sampler(device, "particles sprite sampler");
 
         let sim_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particles sim bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: false },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_uniform(0, wgpu::ShaderStages::COMPUTE, None),
+                wgpu_util::bgl_storage_buffer(1, wgpu::ShaderStages::COMPUTE, false),
             ],
         });
 
         let render_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particles render bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
+                wgpu_util::bgl_storage_buffer(1, wgpu::ShaderStages::VERTEX, true),
             ],
         });
 
         let sprite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particles sprite bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, true),
+                wgpu_util::bgl_sampler(
+                    1,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::SamplerBindingType::Filtering,
+                ),
             ],
         });
 
         let composite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particles composite bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_texture_2d(1, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_uniform(2, wgpu::ShaderStages::FRAGMENT, None),
             ],
         });
 
-        let sim_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("particles_sim"),
-            source: wgpu::ShaderSource::Wgsl(PARTICLES_SIM_WGSL.into()),
-        });
-        let render_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("particles_render"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(
-                working,
-                PARTICLES_RENDER_WGSL,
-            )),
-        });
-        let composite_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("particles_composite"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(
-                working,
-                PARTICLES_COMPOSITE_WGSL,
-            )),
-        });
+        let sim_module = wgpu_util::wgsl_module(device, "particles_sim", PARTICLES_SIM_WGSL);
+        let render_module = wgpu_util::wgsl_module(
+            device,
+            "particles_render",
+            working::shader_source(working, PARTICLES_RENDER_WGSL),
+        );
+        let composite_module = wgpu_util::wgsl_module(
+            device,
+            "particles_composite",
+            working::shader_source(working, PARTICLES_COMPOSITE_WGSL),
+        );
 
-        let sim_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particles sim layout"),
-            bind_group_layouts: &[Some(&sim_bgl)],
-            immediate_size: 0,
-        });
-        let sim_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("particles sim compute"),
-            layout: Some(&sim_layout),
-            module: &sim_module,
-            entry_point: Some("cs_simulate"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let sim_layout = wgpu_util::single_group_layout(device, "particles sim layout", &sim_bgl);
+        let sim_pipeline = wgpu_util::compute_pipeline(
+            device,
+            "particles sim compute",
+            Some(&sim_layout),
+            &sim_module,
+            "cs_simulate",
+        );
 
-        let proc_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particles procedural render layout"),
-            bind_group_layouts: &[Some(&render_bgl)],
-            immediate_size: 0,
-        });
+        let proc_layout = wgpu_util::single_group_layout(
+            device,
+            "particles procedural render layout",
+            &render_bgl,
+        );
         let tex_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("particles textured render layout"),
             bind_group_layouts: &[Some(&render_bgl), Some(&sprite_bgl)],
@@ -522,36 +429,17 @@ impl ParticleRenderer {
             ParticleBlendGpu::Additive,
         );
 
-        let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particles composite layout"),
-            bind_group_layouts: &[Some(&composite_bgl)],
-            immediate_size: 0,
-        });
-        let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("particles composite"),
-            layout: Some(&composite_layout),
-            vertex: wgpu::VertexState {
-                module: &composite_module,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &composite_module,
-                entry_point: Some("fs_composite"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let composite_layout =
+            wgpu_util::single_group_layout(device, "particles composite layout", &composite_bgl);
+        let composite_pipeline = wgpu_util::fullscreen_pipeline(
+            device,
+            "particles composite",
+            Some(&composite_layout),
+            &composite_module,
+            "vs_fullscreen",
+            "fs_composite",
+            wgpu_util::plain_color_target(format),
+        );
 
         Self {
             format,
@@ -621,11 +509,8 @@ impl ParticleRenderer {
         }
         let mut sim_clamped = *sim;
         sim_clamped.counts_and_seed[0] = count;
-        let sim_uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particles sim uniform"),
-            contents: &sim_clamped.to_bytes(),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let sim_uniform_buf =
+            wgpu_util::uniform_buffer(device, "particles sim uniform", &sim_clamped.to_bytes());
         let byte_size = u64::from(count) * (std::mem::size_of::<ParticleStateGpu>() as u64);
         let pbuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("particles state storage"),
@@ -638,14 +523,8 @@ impl ParticleRenderer {
             label: Some("particles sim bg"),
             layout: &self.sim_bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: sim_uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: pbuf.as_entire_binding(),
-                },
+                wgpu_util::bg_buffer(0, &sim_uniform_buf),
+                wgpu_util::bg_buffer(1, &pbuf),
             ],
         });
 
@@ -712,11 +591,11 @@ impl ParticleRenderer {
             request.sim.counts_and_seed[3],
             request.opacity_scale,
         );
-        let render_uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particles render uniform"),
-            contents: &render_uniforms.to_bytes(),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let render_uniform_buf = wgpu_util::uniform_buffer(
+            device,
+            "particles render uniform",
+            &render_uniforms.to_bytes(),
+        );
 
         let Some(pbuf) = self.particle_buf.as_ref() else {
             return;
@@ -725,14 +604,8 @@ impl ParticleRenderer {
             label: Some("particles render bg"),
             layout: &self.render_bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: render_uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: pbuf.as_entire_binding(),
-                },
+                wgpu_util::bg_buffer(0, &render_uniform_buf),
+                wgpu_util::bg_buffer(1, pbuf),
             ],
         });
 
@@ -742,14 +615,8 @@ impl ParticleRenderer {
                 label: Some("particles sprite bg"),
                 layout: &self.sprite_bgl,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(pic.level(0)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
+                    wgpu_util::bg_view(0, pic.level(0)),
+                    wgpu_util::bg_sampler(1, &self.sampler),
                 ],
             }))
         } else {
@@ -855,47 +722,25 @@ impl ParticleRenderer {
         let comp_u = ParticleCompositeUniforms {
             params: [request.blend_mode.as_f32(), 0.0, 0.0, 0.0],
         };
-        let comp_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particles composite uniform"),
-            contents: &comp_u.to_bytes(),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let comp_buf =
+            wgpu_util::uniform_buffer(device, "particles composite uniform", &comp_u.to_bytes());
         let comp_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("particles composite bg"),
             layout: &self.composite_bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(color_target.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(accum.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: comp_buf.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, color_target.view()),
+                wgpu_util::bg_view(1, accum.view()),
+                wgpu_util::bg_buffer(2, &comp_buf),
             ],
         });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("particles fp32 composite pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: next_color.view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.composite_pipeline);
-            pass.set_bind_group(0, &comp_bg, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("particles fp32 composite pass"),
+            next_color.view(),
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &self.composite_pipeline,
+            &comp_bg,
+        );
         *color_target = next_color;
     }
 
@@ -915,31 +760,11 @@ impl ParticleRenderer {
         };
         let elem_size = std::mem::size_of::<ParticleStateGpu>();
         let byte_len = (count as usize * elem_size) as u64;
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("particles readback staging"),
-            size: byte_len,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let staging = wgpu_util::readback_buffer(device, "particles readback staging", byte_len);
         let mut enc = device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(pbuf, 0, &staging, 0, byte_len);
         queue.submit([enc.finish()]);
-
-        let slice = staging.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
-        });
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("GPU poll failed: {e:?}"))?;
-        rx.recv()
-            .map_err(|e| format!("particle readback channel closed: {e}"))?
-            .map_err(|e| format!("particle readback map failed: {e:?}"))?;
-
-        let data = slice
-            .get_mapped_range()
-            .map_err(|e| format!("particle readback range failed: {e:?}"))?;
+        let data = wgpu_util::read_buffer_blocking(device, &staging)?;
         let mut out = Vec::with_capacity(count as usize);
         let f32_at = |offset: usize| -> f32 {
             let mut b = [0u8; 4];
@@ -956,8 +781,6 @@ impl ParticleRenderer {
                 attrs: vec4_at(base + 48),
             });
         }
-        drop(data);
-        staging.unmap();
         Ok(out)
     }
 }

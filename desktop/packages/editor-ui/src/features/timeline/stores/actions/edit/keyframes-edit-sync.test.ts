@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
-import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import type { AudioItem, VideoItem } from '@/types/timeline'
+import { makeTimelineTrack, makeTimelineVideoItem } from '../../../test-helpers'
 import { useItemsStore } from '../../items-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTransitionsStore } from '../../transitions-store'
@@ -20,39 +21,20 @@ import { applySmoothPlan } from '@/studio/smooth-edit/timeline'
 import { useMarkersStore } from '../../markers-store'
 import { projectSessionJsonToStores } from '../../session-projection'
 
-function makeTrack(id = 'track-v1', kind: 'video' | 'audio' = 'video', order = 0): TimelineTrack {
-  return {
-    id,
-    name: kind === 'video' ? 'V1' : 'A1',
-    kind,
-    order,
-    height: 64,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    items: [],
-  }
-}
+const makeTrack = (id = 'track-v1', kind: 'video' | 'audio' = 'video', order = 0) =>
+  makeTimelineTrack({ id, name: kind === 'video' ? 'V1' : 'A1', kind, order, height: 64 })
 
-function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
-  return {
+const makeVideo = (overrides: Partial<VideoItem> = {}): VideoItem =>
+  makeTimelineVideoItem({
     id: 'vid-1',
-    type: 'video',
-    trackId: 'track-v1',
-    from: 0,
-    durationInFrames: 60,
     label: 'Clip',
     mediaId: 'm1',
-    src: 'blob:video',
     sourceStart: 30,
     sourceEnd: 90,
     sourceDuration: 300,
-    sourceFps: 30,
     speed: 1,
     ...overrides,
-  }
-}
+  })
 
 function installDispatchSpy(
   response: (cmd: EditorCommand) => { items: unknown[]; keyframes?: unknown[] },

@@ -5,6 +5,8 @@
 //! clamp HDR RGB values to `[0, 1]` on any 3D PBR path (unlit plain quads, unlit Fresnel
 //! glass, lit PBR surfaces, lit Fresnel glass, or sky).
 
+mod support;
+
 use editor_core::project::{ColorManagement, Project, SCHEMA_VERSION};
 use editor_engine::api::EngineApi;
 use editor_engine::render_graph::{
@@ -30,70 +32,19 @@ fn write_solid_png(path: &Path, w: u32, h: u32, rgba: [u8; 4]) {
 }
 
 fn read_rgba32f_center(gpu: &Gpu, tex: &wgpu::Texture) -> [f32; 4] {
-    let w = tex.width();
-    let h = tex.height();
-    let row = (w * 16).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("hdr readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        tex.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let data = slice.get_mapped_range().unwrap();
-    let off = (h as usize / 2) * row as usize + (w as usize / 2) * 16;
-    let f = |i: usize| f32::from_le_bytes(data[off + i * 4..off + (i + 1) * 4].try_into().unwrap());
-    [f(0), f(1), f(2), f(3)]
+    let (w, h) = (tex.width() as usize, tex.height() as usize);
+    support::readback_rgba_f32(gpu, tex)[(h / 2) * w + (w / 2)]
 }
 
 fn upload_hdr_picture(gpu: &Gpu, w: u32, h: u32, rgba: [f32; 4]) -> (wgpu::Texture, Picture) {
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("hdr src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let mut bytes = Vec::with_capacity((w * h * 16) as usize);
-    for _ in 0..(w * h) {
-        for c in rgba {
-            bytes.extend_from_slice(&c.to_le_bytes());
-        }
-    }
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
-        &bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * 16),
-            rows_per_image: Some(h),
-        },
-        tex.size(),
+    let pixels = vec![rgba; (w * h) as usize];
+    let tex = support::upload_float_texture(
+        gpu,
+        "hdr src",
+        (w, h),
+        wgpu::TextureFormat::Rgba32Float,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        &pixels,
     );
     let view = tex.create_view(&Default::default());
     (tex, Picture::from_view(view))

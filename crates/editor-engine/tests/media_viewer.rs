@@ -3,6 +3,8 @@
 //! A media viewer end to end on the testsrc2 fixture: frame identity with the program path, seek, play, reverse play,
 //! and teardown back to the engine's baseline counts.
 
+mod support;
+
 use editor_core::project::Project;
 use editor_core::time::Rate;
 use editor_engine::api::EngineApi;
@@ -12,11 +14,11 @@ use editor_engine::schedule::Request;
 use editor_engine::viewer::MediaViewerSpec;
 use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::device::Gpu;
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once, mpsc};
 use std::time::{Duration, Instant};
+use support::{ReadbackDelivery as Read, ReadbackPresenter as Readback};
 
 const W: u32 = 256;
 const H: u32 = 144;
@@ -51,143 +53,12 @@ const PROGRAM: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
     "transitions": [], "keyframes": [], "compositions": []}}"##;
 
-#[derive(Clone, Copy, PartialEq)]
-enum State {
-    Free,
-    Drawing,
-    Held,
+fn readback_sized(gpu: &Gpu, size: (u32, u32)) -> Readback {
+    Readback::new(gpu, size, FORMAT, RING)
 }
 
-struct Readback {
-    slots: Vec<(wgpu::Texture, u64, State)>,
-    queue: wgpu::Queue,
-    size: (u32, u32),
-}
-
-impl Readback {
-    fn new(gpu: &Gpu) -> Self {
-        Self::sized(gpu, (W, H))
-    }
-
-    fn sized(gpu: &Gpu, (width, height): (u32, u32)) -> Self {
-        let slots = (0..RING)
-            .map(|_| {
-                let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("readback slot"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
-                (t, 0, State::Free)
-            })
-            .collect();
-        Self {
-            slots,
-            queue: gpu.queue.clone(),
-            size: (width, height),
-        }
-    }
-}
-
-struct Read {
-    slot: usize,
-    generation: u64,
-    pixels: Vec<u8>,
-}
-
-impl FramePresenter for Readback {
-    type Delivery = Read;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        FORMAT
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.slots.iter().position(|s| s.2 == State::Free)?;
-        let s = &mut self.slots[slot];
-        s.1 += 1;
-        s.2 = State::Drawing;
-        Some(Target {
-            slot,
-            generation: s.1,
-            texture: s.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<Read, PresentError> {
-        let texture = &self.slots[slot].0;
-        let (width, height) = self.size;
-        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(row * height),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(height),
-                },
-            },
-            texture.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| PresentError(e.to_string()))?;
-        let pixels = slice.get_mapped_range().expect("mapped").to_vec();
-        self.slots[slot].2 = State::Held;
-        Ok(Read {
-            slot,
-            generation: self.slots[slot].1,
-            pixels,
-        })
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        let s = &mut self.slots[slot];
-        if s.1 != generation || s.2 != State::Held {
-            return Err(PresentError(format!(
-                "slot {slot} is not held at generation {generation}"
-            )));
-        }
-        s.2 = State::Free;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.slots[slot].2 = State::Free;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.slots.iter().filter(|s| s.2 == State::Held).count()
-    }
+fn readback_default(gpu: &Gpu) -> Readback {
+    readback_sized(gpu, (W, H))
 }
 
 struct Rig {
@@ -232,7 +103,7 @@ fn viewer(gpu: &Gpu, spec: &MediaViewerSpec) -> Rig {
     let playback = EngineApi::spawn_media_viewer(
         gpu.clone(),
         spec,
-        Readback::sized(gpu, spec.render_size()),
+        readback_sized(gpu, spec.render_size()),
         Arc::new(ColorSpaceRegistry::with_defaults()),
         None,
         move |d| {
@@ -256,7 +127,7 @@ fn viewer_with_budget(gpu: &Gpu, spec: &MediaViewerSpec, budget: MemoryBudget) -
             stage_provider: None,
             disk_cache: None,
         },
-        Readback::sized(gpu, spec.render_size()),
+        readback_sized(gpu, spec.render_size()),
         Arc::new(ColorSpaceRegistry::with_defaults()),
         budget,
         spec.has_audio,
@@ -297,7 +168,7 @@ fn program(gpu: &Gpu) -> Rig {
             stage_provider: None,
             disk_cache: None,
         },
-        Readback::new(gpu),
+        readback_default(gpu),
         move |d| {
             let _ = tx.send(d);
         },
@@ -739,7 +610,7 @@ fn gpu_the_program_meters_its_reverse_audio_and_its_thread_ends_with_it() {
             stage_provider: None,
             disk_cache: None,
         },
-        Readback::new(&gpu),
+        readback_default(&gpu),
         move |d| {
             let _ = tx.send(d);
         },

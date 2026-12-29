@@ -5,6 +5,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_engine::multicam_sync::{TimecodeAngleInput, sync_audio_tracks, sync_by_timecode};
 use editor_engine::render_graph::multicam::{
     MulticamAngleFrame, MulticamGridLayout, MulticamGridSpec, angle_at_normalized_point,
@@ -85,53 +87,7 @@ fn shift_with_noise_and_gain(
     out
 }
 
-fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
-    let w = texture.width();
-    let h = texture.height();
-    let unpadded_bpr = w * 4;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bpr = unpadded_bpr.div_ceil(align) * align;
-    let buf_size = u64::from(padded_bpr) * u64::from(h);
-
-    let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("multicam test readback"),
-        size: buf_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_bpr),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    rx.recv().expect("map recv").expect("map ok");
-
-    let mapped = slice.get_mapped_range().expect("mapped range");
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h as usize {
-        let start = row * padded_bpr as usize;
-        rgba.extend_from_slice(&mapped[start..start + unpadded_bpr as usize]);
-    }
-    drop(mapped);
-    staging.unmap();
-    rgba
-}
+use support::{pixel as pixel_at, readback_rgba8};
 
 fn solid_rgba(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
     let mut buf = Vec::with_capacity((w * h * 4) as usize);
@@ -139,11 +95,6 @@ fn solid_rgba(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
         buf.extend_from_slice(&rgba);
     }
     buf
-}
-
-fn pixel_at(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
-    let idx = ((y * width + x) * 4) as usize;
-    [rgba[idx], rgba[idx + 1], rgba[idx + 2], rgba[idx + 3]]
 }
 
 #[test]

@@ -167,8 +167,10 @@ pub fn check_platform_crates(
 pub fn check_napi_deps(name: &str, direct: &[&str]) -> Vec<String> {
     let mut problems = Vec::new();
     for d in direct {
-        if !matches!(name, "editor-bridge" | "editor-addon" | "editor-surface-table")
-            && matches!(*d, "napi" | "napi-derive")
+        if !matches!(
+            name,
+            "editor-bridge" | "editor-addon" | "editor-surface-table"
+        ) && matches!(*d, "napi" | "napi-derive")
         {
             problems.push(format!(
                 "{name} depends directly on {d} (allowed only in editor-bridge, editor-addon, and editor-surface-table)"

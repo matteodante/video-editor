@@ -1,5 +1,6 @@
 use crate::effects::flow::{FlowSize, GapFlow};
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use std::cell::{Cell, RefCell};
 use wgpu::util::DeviceExt;
@@ -141,104 +142,57 @@ impl VectorBlur {
         let shader_sum = !working::blends(device, accumulator_format);
         let format = working::texture_format(working);
         let light_format = format;
-        let texture_entry = |binding, filterable: bool| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
+        let frag = wgpu::ShaderStages::FRAGMENT;
         let linear_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("vector-blur-linear-layout"),
-            entries: &[texture_entry(0, false)],
+            entries: &[wgpu_util::bgl_texture_2d(0, frag, false)],
         });
         let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("vector-blur-layout"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(BLUR_UNIFORM_BYTES),
-                    },
-                    count: None,
-                },
-                texture_entry(1, false),
-                texture_entry(2, true),
-                texture_entry(3, true),
-                texture_entry(4, false),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                texture_entry(6, false),
+                wgpu_util::bgl_uniform(0, frag, Some(BLUR_UNIFORM_BYTES)),
+                wgpu_util::bgl_texture_2d(1, frag, false),
+                wgpu_util::bgl_texture_2d(2, frag, true),
+                wgpu_util::bgl_texture_2d(3, frag, true),
+                wgpu_util::bgl_texture_2d(4, frag, false),
+                wgpu_util::bgl_sampler(5, frag, wgpu::SamplerBindingType::Filtering),
+                wgpu_util::bgl_texture_2d(6, frag, false),
             ],
         });
-        let linear_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("vector-blur-linear"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, LINEAR_WGSL)),
-        });
-        let blur_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("vector-blur"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, BLUR_WGSL)),
-        });
+        let linear_module = wgpu_util::wgsl_module(
+            device,
+            "vector-blur-linear",
+            working::shader_source(working, LINEAR_WGSL),
+        );
+        let blur_module = wgpu_util::wgsl_module(
+            device,
+            "vector-blur",
+            working::shader_source(working, BLUR_WGSL),
+        );
         let render = |label: &str,
                       layout: &wgpu::BindGroupLayout,
                       module: &wgpu::ShaderModule,
                       entry: &str,
                       target: wgpu::TextureFormat,
                       blend: Option<wgpu::BlendState>| {
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some("vertexMain"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            let pipeline_layout = wgpu_util::single_group_layout(device, label, layout);
+            wgpu_util::fullscreen_pipeline(
+                device,
+                label,
+                Some(&pipeline_layout),
+                module,
+                "vertexMain",
+                entry,
+                wgpu::ColorTargetState {
+                    format: target,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
                 },
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let compute = |label: &str, code: &str| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(code.into()),
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: None,
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+            let module = wgpu_util::wgsl_module(device, label, code);
+            wgpu_util::compute_pipeline(device, label, None, &module, "main")
         };
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -855,46 +809,7 @@ mod tests {
     use super::*;
     use crate::device::Gpu;
     use crate::effects::flow::{FlowDetail, FlowEdges, OpticalFlow};
-
-    fn f32_to_f16(v: f32) -> u16 {
-        let bits = v.to_bits();
-        let sign = ((bits >> 16) & 0x8000) as u16;
-        let exp = ((bits >> 23) & 0xff) as i32;
-        let mant = bits & 0x007f_ffff;
-        if exp == 255 {
-            return sign | 0x7c00 | if mant != 0 { 0x0200 } else { 0 };
-        }
-        let unb = exp - 127 + 15;
-        if unb >= 31 {
-            return sign | 0x7c00;
-        }
-        if unb <= 0 {
-            if unb < -10 {
-                return sign;
-            }
-            let m = (mant | 0x0080_0000) >> (1 - unb);
-            return sign | ((m + 0x1000) >> 13) as u16;
-        }
-        sign | ((unb as u16) << 10) | ((mant + 0x1000) >> 13) as u16
-    }
-
-    fn f16_to_f32(lo: u8, hi: u8) -> f32 {
-        let h = u16::from_le_bytes([lo, hi]);
-        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-        let exp = i32::from((h >> 10) & 0x1f);
-        let frac = f32::from(h & 0x3ff);
-        if exp == 31 {
-            return if frac == 0.0 {
-                sign * f32::INFINITY
-            } else {
-                f32::NAN
-            };
-        }
-        sign * match exp {
-            0 => frac * 2f32.powi(-24),
-            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-        }
-    }
+    use crate::test_support::{readback_rgba_f32 as read_rgba16f, upload_float_texture};
 
     fn upload_rgba16f(
         gpu: &Gpu,
@@ -903,98 +818,14 @@ mod tests {
         pixels: &[[f32; 4]],
         usage: wgpu::TextureUsages,
     ) -> wgpu::Texture {
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("test-rgba16f"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: usage | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let mut raw = Vec::with_capacity(pixels.len() * 8);
-        for px in pixels {
-            for &c in px {
-                raw.extend_from_slice(&f32_to_f16(c).to_le_bytes());
-            }
-        }
-        gpu.queue.write_texture(
-            tex.as_image_copy(),
-            &raw,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 8),
-                rows_per_image: Some(h),
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-        tex
-    }
-
-    fn read_rgba16f(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
-        let (w, h) = (tex.width(), tex.height());
-        let row_bytes = (w as usize) * 8;
-        let padded = row_bytes.div_ceil(256) * 256;
-        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("test-readback"),
-            size: (padded * h as usize) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded as u32),
-                    rows_per_image: Some(h),
-                },
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-        gpu.queue.submit(Some(encoder.finish()));
-        let slice = readback.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            let _ = tx.send(r);
-        });
-        let _ = gpu.device.poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        });
-        rx.recv().unwrap().unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        let mut out = Vec::with_capacity((w * h) as usize);
-        for y in 0..h as usize {
-            let row = &data[y * padded..y * padded + row_bytes];
-            for x in 0..w as usize {
-                let b = &row[x * 8..x * 8 + 8];
-                out.push([
-                    f16_to_f32(b[0], b[1]),
-                    f16_to_f32(b[2], b[3]),
-                    f16_to_f32(b[4], b[5]),
-                    f16_to_f32(b[6], b[7]),
-                ]);
-            }
-        }
-        drop(data);
-        readback.unmap();
-        out
+        upload_float_texture(
+            gpu,
+            "test-rgba16f",
+            (w, h),
+            wgpu::TextureFormat::Rgba16Float,
+            usage,
+            pixels,
+        )
     }
 
     fn lcg_noise(seed: &mut u64) -> f32 {
@@ -1316,76 +1147,18 @@ mod tests {
     }
 
     fn upload_rgba32f(gpu: &Gpu, w: u32, h: u32, pixels: &[[f32; 4]]) -> wgpu::Texture {
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("test-rgba32f"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let raw: Vec<u8> = pixels
-            .iter()
-            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
-            .collect();
-        gpu.queue.write_texture(
-            tex.as_image_copy(),
-            &raw,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 16),
-                rows_per_image: Some(h),
-            },
-            tex.size(),
-        );
-        tex
+        upload_float_texture(
+            gpu,
+            "test-rgba32f",
+            (w, h),
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+            pixels,
+        )
     }
 
     fn read_rgba32f(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
-        let (w, h) = (tex.width(), tex.height());
-        let row_bytes = (w as usize) * 16;
-        let padded = row_bytes.div_ceil(256) * 256;
-        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("test-readback-32f"),
-            size: (padded * h as usize) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded as u32),
-                    rows_per_image: Some(h),
-                },
-            },
-            tex.size(),
-        );
-        gpu.queue.submit(Some(encoder.finish()));
-        let slice = readback.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        let word = |at: usize| f32::from_le_bytes(data[at..at + 4].try_into().unwrap());
-        let mut out = Vec::with_capacity((w * h) as usize);
-        for y in 0..h as usize {
-            for x in 0..w as usize {
-                let at = y * padded + x * 16;
-                out.push([word(at), word(at + 4), word(at + 8), word(at + 12)]);
-            }
-        }
-        out
+        crate::test_support::readback_rgba_f32(gpu, tex)
     }
 
     /// Four equal samples of a still `picture` gathered First, Middle, Middle, Last into a picture of its format (the

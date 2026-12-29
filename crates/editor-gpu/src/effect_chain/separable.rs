@@ -1,4 +1,5 @@
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 
 const GAUSSIAN_WGSL: &str = concat!(
@@ -40,45 +41,19 @@ fn render_pipeline(
     entry: &str,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vertexMain"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    wgpu_util::fullscreen_pipeline(
+        device,
+        label,
+        Some(layout),
+        module,
+        "vertexMain",
+        entry,
+        wgpu_util::plain_color_target(format),
+    )
 }
 
 fn uniform_buffer(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: bytes.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM,
-        mapped_at_creation: true,
-    });
-    if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
-        mapped.copy_from_slice(bytes);
-    }
-    buffer.unmap();
-    buffer
+    wgpu_util::uniform_buffer(device, label, bytes)
 }
 
 fn draw_quad(
@@ -87,22 +62,12 @@ fn draw_quad(
     pipeline: &wgpu::RenderPipeline,
     group: &wgpu::BindGroup,
 ) {
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("effect chain separable"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
+    let mut pass = wgpu_util::begin_color_pass(
+        encoder,
+        Some("effect chain separable"),
+        target,
+        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+    );
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, group, &[]);
     pass.draw(0..6, 0..1);
@@ -191,48 +156,17 @@ pub(super) fn run_compute_pass(
 impl SeparableStages {
     pub(super) fn new(device: &wgpu::Device, working: WorkingFormat) -> Result<Self, String> {
         let work_fmt = working::texture_format(working);
+        let frag = wgpu::ShaderStages::FRAGMENT;
         let basic_entries = [
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
+            wgpu_util::bgl_sampler(0, frag, wgpu::SamplerBindingType::Filtering),
+            wgpu_util::bgl_texture_2d(1, frag, true),
+            wgpu_util::bgl_uniform(2, frag, None),
         ];
         let composite_entries = [
             basic_entries[0],
             basic_entries[1],
             basic_entries[2],
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            wgpu_util::bgl_texture_2d(3, frag, false),
         ];
         let basic_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("separable basic"),
@@ -242,30 +176,26 @@ impl SeparableStages {
             label: Some("separable composite"),
             entries: &composite_entries,
         });
-        let basic_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("separable basic"),
-            bind_group_layouts: &[Some(&basic_layout)],
-            immediate_size: 0,
-        });
-        let composite_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("separable composite"),
-            bind_group_layouts: &[Some(&composite_layout)],
-            immediate_size: 0,
-        });
+        let basic_pl = wgpu_util::single_group_layout(device, "separable basic", &basic_layout);
+        let composite_pl =
+            wgpu_util::single_group_layout(device, "separable composite", &composite_layout);
 
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let gauss_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-gaussian-blur"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, GAUSSIAN_WGSL)),
-        });
-        let box_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-box-blur"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, BOX_WGSL)),
-        });
-        let glow_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu-glow"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, GLOW_WGSL)),
-        });
+        let gauss_mod = wgpu_util::wgsl_module(
+            device,
+            "gpu-gaussian-blur",
+            working::shader_source(working, GAUSSIAN_WGSL),
+        );
+        let box_mod = wgpu_util::wgsl_module(
+            device,
+            "gpu-box-blur",
+            working::shader_source(working, BOX_WGSL),
+        );
+        let glow_mod = wgpu_util::wgsl_module(
+            device,
+            "gpu-glow",
+            working::shader_source(working, GLOW_WGSL),
+        );
 
         let gaussian_premul = render_pipeline(
             device,

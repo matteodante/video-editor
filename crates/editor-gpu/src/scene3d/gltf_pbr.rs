@@ -8,6 +8,7 @@ use crate::scene3d::lights::{
     pack_scene_light_uniforms,
 };
 use crate::scene3d::{Scene3dBinTarget, Scene3dCamera};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use editor_types::scene3d::ResolvedLight3D;
 use glam::Mat4;
@@ -220,92 +221,56 @@ impl PbrMeshRenderer {
             ..Default::default()
         });
 
-        let depth_entry = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
+        let depth_entry = |binding| {
+            wgpu_util::bgl_texture_2d_typed(
+                binding,
+                wgpu::ShaderStages::FRAGMENT,
+                wgpu::TextureSampleType::Depth,
+            )
         };
         let scene_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d pbr scene bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
                 depth_entry(1),
                 depth_entry(2),
                 depth_entry(3),
                 depth_entry(4),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                    count: None,
-                },
+                wgpu_util::bgl_sampler(
+                    5,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::SamplerBindingType::Comparison,
+                ),
             ],
         });
 
         let draw_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d pbr draw bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                wgpu_util::bgl_uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
+                wgpu_util::bgl_texture_2d(1, wgpu::ShaderStages::FRAGMENT, true),
+                wgpu_util::bgl_sampler(
+                    2,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::SamplerBindingType::Filtering,
+                ),
             ],
         });
 
         let blend_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d pbr blend bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_texture_2d(
+                0,
+                wgpu::ShaderStages::FRAGMENT,
+                false,
+            )],
         });
 
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d pbr_lit"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, PBR_LIT_WGSL)),
-        });
+        let module = wgpu_util::wgsl_module(
+            device,
+            "scene3d pbr_lit",
+            working::shader_source(working, PBR_LIT_WGSL),
+        );
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene3d pbr layout"),
@@ -577,41 +542,18 @@ impl PbrMeshRenderer {
             global_ibl_scale,
             shading,
         );
-        let scene_ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scene3d pbr scene uniform"),
-            contents: &scene_bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let scene_ubuf =
+            wgpu_util::uniform_buffer(device, "scene3d pbr scene uniform", &scene_bytes);
         let scene_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene3d pbr scene bg"),
             layout: &self.scene_bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: scene_ubuf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(1)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(2)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(atlas.slot_view(3)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(
-                        self.shadow_renderer.comparison_sampler(),
-                    ),
-                },
+                wgpu_util::bg_buffer(0, &scene_ubuf),
+                wgpu_util::bg_view(1, atlas.slot_view(0)),
+                wgpu_util::bg_view(2, atlas.slot_view(1)),
+                wgpu_util::bg_view(3, atlas.slot_view(2)),
+                wgpu_util::bg_view(4, atlas.slot_view(3)),
+                wgpu_util::bg_sampler(5, self.shadow_renderer.comparison_sampler()),
             ],
         });
 
@@ -630,20 +572,12 @@ impl PbrMeshRenderer {
                 wgpu::TextureFormat::Rgba8Unorm,
                 wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
             );
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d pbr white 1x1 clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: tex.view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
+            drop(wgpu_util::begin_color_pass(
+                encoder,
+                Some("scene3d pbr white 1x1 clear"),
+                tex.view(),
+                wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+            ));
             tex
         });
 

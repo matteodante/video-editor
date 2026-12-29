@@ -224,6 +224,78 @@ export async function readPropertySlider(cdp, rowLabelPattern) {
   )
 }
 
+export async function setPropertySlider(cdp, rowLabelPattern, textValue) {
+  const sl = await readPropertySlider(cdp, rowLabelPattern)
+  await cdp.click(sl.x, sl.y, 1)
+  const opened = await waitFor(
+    `inline input ${rowLabelPattern}`,
+    () => cdp.evalValue(`Boolean(document.activeElement && document.activeElement.tagName === 'INPUT')`),
+    1500,
+  ).catch(() => false)
+  if (!opened) {
+    const again = await readPropertySlider(cdp, rowLabelPattern)
+    await cdp.click(again.x, again.y, 2)
+    await waitFor(
+      `inline input dblclick ${rowLabelPattern}`,
+      () => cdp.evalValue(`Boolean(document.activeElement && document.activeElement.tagName === 'INPUT')`),
+      5000,
+    )
+  }
+  await cdp.evalValue(`document.activeElement?.select?.()`)
+  await cdp.send('Input.insertText', { text: String(textValue) })
+  await sleep(60)
+  await cdp.keyChord({ key: 'Enter', code: 'Enter', keyCode: 13 })
+  await sleep(180)
+}
+
+export async function escapeCancelMouseDrag(cdp, x, y, dx, dy, { midDrag = null, afterEscMs = 180, afterReleaseMs = 180 } = {}) {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 })
+  await sleep(25)
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x,
+    y,
+    button: 'left',
+    clickCount: 1,
+    buttons: 1,
+  })
+  await sleep(35)
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: x + dx,
+    y: y + dy,
+    button: 'left',
+    buttons: 1,
+  })
+  await sleep(50)
+  if (midDrag) await midDrag()
+  await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  if (afterEscMs > 0) await sleep(afterEscMs)
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: x + dx,
+    y: y + dy,
+    button: 'left',
+    clickCount: 1,
+    buttons: 0,
+  })
+  if (afterReleaseMs > 0) await sleep(afterReleaseMs)
+}
+
+export async function readGizmo3dAxisMidpoint(cdp, axis, label) {
+  const testId = `gizmo3d-translate-${axis}`
+  return waitFor(label, () =>
+    cdp.evalValue(`(() => {
+      const ln = document.querySelector('[data-testid=${JSON.stringify(testId)}] line');
+      const svg = ln?.closest('svg')?.getBoundingClientRect();
+      if (!ln || !svg) return null;
+      const x = svg.left + (Number(ln.getAttribute('x1')) + Number(ln.getAttribute('x2'))) / 2;
+      const y = svg.top + (Number(ln.getAttribute('y1')) + Number(ln.getAttribute('y2'))) / 2;
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    })()`),
+  )
+}
+
 export async function readDopesheetInput(cdp, { shellTestId, ariaLabelPattern = null, property = null }) {
   const desc = property ?? ariaLabelPattern ?? 'input'
   return waitFor(`dopesheet input ${desc}`, () =>
@@ -304,4 +376,67 @@ export function decodeFrameCodedRgb(rgb) {
     fromG: Number(fromG.toFixed(2)),
     avg: Number(((fromR + fromG) / 2).toFixed(2)),
   }
+}
+
+export function seedSimpleWorkspace(workspaceDir, projectOrDocs, mediaEntries = [], options = {}) {
+  const now = options.now ?? Date.now()
+  const docs = Array.isArray(projectOrDocs) ? projectOrDocs : [projectOrDocs]
+  fs.mkdirSync(workspaceDir, { recursive: true })
+  if (options.writeIndex !== false) {
+    const projectsIndex = docs.map((d) => ({
+      id: d.id,
+      name: d.name,
+      updatedAt: now,
+      ...(options.indexExtra ? options.indexExtra(d) : {}),
+    }))
+    fs.writeFileSync(
+      path.join(workspaceDir, 'index.json'),
+      JSON.stringify(
+        { version: options.indexVersion ?? '1.0', updatedAt: now, projects: projectsIndex },
+        null,
+        2,
+      ),
+    )
+  }
+  for (const entry of mediaEntries) {
+    const stat = fs.statSync(entry.filePath)
+    const mediaDir = path.join(workspaceDir, 'media', entry.id)
+    fs.mkdirSync(mediaDir, { recursive: true })
+    const meta = {
+      ...(entry.base ?? {}),
+      id: entry.id,
+      storageType: 'path',
+      filePath: entry.filePath,
+      fileName: entry.fileName ?? path.basename(entry.filePath),
+      fileSize: stat.size,
+      mimeType: entry.mimeType ?? 'video/mp4',
+      duration: entry.duration ?? 3,
+      width: entry.width ?? 256,
+      height: entry.height ?? 144,
+      fps: entry.fps ?? 30,
+      ...(entry.frameRateIsConstant === null
+        ? {}
+        : { frameRateIsConstant: entry.frameRateIsConstant ?? true }),
+      ...(entry.extra ?? {}),
+      createdAt: now,
+      updatedAt: now,
+    }
+    fs.writeFileSync(path.join(mediaDir, 'metadata.json'), JSON.stringify(meta, null, 2))
+  }
+  const mediaLinks = {
+    version: '1.0',
+    mediaIds: mediaEntries.map((e) => ({ id: e.id, addedAt: now })),
+  }
+  let firstProjectFile = null
+  for (const projectDoc of docs) {
+    const projDir = path.join(workspaceDir, 'projects', projectDoc.id)
+    fs.mkdirSync(projDir, { recursive: true })
+    if (options.writeMediaLinks !== false) {
+      fs.writeFileSync(path.join(projDir, 'media-links.json'), JSON.stringify(mediaLinks, null, 2))
+    }
+    const projectFile = path.join(projDir, 'project.json')
+    fs.writeFileSync(projectFile, JSON.stringify(projectDoc, null, 2))
+    if (!firstProjectFile) firstProjectFile = projectFile
+  }
+  return firstProjectFile
 }

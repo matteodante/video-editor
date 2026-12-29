@@ -6,11 +6,7 @@ import { gpuHueCurvesDefinition } from '../../utils/secondary-color-definitions'
 import { HUE_CURVE_KINDS, serializeHueCurvePoints } from '../../utils/hue-curves'
 import { GpuHueCurvesPanel } from './gpu-hue-curves-panel'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 function makeEffect(params: Record<string, number | boolean | string> = {}): {
   itemEffect: ItemEffect

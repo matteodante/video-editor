@@ -7,11 +7,7 @@ import type { ShapeItem } from '@/types/timeline'
 import { MaskBooleanControls } from './mask-boolean-controls'
 import { commitMaskExpansion, setMaskMode } from './mask-edits'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 // Each render records the props of the selects and sliders it builds, so a test can drive
 // their callbacks the way a pick or a drag would.

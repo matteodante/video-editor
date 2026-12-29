@@ -14,11 +14,15 @@ import path from 'node:path'
 import {
   blendSrgb,
   decodeFrameCodedRgb,
+  escapeCancelMouseDrag,
   getElementRect,
   getItemFromSession,
   invertSrgb,
   mouseDrag,
   parseArgs,
+  readPropertyInput,
+  readPropertySlider,
+  setPropertySlider,
   writeStereoToneWav,
 } from './e2e-cdp-utils.mjs'
 import {
@@ -26,7 +30,6 @@ import {
   findEditorCli,
   measurePreviewViewport,
   openProjectFromDashboard,
-  readLiveLogEvents,
   sleep,
   waitFor,
   waitForEditorReady,
@@ -37,8 +40,8 @@ import {
   EXPORT_PARITY_LIMITS,
   LIVE_PARITY_LIMITS,
   analyzeAudioWindow,
-  assertColorExpectations,
   assertFullFrameParity,
+  assertLiveAndDirectRegions,
   assertWorkspaceTab,
   captureDirectPreviewPng,
   cleanupScratchDir,
@@ -50,12 +53,14 @@ import {
   compareFrameParity,
   comparePngFullFrame,
   dispatchOrThrow,
+  dumpLiveLogOnError,
   exportAndExtractFrames,
   extractStereoPcmF32,
+  finalizeCleanHostReport,
   bt709Source,
   findFfmpeg,
+  generateQuadrantsClip,
   getLiveSessionProject,
-  samplePngRegions,
   saveAndWaitRevision,
   seedSimpleWorkspace,
   verifyProjectCoherence,
@@ -76,6 +81,13 @@ const PURE_RED = [1, 0, 0]
 const CARD_3D_RGB = [0x38 / 255, 0xbd / 255, 0xf8 / 255]
 const COMP_GREEN = [0, 0x80 / 255, 0]
 const COMP_ORANGE = [1, 0x66 / 255, 0]
+const BG_BLUE_RGB = [0, 0, 0x40 / 255]
+const QUAD_REGIONS = [
+  { name: 'tl', u: 0.2, v: 0.2, rgb: QUAD_RGB.tl, tol: 0.045 },
+  { name: 'tr', u: 0.8, v: 0.2, rgb: QUAD_RGB.tr, tol: 0.045 },
+  { name: 'bl', u: 0.2, v: 0.8, rgb: QUAD_RGB.bl, tol: 0.045 },
+  { name: 'br', u: 0.8, v: 0.8, rgb: QUAD_RGB.br, tol: 0.045 },
+]
 
 const BEZIER_CFG = { x1: 0.15, y1: 0.85, x2: 0.25, y2: 1.0 }
 
@@ -132,31 +144,10 @@ function generateMegaSyntheticAssets(scratchDir) {
   if (!ffmpeg) {
     throw new Error('Missing ffmpeg binary required to synthesize mega-project oracle assets')
   }
-  const quadPath = path.join(scratchDir, 'quadrants.mp4')
+  const quadPath = generateQuadrantsClip(scratchDir, { durationSec: 4 })
   const cyanPath = path.join(scratchDir, 'solid-cyan.mp4')
   const codedPath = path.join(scratchDir, 'frame-coded.mp4')
   const wavPath = path.join(scratchDir, 'stereo-tones.wav')
-
-  execFileSync(
-    ffmpeg,
-    [
-      '-y',
-      '-f', 'lavfi', '-i', bt709Source('color=c=0xe62020:s=320x180:r=30:d=4'),
-      '-f', 'lavfi', '-i', bt709Source('color=c=0x20c820:s=320x180:r=30:d=4'),
-      '-f', 'lavfi', '-i', bt709Source('color=c=0x2040e6:s=320x180:r=30:d=4'),
-      '-f', 'lavfi', '-i', bt709Source('color=c=0xe6d020:s=320x180:r=30:d=4'),
-      '-filter_complex', '[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[v]',
-      '-map', '[v]',
-      '-c:v', 'libx264',
-      '-crf', '10',
-      '-pix_fmt', 'yuv420p',
-      '-colorspace', 'bt709',
-      '-color_primaries', 'bt709',
-      '-color_trc', 'bt709',
-      quadPath,
-    ],
-    { stdio: 'pipe' },
-  )
 
   execFileSync(
     ffmpeg,
@@ -589,6 +580,43 @@ async function main() {
           throw new Error(`2x frame-coded speed decode mismatch at f=10: decoded=${JSON.stringify(decodedF20)} expected=20`)
         }
 
+        // STEP 1b (ported from e2e-oracle-coherence): Live UI Opacity slider edit ON keyframe at f30 -> unblend -> Undo restores exact PURE_RED & UI=100%
+        await cdp.evalValue(`window.__m3Select?.(['mover-bezier'])`)
+        await clickTestId(cdp, 'clip-tab-transform')
+        await cdp.evalValue(`window.__m3Seek?.(30)`)
+        await sleep(240)
+        const uiF30 = {
+          opacity: (await readPropertySlider(cdp, '^Opacity$')).num,
+          posX: (await readPropertyInput(cdp, '^Position$', 0)).num,
+        }
+        if (Math.abs(uiF30.opacity - 100) > 1 || Math.abs(uiF30.posX - 180) > 1) {
+          throw new Error(`UI mismatch at f30: ${JSON.stringify(uiF30)}`)
+        }
+        await setPropertySlider(cdp, '^Opacity$', '0')
+        await cdp.evalValue(`window.__m3Select?.([])`)
+        await sleep(240)
+        await assertLiveAndDirectRegions(
+          cdp,
+          [{ name: 'br-unblended', u: 0.78, v: 0.72, rgb: QUAD_RGB.br, tol: 0.045 }],
+          'f30 after UI Opacity=0%',
+        )
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await sleep(240)
+        await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'mover-pure-red', u: 0.78, v: 0.72, rgb: PURE_RED, tol: 0.035 },
+            { name: 'left-still-blue-quad', u: 0.2, v: 0.8, rgb: QUAD_RGB.bl, tol: 0.045 },
+          ],
+          'f30 after Undo Opacity=100%',
+        )
+        await cdp.evalValue(`window.__m3Select?.(['mover-bezier'])`)
+        const uiF30AfterUndo = (await readPropertySlider(cdp, '^Opacity$')).num
+        if (Math.abs(uiF30AfterUndo - 100) > 1) {
+          throw new Error(`UI Opacity after Undo expected 100, got ${uiF30AfterUndo}`)
+        }
+        await cdp.evalValue(`window.__m3Select?.([])`)
+
         // STEP 2: Real 2D Gizmo Move + Esc-cancel selection check on `mover-bezier` at f=35 (post-keyframe hold at x=+180)
         await cdp.evalValue(`window.__m3Seek?.(35)`)
         await sleep(220)
@@ -604,16 +632,7 @@ async function main() {
         })
         // Verify Esc-cancel preserves selection
         const bzGizmo2 = await gizmoMovePoint(cdp, 'mover-bezier gizmo pre-esc')
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bzGizmo2.x, y: bzGizmo2.y, buttons: 0 })
-        await sleep(20)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bzGizmo2.x, y: bzGizmo2.y, button: 'left', clickCount: 1, buttons: 1 })
-        await sleep(30)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bzGizmo2.x + 60, y: bzGizmo2.y, button: 'left', buttons: 1 })
-        await sleep(50)
-        await cdp.keyChord({ key: 'Escape', code: 'Escape', keyCode: 27 })
-        await sleep(180)
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bzGizmo2.x + 60, y: bzGizmo2.y, button: 'left', clickCount: 1, buttons: 0 })
-        await sleep(180)
+        await escapeCancelMouseDrag(cdp, bzGizmo2.x, bzGizmo2.y, 60, 0)
         const selectedAfterEsc = await cdp.evalValue(`Boolean(document.querySelector('[data-gizmo="border"]'))`)
         if (!selectedAfterEsc) {
           throw new Error('Mega step 2: Esc-cancelled 2D gizmo drag cleared selection!')
@@ -653,6 +672,101 @@ async function main() {
             { name: 'left-cyan-uncovered', u: 0.15, v: 0.5, rgb: CYAN_RGB, tol: 0.045 },
           ],
         })
+
+        // STEP 3b (ported from e2e-oracle-coherence): Exact mathematical effect & crop oracle on solo `clip-quad` at f=52
+        await cdp.evalValue(`window.__m3Select?.([])`)
+        await cdp.evalValue(`window.__m3Seek?.(52)`)
+        await sleep(260)
+        const baseQuadSample = await assertLiveAndDirectRegions(cdp, QUAD_REGIONS, 'f52 baseline')
+
+        await dispatchOrThrow(cdp, {
+          op: 'addEffect',
+          item_id: 'clip-quad',
+          effect_id: 'fx-oracle-mirror',
+          kind: 'gpu-mirror',
+          params: { horizontal: true, vertical: false },
+        })
+        await sleep(220)
+        await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'tl-kept-red', u: 0.2, v: 0.2, rgb: QUAD_RGB.tl, tol: 0.05 },
+            { name: 'tr-mirrored-from-tl', u: 0.8, v: 0.2, rgb: QUAD_RGB.tl, tol: 0.05 },
+            { name: 'bl-kept-blue', u: 0.2, v: 0.8, rgb: QUAD_RGB.bl, tol: 0.05 },
+            { name: 'br-mirrored-from-bl', u: 0.8, v: 0.8, rgb: QUAD_RGB.bl, tol: 0.05 },
+          ],
+          'f52 gpu-mirror horizontal exact symmetry',
+        )
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await sleep(200)
+
+        await dispatchOrThrow(cdp, {
+          op: 'addEffect',
+          item_id: 'clip-quad',
+          effect_id: 'fx-oracle-gray',
+          kind: 'gpu-grayscale',
+          params: { amount: 1.0 },
+        })
+        await sleep(220)
+        const grayRes = await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'tl', u: 0.2, v: 0.2, grayscale: true, maxChroma: 0.03 },
+            { name: 'tr', u: 0.8, v: 0.2, grayscale: true, maxChroma: 0.03 },
+            { name: 'bl', u: 0.2, v: 0.8, grayscale: true, maxChroma: 0.03 },
+            { name: 'br', u: 0.8, v: 0.8, grayscale: true, maxChroma: 0.03 },
+          ],
+          'f52 gpu-grayscale exact neutrality',
+        )
+        const gl = grayRes.direct
+        if (!(gl.br.luma > gl.tr.luma && gl.tr.luma > gl.tl.luma && gl.tl.luma > gl.bl.luma)) {
+          throw new Error(
+            `Grayscale luma ordering violated: br=${gl.br.luma} tr=${gl.tr.luma} tl=${gl.tl.luma} bl=${gl.bl.luma}`,
+          )
+        }
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await sleep(200)
+
+        await dispatchOrThrow(cdp, {
+          op: 'addEffect',
+          item_id: 'clip-quad',
+          effect_id: 'fx-oracle-bright',
+          kind: 'gpu-brightness',
+          params: { amount: 0.2 },
+        })
+        await sleep(220)
+        const brightRes = await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'tl', u: 0.2, v: 0.2, minLuma: baseQuadSample.direct.tl.luma + 0.06 },
+            { name: 'tr', u: 0.8, v: 0.2, minLuma: baseQuadSample.direct.tr.luma + 0.06 },
+            { name: 'bl', u: 0.2, v: 0.8, minLuma: baseQuadSample.direct.bl.luma + 0.06 },
+            { name: 'br', u: 0.8, v: 0.8, minLuma: baseQuadSample.direct.br.luma + 0.06 },
+          ],
+          'f52 gpu-brightness +0.2',
+        )
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await sleep(200)
+
+        await dispatchOrThrow(cdp, {
+          op: 'setCrop',
+          item_id: 'clip-quad',
+          crop: { left: 0.5, right: 0, top: 0, bottom: 0, softness: 0 },
+        })
+        await sleep(220)
+        await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'tl-bg', u: 0.2, v: 0.2, rgb: BG_BLUE_RGB, tol: 0.04 },
+            { name: 'bl-bg', u: 0.2, v: 0.8, rgb: BG_BLUE_RGB, tol: 0.04 },
+            { name: 'tr-intact', u: 0.8, v: 0.2, rgb: QUAD_RGB.tr, tol: 0.045 },
+            { name: 'br-intact', u: 0.8, v: 0.8, rgb: QUAD_RGB.br, tol: 0.045 },
+          ],
+          'f52 crop left=0.5 reveals background',
+        )
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        await sleep(200)
+        await assertLiveAndDirectRegions(cdp, QUAD_REGIONS, 'f52 undo crop restores quadrants')
 
         // STEP 4: Add `gpu-invert` on `clip-quad` -> exact `1 - c` sRGB verification + 2x frame-coded clip unaffected!
         await dispatchOrThrow(cdp, {
@@ -758,6 +872,58 @@ async function main() {
         if (portraitStep.viewportRect.height <= portraitStep.viewportRect.width) {
           throw new Error(`Motion 9:16 viewport not portrait: ${JSON.stringify(portraitStep.viewportRect)}`)
         }
+
+        // STEP 7-chaos (ported from e2e-oracle-coherence): Split-aspect tab chaos while Motion=9:16 and Edit=16:9
+        await clickTestId(cdp, 'workspace-tab-edit')
+        await assertWorkspaceTab(cdp, 'edit', 'tab switch Motion(9:16) -> Edit(16:9)')
+        await cdp.evalValue(`window.__m3Seek?.(70)`)
+        await sleep(260)
+        const editDuringSplitAspect = await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'left-cyan-grayscale', u: 0.15, v: 0.5, grayscale: true, maxChroma: 0.05 },
+            { name: 'card-3d-still-blue', u: card3dCenterU, v: 0.5, rgb: CARD_3D_RGB, tol: 0.05 },
+          ],
+          'Edit 16:9 while Motion is 9:16',
+        )
+        if (editDuringSplitAspect.rect.width <= editDuringSplitAspect.rect.height) {
+          throw new Error(`Edit viewport leaked portrait aspect: ${JSON.stringify(editDuringSplitAspect.rect)}`)
+        }
+        await cdp.keyChord({ key: '2', code: 'Digit2', keyCode: 50, modifiers: ALT_MOD })
+        await assertWorkspaceTab(cdp, 'color', 'Alt+2 to Color while Motion is 9:16')
+        await sleep(260)
+        const colorDuringSplitAspect = await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'left-cyan-grayscale', u: 0.15, v: 0.5, grayscale: true, maxChroma: 0.05 },
+            { name: 'card-3d-still-blue', u: card3dCenterU, v: 0.5, rgb: CARD_3D_RGB, tol: 0.05 },
+          ],
+          'Color 16:9 while Motion is 9:16',
+        )
+        if (colorDuringSplitAspect.rect.width <= colorDuringSplitAspect.rect.height) {
+          throw new Error(`Color viewport leaked portrait aspect: ${JSON.stringify(colorDuringSplitAspect.rect)}`)
+        }
+        await cdp.keyChord({ key: '4', code: 'Digit4', keyCode: 52, modifiers: ALT_MOD })
+        await assertWorkspaceTab(cdp, 'audio', 'Alt+4 to Audio during split-aspect chaos')
+        await sleep(140)
+        await cdp.keyChord({ key: '3', code: 'Digit3', keyCode: 51, modifiers: ALT_MOD })
+        await assertWorkspaceTab(cdp, 'motion', 'Alt+3 back to Motion(9:16)')
+        await cdp.evalValue(`window.__m3Seek?.(10)`)
+        await sleep(260)
+        const motionBackPortrait = await assertLiveAndDirectRegions(
+          cdp,
+          [
+            { name: 'top-green', u: 0.5, v: 0.1, rgb: COMP_GREEN, tol: 0.04 },
+            { name: 'bot-green', u: 0.5, v: 0.9, rgb: COMP_GREEN, tol: 0.04 },
+          ],
+          'Motion 9:16 after Edit->Color->Audio->Motion chaos',
+        )
+        if (motionBackPortrait.rect.height <= motionBackPortrait.rect.width) {
+          throw new Error(`Motion lost 9:16 portrait after tab chaos: ${JSON.stringify(motionBackPortrait.rect)}`)
+        }
+        await cdp.evalValue(`window.__m3Select?.([])`)
+        await sleep(120)
+
         await clickButtonByText(cdp, '^Match Project$', 'Motion Match Project -> 640x360')
         await waitFor('comp-mega matched back to 640x360', async () => {
           const { doc } = await getLiveSessionProject(cdp)
@@ -840,6 +1006,28 @@ async function main() {
           const { doc } = await getLiveSessionProject(cdp)
           return canonicalHash(doc) === preBatchHash
         })
+
+        // STEP 9b (ported from e2e-oracle-coherence): Mid-playback abuse (quality switch + aspect swap + J/K/L shuttle)
+        await cdp.evalValue(`window.__m3Select?.([])`)
+        await cdp.evalValue(`window.__m3Seek?.(5)`)
+        await sleep(120)
+        await cdp.keyChord({ key: ' ', code: 'Space', keyCode: 32 })
+        for (const q of [0.5, 0.25, 1]) {
+          await sleep(140)
+          await cdp.evalValue(`window.__m3SetQuality?.(${q})`)
+        }
+        await clickButtonByText(cdp, '^Swap$', 'Mid-play Edit Swap -> 360x640')
+        await sleep(220)
+        await clickButtonByText(cdp, '^Swap$', 'Mid-play Edit Swap -> 640x360')
+        await sleep(180)
+        await cdp.keyChord({ key: ' ', code: 'Space', keyCode: 32 })
+        await sleep(200)
+        await cdp.keyChord({ key: 'l', code: 'KeyL', keyCode: 76 })
+        await sleep(200)
+        await cdp.keyChord({ key: 'j', code: 'KeyJ', keyCode: 74 })
+        await sleep(200)
+        await cdp.keyChord({ key: 'k', code: 'KeyK', keyCode: 75 })
+        await sleep(180)
 
         // STEP 10: Final Save -> Real Full-Length MP4 Export (H.264 + AAC Audio!) -> 4-Way Visual + Audio DSP Oracle!
         const finalRev = await cdp.evalValue(`window.editorHost.session.revision()`)
@@ -973,6 +1161,8 @@ async function main() {
 
         return {
           stepsVerified: stepReports.length,
+          uiF30,
+          brightLumaDeltaTL: Number((brightRes.direct.tl.luma - baseQuadSample.direct.tl.luma).toFixed(4)),
           decodedSpeed2x: { f10: decodedF20, f25: decodedF50 },
           bezierAtF10: { u: Number(bzU10.toFixed(4)), x: Number(bzX10.toFixed(1)) },
           gizmo2dMovedY: moverAfterDrag.y,
@@ -997,41 +1187,9 @@ async function main() {
       },
     })
 
-    const liveLogPath = path.join(userDataDir, 'logs', 'live.jsonl')
-    const events = readLiveLogEvents(liveLogPath)
-    const commandErrors = events.filter((e) => e.ev === 'command.error')
-    const producerFails = events.filter((e) => e.ev === 'producer_fail')
-
-    const cleanHost =
-      session.exitCode === 0 &&
-      !session.leaked &&
-      session.windowErrorsCount === 0 &&
-      session.exceptions.length === 0 &&
-      commandErrors.length === 0 &&
-      producerFails.length === 0
-
-    const summary = {
-      passed: Boolean(cleanHost),
-      cleanHost,
-      commandErrorCount: commandErrors.length,
-      producerFailCount: producerFails.length,
-      leaked: session.leaked,
-      exitCode: session.exitCode,
-      ...session.result,
-    }
-    fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2))
-    console.log(JSON.stringify(summary, null, 2))
-    if (!summary.passed) {
-      if (commandErrors.length > 0) console.error('commandErrors:', commandErrors)
-      if (producerFails.length > 0) console.error('producerFails:', producerFails)
-      process.exitCode = 1
-    }
+    finalizeCleanHostReport({ outDir, userDataDir, session })
   } catch (err) {
-    const liveLogPath = path.join(scratchDir, 'user-data', 'logs', 'live.jsonl')
-    if (fs.existsSync(liveLogPath)) {
-      fs.copyFileSync(liveLogPath, path.join(outDir, 'live.jsonl'))
-      console.error('--- live.jsonl tail ---\n' + fs.readFileSync(liveLogPath, 'utf8').slice(-4000))
-    }
+    dumpLiveLogOnError(scratchDir, outDir, 4000)
     throw err
   } finally {
     cleanupScratchDir(scratchDir)

@@ -18,6 +18,7 @@
 
 use super::{FULL_TRIANGLE_WGSL, Picture, pipeline, pipeline_at, texture_entry, uniform_entry};
 use crate::pool::TexturePool;
+use crate::wgpu_util;
 use editor_types::compose::{MaskCoverage, MaskSet, MaskShape, combine_mask};
 use editor_types::layer::MaskBooleanMode;
 use std::collections::HashSet;
@@ -543,16 +544,7 @@ fn crossing(p: &[f32; 4], y: f32) -> Option<f32> {
 }
 
 fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only: true },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
+    wgpu_util::bgl_storage_buffer(binding, wgpu::ShaderStages::FRAGMENT, true)
 }
 
 /// A buffer holding `words`, little-endian (a zero word when there are none: no binding may be empty).
@@ -798,14 +790,8 @@ impl MaskRaster {
                 label: Some("mask feather"),
                 layout: &self.blur_layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(source.view()),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: params.as_entire_binding(),
-                    },
+                    wgpu_util::bg_view(0, source.view()),
+                    wgpu_util::bg_buffer(1, &params),
                 ],
             });
             pass(encoder, &self.blur, &group, target.view());
@@ -824,30 +810,12 @@ impl MaskRaster {
             label: Some("masks"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: pieces.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: tiles.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: refs.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: run.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(above),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(feathered),
-                },
+                wgpu_util::bg_buffer(0, pieces),
+                wgpu_util::bg_buffer(1, tiles),
+                wgpu_util::bg_buffer(2, refs),
+                wgpu_util::bg_buffer(3, run),
+                wgpu_util::bg_view(4, above),
+                wgpu_util::bg_view(5, feathered),
             ],
         })
     }
@@ -862,15 +830,8 @@ fn tile_pipeline(
     layout: &wgpu::BindGroupLayout,
     entry: &str,
 ) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(layout)],
-        immediate_size: 0,
-    });
+    let module = wgpu_util::wgsl_module(device, label, source);
+    let pipeline_layout = wgpu_util::single_group_layout(device, label, layout);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&pipeline_layout),
@@ -904,24 +865,14 @@ fn tile_pipeline(
 /// A pass onto `target`, cleared to 0.
 fn begin<'e>(
     encoder: &'e mut wgpu::CommandEncoder,
-    target: &wgpu::TextureView,
+    target: &'e wgpu::TextureView,
 ) -> wgpu::RenderPass<'e> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("masks"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
+    wgpu_util::begin_color_pass(
+        encoder,
+        Some("masks"),
+        target,
+        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+    )
 }
 
 /// One full-target triangle through `pipeline`.
@@ -931,10 +882,14 @@ fn pass(
     group: &wgpu::BindGroup,
     target: &wgpu::TextureView,
 ) {
-    let mut rp = begin(encoder, target);
-    rp.set_pipeline(pipeline);
-    rp.set_bind_group(0, group, &[]);
-    rp.draw(0..3, 0..1);
+    wgpu_util::draw_fullscreen(
+        encoder,
+        Some("masks"),
+        target,
+        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        pipeline,
+        group,
+    );
 }
 
 /// The `Run` uniform of `run` (its masks with their first tiles); `feathered` when the first one's coverage is the

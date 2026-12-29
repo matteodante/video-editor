@@ -15,7 +15,7 @@
 //  11. #26b Live timing check opening example-look-no-hands -> Motion -> Terminal
 // Usage: node desktop/scripts/e2e-ui-polish.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
-import { parseArgs } from './e2e-cdp-utils.mjs'
+import { parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -224,87 +224,14 @@ function seedWorkspace(workspaceDir, fixtureDir) {
       return [235, 64, 155, 255]
     }),
   )
-  const pngStat = fs.statSync(pngPath)
-  const imgMediaDir = path.join(workspaceDir, 'media', 'img-agent')
-  fs.mkdirSync(imgMediaDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(imgMediaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'img-agent',
-        storageType: 'path',
-        filePath: pngPath,
-        fileName: 'badge-alpha.png',
-        fileSize: pngStat.size,
-        mimeType: 'image/png',
-        duration: 0,
-        width: 240,
-        height: 160,
-        fps: 0,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
 
   // 2. Black-leader video clip (0..1.2s black, 1.2..5.0s vivid orange)
   const leaderMp4 = path.join(fixtureDir, 'black-leader-orange.mp4')
   generateBlackLeaderClip(leaderMp4)
-  const leaderStat = fs.statSync(leaderMp4)
-  const clipMediaDir = path.join(workspaceDir, 'media', 'clip-leader')
-  fs.mkdirSync(clipMediaDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(clipMediaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'clip-leader',
-        storageType: 'path',
-        filePath: leaderMp4,
-        fileName: 'black-leader-orange.mp4',
-        fileSize: leaderStat.size,
-        mimeType: 'video/mp4',
-        duration: 5,
-        width: 320,
-        height: 180,
-        fps: 30,
-        frameRateIsConstant: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
 
   // 3. Tone WAV for waveform check (#26a)
   const wavPath = path.join(fixtureDir, 'tone-440.wav')
   fs.writeFileSync(wavPath, makeToneWav(3.0))
-  const wavStat = fs.statSync(wavPath)
-  const wavMediaDir = path.join(workspaceDir, 'media', 'audio-tone')
-  fs.mkdirSync(wavMediaDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(wavMediaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'audio-tone',
-        storageType: 'path',
-        filePath: wavPath,
-        fileName: 'tone-440.wav',
-        fileSize: wavStat.size,
-        mimeType: 'audio/wav',
-        duration: 3,
-        width: 0,
-        height: 0,
-        fps: 0,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
 
   // 4. Main project (5.0s = 150 frames @ 30fps -> midpoint 50% = frame 75 = 2.5s = 00:02:15)
   const project = {
@@ -540,23 +467,15 @@ function seedWorkspace(workspaceDir, fixtureDir) {
     },
   }
 
-  const projectDir = path.join(workspaceDir, 'projects', PROJECT_ID)
-  fs.mkdirSync(projectDir, { recursive: true })
-  fs.writeFileSync(path.join(projectDir, 'project.json'), JSON.stringify(project, null, 2))
-  fs.writeFileSync(
-    path.join(projectDir, 'media-links.json'),
-    JSON.stringify(
-      {
-        version: '1.0',
-        mediaIds: [
-          { id: 'img-agent', addedAt: now },
-          { id: 'clip-leader', addedAt: now },
-          { id: 'audio-tone', addedAt: now },
-        ],
-      },
-      null,
-      2,
-    ),
+  seedSimpleWorkspace(
+    workspaceDir,
+    project,
+    [
+      { id: 'img-agent', filePath: pngPath, mimeType: 'image/png', duration: 0, width: 240, height: 160, fps: 0, frameRateIsConstant: null },
+      { id: 'clip-leader', filePath: leaderMp4, duration: 5, width: 320, height: 180, fps: 30 },
+      { id: 'audio-tone', filePath: wavPath, mimeType: 'audio/wav', duration: 3, width: 0, height: 0, fps: 0, frameRateIsConstant: null },
+    ],
+    { now, writeIndex: false },
   )
 }
 

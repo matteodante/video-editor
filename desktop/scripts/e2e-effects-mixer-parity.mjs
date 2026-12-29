@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseArgs } from './e2e-cdp-utils.mjs'
+import { parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
 import { fileURLToPath } from 'node:url'
 import {
   assertWorkspaceTab,
@@ -50,34 +50,6 @@ async function saveFullShot(cdp, outDir, name) {
 
 function seedWorkspace(workspaceDir, fixtureCopy) {
   const now = Date.now()
-  const mediaDir = path.join(workspaceDir, 'media', 'clip0')
-  fs.mkdirSync(mediaDir, { recursive: true })
-  const stat = fs.statSync(fixtureCopy)
-  fs.writeFileSync(
-    path.join(mediaDir, 'metadata.json'),
-    JSON.stringify(
-      {
-        id: 'clip0',
-        storageType: 'path',
-        filePath: fixtureCopy,
-        fileName: path.basename(fixtureCopy),
-        fileSize: stat.size,
-        mimeType: 'video/mp4',
-        duration: 3,
-        width: 256,
-        height: 144,
-        fps: FPS,
-        audioCodec: 'aac',
-        audioChannels: 2,
-        frameRateIsConstant: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      null,
-      2,
-    ),
-  )
-
   const multicamSequence = {
     id: 'mc-seq-1',
     name: 'Multicam 1',
@@ -249,29 +221,16 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
     },
   }
 
-  const projectDir = path.join(workspaceDir, 'projects', PROJECT_ID)
-  fs.mkdirSync(projectDir, { recursive: true })
-  fs.writeFileSync(path.join(projectDir, 'project.json'), JSON.stringify(project, null, 2))
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify(
-      {
-        version: 1,
-        projects: [
-          {
-            id: PROJECT_ID,
-            name: project.name,
-            updatedAt: now,
-            createdAt: now,
-            width: 640,
-            height: 360,
-            fps: FPS,
-          },
-        ],
-      },
-      null,
-      2,
-    ),
+  seedSimpleWorkspace(
+    workspaceDir,
+    project,
+    [{ id: 'clip0', filePath: fixtureCopy, fps: FPS, extra: { audioCodec: 'aac', audioChannels: 2 } }],
+    {
+      now,
+      indexVersion: 1,
+      writeMediaLinks: false,
+      indexExtra: () => ({ createdAt: now, width: 640, height: 360, fps: FPS }),
+    },
   )
 }
 

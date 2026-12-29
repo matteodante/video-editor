@@ -3,6 +3,7 @@
 //! mesh scaled in the draw matrix for exact sub-pixel dimensions.
 
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
+use crate::lru::ByteLruCache;
 use editor_gpu::compositing::Picture;
 use editor_gpu::pool::{mip_level_count_for, texture_mip_bytes};
 use editor_gpu::scene3d::GpuMesh;
@@ -23,7 +24,7 @@ pub const MAX_CACHED_EXTRUSION_BYTES: u64 = 64 * 1024 * 1024;
 
 const PBR_VERTEX_STRIDE_BYTES: u64 = 48;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct GltfFileStamp {
     path: PathBuf,
     byte_len: u64,
@@ -61,45 +62,35 @@ pub(super) struct CachedGltfGpu {
     pub(super) primitives: Vec<CachedGltfPrimitiveGpu>,
 }
 
-struct GltfCacheEntry {
-    stamp: GltfFileStamp,
-    bytes: u64,
-    model: Arc<CachedGltfGpu>,
-}
-
 /// Bounded LRU cache of GPU-uploaded glTF models keyed by on-disk file identity
 /// `(canonical_path, byte_len, modified_nanos)` so overwriting a `.glb`/`.gltf` at the same path
 /// immediately invalidates and evicts the stale GPU buffers and textures.
-#[derive(Default)]
 pub(super) struct BoundedGltfCache {
-    entries: Vec<GltfCacheEntry>,
-    total_bytes: u64,
+    inner: ByteLruCache<GltfFileStamp, Arc<CachedGltfGpu>>,
+}
+
+impl Default for BoundedGltfCache {
+    fn default() -> Self {
+        Self {
+            inner: ByteLruCache::with_limits(
+                MAX_CACHED_GLTF_MODELS,
+                MAX_CACHED_GLTF_BYTES as usize,
+            ),
+        }
+    }
 }
 
 impl BoundedGltfCache {
     pub(super) fn clear(&mut self) {
-        self.entries.clear();
-        self.total_bytes = 0;
+        self.inner.clear();
     }
 
     pub(super) fn len(&self) -> usize {
-        self.entries.len()
+        self.inner.len()
     }
 
     pub(super) fn total_bytes(&self) -> u64 {
-        self.total_bytes
-    }
-
-    fn evict_stale_for_path(&mut self, stamp: &GltfFileStamp) {
-        let mut idx = 0;
-        while idx < self.entries.len() {
-            if self.entries[idx].stamp.path == stamp.path && self.entries[idx].stamp != *stamp {
-                let removed = self.entries.remove(idx);
-                self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
-            } else {
-                idx += 1;
-            }
-        }
+        self.inner.bytes() as u64
     }
 
     pub(super) fn get_or_load(
@@ -110,23 +101,20 @@ impl BoundedGltfCache {
         path: &Path,
     ) -> Result<Arc<CachedGltfGpu>, String> {
         let stamp = gltf_file_stamp(path)?;
-        self.evict_stale_for_path(&stamp);
+        self.inner
+            .retain(|k| !(k.path == stamp.path && *k != stamp));
 
-        if let Some(pos) = self.entries.iter().position(|e| e.stamp == stamp) {
-            let needs_tex_upload =
-                queue.is_some()
-                    && self.entries[pos].model.primitives.iter().any(|p| {
-                        p.base_color_pic.is_none() && p.material.base_color_rgba.is_some()
-                    });
-            if !needs_tex_upload {
-                let entry = self.entries.remove(pos);
-                let out = Arc::clone(&entry.model);
-                self.entries.push(entry);
-                return Ok(out);
+        if let Some(existing) = self.inner.peek(&stamp) {
+            let needs_tex_upload = queue.is_some()
+                && existing
+                    .primitives
+                    .iter()
+                    .any(|p| p.base_color_pic.is_none() && p.material.base_color_rgba.is_some());
+            if !needs_tex_upload && let Some(hit) = self.inner.get(&stamp) {
+                return Ok(Arc::clone(hit));
             }
             // Previously loaded without a queue; drop and reload with texture uploads now.
-            let old = self.entries.remove(pos);
-            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+            self.inner.remove(&stamp);
         }
 
         let loaded = load_gltf_file(path)?;
@@ -166,20 +154,8 @@ impl BoundedGltfCache {
             });
         }
         let model = Arc::new(CachedGltfGpu { primitives: prims });
-        if gpu_bytes <= MAX_CACHED_GLTF_BYTES {
-            while !self.entries.is_empty()
-                && (self.entries.len() >= MAX_CACHED_GLTF_MODELS
-                    || self.total_bytes.saturating_add(gpu_bytes) > MAX_CACHED_GLTF_BYTES)
-            {
-                let evicted = self.entries.remove(0);
-                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes);
-            }
-            self.total_bytes = self.total_bytes.saturating_add(gpu_bytes);
-            self.entries.push(GltfCacheEntry {
-                stamp,
-                bytes: gpu_bytes,
-                model: Arc::clone(&model),
-            });
+        if let Ok(size) = usize::try_from(gpu_bytes) {
+            self.inner.insert(stamp, Arc::clone(&model), size);
         }
         Ok(model)
     }
@@ -192,39 +168,37 @@ pub(super) struct CachedExtrusionGpu {
     pub(super) side_range: Range<u32>,
 }
 
-struct ExtrusionCacheEntry {
-    key: u64,
-    bytes: u64,
-    extrusion: Arc<CachedExtrusionGpu>,
+/// Bounded LRU cache of GPU-uploaded extruded 3D text/shape meshes.
+pub(super) struct BoundedExtrusionCache {
+    inner: ByteLruCache<u64, Arc<CachedExtrusionGpu>>,
 }
 
-/// Bounded LRU cache of GPU-uploaded extruded 3D text/shape meshes.
-#[derive(Default)]
-pub(super) struct BoundedExtrusionCache {
-    entries: Vec<ExtrusionCacheEntry>,
-    total_bytes: u64,
+impl Default for BoundedExtrusionCache {
+    fn default() -> Self {
+        Self {
+            inner: ByteLruCache::with_limits(
+                MAX_CACHED_EXTRUSIONS,
+                MAX_CACHED_EXTRUSION_BYTES as usize,
+            ),
+        }
+    }
 }
 
 impl BoundedExtrusionCache {
     pub(super) fn clear(&mut self) {
-        self.entries.clear();
-        self.total_bytes = 0;
+        self.inner.clear();
     }
 
     pub(super) fn len(&self) -> usize {
-        self.entries.len()
+        self.inner.len()
     }
 
     pub(super) fn total_bytes(&self) -> u64 {
-        self.total_bytes
+        self.inner.bytes() as u64
     }
 
     pub(super) fn get(&mut self, key: u64) -> Option<Arc<CachedExtrusionGpu>> {
-        let pos = self.entries.iter().position(|e| e.key == key)?;
-        let entry = self.entries.remove(pos);
-        let out = Arc::clone(&entry.extrusion);
-        self.entries.push(entry);
-        Some(out)
+        self.inner.get(&key).map(Arc::clone)
     }
 
     pub(super) fn insert(
@@ -238,24 +212,8 @@ impl BoundedExtrusionCache {
             .saturating_mul(PBR_VERTEX_STRIDE_BYTES)
             .saturating_add((index_count as u64).saturating_mul(4));
         let arc = Arc::new(extrusion);
-        if let Some(pos) = self.entries.iter().position(|e| e.key == key) {
-            let old = self.entries.remove(pos);
-            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
-        }
-        if bytes <= MAX_CACHED_EXTRUSION_BYTES {
-            while !self.entries.is_empty()
-                && (self.entries.len() >= MAX_CACHED_EXTRUSIONS
-                    || self.total_bytes.saturating_add(bytes) > MAX_CACHED_EXTRUSION_BYTES)
-            {
-                let evicted = self.entries.remove(0);
-                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes);
-            }
-            self.total_bytes = self.total_bytes.saturating_add(bytes);
-            self.entries.push(ExtrusionCacheEntry {
-                key,
-                bytes,
-                extrusion: Arc::clone(&arc),
-            });
+        if let Ok(size) = usize::try_from(bytes) {
+            self.inner.insert(key, Arc::clone(&arc), size);
         }
         arc
     }

@@ -1599,269 +1599,209 @@ unsafe fn unpack_frame_to_rgba_f32(frame: *const ff::AVFrame) -> Result<DecodedR
         } else {
             ycbcr_bt709_to_rgb
         };
+        let decode_yuv8 = |y_raw: u8, u_raw: u8, v_raw: u8| -> [f32; 3] {
+            let (y, cb, cr) = if full_range {
+                (
+                    f32::from(y_raw) / 255.0,
+                    (f32::from(u_raw) - 128.0) / 255.0,
+                    (f32::from(v_raw) - 128.0) / 255.0,
+                )
+            } else {
+                (
+                    (f32::from(y_raw) - 16.0) / 219.0,
+                    (f32::from(u_raw) - 128.0) / 224.0,
+                    (f32::from(v_raw) - 128.0) / 224.0,
+                )
+            };
+            yuv_to_rgb(y, cb, cr)
+        };
+        let unpack_planar_yuv8 = |rgba: &mut [f32],
+                                  has_alpha: &mut bool,
+                                  sub_x: usize,
+                                  sub_y: usize,
+                                  allow_alpha: bool|
+         -> Result<(), Error> {
+            let cw = if sub_x == 0 { width } else { width.div_ceil(2) };
+            check_plane((*frame).data[0], y_stride, width, "Y")?;
+            check_plane((*frame).data[1], u_stride, cw, "U")?;
+            check_plane((*frame).data[2], v_stride, cw, "V")?;
+            *has_alpha = allow_alpha && !(*frame).data[3].is_null();
+            if *has_alpha {
+                check_plane((*frame).data[3], a_stride, width, "A")?;
+            }
+            for row in 0..height {
+                let y_row = row_bytes((*frame).data[0], y_stride, row, width);
+                let cy = row >> sub_y;
+                let u_row = row_bytes((*frame).data[1], u_stride, cy, cw);
+                let v_row = row_bytes((*frame).data[2], v_stride, cy, cw);
+                let a_row = (*has_alpha).then(|| row_bytes((*frame).data[3], a_stride, row, width));
+                for (col, &y_raw) in y_row.iter().enumerate() {
+                    let cx = col >> sub_x;
+                    let [r, g, b] = decode_yuv8(y_raw, u_row[cx], v_row[cx]);
+                    let a = a_row.map_or(1.0, |ar| f32::from(ar[col]) / 255.0);
+                    let dst = (row * width + col) * 4;
+                    rgba[dst..dst + 4].copy_from_slice(&[r, g, b, a]);
+                }
+            }
+            Ok(())
+        };
+        let unpack_planar_yuv16 = |rgba: &mut [f32],
+                                   has_alpha: &mut bool,
+                                   bits: u8,
+                                   sub_x: usize,
+                                   sub_y: usize,
+                                   allow_alpha: bool|
+         -> Result<(), Error> {
+            let cw = if sub_x == 0 { width } else { width.div_ceil(2) };
+            check_plane((*frame).data[0], y_stride, width * 2, "Y")?;
+            check_plane((*frame).data[1], u_stride, cw * 2, "U")?;
+            check_plane((*frame).data[2], v_stride, cw * 2, "V")?;
+            let (scale_y, off_y, scale_c, off_c, max_a) = if bits == 12 {
+                (3504.0f32, 256.0f32, 3584.0f32, 2048.0f32, 4095.0f32)
+            } else {
+                (876.0f32, 64.0f32, 896.0f32, 512.0f32, 1023.0f32)
+            };
+            *has_alpha = allow_alpha && !(*frame).data[3].is_null();
+            if *has_alpha {
+                check_plane((*frame).data[3], a_stride, width * 2, "A")?;
+            }
+            for row in 0..height {
+                let y_row = row_bytes((*frame).data[0], y_stride, row, width * 2);
+                let cy = row >> sub_y;
+                let u_row = row_bytes((*frame).data[1], u_stride, cy, cw * 2);
+                let v_row = row_bytes((*frame).data[2], v_stride, cy, cw * 2);
+                let a_row =
+                    (*has_alpha).then(|| row_bytes((*frame).data[3], a_stride, row, width * 2));
+                for col in 0..width {
+                    let cx = col >> sub_x;
+                    let y = (f32::from(read_u16_le(y_row, col)) - off_y) / scale_y;
+                    let cb = (f32::from(read_u16_le(u_row, cx)) - off_c) / scale_c;
+                    let cr = (f32::from(read_u16_le(v_row, cx)) - off_c) / scale_c;
+                    let [r, g, b] = yuv_to_rgb(y, cb, cr);
+                    let a = a_row.map_or(1.0, |ar| {
+                        (f32::from(read_u16_le(ar, col)) / max_a).clamp(0.0, 1.0)
+                    });
+                    let dst = (row * width + col) * 4;
+                    rgba[dst..dst + 4].copy_from_slice(&[r, g, b, a]);
+                }
+            }
+            Ok(())
+        };
+        let unpack_packed_rgb8 = |rgba: &mut [f32],
+                                  has_alpha: &mut bool,
+                                  bpp: usize,
+                                  rgb_idx: [usize; 3],
+                                  alpha_idx: Option<usize>,
+                                  label: &str|
+         -> Result<(), Error> {
+            check_plane((*frame).data[0], y_stride, width * bpp, label)?;
+            *has_alpha = alpha_idx.is_some();
+            for row in 0..height {
+                let src = row_bytes((*frame).data[0], y_stride, row, width * bpp);
+                for col in 0..width {
+                    let base = col * bpp;
+                    let dst = (row * width + col) * 4;
+                    rgba[dst] = f32::from(src[base + rgb_idx[0]]) / 255.0;
+                    rgba[dst + 1] = f32::from(src[base + rgb_idx[1]]) / 255.0;
+                    rgba[dst + 2] = f32::from(src[base + rgb_idx[2]]) / 255.0;
+                    rgba[dst + 3] = alpha_idx.map_or(1.0, |ai| f32::from(src[base + ai]) / 255.0);
+                }
+            }
+            Ok(())
+        };
+        let unpack_packed_rgb16 = |rgba: &mut [f32],
+                                   has_alpha: &mut bool,
+                                   channels: usize,
+                                   big_endian: bool,
+                                   label: &str|
+         -> Result<(), Error> {
+            check_plane((*frame).data[0], y_stride, width * channels * 2, label)?;
+            let read = if big_endian { read_u16_be } else { read_u16_le };
+            *has_alpha = channels == 4;
+            for row in 0..height {
+                let src = row_bytes((*frame).data[0], y_stride, row, width * channels * 2);
+                for col in 0..width {
+                    let base = col * channels;
+                    let dst = (row * width + col) * 4;
+                    rgba[dst] = f32::from(read(src, base)) / 65535.0;
+                    rgba[dst + 1] = f32::from(read(src, base + 1)) / 65535.0;
+                    rgba[dst + 2] = f32::from(read(src, base + 2)) / 65535.0;
+                    rgba[dst + 3] = if channels == 4 {
+                        f32::from(read(src, base + 3)) / 65535.0
+                    } else {
+                        1.0
+                    };
+                }
+            }
+            Ok(())
+        };
 
         match fmt {
             F::AV_PIX_FMT_YUVA444P10LE | F::AV_PIX_FMT_YUVA444P12LE | F::AV_PIX_FMT_YUV444P10LE => {
-                check_plane((*frame).data[0], y_stride, width * 2, "Y")?;
-                check_plane((*frame).data[1], u_stride, width * 2, "U")?;
-                check_plane((*frame).data[2], v_stride, width * 2, "V")?;
                 let bits = if fmt == F::AV_PIX_FMT_YUVA444P12LE {
                     12
                 } else {
                     10
                 };
-                let scale_y = if bits == 12 { 3504.0f32 } else { 876.0f32 };
-                let off_y = if bits == 12 { 256.0f32 } else { 64.0f32 };
-                let scale_c = if bits == 12 { 3584.0f32 } else { 896.0f32 };
-                let off_c = if bits == 12 { 2048.0f32 } else { 512.0f32 };
-                let max_a = if bits == 12 { 4095.0f32 } else { 1023.0f32 };
-                has_alpha = fmt != F::AV_PIX_FMT_YUV444P10LE && !(*frame).data[3].is_null();
-                if has_alpha {
-                    check_plane((*frame).data[3], a_stride, width * 2, "A")?;
-                }
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width * 2);
-                    let u_row = row_bytes((*frame).data[1], u_stride, row, width * 2);
-                    let v_row = row_bytes((*frame).data[2], v_stride, row, width * 2);
-                    let a_row =
-                        has_alpha.then(|| row_bytes((*frame).data[3], a_stride, row, width * 2));
-                    for col in 0..width {
-                        let y = (f32::from(read_u16_le(y_row, col)) - off_y) / scale_y;
-                        let cb = (f32::from(read_u16_le(u_row, col)) - off_c) / scale_c;
-                        let cr = (f32::from(read_u16_le(v_row, col)) - off_c) / scale_c;
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let a = match a_row {
-                            Some(ar) => (f32::from(read_u16_le(ar, col)) / max_a).clamp(0.0, 1.0),
-                            None => 1.0,
-                        };
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = a;
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUVA420P | F::AV_PIX_FMT_YUV420P | F::AV_PIX_FMT_YUVJ420P => {
-                let cw = width.div_ceil(2);
-                check_plane((*frame).data[0], y_stride, width, "Y")?;
-                check_plane((*frame).data[1], u_stride, cw, "U")?;
-                check_plane((*frame).data[2], v_stride, cw, "V")?;
-                has_alpha = fmt == F::AV_PIX_FMT_YUVA420P && !(*frame).data[3].is_null();
-                if has_alpha {
-                    check_plane((*frame).data[3], a_stride, width, "A")?;
-                }
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width);
-                    let cy = row / 2;
-                    let u_row = row_bytes((*frame).data[1], u_stride, cy, cw);
-                    let v_row = row_bytes((*frame).data[2], v_stride, cy, cw);
-                    let a_row =
-                        has_alpha.then(|| row_bytes((*frame).data[3], a_stride, row, width));
-                    for (col, &y_raw) in y_row.iter().enumerate() {
-                        let cx = col / 2;
-                        let (y, cb, cr) = if full_range {
-                            (
-                                f32::from(y_raw) / 255.0,
-                                (f32::from(u_row[cx]) - 128.0) / 255.0,
-                                (f32::from(v_row[cx]) - 128.0) / 255.0,
-                            )
-                        } else {
-                            (
-                                (f32::from(y_raw) - 16.0) / 219.0,
-                                (f32::from(u_row[cx]) - 128.0) / 224.0,
-                                (f32::from(v_row[cx]) - 128.0) / 224.0,
-                            )
-                        };
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let a = match a_row {
-                            Some(ar) => f32::from(ar[col]) / 255.0,
-                            None => 1.0,
-                        };
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = a;
-                    }
-                }
+                unpack_planar_yuv16(
+                    &mut rgba,
+                    &mut has_alpha,
+                    bits,
+                    0,
+                    0,
+                    fmt != F::AV_PIX_FMT_YUV444P10LE,
+                )?;
             }
             F::AV_PIX_FMT_YUV420P10LE => {
-                let cw = width.div_ceil(2);
-                check_plane((*frame).data[0], y_stride, width * 2, "Y")?;
-                check_plane((*frame).data[1], u_stride, cw * 2, "U")?;
-                check_plane((*frame).data[2], v_stride, cw * 2, "V")?;
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width * 2);
-                    let cy = row / 2;
-                    let u_row = row_bytes((*frame).data[1], u_stride, cy, cw * 2);
-                    let v_row = row_bytes((*frame).data[2], v_stride, cy, cw * 2);
-                    for col in 0..width {
-                        let cx = col / 2;
-                        let y = (f32::from(read_u16_le(y_row, col)) - 64.0) / 876.0;
-                        let cb = (f32::from(read_u16_le(u_row, cx)) - 512.0) / 896.0;
-                        let cr = (f32::from(read_u16_le(v_row, cx)) - 512.0) / 896.0;
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUV422P | F::AV_PIX_FMT_YUVJ422P => {
-                let cw = width.div_ceil(2);
-                check_plane((*frame).data[0], y_stride, width, "Y")?;
-                check_plane((*frame).data[1], u_stride, cw, "U")?;
-                check_plane((*frame).data[2], v_stride, cw, "V")?;
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width);
-                    let u_row = row_bytes((*frame).data[1], u_stride, row, cw);
-                    let v_row = row_bytes((*frame).data[2], v_stride, row, cw);
-                    for (col, &y_raw) in y_row.iter().enumerate() {
-                        let cx = col / 2;
-                        let (y, cb, cr) = if full_range {
-                            (
-                                f32::from(y_raw) / 255.0,
-                                (f32::from(u_row[cx]) - 128.0) / 255.0,
-                                (f32::from(v_row[cx]) - 128.0) / 255.0,
-                            )
-                        } else {
-                            (
-                                (f32::from(y_raw) - 16.0) / 219.0,
-                                (f32::from(u_row[cx]) - 128.0) / 224.0,
-                                (f32::from(v_row[cx]) - 128.0) / 224.0,
-                            )
-                        };
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUV440P | F::AV_PIX_FMT_YUVJ440P => {
-                check_plane((*frame).data[0], y_stride, width, "Y")?;
-                check_plane((*frame).data[1], u_stride, width, "U")?;
-                check_plane((*frame).data[2], v_stride, width, "V")?;
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width);
-                    let cy = row / 2;
-                    let u_row = row_bytes((*frame).data[1], u_stride, cy, width);
-                    let v_row = row_bytes((*frame).data[2], v_stride, cy, width);
-                    for col in 0..width {
-                        let (y, cb, cr) = if full_range {
-                            (
-                                f32::from(y_row[col]) / 255.0,
-                                (f32::from(u_row[col]) - 128.0) / 255.0,
-                                (f32::from(v_row[col]) - 128.0) / 255.0,
-                            )
-                        } else {
-                            (
-                                (f32::from(y_row[col]) - 16.0) / 219.0,
-                                (f32::from(u_row[col]) - 128.0) / 224.0,
-                                (f32::from(v_row[col]) - 128.0) / 224.0,
-                            )
-                        };
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUV444P | F::AV_PIX_FMT_YUVJ444P => {
-                check_plane((*frame).data[0], y_stride, width, "Y")?;
-                check_plane((*frame).data[1], u_stride, width, "U")?;
-                check_plane((*frame).data[2], v_stride, width, "V")?;
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width);
-                    let u_row = row_bytes((*frame).data[1], u_stride, row, width);
-                    let v_row = row_bytes((*frame).data[2], v_stride, row, width);
-                    for col in 0..width {
-                        let (y, cb, cr) = if full_range {
-                            (
-                                f32::from(y_row[col]) / 255.0,
-                                (f32::from(u_row[col]) - 128.0) / 255.0,
-                                (f32::from(v_row[col]) - 128.0) / 255.0,
-                            )
-                        } else {
-                            (
-                                (f32::from(y_row[col]) - 16.0) / 219.0,
-                                (f32::from(u_row[col]) - 128.0) / 224.0,
-                                (f32::from(v_row[col]) - 128.0) / 224.0,
-                            )
-                        };
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
+                unpack_planar_yuv16(&mut rgba, &mut has_alpha, 10, 1, 1, false)?;
             }
             F::AV_PIX_FMT_YUV422P10LE => {
-                let cw = width.div_ceil(2);
-                check_plane((*frame).data[0], y_stride, width * 2, "Y")?;
-                check_plane((*frame).data[1], u_stride, cw * 2, "U")?;
-                check_plane((*frame).data[2], v_stride, cw * 2, "V")?;
-                for row in 0..height {
-                    let y_row = row_bytes((*frame).data[0], y_stride, row, width * 2);
-                    let u_row = row_bytes((*frame).data[1], u_stride, row, cw * 2);
-                    let v_row = row_bytes((*frame).data[2], v_stride, row, cw * 2);
-                    for col in 0..width {
-                        let cx = col / 2;
-                        let y = (f32::from(read_u16_le(y_row, col)) - 64.0) / 876.0;
-                        let cb = (f32::from(read_u16_le(u_row, cx)) - 512.0) / 896.0;
-                        let cr = (f32::from(read_u16_le(v_row, cx)) - 512.0) / 896.0;
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
+                unpack_planar_yuv16(&mut rgba, &mut has_alpha, 10, 1, 0, false)?;
             }
-            F::AV_PIX_FMT_GBRP => {
-                check_plane((*frame).data[0], y_stride, width, "G")?;
-                check_plane((*frame).data[1], u_stride, width, "B")?;
-                check_plane((*frame).data[2], v_stride, width, "R")?;
-                for row in 0..height {
-                    let g_row = row_bytes((*frame).data[0], y_stride, row, width);
-                    let b_row = row_bytes((*frame).data[1], u_stride, row, width);
-                    let r_row = row_bytes((*frame).data[2], v_stride, row, width);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(r_row[col]) / 255.0;
-                        rgba[dst + 1] = f32::from(g_row[col]) / 255.0;
-                        rgba[dst + 2] = f32::from(b_row[col]) / 255.0;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
+            F::AV_PIX_FMT_YUVA420P | F::AV_PIX_FMT_YUV420P | F::AV_PIX_FMT_YUVJ420P => {
+                unpack_planar_yuv8(
+                    &mut rgba,
+                    &mut has_alpha,
+                    1,
+                    1,
+                    fmt == F::AV_PIX_FMT_YUVA420P,
+                )?;
             }
-            F::AV_PIX_FMT_GBRP10LE => {
-                check_plane((*frame).data[0], y_stride, width * 2, "G")?;
-                check_plane((*frame).data[1], u_stride, width * 2, "B")?;
-                check_plane((*frame).data[2], v_stride, width * 2, "R")?;
+            F::AV_PIX_FMT_YUV422P | F::AV_PIX_FMT_YUVJ422P => {
+                unpack_planar_yuv8(&mut rgba, &mut has_alpha, 1, 0, false)?;
+            }
+            F::AV_PIX_FMT_YUV440P | F::AV_PIX_FMT_YUVJ440P => {
+                unpack_planar_yuv8(&mut rgba, &mut has_alpha, 0, 1, false)?;
+            }
+            F::AV_PIX_FMT_YUV444P | F::AV_PIX_FMT_YUVJ444P => {
+                unpack_planar_yuv8(&mut rgba, &mut has_alpha, 0, 0, false)?;
+            }
+            F::AV_PIX_FMT_GBRP | F::AV_PIX_FMT_GBRP10LE => {
+                let is_10 = fmt == F::AV_PIX_FMT_GBRP10LE;
+                let row_len = if is_10 { width * 2 } else { width };
+                check_plane((*frame).data[0], y_stride, row_len, "G")?;
+                check_plane((*frame).data[1], u_stride, row_len, "B")?;
+                check_plane((*frame).data[2], v_stride, row_len, "R")?;
                 for row in 0..height {
-                    let g_row = row_bytes((*frame).data[0], y_stride, row, width * 2);
-                    let b_row = row_bytes((*frame).data[1], u_stride, row, width * 2);
-                    let r_row = row_bytes((*frame).data[2], v_stride, row, width * 2);
+                    let g_row = row_bytes((*frame).data[0], y_stride, row, row_len);
+                    let b_row = row_bytes((*frame).data[1], u_stride, row, row_len);
+                    let r_row = row_bytes((*frame).data[2], v_stride, row, row_len);
                     for col in 0..width {
                         let dst = (row * width + col) * 4;
-                        rgba[dst] = (f32::from(read_u16_le(r_row, col)) / 1023.0).clamp(0.0, 1.0);
-                        rgba[dst + 1] =
-                            (f32::from(read_u16_le(g_row, col)) / 1023.0).clamp(0.0, 1.0);
-                        rgba[dst + 2] =
-                            (f32::from(read_u16_le(b_row, col)) / 1023.0).clamp(0.0, 1.0);
-                        rgba[dst + 3] = 1.0;
+                        let (r, g, b) = if is_10 {
+                            (
+                                (f32::from(read_u16_le(r_row, col)) / 1023.0).clamp(0.0, 1.0),
+                                (f32::from(read_u16_le(g_row, col)) / 1023.0).clamp(0.0, 1.0),
+                                (f32::from(read_u16_le(b_row, col)) / 1023.0).clamp(0.0, 1.0),
+                            )
+                        } else {
+                            (
+                                f32::from(r_row[col]) / 255.0,
+                                f32::from(g_row[col]) / 255.0,
+                                f32::from(b_row[col]) / 255.0,
+                            )
+                        };
+                        rgba[dst..dst + 4].copy_from_slice(&[r, g, b, 1.0]);
                     }
                 }
             }
@@ -1874,137 +1814,54 @@ unsafe fn unpack_frame_to_rgba_f32(frame: *const ff::AVFrame) -> Result<DecodedR
                     let uv_row = row_bytes((*frame).data[1], u_stride, row / 2, uv_bytes);
                     for (col, &y_raw) in y_row.iter().enumerate() {
                         let cx = (col / 2) * 2;
-                        let (y, cb, cr) = if full_range {
-                            (
-                                f32::from(y_raw) / 255.0,
-                                (f32::from(uv_row[cx]) - 128.0) / 255.0,
-                                (f32::from(uv_row[cx + 1]) - 128.0) / 255.0,
-                            )
-                        } else {
-                            (
-                                (f32::from(y_raw) - 16.0) / 219.0,
-                                (f32::from(uv_row[cx]) - 128.0) / 224.0,
-                                (f32::from(uv_row[cx + 1]) - 128.0) / 224.0,
-                            )
-                        };
-                        let [r, g, b] = yuv_to_rgb(y, cb, cr);
+                        let [r, g, b] = decode_yuv8(y_raw, uv_row[cx], uv_row[cx + 1]);
                         let dst = (row * width + col) * 4;
-                        rgba[dst] = r;
-                        rgba[dst + 1] = g;
-                        rgba[dst + 2] = b;
-                        rgba[dst + 3] = 1.0;
+                        rgba[dst..dst + 4].copy_from_slice(&[r, g, b, 1.0]);
                     }
                 }
             }
             F::AV_PIX_FMT_RGB24 => {
-                check_plane((*frame).data[0], y_stride, width * 3, "RGB")?;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 3);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(src[col * 3]) / 255.0;
-                        rgba[dst + 1] = f32::from(src[col * 3 + 1]) / 255.0;
-                        rgba[dst + 2] = f32::from(src[col * 3 + 2]) / 255.0;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
+                unpack_packed_rgb8(&mut rgba, &mut has_alpha, 3, [0, 1, 2], None, "RGB")?;
             }
             F::AV_PIX_FMT_BGR24 => {
-                check_plane((*frame).data[0], y_stride, width * 3, "BGR")?;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 3);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(src[col * 3 + 2]) / 255.0;
-                        rgba[dst + 1] = f32::from(src[col * 3 + 1]) / 255.0;
-                        rgba[dst + 2] = f32::from(src[col * 3]) / 255.0;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
+                unpack_packed_rgb8(&mut rgba, &mut has_alpha, 3, [2, 1, 0], None, "BGR")?;
             }
             F::AV_PIX_FMT_BGRA | F::AV_PIX_FMT_BGR0 => {
-                check_plane((*frame).data[0], y_stride, width * 4, "BGRA")?;
-                has_alpha = fmt == F::AV_PIX_FMT_BGRA;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 4);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(src[col * 4 + 2]) / 255.0;
-                        rgba[dst + 1] = f32::from(src[col * 4 + 1]) / 255.0;
-                        rgba[dst + 2] = f32::from(src[col * 4]) / 255.0;
-                        rgba[dst + 3] = if has_alpha {
-                            f32::from(src[col * 4 + 3]) / 255.0
-                        } else {
-                            1.0
-                        };
-                    }
-                }
+                let alpha = (fmt == F::AV_PIX_FMT_BGRA).then_some(3);
+                unpack_packed_rgb8(&mut rgba, &mut has_alpha, 4, [2, 1, 0], alpha, "BGRA")?;
             }
             F::AV_PIX_FMT_RGBA | F::AV_PIX_FMT_RGB0 => {
-                check_plane((*frame).data[0], y_stride, width * 4, "RGBA")?;
-                has_alpha = fmt == F::AV_PIX_FMT_RGBA;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 4);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(src[col * 4]) / 255.0;
-                        rgba[dst + 1] = f32::from(src[col * 4 + 1]) / 255.0;
-                        rgba[dst + 2] = f32::from(src[col * 4 + 2]) / 255.0;
-                        rgba[dst + 3] = if has_alpha {
-                            f32::from(src[col * 4 + 3]) / 255.0
-                        } else {
-                            1.0
-                        };
-                    }
-                }
+                let alpha = (fmt == F::AV_PIX_FMT_RGBA).then_some(3);
+                unpack_packed_rgb8(&mut rgba, &mut has_alpha, 4, [0, 1, 2], alpha, "RGBA")?;
             }
             F::AV_PIX_FMT_ARGB | F::AV_PIX_FMT_0RGB => {
-                check_plane((*frame).data[0], y_stride, width * 4, "ARGB")?;
-                has_alpha = fmt == F::AV_PIX_FMT_ARGB;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 4);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(src[col * 4 + 1]) / 255.0;
-                        rgba[dst + 1] = f32::from(src[col * 4 + 2]) / 255.0;
-                        rgba[dst + 2] = f32::from(src[col * 4 + 3]) / 255.0;
-                        rgba[dst + 3] = if has_alpha {
-                            f32::from(src[col * 4]) / 255.0
-                        } else {
-                            1.0
-                        };
-                    }
-                }
+                let alpha = (fmt == F::AV_PIX_FMT_ARGB).then_some(0);
+                unpack_packed_rgb8(&mut rgba, &mut has_alpha, 4, [1, 2, 3], alpha, "ARGB")?;
             }
             F::AV_PIX_FMT_ABGR | F::AV_PIX_FMT_0BGR => {
-                check_plane((*frame).data[0], y_stride, width * 4, "ABGR")?;
-                has_alpha = fmt == F::AV_PIX_FMT_ABGR;
+                let alpha = (fmt == F::AV_PIX_FMT_ABGR).then_some(0);
+                unpack_packed_rgb8(&mut rgba, &mut has_alpha, 4, [3, 2, 1], alpha, "ABGR")?;
+            }
+            F::AV_PIX_FMT_GRAY8 | F::AV_PIX_FMT_YA8 => {
+                let bpp = if fmt == F::AV_PIX_FMT_YA8 { 2 } else { 1 };
+                check_plane(
+                    (*frame).data[0],
+                    y_stride,
+                    width * bpp,
+                    if bpp == 2 { "YA8" } else { "GRAY8" },
+                )?;
+                has_alpha = bpp == 2;
                 for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 4);
+                    let src = row_bytes((*frame).data[0], y_stride, row, width * bpp);
                     for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(src[col * 4 + 3]) / 255.0;
-                        rgba[dst + 1] = f32::from(src[col * 4 + 2]) / 255.0;
-                        rgba[dst + 2] = f32::from(src[col * 4 + 1]) / 255.0;
-                        rgba[dst + 3] = if has_alpha {
-                            f32::from(src[col * 4]) / 255.0
+                        let v = f32::from(src[col * bpp]) / 255.0;
+                        let a = if has_alpha {
+                            f32::from(src[col * 2 + 1]) / 255.0
                         } else {
                             1.0
                         };
-                    }
-                }
-            }
-            F::AV_PIX_FMT_GRAY8 => {
-                check_plane((*frame).data[0], y_stride, width, "GRAY8")?;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width);
-                    for (col, &g) in src.iter().enumerate() {
-                        let v = f32::from(g) / 255.0;
                         let dst = (row * width + col) * 4;
-                        rgba[dst] = v;
-                        rgba[dst + 1] = v;
-                        rgba[dst + 2] = v;
-                        rgba[dst + 3] = 1.0;
+                        rgba[dst..dst + 4].copy_from_slice(&[v, v, v, a]);
                     }
                 }
             }
@@ -2020,25 +1877,7 @@ unsafe fn unpack_frame_to_rgba_f32(frame: *const ff::AVFrame) -> Result<DecodedR
                     for col in 0..width {
                         let v = f32::from(read(src, col)) / 65535.0;
                         let dst = (row * width + col) * 4;
-                        rgba[dst] = v;
-                        rgba[dst + 1] = v;
-                        rgba[dst + 2] = v;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YA8 => {
-                check_plane((*frame).data[0], y_stride, width * 2, "YA8")?;
-                has_alpha = true;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 2);
-                    for col in 0..width {
-                        let v = f32::from(src[col * 2]) / 255.0;
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = v;
-                        rgba[dst + 1] = v;
-                        rgba[dst + 2] = v;
-                        rgba[dst + 3] = f32::from(src[col * 2 + 1]) / 255.0;
+                        rgba[dst..dst + 4].copy_from_slice(&[v, v, v, 1.0]);
                     }
                 }
             }
@@ -2061,49 +1900,32 @@ unsafe fn unpack_frame_to_rgba_f32(frame: *const ff::AVFrame) -> Result<DecodedR
                     for (col, &idx) in src.iter().enumerate() {
                         let c = palette[usize::from(idx)];
                         let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(((c >> 16) & 0xFF) as u8) / 255.0;
-                        rgba[dst + 1] = f32::from(((c >> 8) & 0xFF) as u8) / 255.0;
-                        rgba[dst + 2] = f32::from((c & 0xFF) as u8) / 255.0;
-                        rgba[dst + 3] = f32::from(((c >> 24) & 0xFF) as u8) / 255.0;
+                        rgba[dst..dst + 4].copy_from_slice(&[
+                            f32::from(((c >> 16) & 0xFF) as u8) / 255.0,
+                            f32::from(((c >> 8) & 0xFF) as u8) / 255.0,
+                            f32::from((c & 0xFF) as u8) / 255.0,
+                            f32::from(((c >> 24) & 0xFF) as u8) / 255.0,
+                        ]);
                     }
                 }
             }
             F::AV_PIX_FMT_RGB48LE | F::AV_PIX_FMT_RGB48BE => {
-                check_plane((*frame).data[0], y_stride, width * 6, "RGB48")?;
-                let read = if fmt == F::AV_PIX_FMT_RGB48LE {
-                    read_u16_le
-                } else {
-                    read_u16_be
-                };
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 6);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(read(src, col * 3)) / 65535.0;
-                        rgba[dst + 1] = f32::from(read(src, col * 3 + 1)) / 65535.0;
-                        rgba[dst + 2] = f32::from(read(src, col * 3 + 2)) / 65535.0;
-                        rgba[dst + 3] = 1.0;
-                    }
-                }
+                unpack_packed_rgb16(
+                    &mut rgba,
+                    &mut has_alpha,
+                    3,
+                    fmt == F::AV_PIX_FMT_RGB48BE,
+                    "RGB48",
+                )?;
             }
             F::AV_PIX_FMT_RGBA64LE | F::AV_PIX_FMT_RGBA64BE => {
-                check_plane((*frame).data[0], y_stride, width * 8, "RGBA64")?;
-                let read = if fmt == F::AV_PIX_FMT_RGBA64LE {
-                    read_u16_le
-                } else {
-                    read_u16_be
-                };
-                has_alpha = true;
-                for row in 0..height {
-                    let src = row_bytes((*frame).data[0], y_stride, row, width * 8);
-                    for col in 0..width {
-                        let dst = (row * width + col) * 4;
-                        rgba[dst] = f32::from(read(src, col * 4)) / 65535.0;
-                        rgba[dst + 1] = f32::from(read(src, col * 4 + 1)) / 65535.0;
-                        rgba[dst + 2] = f32::from(read(src, col * 4 + 2)) / 65535.0;
-                        rgba[dst + 3] = f32::from(read(src, col * 4 + 3)) / 65535.0;
-                    }
-                }
+                unpack_packed_rgb16(
+                    &mut rgba,
+                    &mut has_alpha,
+                    4,
+                    fmt == F::AV_PIX_FMT_RGBA64BE,
+                    "RGBA64",
+                )?;
             }
             other => {
                 return Err(plain(

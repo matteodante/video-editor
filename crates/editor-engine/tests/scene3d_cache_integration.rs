@@ -35,51 +35,8 @@ const H: u32 = 180;
 const BG_HEX: &str = "#081020";
 const BG_RGB: [u8; 3] = [8, 16, 32];
 
-fn readback_rgba8(gpu: &Gpu, tex: &wgpu::Texture, w: u32, h: u32) -> Vec<u8> {
-    let bytes_per_row =
-        (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("cache-int-readback"),
-        size: u64::from(bytes_per_row) * u64::from(h),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    enc.copy_texture_to_buffer(
-        tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    rx.recv().unwrap().unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        let src = &mapped[y * bytes_per_row as usize..y * bytes_per_row as usize + w as usize * 4];
-        out[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(src);
-    }
-    drop(mapped);
-    buf.unmap();
-    out
+fn readback_rgba8(gpu: &Gpu, tex: &wgpu::Texture, _w: u32, _h: u32) -> Vec<u8> {
+    support::readback_rgba8(gpu, tex)
 }
 
 #[allow(clippy::too_many_arguments)]

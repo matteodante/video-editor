@@ -1,29 +1,11 @@
 use crate::keyframes::{
-    Bezier, Easing, EasingConfig, ItemKeyframes, TemporalHandle, UnifiedKeyframe, apply_easing,
-    apply_easing_config, cubic_bezier, interpolate,
+    Easing, ItemKeyframes, SpatialBezier, UnifiedKeyframe, interpolate, temporal_timing,
 };
 use crate::transforms::ResolvedTransform;
 pub use editor_types::layer::AutoOrientMode;
 use editor_types::property::PropertyId;
 
 const TANGENT_EPS: f64 = 1e-9;
-const DEFAULT_INFLUENCE: f64 = 100.0 / 3.0;
-const SPATIAL_LUT_SEGMENTS: usize = 64;
-
-const GL5_NODES: [f64; 5] = [
-    -0.906_179_845_938_664,
-    -0.538_469_310_105_683_1,
-    0.0,
-    0.538_469_310_105_683_1,
-    0.906_179_845_938_664,
-];
-const GL5_WEIGHTS: [f64; 5] = [
-    0.236_926_885_056_189_1,
-    0.478_628_670_499_366_5,
-    0.568_888_888_888_888_9,
-    0.478_628_670_499_366_5,
-    0.236_926_885_056_189_1,
-];
 
 /// Exact analytical first derivative `B'(u)` of a 2D cubic Bézier curve at `u in [0, 1]`.
 pub fn cubic_bezier_derivative(
@@ -122,159 +104,6 @@ pub fn angle_diff_degrees(a: f64, b: f64) -> f64 {
     d
 }
 
-struct SpatialCurve {
-    p0: [f64; 2],
-    c1: [f64; 2],
-    c2: [f64; 2],
-    p3: [f64; 2],
-    cum_s: [f64; SPATIAL_LUT_SEGMENTS + 1],
-}
-
-impl SpatialCurve {
-    fn new(p0: [f64; 2], c1: [f64; 2], c2: [f64; 2], p3: [f64; 2]) -> Self {
-        let mut s = Self {
-            p0,
-            c1,
-            c2,
-            p3,
-            cum_s: [0.0; SPATIAL_LUT_SEGMENTS + 1],
-        };
-        let mut total = 0.0;
-        let inv_n = 1.0 / SPATIAL_LUT_SEGMENTS as f64;
-        for i in 0..SPATIAL_LUT_SEGMENTS {
-            let a = i as f64 * inv_n;
-            let b = (i + 1) as f64 * inv_n;
-            total += s.segment_arc_length(a, b);
-            s.cum_s[i + 1] = total;
-        }
-        s
-    }
-
-    fn total_length(&self) -> f64 {
-        self.cum_s[SPATIAL_LUT_SEGMENTS]
-    }
-
-    fn speed(&self, u: f64) -> f64 {
-        let d = cubic_bezier_derivative(self.p0, self.c1, self.c2, self.p3, u);
-        d[0].hypot(d[1])
-    }
-
-    fn segment_arc_length(&self, a: f64, b: f64) -> f64 {
-        let half = 0.5 * (b - a);
-        let mid = 0.5 * (a + b);
-        let mut sum = 0.0;
-        for k in 0..5 {
-            sum += GL5_WEIGHTS[k] * self.speed(mid + half * GL5_NODES[k]);
-        }
-        half * sum
-    }
-
-    fn parameter_at_arc_fraction(&self, p: f64) -> f64 {
-        let total = self.total_length();
-        if total <= f64::EPSILON || p <= 0.0 {
-            return 0.0;
-        }
-        if p >= 1.0 {
-            return 1.0;
-        }
-        let target = p * total;
-        let mut lo_i = 0usize;
-        let mut hi_i = SPATIAL_LUT_SEGMENTS;
-        while lo_i + 1 < hi_i {
-            let mid = (lo_i + hi_i) / 2;
-            if self.cum_s[mid] <= target {
-                lo_i = mid;
-            } else {
-                hi_i = mid;
-            }
-        }
-        let inv_n = 1.0 / SPATIAL_LUT_SEGMENTS as f64;
-        let seg_start = lo_i as f64 * inv_n;
-        let mut lo = seg_start;
-        let mut hi = (lo_i + 1) as f64 * inv_n;
-        let s0 = self.cum_s[lo_i];
-        let seg_len = self.cum_s[lo_i + 1] - s0;
-        if seg_len <= f64::EPSILON {
-            return lo;
-        }
-        let local_target = target - s0;
-        let mut u = lo + (local_target / seg_len) * (hi - lo);
-        for _ in 0..20 {
-            let s = self.segment_arc_length(seg_start, u);
-            let err = s - local_target;
-            if err.abs() <= 1e-12 * total.max(1.0) {
-                break;
-            }
-            if err < 0.0 {
-                lo = u;
-            } else {
-                hi = u;
-            }
-            if hi - lo < 1e-13 {
-                u = 0.5 * (lo + hi);
-                break;
-            }
-            let spd = self.speed(u);
-            u = if spd >= 1e-6 {
-                let next = u - err / spd;
-                if next > lo && next < hi {
-                    next
-                } else {
-                    0.5 * (lo + hi)
-                }
-            } else {
-                0.5 * (lo + hi)
-            };
-        }
-        u
-    }
-}
-
-fn eval_timing(progress: f64, easing: Easing, config: Option<&EasingConfig>) -> f64 {
-    match config {
-        Some(c) => apply_easing_config(progress, c),
-        None => apply_easing(progress, easing),
-    }
-}
-
-fn eval_temporal_timing(
-    prev: &UnifiedKeyframe,
-    next: &UnifiedKeyframe,
-    progress: f64,
-    fps: f64,
-    distance: f64,
-) -> f64 {
-    let fallback = || eval_timing(progress, prev.easing, prev.config.as_ref());
-    if prev.ease_out.is_none() && next.ease_in.is_none() {
-        return fallback();
-    }
-    let duration = (next.frame - prev.frame) / 1f64.max(fps);
-    if duration <= 0.0 || distance <= f64::EPSILON {
-        return fallback();
-    }
-    let average = distance / duration;
-    let handle = |h: Option<TemporalHandle>| {
-        let influence = (h
-            .and_then(|h| h.influence)
-            .unwrap_or(DEFAULT_INFLUENCE)
-            .clamp(0.0, 100.0))
-            / 100.0;
-        let speed = 0f64.max(h.and_then(|h| h.speed).unwrap_or(average));
-        (influence, speed)
-    };
-    let (out_influence, out_speed) = handle(prev.ease_out);
-    let (in_influence, in_speed) = handle(next.ease_in);
-    cubic_bezier(
-        progress,
-        Bezier {
-            x1: out_influence,
-            y1: out_influence * (out_speed / average),
-            x2: 1.0 - in_influence,
-            y2: 1.0 - in_influence * (in_speed / average),
-        },
-    )
-}
-
 fn segment_tangent_at(
     prev: &UnifiedKeyframe,
     next: &UnifiedKeyframe,
@@ -300,18 +129,18 @@ fn segment_tangent_at(
     }
     let c1 = [pv[0] + out[0], pv[1] + out[1]];
     let c2 = [nv[0] + inn[0], nv[1] + inn[1]];
-    let curve = SpatialCurve::new(pv, c1, c2, nv);
+    let curve = SpatialBezier::new(pv, c1, c2, nv);
     if curve.total_length() <= TANGENT_EPS {
         return None;
     }
-    let p = eval_temporal_timing(
+    let p = temporal_timing(
         prev,
         next,
         progress.clamp(0.0, 1.0),
         fps,
         curve.total_length(),
     );
-    let u = curve.parameter_at_arc_fraction(p);
+    let u = curve.parameter_at_arc_fraction_tol(p, 20, 1e-12, 1e-13);
     cubic_bezier_unit_tangent(pv, c1, c2, nv, u)
 }
 

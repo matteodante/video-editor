@@ -5,6 +5,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::project::MaskShapeKind;
 use editor_core::shape::{ShapeStyle, shape_paint_stack};
 use editor_core::shape_ops::{
@@ -18,52 +20,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture, width: u32, height: u32) -> Vec<u8> {
-    let bytes_per_pixel = 4u32;
-    let unpadded = width * bytes_per_pixel;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded = unpadded.div_ceil(align) * align;
-    let buf_size = u64::from(padded) * u64::from(height);
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("shape_ops_golden readback"),
-        size: buf_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(height),
-            },
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
-    gpu.queue.submit([encoder.finish()]);
-    let slice = readback.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    rx.recv().unwrap().unwrap();
-    let mapped = slice.get_mapped_range().expect("mapped readback");
-    let mut out = Vec::with_capacity((width * height * 4) as usize);
-    for row in 0..height as usize {
-        let start = row * padded as usize;
-        out.extend_from_slice(&mapped[start..start + unpadded as usize]);
-    }
-    drop(mapped);
-    readback.unmap();
-    out
+fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture, _width: u32, _height: u32) -> Vec<u8> {
+    support::readback_rgba8(gpu, texture)
 }
 
 fn base_badge_style(shape: MaskShapeKind) -> ShapeStyle {

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{draft::*, plans::is_in_transition_overlap, types::*, window::*};
 use crate::keyframes::ItemKeyframes;
-use crate::project::{AutoOrientMode, Content, Layer, Timeline, Transform3D};
+use crate::project::{Content, Layer, Timeline};
 use crate::time::{fraction_to_f64, rate_ratio, timeline_to_source_frames, to_rate};
 use crate::timeline::position::clip_source_base;
 use crate::timeline::speed::{SpeedCurve, SpeedKey};
@@ -520,41 +520,19 @@ pub(super) fn plan_insert_freeze_frame<'a>(
         _ => None,
     };
     let freeze_layer = Layer {
-        id: req.freeze_item_id.to_owned(),
-        track_id,
-        from: req.frame,
-        duration_in_frames: req.freeze_duration,
-        content: Content::Image {
-            media_id: req.media_id.to_owned(),
-            speed: None,
-            fit: None,
-        },
         source_size,
         transform: copied_transform,
-        transform_3d: Transform3D::default(),
-        material_3d: None,
-        collapse_transformations: false,
-        crop: None,
-        blend_mode: 0,
-        effects: Vec::new(),
-        layer_styles: Vec::new(),
-        is_guide: false,
-        enabled: true,
-        auto_orient: AutoOrientMode::Off,
-        time_remap: None,
-        parent: None,
-        motion_layers: Vec::new(),
-        motion_modifiers: Vec::new(),
-        pin: None,
-        live: None,
-        live_effects: None,
-        fade_in_seconds: 0.0,
-        fade_out_seconds: 0.0,
-        metadata: None,
-        track_matte: None,
-        control_overrides: BTreeMap::new(),
-        linked_group_id: None,
-        origin_id: None,
+        ..Layer::new(
+            req.freeze_item_id.to_owned(),
+            track_id,
+            req.frame,
+            req.freeze_duration,
+            Content::Image {
+                media_id: req.media_id.to_owned(),
+                speed: None,
+                fit: None,
+            },
+        )
     };
     draft.entries.push(Entry {
         item: AnyItem::Layer(Box::new(freeze_layer)),

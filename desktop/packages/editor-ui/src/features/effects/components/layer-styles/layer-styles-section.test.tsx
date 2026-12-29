@@ -9,11 +9,7 @@ import { LayerStylesSection } from './layer-styles-section'
 
 // The assertions name translation keys, so `t` returns its key whether or not a store module imported on the way
 // has already started i18next.
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 const clip = {
   id: 'v1',

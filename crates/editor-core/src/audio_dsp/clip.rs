@@ -208,18 +208,25 @@ impl DuckingEnvelope {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Biquad {
-    b0: f64,
-    b1: f64,
-    b2: f64,
-    a1: f64,
-    a2: f64,
-    z: [[f64; 2]; 2],
+#[derive(Debug, Clone, Copy)]
+pub struct BiquadCoeffs {
+    pub b0: f64,
+    pub b1: f64,
+    pub b2: f64,
+    pub a1: f64,
+    pub a2: f64,
 }
 
-impl Biquad {
-    fn from_raw(b0: f64, b1: f64, b2: f64, a0: f64, a1: f64, a2: f64) -> Self {
+impl BiquadCoeffs {
+    pub const IDENTITY: Self = Self {
+        b0: 1.0,
+        b1: 0.0,
+        b2: 0.0,
+        a1: 0.0,
+        a2: 0.0,
+    };
+
+    pub fn from_raw(b0: f64, b1: f64, b2: f64, a0: f64, a1: f64, a2: f64) -> Self {
         let inv = if a0.is_finite() && a0.abs() > 1e-12 {
             1.0 / a0
         } else {
@@ -231,49 +238,28 @@ impl Biquad {
             b2: b2 * inv,
             a1: a1 * inv,
             a2: a2 * inv,
-            z: [[0.0; 2]; 2],
         }
     }
 
-    pub fn first_order_high_pass(freq_hz: f64, sample_rate: f64) -> Self {
-        let sr = safe_sample_rate(sample_rate);
-        let fc = clamp_finite(freq_hz, 10.0, sr * 0.45, 80.0);
-        let k = (PI * fc / sr).tan();
-        let norm = 1.0 / (1.0 + k);
-        Self {
-            b0: norm,
-            b1: -norm,
-            b2: 0.0,
-            a1: (k - 1.0) * norm,
-            a2: 0.0,
-            z: [[0.0; 2]; 2],
-        }
-    }
-
-    pub fn first_order_low_pass(freq_hz: f64, sample_rate: f64) -> Self {
-        let sr = safe_sample_rate(sample_rate);
-        let fc = clamp_finite(freq_hz, 10.0, sr * 0.45, 16_000.0);
-        let k = (PI * fc / sr).tan();
-        let norm = 1.0 / (1.0 + k);
-        Self {
-            b0: k * norm,
-            b1: k * norm,
-            b2: 0.0,
-            a1: (k - 1.0) * norm,
-            a2: 0.0,
-            z: [[0.0; 2]; 2],
-        }
-    }
-
-    pub fn design(kind: EqBandType, freq_hz: f64, gain_db: f64, q: f64, sample_rate: f64) -> Self {
+    /// Designs normalized RBJ Audio EQ Cookbook biquad coefficients with caller-specified
+    /// symmetric gain clamp (`±max_gain_db`) and non-finite Q fallback (`q_fallback`).
+    pub fn design_rbj(
+        kind: EqBandType,
+        freq_hz: f64,
+        gain_db: f64,
+        q: f64,
+        sample_rate: f64,
+        max_gain_db: f64,
+        q_fallback: f64,
+    ) -> Self {
         let sr = safe_sample_rate(sample_rate);
         let fc = clamp_finite(freq_hz, 10.0, sr * 0.48, 1_000.0);
         let w0 = 2.0 * PI * fc / sr;
         let cos_w0 = w0.cos();
         let sin_w0 = w0.sin();
-        let q_clamped = clamp_finite(q, 0.1, 20.0, SQRT_2 * 0.5);
+        let q_clamped = clamp_finite(q, 0.1, 20.0, q_fallback);
         let alpha = sin_w0 / (2.0 * q_clamped);
-        let a = 10f64.powf(clamp_finite(gain_db, -36.0, 36.0, 0.0) / 40.0);
+        let a = 10f64.powf(clamp_finite(gain_db, -max_gain_db, max_gain_db, 0.0) / 40.0);
 
         match kind {
             EqBandType::Peaking => Self::from_raw(
@@ -336,6 +322,61 @@ impl Biquad {
             ),
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct Biquad {
+    coeffs: BiquadCoeffs,
+    z: [[f64; 2]; 2],
+}
+
+impl Biquad {
+    fn from_coeffs(coeffs: BiquadCoeffs) -> Self {
+        Self {
+            coeffs,
+            z: [[0.0; 2]; 2],
+        }
+    }
+
+    pub fn first_order_high_pass(freq_hz: f64, sample_rate: f64) -> Self {
+        let sr = safe_sample_rate(sample_rate);
+        let fc = clamp_finite(freq_hz, 10.0, sr * 0.45, 80.0);
+        let k = (PI * fc / sr).tan();
+        let norm = 1.0 / (1.0 + k);
+        Self::from_coeffs(BiquadCoeffs {
+            b0: norm,
+            b1: -norm,
+            b2: 0.0,
+            a1: (k - 1.0) * norm,
+            a2: 0.0,
+        })
+    }
+
+    pub fn first_order_low_pass(freq_hz: f64, sample_rate: f64) -> Self {
+        let sr = safe_sample_rate(sample_rate);
+        let fc = clamp_finite(freq_hz, 10.0, sr * 0.45, 16_000.0);
+        let k = (PI * fc / sr).tan();
+        let norm = 1.0 / (1.0 + k);
+        Self::from_coeffs(BiquadCoeffs {
+            b0: k * norm,
+            b1: k * norm,
+            b2: 0.0,
+            a1: (k - 1.0) * norm,
+            a2: 0.0,
+        })
+    }
+
+    pub fn design(kind: EqBandType, freq_hz: f64, gain_db: f64, q: f64, sample_rate: f64) -> Self {
+        Self::from_coeffs(BiquadCoeffs::design_rbj(
+            kind,
+            freq_hz,
+            gain_db,
+            q,
+            sample_rate,
+            36.0,
+            SQRT_2 * 0.5,
+        ))
+    }
 
     pub fn reset(&mut self) {
         self.z = [[0.0; 2]; 2];
@@ -344,9 +385,9 @@ impl Biquad {
     #[inline]
     pub fn process_sample(&mut self, channel: usize, x: f64) -> f64 {
         let z = &mut self.z[channel];
-        let y = self.b0 * x + z[0];
-        z[0] = self.b1 * x - self.a1 * y + z[1];
-        z[1] = self.b2 * x - self.a2 * y;
+        let y = self.coeffs.b0 * x + z[0];
+        z[0] = self.coeffs.b1 * x - self.coeffs.a1 * y + z[1];
+        z[1] = self.coeffs.b2 * x - self.coeffs.a2 * y;
         y
     }
 }

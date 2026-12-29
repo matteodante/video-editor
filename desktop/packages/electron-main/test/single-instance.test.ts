@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { useTempDirTracker } from './test-helpers'
 import {
   acquireSingleInstanceLock,
   focusExistingWindow,
@@ -11,20 +11,7 @@ import { WorkspaceFs } from '../src/workspace-fs'
 import { registerWorkspaceIpc } from '../src/workspace-ipc'
 import { WORKSPACE_READ_TEXT_CHANNEL } from '../src/channels'
 
-const tempDirs: string[] = []
-
-async function makeTempDir(prefix: string): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
-  tempDirs.push(dir)
-  return dir
-}
-
-afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
-  }
-})
+const { makeTempDir } = useTempDirTracker()
 
 describe('single-instance lock', () => {
   it('enables locking on normal launches and skips isolated test/smoke/user-data-dir launches', () => {

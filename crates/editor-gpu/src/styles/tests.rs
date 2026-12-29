@@ -23,35 +23,15 @@ fn copy(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-fn f16_bits(v: f32) -> u16 {
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-    if exp <= 0 {
-        return sign;
-    }
-    if exp >= 31 {
-        return sign | 0x7c00;
-    }
-    sign | ((exp as u16) << 10) | (((bits >> 13) & 0x3ff) as u16)
-}
-
 fn upload(
     gpu: &Gpu,
     pool: &TexturePool,
     format: wgpu::TextureFormat,
-    (w, h): (u32, u32),
+    size: (u32, u32),
     pixels: &[[f32; 4]],
 ) -> Picture {
-    let texture = pool.take(
-        &gpu.device,
-        "styles test layer",
-        (w, h),
-        format,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-    );
     // The tests describe layers premultiplied; the styler reads straight colour.
-    let pixels: Vec<[f32; 4]> = pixels
+    let straight: Vec<[f32; 4]> = pixels
         .iter()
         .map(|&[r, g, b, a]| {
             if a > 0.0 {
@@ -61,36 +41,7 @@ fn upload(
             }
         })
         .collect();
-    let (bytes, texel): (Vec<u8>, u32) = match format {
-        wgpu::TextureFormat::Rgba16Float => (
-            pixels
-                .iter()
-                .flatten()
-                .flat_map(|&v| f16_bits(v).to_le_bytes())
-                .collect(),
-            8,
-        ),
-        wgpu::TextureFormat::Rgba32Float => (
-            pixels
-                .iter()
-                .flatten()
-                .flat_map(|v| v.to_le_bytes())
-                .collect(),
-            16,
-        ),
-        other => panic!("no test upload for {other:?}"),
-    };
-    gpu.queue.write_texture(
-        texture.texture().as_image_copy(),
-        &bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * texel),
-            rows_per_image: Some(h),
-        },
-        texture.texture().size(),
-    );
-    Picture::from_pooled(texture)
+    crate::test_support::upload_pooled_float_picture(gpu, pool, size, format, &straight, true)
 }
 
 fn copy_pass(
@@ -99,133 +50,55 @@ fn copy_pass(
 ) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("styles test copy"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        }],
+        entries: &[wgpu_util::bgl_texture_2d(
+            0,
+            wgpu::ShaderStages::FRAGMENT,
+            false,
+        )],
     });
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("styles test copy"),
-        source: wgpu::ShaderSource::Wgsl(COPY_WGSL.into()),
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("styles test copy"),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("styles test copy"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("copy"),
-            compilation_options: Default::default(),
-            targets: &[Some(format.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let module = wgpu_util::wgsl_module(device, "styles test copy", COPY_WGSL);
+    let pipeline_layout = wgpu_util::single_group_layout(device, "styles test copy", &layout);
+    let pipeline = wgpu_util::fullscreen_pipeline(
+        device,
+        "styles test copy",
+        Some(&pipeline_layout),
+        &module,
+        "vs",
+        "copy",
+        format.into(),
+    );
     (pipeline, layout)
 }
 
-fn read_back(
-    gpu: &Gpu,
-    pool: &TexturePool,
-    picture: &Picture,
-    (w, h): (u32, u32),
-) -> Vec<[f32; 4]> {
+fn read_back(gpu: &Gpu, pool: &TexturePool, picture: &Picture, size: (u32, u32)) -> Vec<[f32; 4]> {
     let (pipeline, layout) = copy_pass(&gpu.device, wgpu::TextureFormat::Rgba32Float);
     let target = pool.take(
         &gpu.device,
         "styles test read back",
-        (w, h),
+        size,
         wgpu::TextureFormat::Rgba32Float,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     );
-    let row = (w * 16).div_ceil(256) * 256;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("styles test read back"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
     let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("styles test copy"),
         layout: &layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(picture.level(0)),
-        }],
+        entries: &[wgpu_util::bg_view(0, picture.level(0))],
     });
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("styles test copy"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target.view(),
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
-    }
-    encoder.copy_texture_to_buffer(
-        target.texture().as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        target.texture().size(),
+    wgpu_util::draw_fullscreen(
+        &mut encoder,
+        Some("styles test copy"),
+        target.view(),
+        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        &pipeline,
+        &group,
     );
     gpu.queue.submit([encoder.finish()]);
-    let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut pixels = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let at = y * row as usize + x * 16;
-            let channel = |c: usize| {
-                f32::from_le_bytes(mapped[at + c * 4..at + c * 4 + 4].try_into().unwrap())
-            };
-            // The styler writes straight colour; the tests read it premultiplied.
-            let a = channel(3);
-            pixels.push([channel(0) * a, channel(1) * a, channel(2) * a, a]);
-        }
-    }
-    pixels
+    // The styler writes straight colour; the tests read it premultiplied.
+    crate::test_support::readback_rgba_f32(gpu, target.texture())
+        .into_iter()
+        .map(|[r, g, b, a]| [r * a, g * a, b * a, a])
+        .collect()
 }
 
 fn square(premultiplied: [f32; 4]) -> Vec<[f32; 4]> {

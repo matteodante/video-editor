@@ -5,7 +5,7 @@
 //! behind one uniform trait, with deterministic mask-keyed caching, immediate cooperative
 //! cancellation, and bounded [`MemoryBudget`] reservations.
 
-use std::collections::{HashMap, VecDeque};
+use crate::lru::ByteLruCache;
 use std::fmt;
 use std::sync::Arc;
 
@@ -196,123 +196,56 @@ impl InpaintCacheKey {
 
 /// Bounded LRU byte-budgeted cache for inpainted frames.
 pub struct InpaintCache {
-    max_bytes: usize,
-    used_bytes: usize,
-    entries: HashMap<InpaintCacheKey, Arc<InpaintResult>>,
-    order: VecDeque<InpaintCacheKey>,
-    hits: u64,
-    misses: u64,
+    inner: ByteLruCache<InpaintCacheKey, Arc<InpaintResult>>,
 }
 
 impl InpaintCache {
     pub fn new(max_bytes: usize) -> Self {
         Self {
-            max_bytes,
-            used_bytes: 0,
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-            hits: 0,
-            misses: 0,
+            inner: ByteLruCache::with_max_bytes(max_bytes),
         }
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.inner.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.inner.is_empty()
     }
 
     pub fn bytes(&self) -> usize {
-        self.used_bytes
+        self.inner.bytes()
     }
 
     pub fn hit_count(&self) -> u64 {
-        self.hits
+        self.inner.hit_count()
     }
 
     pub fn miss_count(&self) -> u64 {
-        self.misses
+        self.inner.miss_count()
     }
 
     pub fn get(&mut self, key: &InpaintCacheKey) -> Option<Arc<InpaintResult>> {
-        if let Some(val) = self.entries.get(key).cloned() {
-            self.hits += 1;
-            self.touch(key);
-            Some(val)
-        } else {
-            self.misses += 1;
-            None
-        }
+        self.inner.get(key).cloned()
     }
 
     pub fn insert(&mut self, key: InpaintCacheKey, result: Arc<InpaintResult>) {
         let size = result.byte_len();
-        if size > self.max_bytes {
-            return;
-        }
-        if let Some(prev) = self.entries.remove(&key) {
-            self.used_bytes = self.used_bytes.saturating_sub(prev.byte_len());
-            self.order.retain(|k| k != &key);
-        }
-        while self.used_bytes.saturating_add(size) > self.max_bytes {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
-            if let Some(removed) = self.entries.remove(&oldest) {
-                self.used_bytes = self.used_bytes.saturating_sub(removed.byte_len());
-            }
-        }
-        self.used_bytes = self.used_bytes.saturating_add(size);
-        self.order.push_back(key.clone());
-        self.entries.insert(key, result);
+        self.inner.insert(key, result, size);
     }
 
     pub fn invalidate_media(&mut self, media_id: &str) -> usize {
-        let mut evicted = 0;
-        self.order.retain(|k| {
-            if k.media_id == media_id {
-                if let Some(removed) = self.entries.remove(k) {
-                    self.used_bytes = self.used_bytes.saturating_sub(removed.byte_len());
-                    evicted += 1;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        evicted
+        self.inner.retain(|k| k.media_id != media_id)
     }
 
     pub fn invalidate_frame(&mut self, media_id: &str, frame: i64) -> usize {
-        let mut evicted = 0;
-        self.order.retain(|k| {
-            if k.media_id == media_id && k.frame == frame {
-                if let Some(removed) = self.entries.remove(k) {
-                    self.used_bytes = self.used_bytes.saturating_sub(removed.byte_len());
-                    evicted += 1;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        evicted
+        self.inner
+            .retain(|k| !(k.media_id == media_id && k.frame == frame))
     }
 
     pub fn clear(&mut self) {
-        self.entries.clear();
-        self.order.clear();
-        self.used_bytes = 0;
-    }
-
-    fn touch(&mut self, key: &InpaintCacheKey) {
-        if let Some(pos) = self.order.iter().position(|k| k == key)
-            && let Some(item) = self.order.remove(pos)
-        {
-            self.order.push_back(item);
-        }
+        self.inner.clear();
     }
 }
 

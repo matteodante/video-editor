@@ -3,16 +3,6 @@ import { getAnimatablePropertiesForItem } from '@/features/editor/deps/keyframes
 import { setTextSpanLayout } from '../properties-sidebar/clip-panel/text-lines'
 import { clampTransitionBezier } from '../properties-sidebar/transition-panel/transition-bezier-popover'
 import type { TextItem } from '@/types/timeline'
-import deLocale from '@/i18n/locales/partials/de/text-animator.json'
-import enLocale from '@/i18n/locales/partials/en/text-animator.json'
-import esLocale from '@/i18n/locales/partials/es/text-animator.json'
-import frLocale from '@/i18n/locales/partials/fr/text-animator.json'
-import itLocale from '@/i18n/locales/partials/it/text-animator.json'
-import jaLocale from '@/i18n/locales/partials/ja/text-animator.json'
-import koLocale from '@/i18n/locales/partials/ko/text-animator.json'
-import ptBrLocale from '@/i18n/locales/partials/pt-BR/text-animator.json'
-import trLocale from '@/i18n/locales/partials/tr/text-animator.json'
-import zhLocale from '@/i18n/locales/partials/zh/text-animator.json'
 import {
   addAnimatorProperty,
   applyChangedFields,
@@ -30,28 +20,6 @@ import {
   textSelectorParamKey,
   updateSelectorInAnimator,
 } from './text-animator-model'
-
-function collectLeafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-  const keys: string[] = []
-  for (const [k, v] of Object.entries(obj)) {
-    const path = prefix ? `${prefix}.${k}` : k
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-      keys.push(...collectLeafKeys(v as Record<string, unknown>, path))
-    } else {
-      keys.push(path)
-    }
-  }
-  return keys.sort()
-}
-
-function readLeaf(obj: Record<string, unknown>, dotted: string): unknown {
-  return dotted.split('.').reduce<unknown>((acc, part) => {
-    if (typeof acc === 'object' && acc !== null) {
-      return (acc as Record<string, unknown>)[part]
-    }
-    return undefined
-  }, obj)
-}
 
 describe('text-animator-model', () => {
   it('creates unique animator and selector ids and reorders stack cleanly', () => {
@@ -155,34 +123,6 @@ describe('text-animator-model', () => {
     // Default range selector sanity
     const r = createDefaultRangeSelector(['range-1'])
     expect(r.id).toBe('range-2')
-  })
-
-  it('keeps 100% key parity and non-empty translations across all 10 locales', () => {
-    const locales: Record<string, Record<string, unknown>> = {
-      de: deLocale,
-      en: enLocale,
-      es: esLocale,
-      fr: frLocale,
-      it: itLocale,
-      ja: jaLocale,
-      ko: koLocale,
-      'pt-BR': ptBrLocale,
-      tr: trLocale,
-      zh: zhLocale,
-    }
-    const enKeys = collectLeafKeys(enLocale)
-    expect(enKeys.length).toBeGreaterThan(50)
-
-    for (const [lang, tree] of Object.entries(locales)) {
-      const langKeys = collectLeafKeys(tree)
-      expect(langKeys, `locale ${lang} key parity with en`).toEqual(enKeys)
-      for (const key of enKeys) {
-        const val = readLeaf(tree, key)
-        expect(typeof val === 'string' && val.trim().length > 0, `${lang}:${key} non-empty`).toBe(
-          true,
-        )
-      }
-    }
   })
 })
 

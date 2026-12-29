@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,7 +16,7 @@ use editor_engine::roto::{
     RotoCancelToken, RotoError, RotoFrameRef, RotoMatte, RotoMemoryTracker, RotoPointPrompt,
     RotoPromptKind, RotoPromptSet, RotoProvider, RotoSession, Sam2LocalRotoProvider,
 };
-use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
+use editor_gpu::compositing::Picture;
 use editor_gpu::device::Gpu;
 use editor_gpu::effect_chain::{ChainPass, EffectChain};
 use editor_gpu::working::WorkingFormat;
@@ -26,20 +28,13 @@ fn upload_rgba32f(
     h: u32,
     pixels: &[[f32; 4]],
 ) -> (wgpu::Texture, Picture) {
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("keyer-roto-src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+    let tex = support::make_texture(
+        device,
+        "keyer-roto-src",
+        (w, h),
+        wgpu::TextureFormat::Rgba32Float,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
     let raw: Vec<u8> = pixels
         .iter()
         .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
@@ -59,71 +54,13 @@ fn upload_rgba32f(
 }
 
 fn readback_rgba32f(gpu: &Gpu, pic: &Picture, w: u32, h: u32) -> Vec<[f32; 4]> {
-    let format = wgpu::TextureFormat::Rgba32Float;
-    let comp = Compositor::new(&gpu.device, format, WorkingFormat::Float32);
-    let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("keyer-roto-out"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let placement = LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w as f32, h as f32],
-        viewport: [0.0, 0.0, w as f32, h as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    };
-    let row_bytes = (w as usize) * 16;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("keyer-roto-readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    comp.encode_picture(&gpu.device, &mut enc, &out_tex, &[(placement, pic)]);
-    enc.copy_texture_to_buffer(
-        out_tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        out_tex.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let word = |at: usize| f32::from_le_bytes(mapped[at..at + 4].try_into().unwrap());
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let at = y * padded + x * 16;
-            out.push([word(at), word(at + 4), word(at + 8), word(at + 12)]);
-        }
-    }
-    out
+    support::readback_picture_f32(
+        gpu,
+        pic,
+        (w, h),
+        wgpu::TextureFormat::Rgba32Float,
+        WorkingFormat::Float32,
+    )
 }
 
 fn run_single_effect(

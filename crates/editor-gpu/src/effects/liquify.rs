@@ -6,6 +6,7 @@
 
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use wgpu::util::DeviceExt;
 
@@ -47,78 +48,30 @@ impl LiquifyRenderer {
         working: WorkingFormat,
         pool: TexturePool,
     ) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("liquify-shader"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, LIQUIFY_WGSL)),
-        });
-
+        let module = wgpu_util::wgsl_module(
+            device,
+            "liquify-shader",
+            working::shader_source(working, LIQUIFY_WGSL),
+        );
+        let frag = wgpu::ShaderStages::FRAGMENT;
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("liquify-bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(LIQUIFY_UNIFORM_BYTES),
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, frag, false),
+                wgpu_util::bgl_texture_2d(1, frag, false),
+                wgpu_util::bgl_uniform(2, frag, Some(LIQUIFY_UNIFORM_BYTES)),
             ],
         });
-
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("liquify-layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("liquify-pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_liquify"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let layout = wgpu_util::single_group_layout(device, "liquify-layout", &bgl);
+        let pipeline = wgpu_util::fullscreen_pipeline(
+            device,
+            "liquify-pipeline",
+            Some(&layout),
+            &module,
+            "vs_fullscreen",
+            "fs_liquify",
+            wgpu_util::plain_color_target(format),
+        );
 
         Self {
             format,
@@ -217,55 +170,25 @@ impl LiquifyRenderer {
             displacement.texture().width() as f32,
             displacement.texture().height() as f32,
         ];
-        let mut bytes = [0u8; LIQUIFY_UNIFORM_BYTES as usize];
-        for (i, word) in words.iter().enumerate() {
-            bytes[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
-        }
         let _ = queue;
-        let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("liquify-uniforms"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-
+        let uniform_buf = wgpu_util::uniform_buffer_f32(device, "liquify-uniforms", &words);
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("liquify-bg"),
             layout: &self.bgl,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source.level(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(displacement.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform_buf.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, source.level(0)),
+                wgpu_util::bg_view(1, displacement.view()),
+                wgpu_util::bg_buffer(2, &uniform_buf),
             ],
         });
-
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("liquify-pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: out_tex.view(),
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &bg, &[]);
-        pass.draw(0..3, 0..1);
+        wgpu_util::draw_fullscreen(
+            encoder,
+            Some("liquify-pass"),
+            out_tex.view(),
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &self.pipeline,
+            &bg,
+        );
 
         out_tex
     }

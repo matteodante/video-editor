@@ -1,10 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::SCHEMA_VERSION;
 use editor_core::render_plan::ContentHash;
 use editor_engine::api::EngineApi;
 use editor_engine::disk_cache::{DiskCache, DiskCacheConfig};
-use editor_engine::gltf_loader::procedural_cube;
 use editor_engine::render_graph::multicam::{
     MulticamAngleFrame, MulticamGridLayout, MulticamGridSpec, render_multicam_grid_pooled,
 };
@@ -19,110 +20,7 @@ use editor_types::compose::{MAX_MASKS, MaskCoverage, MaskSet, MaskShape};
 use editor_types::text::{TextDraw, TextPaint, TextShape};
 use std::collections::HashMap;
 use std::path::PathBuf;
-
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
-
-fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
-    let w = texture.width();
-    let h = texture.height();
-    let bpp = match texture.format() {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4u32,
-        wgpu::TextureFormat::Rgba16Float => 8u32,
-        wgpu::TextureFormat::Rgba32Float => 16u32,
-        other => panic!("unsupported readback format {other:?}"),
-    };
-    let row_bytes = (w * bpp) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("pool reuse readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-
-    let mut rgba = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let dst = (y * w as usize + x) * 4;
-            match bpp {
-                4 => {
-                    let src = y * padded + x * 4;
-                    rgba[dst..dst + 4].copy_from_slice(&mapped[src..src + 4]);
-                }
-                8 => {
-                    let src = y * padded + x * 8;
-                    for c in 0..4 {
-                        let bits =
-                            u16::from_le_bytes([mapped[src + c * 2], mapped[src + c * 2 + 1]]);
-                        rgba[dst + c] = (f16_to_f32(bits).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-                _ => {
-                    let src = y * padded + x * 16;
-                    for c in 0..4 {
-                        let bits = u32::from_le_bytes([
-                            mapped[src + c * 4],
-                            mapped[src + c * 4 + 1],
-                            mapped[src + c * 4 + 2],
-                            mapped[src + c * 4 + 3],
-                        ]);
-                        rgba[dst + c] =
-                            (f32::from_bits(bits).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-            }
-        }
-    }
-    rgba
-}
-
-fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
-    let i = ((y * w + x) * 4) as usize;
-    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-}
+use support::{pixel, readback_rgba8};
 
 fn solid_rect_paint(w: f32, h: f32, rgba: [f32; 4]) -> TextPaint {
     TextPaint {
@@ -138,119 +36,11 @@ fn solid_rect_paint(w: f32, h: f32, rgba: [f32; 4]) -> TextPaint {
 }
 
 fn full_placement(w: u32, h: u32) -> LayerPlacement {
-    LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w as f32, h as f32],
-        viewport: [0.0, 0.0, w as f32, h as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: MaskSet::default(),
-    }
+    support::identity_placement((w, h))
 }
 
-/// Builds a spec-compliant GLB 2.0 binary with a single embedded solid-color RGBA PNG baseColorTexture.
 fn build_textured_cube_glb(half: f32, rgba: [u8; 4], tex_size: (u32, u32)) -> Vec<u8> {
-    let (vertices, indices) = procedural_cube(half);
-
-    // Encode solid RGBA PNG in memory.
-    let mut png_bytes = Vec::new();
-    {
-        let mut enc = png::Encoder::new(&mut png_bytes, tex_size.0, tex_size.1);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().expect("png header");
-        let pixels: Vec<u8> = (0..(tex_size.0 * tex_size.1)).flat_map(|_| rgba).collect();
-        writer.write_image_data(&pixels).expect("png pixels");
-    }
-
-    let mut bin = Vec::new();
-    let pos_off = bin.len();
-    let mut min_p = [f32::INFINITY; 3];
-    let mut max_p = [f32::NEG_INFINITY; 3];
-    for v in &vertices {
-        for k in 0..3 {
-            min_p[k] = min_p[k].min(v.position[k]);
-            max_p[k] = max_p[k].max(v.position[k]);
-            bin.extend_from_slice(&v.position[k].to_le_bytes());
-        }
-    }
-    let pos_len = bin.len() - pos_off;
-
-    let norm_off = bin.len();
-    for v in &vertices {
-        for f in v.normal {
-            bin.extend_from_slice(&f.to_le_bytes());
-        }
-    }
-    let norm_len = bin.len() - norm_off;
-
-    let uv_off = bin.len();
-    for v in &vertices {
-        for f in v.uv {
-            bin.extend_from_slice(&f.to_le_bytes());
-        }
-    }
-    let uv_len = bin.len() - uv_off;
-
-    let idx_off = bin.len();
-    for &idx in &indices {
-        bin.extend_from_slice(&idx.to_le_bytes());
-    }
-    let idx_len = bin.len() - idx_off;
-
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-    let png_off = bin.len();
-    bin.extend_from_slice(&png_bytes);
-    let png_len = bin.len() - png_off;
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-
-    let json = format!(
-        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":3,"material":0}}]}}],"images":[{{"bufferView":4,"mimeType":"image/png"}}],"textures":[{{"source":0}}],"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[1,1,1,1],"baseColorTexture":{{"index":0}},"metallicFactor":0.0,"roughnessFactor":0.9}}}}],"buffers":[{{"byteLength":{}}}],"bufferViews":[{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":1,"componentType":5126,"count":{},"type":"VEC3"}},{{"bufferView":2,"componentType":5126,"count":{},"type":"VEC2"}},{{"bufferView":3,"componentType":5125,"count":{},"type":"SCALAR"}}]}}"#,
-        bin.len(),
-        pos_off,
-        pos_len,
-        norm_off,
-        norm_len,
-        uv_off,
-        uv_len,
-        idx_off,
-        idx_len,
-        png_off,
-        png_len,
-        vertices.len(),
-        min_p[0],
-        min_p[1],
-        min_p[2],
-        max_p[0],
-        max_p[1],
-        max_p[2],
-        vertices.len(),
-        vertices.len(),
-        indices.len()
-    );
-    let mut json_bytes = json.into_bytes();
-    while !json_bytes.len().is_multiple_of(4) {
-        json_bytes.push(b' ');
-    }
-    let total_len = 12 + 8 + json_bytes.len() + 8 + bin.len();
-    let mut glb = Vec::with_capacity(total_len);
-    glb.extend_from_slice(&0x4654_6C67u32.to_le_bytes());
-    glb.extend_from_slice(&2u32.to_le_bytes());
-    glb.extend_from_slice(&(total_len as u32).to_le_bytes());
-    glb.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
-    glb.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
-    glb.extend_from_slice(&json_bytes);
-    glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    glb.extend_from_slice(&0x004E_4942u32.to_le_bytes());
-    glb.extend_from_slice(&bin);
-    glb
+    support::build_solid_cube_glb(half, rgba, tex_size, 0)
 }
 
 #[test]

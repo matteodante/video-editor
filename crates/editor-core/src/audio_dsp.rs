@@ -3,7 +3,9 @@ use std::f64::consts::PI;
 
 mod clip;
 mod time_pitch;
-pub use clip::{AudioDuckingSettings, AudioEqSettings, Biquad, DuckingEnvelope, EqProcessor};
+pub use clip::{
+    AudioDuckingSettings, AudioEqSettings, Biquad, BiquadCoeffs, DuckingEnvelope, EqProcessor,
+};
 pub use time_pitch::{StreamingTimePitch, reverse_stereo, stretch_and_pitch_stereo};
 
 pub const DSP_SAMPLE_RATE: f64 = 48_000.0;

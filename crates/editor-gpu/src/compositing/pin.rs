@@ -1,4 +1,5 @@
 use crate::pool::TexturePool;
+use crate::wgpu_util;
 use editor_types::compose::PinMesh;
 
 use super::{Compositor, Picture, pipeline, texture_entry, uniform, uniform_entry};
@@ -183,14 +184,8 @@ impl PinWarper {
             label: Some("corner pin"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(picture.level(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: params.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, picture.level(0)),
+                wgpu_util::bg_buffer(1, &params),
             ],
         });
         Compositor::pass(encoder, target.view(), Some((&self.pipeline, &group)));

@@ -5,6 +5,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::api::EngineApi;
 use editor_engine::color_kit::OutputTarget;
@@ -22,102 +24,7 @@ use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
-
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
-
-fn readback_rgba8(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
-    let w = texture.width();
-    let h = texture.height();
-    let bpp = match texture.format() {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4u32,
-        wgpu::TextureFormat::Rgba16Float => 8u32,
-        other => panic!("unsupported readback format {other:?}"),
-    };
-    let row_bytes = (w * bpp) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("scene3d_lights readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-
-    let mut rgba = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let dst = (y * w as usize + x) * 4;
-            if bpp == 4 {
-                let src = y * padded + x * 4;
-                rgba[dst..dst + 4].copy_from_slice(&mapped[src..src + 4]);
-            } else {
-                let src = y * padded + x * 8;
-                for c in 0..4 {
-                    let bits = u16::from_le_bytes([mapped[src + c * 2], mapped[src + c * 2 + 1]]);
-                    let f = f16_to_f32(bits).clamp(0.0, 1.0);
-                    rgba[dst + c] = (f * 255.0).round() as u8;
-                }
-            }
-        }
-    }
-    rgba
-}
-
-fn solid_picture(gpu: &Gpu, rgba: [u8; 4], size: (u32, u32)) -> Picture {
-    let pixels: Vec<u8> = (0..(size.0 * size.1)).flat_map(|_| rgba).collect();
-    Picture::upload(&gpu.device, &gpu.queue, &pixels, size)
-}
-
-fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
-    let i = ((y * w + x) * 4) as usize;
-    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-}
-
-fn luma(px: [u8; 4]) -> f64 {
-    0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2])
-}
+use support::{luma_rgba8 as luma, pixel, solid_picture};
 
 fn temp_glb_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("editor_pr29_{name}_{}.glb", std::process::id()))
@@ -130,77 +37,16 @@ fn render_lit_scene(
     media_paths: &HashMap<String, PathBuf>,
     frame: i64,
 ) -> (Vec<u8>, u64) {
-    let format = wgpu::TextureFormat::Rgba16Float;
-    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
-    let renderer = Scene3dRenderer::new(
-        &gpu.device,
-        format,
-        WorkingFormat::Float16,
-        compositor.pool().clone(),
-    );
-    let mut cache = Scene3dAssetCache::default();
-    let size = (project.width, project.height);
-    let pictures = |id: &str| media_pics.get(id).map(|(p, sz)| (p, *sz));
-
-    let drawer = FrameDrawer {
-        device: &gpu.device,
-        queue: Some(&gpu.queue),
-        compositor: &compositor,
-        format,
+    let (mut frames, live_after) = support::render_scene3d_frames_rgba8(
+        gpu,
         project,
-        pictures: &pictures,
-        place: &place,
-        text: None,
-        lottie: None,
-        transitions: None,
-        effects: None,
-        pin: None,
-        video: None,
-        media_paths: Some(media_paths),
-        node_cache: None,
-        svg_cache: None,
-        color: None,
-    };
-
-    let target_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("scene3d_lights golden target"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    let (placed, _) = execute_scene_3d_with_cache(
-        &drawer,
-        &renderer,
-        &mut cache,
-        &mut enc,
-        frame,
-        size,
-        false,
+        media_pics,
+        Some(media_paths),
+        &[frame],
         Scene3dViewOptions::default(),
-    )
-    .expect("execute lit 3D scene");
-    let resolved = drawer.resolve(&placed).expect("resolve placed");
-    drawer
-        .composite_frame(&mut enc, &target_tex, &resolved, OutputTarget::Sdr)
-        .expect("composite frame");
-    gpu.queue.submit([enc.finish()]);
-    let rgba = readback_rgba8(gpu, &target_tex);
-
-    drop(resolved);
-    drop(placed);
-    drop(cache);
-    let live_after = compositor.pool().live_bytes();
-    (rgba, live_after)
+        false,
+    );
+    (frames.pop().unwrap(), live_after)
 }
 
 #[test]

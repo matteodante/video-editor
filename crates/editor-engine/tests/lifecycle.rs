@@ -1,16 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
 use editor_gpu::device::{Gpu, allocated_bytes};
 use editor_gpu::interop::{live_leases, poll_and_trim_after_close};
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use editor_media::decode::live_decoders;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
+use support::SlotPresenter;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -24,86 +26,11 @@ const PROJECT: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 10, "sourceDuration": 50, "speed": 1}],
     "transitions": [], "keyframes": [], "compositions": []}}"##;
 
-struct Slots {
-    targets: Vec<(wgpu::Texture, u64, bool)>,
-}
-
-impl FramePresenter for Slots {
-    type Delivery = (usize, u64);
-
-    fn format(&self) -> wgpu::TextureFormat {
-        wgpu::TextureFormat::Rgba8Unorm
-    }
-
-    fn size(&self) -> (u32, u32) {
-        (256, 144)
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.targets.iter().position(|t| !t.2)?;
-        let t = &mut self.targets[slot];
-        t.1 += 1;
-        t.2 = true;
-        Some(Target {
-            slot,
-            generation: t.1,
-            texture: t.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        _device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<(usize, u64), PresentError> {
-        Ok((slot, self.targets[slot].1))
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        let t = &mut self.targets[slot];
-        if t.1 != generation || !t.2 {
-            return Err(PresentError(format!(
-                "slot {slot} round {generation} not out"
-            )));
-        }
-        t.2 = false;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.targets[slot].2 = false;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.targets.iter().filter(|t| t.2).count()
-    }
-}
-
 /// Opens, plays and closes the project as the app does: the GPU gives the last frames back once it is done with them.
 fn open_play_close(clip: &Path) {
     let gpu = Gpu::new(false).expect("the GPU");
     let device = gpu.device.clone();
-    let targets = (0..3)
-        .map(|_| {
-            let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("slot"),
-                size: wgpu::Extent3d {
-                    width: 256,
-                    height: 144,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            (t, 0, false)
-        })
-        .collect();
+    let slots = SlotPresenter::new(&gpu, (256, 144), wgpu::TextureFormat::Rgba8Unorm, 3);
     let (tx, frames) = mpsc::channel::<Delivered<(usize, u64)>>();
     let playback = Playback::spawn_project(
         gpu,
@@ -115,7 +42,7 @@ fn open_play_close(clip: &Path) {
             stage_provider: None,
             disk_cache: None,
         },
-        Slots { targets },
+        slots,
         move |frame| {
             let _ = tx.send(frame);
         },

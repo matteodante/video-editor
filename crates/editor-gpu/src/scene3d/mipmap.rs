@@ -7,7 +7,7 @@
 
 use crate::compositing::Picture;
 use crate::pool::{TexturePool, mip_level_count_for};
-use wgpu::util::DeviceExt;
+use crate::wgpu_util;
 
 pub const MIP_DOWNSAMPLE_WGSL: &str = include_str!("shaders/mip_downsample.wgsl");
 pub const MIP_UNIFORM_BYTES: u64 = 16;
@@ -25,63 +25,22 @@ impl MipGenerator {
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d mip bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(16),
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, wgpu::ShaderStages::FRAGMENT, false),
+                wgpu_util::bgl_uniform(1, wgpu::ShaderStages::FRAGMENT, Some(16)),
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d mip layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d mip downsample"),
-            source: wgpu::ShaderSource::Wgsl(MIP_DOWNSAMPLE_WGSL.into()),
-        });
+        let layout = wgpu_util::single_group_layout(device, "scene3d mip layout", &bgl);
+        let module = wgpu_util::wgsl_module(device, "scene3d mip downsample", MIP_DOWNSAMPLE_WGSL);
         let build = |label: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            wgpu_util::fullscreen_pipeline(
+                device,
+                label,
+                Some(&layout),
+                &module,
+                "vs",
+                "fs",
+                wgpu_util::plain_color_target(format),
+            )
         };
         let rgba8_pipeline = build("scene3d mip rgba8", wgpu::TextureFormat::Rgba8Unorm);
         let working_pipeline = if working_format == wgpu::TextureFormat::Rgba8Unorm {
@@ -181,47 +140,27 @@ impl MipGenerator {
                            src_view: &wgpu::TextureView,
                            dst_view: &wgpu::TextureView,
                            (dw, dh): (u32, u32)| {
-            let params_vals = [dw as f32, dh as f32, 0.0f32, 0.0f32];
-            let mut bytes = [0u8; 16];
-            for (i, v) in params_vals.iter().enumerate() {
-                bytes[i * 4..(i + 1) * 4].copy_from_slice(&v.to_le_bytes());
-            }
-            let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("scene3d mip uniform"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+            let ubuf = wgpu_util::uniform_buffer_f32(
+                device,
+                "scene3d mip uniform",
+                &[dw as f32, dh as f32, 0.0, 0.0],
+            );
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("scene3d mip bg"),
                 layout: &self.bgl,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(src_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: ubuf.as_entire_binding(),
-                    },
+                    wgpu_util::bg_view(0, src_view),
+                    wgpu_util::bg_buffer(1, &ubuf),
                 ],
             });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene3d mip pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: dst_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bg, &[]);
-            pass.draw(0..3, 0..1);
+            wgpu_util::draw_fullscreen(
+                encoder,
+                Some("scene3d mip pass"),
+                dst_view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                pipeline,
+                &bg,
+            );
         };
 
         // Level 0: direct texture-to-texture copy when formats match and source allows COPY_SRC,

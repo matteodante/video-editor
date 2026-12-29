@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TimelineTrack, VideoItem } from '@/types/timeline'
+import type { VideoItem } from '@/types/timeline'
 
 let resolveUpdateProject: (() => void) | null = null
 
@@ -29,7 +29,7 @@ vi.mock('@/infrastructure/storage', () => ({
 import { useItemsStore } from './items-store'
 import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
-import { installTestSessionBridge } from '../test-helpers'
+import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useMarkersStore } from './markers-store'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
@@ -42,39 +42,10 @@ import { moveItem } from './actions/item-actions'
 import { addMarker, setInPoint, setOutPoint } from './actions/marker-actions'
 import { setSpeedCurve } from '@/studio/speed/actions'
 
-function makeTrack(): TimelineTrack {
-  return {
-    id: 'track-v1',
-    name: 'V1',
-    kind: 'video',
-    order: 0,
-    height: 64,
-    locked: false,
-    visible: true,
-    muted: false,
-    solo: false,
-    items: [],
-  }
-}
+const makeTrack = () => makeTimelineTrack({ id: 'track-v1', name: 'V1', kind: 'video', order: 0, height: 64 })
 
-function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
-  return {
-    id: 'vid-1',
-    type: 'video',
-    trackId: 'track-v1',
-    from: 0,
-    durationInFrames: 60,
-    label: 'Clip',
-    mediaId: 'm1',
-    src: 'blob:video',
-    sourceStart: 0,
-    sourceEnd: 60,
-    sourceDuration: 120,
-    sourceFps: 30,
-    speed: 1,
-    ...overrides,
-  }
-}
+const makeVideo = (overrides: Partial<VideoItem> = {}): VideoItem =>
+  makeTimelineVideoItem({ id: 'vid-1', label: 'Clip', mediaId: 'm1', speed: 1, ...overrides })
 
 describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeline', () => {
   beforeEach(() => {

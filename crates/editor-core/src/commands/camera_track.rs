@@ -11,8 +11,7 @@ use super::{
 };
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
 use crate::project::{
-    AutoOrientMode, Camera3D, CameraNodeMode, Content, Layer, MaskShapeKind, MetadataValue,
-    Project, Transform3D,
+    Camera3D, CameraNodeMode, Content, Layer, MaskShapeKind, MetadataValue, Project, Transform3D,
 };
 use crate::shape::ShapeStyle;
 use crate::text::{Font, HAlign, Span, TextStyle, VAlign};
@@ -228,37 +227,11 @@ fn build_spawned_layer(
     };
 
     Layer {
-        id: spec.id.clone(),
-        track_id,
-        from,
-        duration_in_frames,
-        content,
-        source_size: None,
         transform,
         transform_3d: t3,
-        material_3d: None,
-        collapse_transformations: false,
-        crop: None,
         blend_mode,
-        effects: Vec::new(),
-        layer_styles: Vec::new(),
-        is_guide: false,
-        enabled: true,
-        auto_orient: AutoOrientMode::Off,
-        time_remap: None,
-        parent: None,
-        motion_layers: Vec::new(),
-        motion_modifiers: Vec::new(),
-        pin: None,
-        live: None,
-        live_effects: None,
-        fade_in_seconds: 0.0,
-        fade_out_seconds: 0.0,
         metadata,
-        track_matte: None,
-        control_overrides: BTreeMap::new(),
-        linked_group_id: None,
-        origin_id: None,
+        ..Layer::new(spec.id.clone(), track_id, from, duration_in_frames, content)
     }
 }
 

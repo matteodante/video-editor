@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::Project;
 use editor_engine::kits::{Effects, Texts, Transitions};
 use editor_engine::scene::{FrameDrawer, place};
@@ -11,52 +13,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-fn readback(gpu: &Gpu, texture: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<u8> {
-    let (w, h) = (texture.width(), texture.height());
-    let row = (w * 8).next_multiple_of(256);
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("m6 readback"),
-        size: u64::from(row * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
+fn readback(gpu: &Gpu, texture: &wgpu::Texture, encoder: wgpu::CommandEncoder) -> Vec<u8> {
     gpu.queue.submit([encoder.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let raw = slice.get_mapped_range().expect("mapped").to_vec();
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w * 4 {
-            let at = (y * row + x * 2) as usize;
-            let bits = u16::from_le_bytes([raw[at], raw[at + 1]]);
-            let sign = if bits & 0x8000 != 0 { -1.0f32 } else { 1.0 };
-            let exp = i32::from((bits >> 10) & 0x1f);
-            let frac = f32::from(bits & 0x3ff);
-            let v = sign
-                * match exp {
-                    0 => frac * 2f32.powi(-24),
-                    31 => f32::INFINITY,
-                    e => (1.0 + frac / 1024.0) * 2f32.powi(e - 15),
-                };
-            out.push((v.clamp(0.0, 1.0) * 255.0).round() as u8);
-        }
-    }
-    out
+    support::readback_rgba8(gpu, texture)
 }
 
 #[test]

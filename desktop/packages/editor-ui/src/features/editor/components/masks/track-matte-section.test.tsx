@@ -7,11 +7,7 @@ import { NO_LAYER_VALUE } from '@/features/editor/deps/effects-contract'
 import { TrackMatteSection } from './track-matte-section'
 import { setTrackMatteLayer, setTrackMatteMode } from './track-matte'
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const t = (key: string) => key
-  return { ...actual, useTranslation: () => ({ t, ready: true }) }
-})
+vi.mock('react-i18next')
 
 // Each render records the props of the selects it builds, in render order (layer, then mode).
 const selects: Array<{ value?: string; onValueChange?: (value: string) => void }> = []

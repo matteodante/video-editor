@@ -77,42 +77,17 @@ fn super_whites_survive_both_compositing_paths_in_float32_only() {
     }
 }
 
-fn f32_to_f16_bits(v: f32) -> u16 {
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32;
-    let frac = bits & 0x7f_ffff;
-    if exp == 0xff {
-        return sign | 0x7c00 | if frac == 0 { 0 } else { 1 };
-    }
-    let exp16 = exp - 127 + 15;
-    if exp16 >= 31 {
-        return sign | 0x7c00;
-    }
-    if exp16 <= 0 {
-        if exp16 < -10 {
-            return sign;
-        }
-        let mant = (frac | 0x80_0000) >> (14 - exp16);
-        return sign | (mant as u16);
-    }
-    sign | ((exp16 as u16) << 10) | ((frac >> 13) as u16)
-}
+use crate::test_support::f32_to_f16 as f32_to_f16_bits;
 
-fn picture_f16(gpu: &Gpu, (w, h): (u32, u32), pixels: &[[f32; 4]]) -> wgpu::Texture {
-    let row_bytes = (w as usize) * 8;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let mut raw = vec![0u8; padded * h as usize];
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let p = pixels[y * w as usize + x];
-            for (c, &v) in p.iter().enumerate() {
-                let off = y * padded + x * 8 + c * 2;
-                raw[off..off + 2].copy_from_slice(&f32_to_f16_bits(v).to_le_bytes());
-            }
-        }
-    }
-    upload_pixels(gpu, (w, h), wgpu::TextureFormat::Rgba16Float, &raw)
+fn picture_f16(gpu: &Gpu, size: (u32, u32), pixels: &[[f32; 4]]) -> wgpu::Texture {
+    crate::test_support::upload_float_texture(
+        gpu,
+        "picture",
+        size,
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        pixels,
+    )
 }
 
 fn composite_pair_f32(gpu: &Gpu, base_px: [f32; 4], top_px: [f32; 4], mode: &str) -> [f32; 4] {

@@ -17,6 +17,8 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
+import { clickElement } from './live-helpers.mjs'
 import {
   assertBuiltArtifacts,
   findEditorCli,
@@ -152,49 +154,9 @@ function clipProject(id, clip, info, now) {
 }
 
 function seedWorkspace(workspaceDir, doc, clip, info) {
-  const now = Date.now()
-  const mediaDir = path.join(workspaceDir, 'media', 'clip0')
-  fs.mkdirSync(mediaDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(mediaDir, 'metadata.json'),
-    JSON.stringify({
-      id: 'clip0',
-      storageType: 'path',
-      filePath: clip,
-      fileName: path.basename(clip),
-      fileSize: fs.statSync(clip).size,
-      mimeType: 'video/mp4',
-      duration: info.duration,
-      width: info.width,
-      height: info.height,
-      fps: info.fps,
-      frameRateIsConstant: true,
-      createdAt: now,
-      updatedAt: now,
-    }),
-  )
-  fs.writeFileSync(
-    path.join(workspaceDir, 'index.json'),
-    JSON.stringify({ version: '1.0', updatedAt: now, projects: [{ id: doc.id, name: doc.name, updatedAt: now }] }),
-  )
-  const dir = path.join(workspaceDir, 'projects', doc.id)
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'media-links.json'), JSON.stringify({ version: '1.0', mediaIds: [{ id: 'clip0', addedAt: now }] }))
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(doc, null, 2))
-}
-
-async function clickElement(cdp, selector) {
-  const at = await waitFor(selector, () =>
-    cdp.evalValue(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return null;
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-    })()`),
-  )
-  await cdp.click(at.x, at.y)
-  await sleep(300)
+  seedSimpleWorkspace(workspaceDir, doc, [
+    { id: 'clip0', filePath: clip, duration: info.duration, width: info.width, height: info.height, fps: info.fps },
+  ])
 }
 
 // Seeks to `frame`, waits for the engine to deliver it and for the presenter to show it, then reads `points`.

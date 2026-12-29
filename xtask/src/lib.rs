@@ -322,7 +322,7 @@ pub use checks::*;
 pub use invariants::*;
 
 pub const MAX_RUST_FILE_LINES: usize = 900;
-pub const MAX_LARGE_RUST_FILE_CAPS: usize = 76;
+pub const MAX_LARGE_RUST_FILE_CAPS: usize = 73;
 pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-audio-host/src/ffi/clap.rs", 947),
     ("crates/editor-bridge/src/playback.rs", 1982),
@@ -380,14 +380,12 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-engine/src/render_queue.rs", 1153),
     ("crates/editor-engine/src/retime.rs", 1056),
     ("crates/editor-engine/src/reverse_audio.rs", 1330),
-    ("crates/editor-engine/src/roto.rs", 921),
     ("crates/editor-engine/src/text.rs", 1945),
     ("crates/editor-engine/src/tracker.rs", 1890),
     ("crates/editor-engine/src/video.rs", 1412),
     ("crates/editor-gpu/src/color.rs", 2014),
     ("crates/editor-gpu/src/compositing/masks.rs", 1147),
     ("crates/editor-gpu/src/compositing/mod.rs", 1744),
-    ("crates/editor-gpu/src/effect_chain/mod.rs", 929),
     ("crates/editor-gpu/src/effects/blur.rs", 1527),
     ("crates/editor-gpu/src/effects/particles.rs", 1116),
     ("crates/editor-gpu/src/interop/d3d11.rs", 1830),
@@ -396,7 +394,6 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-gpu/src/scopes/mod.rs", 1425),
     ("crates/editor-gpu/src/styles/mod.rs", 1246),
     ("crates/editor-gpu/src/text.rs", 1361),
-    ("crates/editor-gpu/src/transitions/mod.rs", 1217),
     ("crates/editor-media/src/audio.rs", 1198),
     ("crates/editor-media/src/decode.rs", 2076),
     ("crates/editor-media/src/encode.rs", 2859),

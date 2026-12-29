@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_engine::color_match::{
     compute_shot_color_match, compute_shot_color_match_rgba8, delta_e_76, delta_e_2000, srgb_to_lab,
 };
-use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
+use editor_gpu::compositing::Picture;
 use editor_gpu::device::Gpu;
 use editor_gpu::effect_chain::{ChainPass, EffectChain};
 use editor_gpu::working::WorkingFormat;
@@ -73,33 +75,13 @@ fn render_color_match_on_gpu(
 ) -> Vec<[f32; 4]> {
     let format = wgpu::TextureFormat::Rgba32Float;
     let chain = EffectChain::new(&gpu.device, format, WorkingFormat::Float32).expect("chain");
-    let src_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("color-match-oracle-src"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    let src_tex = support::upload_float_texture(
+        gpu,
+        "color-match-oracle-src",
+        (w, h),
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let raw: Vec<u8> = src_pixels
-        .iter()
-        .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
-        .collect();
-    gpu.queue.write_texture(
-        src_tex.as_image_copy(),
-        &raw,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * 16),
-            rows_per_image: Some(h),
-        },
-        src_tex.size(),
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        src_pixels,
     );
     let src_pic = Picture::from_view(src_tex.create_view(&Default::default()));
 
@@ -116,70 +98,8 @@ fn render_color_match_on_gpu(
             }],
         )
         .expect("paint gpu-color-match");
-
-    let comp = Compositor::new(&gpu.device, format, WorkingFormat::Float32);
-    let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("color-match-oracle-out"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let placement = LayerPlacement {
-        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        media: [0.0, 0.0, w as f32, h as f32],
-        viewport: [0.0, 0.0, w as f32, h as f32],
-        opacity: 1.0,
-        blend_mode: 0,
-        rounded: None,
-        mip_level: 0,
-        feather: [0.0; 4],
-        masks: Default::default(),
-    };
-    let row_bytes = (w as usize) * 16;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("color-match-oracle-readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    comp.encode_picture(&gpu.device, &mut enc, &out_tex, &[(placement, &out_pic)]);
-    enc.copy_texture_to_buffer(
-        out_tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        out_tex.size(),
-    );
     gpu.queue.submit([enc.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
-    let mapped = slice.get_mapped_range().expect("mapped");
-    let word = |at: usize| f32::from_le_bytes(mapped[at..at + 4].try_into().unwrap());
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let at = y * padded + x * 16;
-            out.push([word(at), word(at + 4), word(at + 8), word(at + 12)]);
-        }
-    }
-    out
+    support::readback_picture_f32(gpu, &out_pic, (w, h), format, WorkingFormat::Float32)
 }
 
 #[test]

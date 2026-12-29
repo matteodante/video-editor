@@ -1,4 +1,5 @@
 use super::{MASK_COMPOSITE_WGSL, PREMULTIPLY_WGSL, SHADERS};
+use crate::wgpu_util;
 use crate::working::{self, WorkingFormat};
 use std::collections::HashMap;
 
@@ -29,31 +30,15 @@ fn load_pipeline(
     entry: &str,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(entry),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    wgpu_util::fullscreen_pipeline(
+        device,
+        entry,
+        Some(layout),
+        module,
+        "vs",
+        entry,
+        wgpu_util::plain_color_target(format),
+    )
 }
 
 impl TransitionPipelines {
@@ -63,75 +48,30 @@ impl TransitionPipelines {
         working: WorkingFormat,
     ) -> Result<Self, String> {
         let work = working::texture_format(working);
-        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
+        let frag = wgpu::ShaderStages::FRAGMENT;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("transition"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                texture_entry(1),
-                texture_entry(2),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_sampler(0, frag, wgpu::SamplerBindingType::Filtering),
+                wgpu_util::bgl_texture_2d(1, frag, true),
+                wgpu_util::bgl_texture_2d(2, frag, true),
+                wgpu_util::bgl_uniform(3, frag, None),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("transition"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = wgpu_util::single_group_layout(device, "transition", &layout);
         let built = crate::compile::build_each(SHADERS, |s| {
             let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(s.id),
-                source: wgpu::ShaderSource::Wgsl(working::shader_source(working, s.source)),
-            });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(s.id),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vertexMain"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(s.entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: work,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            let module =
+                wgpu_util::wgsl_module(device, s.id, working::shader_source(working, s.source));
+            let pipeline = wgpu_util::fullscreen_pipeline(
+                device,
+                s.id,
+                Some(&pipeline_layout),
+                &module,
+                "vertexMain",
+                s.entry,
+                wgpu_util::plain_color_target(work),
+            );
             match pollster::block_on(scope.pop()) {
                 Some(e) => Err(format!(
                     "the transition shader `{}` does not compile: {e}",
@@ -146,80 +86,33 @@ impl TransitionPipelines {
         }
         let load_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("transition load"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_texture_2d(0, frag, false)],
         });
-        let load_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("transition load"),
-            bind_group_layouts: &[Some(&load_layout)],
-            immediate_size: 0,
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("transition load"),
-            source: wgpu::ShaderSource::Wgsl(PREMULTIPLY_WGSL.into()),
-        });
+        let load_pipeline_layout =
+            wgpu_util::single_group_layout(device, "transition load", &load_layout);
+        let module = wgpu_util::wgsl_module(device, "transition load", PREMULTIPLY_WGSL);
         let premultiply =
             load_pipeline(device, &module, &load_pipeline_layout, "premultiply", work);
         let straighten =
             load_pipeline(device, &module, &load_pipeline_layout, "straighten", format);
         let copy = load_pipeline(device, &module, &load_pipeline_layout, "copy", work);
-        let mask_tex_entry = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
         let mask_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("transition mask composite"),
             entries: &[
-                mask_tex_entry(0),
-                mask_tex_entry(1),
-                mask_tex_entry(2),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                wgpu_util::bgl_texture_2d(0, frag, false),
+                wgpu_util::bgl_texture_2d(1, frag, false),
+                wgpu_util::bgl_texture_2d(2, frag, false),
+                wgpu_util::bgl_uniform(3, frag, None),
             ],
         });
-        let mask_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("transition mask composite"),
-            bind_group_layouts: &[Some(&mask_layout)],
-            immediate_size: 0,
-        });
-        let mask_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("transition mask composite"),
-            source: wgpu::ShaderSource::Wgsl(MASK_COMPOSITE_WGSL.into()),
-        });
+        let mask_pipeline_layout =
+            wgpu_util::single_group_layout(device, "transition mask composite", &mask_layout);
+        let mask_module =
+            wgpu_util::wgsl_module(device, "transition mask composite", MASK_COMPOSITE_WGSL);
         let mask_composite =
             load_pipeline(device, &mask_module, &mask_pipeline_layout, "fs", format);
-        let nearest = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("transition (nearest, a check's variant)"),
-            ..Default::default()
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("transition"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let nearest = wgpu_util::nearest_sampler(device, "transition (nearest, a check's variant)");
+        let sampler = wgpu_util::linear_sampler(device, "transition");
         Ok(Self {
             format,
             working,

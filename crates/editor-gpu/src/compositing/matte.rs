@@ -5,6 +5,7 @@
 use super::{
     Compositor, FULL_TRIANGLE_WGSL, Picture, pipeline, texture_entry, uniform, uniform_entry,
 };
+use crate::wgpu_util;
 use editor_types::layer::TrackMatteMode;
 
 const MATTE_WGSL: &str = r#"
@@ -86,18 +87,9 @@ impl Compositor {
             label: Some("track matte"),
             layout: &self.matte.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(layer.level(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(matte.level(0)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params.as_entire_binding(),
-                },
+                wgpu_util::bg_view(0, layer.level(0)),
+                wgpu_util::bg_view(1, matte.level(0)),
+                wgpu_util::bg_buffer(2, &params),
             ],
         });
         let view = target.create_view(&Default::default());

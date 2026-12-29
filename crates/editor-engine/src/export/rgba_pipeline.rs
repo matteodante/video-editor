@@ -4,22 +4,19 @@ use super::rgba_ring::{
 };
 use super::sequence_io::StreamingWavWriter;
 use super::{
-    ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, ExportProgress, ExportSummary,
-    PdcAudioCompensator, check_gpu_device_lost, composite_transparent_frame, export_decoder_limits,
-    project_has_layer_styles, project_has_retime, project_has_reverse, sequence_audio_sidecar_path,
-    sequence_frame_path,
+    ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, ExportProgress,
+    ExportSessionResources, ExportSummary, check_gpu_device_lost, composite_transparent_frame,
+    emit_export_progress, frame_audio_sample_start, mix_export_frame_audio,
+    sequence_audio_sidecar_path, sequence_frame_path,
 };
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
-use crate::color_kit::{ColorKit, OutputTarget, Signal};
-use crate::lottie::LottieKit;
+use crate::color_kit::{ColorKit, OutputTarget};
 use crate::ram_cache::MemoryBudget;
 use crate::scene::{FrameDrawer, VideoKit, place};
 use crate::video::Videos;
 use editor_core::lottie::LottieTiming;
 use editor_core::project::RenderProject;
-use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
-use editor_gpu::pool::TexturePool;
 use editor_media::encode::{SwVideoFrame, VideoEncoder};
 use editor_types::{AlphaMode, ColorInfo, Rational};
 use std::collections::{HashMap, VecDeque};
@@ -86,78 +83,47 @@ pub(super) fn export_rgba_pipeline(
     progress: &mut dyn FnMut(ExportProgress),
 ) -> Result<ExportSummary, String> {
     let (working, canvas_format) = select_canvas_working_and_format(&gpu.device, project, options);
-    let (export_pool_budget, live_wait_ceiling) = budget.export_pool_budget_for_project(
+    let ExportSessionResources {
+        shared: _shared,
+        compositor,
+        live_wait_ceiling: _live_wait_ceiling,
+        all_media_paths,
+        pictures,
+        mut audio_mixer,
+        mut pdc_audio,
+        lotties,
+        videos,
+        retime,
+        effects,
+        texts,
+        transitions,
+        scene_passes,
+        pin,
+        svg_cache,
+    } = ExportSessionResources::build(
+        gpu,
+        importer,
         project,
+        files,
         size,
+        working,
         canvas_format,
-        gpu.memory_budget_hint_bytes(),
-    );
-    let export_pool = TexturePool::with_budget_bytes(export_pool_budget);
-    export_pool.set_live_wait_ceiling(Some(live_wait_ceiling));
-    let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
-
-    let mut all_media_paths = files.clone();
-    crate::color_kit::insert_color_config_path(project, &mut all_media_paths);
-    let audio_files = files.clone();
-    let mut video_files = HashMap::new();
-    let mut pictures = HashMap::new();
-    let svg_targets = crate::svg_targets::project_svg_target_sizes(project, Some(size));
-    for (id, file) in files {
-        if editor_media::picture::is_picture(&file) {
-            let (rgba, dim) = crate::svg_targets::read_project_picture(&svg_targets, &id, &file)?;
-            pictures.insert(
-                id,
-                (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
-            );
-        } else {
-            video_files.insert(id, file);
-        }
-    }
-
-    let mut audio_mixer = if options.audio_codec != ExportAudioCodec::None {
-        let plan = Arc::new(project.audio().map_err(|e| e.0)?);
-        let mut mixer = AudioMixer::new(plan, audio_files);
-        mixer.set_start_ramp_enabled(false);
-        mixer.set_strict_errors(true);
-        if let Some(err) = mixer.take_error() {
-            return Err(err);
-        }
-        Some(mixer)
-    } else {
-        None
-    };
+        options.audio_codec,
+        hooks,
+        budget,
+        color,
+    )?;
 
     let picture_of = |id: &str| pictures.get(id).map(|(p, d)| (p, *d));
-    let lotties = LottieKit::new(video_files.clone());
     let lottie_frames =
         |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
             lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
         };
-    let has_retime = project_has_retime(project);
-    let rev_cache_bytes = if project_has_reverse(project) {
-        budget.video_frame_cache_bytes.max(128 * 1024 * 1024)
-    } else {
-        0
-    };
-    let (export_max_4k, export_decoder_ceiling) = export_decoder_limits(budget);
-    let videos = Videos::new(&gpu.device, &gpu.queue, importer, video_files)
-        .with_max_decoders(export_max_4k)
-        .with_weighted_decoder_ceiling(export_decoder_ceiling)
-        .with_frame_cache_bytes(budget.export_frame_cache_bytes)
-        .with_reverse_gop_cache_bytes(rev_cache_bytes)
-        .with_decoder_surface_cap(budget.decoder_surface_cap)
-        .with_retain_previous(has_retime)
-        .with_idle_close(budget.export_idle_decoder_frames)
-        .with_working_format(working);
-    if let Some(kit) = color {
-        videos.set_hdr_signals(kit.accepts(Signal::Pq), kit.accepts(Signal::Hlg));
-    }
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
         videos.frame_from_path(e, l, k, p, t)
     };
     let orig_path = |m: &str| videos.original_path(m);
-    let retime = crate::retime::RetimePasses::new(working);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -169,36 +135,12 @@ pub(super) fn export_rgba_pipeline(
         require_providers: false,
     };
     let pool = compositor.pool().clone();
-    let shared = crate::playback::shared_pipelines(gpu, canvas_format, working).map_err(|e| e.0)?;
-    let styler = project_has_layer_styles(project)
-        .then(|| editor_gpu::styles::LayerStyler::new(&gpu.device, canvas_format, pool.clone()))
-        .transpose()?;
-    let effects = crate::playback::SharedEffects::for_export(
-        &shared,
-        pool.clone(),
-        hooks.color_spaces.clone(),
-        styler,
-    );
     let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
         crate::kits::plan_effects_for_color(color, fx, w, h, t)
     };
     let effect_kit = effects.kit_with_plan(&effect_plan);
-    let fonts = hooks
-        .font_book
-        .clone()
-        .unwrap_or_else(|| crate::fonts::BundledFontBook::shared().clone());
-    let texts = crate::playback::SharedTexts::from_shared(&shared, fonts);
     let text_kit = texts.kit(&gpu.queue);
-    let transitions = shared.transitions_for_export(pool.clone());
     let transition_kit = transitions.kit();
-    let scene_passes =
-        crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
-    let pin = editor_gpu::compositing::pin::PinWarper::with_pool(
-        &gpu.device,
-        canvas_format,
-        pool.clone(),
-    );
-    let svg_cache = crate::svg_targets::SvgRasterCache::new();
     let drawer = FrameDrawer {
         device: &gpu.device,
         queue: Some(&gpu.queue),
@@ -329,11 +271,7 @@ pub(super) fn export_rgba_pipeline(
     let mut done_frames = 0usize;
     let mut in_flight: VecDeque<InFlightReadback> = VecDeque::with_capacity(RING_DEPTH);
     let mut free_slots: VecDeque<usize> = (0..RING_DEPTH).collect();
-    let mut pdc_audio = audio_mixer
-        .as_ref()
-        .map(|m| PdcAudioCompensator::new(m.total_pdc_latency_samples() as usize));
-    let mut last_sample_end = ((range.start as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
-        / rate.num as u128) as u64;
+    let mut last_sample_end = frame_audio_sample_start(range.start, rate);
     let is_openexr = matches!(
         options.codec,
         ExportCodec::OpenExrSequence16f | ExportCodec::OpenExrSequence32f
@@ -422,26 +360,7 @@ pub(super) fn export_rgba_pipeline(
             }
         }
 
-        *done_frames += 1;
-        let elapsed = started.elapsed();
-        let elapsed_secs = elapsed.as_secs_f64();
-        let fps = if elapsed_secs > 0.0 {
-            *done_frames as f64 / elapsed_secs
-        } else {
-            0.0
-        };
-        let eta_ms = if *done_frames > 0 && *done_frames < total_frames && fps > 0.0 {
-            Some((((total_frames - *done_frames) as f64 / fps) * 1000.0).round() as u64)
-        } else {
-            None
-        };
-        progress(ExportProgress {
-            done_frames: *done_frames,
-            total_frames,
-            fps,
-            elapsed_ms: elapsed.as_millis() as u64,
-            eta_ms,
-        });
+        emit_export_progress(started, done_frames, total_frames, progress);
         Ok(())
     };
 
@@ -585,40 +504,33 @@ pub(super) fn export_rgba_pipeline(
         }
         let (rx_primary, rx_secondary) = ring.start_map(slot);
 
-        let sample_start =
-            ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;
-        let sample_end = (((n + 1) as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
-            / rate.num as u128) as u64;
-        last_sample_end = sample_end;
-        let n_samples = sample_end.saturating_sub(sample_start) as usize;
-        let audio_chunk = if let (Some(mixer), Some(pdc)) =
-            (audio_mixer.as_mut(), pdc_audio.as_mut())
-            && n_samples > 0
-        {
-            match pdc.mix_compensated(mixer, sample_start, n_samples) {
-                Ok(buf) => buf,
-                Err(e) => {
-                    in_flight.push_back(InFlightReadback {
-                        slot,
-                        sub,
-                        index,
-                        audio: Vec::new(),
-                        rx_primary,
-                        rx_secondary,
-                    });
-                    return Err(abort_all(
-                        videos,
-                        &ring,
-                        in_flight,
-                        &mut enc_channel,
-                        &mut seq_pool,
-                        Some(index),
-                        e,
-                    ));
-                }
+        let audio_chunk = match mix_export_frame_audio(
+            &mut audio_mixer,
+            &mut pdc_audio,
+            n,
+            rate,
+            &mut last_sample_end,
+        ) {
+            Ok(buf) => buf,
+            Err(e) => {
+                in_flight.push_back(InFlightReadback {
+                    slot,
+                    sub,
+                    index,
+                    audio: Vec::new(),
+                    rx_primary,
+                    rx_secondary,
+                });
+                return Err(abort_all(
+                    videos,
+                    &ring,
+                    in_flight,
+                    &mut enc_channel,
+                    &mut seq_pool,
+                    Some(index),
+                    e,
+                ));
             }
-        } else {
-            Vec::new()
         };
 
         in_flight.push_back(InFlightReadback {

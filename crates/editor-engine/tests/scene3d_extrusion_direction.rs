@@ -11,6 +11,8 @@
     reason = "integration test"
 )]
 
+mod support;
+
 use editor_core::compose::Scene;
 use editor_core::project::{CameraViewPreset, Project, SCHEMA_VERSION};
 use editor_core::scene3d_camera::resolve_camera_state;
@@ -26,154 +28,23 @@ use editor_gpu::working::WorkingFormat;
 use glam::{Mat4, Vec3, Vec4};
 use std::collections::HashMap;
 use std::time::Instant;
+use support::make_render_target;
 
 const W: u32 = 320;
 const H: u32 = 200;
 
-fn f16_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -14i32;
-            let mut m = frac;
-            while (m & 0x400) == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            m &= 0x3ff;
-            (sign << 31) | (((e + 127) as u32) << 23) | (m << 13)
-        }
-    } else if exp == 31 {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        (sign << 31) | ((exp + 112) << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
-}
-
-fn readback_rgba_f32(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let w = texture.width();
-    let h = texture.height();
-    let row_bytes = (w * 8) as usize;
-    let padded = row_bytes.div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("scene3d extrusion direction readback"),
-        size: (padded * h as usize) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
-    let mapped = slice.get_mapped_range().unwrap();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h as usize {
-        for x in 0..w as usize {
-            let src = y * padded + x * 8;
-            let mut px = [0.0f32; 4];
-            for (c, slot) in px.iter_mut().enumerate() {
-                let bits = u16::from_le_bytes([mapped[src + c * 2], mapped[src + c * 2 + 1]]);
-                *slot = f16_to_f32(bits);
-            }
-            out.push(px);
-        }
-    }
-    out
-}
-
 fn make_target(gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("scene3d extrusion direction target"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    make_render_target(
+        &gpu.device,
+        "scene3d extrusion direction target",
+        size,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
+    )
 }
 
 fn render_pixels(gpu: &Gpu, project: &Project) -> Vec<[f32; 4]> {
-    let format = wgpu::TextureFormat::Rgba16Float;
-    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
-    let renderer = Scene3dRenderer::new(
-        &gpu.device,
-        format,
-        WorkingFormat::Float16,
-        compositor.pool().clone(),
-    );
-    let mut cache = Scene3dAssetCache::default();
-    let size = (project.width, project.height);
     let media: HashMap<String, (Picture, (u32, u32))> = HashMap::new();
-    let pictures = |id: &str| media.get(id).map(|(p, sz)| (p, *sz));
-    let drawer = FrameDrawer {
-        device: &gpu.device,
-        queue: Some(&gpu.queue),
-        compositor: &compositor,
-        format,
-        project,
-        pictures: &pictures,
-        place: &place,
-        text: None,
-        lottie: None,
-        transitions: None,
-        effects: None,
-        pin: None,
-        video: None,
-        media_paths: None,
-        node_cache: None,
-        color: None,
-        svg_cache: None,
-    };
-    let target = make_target(gpu, size, format);
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    let (placed, _) = execute_scene_3d_with_cache(
-        &drawer,
-        &renderer,
-        &mut cache,
-        &mut enc,
-        0,
-        size,
-        false,
-        Scene3dViewOptions::default(),
-    )
-    .expect("execute 3d");
-    let resolved = drawer.resolve(&placed).expect("resolve");
-    drawer
-        .composite_frame(&mut enc, &target, &resolved, OutputTarget::Sdr)
-        .expect("composite");
-    gpu.queue.submit([enc.finish()]);
-    let px = readback_rgba_f32(gpu, &target);
-    drop(resolved);
-    drop(placed);
-    cache.clear();
-    assert_eq!(compositor.pool().live_bytes(), 0, "pool leak");
-    px
+    support::render_scene3d_f32(gpu, project, &media, 0, false, false)
 }
 
 fn project_world_to_pixel(project: &Project, size: (u32, u32), world: Vec3) -> (u32, u32) {

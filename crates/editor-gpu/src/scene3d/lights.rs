@@ -4,6 +4,7 @@
 use crate::pool::{PooledTexture, TexturePool};
 use crate::scene3d::extrude::PbrVertex;
 use crate::scene3d::{Scene3dCamera, Scene3dWireVertex};
+use crate::wgpu_util;
 use editor_types::scene3d::{
     ExtrusionMaterial, Fog3dSettings, Light3DKind, ResolvedLight3D, srgb_to_linear_f32,
 };
@@ -156,28 +157,15 @@ impl ShadowRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene3d shadow bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[wgpu_util::bgl_uniform(
+                0,
+                wgpu::ShaderStages::VERTEX_FRAGMENT,
+                None,
+            )],
         });
 
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scene3d shadow_map"),
-            source: wgpu::ShaderSource::Wgsl(SHADOW_MAP_WGSL.into()),
-        });
-
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("scene3d shadow layout"),
-            bind_group_layouts: &[Some(&shadow_bgl)],
-            immediate_size: 0,
-        });
+        let module = wgpu_util::wgsl_module(device, "scene3d shadow_map", SHADOW_MAP_WGSL);
+        let layout = wgpu_util::single_group_layout(device, "scene3d shadow layout", &shadow_bgl);
 
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene3d shadow depth pipeline"),

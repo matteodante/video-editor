@@ -614,30 +614,11 @@ fn uniform_buf(device: &wgpu::Device, label: &str, words: &[u32]) -> wgpu::Buffe
     for w in words {
         bytes.extend_from_slice(&w.to_le_bytes());
     }
-    let buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: bytes.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM,
-        mapped_at_creation: true,
-    });
-    if let Ok(mut mapped) = buf.slice(..).get_mapped_range_mut() {
-        mapped.copy_from_slice(&bytes);
-    }
-    buf.unmap();
-    buf
+    crate::wgpu_util::uniform_buffer(device, label, &bytes)
 }
 
 fn bgl_tex_ro(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
+    crate::wgpu_util::bgl_texture_2d(binding, wgpu::ShaderStages::COMPUTE, false)
 }
 
 fn bgl_storage(
@@ -658,16 +639,7 @@ fn bgl_storage(
 }
 
 fn bgl_uniform(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
+    crate::wgpu_util::bgl_uniform(binding, visibility, None)
 }
 
 fn make_compute(
@@ -676,23 +648,9 @@ fn make_compute(
     wgsl: &str,
     bgl: &wgpu::BindGroupLayout,
 ) -> wgpu::ComputePipeline {
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(bgl)],
-        immediate_size: 0,
-    });
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-    });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pl),
-        module: &module,
-        entry_point: Some("main"),
-        compilation_options: Default::default(),
-        cache: None,
-    })
+    let pl = crate::wgpu_util::single_group_layout(device, label, bgl);
+    let module = crate::wgpu_util::wgsl_module(device, label, wgsl);
+    crate::wgpu_util::compute_pipeline(device, label, Some(&pl), &module, "main")
 }
 
 fn make_render(
@@ -702,40 +660,17 @@ fn make_render(
     bgl: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(bgl)],
-        immediate_size: 0,
-    });
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pl),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    let pl = crate::wgpu_util::single_group_layout(device, label, bgl);
+    let module = crate::wgpu_util::wgsl_module(device, label, wgsl);
+    crate::wgpu_util::fullscreen_pipeline(
+        device,
+        label,
+        Some(&pl),
+        &module,
+        "vs",
+        "fs",
+        crate::wgpu_util::plain_color_target(format),
+    )
 }
 
 impl ScopeRenderer {
@@ -1226,62 +1161,26 @@ mod tests {
     use super::*;
     use crate::device::Gpu;
 
-    fn f32_to_f16_word(v: f32) -> u16 {
-        let bits = v.to_bits();
-        let sign = ((bits >> 16) & 0x8000) as u16;
-        let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-        if exp <= 0 {
-            return sign;
-        }
-        if exp >= 31 {
-            return sign | 0x7c00;
-        }
-        sign | ((exp as u16) << 10) | (((bits >> 13) & 0x3ff) as u16)
-    }
-
     fn upload_test_src(
         gpu: &Gpu,
         w: u32,
         h: u32,
         f: impl Fn(u32, u32) -> [f32; 4],
     ) -> wgpu::Texture {
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("scope src"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let row_bytes = (w as usize) * 8;
-        let padded = row_bytes.div_ceil(256) * 256;
-        let mut raw = vec![0u8; padded * h as usize];
+        let mut pixels = Vec::with_capacity((w * h) as usize);
         for y in 0..h {
             for x in 0..w {
-                let p = f(x, y);
-                for (c, &v) in p.iter().enumerate() {
-                    let off = y as usize * padded + x as usize * 8 + c * 2;
-                    raw[off..off + 2].copy_from_slice(&f32_to_f16_word(v).to_le_bytes());
-                }
+                pixels.push(f(x, y));
             }
         }
-        gpu.queue.write_texture(
-            tex.as_image_copy(),
-            &raw,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded as u32),
-                rows_per_image: Some(h),
-            },
-            tex.size(),
-        );
-        tex
+        crate::test_support::upload_float_texture(
+            gpu,
+            "scope src",
+            (w, h),
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+            &pixels,
+        )
     }
 
     fn read_bgra_scope(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[u8; 4]> {

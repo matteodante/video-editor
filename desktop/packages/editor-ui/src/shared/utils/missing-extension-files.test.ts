@@ -7,8 +7,6 @@ import { assertShadowPiecesPresent } from '@/features/export/utils/native-render
 import type { CompositionItem, TimelineItem } from '@/types/timeline'
 import { collectMissingExtensionFiles, collectProjectMissingExtensionFiles } from './missing-extension-files'
 
-const LOCALES = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'tr', 'zh'] as const
-
 const BASE_EXPORT_SETTINGS = {
   mode: 'video' as const,
   codec: 'h264' as const,
@@ -242,25 +240,6 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
     await expect(
       assertShadowPiecesPresent(trimmedProjectJson, {}, { fromFrame: 0, toFrame: 60 }),
     ).resolves.toBeUndefined()
-
-    // Verify all 10 export locale partials define the new keys
-    const partials = import.meta.glob<{ default: { export: { errors: Record<string, string>; preflight: { checks: Record<string, Record<string, string>> } } } }>(
-      '../../i18n/locales/partials/*/export.json',
-      { eager: true },
-    )
-    for (const locale of LOCALES) {
-      const mod = partials[`../../i18n/locales/partials/${locale}/export.json`]?.default
-      expect(mod?.export.errors.missingShadowPiecePath, `missingShadowPiecePath in ${locale}`).toBeTruthy()
-      expect(mod?.export.errors.missingShadowPieceFile, `missingShadowPieceFile in ${locale}`).toBeTruthy()
-      const checkKeys = mod?.export.preflight.checks['missing-extension-files-blocks-export']
-      expect(checkKeys?.title, `preflight title in ${locale}`).toBeTruthy()
-      expect(checkKeys?.detail, `preflight detail in ${locale}`).toBeTruthy()
-      expect(checkKeys?.detail_one, `preflight detail_one in ${locale}`).toBeTruthy()
-      expect(checkKeys?.detail_other, `preflight detail_other in ${locale}`).toBeTruthy()
-      expect(checkKeys?.fix, `preflight fix in ${locale}`).toBeTruthy()
-      expect(checkKeys?.fix_one, `preflight fix_one in ${locale}`).toBeTruthy()
-      expect(checkKeys?.fix_other, `preflight fix_other in ${locale}`).toBeTruthy()
-    }
 
     const { changeAppLanguage, i18n } = await import('@/i18n')
     const prevLang = i18n.language

@@ -28,69 +28,29 @@ pub struct TextPainterPipelines {
 
 impl TextPainterPipelines {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        use crate::wgpu_util;
+        let frag = wgpu::ShaderStages::FRAGMENT;
         let pass = |label: &str, wgsl: &str, uniform: bool, target: wgpu::ColorTargetState| {
-            let mut entries = vec![wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }];
+            let mut entries = vec![wgpu_util::bgl_texture_2d(0, frag, false)];
             if uniform {
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                });
+                entries.push(wgpu_util::bgl_uniform(1, frag, None));
             }
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
                 entries: &entries,
             });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(format!("{FULLSCREEN_WGSL}{wgsl}").into()),
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(target)],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            let module = wgpu_util::wgsl_module(device, label, format!("{FULLSCREEN_WGSL}{wgsl}"));
+            let pipeline_layout = wgpu_util::single_group_layout(device, label, &layout);
+            let pipeline = wgpu_util::fullscreen_pipeline(
+                device,
+                label,
+                Some(&pipeline_layout),
+                &module,
+                "vs",
+                "fs",
+                target,
+            );
             Pass { layout, pipeline }
-        };
-        let plain = |format| wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
         };
         let over = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -99,12 +59,17 @@ impl TextPainterPipelines {
         };
         Self {
             format,
-            straighten: pass("text straighten", STRAIGHTEN_WGSL, false, plain(format)),
+            straighten: pass(
+                "text straighten",
+                STRAIGHTEN_WGSL,
+                false,
+                wgpu_util::plain_color_target(format),
+            ),
             shadow_blur: pass(
                 "text shadow blur",
                 SHADOW_BLUR_WGSL,
                 true,
-                plain(wgpu::TextureFormat::R32Float),
+                wgpu_util::plain_color_target(wgpu::TextureFormat::R32Float),
             ),
             lay: pass(
                 "text shadow",

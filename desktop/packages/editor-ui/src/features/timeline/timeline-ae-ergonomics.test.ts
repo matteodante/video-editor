@@ -31,7 +31,12 @@ import { applyEasyEaseToKeyframes } from './stores/actions/keyframe-actions'
 import { useItemsStore } from './stores/items-store'
 import { useKeyframesStore } from './stores/keyframes-store'
 import { useSessionStore } from './stores/session-store'
-import { installTestSessionBridge } from './test-helpers'
+import {
+  installTestSessionBridge,
+  makeTimelineAudioItem,
+  makeTimelineTrack,
+  makeTimelineVideoItem,
+} from './test-helpers'
 import {
   findNearestAvailableGroupShift,
   resolveMultiItemVerticalTrackAssignments,
@@ -42,66 +47,31 @@ import {
 } from './utils/timeline-marquee-geometry'
 import { clampTrackHeight } from './utils/track-resize'
 
-function makeTrack(
+const makeTrack = (
   id: string,
   kind: 'video' | 'audio',
   order: number,
   height = DEFAULT_TRACK_HEIGHT,
   locked = false,
-): TimelineTrack {
-  return {
-    id,
-    name: `${kind === 'video' ? 'V' : 'A'}${order + 1}`,
-    kind,
-    order,
-    height,
-    locked,
-    visible: true,
-    muted: false,
-    solo: false,
-    items: [],
-  }
-}
+): TimelineTrack => makeTimelineTrack({ id, kind, order, height, locked })
 
-function makeVideo(
+const makeVideo = (
   id: string,
   trackId: string,
   from: number,
   durationInFrames: number,
   linkedGroupId?: string,
-): VideoItem {
-  return {
-    id,
-    type: 'video',
-    trackId,
-    from,
-    durationInFrames,
-    label: id,
-    mediaId: `media-${id}`,
-    src: `blob:${id}`,
-    linkedGroupId,
-  }
-}
+): VideoItem =>
+  makeTimelineVideoItem({ id, trackId, from, durationInFrames, label: id, mediaId: `media-${id}`, src: `blob:${id}`, linkedGroupId })
 
-function makeAudio(
+const makeAudio = (
   id: string,
   trackId: string,
   from: number,
   durationInFrames: number,
   linkedGroupId?: string,
-): AudioItem {
-  return {
-    id,
-    type: 'audio',
-    trackId,
-    from,
-    durationInFrames,
-    label: id,
-    mediaId: `media-${id}`,
-    src: `blob:${id}`,
-    linkedGroupId,
-  }
-}
+): AudioItem =>
+  makeTimelineAudioItem({ id, trackId, from, durationInFrames, label: id, mediaId: `media-${id}`, src: `blob:${id}`, linkedGroupId })
 
 describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compact rows, and shortcuts', () => {
   beforeEach(() => {

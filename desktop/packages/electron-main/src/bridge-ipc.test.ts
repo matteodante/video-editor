@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { useTempDirTracker } from '../test/test-helpers'
 import {
   EDITOR_COMMAND_OPS,
   type AudioStripTelemetry,
@@ -438,20 +438,7 @@ describe('createWindowOpenHandler (UX-04)', () => {
   })
 })
 
-const tempDirs: string[] = []
-
-async function makeTempDir(prefix: string): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
-  tempDirs.push(dir)
-  return dir
-}
-
-afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
-  }
-})
+const { makeTempDir } = useTempDirTracker()
 
 describe('writeBinaryFileAtomic & validateAbsoluteOutputFilePath (ARCH2-01)', () => {
   it('rejects relative, empty, null-byte, traversal, and directory paths', () => {

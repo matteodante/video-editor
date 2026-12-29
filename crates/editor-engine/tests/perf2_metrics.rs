@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_core::render_plan::ContentHash;
 use editor_engine::disk_cache::{DiskCache, DiskCacheConfig};
@@ -19,12 +21,13 @@ use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
 use editor_gpu::effects::flow::{FlowDetail, FlowEdges, FlowSize, OpticalFlow};
 use editor_gpu::interop::Importer;
 use editor_gpu::pool::TexturePool;
-use editor_gpu::viewport::{Blit, FramePresenter, PresentError, Target};
+use editor_gpu::viewport::Blit;
 use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use support::SlotPresenter;
 
 fn stats_ms(mut samples: Vec<f64>) -> (f64, f64, f64) {
     samples.sort_by(|a, b| a.total_cmp(b));
@@ -38,88 +41,8 @@ fn mib(bytes: u64) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
 
-struct DummyPresenter {
-    size: (u32, u32),
-    format: wgpu::TextureFormat,
-    textures: Vec<wgpu::Texture>,
-    in_use: Vec<bool>,
-}
-
-impl DummyPresenter {
-    fn new(gpu: &Gpu, size: (u32, u32), slots: usize) -> Self {
-        let format = wgpu::TextureFormat::Bgra8Unorm;
-        let textures = (0..slots)
-            .map(|_| {
-                gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("perf2-presenter"),
-                    size: wgpu::Extent3d {
-                        width: size.0,
-                        height: size.1,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                })
-            })
-            .collect();
-        Self {
-            size,
-            format,
-            textures,
-            in_use: vec![false; slots],
-        }
-    }
-}
-
-impl FramePresenter for DummyPresenter {
-    type Delivery = usize;
-
-    fn format(&self) -> wgpu::TextureFormat {
-        self.format
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.in_use.iter().position(|u| !*u)?;
-        self.in_use[slot] = true;
-        Some(Target {
-            slot,
-            generation: 1,
-            texture: self.textures[slot].clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        _device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<Self::Delivery, PresentError> {
-        Ok(slot)
-    }
-
-    fn release(&mut self, slot: usize, _generation: u64) -> Result<(), PresentError> {
-        self.in_use[slot] = false;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.in_use[slot] = false;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.in_use.iter().filter(|u| **u).count()
-    }
+fn dummy_presenter(gpu: &Gpu, size: (u32, u32), slots: usize) -> SlotPresenter {
+    SlotPresenter::new(gpu, size, wgpu::TextureFormat::Bgra8Unorm, slots)
 }
 
 #[test]
@@ -510,7 +433,7 @@ fn perf2_baseline_p2_2_pipelines_and_playback_open() {
                 stage_provider: None,
                 disk_cache: None,
             },
-            DummyPresenter::new(&gpu2, (1920, 1080), 2),
+            dummy_presenter(&gpu2, (1920, 1080), 2),
             MemoryBudget::for_gpu(&gpu2),
             |_| {},
         )
@@ -531,7 +454,7 @@ fn perf2_baseline_p2_2_pipelines_and_playback_open() {
             stage_provider: None,
             disk_cache: None,
         },
-        DummyPresenter::new(&gpu2, (1920, 1080), 2),
+        dummy_presenter(&gpu2, (1920, 1080), 2),
         MemoryBudget::for_gpu(&gpu2),
         move |d| {
             let _ = tx.send((d.n, d.frame));
@@ -541,8 +464,8 @@ fn perf2_baseline_p2_2_pipelines_and_playback_open() {
     pb_sweep
         .request(editor_engine::schedule::Request::Seek(0))
         .unwrap();
-    let (_, slot) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    pb_sweep.release(slot, 1);
+    let (_, (slot, generation)) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    pb_sweep.release(slot, generation);
     let before_sweep = allocated_bytes(&gpu2.device).unwrap_or(0);
     assert!(
         pb_sweep

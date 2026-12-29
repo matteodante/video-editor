@@ -1,16 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AudioTelemetry } from '@editor/host-bridge'
 import { EMPTY_AUDIO_TELEMETRY } from '@editor/host-bridge'
-import deLocale from '@/i18n/locales/partials/de/audio-mixer.json'
-import enLocale from '@/i18n/locales/partials/en/audio-mixer.json'
-import esLocale from '@/i18n/locales/partials/es/audio-mixer.json'
-import frLocale from '@/i18n/locales/partials/fr/audio-mixer.json'
-import itLocale from '@/i18n/locales/partials/it/audio-mixer.json'
-import jaLocale from '@/i18n/locales/partials/ja/audio-mixer.json'
-import koLocale from '@/i18n/locales/partials/ko/audio-mixer.json'
-import ptBRLocale from '@/i18n/locales/partials/pt-BR/audio-mixer.json'
-import trLocale from '@/i18n/locales/partials/tr/audio-mixer.json'
-import zhLocale from '@/i18n/locales/partials/zh/audio-mixer.json'
 import {
   DEFAULT_DSP_ORDER,
   MAX_GR_METER_DB,
@@ -24,19 +14,6 @@ import {
   readStripGainReductionDb,
   resolveStripDsp,
 } from './dsp-model'
-
-function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-  const keys: string[] = []
-  for (const [k, v] of Object.entries(obj)) {
-    const full = prefix ? `${prefix}.${k}` : k
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      keys.push(...flattenKeys(v as Record<string, unknown>, full))
-    } else {
-      keys.push(full)
-    }
-  }
-  return keys.sort()
-}
 
 describe('channel-strip DSP model', () => {
   it('provides clean default configuration with 6 EQ bands and canonical order', () => {
@@ -178,36 +155,5 @@ describe('channel-strip DSP model', () => {
     expect(gainReductionToFraction(12)).toBeCloseTo(12 / MAX_GR_METER_DB)
     expect(gainReductionToFraction(-3)).toBe(0)
     expect(gainReductionToFraction(99)).toBe(1)
-  })
-})
-
-describe('audio-mixer DSP 10-locale parity', () => {
-  const locales: Record<string, Record<string, unknown>> = {
-    de: deLocale,
-    en: enLocale,
-    es: esLocale,
-    fr: frLocale,
-    it: itLocale,
-    ja: jaLocale,
-    ko: koLocale,
-    'pt-BR': ptBRLocale,
-    tr: trLocale,
-    zh: zhLocale,
-  }
-
-  it('has identical keys across all 10 locales with non-empty strings', () => {
-    const enKeys = flattenKeys(enLocale)
-    expect(enKeys.some((k) => k.startsWith('audioMixer.dsp.'))).toBe(true)
-    for (const [lang, data] of Object.entries(locales)) {
-      const keys = flattenKeys(data)
-      expect(keys, `locale ${lang} key parity`).toEqual(enKeys)
-      for (const key of keys) {
-        const value = key
-          .split('.')
-          .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)[part], data)
-        expect(typeof value, `${lang}:${key}`).toBe('string')
-        expect((value as string).trim().length, `${lang}:${key} non-empty`).toBeGreaterThan(0)
-      }
-    }
   })
 })

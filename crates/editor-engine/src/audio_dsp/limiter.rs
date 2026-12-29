@@ -5,88 +5,11 @@
 //! below `ceiling_dbtp + 0.1 dB`. Zero heap allocations during [`LimiterProcessor::process_block`].
 
 use editor_core::audio_dsp::LimiterConfig;
+use editor_core::loudness::{TRUE_PEAK_FIR_TAPS, eval_true_peak_4x};
 
 /// Maximum lookahead length in samples (covers up to 10.67 ms at 48 kHz).
 const MAX_LOOKAHEAD: usize = 512;
-/// Half-footprint of the 12-tap polyphase FIR filter (6 samples per channel).
-const FIR_TAPS: usize = 12;
 const FIR_GUARD_MARGIN: usize = 8;
-
-/// ITU-R BS.1770-5 Annex 2 order-48, 4-phase interpolating FIR (12 taps x 4 phases).
-const TRUE_PEAK_TAPS: [[f64; 4]; FIR_TAPS] = [
-    [
-        0.001_708_984_375,
-        -0.029_174_804_687_5,
-        -0.018_920_898_437_5,
-        -0.008_300_781_25,
-    ],
-    [
-        0.010_986_328_125,
-        0.029_296_875,
-        0.033_081_054_687_5,
-        0.014_892_578_125,
-    ],
-    [
-        -0.019_653_320_312_5,
-        -0.051_757_812_5,
-        -0.058_227_539_062_5,
-        -0.026_611_328_125,
-    ],
-    [
-        0.033_203_125,
-        0.089_111_328_125,
-        0.101_562_5,
-        0.047_607_421_875,
-    ],
-    [
-        -0.059_448_242_187_5,
-        -0.166_503_906_25,
-        -0.200_317_382_812_5,
-        -0.102_294_921_875,
-    ],
-    [
-        0.137_329_101_562_5,
-        0.465_087_890_625,
-        0.779_785_156_25,
-        0.972_167_968_75,
-    ],
-    [
-        0.972_167_968_75,
-        0.779_785_156_25,
-        0.465_087_890_625,
-        0.137_329_101_562_5,
-    ],
-    [
-        -0.102_294_921_875,
-        -0.200_317_382_812_5,
-        -0.166_503_906_25,
-        -0.059_448_242_187_5,
-    ],
-    [
-        0.047_607_421_875,
-        0.101_562_5,
-        0.089_111_328_125,
-        0.033_203_125,
-    ],
-    [
-        -0.026_611_328_125,
-        -0.058_227_539_062_5,
-        -0.051_757_812_5,
-        -0.019_653_320_312_5,
-    ],
-    [
-        0.014_892_578_125,
-        0.033_081_054_687_5,
-        0.029_296_875,
-        0.010_986_328_125,
-    ],
-    [
-        -0.008_300_781_25,
-        -0.018_920_898_437_5,
-        -0.029_174_804_687_5,
-        0.001_708_984_375,
-    ],
-];
 
 /// Fixed-capacity monotonic minimum queue over a sliding window (zero allocation).
 struct MinDeque {
@@ -145,45 +68,30 @@ impl MinDeque {
 }
 
 struct TruePeakDetector {
-    history: [[f64; FIR_TAPS]; 2],
+    history: [[f64; TRUE_PEAK_FIR_TAPS]; 2],
     at: usize,
 }
 
 impl TruePeakDetector {
     fn new() -> Self {
         Self {
-            history: [[0.0; FIR_TAPS]; 2],
+            history: [[0.0; TRUE_PEAK_FIR_TAPS]; 2],
             at: 0,
         }
     }
 
     fn reset(&mut self) {
-        self.history = [[0.0; FIR_TAPS]; 2];
+        self.history = [[0.0; TRUE_PEAK_FIR_TAPS]; 2];
         self.at = 0;
     }
 
     #[inline]
     fn push(&mut self, l: f64, r: f64) -> f64 {
-        self.at = (self.at + 1) % FIR_TAPS;
+        self.at = (self.at + 1) % TRUE_PEAK_FIR_TAPS;
         self.history[0][self.at] = l;
         self.history[1][self.at] = r;
-        let mut peak = l.abs().max(r.abs());
-        for ch in 0..2 {
-            let hist = &self.history[ch];
-            let mut p0 = 0.0;
-            let mut p1 = 0.0;
-            let mut p2 = 0.0;
-            let mut p3 = 0.0;
-            for (tap, row) in TRUE_PEAK_TAPS.iter().enumerate() {
-                let s = hist[(self.at + FIR_TAPS - tap) % FIR_TAPS];
-                p0 += row[0] * s;
-                p1 += row[1] * s;
-                p2 += row[2] * s;
-                p3 += row[3] * s;
-            }
-            peak = peak.max(p0.abs()).max(p1.abs()).max(p2.abs()).max(p3.abs());
-        }
-        peak
+        eval_true_peak_4x(&self.history[0], self.at)
+            .max(eval_true_peak_4x(&self.history[1], self.at))
     }
 }
 

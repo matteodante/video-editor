@@ -1,97 +1,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use editor_core::project::Project;
 use editor_engine::playback::{Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
 use editor_gpu::device::Gpu;
-use editor_gpu::viewport::{FramePresenter, PresentError, Target};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-
-struct StressSlots {
-    targets: Vec<(wgpu::Texture, u64, bool)>,
-}
-
-impl StressSlots {
-    fn new(gpu: &Gpu, count: usize, width: u32, height: u32) -> Self {
-        let targets = (0..count)
-            .map(|_| {
-                let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("stress slot"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Bgra8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                });
-                (texture, 0, false)
-            })
-            .collect();
-        Self { targets }
-    }
-}
-
-impl FramePresenter for StressSlots {
-    type Delivery = (usize, u64);
-
-    fn format(&self) -> wgpu::TextureFormat {
-        wgpu::TextureFormat::Bgra8Unorm
-    }
-
-    fn size(&self) -> (u32, u32) {
-        (256, 144)
-    }
-
-    fn acquire(&mut self) -> Option<Target> {
-        let slot = self.targets.iter().position(|t| !t.2)?;
-        let entry = &mut self.targets[slot];
-        entry.1 += 1;
-        entry.2 = true;
-        Some(Target {
-            slot,
-            generation: entry.1,
-            texture: entry.0.clone(),
-        })
-    }
-
-    fn deliver(
-        &mut self,
-        _device: &wgpu::Device,
-        slot: usize,
-        _after: wgpu::SubmissionIndex,
-    ) -> Result<(usize, u64), PresentError> {
-        Ok((slot, self.targets[slot].1))
-    }
-
-    fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
-        let entry = &mut self.targets[slot];
-        if entry.1 != generation || !entry.2 {
-            return Err(PresentError(format!(
-                "slot {slot} round {generation} not held"
-            )));
-        }
-        entry.2 = false;
-        Ok(())
-    }
-
-    fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
-        self.targets[slot].2 = false;
-        Ok(())
-    }
-
-    fn held(&self) -> usize {
-        self.targets.iter().filter(|t| t.2).count()
-    }
-}
+use support::SlotPresenter;
 
 #[test]
 fn plays_across_six_distinct_clip_cuts_with_retime_and_adjustment_layer_without_leaks() {
@@ -186,7 +105,7 @@ fn plays_across_six_distinct_clip_cuts_with_retime_and_adjustment_layer_without_
 
     let project = Project::parse(&project_json).expect("parse stress project");
     let gpu = Gpu::new(false).expect("gpu");
-    let presenter = StressSlots::new(&gpu, 8, 256, 144);
+    let presenter = SlotPresenter::new(&gpu, (256, 144), wgpu::TextureFormat::Bgra8Unorm, 8);
     let (tx, rx) = mpsc::channel();
     let playback = Playback::spawn_project(
         gpu,

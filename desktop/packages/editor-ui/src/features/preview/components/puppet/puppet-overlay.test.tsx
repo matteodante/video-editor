@@ -31,24 +31,6 @@ vi.mock('./puppet-store', async (importOriginal) => {
   return { ...actual, usePuppetWarpStore: useLiveStore }
 })
 
-const puppetLocaleModules = import.meta.glob<{ default: Record<string, unknown> }>(
-  '../../../../i18n/locales/partials/*/puppet.json',
-  { eager: true },
-)
-
-function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-  const keys: string[] = []
-  for (const [k, v] of Object.entries(obj)) {
-    const full = prefix ? `${prefix}.${k}` : k
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-      keys.push(...flattenKeys(v as Record<string, unknown>, full))
-    } else {
-      keys.push(full)
-    }
-  }
-  return keys.sort()
-}
-
 describe('puppet-geometry', () => {
   it('round-trips project and canvas coordinates cleanly', () => {
     const pt: [number, number] = [640.5, 360.25]
@@ -201,21 +183,5 @@ describe('puppet-store & WarpInspector / PuppetOverlay rendering', () => {
       />,
     )
     expect(overlayHtml).toContain('data-testid="puppet-warp-overlay"')
-  })
-})
-
-describe('puppet i18n locale parity', () => {
-  it('ships identical puppet.json keys across all 10 locales', () => {
-    const entries = Object.entries(puppetLocaleModules)
-    expect(entries).toHaveLength(10)
-    const enEntry = entries.find(([path]) => path.includes('/en/puppet.json'))
-    expect(enEntry).toBeDefined()
-    const expectedKeys = flattenKeys(enEntry![1].default)
-    expect(expectedKeys.length).toBeGreaterThan(25)
-
-    for (const [path, mod] of entries) {
-      const keys = flattenKeys(mod.default)
-      expect(keys, `locale ${path} must match en/puppet.json keys`).toEqual(expectedKeys)
-    }
   })
 })

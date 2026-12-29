@@ -1,10 +1,11 @@
 use crate::{files_of, reason, registered_color_spaces, registered_stage_provider};
 use editor_core::project::RenderProject;
+use editor_engine::api::{SingleFrameRenderOptions, render_single_frame};
 use editor_gpu::device::Gpu;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[napi(object)]
 pub struct RenderFrameResultJs {
@@ -76,60 +77,6 @@ pub fn render_project_frame(
     })
 }
 
-fn resolve_render_dimensions(
-    project_width: u32,
-    project_height: u32,
-    output_width: Option<u32>,
-    output_height: Option<u32>,
-    bpp: u32,
-    max_texture_dimension_2d: u32,
-    max_buffer_size: u64,
-) -> Result<(u32, u32, u32, u64)> {
-    let (width, height) = match (output_width, output_height) {
-        (Some(w), Some(h)) => {
-            if w < 2 || h < 2 {
-                return Err(reason(format!(
-                    "render_project_frame: output_width ({w}) and output_height ({h}) must both be >= 2"
-                )));
-            }
-            (w, h)
-        }
-        (Some(_), None) | (None, Some(_)) => {
-            return Err(reason(
-                "render_project_frame: output_width and output_height must either both be provided or both be omitted",
-            ));
-        }
-        (None, None) => (project_width.max(2), project_height.max(2)),
-    };
-
-    if width > max_texture_dimension_2d || height > max_texture_dimension_2d {
-        return Err(reason(format!(
-            "render_project_frame: dimensions {width}x{height} exceed GPU max_texture_dimension_2d ({max_texture_dimension_2d})"
-        )));
-    }
-
-    let row_bytes = u64::from(width)
-        .checked_mul(u64::from(bpp))
-        .ok_or_else(|| reason("render_project_frame: row byte stride overflow"))?;
-    let padded_row_u64 = row_bytes
-        .checked_next_multiple_of(256)
-        .ok_or_else(|| reason("render_project_frame: padded row stride overflow"))?;
-    let padded_row = u32::try_from(padded_row_u64).map_err(|_| {
-        reason(format!(
-            "render_project_frame: padded row stride {padded_row_u64} exceeds u32::MAX"
-        ))
-    })?;
-    let buffer_size = padded_row_u64
-        .checked_mul(u64::from(height))
-        .ok_or_else(|| reason("render_project_frame: readback buffer size overflow"))?;
-    if buffer_size > max_buffer_size {
-        return Err(reason(format!(
-            "render_project_frame: readback buffer size {buffer_size} exceeds GPU max_buffer_size ({max_buffer_size})"
-        )));
-    }
-    Ok((width, height, padded_row, buffer_size))
-}
-
 pub(crate) fn render_project_frame_impl(
     project_json: &str,
     frame: u32,
@@ -139,226 +86,42 @@ pub(crate) fn render_project_frame_impl(
     output_width: Option<u32>,
     output_height: Option<u32>,
 ) -> Result<RenderFrameResultJs> {
-    use editor_core::lottie::LottieTiming;
-    use editor_engine::kits::{Effects, Texts, Transitions};
-    use editor_engine::lottie::LottieKit;
-    use editor_engine::scene::{FrameDrawer, VideoKit, place};
-    use editor_engine::video::Videos;
-    use editor_gpu::compositing::Compositor;
-    use editor_gpu::compositing::pin::PinWarper;
-    use editor_gpu::interop::Importer;
-
     let project = RenderProject::parse(project_json).map_err(|e| reason(e.0))?;
     let mut merged = project.media.clone();
     if let Some(m) = media {
         merged.extend(m);
     }
-    let mut resolved_media = files_of(Some(merged));
-
+    let resolved_media = files_of(Some(merged));
     let gpu = Gpu::shared(false).map_err(reason)?;
-    // Match working texture format to the adapter's capabilities (`Rgba16Float` when
-    // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.
-    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
-    let format = editor_engine::export::rgba_canvas_format(&gpu.device, working);
-    let bpp = editor_engine::export::readback_bytes_per_pixel(format);
-    let limits = gpu.device.limits();
-    let (width, height, row, size) = resolve_render_dimensions(
-        project.width,
-        project.height,
-        output_width,
-        output_height,
-        bpp,
-        limits.max_texture_dimension_2d,
-        limits.max_buffer_size,
-    )?;
-
-    let importer = Importer::new(&gpu).map_err(reason)?;
-
     let missing_media = |media_id: &str| format!("the media `{media_id}` has no file path");
-    let editor_engine::svg_targets::PreloadedFrameMedia {
-        videos: videos_used,
-        pictures,
-        lotties: lottie_files,
-    } = editor_engine::svg_targets::preload_frame_media(
+    let stage_provider = registered_stage_provider();
+    let rendered = render_single_frame(
         &gpu,
         &project,
-        i64::from(frame),
-        &resolved_media,
-        Some(&missing_media),
+        resolved_media,
+        SingleFrameRenderOptions {
+            frame: i64::from(frame),
+            output_width,
+            output_height,
+            omit_guide_layers: export_mode,
+            require_providers: export_mode,
+            missing_media: Some(&missing_media),
+            stage_provider: stage_provider.as_deref(),
+            color_spaces: registered_color_spaces(),
+            font_book: editor_engine::fonts::BundledFontBook::shared().clone(),
+            node_cache: None,
+        },
     )
     .map_err(reason)?;
-
-    let videos =
-        Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
-    let color =
-        editor_engine::color_kit::kit_for(&gpu.device, &project, &videos).map_err(reason)?;
-    editor_engine::color_kit::insert_color_config_path(&project, &mut resolved_media);
-    let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
-    let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
-        videos.frame_from_path(e, l, k, p, t)
-    };
-    let orig_path = |m: &str| resolved_media.get(m).cloned();
-    let stage_provider = registered_stage_provider();
-    let retime = editor_engine::retime::RetimePasses::new(working);
-    let kit = VideoKit {
-        frames: &frames,
-        frame_from_path: Some(&frame_from_path),
-        original_path: Some(&orig_path),
-        resolved_path: None,
-        stages: stage_provider.as_deref(),
-        queue: Some(&gpu.queue),
-        retime: Some(&retime),
-        require_providers: export_mode,
-    };
-    let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let compositor = Compositor::new(&gpu.device, format, working);
-    let pool = compositor.pool().clone();
-    let effects = Effects::with_pool_and_color_spaces(
-        &gpu.device,
-        format,
-        working,
-        pool.clone(),
-        registered_color_spaces(),
-    )
-    .map_err(reason)?;
-    let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
-        editor_engine::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
-    };
-    let effect_kit = effects.kit_with_plan(&effect_plan);
-    let texts = Texts::with_font_book(
-        &gpu.device,
-        format,
-        editor_engine::fonts::BundledFontBook::shared().clone(),
-    );
-    let text_kit = texts.kit(&gpu.queue);
-    let lotties = LottieKit::new(lottie_files);
-    let lottie_frames =
-        |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
-            lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
-        };
-    let transitions =
-        Transitions::with_pool(&gpu.device, format, working, pool.clone()).map_err(reason)?;
-    let transition_kit = transitions.kit();
-    let scene_passes =
-        editor_engine::render_graph::PersistentScenePasses::new(format, working, pool.clone());
-    let pin = PinWarper::with_pool(&gpu.device, format, pool);
-    let drawer = FrameDrawer {
-        device: &gpu.device,
-        queue: Some(&gpu.queue),
-        compositor: &compositor,
-        format,
-        project: &project,
-        pictures: &picture_of,
-        place: &place,
-        text: Some(&text_kit),
-        lottie: Some(&lottie_frames),
-        transitions: Some(&transition_kit),
-        effects: Some(&effect_kit),
-        pin: Some(&pin),
-        video: Some(&kit),
-        media_paths: Some(&resolved_media),
-        node_cache: None,
-        svg_cache: None,
-        color: color.as_ref(),
-    };
-
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let (placed, _) = match drawer.layers_with_passes(
-        &mut encoder,
-        i64::from(frame),
-        (width, height),
-        export_mode,
-        Default::default(),
-        Some(&scene_passes),
-    ) {
-        Ok(p) => p,
-        Err(e) => {
-            drop(encoder);
-            videos.abandon();
-            return Err(reason(format!("frame {frame}: {e}")));
-        }
-    };
-    let resolved = match drawer.resolve(&placed) {
-        Ok(r) => r,
-        Err(e) => {
-            drop(encoder);
-            videos.abandon();
-            return Err(reason(e));
-        }
-    };
-
-    let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("mcp render canvas"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    if let Err(e) = drawer.composite_frame(
-        &mut encoder,
-        &canvas,
-        &resolved,
-        editor_engine::color_kit::OutputTarget::Sdr,
-    ) {
-        drop(encoder);
-        videos.abandon();
-        return Err(reason(e));
-    }
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("mcp render readback"),
-        size,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        canvas.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(height),
-            },
-        },
-        canvas.size(),
-    );
-    gpu.queue.submit([encoder.finish()]);
-    videos.retire(&gpu.queue);
-
-    let slice = buffer.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(reason)?;
-    rx.recv().map_err(reason)?.map_err(reason)?;
-    let data = slice.get_mapped_range().map_err(reason)?;
-    let rgba_f32 =
-        editor_engine::export::decode_rgba_readback_to_f32(format, &data, width, height, row);
-    let pixels: Vec<u8> = rgba_f32
-        .into_iter()
-        .map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
-        .collect();
-    let layer_count = resolved.len() as u32;
-    drop(data);
-    buffer.unmap();
 
     let out = PathBuf::from(out_path);
-    editor_media::picture::write_rgba8_png(&out, width, height, &pixels).map_err(reason)?;
+    editor_media::picture::write_rgba8_png(&out, rendered.width, rendered.height, &rendered.rgba8)
+        .map_err(reason)?;
     Ok(RenderFrameResultJs {
         path: out_path.to_owned(),
-        width,
-        height,
-        layers: layer_count,
+        width: rendered.width,
+        height: rendered.height,
+        layers: rendered.layer_count as u32,
     })
 }
 
@@ -530,7 +293,8 @@ pub fn compute_shot_color_match(
 
 #[cfg(test)]
 mod tests {
-    use super::{render_project_frame_impl, resolve_render_dimensions};
+    use super::render_project_frame_impl;
+    use editor_engine::api::resolve_render_dimensions;
 
     #[test]
     fn resolve_render_dimensions_rejects_invalid_and_oversized_bounds() {
