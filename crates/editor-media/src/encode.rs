@@ -2443,4 +2443,78 @@ mod tests {
             let _ = std::fs::remove_file(&path);
         }
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_h264_mf_non_nvidia_fallback_roundtrip() {
+        let w = 256u32;
+        let h = 144u32;
+        let rgba = opaque_color_bars_rgba(w, h);
+        let path = std::env::temp_dir().join(format!(
+            "editor-media-win-h264-mf-{}.mp4",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut s = settings();
+        s.backend = EncodeBackend::Software;
+        s.codec = EncodeCodec::H264Nv12;
+        s.width = w;
+        s.height = h;
+        s.bit_rate = 3_000_000;
+        s.audio = Some(AudioEncodeSettings {
+            codec: AudioEncodeCodec::Aac,
+            sample_rate: 48_000,
+            channels: 2,
+            bit_rate: 128_000,
+        });
+        let mut enc =
+            VideoEncoder::create(&path, &s).unwrap_or_else(|e| panic!("create h264_mf: {e:?}"));
+        assert!(!enc.uses_hardware_surfaces());
+        assert_eq!(enc.encoder_name(), "h264_mf");
+        assert_eq!(enc.sw_input_format(), SwInputFormat::Nv12);
+
+        let samples_per_frame = 48_000usize / 30;
+        let mut audio_buf = vec![0.0f32; samples_per_frame * 2];
+        for frame_idx in 0..6i64 {
+            enc.send_rgba_f32(&rgba, w, h, frame_idx, AlphaMode::None)
+                .unwrap_or_else(|e| panic!("send h264_mf frame {frame_idx}: {e:?}"));
+            for i in 0..samples_per_frame {
+                let t = (frame_idx as usize * samples_per_frame + i) as f32 / 48_000.0;
+                let sample = (t * 440.0 * std::f32::consts::TAU).sin() * 0.25;
+                audio_buf[i * 2] = sample;
+                audio_buf[i * 2 + 1] = sample;
+            }
+            enc.send_audio(&audio_buf).unwrap();
+        }
+        let summary = enc.finish().unwrap();
+        assert_eq!(summary.frames, 6);
+        assert!(summary.bytes > 0);
+
+        let probed = crate::probe::probe_media(&path).unwrap();
+        assert_eq!((probed.width, probed.height), (w, h));
+        let decoded =
+            decode_video_frame_rgba(&path, 1).unwrap_or_else(|e| panic!("decode h264_mf: {e:?}"));
+        assert_eq!((decoded.width, decoded.height), (w, h));
+        let red_bar = sample_rgba(&decoded, w / 8, h / 2);
+        assert!(
+            red_bar[0] > 0.72 && red_bar[1] < 0.28 && red_bar[2] < 0.28,
+            "h264_mf red bar color mismatch: {red_bar:?}"
+        );
+        let blue_bar = sample_rgba(&decoded, (5 * w) / 8, h / 2);
+        assert!(
+            blue_bar[2] > 0.75 && blue_bar[0] < 0.28,
+            "h264_mf blue bar color mismatch: {blue_bar:?}"
+        );
+        let mut adec = crate::audio::AudioDecoder::open(&path).unwrap();
+        let mut pcm = vec![0.0f32; 4096 * 2];
+        let got = adec.read_stereo_into(&mut pcm).unwrap();
+        assert!(got > 0, "h264_mf decoded zero audio samples");
+        let max_abs = pcm[..got * 2]
+            .iter()
+            .copied()
+            .map(f32::abs)
+            .fold(0.0f32, f32::max);
+        assert!(max_abs > 0.05, "h264_mf audio is silent: max_abs={max_abs}");
+        let _ = std::fs::remove_file(&path);
+    }
 }
